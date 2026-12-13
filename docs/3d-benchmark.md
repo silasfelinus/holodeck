@@ -1,0 +1,96 @@
+# Local 3D generation: benchmark and asset contract (partial t-012)
+
+Status: upstream research and executable, read-only GLB inspection. No model has
+been installed or run on Ferngrotto in this task. No selected engine is locked.
+
+## Candidate order
+
+The documented host is RTX 3060 12 GiB with ~24 GB RAM; shared with text, image,
+video and training. Upstream memory claims are screening evidence, not measured
+fit on this host.
+
+| Candidate | Upstream evidence | Decision |
+| --- | --- | --- |
+| [TripoSR](https://github.com/VAST-AI-Research/TripoSR) | ~6 GB, image-to-mesh, MIT code and weights | First baseline; texture quality may limit use |
+| [Hunyuan3D-2mini via ComfyUI](https://github.com/Comfy-Org/docs/blob/main/tutorials/3d/hunyuan3D-2.mdx) | ~5 GB mini shape; full pipeline advertised around 12 GB | Second shape candidate; separate texture feasibility, check model license |
+| [Stable Fast 3D](https://github.com/Stability-AI/stable-fast-3d) | ~6 GB, textured mesh; [community license](https://github.com/Stability-AI/stable-fast-3d/blob/main/LICENSE.md) | Compare after terms and access are verified |
+| [Hunyuan3D-2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) | 10 GB shape, 21 GB texture, 29 GB total | Do not default to this full pipeline |
+| [TRELLIS](https://github.com/microsoft/TRELLIS), [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) | 16/24 GB official requirements | Defer stock workflows; low-memory forks require separate evidence |
+
+Hunyuan is not an MIT-style license; review the exact model's
+[terms](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE)
+and distribution/territory restrictions before using outputs in an app.
+Review all checkpoints, dependencies, input art rights and generated asset
+use conditions. Do not accept gated terms on the owner's behalf.
+
+Text-to-3D baseline: generate the reference image via the existing Kind Robots
+ArtJob lane, then perform image-to-3D locally. This keeps the prompt, model,
+source image, style and queue provenance traceable.
+
+## Matched test
+
+Use three rights-cleared reference images (one rigid prop, one textured furniture
+piece, one full-body stylized character), same bytes across candidates.
+Character reconstruction is not proof of a usable rig. Record input SHA-256,
+model/checkpoint revision and digest, provider/version, dependency versions,
+seed/settings, preprocessing and output receipt. For each candidate run one
+cold and two warm attempts per reference under the existing GPU lease.
+Record queue wait separately from cold load, inference, texture and export;
+sample peak VRAM/RAM, output bytes, failures and unload/recovery. Compare the
+same image at matched resolution where practical. Do not stop an active render
+or start a competing unmanaged GPU consumer. Use the existing scheduler and
+confirm normal art resumes. No public service, paid endpoint, or installation
+is authorized by this document.
+
+The read-only Node inspector can process local GLB outputs:
+
+```sh
+node tools/inspect-glb.mjs /path/to/asset.glb
+npm test
+```
+
+It reports file digest/bytes, mesh and primitive definitions, estimated
+definition triangle count, embedded images, materials, animations and skins.
+It rejects malformed envelope lengths, nonembedded buffers/images, invalid
+buffer views, missing references and unsupported topology. It does **not**
+fully validate accessor ranges/decoded data, compressed extensions, geometry,
+instancing, rig weights, materials, texture dimensions, or visual quality.
+Production acceptance still requires the complete Blender/glTF validation
+path in t-015. No source file is modified or uploaded.
+
+Score visual fidelity, silhouette, back-side plausibility, texture seams,
+watertightness where needed, topology and ease of optimization against the
+same view turntable. Keep rejected outputs and failure receipts local. Mark
+every measurement with real host identity, timestamp and test conditions;
+never synthesize absent performance figures.
+
+## Draft contract v1
+
+Private immutable artifact: opaque asset ID and revision, GLB 2.0, SHA-256,
+byte length, content kind (prop/environment/character), source ArtJob and
+reference ArtImage IDs, provider/model/revision/license provenance, generation
+settings, optimization version, geometry/texture budgets and validation
+result. Record optional rig, animation, thumbnail and collision metadata.
+Keep the catalog and ArtJob receipts in Kind Robots, runtime references by
+authorized ID/revision in Holodeck. No filesystem path in client manifests.
+
+Proposed local root: non-public sibling `kindrobots/3d-assets`, with immutable
+`<asset-id>/<revision>/model.glb` and separate validated thumbnail/manifest.
+This is a proposed layout, not a provisioned mount. Use the canonical local
+storage config, bounded upload, read-back hash, atomic promotion, authorization
+and maturity filtering. GLB and private thumbnail must not be served by the
+public image mount.
+
+Initial **targets**, not measurements: individual small prop <= 10k triangles,
+hero character <= 30k, initial room visible geometry <= 150k, atlas textures
+typically 1024px and maximum 2048px per texture, prop <= 5 MiB GLB. Measure
+draw calls, visible instances, frame timing and actual headset memory before
+locking budgets. Separate raw candidates from optimized deliverable GLBs.
+Preserve source bytes; failed validation never becomes a delivered asset.
+
+## Remaining evidence
+
+Actual host runs, license/access clearance, texture and rig quality comparison,
+final provider selection and actual asset root/permissions remain open.
+No benchmark receipts are fabricated. Return this task to ready after this
+partial tooling lands.
