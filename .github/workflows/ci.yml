@@ -26,3 +26,15 @@ jobs:
       - run: npm --prefix apps/client install --no-audit --no-fund
       - run: npm --prefix apps/client run typecheck
       - run: npm --prefix apps/client run build
+      - name: Install isolated browser test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libnss3-tools
+          cd apps/client
+          npx playwright install --with-deps chromium
+      - run: npm --prefix apps/client run test:browser
+      - name: Export dependency lockfile receipt
+        if: always()
+        run: |
+          node -e 'const fs=require("node:fs");const p="apps/client/package-lock.json";if(fs.existsSync(p)){const b=fs.readFileSync(p).toString("base64");for(let i=0;i<b.length;i+=800)console.log("LOCKFILE_CHUNK:"+b.slice(i,i+800));console.log("LOCKFILE_END")}'
+
