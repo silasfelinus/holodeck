@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.secrets/
+runtime-data/
+local-assets/
+*.glb
+*.gltf
+*.blend
+*.fbx
+*.obj
+*.gguf
+*.safetensors
