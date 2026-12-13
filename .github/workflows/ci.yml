@@ -15,3 +15,14 @@ jobs:
         with:
           node-version: '24'
       - run: npm test
+  client-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm --prefix apps/client install --no-audit --no-fund
+      - run: npm --prefix apps/client run typecheck
+      - run: npm --prefix apps/client run build
