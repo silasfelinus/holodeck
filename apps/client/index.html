@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Holodeck · First light</title>
+  </head>
+  <body>
+    <main class="console">
+      <header>
+        <div>
+          <p class="eyebrow">HOLODECK / FIRST LIGHT</p>
+          <h1>Threshold room</h1>
+        </div>
+        <span class="status" id="status" role="status">Starting local renderer</span>
+      </header>
+      <section class="stage" aria-label="Local prototype room">
+        <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <div class="legend">
+          <span>LOCAL DEMO</span><span id="fps">— fps</span>
+        </div>
+      </section>
+      <footer>
+        <div>
+          <p id="xr-status" role="status">Checking immersive VR availability</p>
+          <p class="hint">WASD / arrow keys to move · drag to look · reset returns to entrance</p>
+        </div>
+        <button id="reset" type="button" disabled>Reset position</button>
+        <button id="enter" type="button" disabled>Enter VR</button>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
