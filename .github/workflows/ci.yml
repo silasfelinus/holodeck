@@ -33,4 +33,10 @@ jobs:
           sudo apt-get install -y libnss3-tools
           cd apps/client
           npx playwright install --with-deps chromium
+      - name: Prepare pinned test-only Quest emulator
+        run: |
+          npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
+          tar -xOf "$RUNNER_TEMP/iwer-2.9.2.tgz" package/build/iwer.min.js > "$RUNNER_TEMP/iwer-test.js"
+          test -s "$RUNNER_TEMP/iwer-test.js"
+          echo "HOLODECK_IWER_BUNDLE=$RUNNER_TEMP/iwer-test.js" >> "$GITHUB_ENV"
       - run: npm --prefix apps/client run test:browser
