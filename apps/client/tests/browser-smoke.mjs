@@ -151,7 +151,7 @@ try {
     ;(() => {
       const device = new IWER.XRDevice(IWER.metaQuest2)
       device.stereoEnabled = true
-      device.installRuntime()
+      device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
       const requestSession = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
@@ -166,8 +166,12 @@ try {
   xrPage.on('pageerror', error => xrErrors.push(error.message))
   await xrPage.goto(origin, { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
-  assert.equal(await xrPage.evaluate(() => navigator.xr.isSessionSupported('immersive-vr')), true)
+  assert.deepEqual(await xrPage.evaluate(async () => ({
+    installed: navigator.xr instanceof IWER.XRSystem,
+    supported: await navigator.xr.isSessionSupported('immersive-vr'),
+  })), { installed: true, supported: true }, 'Test page must use the Quest emulator')
   const xrEnter = xrPage.locator('#enter')
+  console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   for (let cycle = 0; cycle < 2; cycle++) {
     await xrEnter.click()
