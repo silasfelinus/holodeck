@@ -100,6 +100,7 @@ export class SceneStore {
   }
   async restore(roomId: string, revision: number, baseRevision: number, actor: number): Promise<Snapshot> {
     const current = await this.read(roomId, actor)
+    if (baseRevision !== current.revision) fail('conflict', 'Revision changed')
     const old = await this.read(roomId, actor, revision)
     // Restore content only, never historical authorization or identity.
     return this.commit(roomId, { baseRevision, name: old.name, access: current.access, scene: old.scene }, actor)
