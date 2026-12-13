@@ -137,6 +137,64 @@ try {
   assert.deepEqual(errors, [])
   console.log('PASS trusted HTTPS/WSS round trip, reconnect and foreign-origin rejection')
   await context.close()
+
+  // The emulator is injected into an isolated test page before the app loads.
+  // It is never included in dist or installed on the production host.
+  assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
+  const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
+  const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await xrContext.route('**/*', route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue()
+    return route.abort()
+  })
+  await xrContext.addInitScript({ content: bundle + `
+    ;(() => {
+      const device = new IWER.XRDevice(IWER.metaQuest2)
+      device.stereoEnabled = true
+      device.installRuntime()
+      window.__holodeckTestDevice = device
+      const requestSession = navigator.xr.requestSession.bind(navigator.xr)
+      navigator.xr.requestSession = async (...args) => {
+        const session = await requestSession(...args)
+        if (args[0] === 'immersive-vr') window.__holodeckTestSession = session
+        return session
+      }
+    })()
+  ` })
+  const xrPage = await xrContext.newPage()
+  const xrErrors = []
+  xrPage.on('pageerror', error => xrErrors.push(error.message))
+  await xrPage.goto(origin, { waitUntil: 'load' })
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
+  assert.equal(await xrPage.evaluate(() => navigator.xr.isSessionSupported('immersive-vr')), true)
+  const xrEnter = xrPage.locator('#enter')
+  await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await xrEnter.click()
+    await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
+    await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
+    assert.equal(await xrPage.locator('#reset').isDisabled(), true)
+    const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
+    assert.ok(Number.isFinite(x))
+    await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x += 0.35 })
+    await xrPage.waitForFunction(before => {
+      const current = Number(document.querySelector('#world')?.dataset.xrPoseX)
+      return Number.isFinite(current) && Math.abs(current - before) > 0.2
+    }, x)
+    // Exercise both app-driven exit and system-driven session termination.
+    if (cycle === 0) await xrEnter.evaluate(button => button.click())
+    else await xrPage.evaluate(() => window.__holodeckTestSession.end())
+    await xrPage.waitForFunction(() =>
+      document.querySelector('#enter')?.textContent === 'Enter VR' &&
+      !document.querySelector('#enter')?.disabled &&
+      !document.querySelector('#reset')?.disabled,
+    )
+    await xrPage.locator('#reset').click()
+    await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 6) < 0.08)
+  }
+  assert.deepEqual(xrErrors, [])
+  console.log('PASS emulated Quest 2 immersive render, tracked pose, exit/re-entry and desktop recovery')
+  await xrContext.close()
 } finally {
   await browser?.close()
   if (sockets) {

@@ -1,4 +1,4 @@
-# First light: local client prototype (partial t-003)
+# First light: local client prototype
 
 The Threshold room is a deliberately small procedural WebGL scene, not generated
 art, a Kind Robots Location, or a connected multiplayer room. The same Babylon
@@ -9,7 +9,7 @@ Nothing contacts Ferngrotto or the Kind Robots API.
 ## Run locally (Node 24)
 
 ```sh
-npm --prefix apps/client install
+npm --prefix apps/client ci
 npm --prefix apps/client run dev
 ```
 
@@ -21,18 +21,25 @@ VR uses Babylon's default controller teleport on the floor. Verify this on
 physical Quest 2 before claiming headset support. Reset returns the desktop
 camera to the entrance. FPS is a local display, not benchmark evidence.
 
-## Decision gates remaining
+## Engine and transport decision
 
-- Add a repeatable rendered desktop/WebXR-emulated smoke test, and capture
-  frame timing and behavior under Quest 2; target 72 Hz comfortably on device.
-- Verify trusted HTTPS/WSS round trip, reconnect, origin and room authentication
-  strategy. No network transport or credentials are introduced here.
-- Decide whether Godot/OpenXR is needed only after actual browser measurements;
-  use portable GLB assets and keep the scene protocol engine-neutral.
-- Commit a resolved dependency lockfile from a real install and validate
-  runtime dependency security before calling the prototype complete.
-- Verify physical comfort, controller input, GPU coexistence and network
-  reachability before playtest. No physical measurement is implied by CI.
+Proceed with Babylon.js/WebXR and WebGL desktop fallback, with glTF/GLB assets
+and an engine-neutral scene manifest. Use reliable ordered WSS messages and
+versioned snapshots over a trusted private HTTPS origin. The browser loopback
+probe is transport evidence, not membership authentication; t-005 implements
+short-lived room-scoped tickets, origin checks, reconnect and server authority.
+The prototype uses built-in controller profiles and no downloaded meshes, so
+a private network without external CDN access remains usable.
+
+Keep Godot/OpenXR as the native fallback if actual Quest 2 testing fails
+comfort, sustained 72 Hz (~13.9 ms per frame), memory or controller criteria.
+There is no evidence justifying parallel native implementation today. Reuse
+Unreal assets only with documented export rights and conversion to validated
+portable GLB; Unreal is not the runtime dependency.
+
+Physical Quest 2 frame timing, controller comfort, two-headset connectivity
+and Ferngrotto reachability are explicit t-023/t-024 playtest evidence gaps.
+Emulation tests lifecycle and input, not physical performance.
 
 References: [Babylon WebXR helper](https://doc.babylonjs.com/features/featuresDeepDive/webXR/introToWebXR),
 [core package](https://www.npmjs.com/package/@babylonjs/core),
@@ -51,10 +58,17 @@ or implement a room membership protocol. Run on Linux CI with OpenSSL,
 ```sh
 npm --prefix apps/client install
 npm --prefix apps/client run build
-npm --prefix apps/client run test:browser
+# Linux CI: use the same pinned emulator and isolated bundle.
+npm pack --ignore-scripts iwer@2.9.2 --pack-destination /tmp
+tar -xOf /tmp/iwer-2.9.2.tgz package/build/iwer.min.js > /tmp/iwer-test.js
+HOLODECK_IWER_BUNDLE=/tmp/iwer-test.js npm --prefix apps/client run test:browser
 ```
 
-The probe measures connectivity only, not XR simulation or Quest performance.
-Browser-first remains the implementation direction; native fallback stays
-conditional on actual device evidence. The production server will require
-short-lived room membership tickets and authenticated ordered state messages.
+A second isolated page injects the MIT-licensed
+[Meta IWER runtime](https://meta-quest.github.io/immersive-web-emulation-runtime/getting-started.html)
+before application code. Its Quest 2 profile tests immersive rendering,
+tracked head movement, app exit, re-entry, system exit and desktop reset.
+No external browser requests are allowed in that page. The pinned UMD bundle
+is test-only; it is not part of the application bundle or installed on the
+host. CI must produce a passing receipt before claiming this path verified.
+The WSS probe and emulation do not measure physical Quest performance.

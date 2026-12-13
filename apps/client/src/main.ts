@@ -166,10 +166,24 @@ async function start() {
     const xr = await scene.createDefaultXRExperienceAsync({
       floorMeshes: [floor],
       disableDefaultUI: true,
+      inputOptions: {
+        disableOnlineControllerRepository: true,
+        doNotLoadControllerMeshes: true,
+      },
     })
     xrStatus.textContent = 'Immersive VR available · controller teleport'
     enter.disabled = false
+    let xrFrames = 0
+    scene.onAfterRenderObservable.add(() => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return
+      if (xrFrames < 10) canvas.dataset.xrFrames = String(++xrFrames)
+      canvas.dataset.xrPoseX = xr.baseExperience.camera.position.x.toFixed(3)
+    })
     xr.baseExperience.onStateChangedObservable.add((state) => {
+      if (state === WebXRState.ENTERING_XR) {
+        xrFrames = 0
+        canvas.dataset.xrFrames = '0'
+      }
       enter.disabled =
         state === WebXRState.ENTERING_XR || state === WebXRState.EXITING_XR
       reset.disabled = state !== WebXRState.NOT_IN_XR
