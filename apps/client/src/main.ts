@@ -166,6 +166,7 @@ async function start() {
     const xr = await scene.createDefaultXRExperienceAsync({
       floorMeshes: [floor],
       disableDefaultUI: true,
+      disableHandTracking: true,
       inputOptions: {
         disableOnlineControllerRepository: true,
         doNotLoadControllerMeshes: true,
