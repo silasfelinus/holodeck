@@ -94,3 +94,26 @@ Actual host runs, license/access clearance, texture and rig quality comparison,
 final provider selection and actual asset root/permissions remain open.
 No benchmark receipts are fabricated. Return this task to ready after this
 partial tooling lands.
+
+## Host run receipts
+
+After a real scheduled GPU attempt, record the observed data in a private local
+JSON file (do not commit it). The receipt helper hashes the reference bytes
+and inspects a successful GLB without modifying the source files:
+
+```sh
+node tools/benchmark-receipt.mjs RUN.json INPUT.png OUTPUT.glb
+# Failed attempt: omit OUTPUT.glb.
+```
+
+Required run keys: category (prop, furniture, character), attempt (cold,
+warm-1, warm-2), startedAt (UTC), host, gpu, provider, modelRevision,
+checkpointSha256, license, settings object, status (success or failed),
+recovered (boolean), and measurements with queueMs, loadMs, inferenceMs,
+textureMs, exportMs, peakVramMiB and peakRamMiB. Use explicit null for any
+unmeasured or inapplicable metric. Failed runs also require failure text.
+The helper prints JSON to stdout; save it locally with the leased job's other
+evidence. Never include credentials in settings. It neither launches a model
+nor asserts that supplied timings are independently verified. Compare receipts
+only for identical input digests and matched settings; assess actual visual
+quality separately.
