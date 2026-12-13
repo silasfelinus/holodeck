@@ -131,11 +131,18 @@ async function start() {
     canvas.focus()
   })
   canvas.addEventListener('pointerdown', () => canvas.focus())
-  engine.runRenderLoop(() => scene.render())
+  let renderedFrames = 0
+  engine.runRenderLoop(() => {
+    scene.render()
+    if (renderedFrames < 10) {
+      canvas.dataset.renderedFrames = String(++renderedFrames)
+    }
+  })
   const resize = () => engine.resize()
   window.addEventListener('resize', resize)
   const counter = window.setInterval(() => {
     fps.textContent = Math.round(engine.getFps()) + ' fps'
+    canvas.dataset.cameraZ = camera.position.z.toFixed(3)
   }, 1000)
   status.textContent = 'Local scene · not connected'
   window.addEventListener('pagehide', () => {
