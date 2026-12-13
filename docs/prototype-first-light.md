@@ -37,3 +37,24 @@ camera to the entrance. FPS is a local display, not benchmark evidence.
 References: [Babylon WebXR helper](https://doc.babylonjs.com/features/featuresDeepDive/webXR/introToWebXR),
 [core package](https://www.npmjs.com/package/@babylonjs/core),
 [Vite releases](https://vite.dev/releases).
+
+## Automated proof path
+
+The browser-smoke runner uses Chromium software WebGL on loopback HTTPS. It
+creates a one-day throwaway certificate and isolated Chromium trust database,
+checks rendered frames, movement/reset and the unavailable-XR fallback, and
+exercises a bounded WSS echo probe twice plus foreign-origin rejection. It does
+not expose a public listener, reuse a production certificate, bypass TLS trust,
+or implement a room membership protocol. Run on Linux CI with OpenSSL,
+`libnss3-tools`, and Playwright Chromium installed:
+
+```sh
+npm --prefix apps/client install
+npm --prefix apps/client run build
+npm --prefix apps/client run test:browser
+```
+
+The probe measures connectivity only, not XR simulation or Quest performance.
+Browser-first remains the implementation direction; native fallback stays
+conditional on actual device evidence. The production server will require
+short-lived room membership tickets and authenticated ordered state messages.

@@ -9,13 +9,16 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node tests/browser-smoke.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.39.0"
   },
   "devDependencies": {
     "vite": "8.4.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "playwright": "1.56.1",
+    "ws": "8.18.3"
   }
 }
