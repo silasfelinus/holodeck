@@ -16,14 +16,15 @@ jobs:
           node-version: '24'
       - run: npm test
   client-build:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 supports Ubuntu 24.04, not the moving latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm --prefix apps/client install --no-audit --no-fund
+      - run: npm --prefix apps/client ci --no-audit --no-fund
       - run: npm --prefix apps/client run typecheck
       - run: npm --prefix apps/client run build
       - name: Install isolated browser test dependencies
@@ -33,8 +34,3 @@ jobs:
           cd apps/client
           npx playwright install --with-deps chromium
       - run: npm --prefix apps/client run test:browser
-      - name: Export dependency lockfile receipt
-        if: always()
-        run: |
-          node -e 'const fs=require("node:fs");const p="apps/client/package-lock.json";if(fs.existsSync(p)){const b=fs.readFileSync(p).toString("base64");for(let i=0;i<b.length;i+=800)console.log("LOCKFILE_CHUNK:"+b.slice(i,i+800));console.log("LOCKFILE_END")}'
-
