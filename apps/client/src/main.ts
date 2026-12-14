@@ -5,6 +5,8 @@ import {
   HemisphericLight,
   MeshBuilder,
   PointLight,
+  Quaternion,
+  Matrix,
   Scene,
   StandardMaterial,
   UniversalCamera,
@@ -13,6 +15,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import './style.css'
+import { RoomConnection } from './roomConnection'
+import type { Snapshot, Pose } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -67,6 +71,7 @@ async function start() {
     return result
   }
 
+  const demoMeshes = new Set<import('@babylonjs/core').AbstractMesh>()
   const floorMaterial = material('floor', '#26354b')
   const stone = material('wall', '#33485f')
   const brass = material('trim', '#a57b50')
@@ -92,6 +97,7 @@ async function start() {
     mesh.position = position
     mesh.material = surface
     mesh.checkCollisions = collision
+    demoMeshes.add(mesh)
     return mesh
   }
 
@@ -123,17 +129,156 @@ async function start() {
   )
   orb.position.set(0, 1.1, 1)
   orb.material = glow
+  demoMeshes.add(pedestal)
+  demoMeshes.add(orb)
 
+  const heading = element('room-title')
+  const legend = element('room-mode')
+  const joinForm = element<HTMLFormElement>('join-room')
+  const token = element<HTMLInputElement>('session-token')
+  const endpoint = element<HTMLInputElement>('room-endpoint')
+  const room = element<HTMLInputElement>('room-id')
+  const leave = element<HTMLButtonElement>('leave-room')
+  const comfort = element<HTMLSelectElement>('comfort')
+  let current: Snapshot | null = null
+  let exitImmersive: (() => void) | undefined
+  let sharedMode = false
+  const meshes: import('@babylonjs/core').AbstractMesh[] = []
+  const lights: PointLight[] = []
+  const sharedMaterials: StandardMaterial[] = []
+  const position = (p: [number, number, number]) => new Vector3(p[0], p[1], -p[2])
+  // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
+  const rotation = (q: [number, number, number, number]) =>
+    new Quaternion(-q[0], -q[1], q[2], q[3])
+  let heldMove = 0
+  function spawn(pose?: Pose) {
+    heldMove = 0
+    camera.detachControl()
+    camera.attachControl(canvas, true)
+    camera.cameraDirection.set(0, 0, 0)
+    camera.cameraRotation.set(0, 0)
+    camera.rotationQuaternion = null
+    if (!pose) {
+      camera.position.set(0, 1.65, -6)
+      camera.setTarget(new Vector3(0, 1.65, 2))
+    } else {
+      camera.position.copyFrom(position(pose.position))
+      const matrix = Matrix.Identity()
+      rotation(pose.rotation).toRotationMatrix(matrix)
+      camera.setTarget(camera.position.add(Vector3.TransformNormal(new Vector3(0, 0, 1), matrix)))
+    }
+  }
+  function renderShared(snapshot: Snapshot | null) {
+    const first = current === null
+    current = snapshot
+    for (const mesh of meshes.splice(0)) mesh.dispose()
+    for (const light of lights.splice(0)) light.dispose()
+    for (const mat of sharedMaterials.splice(0)) mat.dispose()
+    for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
+    lamp.setEnabled(!sharedMode)
+    if (!snapshot) {
+      if (sharedMode) exitImmersive?.()
+      delete canvas.dataset.roomRevision
+      delete canvas.dataset.roomObjects
+      heading.textContent = sharedMode ? 'Private room' : 'Threshold room'
+      legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
+      scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
+      ambient.intensity = 0.8
+      if (!sharedMode) spawn()
+      return
+    }
+    const data = snapshot.scene
+    heading.textContent = snapshot.name
+    legend.textContent = 'SHARED / REV ' + snapshot.revision
+    const bg = Color3.FromHexString(data.environment.background)
+    scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
+    ambient.intensity = data.environment.ambient
+    for (const light of data.lights) {
+      const point = new PointLight('shared-light-' + light.id, position(light.position), scene)
+      point.diffuse = Color3.FromHexString(light.color)
+      point.intensity = light.intensity
+      lights.push(point)
+    }
+    for (const obj of data.objects) {
+      // Catalog delivery is not implemented yet; always use honest local proxies.
+      const mesh = obj.kind === 'character'
+        ? MeshBuilder.CreateCapsule('placeholder-' + obj.id, { height: 1.6, radius: 0.3 }, scene)
+        : MeshBuilder.CreateBox('placeholder-' + obj.id, { size: 0.6 }, scene)
+      mesh.position.copyFrom(position(obj.transform.position))
+      mesh.rotationQuaternion = rotation(obj.transform.rotation)
+      mesh.scaling.set(...obj.transform.scale)
+      mesh.checkCollisions = obj.collision
+      const mat = material('proxy-' + obj.id, obj.kind === 'character' ? '#83e5dc' : '#d8a871')
+      mesh.material = mat
+      meshes.push(mesh)
+      sharedMaterials.push(mat)
+    }
+    if (first) spawn(data.spawn)
+    canvas.dataset.roomRevision = String(snapshot.revision)
+    canvas.dataset.roomObjects = String(meshes.length)
+    legend.textContent += ' / ' + meshes.length + ' placeholders'
+  }
+  const connection = new RoomConnection(renderShared, state => {
+    const labels = {
+      connecting: 'Connecting to private room',
+      connected: 'Shared room · connected',
+      reconnecting: 'Reconnecting · scene withheld',
+      denied: 'Access denied · sign in again',
+      disconnected: sharedMode ? 'Disconnected · join again' : 'Local scene · not connected',
+    }
+    status.textContent = labels[state]
+    leave.disabled = !sharedMode
+  })
+  joinForm.addEventListener('submit', event => {
+    event.preventDefault()
+    sharedMode = true
+    try {
+      connection.connect(endpoint.value.trim(), room.value.trim(), token.value.trim())
+      token.value = ''
+    } catch {
+      sharedMode = false
+      connection.disconnect()
+      status.textContent = 'Check the trusted service origin, room ID and session token'
+      token.value = ''
+    }
+  })
+  leave.addEventListener('click', () => {
+    sharedMode = false
+    connection.disconnect()
+  })
+  comfort.addEventListener('change', () => {
+    camera.speed = comfort.value === 'gentle' ? 0.12 : 0.22
+  })
   reset.disabled = false
   reset.addEventListener('click', () => {
-    camera.position.set(0, 1.65, -6)
-    camera.setTarget(new Vector3(0, 1.65, 2))
+    if (sharedMode && !current) return
+    spawn(current?.scene.spawn)
     canvas.focus()
   })
+  // Touch-accessible held movement uses the same collision-aware camera input.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
+    const stop = () => { heldMove = 0 }
+    button.addEventListener('pointerdown', event => {
+      button.setPointerCapture(event.pointerId)
+      heldMove = button.dataset.move === 'forward' ? 1 : -1
+    })
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(event, stop)
+    window.addEventListener('blur', stop)
+    window.addEventListener('pagehide', stop)
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+    button.addEventListener('click', () => {
+      if (scene.activeCamera === camera) camera.rotation.y += Number(button.dataset.turn) * Math.PI / 6
+    })
+  }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    if (heldMove && scene.activeCamera === camera) {
+      camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
+    }
     scene.render()
+    canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
@@ -148,6 +293,7 @@ async function start() {
   window.addEventListener('pagehide', () => {
     window.clearInterval(counter)
     window.removeEventListener('resize', resize)
+    connection.disconnect()
     engine.dispose()
   }, { once: true })
 
@@ -172,7 +318,11 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
-    xrStatus.textContent = 'Immersive VR available · controller teleport'
+    if (xr.teleportation) xr.teleportation.rotationAngle = Math.PI / 6
+    exitImmersive = () => {
+      if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
+    }
+    xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
     enter.disabled = false
     let xrFrames = 0
     scene.onAfterRenderObservable.add(() => {
