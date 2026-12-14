@@ -125,3 +125,37 @@ existing v2 geometry checkpoint first under the GPU lease, then evaluate
 multiview/texture paths. Registration and file presence are not model inference
 or quality evidence. Generate, bake, validate and stage on D:; transfer finished
 artifacts to Alexandria with destination digest verification before local cleanup.
+
+## Headless workflow preparation (owner direction 2026-12-14)
+
+The ComfyUI graphical interface is not needed; do not wait for a manual
+render or ask the owner to interrupt normal processing. The local API loader
+reported exactly 3D\\hunyuan3d-dit-v2-mv-turbo.safetensors and
+3D\\hunyuan_3d_v2.1.safetensors. Prefer these before any download. Native
+node schemas observed on Ferngrotto support conditioning, VAE voxel decode,
+surface-net meshing and SaveGLB; graph preparation checks the full live
+object_info including exact checkpoint strings, input names and connected types.
+
+`tools/hunyuan-workflow.mjs` builds an API prompt for the existing leased
+worker from a staged Comfy input name, unique job ID, profile and deterministic
+seed. Profiles follow the official local graph structure for
+[MV Turbo](https://comfy.org/hub/workflows/hy-3d-2-0-mv-turbo-dce6a906dc66/)
+(front-only conditioning for a matched single-image benchmark) and
+[v2.1 single-view](https://comfy.org/hub/workflows/hy-3d-2-1-single-view-to-model/).
+No cloud credentials or partner nodes. These are geometry-only profiles;
+textures and rigging are separate stages. The helper never submits a job.
+After a leased worker has observed successful history and collected the exact
+local GLB path for its own output node, `tools/mesh-candidate.mjs` verifies
+job-scoped filename and structural inspection, returning a candidate receipt,
+not catalog approval. Run all generation and staging on D:, then perform
+Blender validation and verified delivery to Alexandria. Do not accept arbitrary
+workflow JSON or paths from the frontend.
+
+No actual GPU test is claimed. The next integration is the existing ArtJob
+worker's leased submission, history/timeout reconciliation and download path;
+no separate queue, cloud API or manual UI is required. Do not release the GPU
+lease while an owned prompt is still running. Model licenses and quality
+remain unverified. The intended first architecture is an initially unpopulated
+Nexus Port with Dream portals, modular architecture and an Infinite Archive
+of doors/stairs as a later destination, subject to existing scene and catalog
+roadmap tasks.
