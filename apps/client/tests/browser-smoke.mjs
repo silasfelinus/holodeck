@@ -202,7 +202,13 @@ try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -3.8)
   } finally { await page.mouse.up() }
   await page.locator('#reset').click()
-  await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
+  try {
+    await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
+  } catch (error) {
+    console.error('Shared spawn reset diagnostic', await page.locator('#world').evaluate(node => ({ ...node.dataset })), await page.locator('#status').textContent(), errors)
+    throw error
+  }
+  console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
   // It is never included in dist or installed on the production host.

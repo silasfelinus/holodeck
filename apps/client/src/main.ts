@@ -150,9 +150,14 @@ async function start() {
   // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
   const rotation = (q: [number, number, number, number]) =>
     new Quaternion(-q[0], -q[1], q[2], q[3])
+  let heldMove = 0
   function spawn(pose?: Pose) {
+    heldMove = 0
+    camera.detachControl()
+    camera.attachControl(canvas, true)
     camera.cameraDirection.set(0, 0, 0)
     camera.cameraRotation.set(0, 0)
+    camera.rotationQuaternion = null
     if (!pose) {
       camera.position.set(0, 1.65, -6)
       camera.setTarget(new Vector3(0, 1.65, 2))
@@ -252,16 +257,10 @@ async function start() {
   })
   // Touch-accessible held movement uses the same collision-aware camera input.
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
-    let timer: number | undefined
-    const stop = () => { window.clearInterval(timer); timer = undefined }
-    const move = () => {
-      if (scene.activeCamera !== camera) return
-      const direction = button.dataset.move === 'forward' ? 1 : -1
-      camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(direction * camera.speed * 0.5))
-    }
+    const stop = () => { heldMove = 0 }
     button.addEventListener('pointerdown', event => {
       button.setPointerCapture(event.pointerId)
-      stop(); move(); timer = window.setInterval(move, 40)
+      heldMove = button.dataset.move === 'forward' ? 1 : -1
     })
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(event, stop)
     window.addEventListener('blur', stop)
@@ -275,7 +274,11 @@ async function start() {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    if (heldMove && scene.activeCamera === camera) {
+      camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
+    }
     scene.render()
+    canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
