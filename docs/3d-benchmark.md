@@ -117,3 +117,11 @@ evidence. Never include credentials in settings. It neither launches a model
 nor asserts that supplied timings are independently verified. Compare receipts
 only for identical input digests and matched settings; assess actual visual
 quality separately.
+
+Owner host evidence (2026-12-14): local Hunyuan3D v2 FP16, v2 MV Turbo and v2.1
+checkpoint filenames and registered native ComfyUI mesh workflow nodes confirmed.
+Blender 5.2.5 LTS on E: runs headless and exposes glTF export. Prefer testing the
+existing v2 geometry checkpoint first under the GPU lease, then evaluate
+multiview/texture paths. Registration and file presence are not model inference
+or quality evidence. Generate, bake, validate and stage on D:; transfer finished
+artifacts to Alexandria with destination digest verification before local cleanup.

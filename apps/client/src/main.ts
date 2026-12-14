@@ -280,6 +280,10 @@ async function start() {
     camera.attachControl(canvas, true)
     camera.cameraDirection.set(0, 0, 0)
     camera.cameraRotation.set(0, 0)
+    // Babylon 9 keeps inertial velocity separately from cameraDirection.
+    camera.movement.resetPanVelocity()
+    camera.movement.resetRotationVelocity()
+    camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
     if (!pose) {
       camera.position.set(0, 1.65, -6)

@@ -38,3 +38,28 @@ Owner screenshot 2026-12-14: local Threshold demo at 127.0.0.1:5173 with
 12 GiB and existing ComfyUI/Ollama/Serendipity services verified by owner
 terminal inventory; GPU was occupied at inventory time. No competing
 unmanaged inference or model installs.
+
+## Verified host capabilities and delivery rule (2026-12-14)
+
+Owner confirmed Blender glTF export operator available and its configuration
+resolves to `E:/Blender Foundation/Blender 5.2/portable/config`. The Alexandria
+UNC root `//192.168.7.172/pc/kindrobots` is reachable (Test-Path True); this
+is not a write/ACL or atomic publication test.
+
+All generation and expensive processing must happen on D: (local ComfyUI
+output, mesh conversion, texture baking, Blender scratch and completed staging).
+Never run inference, bake, render or operate on mutable working files directly
+on Alexandria. Transfer only validated completed artifacts to a private network
+staging location, verify size and SHA-256 on the destination before publishing
+an immutable version, and remove local scratch only after confirmed delivery.
+Room state uses small authoritative revision commits rather than asset generation;
+if direct SMB publication fails preflight, keep a local working store and design
+a verified durable replication mechanism before claiming persistence.
+
+The live ComfyUI object_info listing confirms native Hunyuan3Dv2 conditioning
+(single and multiview), latent and VAE decode, voxel-to-mesh, decimation/remesh,
+UV unwrap, mesh painting, texture/normal baking, mesh rendering and SaveGLB.
+This is node registration evidence, not a successful model run. Existing local
+v2 FP16, v2 MV Turbo and v2.1 checkpoints were listed by the owner. Prefer a
+matched local Hunyuan geometry benchmark before downloading more checkpoints.
+Paid or external Meshy/Tripo API nodes are not part of the local pipeline.
