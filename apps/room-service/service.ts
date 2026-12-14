@@ -6,6 +6,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { SceneStore } from '../../packages/scene-protocol/store.ts'
 import { roomIdentifier, SceneError } from '../../packages/scene-protocol/index.ts'
 import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
+import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
+import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
@@ -78,6 +80,7 @@ export function createRoomService(options: Options) {
   }
   const tickets = new Map<string, Session>()
   const peers = new Set<Peer>()
+  const leases = new InteractionLeases()
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
@@ -113,6 +116,7 @@ export function createRoomService(options: Options) {
     peer.socket.send(JSON.stringify(message))
   }
   function drop(peer: Peer) {
+    leases.removeHolder(peer.id)
     peer.closed = true
     peer.session = undefined
     peers.delete(peer)
@@ -200,7 +204,7 @@ export function createRoomService(options: Options) {
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
-    socket.on('close', () => { clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('close', () => { leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
       if (peer.closed || binary) { drop(peer); return }
@@ -249,17 +253,43 @@ export function createRoomService(options: Options) {
           if (peer.closed) return
           const db = await refresh(session)
           // A revoked membership or reference must not be allowed to mutate.
-          await db.read(session.roomId, session.actor.id)
+          const current = await db.read(session.roomId, session.actor.id)
           if (message?.type === 'sync') {
             exact(message, ['type'])
             snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
           } else if (message?.type === 'commit') {
             const cmd = exact(message, ['type', 'edit'])
             await db.commit(session.roomId, cmd.edit, session.actor.id)
+            leases.invalidate(session.roomId)
             await distribute(session.roomId)
           } else if (message?.type === 'restore') {
             const cmd = exact(message, ['type', 'revision', 'baseRevision'])
             await db.restore(session.roomId, cmd.revision, cmd.baseRevision, session.actor.id)
+            leases.invalidate(session.roomId)
+            await distribute(session.roomId)
+          } else if (message?.type === 'hold') {
+            const cmd = exact(message, ['type', 'objectId', 'baseRevision'])
+            const role = roomRole(current.access, session.actor.id)
+            const object = current.scene.objects.find(o => o.id === cmd.objectId)
+            if ((role !== 'owner' && role !== 'editor') || object?.interaction !== 'move') fail('forbidden', 'Movable editor object required')
+            if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
+            const until = leases.claim(session.roomId, object!.id, peer.id, current.revision, Date.now())
+            send(peer, { type: 'held', objectId: object!.id, revision: current.revision, until })
+          } else if (message?.type === 'release') {
+            const cmd = exact(message, ['type', 'objectId'])
+            if (typeof cmd.objectId !== 'string') fail('invalid', 'Invalid object')
+            leases.release(session.roomId, cmd.objectId, peer.id)
+            send(peer, { type: 'released', objectId: cmd.objectId })
+          } else if (message?.type === 'move') {
+            const cmd = exact(message, ['type', 'objectId', 'baseRevision', 'position'])
+            if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
+            const target = moveTarget(current, session.actor.id, cmd.objectId, cmd.position)
+            leases.require(session.roomId, target.object.id, peer.id, current.revision, Date.now())
+            const objects = current.scene.objects.map(o => o.id === target.object.id
+              ? { ...o, transform: { ...o.transform, position: target.position } } : o)
+            await db.commit(session.roomId, { baseRevision: current.revision, name: current.name,
+              access: current.access, scene: { ...current.scene, objects } }, session.actor.id)
+            leases.invalidate(session.roomId)
             await distribute(session.roomId)
           } else fail('invalid', 'Unknown command')
         })
@@ -295,6 +325,7 @@ export function createRoomService(options: Options) {
   presence.unref()
   const heartbeat = setInterval(() => {
     expireTickets()
+    leases.prune(Date.now())
     for (const peer of peers) {
       if (peer.socket.readyState !== WebSocket.OPEN) continue
       if (!peer.alive) { peer.socket.terminate(); continue }
