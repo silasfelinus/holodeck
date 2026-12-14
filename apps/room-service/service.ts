@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { SceneStore } from '../../packages/scene-protocol/store.ts'
 import { roomIdentifier, SceneError } from '../../packages/scene-protocol/index.ts'
+import { parseChatSend } from '../../packages/scene-protocol/chat.ts'
 import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
@@ -23,7 +24,7 @@ type Options = {
   heartbeatMs?: number
 }
 type Session = { actor: Principal; bearer: string; roomId: string; until: number }
-type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -199,7 +200,7 @@ export function createRoomService(options: Options) {
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
   })
   wss.on('connection', socket => {
-    const peer: Peer = { id: randomBytes(16).toString('hex'), subscribed: false, lastPoseAt: 0, socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
+    const peer: Peer = { id: randomBytes(16).toString('hex'), subscribed: false, lastPoseAt: 0, lastChatAt: 0, socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
     peers.add(peer)
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
@@ -226,9 +227,15 @@ export function createRoomService(options: Options) {
           return
         }
       }
-      if (peer.busy) { send(peer, { type: 'error', code: 'busy' }); return }
+      if (peer.busy) {
+        let scope: string | undefined
+        try { if (JSON.parse(raw.toString())?.type === 'chat-send') scope = 'chat' } catch { /* invalid command */ }
+        send(peer, { type: 'error', code: 'busy', ...(scope ? { scope } : {}) })
+        return
+      }
       peer.busy = true
       let interactionCommand = false
+      let chatCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -256,7 +263,30 @@ export function createRoomService(options: Options) {
           // A revoked membership or reference must not be allowed to mutate.
           const current = await db.read(session.roomId, session.actor.id)
           interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
-          if (message?.type === 'sync') {
+          chatCommand = message?.type === 'chat-send'
+          if (chatCommand) {
+            let command: ReturnType<typeof parseChatSend>
+            try { command = parseChatSend(message) } catch { return fail('invalid', 'Invalid chat message') }
+            const now = Date.now()
+            if (now - peer.lastChatAt < 1000) fail('conflict', 'Chat rate limit')
+            peer.lastChatAt = now
+            const frame = { type: 'chat', roomId: session.roomId, id: randomBytes(16).toString('hex'),
+              senderId: session.actor.id, peerId: peer.id, sentAt: now, text: command.text }
+            // Revalidate every recipient before sending private text. No disk,
+            // public Chat API, history replay, or client-chosen routing.
+            await Promise.all([...peers].filter(p => p !== peer && p.session?.roomId === session.roomId).map(async recipient => {
+              try {
+                const membership = recipient.session!
+                const recipientStore = await refresh(membership)
+                await recipientStore.read(session.roomId, membership.actor.id)
+                if (recipient.session === membership) send(recipient, frame)
+              } catch { drop(recipient) }
+            }))
+            if (peer.session === session) {
+              send(peer, frame)
+              send(peer, { type: 'chat-ack', nonce: command.nonce })
+            }
+          } else if (message?.type === 'sync') {
             exact(message, ['type'])
             snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
           } else if (message?.type === 'commit') {
@@ -298,7 +328,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : {}) })
       } finally { peer.busy = false }
     })
   })
