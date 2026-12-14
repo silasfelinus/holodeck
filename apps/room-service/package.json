@@ -1,0 +1,16 @@
+{
+  "name": "@holodeck/room-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node main.ts",
+    "test": "node --test tests/room-service.integration.ts"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}

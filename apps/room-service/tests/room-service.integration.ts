@@ -1,0 +1,145 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
+import { kindRobotsAdapter } from '../../../packages/kr-adapter/index.ts'
+import { createRoomService } from '../service.ts'
+
+const origin = 'http://127.0.0.1:3000'
+const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
+const OTHER = '23d1ce24-2894-4fb7-a527-858a63c613fc'
+const identity = (id: number) => 'mock.jwt.' + id
+const active = new Set([1, 2, 3, 4])
+const allowed = new Set([1, 2, 3, 4])
+const mockFetch: typeof fetch = async (input, init) => {
+  const url = new URL(String(input))
+  assert.equal(url.origin, 'https://kr.example.test')
+  assert.equal(init?.redirect, 'error')
+  const bearer = new Headers(init?.headers).get('authorization')
+  const actor = Number(bearer?.split('.').at(-1))
+  if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
+  if (url.pathname === '/api/users/me') return Response.json({ success: true, data: {
+    id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
+    roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
+  } })
+  if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
+    success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
+  })
+  return Response.json({ success: false }, { status: 403 })
+}
+function draft(roomId = ROOM) {
+  return { schemaVersion: 1, roomId, locationId: 42, name: 'Threshold',
+    access: { ownerId: 1, editors: [2], viewers: [3] },
+    scene: { spawn: { position: [0, 1.6, 0], rotation: [0, 0, 0, 1] },
+      environment: { background: '#123456', ambient: 0.5 }, lights: [], objects: [] } }
+}
+function edit(snapshot: any, name: string) {
+  return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
+}
+async function launch(root: string) {
+  const service = createRoomService({ root, origins: [origin],
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000 })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  async function post(path: string, actor: number, body: unknown = {}, from = origin) {
+    return fetch(base + path, { method: 'POST', headers: { Origin: from,
+      Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) })
+  }
+  async function ticket(actor: number, room = ROOM) {
+    const response = await post('/rooms/' + room + '/ticket', actor)
+    assert.equal(response.status, 200)
+    return (await response.json()).ticket
+  }
+  async function connect(token: string) {
+    const ws = new WebSocket(base.replace('http:', 'ws:') + '/socket', { origin })
+    const messages: any[] = []
+    ws.on('message', raw => messages.push(JSON.parse(raw.toString())))
+    await once(ws, 'open')
+    ws.send(JSON.stringify({ type: 'join', ticket: token }))
+    return { ws, messages, send: (value: unknown) => ws.send(JSON.stringify(value)) }
+  }
+  return { service, base, post, ticket, connect }
+}
+async function until<T>(predicate: () => T | undefined, message: string): Promise<T> {
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    const result = predicate()
+    if (result !== undefined && result !== false) return result
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error(message)
+}
+const revision = (peer: { messages: any[] }, rev: number) =>
+  peer.messages.find(m => m.snapshot?.revision === rev)?.snapshot
+
+test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-service-'))
+  let run = await launch(root)
+  try {
+    assert.equal((await fetch(run.base + '/health')).status, 200)
+    assert.equal((await run.post('/rooms', 1, draft(), 'https://foreign.test')).status, 403)
+    assert.equal((await run.post('/rooms', 2, draft())).status, 403)
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms/' + ROOM + '/ticket', 4)).status, 403)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    const firstTicket = await run.ticket(1)
+    const owner = await run.connect(firstTicket)
+    const s1 = await until(() => revision(owner, 1), 'owner join')
+    const replay = await run.connect(firstTicket)
+    await until(() => replay.ws.readyState === WebSocket.CLOSED, 'replay denied')
+    const viewer = await run.connect(await run.ticket(3))
+    const editor = await run.connect(await run.ticket(2))
+    const isolated = await run.connect(await run.ticket(1, OTHER))
+    await until(() => revision(viewer, 1), 'viewer join')
+    await until(() => revision(editor, 1), 'editor join')
+    await until(() => revision(isolated, 1), 'other room join')
+    viewer.send({ type: 'commit', edit: edit(s1, 'Not allowed') })
+    await until(() => viewer.messages.find(m => m.code === 'forbidden'), 'viewer denied')
+    owner.send({ type: 'commit', edit: edit(s1, 'Shared') })
+    const s2 = await until(() => revision(owner, 2), 'owner revision')
+    assert.deepEqual(await until(() => revision(editor, 2), 'editor revision'), s2)
+    assert.deepEqual(await until(() => revision(viewer, 2), 'viewer revision'), s2)
+    assert.equal(revision(isolated, 2), undefined)
+    editor.send({ type: 'commit', edit: edit(s1, 'Stale') })
+    await until(() => editor.messages.find(m => m.code === 'conflict'), 'stale conflict')
+    owner.send({ type: 'commit', edit: { ...edit(s2, 'Private'), access: { ownerId: 1, editors: [2], viewers: [] } } })
+    await until(() => revision(owner, 3), 'owner ACL revision')
+    await until(() => viewer.ws.readyState === WebSocket.CLOSED, 'revoked viewer disconnected')
+    assert.equal(revision(viewer, 3), undefined)
+    allowed.delete(2)
+    await until(() => editor.ws.readyState === WebSocket.CLOSED, 'catalog revocation disconnected')
+    await run.service.close()
+    run = await launch(root)
+    const rejoined = await run.connect(await run.ticket(1))
+    const s3 = await until(() => revision(rejoined, 3), 'restart snapshot')
+    assert.equal(s3.name, 'Private')
+    rejoined.send({ type: 'restore', revision: 1, baseRevision: 3 })
+    const s4 = await until(() => revision(rejoined, 4), 'restore')
+    assert.equal(s4.name, 'Threshold')
+    assert.deepEqual(s4.access.viewers, [])
+  } finally {
+    allowed.add(2)
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('adapter rejects nonhuman credentials, nonfamily users and unimplemented assets', async () => {
+  const adapter = kindRobotsAdapter('https://kr.example.test', mockFetch)
+  assert.deepEqual(await adapter.identify(identity(1)), { id: 1, admin: true })
+  assert.equal(await adapter.identify(identity(4)), null)
+  assert.equal(await adapter.identify('not-a-jwt'), null)
+  assert.equal(await adapter.authorize(identity(1), { kind: 'asset', id: 'asset', revision: 1 }), false)
+  assert.equal(await adapter.authorize(identity(1), { kind: 'location', id: 99 }), false)
+  const denied = kindRobotsAdapter('https://kr.example.test', async () => Response.json({
+    success: true, data: { id: 1, authKind: 'agent-credential', isServerKey: false,
+      isActive: true, roles: ['ADMIN'], isAdmin: true },
+  }))
+  assert.equal(await denied.identify(identity(1)), null)
+  assert.throws(() => kindRobotsAdapter('http://kr.example.test'))
+})

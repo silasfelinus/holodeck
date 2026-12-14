@@ -12,7 +12,7 @@ Owner-approved starting direction, 2026-12-12 PT. Canonical scope and task statu
 | packages/kr-adapter/ | Narrow authenticated Kind Robots integration contracts |
 | tools/ | Offline runtime asset validation and test fixtures (no production assets) |
 
-These directories are reserved, not implemented. Choose actual packages, transports, persistence and dependencies after the roadmap audit and prototype; avoid introducing unnecessary framework infrastructure before measuring.
+The client, scene protocol and room service are implemented. See [scene protocol](scene-protocol.md) and [private room service](room-service.md) for the current v1 storage and transport contracts. Asset authorization remains fail-closed until its Kind Robots catalog exists.
 
 ## Trust and ownership
 
