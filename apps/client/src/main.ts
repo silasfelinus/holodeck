@@ -151,6 +151,8 @@ async function start() {
   const rotation = (q: [number, number, number, number]) =>
     new Quaternion(-q[0], -q[1], q[2], q[3])
   function spawn(pose?: Pose) {
+    camera.cameraDirection.set(0, 0, 0)
+    camera.cameraRotation.set(0, 0)
     if (!pose) {
       camera.position.set(0, 1.65, -6)
       camera.setTarget(new Vector3(0, 1.65, 2))
