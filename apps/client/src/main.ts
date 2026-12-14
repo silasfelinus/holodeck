@@ -308,12 +308,12 @@ async function start() {
       floorMeshes: [floor],
       disableDefaultUI: true,
       disableHandTracking: true,
-      teleportationOptions: { rotationAngle: Math.PI / 6 },
       inputOptions: {
         disableOnlineControllerRepository: true,
         doNotLoadControllerMeshes: true,
       },
     })
+    if (xr.teleportation) xr.teleportation.rotationAngle = Math.PI / 6
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
