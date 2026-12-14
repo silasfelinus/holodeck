@@ -1,4 +1,6 @@
 import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/index'
+import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
+import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot } from '../../../packages/scene-protocol/index'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'denied' | 'disconnected'
@@ -20,9 +22,20 @@ export class RoomConnection {
   private generation = 0
   private failures = 0
   private revision = 0
+  private sequence = 0
+  private lastPoseAt = 0
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
-    private readonly state: (status: ConnectionState) => void) {}
+    private readonly state: (status: ConnectionState) => void,
+    private readonly presence: (frame: PresenceFrame | null) => void = () => {}) {}
+
+  sendPose(pose: PlayerPose) {
+    const now = performance.now()
+    if (!this.revision || !this.socket || this.socket.readyState !== WebSocket.OPEN ||
+        this.socket.bufferedAmount > 64 * 1024 || now - this.lastPoseAt < 100) return
+    this.lastPoseAt = now
+    this.socket.send(JSON.stringify({ type: 'pose', revision: this.revision, sequence: ++this.sequence, pose }))
+  }
 
   connect(endpoint: string, room: string, bearer: string) {
     const origin = serviceOrigin(endpoint)
@@ -46,14 +59,18 @@ export class RoomConnection {
     }
     this.socket = undefined
     this.revision = 0
+    this.sequence = 0
+    this.presence(null)
     this.update(null)
     this.state('disconnected')
   }
 
   private retry(generation: number) {
     if (generation !== this.generation || !this.credentials) return
+    this.presence(null)
     this.update(null)
     this.revision = 0
+    this.sequence = 0
     if (++this.failures > 5) {
       this.disconnect()
       return
@@ -109,11 +126,17 @@ export class RoomConnection {
             if (data.code === 'forbidden') this.deny()
             return
           }
+          if (data.type === 'presence') {
+            const frame = parsePresenceFrame(data)
+            if (this.revision && frame.revision === this.revision) this.presence(frame)
+            return
+          }
           if (data.type !== 'snapshot' && data.type !== 'revision') throw new Error('Invalid message')
           const snapshot = parseSnapshot(data.snapshot)
           if (snapshot.roomId !== credentials.room) throw new Error('Cross-room message')
           if (!this.revision && data.type !== 'snapshot') throw new Error('Initial snapshot required')
           if (snapshot.revision <= this.revision) return
+          this.presence(null)
           this.revision = snapshot.revision
           this.update(snapshot)
           this.failures = 0

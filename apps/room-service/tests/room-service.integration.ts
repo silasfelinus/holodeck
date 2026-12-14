@@ -25,6 +25,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
+  if (url.pathname === '/api/characters/9' && allowed.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
     success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
   })
@@ -142,4 +143,82 @@ test('adapter rejects nonhuman credentials, nonfamily users and unimplemented as
   }))
   assert.equal(await denied.identify(identity(1)), null)
   assert.throws(() => kindRobotsAdapter('http://kr.example.test'))
+})
+
+test('ephemeral room presence rejects stale, spoofed and cross-room poses', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-presence-'))
+  const run = await launch(root)
+  const head = { position: [1, 1.6, 2], rotation: [0, 0, 0, 1] }
+  const pose = { mode: 'desktop', head, left: null, right: null }
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    const a = await run.connect(await run.ticket(1))
+    const b = await run.connect(await run.ticket(2))
+    const c = await run.connect(await run.ticket(1, OTHER))
+    for (const peer of [a, b, c]) await until(() => revision(peer, 1), 'joined')
+    for (const peer of [a, b, c]) peer.send({ type: 'pose', revision: 1, sequence: 1, pose })
+    const roster = await until(() => a.messages.find(m => m.type === 'presence' && m.players.length === 1), 'same-room peer')
+    assert.equal(roster.players[0].sequence, 1)
+    assert.notEqual(roster.self, roster.players[0].id)
+    assert.deepEqual(roster.players[0].pose, pose)
+    const isolated = await until(() => c.messages.find(m => m.type === 'presence'), 'isolated roster')
+    assert.deepEqual(isolated.players, [])
+    await new Promise(resolve => setTimeout(resolve, 110))
+    b.send({ type: 'pose', revision: 1, sequence: 3, pose: { ...pose, head: { ...head, position: [3, 1.6, 2] } } })
+    await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.sequence === 3)), 'newest pose')
+    await new Promise(resolve => setTimeout(resolve, 110))
+    b.send({ type: 'pose', revision: 1, sequence: 2, pose })
+    b.send({ type: 'pose', revision: 2, sequence: 4, pose })
+    b.send({ type: 'pose', revision: 1, sequence: 5, pose, id: roster.self })
+    await new Promise(resolve => setTimeout(resolve, 250))
+    const last = a.messages.filter(m => m.type === 'presence').at(-1)
+    assert.equal(last.players[0].sequence, 3)
+    b.ws.terminate()
+    await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'peer leaves')
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('movable objects have exclusive leases, collision and durable revision authority', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-interaction-'))
+  const run = await launch(root)
+  try {
+    const room = draft()
+    const actor = (id: string, x: number, interaction: string) => ({
+      id, kind: 'character', asset: null, characterId: 9,
+      transform: { position: [x, 0.8, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      collision: true, interaction,
+    })
+    room.scene.objects = [actor('movable', 0, 'move'), actor('obstacle', 5, 'inspect')] as any
+    assert.equal((await run.post('/rooms', 1, room)).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    const viewer = await run.connect(await run.ticket(3))
+    for (const peer of [owner, editor, viewer]) await until(() => revision(peer, 1), 'joined')
+    const hold = { type: 'hold', objectId: 'movable', baseRevision: 1 }
+    viewer.send(hold)
+    await until(() => viewer.messages.find(m => m.code === 'forbidden'), 'viewer denied')
+    owner.send(hold)
+    await until(() => owner.messages.find(m => m.type === 'held'), 'owner hold')
+    editor.send(hold)
+    await until(() => editor.messages.find(m => m.code === 'conflict'), 'exclusive lease')
+    owner.send({ type: 'move', objectId: 'movable', baseRevision: 1, position: [5, 0.8, 0] })
+    await until(() => owner.messages.find(m => m.code === 'conflict'), 'collision')
+    owner.send({ type: 'move', objectId: 'movable', baseRevision: 1, position: [-4, 0.8, 0] })
+    const changed = await until(() => revision(editor, 2), 'durable move')
+    assert.deepEqual(changed.scene.objects[0].transform.position, [-4, 0.8, 0])
+    assert.deepEqual(await until(() => revision(viewer, 2), 'viewer update'), changed)
+    editor.send({ ...hold, baseRevision: 2 })
+    await until(() => editor.messages.find(m => m.type === 'held'), 'new revision lease')
+    editor.ws.terminate()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    owner.send({ ...hold, baseRevision: 2 })
+    await until(() => owner.messages.find(m => m.type === 'held' && m.revision === 2), 'disconnect releases')
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
