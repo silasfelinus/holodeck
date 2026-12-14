@@ -31,7 +31,10 @@ export function moveTarget(snapshot: Snapshot, actor: number, objectId: unknown,
 type Lease = { holder: string; revision: number; until: number }
 export class InteractionLeases {
   private readonly rooms = new Map<string, Map<string, Lease>>()
-  constructor(private readonly ttl = 5000) {}
+  private readonly ttl: number
+  constructor(ttl = 5000) {
+    this.ttl = ttl
+  }
   claim(room: string, object: string, holder: string, revision: number, now: number) {
     const leases = this.rooms.get(room) ?? new Map<string, Lease>()
     const previous = leases.get(object)
