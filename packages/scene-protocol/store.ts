@@ -1,0 +1,108 @@
+// Local append-only snapshot store; callers supply authenticated actor and
+// a fail-closed catalog authorization callback. No network or production writes.
+import { randomUUID } from 'node:crypto'
+import { link, mkdir, open, readFile, readdir, unlink } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { parseDraft, parseRevision, parseSnapshot, references, roomIdentifier, roomRole, SceneError } from './index.ts'
+import type { Reference, Snapshot } from './index.ts'
+
+type Authorize = (actor: number, reference: Reference) => Promise<boolean>
+const MAX_BYTES = 1024 * 1024
+function code(err: unknown) { return (err as NodeJS.ErrnoException)?.code }
+function fail(code: SceneError['code'], message: string): never { throw new SceneError(code, message) }
+
+export class SceneStore {
+  readonly root: string
+  readonly authorize: Authorize
+  constructor(root: string, authorize: Authorize) {
+    if (!root.trim() || typeof authorize !== 'function') fail('invalid', 'Storage and catalog authorization required')
+    this.root = resolve(root)
+    this.authorize = authorize
+  }
+  async #checkReferences(snapshot: Snapshot, actor: number) {
+    for (const ref of references(snapshot)) {
+      if (await this.authorize(actor, ref) !== true) fail('forbidden', 'Catalog reference not authorized')
+    }
+  }
+  #dir(id: string) { return join(this.root, roomIdentifier(id)) }
+  #file(id: string, rev: number) { return join(this.#dir(id), String(rev) + '.json') }
+  async #load(id: string, revision: number): Promise<Snapshot> {
+    try {
+      const bytes = await readFile(this.#file(id, revision))
+      if (bytes.length > MAX_BYTES) fail('corrupt', 'Snapshot too large')
+      const snapshot = parseSnapshot(JSON.parse(bytes.toString('utf8')))
+      if (snapshot.roomId !== id || snapshot.revision !== revision) fail('corrupt', 'Snapshot identity mismatch')
+      return snapshot
+    } catch (error) {
+      if (code(error) === 'ENOENT') fail('not-found', 'Room revision not found')
+      if (error instanceof SceneError && error.code === 'corrupt') throw error
+      fail('corrupt', 'Invalid stored snapshot')
+    }
+  }
+  async #latest(id: string): Promise<Snapshot> {
+    let names: string[]
+    try { names = await readdir(this.#dir(id)) }
+    catch (error) { if (code(error) === 'ENOENT') fail('not-found', 'Room not found'); throw error }
+    const revisions = names.filter(name => /^[1-9]\d*\.json$/.test(name))
+      .map(name => Number(name.slice(0, -5))).sort((a, b) => a - b)
+    if (!revisions.length) fail('not-found', 'Room not found')
+    if (revisions.some((rev, i) => !Number.isSafeInteger(rev) || rev !== i + 1)) fail('corrupt', 'Incomplete revision history')
+    return this.#load(id, revisions[revisions.length - 1]!)
+  }
+  async #publish(snapshot: Snapshot) {
+    const bytes = Buffer.from(JSON.stringify(snapshot) + '\n')
+    if (bytes.length > MAX_BYTES) fail('invalid', 'Snapshot exceeds byte budget')
+    const dir = this.#dir(snapshot.roomId)
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    const pending = join(dir, '.pending-' + randomUUID())
+    const handle = await open(pending, 'wx', 0o600)
+    try {
+      try { await handle.writeFile(bytes); await handle.sync() } finally { await handle.close() }
+      // Hard link publishes complete bytes without replacing an existing revision.
+      // A second process using the same base loses this exclusive race.
+      try { await link(pending, this.#file(snapshot.roomId, snapshot.revision)) }
+      catch (error) { if (code(error) === 'EEXIST') fail('conflict', 'Revision changed'); throw error }
+    } finally { await unlink(pending).catch(() => {}) }
+    return snapshot
+  }
+  async create(input: unknown, actor: number): Promise<Snapshot> {
+    const draft = parseDraft(input)
+    if (roomRole(draft.access, actor) !== 'owner') fail('forbidden', 'Owner must be the authenticated actor')
+    const snapshot = parseSnapshot({ ...draft, revision: 1, parentRevision: null,
+      authoredBy: actor, createdAt: new Date().toISOString() })
+    await this.#checkReferences(snapshot, actor)
+    return this.#publish(snapshot)
+  }
+  async read(roomId: string, actor: number, revision?: number): Promise<Snapshot> {
+    const current = await this.#latest(roomId)
+    // Current ACL governs historical reads, so revocation applies to all versions.
+    if (!roomRole(current.access, actor)) fail('forbidden', 'Room membership required')
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) fail('invalid', 'Invalid revision')
+    const snapshot = revision === undefined || revision === current.revision
+      ? current : await this.#load(roomId, revision)
+    await this.#checkReferences(snapshot, actor)
+    return snapshot
+  }
+  async commit(roomId: string, input: unknown, actor: number): Promise<Snapshot> {
+    const current = await this.#latest(roomId)
+    const role = roomRole(current.access, actor)
+    if (role !== 'owner' && role !== 'editor') fail('forbidden', 'Editor membership required')
+    const edit = parseRevision(input)
+    if (edit.baseRevision !== current.revision) fail('conflict', 'Revision changed')
+    if (edit.access.ownerId !== current.access.ownerId) fail('forbidden', 'Owner transfer is not supported')
+    if (role !== 'owner' && JSON.stringify(edit.access) !== JSON.stringify(current.access)) fail('forbidden', 'Only owner may change membership')
+    const snapshot = parseSnapshot({ schemaVersion: 1, roomId: current.roomId,
+      locationId: current.locationId, name: edit.name, access: edit.access, scene: edit.scene,
+      revision: current.revision + 1, parentRevision: current.revision,
+      authoredBy: actor, createdAt: new Date().toISOString() })
+    await this.#checkReferences(snapshot, actor)
+    return this.#publish(snapshot)
+  }
+  async restore(roomId: string, revision: number, baseRevision: number, actor: number): Promise<Snapshot> {
+    const current = await this.read(roomId, actor)
+    if (baseRevision !== current.revision) fail('conflict', 'Revision changed')
+    const old = await this.read(roomId, actor, revision)
+    // Restore content only, never historical authorization or identity.
+    return this.commit(roomId, { baseRevision, name: old.name, access: current.access, scene: old.scene }, actor)
+  }
+}

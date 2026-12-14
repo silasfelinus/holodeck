@@ -1,0 +1,93 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseDraft, parseScene, parseSnapshot, SceneError } from '../packages/scene-protocol/index.ts'
+import { SceneStore } from '../packages/scene-protocol/store.ts'
+import type { RoomDraft, Snapshot } from '../packages/scene-protocol/index.ts'
+
+const ROOM = 'b9d1ce24-2894-4fb7-a527-858a63c613fc'
+function draft(): RoomDraft {
+  return { schemaVersion: 1, roomId: ROOM, locationId: 42, name: 'Threshold',
+    access: { ownerId: 1, editors: [2], viewers: [3] },
+    scene: { spawn: { position: [0, 1.6, 0], rotation: [0, 0, 0, 1] },
+      environment: { background: '#123456', ambient: 0.5 }, lights: [],
+      objects: [{ id: 'orb', kind: 'prop', asset: { id: 'orb-asset', revision: 2 },
+        characterId: null, transform: { position: [0, 1, 2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        collision: true, interaction: 'move' }] } }
+}
+function edit(s: Snapshot, name = 'Revised') {
+  return { baseRevision: s.revision, name, access: s.access, scene: s.scene }
+}
+function isCode(code: SceneError['code']) { return (err: unknown) => err instanceof SceneError && err.code === code }
+test('strict engine-neutral schema rejects paths, unknown fields and unsafe transforms', () => {
+  const d = draft()
+  assert.deepEqual(parseDraft(d), d)
+  assert.throws(() => parseDraft({ ...d, roomId: '../escape' }), isCode('invalid'))
+  assert.throws(() => parseDraft({ ...d, schemaVersion: 2 }), isCode('invalid'))
+  assert.throws(() => parseScene({ ...d.scene, script: 'eval()' }), isCode('invalid'))
+  const o = d.scene.objects[0]!
+  for (const invalid of [
+    { ...o, asset: { id: '../mesh.glb', revision: 1 } },
+    { ...o, transform: { ...o.transform, scale: [0, 1, 1] } },
+    { ...o, transform: { ...o.transform, rotation: [0, 0, 0, 0] } },
+    { ...o, transform: { ...o.transform, position: [Infinity, 0, 0] } },
+    { ...o, interaction: 'execute' },
+  ]) assert.throws(() => parseScene({ ...d.scene, objects: [invalid] }), isCode('invalid'))
+  assert.throws(() => parseScene({ ...d.scene, objects: [o, o] }), isCode('invalid'))
+  assert.throws(() => parseDraft({ ...d, access: { ownerId: 1, editors: [1], viewers: [] } }), isCode('invalid'))
+  assert.throws(() => parseSnapshot({ ...d, revision: 2, parentRevision: null, authoredBy: 1, createdAt: new Date().toISOString() }), isCode('invalid'))
+})
+test('append-only versions survive restart, stale writes and restore without reverting ACL', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-scene-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    const s1 = await a.create(draft(), 1)
+    assert.equal(s1.revision, 1)
+    await assert.rejects(a.create(draft(), 1), isCode('conflict'))
+    const s2 = await a.commit(ROOM, edit(s1), 2)
+    assert.equal(s2.authoredBy, 2)
+    await assert.rejects(a.commit(ROOM, edit(s1), 1), isCode('conflict'))
+    const b = new SceneStore(root, async () => true)
+    assert.deepEqual(await b.read(ROOM, 3), s2)
+    assert.deepEqual(await b.read(ROOM, 1, 1), s1)
+    const s3 = await b.commit(ROOM, { ...edit(s2), access: { ownerId: 1, editors: [2], viewers: [] } }, 1)
+    await assert.rejects(b.read(ROOM, 3, 1), isCode('forbidden'))
+    const s4 = await b.restore(ROOM, 1, s3.revision, 1)
+    assert.equal(s4.revision, 4)
+    assert.equal(s4.name, s1.name)
+    assert.deepEqual(s4.access, s3.access)
+    assert.deepEqual(await b.read(ROOM, 1, 2), s2)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+test('membership, catalog authorization and immutable identity are enforced', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-scene-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    await assert.rejects(a.create(draft(), 2), isCode('forbidden'))
+    const s = await a.create(draft(), 1)
+    await assert.rejects(a.commit(ROOM, edit(s), 3), isCode('forbidden'))
+    await assert.rejects(a.commit(ROOM, { ...edit(s), access: { ownerId: 1, editors: [2, 4], viewers: [3] } }, 2), isCode('forbidden'))
+    await assert.rejects(a.commit(ROOM, { ...edit(s), locationId: 99 }, 1), isCode('invalid'))
+    const deny = new SceneStore(root, async (_actor, ref) => ref.kind !== 'asset')
+    await assert.rejects(deny.read(ROOM, 1), isCode('forbidden'))
+    await assert.rejects(deny.commit(ROOM, edit(s), 1), isCode('forbidden'))
+    assert.equal((await a.read(ROOM, 1)).revision, 1)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+test('concurrent stores cannot overwrite a revision; corrupt history fails closed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-scene-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    const b = new SceneStore(root, async () => true)
+    const s = await a.create(draft(), 1)
+    const outcomes = await Promise.allSettled([a.commit(ROOM, edit(s, 'A'), 1), b.commit(ROOM, edit(s, 'B'), 2)])
+    assert.equal(outcomes.filter(x => x.status === 'fulfilled').length, 1)
+    const failure = outcomes.find(x => x.status === 'rejected')
+    assert.ok(failure && isCode('conflict')(failure.reason))
+    assert.equal((await a.read(ROOM, 1)).revision, 2)
+    await writeFile(join(root, ROOM, '4.json'), '{}')
+    await assert.rejects(a.read(ROOM, 1), isCode('corrupt'))
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
