@@ -1,0 +1,287 @@
+import { randomBytes } from 'node:crypto'
+import { createServer as httpServer } from 'node:http'
+import { createServer as httpsServer } from 'node:https'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { WebSocketServer, WebSocket } from 'ws'
+import { SceneStore } from '../../packages/scene-protocol/store.ts'
+import { roomIdentifier, SceneError } from '../../packages/scene-protocol/index.ts'
+import type { Snapshot } from '../../packages/scene-protocol/index.ts'
+import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
+
+const LIMIT = 1024 * 1024
+type Options = {
+  root: string
+  origins: string[]
+  identity: IdentityAdapter
+  tls?: { key: Buffer; cert: Buffer }
+  ticketMs?: number
+  sessionMs?: number
+  heartbeatMs?: number
+}
+type Session = { actor: Principal; bearer: string; roomId: string; until: number }
+type Peer = { socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; closed: boolean }
+const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
+
+function exact(value: unknown, keys: string[]): Record<string, any> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== keys.length || keys.some(k => !Object.hasOwn(value, k))) {
+    fail('invalid', 'Invalid command')
+  }
+  return value as Record<string, any>
+}
+function respond(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff' })
+  res.end(JSON.stringify(data))
+}
+async function readBody(req: IncomingMessage) {
+  let size = 0
+  const chunks: Buffer[] = []
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > LIMIT) { req.destroy(); fail('invalid', 'Request too large') }
+    chunks.push(Buffer.from(chunk))
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+  catch { fail('invalid', 'Invalid JSON') }
+}
+function bearerOf(req: IncomingMessage) {
+  const match = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')
+  if (!match || match[1]!.length > 8192) fail('forbidden', 'Authentication required')
+  return match[1]!
+}
+function publicCode(error: unknown) {
+  return error instanceof SceneError ? error.code : 'unavailable'
+}
+function httpStatus(error: unknown) {
+  return ({ invalid: 400, forbidden: 403, conflict: 409, 'not-found': 404,
+    corrupt: 503, unavailable: 503 })[publicCode(error)]
+}
+
+export function createRoomService(options: Options) {
+  const origins = new Set(options.origins.map(value => {
+    const url = new URL(value)
+    if (value !== url.origin || (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+      throw new Error('Expected exact HTTPS or loopback origins')
+    }
+    return value
+  }))
+  if (!origins.size) throw new Error('At least one trusted origin is required')
+  const ticketMs = options.ticketMs ?? 60_000
+  const sessionMs = options.sessionMs ?? 5 * 60_000
+  const heartbeatMs = options.heartbeatMs ?? 15_000
+  if (![ticketMs, sessionMs, heartbeatMs].every(x => Number.isSafeInteger(x) && x > 0)) {
+    throw new Error('Invalid time limits')
+  }
+  const tickets = new Map<string, Session>()
+  const peers = new Set<Peer>()
+  const roomQueues = new Map<string, Promise<unknown>>()
+  let closing = false
+  let requests = 0
+
+  function store(session: Session) {
+    return new SceneStore(options.root, (actor, ref) =>
+      actor === session.actor.id ? options.identity.authorize(session.bearer, ref) : Promise.resolve(false))
+  }
+  async function authenticate(bearer: string) {
+    const actor = await options.identity.identify(bearer)
+    if (!actor) fail('forbidden', 'Authentication required')
+    return actor!
+  }
+  async function refresh(session: Session) {
+    if (Date.now() >= session.until) fail('forbidden', 'Session expired')
+    const actor = await authenticate(session.bearer)
+    if (actor.id !== session.actor.id) fail('forbidden', 'Identity changed')
+    session.actor = actor
+    return store(session)
+  }
+  function serialize<T>(roomId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = roomQueues.get(roomId) ?? Promise.resolve()
+    const next = previous.catch(() => {}).then(fn)
+    roomQueues.set(roomId, next)
+    void next.finally(() => {
+      if (roomQueues.get(roomId) === next) roomQueues.delete(roomId)
+    }).catch(() => {})
+    return next
+  }
+  function send(peer: Peer, message: unknown) {
+    if (peer.closed || peer.socket.readyState !== WebSocket.OPEN) return
+    if (peer.socket.bufferedAmount > LIMIT * 2) { peer.socket.terminate(); return }
+    peer.socket.send(JSON.stringify(message))
+  }
+  function drop(peer: Peer) {
+    peer.closed = true
+    peer.session = undefined
+    peers.delete(peer)
+    peer.socket.close(1008, 'Session ended')
+  }
+  function snapshot(peer: Peer, value: Snapshot, type: 'snapshot' | 'revision', force = false) {
+    if (!force && value.revision <= peer.revision) return
+    peer.revision = value.revision
+    send(peer, { type, snapshot: value })
+  }
+  async function distribute(roomId: string) {
+    // Never forward the editor's authorized snapshot to another user blindly.
+    await Promise.all([...peers].filter(p => p.session?.roomId === roomId).map(async peer => {
+      try {
+        const session = peer.session!
+        const db = await refresh(session)
+        const latest = await db.read(roomId, session.actor.id)
+        snapshot(peer, latest, 'revision')
+      } catch { drop(peer) }
+    }))
+  }
+  function expireTickets() {
+    for (const [token, s] of tickets) if (s.until <= Date.now()) tickets.delete(token)
+  }
+  async function handler(req: IncomingMessage, res: ServerResponse) {
+    const url = req.url ?? ''
+    const origin = req.headers.origin
+    if (req.method === 'GET' && url === '/health') {
+      respond(res, closing ? 503 : 200, { ok: !closing, protocol: 1 })
+      return
+    }
+    if (!origin || !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.writeHead(204); res.end(); return
+    }
+    if (req.method !== 'POST' || closing) { respond(res, 404, { error: 'not-found' }); return }
+    const match = /^\/rooms\/([0-9a-f-]+)\/ticket$/.exec(url)
+    if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
+    if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
+    requests++
+    try {
+      const bearer = bearerOf(req)
+      const actor = await authenticate(bearer)
+      if (url === '/rooms') {
+        if (!actor.admin) fail('forbidden', 'Admin creation required')
+        const draft = await readBody(req)
+        const roomId = roomIdentifier(draft?.roomId)
+        const session = { bearer, actor, roomId, until: Date.now() + sessionMs }
+        const created = await serialize(roomId, () => store(session).create(draft, actor.id))
+        respond(res, 201, { snapshot: created })
+        return
+      }
+      const roomId = roomIdentifier(match![1])
+      exact(await readBody(req), [])
+      const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      await store(session).read(roomId, actor.id)
+      expireTickets()
+      if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
+      const ticket = randomBytes(32).toString('base64url')
+      tickets.set(ticket, session)
+      respond(res, 200, { ticket, expiresAt: session.until })
+    } catch (error) {
+      if (!res.destroyed) respond(res, httpStatus(error), { error: publicCode(error) })
+    } finally { requests-- }
+  }
+  const server = options.tls ? httpsServer(options.tls, handler) : httpServer(handler)
+  server.requestTimeout = 20_000
+  server.headersTimeout = 10_000
+  const wss = new WebSocketServer({ noServer: true, maxPayload: LIMIT, perMessageDeflate: false })
+  server.on('upgrade', (req, socket, head) => {
+    if (closing || req.url !== '/socket' || !req.headers.origin ||
+        !origins.has(req.headers.origin) || peers.size >= 128) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return
+    }
+    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
+  })
+  wss.on('connection', socket => {
+    const peer: Peer = { socket, alive: true, revision: 0, busy: false, closed: false }
+    peers.add(peer)
+    const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
+    socket.on('pong', () => { peer.alive = true })
+    socket.on('error', () => drop(peer))
+    socket.on('close', () => { clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('message', async (raw, binary) => {
+      // One outstanding command per socket prevents unbounded queues.
+      if (peer.closed || peer.busy || binary) { drop(peer); return }
+      peer.busy = true
+      try {
+        const message = JSON.parse(raw.toString())
+        if (!peer.session) {
+          const join = exact(message, ['type', 'ticket'])
+          if (join.type !== 'join' || typeof join.ticket !== 'string') fail('forbidden', 'Ticket required')
+          const session = tickets.get(join.ticket)
+          tickets.delete(join.ticket) // single use, including denied or failed joins
+          if (!session || session.until <= Date.now()) fail('forbidden', 'Ticket expired or consumed')
+          const active = session!
+          active.until = Date.now() + sessionMs
+          await serialize(active.roomId, async () => {
+            const db = await refresh(active)
+            const current = await db.read(active.roomId, active.actor.id)
+            if (peer.closed) return
+            peer.session = active
+            clearTimeout(joinTimeout)
+            snapshot(peer, current, 'snapshot', true)
+          })
+          return
+        }
+        const session = peer.session
+        await serialize(session.roomId, async () => {
+          if (peer.closed) return
+          const db = await refresh(session)
+          // A revoked membership or reference must not be allowed to mutate.
+          await db.read(session.roomId, session.actor.id)
+          if (message?.type === 'sync') {
+            exact(message, ['type'])
+            snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
+          } else if (message?.type === 'commit') {
+            const cmd = exact(message, ['type', 'edit'])
+            await db.commit(session.roomId, cmd.edit, session.actor.id)
+            await distribute(session.roomId)
+          } else if (message?.type === 'restore') {
+            const cmd = exact(message, ['type', 'revision', 'baseRevision'])
+            await db.restore(session.roomId, cmd.revision, cmd.baseRevision, session.actor.id)
+            await distribute(session.roomId)
+          } else fail('invalid', 'Unknown command')
+        })
+      } catch (error) {
+        if (!peer.session) drop(peer)
+        else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error) })
+      } finally { peer.busy = false }
+    })
+  })
+  const heartbeat = setInterval(() => {
+    expireTickets()
+    for (const peer of peers) {
+      if (!peer.alive) { peer.socket.terminate(); continue }
+      peer.alive = false
+      peer.socket.ping()
+      if (!peer.session || peer.busy) continue
+      const session = peer.session
+      peer.busy = true
+      void serialize(session.roomId, async () => {
+        try {
+          const db = await refresh(session)
+          snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
+        } catch { drop(peer) }
+      }).finally(() => { peer.busy = false })
+    }
+  }, heartbeatMs)
+  heartbeat.unref()
+  return {
+    server,
+    async listen(port = 8787, host = '127.0.0.1') {
+      if (!options.tls && !['127.0.0.1', '::1'].includes(host)) throw new Error('TLS required outside loopback')
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(port, host, () => { server.off('error', reject); resolve() })
+      })
+      return server.address()
+    },
+    async close() {
+      closing = true
+      clearInterval(heartbeat)
+      tickets.clear()
+      for (const peer of peers) { peer.session = undefined; peer.socket.terminate() }
+      await new Promise<void>(resolve => wss.close(() => resolve()))
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    },
+  }
+}
