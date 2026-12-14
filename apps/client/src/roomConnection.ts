@@ -1,7 +1,7 @@
 import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/index'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
-import type { Snapshot } from '../../../packages/scene-protocol/index'
+import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'denied' | 'disconnected'
 
@@ -24,10 +24,28 @@ export class RoomConnection {
   private revision = 0
   private sequence = 0
   private lastPoseAt = 0
+  private pending?: { objectId: string; revision: number; position: Vec3; phase: 'hold' | 'move'; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
     private readonly state: (status: ConnectionState) => void,
-    private readonly presence: (frame: PresenceFrame | null) => void = () => {}) {}
+    private readonly presence: (frame: PresenceFrame | null) => void = () => {},
+    private readonly interaction: (message: string) => void = () => {}) {}
+
+  private finishMove(message: string) {
+    if (!this.pending) return
+    window.clearTimeout(this.pending.timer)
+    this.pending = undefined
+    this.interaction(message)
+  }
+
+  requestMove(objectId: string, position: Vec3) {
+    const ws = this.socket
+    if (this.pending || !this.revision || !ws || ws.readyState !== WebSocket.OPEN) return
+    this.pending = { objectId, position, revision: this.revision, phase: 'hold',
+      timer: window.setTimeout(() => this.finishMove('Move timed out; check the current scene'), 7000) }
+    this.interaction('Acquiring object lease…')
+    ws.send(JSON.stringify({ type: 'hold', objectId, baseRevision: this.revision }))
+  }
 
   sendPose(pose: PlayerPose) {
     const now = performance.now()
@@ -48,6 +66,7 @@ export class RoomConnection {
   }
 
   disconnect() {
+    this.finishMove('Move cancelled by disconnect')
     this.generation++
     this.credentials = undefined
     this.abort?.abort()
@@ -67,6 +86,7 @@ export class RoomConnection {
 
   private retry(generation: number) {
     if (generation !== this.generation || !this.credentials) return
+    this.finishMove('Move interrupted; reconnecting')
     this.presence(null)
     this.update(null)
     this.revision = 0
@@ -123,9 +143,24 @@ export class RoomConnection {
           if (typeof event.data !== 'string' || event.data.length > 1024 * 1024) throw new Error('Invalid payload')
           const data = JSON.parse(event.data)
           if (data.type === 'error') {
-            if (data.code === 'forbidden') this.deny()
+            if (data.code === 'forbidden' && data.scope !== 'interaction') this.deny()
+            else this.finishMove(data.code === 'forbidden' ? 'Move denied' :
+              data.code === 'conflict' ? 'Move rejected: object occupied, held or revision changed' :
+                'Move rejected; try again')
             return
           }
+          if (data.type === 'held') {
+            const pending = this.pending
+            if (!pending || pending.phase !== 'hold' || data.objectId !== pending.objectId ||
+                data.revision !== pending.revision || pending.revision !== this.revision ||
+                !Number.isFinite(data.until)) return
+            pending.phase = 'move'
+            this.interaction('Applying authorized move…')
+            ws.send(JSON.stringify({ type: 'move', objectId: pending.objectId,
+              baseRevision: pending.revision, position: pending.position }))
+            return
+          }
+          if (data.type === 'released') return
           if (data.type === 'presence') {
             const frame = parsePresenceFrame(data)
             if (this.revision && frame.revision === this.revision) this.presence(frame)
@@ -139,6 +174,13 @@ export class RoomConnection {
           this.presence(null)
           this.revision = snapshot.revision
           this.update(snapshot)
+          if (this.pending && snapshot.revision > this.pending.revision) {
+            const pending = this.pending
+            const moved = snapshot.scene.objects.find(object => object.id === pending.objectId)
+            const confirmed = pending.phase === 'move' && moved?.transform.position.every(
+              (value, index) => value === pending.position[index])
+            this.finishMove(confirmed ? 'Move confirmed' : 'Scene changed; select the object again')
+          }
           this.failures = 0
           this.state('connected')
           window.clearTimeout(timeout)

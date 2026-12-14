@@ -13,6 +13,14 @@ and any committed scene revision invalidate leases. General scene edits
 remain authorized editor operations and invalidate outstanding leases.
 Viewer moves are forbidden. No client-supplied actor or room ID is accepted.
 
-The protocol and socket tests are implemented in this slice. Desktop and XR
-interaction controls, richer physical collision and real device tests are
-not yet delivered.
+Desktop/touch users select a movable proxy and nudge it one meter on either
+horizontal axis, or pick the proxy and then the floor. The shared Babylon
+pointer-pick path also handles XR selection; selection glows teal. Placement
+keeps object height and uses quarter-meter floor snapping. Each command
+acquires a revision-scoped lease, submits the move, and waits for an
+authoritative snapshot. The client never predicts durable placement. An
+interaction-specific denial does not disconnect an otherwise authorized
+viewer; membership/catalog authorization failures still fail closed.
+The desktop browser smoke test covers owner movement, viewer denial and
+shared revision propagation. Direct immersive controller picking, richer
+physical collision and real device tests still require evidence.
