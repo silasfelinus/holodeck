@@ -201,8 +201,10 @@ try {
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -3.8)
   } finally { await page.mouse.up() }
+  const resetCountBefore = Number(await canvas.getAttribute('data-reset-count') ?? 0)
   await page.locator('#reset').click()
   try {
+    await page.waitForFunction(before => Number(document.querySelector('#world')?.dataset.resetCount ?? 0) > before, resetCountBefore)
     await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
   } catch (error) {
     console.error('Shared spawn reset diagnostic', await page.locator('#world').evaluate(node => ({ ...node.dataset })), await page.locator('#status').textContent(), errors)

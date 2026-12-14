@@ -272,6 +272,8 @@ async function start() {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
+  let resetPending = false
+  let resetCount = 0
   function spawn(pose?: Pose) {
     heldMove = 0
     camera.detachControl()
@@ -437,17 +439,27 @@ async function start() {
   reset.disabled = false
   reset.addEventListener('click', () => {
     if (sharedMode && !current) return
-    spawn(current?.scene.spawn)
+    // Reset on the next render boundary, after any previous movement update.
+    heldMove = 0
+    resetPending = true
     canvas.focus()
   })
   // Touch-accessible held movement uses the same collision-aware camera input.
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-move]')) {
-    const stop = () => { heldMove = 0 }
+    const stop = () => {
+      heldMove = 0
+      camera.cameraDirection.set(0, 0, 0)
+    }
     button.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || scene.activeCamera !== camera) return
       button.setPointerCapture(event.pointerId)
       heldMove = button.dataset.move === 'forward' ? 1 : -1
     })
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(event, stop)
+    for (const name of ['pointerup', 'pointercancel'] as const) button.addEventListener(name, event => {
+      stop()
+      if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId)
+    })
+    button.addEventListener('lostpointercapture', stop)
     window.addEventListener('blur', stop)
     window.addEventListener('pagehide', stop)
   }
@@ -459,6 +471,13 @@ async function start() {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    if (resetPending) {
+      resetPending = false
+      if (scene.activeCamera === camera && (!sharedMode || current)) {
+        spawn(current?.scene.spawn)
+        canvas.dataset.resetCount = String(++resetCount)
+      }
+    }
     if (heldMove && scene.activeCamera === camera) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }

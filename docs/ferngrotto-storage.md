@@ -2,9 +2,10 @@
 
 Owner direction 2026-12-14: avoid substantial installations on C:. Prefer D:
 for Holodeck source, ComfyUI, inference engines and model checkpoints; E:
-for Blender and overflow. Blender portable Windows ZIP under E:/Blender
-is preferred; create a portable directory next to blender.exe before
-first launch, and configure the executable path explicitly in future
+for Blender and overflow. Owner verified Blender 5.2.5 LTS at
+`E:/Blender Foundation/Blender 5.2/blender.exe` on 2026-12-14;
+portable directory created and background bpy startup printed
+HOLODECK READY. Configure the executable explicitly in future
 mesh-processing scripts. Do not uninstall existing software or move
 checkpoints without verifying the destination and existing references.
 
@@ -12,8 +13,10 @@ All durable generated files belong on Alexandria at
 `/mnt/user/pc/kindrobots/`. Proposed private subdirectories (not yet
 provisioned): `3d-assets/`, `holodeck/rooms/`, `holodeck/scenes/`,
 `holodeck/benchmarks/`. Local scratch and caches are disposable.
-Confirm actual Windows mapping with Get-SmbMapping, server ACLs and
-web document roots. Never serve private directories through the public
+Owner confirmed Z: maps to the Alexandria pc share, with status OK.
+Prefer the UNC path for service configuration to avoid per-logon
+drive mappings. Server ACLs, web document roots and save semantics
+remain to be verified. Never serve private directories through the public
 image mount; never store session tokens or raw voice recordings there.
 
 SceneStore uses sync of an exclusive pending file followed by no-replace
