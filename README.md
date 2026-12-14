@@ -2,7 +2,7 @@
 
 A private, greenfield shared XR world for Kind Robots, hosted on Ferngrotto. The same persistent scene is accessible on Meta Quest 2 and ordinary screens. Players can meet each other, talk with character-backed AI avatars, and eventually direct changes to the world through conversation.
 
-**Status:** repository bootstrap only. No working renderer, room service, AI integration or deployment yet.
+**Status:** desktop/WebXR prototype, private room service, shared interactions and human text chat. Local desktop rendering observed on Ferngrotto on 2026-12-14; shared-room and physical headset readiness remain unverified.
 
 - [Canonical roadmap](https://github.com/silasfelinus/conductor/blob/main/projects/holodeck/roadmap.yaml)
 - [Design brief](https://github.com/silasfelinus/conductor/blob/main/projects/holodeck/DESIGN-BRIEF.md)
@@ -10,10 +10,14 @@ A private, greenfield shared XR world for Kind Robots, hosted on Ferngrotto. The
 
 ## Development
 
-Node.js 24 is the proposed development baseline. This initial scaffold has no external dependencies.
+Node.js 24 is the development baseline. Install the client and room-service dependencies separately.
 
 ```sh
+npm --prefix apps/client ci
+npm --prefix apps/room-service ci
 npm test
+npm --prefix apps/room-service test
+npm --prefix apps/client run dev -- --port 5173 --strictPort
 ```
 
-Read [AGENTS.md](AGENTS.md) and [the architecture boundaries](docs/architecture.md) before implementation. The next runtime milestone is the WebXR/flat-client prototype after the Conductor integration audit. Kind Robots Admin and API integration remain in the Kind Robots repository. Production hosting and physical headset testing are separate from this bootstrap.
+Read [AGENTS.md](AGENTS.md) and [the architecture boundaries](docs/architecture.md) before implementation. See [Ferngrotto storage](docs/ferngrotto-storage.md) for host setup and network persistence. Kind Robots Admin and API integration remain in the Kind Robots repository. Production hosting and physical headset testing are separate from this bootstrap.
