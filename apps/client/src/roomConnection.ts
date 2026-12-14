@@ -39,7 +39,11 @@ export class RoomConnection {
     this.credentials = undefined
     this.abort?.abort()
     window.clearTimeout(this.timer)
-    this.socket?.close()
+    if (this.socket) {
+      this.socket.onmessage = null
+      this.socket.onerror = null
+      this.socket.close()
+    }
     this.socket = undefined
     this.revision = 0
     this.update(null)
@@ -68,14 +72,15 @@ export class RoomConnection {
     const credentials = this.credentials
     if (!credentials || generation !== this.generation) return
     this.state(this.failures ? 'reconnecting' : 'connecting')
-    this.abort = new AbortController()
-    let timeout = window.setTimeout(() => this.abort?.abort(), 15000)
+    const controller = new AbortController()
+    this.abort = controller
+    let timeout = window.setTimeout(() => controller.abort(), 15000)
     try {
       const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/ticket', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
         body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
-        signal: this.abort.signal,
+        signal: controller.signal,
       })
       if (generation !== this.generation) return
       if ([401, 403, 404].includes(response.status)) { this.deny(); return }

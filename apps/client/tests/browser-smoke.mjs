@@ -4,7 +4,8 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer } from 'node:https'
+import { createServer, request as httpsRequest } from 'node:https'
+import { createRoomService } from '../../room-service/service.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -16,6 +17,7 @@ const certPath = join(scratch, 'cert.pem')
 let browser
 let server
 let sockets
+let roomService
 try {
   execFileSync('openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -79,6 +81,63 @@ try {
   await once(server, 'listening')
   const origin = 'https://127.0.0.1:' + server.address().port
   const endpoint = origin.replace('https:', 'wss:') + '/probe'
+  const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
+  const roomRoot = join(scratch, 'rooms')
+  const identity = {
+    async identify(bearer) {
+      if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
+      if (bearer === 'mock.jwt.viewer') return { id: 2, admin: false }
+      return null
+    },
+    async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+  }
+  const startRoomService = async (port = 0) => {
+    roomService = createRoomService({ root: roomRoot, origins: [origin],
+      identity, tls: { key, cert }, heartbeatMs: 1000 })
+    return await roomService.listen(port)
+  }
+  const roomAddress = await startRoomService()
+  const roomOrigin = 'https://127.0.0.1:' + roomAddress.port
+  const post = (path, body) => new Promise((resolve, reject) => {
+    const req = httpsRequest(roomOrigin + path, {
+      method: 'POST', ca: cert, headers: { Origin: origin,
+        Authorization: 'Bearer mock.jwt.owner', 'Content-Type': 'application/json' },
+    }, res => {
+      const chunks = []
+      res.on('data', chunk => chunks.push(chunk))
+      res.on('end', () => {
+        try {
+          assert.ok(res.statusCode >= 200 && res.statusCode < 300, 'Room API status ' + res.statusCode)
+          resolve(JSON.parse(Buffer.concat(chunks).toString()))
+        } catch (error) { reject(error) }
+      })
+    })
+    req.on('error', reject)
+    req.end(JSON.stringify(body))
+  })
+  const scene = {
+    spawn: { position: [0, 1.65, 4], rotation: [0, 0, 0, 1] },
+    environment: { background: '#355566', ambient: 0.8 },
+    lights: [{ id: 'lamp', position: [0, 3, 1], color: '#ffffff', intensity: 1 }],
+    objects: [{ id: 'npc', kind: 'character', asset: null, characterId: 1,
+      transform: { position: [0, 0.8, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      collision: true, interaction: 'inspect' }],
+  }
+  const created = await post('/rooms', { schemaVersion: 1, roomId: ROOM, locationId: 42,
+    name: 'Shared threshold', access: { ownerId: 1, editors: [], viewers: [2] }, scene })
+  assert.equal(created.snapshot.revision, 1)
+  const joinRoom = async page => {
+    await page.locator('.connection summary').click()
+    await page.locator('#room-endpoint').fill(roomOrigin)
+    await page.locator('#room-id').fill(ROOM)
+    await page.locator('#session-token').fill('mock.jwt.viewer')
+    await page.getByRole('button', { name: 'Join room', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '1')
+    assert.equal(await page.locator('#session-token').inputValue(), '')
+    assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
+    assert.equal(await page.locator('#world').getAttribute('data-room-objects'), '1')
+    await page.locator('.connection summary').click()
+  }
 
   browser = await chromium.launch({
     env: { ...process.env, HOME: scratch },
@@ -136,7 +195,14 @@ try {
   assert.equal(rejected, 403)
   assert.deepEqual(errors, [])
   console.log('PASS trusted HTTPS/WSS round trip, reconnect and foreign-origin rejection')
-  await context.close()
+  await joinRoom(page)
+  await page.locator('[data-move="forward"]').hover()
+  await page.mouse.down()
+  try {
+    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -3.8)
+  } finally { await page.mouse.up() }
+  await page.locator('#reset').click()
+  await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
 
   // The emulator is injected into an isolated test page before the app loads.
   // It is never included in dist or installed on the production host.
@@ -144,7 +210,7 @@ try {
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
   const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   await xrContext.route('**/*', route => {
-    if (new URL(route.request().url()).origin === origin) return route.continue()
+    if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
   })
   await xrContext.addInitScript({ content: bundle + `
@@ -170,6 +236,7 @@ try {
     installed: navigator.xr instanceof IWER.XRSystem,
     supported: await navigator.xr.isSessionSupported('immersive-vr'),
   })), { installed: true, supported: true }, 'Test page must use the Quest emulator')
+  await joinRoom(xrPage)
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -185,6 +252,29 @@ try {
       const current = Number(document.querySelector('#world')?.dataset.xrPoseX)
       return Number.isFinite(current) && Math.abs(current - before) > 0.2
     }, x)
+    if (cycle === 0) {
+      const { ticket } = await post('/rooms/' + ROOM + '/ticket', {})
+      const owner = new WebSocket(roomOrigin.replace('https:', 'wss:') + '/socket', { origin, ca: cert })
+      try {
+        await once(owner, 'open')
+        const initial = once(owner, 'message')
+        owner.send(JSON.stringify({ type: 'join', ticket }))
+        const [raw] = await initial
+        const current = JSON.parse(raw.toString()).snapshot
+        const committed = once(owner, 'message')
+        owner.send(JSON.stringify({ type: 'commit', edit: {
+          baseRevision: 1, name: 'Shared revision two', access: current.access,
+          scene: { ...scene, environment: { ...scene.environment, background: '#224466' }, objects: [] },
+        } }))
+        const [changed] = await committed
+        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 2)
+        for (const client of [page, xrPage]) {
+          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+          assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
+        }
+        console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
+      } finally { owner.terminate() }
+    }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -194,13 +284,25 @@ try {
       !document.querySelector('#reset')?.disabled,
     )
     await xrPage.locator('#reset').click()
-    await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 6) < 0.08)
+    await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
   }
   assert.deepEqual(xrErrors, [])
   console.log('PASS emulated Quest 2 immersive render, tracked pose, exit/re-entry and desktop recovery')
+  await roomService.close()
+  roomService = undefined
+  await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
+  await startRoomService(roomAddress.port)
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+  }
+  console.log('PASS shared room disconnect clears private scene and restart reconnect restores latest revision')
+  assert.deepEqual(errors, [])
+  assert.deepEqual(xrErrors, [])
+  await context.close()
   await xrContext.close()
 } finally {
   await browser?.close()
+  await roomService?.close()
   if (sockets) {
     for (const socket of sockets.clients) socket.terminate()
     await new Promise(resolve => sockets.close(resolve))

@@ -141,6 +141,7 @@ async function start() {
   const leave = element<HTMLButtonElement>('leave-room')
   const comfort = element<HTMLSelectElement>('comfort')
   let current: Snapshot | null = null
+  let exitImmersive: (() => void) | undefined
   let sharedMode = false
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
   const lights: PointLight[] = []
@@ -169,6 +170,7 @@ async function start() {
     for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
     lamp.setEnabled(!sharedMode)
     if (!snapshot) {
+      if (sharedMode) exitImmersive?.()
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
       heading.textContent = sharedMode ? 'Private room' : 'Threshold room'
@@ -312,6 +314,9 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
+    exitImmersive = () => {
+      if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
+    }
     xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
     enter.disabled = false
     let xrFrames = 0

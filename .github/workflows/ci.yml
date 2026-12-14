@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm --prefix apps/room-service ci --no-audit --no-fund
       - run: npm --prefix apps/client ci --no-audit --no-fund
       - run: npm --prefix apps/client run typecheck
       - run: npm --prefix apps/client run build
