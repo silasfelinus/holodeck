@@ -19,7 +19,7 @@ type Options = {
   heartbeatMs?: number
 }
 type Session = { actor: Principal; bearer: string; roomId: string; until: number }
-type Peer = { socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; closed: boolean }
+type Peer = { socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -192,7 +192,7 @@ export function createRoomService(options: Options) {
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
   })
   wss.on('connection', socket => {
-    const peer: Peer = { socket, alive: true, revision: 0, busy: false, closed: false }
+    const peer: Peer = { socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
     peers.add(peer)
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
@@ -200,7 +200,8 @@ export function createRoomService(options: Options) {
     socket.on('close', () => { clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
-      if (peer.closed || peer.busy || binary) { drop(peer); return }
+      if (peer.closed || binary) { drop(peer); return }
+      if (peer.busy) { send(peer, { type: 'error', code: 'busy' }); return }
       peer.busy = true
       try {
         const message = JSON.parse(raw.toString())
@@ -250,18 +251,19 @@ export function createRoomService(options: Options) {
   const heartbeat = setInterval(() => {
     expireTickets()
     for (const peer of peers) {
+      if (peer.socket.readyState !== WebSocket.OPEN) continue
       if (!peer.alive) { peer.socket.terminate(); continue }
       peer.alive = false
       peer.socket.ping()
-      if (!peer.session || peer.busy) continue
+      if (!peer.session || peer.busy || peer.checking) continue
       const session = peer.session
-      peer.busy = true
+      peer.checking = true
       void serialize(session.roomId, async () => {
         try {
           const db = await refresh(session)
           snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
         } catch { drop(peer) }
-      }).finally(() => { peer.busy = false })
+      }).finally(() => { peer.checking = false })
     }
   }, heartbeatMs)
   heartbeat.unref()

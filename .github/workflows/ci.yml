@@ -14,7 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm --prefix apps/room-service ci --no-audit --no-fund
       - run: npm test
+      - run: npm --prefix apps/room-service test
   client-build:
     # Playwright 1.56 supports Ubuntu 24.04, not the moving latest image.
     runs-on: ubuntu-24.04
