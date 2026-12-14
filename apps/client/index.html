@@ -26,6 +26,16 @@
       </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <details class="chat-panel"><summary>Private room chat</summary>
+          <p class="hint">Live members only. No saved history.</p>
+          <ol id="chat-log" role="log" aria-label="Room messages" aria-live="polite"></ol>
+          <form id="room-chat">
+            <input id="chat-text" aria-label="Room message" maxlength="500" placeholder="Say something…" disabled required />
+            <button id="chat-send" type="submit" disabled>Send</button>
+          </form>
+          <p id="chat-status" class="hint" role="status">Join a private room to chat</p>
+          <div class="chat-mutes"><select id="chat-muted" aria-label="Muted members" disabled><option value="">Muted members</option></select><button id="chat-unmute" type="button" disabled>Unmute</button></div>
+        </details>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>

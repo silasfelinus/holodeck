@@ -1,4 +1,6 @@
 import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/index'
+import { chatText, parseChatMessage, parseChatAck } from '../../../packages/scene-protocol/chat'
+import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
@@ -25,11 +27,33 @@ export class RoomConnection {
   private sequence = 0
   private lastPoseAt = 0
   private pending?: { objectId: string; revision: number; position: Vec3; phase: 'hold' | 'move'; timer: number }
+  private pendingChat?: { nonce: string; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
     private readonly state: (status: ConnectionState) => void,
     private readonly presence: (frame: PresenceFrame | null) => void = () => {},
-    private readonly interaction: (message: string) => void = () => {}) {}
+    private readonly interaction: (message: string) => void = () => {},
+    private readonly chat: (message: ChatMessage | null) => void = () => {},
+    private readonly chatState: (message: string, busy: boolean) => void = () => {}) {}
+
+  private finishChat(message: string) {
+    if (!this.pendingChat) return
+    window.clearTimeout(this.pendingChat.timer)
+    this.pendingChat = undefined
+    this.chatState(message, false)
+  }
+
+  sendChat(text: string): boolean {
+    const ws = this.socket
+    if (this.pendingChat || this.pending || !this.revision || !ws || ws.readyState !== WebSocket.OPEN ||
+        ws.bufferedAmount > 64 * 1024) return false
+    const nonce = crypto.randomUUID().replaceAll('-', '')
+    const content = chatText(text)
+    this.pendingChat = { nonce, timer: window.setTimeout(() => this.finishChat('Delivery unknown; not retried'), 15000) }
+    this.chatState('Sending…', true)
+    ws.send(JSON.stringify({ type: 'chat-send', nonce, text: content }))
+    return true
+  }
 
   private finishMove(message: string) {
     if (!this.pending) return
@@ -40,7 +64,7 @@ export class RoomConnection {
 
   requestMove(objectId: string, position: Vec3) {
     const ws = this.socket
-    if (this.pending || !this.revision || !ws || ws.readyState !== WebSocket.OPEN) return
+    if (this.pending || this.pendingChat || !this.revision || !ws || ws.readyState !== WebSocket.OPEN) return
     this.pending = { objectId, position, revision: this.revision, phase: 'hold',
       timer: window.setTimeout(() => this.finishMove('Move timed out; check the current scene'), 7000) }
     this.interaction('Acquiring object lease…')
@@ -66,6 +90,8 @@ export class RoomConnection {
   }
 
   disconnect() {
+    this.finishChat('Chat disconnected')
+    this.chat(null)
     this.finishMove('Move cancelled by disconnect')
     this.generation++
     this.credentials = undefined
@@ -86,6 +112,8 @@ export class RoomConnection {
 
   private retry(generation: number) {
     if (generation !== this.generation || !this.credentials) return
+    this.finishChat('Chat interrupted; not retried')
+    this.chat(null)
     this.finishMove('Move interrupted; reconnecting')
     this.presence(null)
     this.update(null)
@@ -142,7 +170,22 @@ export class RoomConnection {
         try {
           if (typeof event.data !== 'string' || event.data.length > 1024 * 1024) throw new Error('Invalid payload')
           const data = JSON.parse(event.data)
+          if (data.type === 'chat') {
+            const message = parseChatMessage(data)
+            if (!this.revision || message.roomId !== credentials.room) throw new Error('Cross-room chat')
+            this.chat(message)
+            return
+          }
+          if (data.type === 'chat-ack') {
+            const nonce = parseChatAck(data)
+            if (this.pendingChat?.nonce === nonce) this.finishChat('Delivered to room')
+            return
+          }
           if (data.type === 'error') {
+            if (data.scope === 'chat') {
+              this.finishChat(data.code === 'conflict' ? 'Chat rate limit; try again shortly' : 'Chat rejected; try again')
+              return
+            }
             if (data.code === 'forbidden' && data.scope !== 'interaction') this.deny()
             else this.finishMove(data.code === 'forbidden' ? 'Move denied' :
               data.code === 'conflict' ? 'Move rejected: object occupied, held or revision changed' :

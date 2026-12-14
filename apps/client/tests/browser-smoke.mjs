@@ -247,6 +247,22 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
   console.log('PASS desktop and Quest clients see each other in the same room')
+  for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  await xrPage.locator('#chat-text').fill('<b>hello from viewer</b>')
+  await xrPage.locator('#chat-send').click()
+  await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')
+  await page.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('<b>hello from viewer</b>'))
+  assert.equal(await page.locator('#chat-log b').count(), 0)
+  assert.match(await page.locator('#chat-log').textContent(), /Member 2:/)
+  await page.getByRole('button', { name: 'Mute member 2' }).click()
+  assert.equal(await page.locator('#chat-log li').count(), 0)
+  await page.locator('#chat-muted').selectOption('2')
+  await page.locator('#chat-unmute').click()
+  await page.locator('#chat-text').fill('Welcome to the threshold')
+  await page.locator('#chat-send').click()
+  await xrPage.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('Welcome to the threshold'))
+  for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  console.log('PASS private human chat, authenticated sender, literal text, local mute and receipt')
   await xrPage.locator('#move-object').selectOption('npc')
   await xrPage.getByRole('button', { name: 'Move object east' }).click()
   await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
@@ -264,6 +280,7 @@ try {
   await xrPage.locator('#leave-room').click()
   await xrPage.locator('.connection summary').click()
   await joinRoom(xrPage, 'mock.jwt.owner', 2)
+  assert.equal(await xrPage.locator('#chat-log li').count(), 0)
   const triggerAt = async (x, z) => {
     await xrPage.evaluate(async ({ x, z }) => {
       const device = window.__holodeckTestDevice

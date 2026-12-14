@@ -17,6 +17,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import './style.css'
+import { chatText } from '../../../packages/scene-protocol/chat'
+import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
@@ -146,6 +148,54 @@ async function start() {
   const objectSelect = element<HTMLSelectElement>('move-object')
   const moveStatus = element('move-status')
   const shiftButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shift]')]
+  const chatForm = element<HTMLFormElement>('room-chat')
+  const chatInput = element<HTMLInputElement>('chat-text')
+  const chatSend = element<HTMLButtonElement>('chat-send')
+  const chatLog = element('chat-log')
+  const chatStatus = element('chat-status')
+  const muted = new Set<number>()
+  const mutedSelect = element<HTMLSelectElement>('chat-muted')
+  const unmute = element<HTMLButtonElement>('chat-unmute')
+  let chatBusy = false
+  function updateMuted() {
+    mutedSelect.replaceChildren(new Option('Muted members', ''), ...[...muted].map(id => new Option('Member ' + id, String(id))))
+    mutedSelect.disabled = unmute.disabled = !muted.size
+  }
+  function receiveChat(message: ChatMessage | null) {
+    if (!message) {
+      chatLog.replaceChildren()
+      chatInput.value = ''
+      muted.clear()
+      updateMuted()
+      return
+    }
+    if (muted.has(message.senderId)) return
+    const row = document.createElement('li')
+    row.dataset.senderId = String(message.senderId)
+    const author = document.createElement('strong')
+    author.textContent = 'Member ' + message.senderId + ': '
+    const body = document.createElement('span')
+    body.textContent = message.text
+    const mute = document.createElement('button')
+    mute.type = 'button'
+    mute.textContent = 'Mute'
+    mute.setAttribute('aria-label', 'Mute member ' + message.senderId)
+    mute.addEventListener('click', () => {
+      muted.add(message.senderId)
+      for (const item of chatLog.querySelectorAll<HTMLElement>('li')) {
+        if (item.dataset.senderId === String(message.senderId)) item.remove()
+      }
+      updateMuted()
+    })
+    row.append(author, body, mute)
+    chatLog.append(row)
+    while (chatLog.childElementCount > 60) chatLog.firstElementChild?.remove()
+    chatLog.scrollTop = chatLog.scrollHeight
+  }
+  unmute.addEventListener('click', () => {
+    muted.delete(Number(mutedSelect.value))
+    updateMuted()
+  })
   let selectedId = ''
   let current: Snapshot | null = null
   let exitImmersive: (() => void) | undefined
@@ -262,6 +312,8 @@ async function start() {
     for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
     lamp.setEnabled(!sharedMode)
     if (!snapshot) {
+      chatInput.disabled = chatSend.disabled = true
+      chatStatus.textContent = 'Join a private room to chat'
       if (sharedMode) exitImmersive?.()
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
@@ -272,6 +324,8 @@ async function start() {
       if (!sharedMode) spawn()
       return
     }
+    chatInput.disabled = false
+    chatSend.disabled = chatBusy
     const data = snapshot.scene
     heading.textContent = snapshot.name
     legend.textContent = 'SHARED / REV ' + snapshot.revision
@@ -317,7 +371,18 @@ async function start() {
     }
     status.textContent = labels[state]
     leave.disabled = !sharedMode
-  }, updatePresence, message => { moveStatus.textContent = message })
+  }, updatePresence, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
+    chatBusy = busy
+    chatStatus.textContent = message
+    chatSend.disabled = busy || !current
+  })
+  chatForm.addEventListener('submit', event => {
+    event.preventDefault()
+    try {
+      if (connection.sendChat(chatText(chatInput.value))) chatInput.value = ''
+      else chatStatus.textContent = 'Room busy or disconnected; try again'
+    } catch { chatStatus.textContent = 'Enter a message of 1–500 characters' }
+  })
   objectSelect.addEventListener('change', () => selectObject(objectSelect.value))
   for (const button of shiftButtons) {
     button.addEventListener('click', () => {
