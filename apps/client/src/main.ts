@@ -16,6 +16,7 @@ import {
 } from '@babylonjs/core'
 import './style.css'
 import { RoomConnection } from './roomConnection'
+import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -150,6 +151,67 @@ async function start() {
   // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
   const rotation = (q: [number, number, number, number]) =>
     new Quaternion(-q[0], -q[1], q[2], q[3])
+  const peerMaterial = material('peer-avatar', '#95baff', true)
+  const handMaterial = material('peer-controller', '#ffcc89', true)
+  type Avatar = {
+    head: import('@babylonjs/core').AbstractMesh
+    left: import('@babylonjs/core').AbstractMesh
+    right: import('@babylonjs/core').AbstractMesh
+    target: PlayerPose
+    sequence: number
+  }
+  const avatars = new Map<string, Avatar>()
+  function updatePresence(frame: PresenceFrame | null) {
+    const present = new Set(frame?.players.map(p => p.id) ?? [])
+    for (const [id, avatar] of avatars) {
+      if (!present.has(id)) {
+        avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose()
+        avatars.delete(id)
+      }
+    }
+    for (const player of frame?.players ?? []) {
+      let avatar = avatars.get(player.id)
+      if (!avatar) {
+        const head = MeshBuilder.CreateSphere('peer-head-' + player.id, { diameter: 0.36, segments: 10 }, scene)
+        const left = MeshBuilder.CreateBox('peer-left-' + player.id, { size: 0.12 }, scene)
+        const right = MeshBuilder.CreateBox('peer-right-' + player.id, { size: 0.12 }, scene)
+        head.material = peerMaterial
+        left.material = right.material = handMaterial
+        for (const mesh of [head, left, right]) {
+          mesh.isPickable = false
+          mesh.rotationQuaternion = Quaternion.Identity()
+        }
+        head.position.copyFrom(position(player.pose.head.position))
+        left.setEnabled(false); right.setEnabled(false)
+        avatar = { head, left, right, target: player.pose, sequence: player.sequence }
+        avatars.set(player.id, avatar)
+      } else if (player.sequence > avatar.sequence) {
+        avatar.target = player.pose
+        avatar.sequence = player.sequence
+      }
+    }
+    canvas.dataset.remotePlayers = String(avatars.size)
+  }
+  function interpolatePresence() {
+    const alpha = 1 - Math.exp(-Math.min(engine.getDeltaTime(), 100) / 110)
+    for (const avatar of avatars.values()) {
+      const apply = (mesh: Avatar['head'], pose: Pose | null) => {
+        mesh.setEnabled(pose !== null)
+        if (!pose) return
+        if (Vector3.Distance(mesh.position, position(pose.position)) > 3) mesh.position.copyFrom(position(pose.position))
+        else Vector3.LerpToRef(mesh.position, position(pose.position), alpha, mesh.position)
+        Quaternion.SlerpToRef(mesh.rotationQuaternion!, rotation(pose.rotation), alpha, mesh.rotationQuaternion!)
+      }
+      apply(avatar.head, avatar.target.head)
+      apply(avatar.left, avatar.target.left)
+      apply(avatar.right, avatar.target.right)
+    }
+  }
+  const toPose = (p: Vector3, q: Quaternion): Pose => ({
+    position: [p.x, p.y, -p.z],
+    rotation: [-q.x, -q.y, q.z, q.w],
+  })
+  let xrPose: (() => PlayerPose | null) | undefined
   let heldMove = 0
   function spawn(pose?: Pose) {
     heldMove = 0
@@ -228,7 +290,7 @@ async function start() {
     }
     status.textContent = labels[state]
     leave.disabled = !sharedMode
-  })
+  }, updatePresence)
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
     sharedMode = true
@@ -277,7 +339,16 @@ async function start() {
     if (heldMove && scene.activeCamera === camera) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
+    interpolatePresence()
     scene.render()
+    if (current) {
+      const tracked = xrPose?.()
+      connection.sendPose(tracked ?? {
+        mode: 'desktop',
+        head: toPose(camera.position, camera.rotationQuaternion ?? Quaternion.FromEulerVector(camera.rotation)),
+        left: null, right: null,
+      })
+    }
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
@@ -318,6 +389,26 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
+    xrPose = () => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return null
+      const head = xr.baseExperience.camera
+      const result: PlayerPose = {
+        mode: 'xr',
+        head: toPose(head.position, head.rotationQuaternion ?? Quaternion.Identity()),
+        left: null, right: null,
+      }
+      for (const controller of xr.input.controllers) {
+        const side = controller.inputSource.handedness
+        if (side !== 'left' && side !== 'right') continue
+        const node = controller.grip ?? controller.pointer
+        node.computeWorldMatrix(true)
+        const q = Quaternion.Identity()
+        const p = Vector3.Zero()
+        node.getWorldMatrix().decompose(undefined, q, p)
+        result[side] = toPose(p, q)
+      }
+      return result
+    }
     if (xr.teleportation) xr.teleportation.rotationAngle = Math.PI / 6
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})

@@ -243,6 +243,10 @@ try {
     supported: await navigator.xr.isSessionSupported('immersive-vr'),
   })), { installed: true, supported: true }, 'Test page must use the Quest emulator')
   await joinRoom(xrPage)
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+  }
+  console.log('PASS desktop and Quest clients see each other in the same room')
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -251,6 +255,7 @@ try {
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
     const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
     assert.ok(Number.isFinite(x))
     await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x += 0.35 })

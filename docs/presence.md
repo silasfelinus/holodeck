@@ -1,0 +1,22 @@
+# Ephemeral multiplayer presence (t-008)
+
+Clients opt in by sending validated pose updates only while connected to an
+authorized room. Desktop sends head pose; immersive clients send head and
+available controller grips. RH positions and rotations match the room scene
+contract. No microphone, biometric identity, recorded motion, credentials or
+raw pose persistence. Server assigns opaque per-connection peer IDs, not
+client-supplied user IDs. At most 10 updates per second from the client, with
+server rate limiting, monotonic sequence and current scene revision checks.
+Full latest-value rosters replace older frames; dropped frames do not require
+replay. Poses expire after three seconds without updates; disconnect removes
+the peer, and revision changes discard stale poses. Other rooms cannot see
+the roster. The existing heartbeat revalidates identity/catalog/membership;
+while a room authorization check or mutation is in flight, no presence
+frames are published. This is a private prototype, not an anti-cheat system.
+
+The client creates low-cost local head/controller proxies, interpolates
+position and rotation, snaps large changes, removes expired peers and clears
+all remote avatars when disconnected. Actual character meshes and human
+voice belong to later tasks. Shared object leases, authoritative collision
+and interaction UI remain the next t-008 slice; this is not closure evidence
+for the whole task.
