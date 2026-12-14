@@ -9,11 +9,13 @@ From a checkout on an authorized machine:
 
 ```powershell
 npm --prefix apps/room-service ci
-$env:HOLODECK_ROOT = "<private local NTFS runtime directory>"
+$env:HOLODECK_ROOT = "<verified private Alexandria room root>"
 $env:HOLODECK_ORIGINS = "https://<trusted client origin>"
 $env:HOLODECK_KR_ORIGIN = "https://kindrobots.org"
 npm --prefix apps/room-service start
 ```
+
+Durable room saves belong on Alexandria. A private local NTFS root is for disposable tests only. Run the [storage compatibility probe](ferngrotto-storage.md) before using the share.
 
 Default bind is 127.0.0.1:8787. For private LAN use, set HOLODECK_HOST,
 HOLODECK_PORT, HOLODECK_TLS_KEY and HOLODECK_TLS_CERT to existing trusted

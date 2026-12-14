@@ -74,9 +74,9 @@ result. Record optional rig, animation, thumbnail and collision metadata.
 Keep the catalog and ArtJob receipts in Kind Robots, runtime references by
 authorized ID/revision in Holodeck. No filesystem path in client manifests.
 
-Proposed local root: non-public sibling `kindrobots/3d-assets`, with immutable
+Owner-directed Alexandria root: non-public sibling `kindrobots/3d-assets`, with immutable
 `<asset-id>/<revision>/model.glb` and separate validated thumbnail/manifest.
-This is a proposed layout, not a provisioned mount. Use the canonical local
+The share mapping, ACL and provisioning are unverified. Keep checkpoints and engines on D:, Blender on E:, and persistent created assets on Alexandria. See [host storage](ferngrotto-storage.md). Use the canonical local
 storage config, bounded upload, read-back hash, atomic promotion, authorization
 and maturity filtering. GLB and private thumbnail must not be served by the
 public image mount.
