@@ -24,3 +24,11 @@ viewer; membership/catalog authorization failures still fail closed.
 The desktop browser smoke test covers owner movement, viewer denial and
 shared revision propagation. Direct immersive controller picking, richer
 physical collision and real device tests still require evidence.
+
+Immersive placement consumes the native WebXR select event and derives a world
+ray from the associated tracked controller, ignoring duplicate simulated
+mouse picks in VR. The same selection/placement function serves desktop and
+headset; thumbstick locomotion remains independent. The pinned IWER browser
+scenario drives the physical-equivalent trigger and verifies the committed
+coordinates through a second socket. This does not establish real-headset
+comfort or arbitrary mesh collision.

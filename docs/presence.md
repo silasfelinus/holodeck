@@ -20,3 +20,7 @@ all remote avatars when disconnected. Actual character meshes and human
 voice belong to later tasks. Shared object leases, authoritative collision
 and interaction UI remain the next t-008 slice; this is not closure evidence
 for the whole task.
+
+The integration suite also covers a silent peer aging out of the three-second
+roster, recovery on a later higher-sequence tracked-controller pose, and
+stale interaction leases following a committed move.
