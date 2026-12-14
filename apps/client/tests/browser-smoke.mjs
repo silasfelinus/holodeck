@@ -126,13 +126,13 @@ try {
   const created = await post('/rooms', { schemaVersion: 1, roomId: ROOM, locationId: 42,
     name: 'Shared threshold', access: { ownerId: 1, editors: [], viewers: [2] }, scene })
   assert.equal(created.snapshot.revision, 1)
-  const joinRoom = async (page, bearer = 'mock.jwt.viewer') => {
+  const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
     await page.locator('.connection summary').click()
     await page.locator('#room-endpoint').fill(roomOrigin)
     await page.locator('#room-id').fill(ROOM)
     await page.locator('#session-token').fill(bearer)
     await page.getByRole('button', { name: 'Join room', exact: true }).click()
-    await page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '1')
+    await page.waitForFunction(rev => document.querySelector('#world')?.dataset.roomRevision === String(rev), revision)
     assert.equal(await page.locator('#session-token').inputValue(), '')
     assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
     assert.equal(await page.locator('#world').getAttribute('data-room-objects'), '1')
@@ -258,6 +258,31 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
   }
   console.log('PASS viewer cannot move objects; owner placement updates both clients')
+  // Keep the desktop owner connected; reconnect the emulated headset as an
+  // authorized owner before exercising real WebXR input.
+  await xrPage.locator('.connection summary').click()
+  await xrPage.locator('#leave-room').click()
+  await xrPage.locator('.connection summary').click()
+  await joinRoom(xrPage, 'mock.jwt.owner', 2)
+  const triggerAt = async (x, z) => {
+    await xrPage.evaluate(async ({ x, z }) => {
+      const device = window.__holodeckTestDevice
+      const controller = device.controllers.right
+      const world = document.querySelector('#world').dataset
+      // Convert the desired Babylon LH floor coordinates into the emulator's
+      // RH tracking origin relative to the current headset translation.
+      controller.position.set(
+        device.position.x + x - Number(world.xrPoseX),
+        device.position.y + 2.5 - Number(world.xrPoseY),
+        device.position.z - z + Number(world.xrPoseZ),
+      )
+      controller.quaternion.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)
+      await new Promise(resolve => setTimeout(resolve, 250))
+      controller.updateButtonValue('trigger', 1)
+      await new Promise(resolve => setTimeout(resolve, 250))
+      controller.updateButtonValue('trigger', 0)
+    }, { x, z })
+  }
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -275,6 +300,15 @@ try {
       return Number.isFinite(current) && Math.abs(current - before) > 0.2
     }, x)
     if (cycle === 0) {
+      await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.remoteHands) >= 1)
+      await triggerAt(1, 0)
+      await xrPage.waitForFunction(() => document.querySelector('#move-object')?.value === 'npc')
+      await triggerAt(3, -1)
+      await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move confirmed')
+      for (const client of [page, xrPage]) {
+        await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
+      }
+      console.log('PASS real emulated trigger selects and places an object; desktop receives revision')
       const { ticket } = await post('/rooms/' + ROOM + '/ticket', {})
       const owner = new WebSocket(roomOrigin.replace('https:', 'wss:') + '/socket', { origin, ca: cert })
       try {
@@ -283,15 +317,17 @@ try {
         owner.send(JSON.stringify({ type: 'join', ticket }))
         const [raw] = await initial
         const current = JSON.parse(raw.toString()).snapshot
+        assert.equal(current.revision, 3)
+        assert.deepEqual(current.scene.objects[0].transform.position, [3, 0.8, 1])
         const committed = once(owner, 'message')
         owner.send(JSON.stringify({ type: 'commit', edit: {
-          baseRevision: 2, name: 'Shared revision three', access: current.access,
+          baseRevision: 3, name: 'Shared revision four', access: current.access,
           scene: { ...scene, environment: { ...scene.environment, background: '#224466' }, objects: [] },
         } }))
         const [changed] = await committed
-        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 3)
+        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 4)
         for (const client of [page, xrPage]) {
-          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
+          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
           assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
@@ -315,7 +351,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
-    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
   }
   console.log('PASS shared room disconnect clears private scene and restart reconnect restores latest revision')
   assert.deepEqual(errors, [])

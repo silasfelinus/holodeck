@@ -174,6 +174,13 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     await new Promise(resolve => setTimeout(resolve, 250))
     const last = a.messages.filter(m => m.type === 'presence').at(-1)
     assert.equal(last.players[0].sequence, 3)
+    // Lost tracking packets expire without disconnecting the peer, and the
+    // next valid higher-sequence XR controller frame restores the roster.
+    await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'silent pose expires')
+    const xr = { mode: 'xr', head, left: null, right: { position: [1.4, 1.2, 2], rotation: [0, 0, 0, 1] } }
+    b.send({ type: 'pose', revision: 1, sequence: 4, pose: xr })
+    const resumed = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.sequence === 4)), 'tracking resumes')
+    assert.deepEqual(resumed.players[0].pose, xr)
     b.ws.terminate()
     await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'peer leaves')
   } finally {
@@ -211,6 +218,9 @@ test('movable objects have exclusive leases, collision and durable revision auth
     const changed = await until(() => revision(editor, 2), 'durable move')
     assert.deepEqual(changed.scene.objects[0].transform.position, [-4, 0.8, 0])
     assert.deepEqual(await until(() => revision(viewer, 2), 'viewer update'), changed)
+    const beforeStale = owner.messages.length
+    owner.send({ type: 'move', objectId: 'movable', baseRevision: 1, position: [-5, 0.8, 0] })
+    await until(() => owner.messages.slice(beforeStale).find(m => m.code === 'conflict'), 'stale lease rejected after durable move')
     editor.send({ ...hold, baseRevision: 2 })
     await until(() => editor.messages.find(m => m.type === 'held'), 'new revision lease')
     editor.ws.terminate()

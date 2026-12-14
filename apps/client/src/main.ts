@@ -6,6 +6,7 @@ import {
   MeshBuilder,
   PointLight,
   PointerEventTypes,
+  Ray,
   Quaternion,
   Matrix,
   Scene,
@@ -196,6 +197,8 @@ async function start() {
       }
     }
     canvas.dataset.remotePlayers = String(avatars.size)
+    canvas.dataset.remoteHands = String([...avatars.values()].reduce((count, avatar) =>
+      count + Number(avatar.target.left !== null) + Number(avatar.target.right !== null), 0))
   }
   function interpolatePresence() {
     const alpha = 1 - Math.exp(-Math.min(engine.getDeltaTime(), 100) / 110)
@@ -217,6 +220,7 @@ async function start() {
     rotation: [-q.x, -q.y, q.z, q.w],
   })
   let xrPose: (() => PlayerPose | null) | undefined
+  let immersive = false
   let heldMove = 0
   function spawn(pose?: Pose) {
     heldMove = 0
@@ -324,10 +328,9 @@ async function start() {
       connection.requestMove(obj.id, [x + dx!, y, z + dz!])
     })
   }
-  // Babylon's pointer-selection feature maps XR controller picks into the
-  // same observable as mouse/touch. Only the server commits the destination.
-  scene.onPointerObservable.add(info => {
-    const hit = info.pickInfo
+  // Desktop and native XR trigger input share exactly one placement path.
+  // Only the authoritative room server commits a destination.
+  function handlePlacementPick(hit: import('@babylonjs/core').PickingInfo | null | undefined) {
     if (!current || !hit?.hit || !hit.pickedMesh) return
     const obj = current.scene.objects.find(o => hit.pickedMesh?.name === 'placeholder-' + o.id &&
       o.interaction === 'move')
@@ -342,6 +345,9 @@ async function start() {
       const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
       connection.requestMove(chosen.id, target)
     }
+  }
+  scene.onPointerObservable.add(info => {
+    if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
@@ -441,6 +447,19 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
+    xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
+      const select = (event: XRInputSourceEvent) => {
+        if (!immersive || !current) return
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+        if (!controller || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+        controller.getWorldPointerRayToRef(ray)
+        ray.length = 20
+        handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
+      }
+      session.addEventListener('select', select)
+      session.addEventListener('end', () => session.removeEventListener('select', select), { once: true })
+    })
     xrPose = () => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return null
       const head = xr.baseExperience.camera
@@ -472,8 +491,12 @@ async function start() {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
       if (xrFrames < 10) canvas.dataset.xrFrames = String(++xrFrames)
       canvas.dataset.xrPoseX = xr.baseExperience.camera.position.x.toFixed(3)
+      canvas.dataset.xrPoseY = xr.baseExperience.camera.position.y.toFixed(3)
+      canvas.dataset.xrPoseZ = xr.baseExperience.camera.position.z.toFixed(3)
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
+      immersive = state === WebXRState.IN_XR
+      if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {
         xrFrames = 0
         canvas.dataset.xrFrames = '0'
@@ -482,7 +505,9 @@ async function start() {
         state === WebXRState.ENTERING_XR || state === WebXRState.EXITING_XR
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
-      if (state === WebXRState.NOT_IN_XR) {
+      if (state === WebXRState.IN_XR) {
+        xrStatus.textContent = 'Trigger: select object, then floor · thumbstick: teleport / turn'
+      } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
     })
