@@ -5,6 +5,7 @@ import {
   HemisphericLight,
   MeshBuilder,
   PointLight,
+  PointerEventTypes,
   Quaternion,
   Matrix,
   Scene,
@@ -17,7 +18,7 @@ import {
 import './style.css'
 import { RoomConnection } from './roomConnection'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
-import type { Snapshot, Pose } from '../../../packages/scene-protocol/index'
+import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -141,6 +142,10 @@ async function start() {
   const room = element<HTMLInputElement>('room-id')
   const leave = element<HTMLButtonElement>('leave-room')
   const comfort = element<HTMLSelectElement>('comfort')
+  const objectSelect = element<HTMLSelectElement>('move-object')
+  const moveStatus = element('move-status')
+  const shiftButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shift]')]
+  let selectedId = ''
   let current: Snapshot | null = null
   let exitImmersive: (() => void) | undefined
   let sharedMode = false
@@ -230,9 +235,23 @@ async function start() {
       camera.setTarget(camera.position.add(Vector3.TransformNormal(new Vector3(0, 0, 1), matrix)))
     }
   }
+  function selectObject(id: string) {
+    selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
+    objectSelect.value = selectedId
+    for (const button of shiftButtons) button.disabled = !selectedId
+    for (const mesh of meshes) {
+      if (mesh.material instanceof StandardMaterial) {
+        mesh.material.emissiveColor = mesh.name === 'placeholder-' + selectedId
+          ? Color3.FromHexString('#43b8a9') : Color3.Black()
+      }
+    }
+  }
   function renderShared(snapshot: Snapshot | null) {
     const first = current === null
     current = snapshot
+    objectSelect.replaceChildren(new Option('Choose movable object', ''))
+    objectSelect.disabled = true
+    selectObject('')
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -275,6 +294,10 @@ async function start() {
       meshes.push(mesh)
       sharedMaterials.push(mat)
     }
+    for (const obj of data.objects) {
+      if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
+    }
+    objectSelect.disabled = objectSelect.options.length === 1
     if (first) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
@@ -290,7 +313,36 @@ async function start() {
     }
     status.textContent = labels[state]
     leave.disabled = !sharedMode
-  }, updatePresence)
+  }, updatePresence, message => { moveStatus.textContent = message })
+  objectSelect.addEventListener('change', () => selectObject(objectSelect.value))
+  for (const button of shiftButtons) {
+    button.addEventListener('click', () => {
+      const obj = current?.scene.objects.find(o => o.id === selectedId)
+      if (!obj) return
+      const [dx, dz] = button.dataset.shift!.split(',').map(Number)
+      const [x, y, z] = obj.transform.position
+      connection.requestMove(obj.id, [x + dx!, y, z + dz!])
+    })
+  }
+  // Babylon's pointer-selection feature maps XR controller picks into the
+  // same observable as mouse/touch. Only the server commits the destination.
+  scene.onPointerObservable.add(info => {
+    const hit = info.pickInfo
+    if (!current || !hit?.hit || !hit.pickedMesh) return
+    const obj = current.scene.objects.find(o => hit.pickedMesh?.name === 'placeholder-' + o.id &&
+      o.interaction === 'move')
+    if (obj) {
+      selectObject(obj.id)
+      moveStatus.textContent = 'Object selected; pick floor to place'
+      return
+    }
+    const chosen = current.scene.objects.find(o => o.id === selectedId)
+    if (chosen && hit.pickedMesh === floor && hit.pickedPoint) {
+      const snap = (n: number) => Math.round(n * 4) / 4
+      const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
+      connection.requestMove(chosen.id, target)
+    }
+  }, PointerEventTypes.POINTERPICK)
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
     sharedMode = true

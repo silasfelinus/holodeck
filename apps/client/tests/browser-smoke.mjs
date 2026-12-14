@@ -121,16 +121,16 @@ try {
     lights: [{ id: 'lamp', position: [0, 3, 1], color: '#ffffff', intensity: 1 }],
     objects: [{ id: 'npc', kind: 'character', asset: null, characterId: 1,
       transform: { position: [0, 0.8, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      collision: true, interaction: 'inspect' }],
+      collision: true, interaction: 'move' }],
   }
   const created = await post('/rooms', { schemaVersion: 1, roomId: ROOM, locationId: 42,
     name: 'Shared threshold', access: { ownerId: 1, editors: [], viewers: [2] }, scene })
   assert.equal(created.snapshot.revision, 1)
-  const joinRoom = async page => {
+  const joinRoom = async (page, bearer = 'mock.jwt.viewer') => {
     await page.locator('.connection summary').click()
     await page.locator('#room-endpoint').fill(roomOrigin)
     await page.locator('#room-id').fill(ROOM)
-    await page.locator('#session-token').fill('mock.jwt.viewer')
+    await page.locator('#session-token').fill(bearer)
     await page.getByRole('button', { name: 'Join room', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '1')
     assert.equal(await page.locator('#session-token').inputValue(), '')
@@ -195,7 +195,7 @@ try {
   assert.equal(rejected, 403)
   assert.deepEqual(errors, [])
   console.log('PASS trusted HTTPS/WSS round trip, reconnect and foreign-origin rejection')
-  await joinRoom(page)
+  await joinRoom(page, 'mock.jwt.owner')
   await page.locator('[data-move="forward"]').hover()
   await page.mouse.down()
   try {
@@ -247,6 +247,17 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
   console.log('PASS desktop and Quest clients see each other in the same room')
+  await xrPage.locator('#move-object').selectOption('npc')
+  await xrPage.getByRole('button', { name: 'Move object east' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
+  assert.match(await xrPage.locator('#status').textContent(), /connected/)
+  await page.locator('#move-object').selectOption('npc')
+  await page.getByRole('button', { name: 'Move object east' }).click()
+  await page.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move confirmed')
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+  }
+  console.log('PASS viewer cannot move objects; owner placement updates both clients')
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -274,13 +285,13 @@ try {
         const current = JSON.parse(raw.toString()).snapshot
         const committed = once(owner, 'message')
         owner.send(JSON.stringify({ type: 'commit', edit: {
-          baseRevision: 1, name: 'Shared revision two', access: current.access,
+          baseRevision: 2, name: 'Shared revision three', access: current.access,
           scene: { ...scene, environment: { ...scene.environment, background: '#224466' }, objects: [] },
         } }))
         const [changed] = await committed
-        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 2)
+        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 3)
         for (const client of [page, xrPage]) {
-          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
           assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
@@ -304,7 +315,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
-    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
   }
   console.log('PASS shared room disconnect clears private scene and restart reconnect restores latest revision')
   assert.deepEqual(errors, [])

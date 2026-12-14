@@ -228,6 +228,7 @@ export function createRoomService(options: Options) {
       }
       if (peer.busy) { send(peer, { type: 'error', code: 'busy' }); return }
       peer.busy = true
+      let interactionCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -254,6 +255,7 @@ export function createRoomService(options: Options) {
           const db = await refresh(session)
           // A revoked membership or reference must not be allowed to mutate.
           const current = await db.read(session.roomId, session.actor.id)
+          interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
           if (message?.type === 'sync') {
             exact(message, ['type'])
             snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
@@ -295,7 +297,8 @@ export function createRoomService(options: Options) {
         })
       } catch (error) {
         if (!peer.session) drop(peer)
-        else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error) })
+        else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
+          ...(interactionCommand ? { scope: 'interaction' } : {}) })
       } finally { peer.busy = false }
     })
   })

@@ -26,6 +26,14 @@
       </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <div class="object-tools" aria-label="Shared object placement">
+          <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
+          <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
+          <button type="button" data-shift="1,0" aria-label="Move object east" disabled>→</button>
+          <button type="button" data-shift="0,1" aria-label="Move object north" disabled>↑</button>
+          <button type="button" data-shift="0,-1" aria-label="Move object south" disabled>↓</button>
+          <span id="move-status" role="status">Pick a movable object, then the floor; or use arrows.</span>
+        </div>
         <div class="legend">
           <span id="room-mode">LOCAL DEMO</span><span id="fps">— fps</span>
         </div>
