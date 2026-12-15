@@ -366,6 +366,10 @@ try {
     assert.equal(await client.locator('#shared-media-video').evaluate(node => node.paused), true)
   }
   assert.equal(await xrPage.locator('#shared-media-play').isDisabled(), true)
+  assert.equal(await xrPage.locator('#shared-media-targets-refresh').isDisabled(), true)
+  await page.locator('#shared-media-targets-refresh').click()
+  await page.waitForFunction(() => document.querySelector('#shared-media-target option')?.textContent === 'No eligible members')
+  assert.equal(await page.locator('#shared-media-transfer').isDisabled(), true)
   await page.locator('#shared-media-position').fill('1')
   await page.locator('#shared-media-seek').click()
   for (const client of [page, xrPage]) await client.waitForFunction(() => Math.abs(document.querySelector('#shared-media-video')?.currentTime - 1) < 0.15)
