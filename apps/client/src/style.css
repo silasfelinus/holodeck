@@ -71,3 +71,7 @@ input, select { min-width: 0; color: inherit; background: #0d1222; border: 1px s
 .cube-controls { display: flex; align-items: center; justify-content: center; gap: .5rem; flex-wrap: wrap; margin-top: .35rem; }
 .cube-controls label { font-size: .78rem; }
 .stage:has(#cube-panel:not([hidden])) > :is(.legend,.chat-panel,.music-panel,.shared-media-panel,.object-tools) { display: none; }
+
+#voice-panel { border-bottom: 1px solid #3c586e; padding-bottom: .45rem; }
+#voice-talk { touch-action: none; user-select: none; }
+#voice-talk[aria-pressed="true"] { background: #286d60; border-color: #83e5dc; }

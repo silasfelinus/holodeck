@@ -158,7 +158,7 @@ try {
 
   browser = await chromium.launch({
     env: { ...process.env, HOME: scratch },
-    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   const page = await context.newPage()
@@ -376,6 +376,25 @@ try {
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS shared media opt-in, host seek and session cleanup')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  for (const client of [page, xrPage]) {
+    assert.equal(await client.locator('#voice-panel').getAttribute('data-joined'), 'false')
+    await client.locator('#voice-join').click()
+    await client.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.joined === 'true')
+  }
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.connected === '1')
+    assert.equal(await client.locator('#voice-panel').getAttribute('data-talking'), 'false')
+  }
+  await page.locator('#voice-talk').focus()
+  await page.keyboard.down('Space')
+  assert.equal(await page.locator('#voice-panel').getAttribute('data-talking'), 'true')
+  await page.keyboard.up('Space')
+  assert.equal(await page.locator('#voice-panel').getAttribute('data-talking'), 'false')
+  await xrPage.locator('#voice-join').click()
+  await page.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.connected === '0')
+  await page.locator('#voice-join').click()
+  assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
+  console.log('PASS explicit LAN WebRTC fake-microphone consent, peer connection, push-to-talk and leave')
   await xrPage.locator('#chat-text').fill('<b>hello from viewer</b>')
   await xrPage.locator('#chat-send').click()
   await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')

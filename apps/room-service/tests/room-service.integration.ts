@@ -340,3 +340,45 @@ test('shared media is room scoped, opt-in, revisioned and independently authoriz
     await rm(root, { recursive: true, force: true })
   }
 })
+
+
+test('voice signaling requires same-room explicit consent and removes departed peers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-voice-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const viewer = await run.connect(await run.ticket(3))
+    const foreign = await run.connect(await run.ticket(1, OTHER))
+    for (const client of [owner, viewer, foreign]) await until(() => revision(client, 1), 'join')
+    owner.send({ type: 'voice-join' })
+    const first = await until(() => owner.messages.find(m => m.type === 'voice-roster'), 'owner voice')
+    assert.deepEqual(first.peers, [])
+    assert.equal(viewer.messages.some(m => m.type === 'voice-roster'), false)
+    foreign.send({ type: 'voice-join' })
+    const outsider = await until(() => foreign.messages.find(m => m.type === 'voice-roster'), 'other voice')
+    assert.deepEqual(outsider.peers, [])
+    const signal = { kind: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' }
+    owner.send({ type: 'voice-signal', to: outsider.self, signal })
+    await until(() => owner.messages.find(m => m.scope === 'voice' && m.code === 'forbidden'), 'cross-room denial')
+    viewer.send({ type: 'voice-join' })
+    const second = await until(() => viewer.messages.find(m => m.type === 'voice-roster'), 'viewer voice')
+    assert.deepEqual(second.peers, [first.self])
+    await until(() => owner.messages.find(m => m.type === 'voice-roster' && m.peers.includes(second.self)), 'owner roster updated')
+    const [from, to, fromId, toId] = first.self < second.self
+      ? [owner, viewer, first.self, second.self] : [viewer, owner, second.self, first.self]
+    from.send({ type: 'voice-signal', to: toId, signal })
+    const incoming = await until(() => to.messages.find(m => m.type === 'voice-signal'), 'direct offer')
+    assert.deepEqual(incoming, { type: 'voice-signal', roomId: ROOM, from: fromId, signal })
+    to.send({ type: 'voice-signal', to: fromId, signal: { ...signal, kind: 'answer' } })
+    await until(() => from.messages.find(m => m.type === 'voice-signal'), 'direct answer')
+    assert.equal(foreign.messages.some(m => m.type === 'voice-signal'), false)
+    viewer.send({ type: 'voice-leave' })
+    await until(() => owner.messages.find(m => m.type === 'voice-left' && m.peerId === second.self), 'leave delivered')
+    assert.equal(foreign.messages.some(m => m.type === 'voice-left'), false)
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

@@ -1,0 +1,212 @@
+import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/scene-protocol/voice'
+
+type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; timer?: number }
+function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
+
+// Opted-in participants use local ICE only. No external STUN/TURN, recording,
+// automatic microphone activation, or signaling payloads in durable state.
+export class VoicePanel {
+  private available = false
+  private generation = 0
+  private joining = false
+  private stream?: MediaStream
+  private self?: string
+  private remotes = new Map<string, Remote>()
+  private roster = new Set<string>()
+  private joinTimer?: number
+  private joinButton = el<HTMLButtonElement>('voice-join')
+  private talkButton = el<HTMLButtonElement>('voice-talk')
+  private muteButton = el<HTMLButtonElement>('voice-mute')
+  private status = el<HTMLElement>('voice-status')
+  private panel = el<HTMLElement>('voice-panel')
+  private muted = false
+  constructor(private send: (command: VoiceCommand) => boolean) {
+    this.joinButton.addEventListener('click', () => {
+      if (this.stream || this.joining) this.stop(true)
+      else void this.join()
+    })
+    const talk = (enabled: boolean) => {
+      for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = enabled && !!this.self
+      this.panel.dataset.talking = String(enabled && !!this.self)
+      this.talkButton.setAttribute('aria-pressed', this.panel.dataset.talking)
+    }
+    this.talkButton.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || this.talkButton.disabled) return
+      this.talkButton.setPointerCapture(event.pointerId); talk(true)
+    })
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
+      this.talkButton.addEventListener(name, () => talk(false))
+    this.talkButton.addEventListener('keydown', event => {
+      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) talk(true) }
+    })
+    this.talkButton.addEventListener('keyup', event => {
+      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); talk(false) }
+    })
+    this.talkButton.addEventListener('blur', () => talk(false))
+    window.addEventListener('blur', () => talk(false))
+    document.addEventListener('visibilitychange', () => { if (document.hidden) talk(false) })
+    window.addEventListener('pagehide', () => this.stop(true), { once: true })
+    this.muteButton.addEventListener('click', () => {
+      this.muted = !this.muted
+      for (const remote of this.remotes.values()) {
+        remote.audio.muted = this.muted
+        if (!this.muted) void remote.audio.play().catch(() => {})
+      }
+      this.update()
+    })
+    this.update()
+  }
+  setAvailable(value: boolean) {
+    this.available = value
+    if (!value) this.stop(false)
+    this.update()
+  }
+  private update(message?: string) {
+    this.joinButton.disabled = !this.available
+    this.joinButton.textContent = this.stream || this.joining ? 'Leave voice' : 'Join voice'
+    this.talkButton.disabled = !this.self
+    this.muteButton.disabled = !this.self
+    this.muteButton.textContent = this.muted ? 'Unmute audio' : 'Mute audio'
+    const connected = [...this.remotes.values()].filter(remote => remote.connection.connectionState === 'connected').length
+    this.panel.dataset.connected = String(connected)
+    this.panel.dataset.joined = String(!!this.self)
+    if (message) this.status.textContent = message
+    else if (!this.available) this.status.textContent = 'Join a private room first'
+    else if (this.joining) this.status.textContent = 'Requesting microphone and room consent…'
+    else if (this.self) this.status.textContent = connected + ' voice peer(s) connected · hold to talk'
+    else this.status.textContent = 'Voice off · join explicitly'
+  }
+  private async join() {
+    if (!this.available || this.stream || this.joining) return
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      this.update('Secure browser microphone/WebRTC required'); return
+    }
+    this.joining = true
+    const generation = ++this.generation
+    this.update()
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      for (const track of stream.getTracks()) track.enabled = false
+      if (this.generation !== generation || !this.available) { stream.getTracks().forEach(track => track.stop()); return }
+      this.stream = stream
+      if (!this.send({ type: 'voice-join' })) throw Error('Room unavailable')
+      this.joinTimer = window.setTimeout(() => {
+        if (generation === this.generation && !this.self) this.error('Voice join timed out')
+      }, 15_000)
+    } catch {
+      if (generation === this.generation) { this.stop(true); this.update('Microphone unavailable or voice join failed') }
+    }
+  }
+  private closePeer(id: string) {
+    const remote = this.remotes.get(id)
+    if (!remote) return
+    this.remotes.delete(id)
+    window.clearTimeout(remote.timer)
+    remote.connection.onconnectionstatechange = null
+    remote.connection.ontrack = null
+    remote.connection.close()
+    remote.audio.pause(); remote.audio.srcObject = null; remote.audio.remove()
+  }
+  private stop(notify: boolean) {
+    const active = !!this.stream || this.joining || !!this.self
+    this.generation++
+    window.clearTimeout(this.joinTimer)
+    this.joining = false; this.self = undefined
+    this.stream?.getTracks().forEach(track => { track.enabled = false; track.stop() })
+    this.stream = undefined
+    for (const id of [...this.remotes.keys()]) this.closePeer(id)
+    this.roster.clear(); this.muted = false
+    this.panel.dataset.talking = 'false'
+    this.talkButton.setAttribute('aria-pressed', 'false')
+    if (active && notify) this.send({ type: 'voice-leave' })
+    this.update()
+  }
+  error(code: string) { this.stop(true); this.update('Voice unavailable: ' + code) }
+  receive(event: VoiceEvent | null) {
+    if (!event) { this.stop(false); return }
+    if (!this.stream || !this.available) return
+    if (event.type === 'voice-left') {
+      if (event.peerId === this.self) { this.stop(false); return }
+      this.roster.delete(event.peerId); this.closePeer(event.peerId); this.update(); return
+    }
+    if (event.type === 'voice-roster') {
+      if (this.self && this.self !== event.self) { this.error('Voice identity changed'); return }
+      window.clearTimeout(this.joinTimer)
+      this.self = event.self; this.joining = false
+      this.roster = new Set(event.peers)
+      for (const id of [...this.remotes.keys()]) if (!this.roster.has(id)) this.closePeer(id)
+      for (const id of event.peers) {
+        if (id > this.self && !this.remotes.has(id)) void this.offer(id)
+      }
+      this.update(); return
+    }
+    if (!this.self || !this.roster.has(event.from)) return
+    void this.accept(event.from, event.signal)
+  }
+  private create(id: string) {
+    if (!this.stream || !this.self || !this.roster.has(id)) throw Error('Voice consent missing')
+    const connection = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
+    const audio = document.createElement('audio')
+    audio.autoplay = true; audio.muted = this.muted; audio.hidden = true
+    this.panel.append(audio)
+    const remote: Remote = { connection, audio }
+    this.remotes.set(id, remote)
+    for (const track of this.stream.getAudioTracks()) connection.addTrack(track, this.stream)
+    connection.ontrack = event => {
+      if (event.track.kind !== 'audio' || this.remotes.get(id) !== remote) return
+      audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
+      void audio.play().catch(() => this.update('Audio blocked; use Mute/Unmute audio to resume'))
+    }
+    connection.onconnectionstatechange = () => {
+      if (this.remotes.get(id) !== remote) return
+      if (connection.connectionState === 'connected') window.clearTimeout(remote.timer)
+      if (connection.connectionState === 'failed' || connection.connectionState === 'closed') {
+        this.closePeer(id); this.update('Voice peer disconnected; leave and rejoin to retry')
+      } else this.update()
+    }
+    remote.timer = window.setTimeout(() => {
+      if (this.remotes.get(id) === remote && connection.connectionState !== 'connected') {
+        this.closePeer(id); this.update('Voice connection unavailable; leave and rejoin to retry')
+      }
+    }, 25_000)
+    return remote
+  }
+  private async localSignal(id: string, remote: Remote, kind: 'offer' | 'answer') {
+    const pc = remote.connection
+    await pc.setLocalDescription(kind === 'offer' ? await pc.createOffer() : await pc.createAnswer())
+    // Non-trickle ICE keeps bounded signaling to one offer and one answer.
+    await new Promise<void>((resolve, reject) => {
+      if (pc.iceGatheringState === 'complete') { resolve(); return }
+      const finish = (error?: Error) => {
+        window.clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', change)
+        if (error) reject(error); else resolve()
+      }
+      const change = () => { if (pc.iceGatheringState === 'complete') finish() }
+      const timer = window.setTimeout(() => finish(Error('ICE timeout')), 12_000)
+      pc.addEventListener('icegatheringstatechange', change)
+      change()
+    })
+    if (this.remotes.get(id) !== remote || !this.self) return
+    const sdp = pc.localDescription?.sdp
+    if (!sdp || !this.send({ type: 'voice-signal', to: id, signal: { kind, sdp } }))
+      throw Error('Voice signal unavailable')
+  }
+  private async offer(id: string) {
+    try { const remote = this.create(id); await this.localSignal(id, remote, 'offer') }
+    catch { if (this.roster.has(id)) { this.closePeer(id); this.update('Voice offer failed; rejoin to retry') } }
+  }
+  private async accept(id: string, signal: VoiceSignal) {
+    try {
+      if (signal.kind === 'offer') {
+        if (this.remotes.has(id) || !this.self || id >= this.self) return
+        const remote = this.create(id)
+        await remote.connection.setRemoteDescription({ type: 'offer', sdp: signal.sdp })
+        await this.localSignal(id, remote, 'answer')
+      } else {
+        const remote = this.remotes.get(id)
+        if (!remote || remote.connection.signalingState !== 'have-local-offer') return
+        await remote.connection.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+      }
+    } catch { this.closePeer(id); this.update('Voice negotiation failed; rejoin to retry') }
+  }
+}

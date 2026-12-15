@@ -22,6 +22,7 @@ import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { VoicePanel } from './voicePanel'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
@@ -374,7 +375,9 @@ async function start() {
   }
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
+  const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
+    voice.setAvailable(state === 'connected')
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
@@ -390,7 +393,8 @@ async function start() {
     chatBusy = busy
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
-  }, event => sharedMedia.receive(event), code => sharedMedia.error(code))
+  }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
+    event => voice.receive(event), code => voice.error(code))
   chatForm.addEventListener('submit', event => {
     event.preventDefault()
     try {

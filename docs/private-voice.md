@@ -1,0 +1,22 @@
+# Private room voice (t-009, LAN first slice)
+
+Opted-in participants (max six per room) can join browser voice from the existing
+chat panel. Microphone capture requires a user gesture; tracks begin disabled.
+Pointer or keyboard hold-to-talk enables the track only while held, with blur,
+hidden-page and disconnect cleanup. Local mute affects remote audio only.
+No recording, saved signaling, third-party STUN/TURN, server-side audio relay,
+or automatic rejoin. Each pair uses audio-only DTLS-SRTP WebRTC and gathered
+SDP offer/answer over the authenticated room socket. Both sender and recipient
+must be independently authorized members and opt in. The server routes
+directly to the named recipient within the room; it limits participants and
+signaling volume, rejects cross-room messages and removes revoked peers.
+Browser tests use fake audio devices, not personal microphone input.
+
+Limitations: direct LAN connectivity depends on network/ICE support. Peers may
+learn connection addresses; consent explicitly discloses this. Client teardown
+on authorization loss is cooperative, not a hard server media revocation
+boundary against a modified peer; do not enable for public/untrusted rooms.
+A controlled relay/SFU is required if stricter media revocation or WAN access
+is needed. Spatial mixing by avatar pose, microphone/output device selection,
+per-peer mute, captions, immersive controller talk and physical headset tests
+remain. No deployment or physical device verification.

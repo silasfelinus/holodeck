@@ -41,6 +41,13 @@
         </section>
         <details class="chat-panel"><summary>Private room chat</summary>
           <p class="hint">Live members only. No saved history.</p>
+          <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
+            <p class="hint">LAN voice shares network connection details with opted-in room peers. No recording. Hold to talk.</p>
+            <div class="chat-mutes"><button id="voice-join" type="button" disabled>Join voice</button>
+              <button id="voice-talk" type="button" aria-pressed="false" disabled>Hold to talk</button>
+              <button id="voice-mute" type="button" disabled>Mute audio</button></div>
+            <p id="voice-status" role="status" class="hint">Join a private room first</p>
+          </section>
           <ol id="chat-log" role="log" aria-label="Room messages" aria-live="polite"></ol>
           <form id="room-chat">
             <input id="chat-text" aria-label="Room message" maxlength="500" placeholder="Say something…" disabled required />
