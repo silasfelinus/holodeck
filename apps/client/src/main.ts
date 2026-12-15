@@ -23,6 +23,7 @@ import { RoomConnection } from './roomConnection'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { CubeArena } from './cubeArena'
+import { attachControllerHands } from './controllerHands'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -564,6 +565,7 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
+    attachControllerHands(scene, xr, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const select = (event: XRInputSourceEvent) => {
         if (!immersive || !current) return
