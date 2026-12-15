@@ -26,6 +26,16 @@
       </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
+          <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED TARGET PRACTICE · Desktop / touch</p></div>
+          <p id="cube-announcer" role="status">Clear your space.</p>
+          <p id="cube-result">60s · 0 hits · 0% accuracy</p>
+          <div class="cube-controls">
+            <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
+            <button id="cube-toggle" type="button">Start practice</button>
+          </div>
+          <p class="hint">Coming modes: Cube Carnage · Splatter Sprint · Beat Breaker</p>
+        </section>
         <details class="chat-panel"><summary>Private room chat</summary>
           <p class="hint">Live members only. No saved history.</p>
           <ol id="chat-log" role="log" aria-label="Room messages" aria-live="polite"></ol>
@@ -115,6 +125,7 @@
           <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
           <label>Speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
         </div>
+        <button id="cube-enter" type="button">Cube World</button>
         <button id="reset" type="button" disabled>Reset position</button>
         <button id="enter" type="button" disabled>Enter VR</button>
       </footer>
