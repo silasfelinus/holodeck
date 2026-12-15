@@ -14,6 +14,7 @@ import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
+import { PlaybackSessions } from './playback.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -89,6 +90,8 @@ export function createRoomService(options: Options) {
   let closing = false
   let requests = 0
   let mediaRequests = 0
+  let playbackControls = 0
+  const playback = options.media ? new PlaybackSessions(options.media, options.identity) : undefined
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -157,10 +160,33 @@ export function createRoomService(options: Options) {
     if (!origin || !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
+    if (options.media && url.startsWith('/media/')) res.setHeader('Access-Control-Allow-Credentials', 'true')
     if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, POST, OPTIONS' : 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, HEAD, POST, OPTIONS' : 'POST, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', options.media ? 'Authorization, Content-Type, Range' : 'Authorization, Content-Type')
       res.writeHead(204); res.end(); return
+    }
+    if (playback && !closing && (url.startsWith('/media/playback/') ||
+        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/playback$/.test(url))) {
+      // Browser-native streams require the trusted HTTPS service. Plain
+      // loopback remains usable for the bearer-authenticated metadata API.
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      const control = req.method === 'POST'
+      if (control ? playbackControls >= 4 : mediaRequests >= 4) {
+        respond(res, 503, { error: 'busy' }); return
+      }
+      if (control) playbackControls++
+      else mediaRequests++
+      try {
+        await playback.handle(req, res, origin, control ? bearerOf(req) : undefined)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally {
+        if (control) playbackControls--
+        else mediaRequests--
+      }
+      return
     }
     if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {
       if (mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
@@ -403,6 +429,7 @@ export function createRoomService(options: Options) {
     },
     async close() {
       closing = true
+      playback?.close()
       clearInterval(heartbeat)
       clearInterval(presence)
       tickets.clear()
