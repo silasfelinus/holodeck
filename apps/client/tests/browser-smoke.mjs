@@ -104,9 +104,18 @@ try {
   wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34)
   wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
   await writeFile(join(mediaRoot, 'silence.wav'), wave)
+  // Generate a small moving video locally in CI; no downloaded/licensed media.
+  const videoRoot = join(scratch, 'video')
+  await mkdir(videoRoot)
+  execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
+    'testsrc2=size=160x90:rate=12', '-t', '20', '-an', '-c:v', 'libvpx',
+    '-b:v', '150k', join(videoRoot, 'motion.webm')])
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['audio'] }] })
+      classification: 'reviewed-general', kinds: ['audio'] },
+    { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['video'] }] })
+  const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin],
@@ -377,8 +386,47 @@ try {
   await page.locator('#shared-media-leave').click()
   await xrPage.waitForFunction(() => !document.querySelector('#shared-media-video')?.hasAttribute('src'))
   assert.equal(await xrPage.evaluate(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status, sharedUrl), 403)
-  for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS shared media opt-in, host seek and session cleanup')
+
+  await page.locator('#shared-media-library').selectOption('video')
+  await page.locator('#shared-media-kind').selectOption('video')
+  await page.waitForFunction(id => [...document.querySelector('#shared-media-item').options]
+    .some(option => option.value === id), clip)
+  await page.locator('#shared-media-item').selectOption(clip)
+  await page.locator('#shared-media-create').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-join')?.disabled)
+  assert.equal(await xrPage.locator('#shared-media-video').getAttribute('src'), null)
+  await xrPage.locator('#shared-media-join').click()
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => {
+      const video = document.querySelector('#shared-media-video')
+      return video?.readyState >= 2 && video.videoWidth === 160 && video.videoHeight === 90
+    })
+  }
+  await page.locator('#shared-media-play').click()
+  await Promise.all([page, xrPage].map(client => client.waitForFunction(() => {
+    const video = document.querySelector('#shared-media-video')
+    return video && !video.paused && video.currentTime >= 3 &&
+      video.getVideoPlaybackQuality().totalVideoFrames >= 12
+  })))
+  const times = await Promise.all([page, xrPage].map(client =>
+    client.locator('#shared-media-video').evaluate(video => video.currentTime)))
+  assert.ok(Math.abs(times[0] - times[1]) < 1, 'Sustained video drift below one second')
+  await page.locator('#shared-media-pause').click()
+  await Promise.all([page, xrPage].map(client => client.waitForFunction(() =>
+    document.querySelector('#shared-media-video')?.paused === true)))
+  await page.locator('#shared-media-position').fill('8')
+  await page.locator('#shared-media-seek').click()
+  await Promise.all([page, xrPage].map(client => client.waitForFunction(() =>
+    Math.abs(document.querySelector('#shared-media-video')?.currentTime - 8) < 0.2)))
+  const videoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
+  await page.locator('#shared-media-leave').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-video')?.hasAttribute('src'))
+  assert.equal(await xrPage.evaluate(async url => (await fetch(url, {
+    credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' }
+  })).status, videoUrl), 403)
+  for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
+  console.log('PASS two-client decoded video, sustained synchronized play/pause/seek and grant revocation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   for (const client of [page, xrPage]) {
     assert.equal(await client.locator('#voice-panel').getAttribute('data-joined'), 'false')
