@@ -223,7 +223,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)
-        else if (action === 'choose' && state.candidate) selectObject(state.candidate)
+        else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
         else if (action === 'clear') selectObject('')
         else if (action) media?.activate(action)
         sync()
