@@ -1,7 +1,9 @@
 // Private, read-only media catalog. No public file URLs or filesystem paths
 // are returned. Provisioned roots and access policy come from trusted config.
 import { createHmac } from 'node:crypto'
-import { lstat, realpath, opendir } from 'node:fs/promises'
+import { lstat, realpath, opendir, open } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 
@@ -26,8 +28,8 @@ type RootConfig = {
 type Library = { id: string; label: string; kinds: Kind[] }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number }
 type Folder = { id: string; name: string }
-type Catalog = { items: Item[]; folders: Folder[] }
-type Indexed = { item: Item; relativePath: string; directory: string }
+type Catalog = { items: Item[]; folders: Folder[]; indexed: Indexed[] }
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
 type Root = RootConfig & { canonical: string }
 const formats: Record<string, Kind> = {
   '.mp3': 'audio', '.m4a': 'audio', '.aac': 'audio', '.flac': 'audio',
@@ -51,7 +53,7 @@ function deniedName(name: string) {
   return name.startsWith('.') || /[\x00-\x1f\x7f]/.test(name) ||
     /^(?:secrets?|credentials?|tokens?|keys?|config|configs|appdata|node_modules|system volume information|\$recycle\.bin)$/i.test(name)
 }
-function forbidden(): never { throw new Error('Media unavailable') }
+function forbidden(): never { throw new MediaAccessError() }
 function boundedInteger(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
   return value
@@ -67,6 +69,7 @@ export class PrivateMediaCatalog {
   #maxEntries: number
   #maxDepth: number
   #busy = false
+  #recent?: { rootId: string; until: number; catalog: Catalog }
 
   private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number) {
     this.#identity = identity
@@ -152,7 +155,8 @@ export class PrivateMediaCatalog {
     return canonical
   }
 
-  async #scan(root: Root): Promise<Catalog> {
+  async #scan(root: Root, reuse = false): Promise<Catalog> {
+    if (reuse && this.#recent?.rootId === root.id && this.#recent.until > Date.now()) return this.#recent.catalog
     if (this.#busy) throw new Error('Media catalog busy')
     this.#busy = true
     try {
@@ -183,14 +187,17 @@ export class PrivateMediaCatalog {
           const rel = relative(root.canonical, target).split(sep).join('/')
           folders.set(folderId, { id: folderId, name: folderPath ? basename(directory) : root.label })
           items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
-            folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath })
+            folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath,
+            dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
         }
       }
       await walk(root.canonical, 0)
       // Deterministic ordering across restarts; no raw relative paths in output.
       items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
-      return { items: items.map(row => row.item),
+      const catalog = { items: items.map(row => row.item), indexed: items,
         folders: [...folders.values()].sort((a, b) => a.id.localeCompare(b.id)) }
+      this.#recent = { rootId: root.id, until: Date.now() + 15_000, catalog }
+      return catalog
     } finally { this.#busy = false }
   }
 
@@ -210,6 +217,51 @@ export class PrivateMediaCatalog {
       (!options.folderId || item.folder === options.folderId))
     return { library: publicRoot(root), items: items.slice(offset, offset + limit),
       total: items.length, nextOffset: offset + limit < items.length ? offset + limit : null }
+  }
+
+  // Bounded single-range reads, not whole-file buffering. The same opened
+  // descriptor supplies the signature and returned bytes. Trusted read-only
+  // mounts/ACLs remain mandatory; JavaScript cannot guarantee race-free
+  // containment against another process that can rewrite parent directories.
+  async readRange(bearer: string, libraryId: string, itemId: string, range?: string) {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId)) forbidden()
+    const catalog = await this.#scan(root, true)
+    const row = catalog.indexed.find(entry => entry.item.id === itemId)
+    if (!row) forbidden()
+    const target = join(root.canonical, ...row.relativePath.split('/'))
+    const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) =>
+      stat.isFile() && stat.nlink === 1 && stat.dev === row.dev && stat.ino === row.ino &&
+      stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+    try {
+      await this.#verifyPath(root, target)
+      if (!same(await lstat(target))) forbidden()
+    } catch { this.#recent = undefined; forbidden() }
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    try {
+      if (!same(await handle.stat())) forbidden()
+      await this.#verifyPath(root, target)
+      if (!same(await lstat(target))) forbidden()
+      const signature = Buffer.alloc(Math.min(row.item.bytes, 64))
+      const first = await handle.read(signature, 0, signature.length, 0)
+      const mime = mediaMime(extname(target).toLowerCase(), signature.subarray(0, first.bytesRead))
+      if (!mime) forbidden()
+      const selection = parseMediaRange(range, row.item.bytes)
+      const data = Buffer.alloc(selection.end - selection.start + 1)
+      let read = 0
+      while (read < data.length) {
+        const result = await handle.read(data, read, data.length - read, selection.start + read)
+        if (!result.bytesRead) forbidden()
+        read += result.bytesRead
+      }
+      if (!same(await handle.stat())) forbidden()
+      await this.#verifyPath(root, target)
+      if (!same(await lstat(target))) forbidden()
+      // A previously browsed ID is not a capability. Reauthorize before any
+      // bytes or range metadata are released, including after the local read.
+      await this.#root(bearer, libraryId)
+      return { data, mime, size: row.item.bytes, ...selection }
+    } finally { await handle.close() }
   }
 
   async folders(bearer: string, libraryId: string, offset = 0, limit = 50) {
