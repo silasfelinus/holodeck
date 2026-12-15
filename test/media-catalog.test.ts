@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, symlink, link, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog, defaultMediaLibraries } from '../packages/media-catalog/index.ts'
+import { MediaSnapshotCache } from '../packages/media-catalog/snapshot.ts'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-media-'))
@@ -85,4 +86,62 @@ test('catalog refuses duplicate roots and fails closed at the scan budget', asyn
     await assert.rejects(catalog.browse('1', 'pc'), /indexing limit/)
     await assert.rejects(catalog.browse('1', 'pc'), /indexing limit/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+
+test('revisioned snapshots support recursive foldersets, search and refresh conflicts', async () => {
+  const f = await fixture()
+  let now = 1000
+  try {
+    await mkdir(join(f.pc, 'art', 'new-wing'))
+    await writeFile(join(f.pc, 'art', 'new-wing', 'Sunset.PNG'), 'image')
+    const catalog = await PrivateMediaCatalog.create({ ...f.options, snapshotMs: 1000, now: () => now })
+    const [first, folders] = await Promise.all([
+      catalog.browse('2', 'pc', { kind: 'image', limit: 1 }),
+      catalog.folders('2', 'pc'),
+    ])
+    assert.equal(first.revision, folders.revision)
+    const art = folders.folders.find(f => f.name === 'art')!
+    const wing = folders.folders.find(f => f.name === 'new-wing')!
+    assert.equal(wing.parentId, art.id)
+    assert.equal((await catalog.browse('2', 'pc', { folderId: art.id, kind: 'image' })).total, 2)
+    const recursive = await catalog.browse('2', 'pc', { folderId: art.id, recursive: true, kind: 'image' })
+    assert.equal(recursive.total, 3)
+    assert.deepEqual((await catalog.browse('2', 'pc', { folderId: art.id, recursive: true,
+      query: 'SUNSET', kind: 'image' })).items.map(x => x.name), ['Sunset.PNG'])
+    await writeFile(join(f.pc, 'art', '03.png'), 'new')
+    await catalog.browse('1', 'music')
+    const next = await catalog.browse('2', 'pc', { kind: 'image', offset: 1, revision: first.revision })
+    assert.equal(next.total, 3)
+    now += 1001
+    await assert.rejects(catalog.browse('2', 'pc', { kind: 'image', offset: 1, revision: first.revision }),
+      /Media index changed/)
+    const changed = await catalog.browse('2', 'pc', { kind: 'image' })
+    assert.equal(changed.total, 4)
+    assert.notEqual(changed.revision, first.revision)
+    assert.equal(JSON.stringify(folders).includes(f.root), false)
+    f.live.delete(2)
+    await assert.rejects(catalog.folders('2', 'pc'), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+test('cache coalesces refreshes, evicts least recently used roots and rejects failed refreshes', async () => {
+  let now = 0
+  const cache = new MediaSnapshotCache<{ visited: number; value: string }>({
+    ttlMs: 1000, maxEntries: 5, now: () => now,
+  })
+  let builds = 0
+  const build = async (value: string) => { builds++; return { visited: 2, value } }
+  const [a, b] = await Promise.all([cache.get('a', () => build('one')), cache.get('a', () => build('two'))])
+  assert.equal(a, b); assert.equal(builds, 1)
+  await cache.get('b', () => build('b'))
+  await cache.get('a', () => build('unused'))
+  await cache.get('c', () => build('c'))
+  await cache.get('b', () => build('b refreshed'))
+  assert.equal(builds, 4)
+  now += 1001
+  await assert.rejects(cache.get('b', async () => { throw Error('unavailable') }), /unavailable/)
+  assert.equal((await cache.get('b', () => build('retry'))).value, 'retry')
+  cache.invalidate('b')
+  assert.equal((await cache.get('b', () => build('after invalidation'))).value, 'after invalidation')
 })

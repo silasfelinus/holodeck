@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
+import { MediaRevisionError } from '../../packages/media-catalog/snapshot.ts'
 
 function json(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
@@ -26,20 +27,25 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     }
     const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders)$/.exec(url.pathname)
     if (list) {
-      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId'] : ['offset', 'limit']
+      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision'] : ['offset', 'limit', 'revision']
       for (const key of url.searchParams.keys()) {
         if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
       }
       const offset = number(url.searchParams.get('offset'), 0)
       const limit = number(url.searchParams.get('limit'), 50)
       if (limit < 1 || limit > 100) throw new MediaAccessError()
+      const revision = url.searchParams.get('revision') ?? undefined
       if (list[2] === 'folders') {
-        json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit)); return
+        json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit, revision)); return
       }
       const kind = url.searchParams.get('kind')
       if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video') throw new MediaAccessError()
+      const recursive = url.searchParams.get('recursive')
+      if (recursive !== null && recursive !== 'true' && recursive !== 'false') throw new MediaAccessError()
       json(res, 200, await catalog.browse(bearer, list[1]!, { offset, limit,
-        kind: kind ?? undefined, folderId: url.searchParams.get('folderId') ?? undefined }))
+        kind: kind ?? undefined, folderId: url.searchParams.get('folderId') ?? undefined,
+        recursive: recursive === null ? undefined : recursive === 'true',
+        query: url.searchParams.get('query') ?? undefined, revision }))
       return
     }
     const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
@@ -69,7 +75,8 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges',
         'Accept-Ranges': 'bytes',
       })
-    } else if (error instanceof MediaAccessError) json(res, 403, { error: 'forbidden' })
+    } else if (error instanceof MediaRevisionError) json(res, 409, { error: 'index-changed' })
+    else if (error instanceof MediaAccessError) json(res, 403, { error: 'forbidden' })
     else json(res, 503, { error: 'unavailable' })
   }
 }
