@@ -1,0 +1,124 @@
+// Called only by the existing relay while it owns the GPU lease.
+// No scheduling, automatic resubmission, catalog approval, or remote file access.
+import { createHash } from 'node:crypto'
+import { open, readFile, realpath, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { buildHunyuanPrompt } from './hunyuan-workflow.mjs'
+import { inspectCandidate } from './mesh-candidate.mjs'
+
+function requireThat(ok, message) {
+  if (!ok) throw new Error(message)
+}
+const safeId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value)
+const safePromptId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
+async function localDirectory(path) {
+  requireThat(typeof path === 'string' && path.length > 0, 'Local directory required')
+  const root = await realpath(path)
+  requireThat(!root.startsWith('\\\\') && !root.startsWith('//') &&
+    (await stat(root)).isDirectory(), 'Existing local directory required')
+  return root
+}
+
+async function setup(request, config) {
+  requireThat(request && safeId(request.jobId), 'Invalid unique mesh attempt ID')
+  requireThat(request.profile === 'mv-turbo' || request.profile === 'v2.1', 'Unknown mesh profile')
+  requireThat(Number.isSafeInteger(request.seed) && request.seed >= 0, 'Invalid seed')
+  requireThat(typeof request.reference === 'string' && request.reference.length <= 240 &&
+    request.reference.split('/').every(part => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(part)) &&
+    /\.(png|jpe?g|webp)$/i.test(request.reference), 'Invalid staged reference')
+  const endpoint = new URL(config.comfyUrl ?? 'http://127.0.0.1:8188')
+  requireThat(endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname) &&
+    !endpoint.username && !endpoint.password && endpoint.pathname === '/' &&
+    !endpoint.search && !endpoint.hash, 'ComfyUI must be a loopback HTTP endpoint')
+  const journalRoot = await localDirectory(config.journalRoot)
+  const outputRoot = await localDirectory(config.outputRoot)
+  const key = digest([request.jobId, request.profile, request.reference, request.seed])
+  const marker = join(journalRoot, request.jobId + '.submitting.json')
+  const receipt = join(journalRoot, request.jobId + '.prompt.json')
+  const fetcher = config.fetchImpl ?? fetch
+  async function api(path, body) {
+    const response = await fetcher(endpoint.origin + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      ...(body === undefined ? {} : {
+        body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+      }),
+      redirect: 'error', signal: AbortSignal.timeout(30_000),
+    })
+    requireThat(response.ok, 'ComfyUI HTTP ' + response.status + ' on ' + path)
+    return response.json()
+  }
+  return { key, marker, receipt, outputRoot, api }
+}
+
+async function readOptional(file) {
+  try { return JSON.parse(await readFile(file, 'utf8')) }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error }
+}
+
+async function createReceipt(file, value) {
+  const handle = await open(file, 'wx', 0o600)
+  try { await handle.writeFile(JSON.stringify(value)); await handle.sync() }
+  finally { await handle.close() }
+}
+
+function assertReceipt(saved, key, request) {
+  requireThat(saved && saved.schemaVersion === 1 && saved.key === key &&
+    safePromptId(saved.promptId) && saved.plan?.jobId === request.jobId &&
+    saved.plan?.reference === request.reference && saved.plan?.seed === request.seed &&
+    saved.plan?.profile === request.profile && saved.plan?.outputNode === '11' &&
+    saved.plan?.outputPrefix === 'holodeck/benchmark/' + request.jobId + '/mesh' &&
+    saved.plan?.outputKind === 'geometry-only', 'Invalid or mismatched mesh prompt receipt')
+  return saved
+}
+
+// Submission is at-most-once per attempt ID. If the POST is accepted but its
+// response is lost, the durable intent remains; an operator/lease reconciler
+// must inspect Comfy queue/history rather than issue another prompt.
+export async function submitMeshCandidate(request, config) {
+  const ctx = await setup(request, config)
+  const saved = await readOptional(ctx.receipt)
+  if (saved) return assertReceipt(saved, ctx.key, request)
+  requireThat(!(await readOptional(ctx.marker)), 'Mesh submission uncertain; reconcile before retry')
+  const plan = buildHunyuanPrompt(request, await ctx.api('/object_info'))
+  const outputDir = join(ctx.outputRoot, 'holodeck', 'benchmark', request.jobId)
+  try {
+    await stat(outputDir)
+    throw new Error('Mesh attempt output already exists')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  // Exclusive creation serializes concurrent callers. Never delete intent on
+  // network failure: that could allow duplicate inference after a lost reply.
+  await createReceipt(ctx.marker, { schemaVersion: 1, key: ctx.key, jobId: request.jobId })
+  const response = await ctx.api('/prompt', { prompt: plan.prompt, client_id: 'holodeck-' + request.jobId })
+  requireThat(safePromptId(response?.prompt_id), 'Mesh submission uncertain; missing prompt ID')
+  const { prompt, ...metadata } = plan
+  const result = { schemaVersion: 1, key: ctx.key, promptId: response.prompt_id, plan: metadata }
+  await createReceipt(ctx.receipt, result)
+  return result
+}
+
+// One bounded history probe; caller retains/reconciles its lease while pending.
+// Polling never submits a prompt or interrupts another Comfy job.
+export async function pollMeshCandidate(request, config) {
+  const ctx = await setup(request, config)
+  const saved = assertReceipt(await readOptional(ctx.receipt), ctx.key, request)
+  const history = await ctx.api('/history/' + saved.promptId)
+  const entry = history?.[saved.promptId]
+  if (!entry) return { status: 'pending', promptId: saved.promptId }
+  if (entry.status?.status_str === 'error') throw new Error('ComfyUI mesh execution failed')
+  if (entry.status?.completed !== true || entry.status?.status_str !== 'success')
+    return { status: 'pending', promptId: saved.promptId }
+  const files = entry.outputs?.[saved.plan.outputNode]?.['3d']
+  requireThat(Array.isArray(files) && files.length === 1, 'Expected exactly one GLB from mesh output node')
+  const file = files[0]
+  const subfolder = typeof file?.subfolder === 'string' ? file.subfolder.replaceAll('\\', '/') : ''
+  requireThat(file?.type === 'output' && subfolder === 'holodeck/benchmark/' + request.jobId &&
+    typeof file.filename === 'string' && /^mesh_[0-9]+_?\.glb$/i.test(file.filename),
+    'ComfyUI mesh output outside attempt scope')
+  return inspectCandidate(saved.plan, {
+    promptId: saved.promptId, file: join(ctx.outputRoot, subfolder, file.filename),
+  }, ctx.outputRoot)
+}

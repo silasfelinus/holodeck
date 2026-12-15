@@ -159,3 +159,20 @@ remain unverified. The intended first architecture is an initially unpopulated
 Nexus Port with Dream portals, modular architecture and an Infinite Archive
 of doors/stairs as a later destination, subject to existing scene and catalog
 roadmap tasks.
+
+## Leased execution adapter (partial t-013)
+
+`tools/mesh-executor.mjs` exposes submit and poll functions for a trusted relay
+caller. The caller must own the existing GPU lease, provide the staged authorized
+reference, unique attempt ID, existing local output/journal roots, and fixed model
+profile. Submission validates live node schemas, writes an exclusive durable intent,
+and POSTs exactly once to loopback ComfyUI. Save the prompt receipt for restart;
+polling the same attempt never resubmits. A lost submit response is ambiguous and
+requires reconciliation, not a fresh prompt. A pending history response is not a
+failure and does not authorize releasing the GPU lease. Only a successful completed
+history entry with exactly one GLB from the expected SaveGLB node and job directory
+can produce the geometry candidate receipt. The native output format is documented
+in [SaveGLB source](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_save_3d.py).
+No server completion, production claim advertisement, catalog registration or live
+GPU execution is enabled by this adapter. Caller-side journal/lease reconciliation,
+Blender validation, verified transfer and catalog delivery remain required.

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildHunyuanPrompt } from '../tools/hunyuan-workflow.mjs'
 import { inspectCandidate } from '../tools/mesh-candidate.mjs'
+import { submitMeshCandidate, pollMeshCandidate } from '../tools/mesh-executor.mjs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,5 +60,97 @@ test('candidate receipt refuses other job output and malformed GLB', async () =>
     const file = join(dir, 'mesh_00001_.glb')
     await writeFile(file, 'invalid')
     await assert.rejects(inspectCandidate(plan, { promptId: 'p1', file }, root), /inspection limits/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('leased mesh submission is durable, resumes without duplicate POST, and polls the exact output node', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mesh-executor-'))
+  try {
+    const journalRoot = join(root, 'journal')
+    const outputRoot = join(root, 'output')
+    await mkdir(journalRoot)
+    await mkdir(outputRoot)
+    let posted = 0
+    let entry
+    const config = {
+      journalRoot, outputRoot,
+      fetchImpl: async (url, options) => {
+        const path = new URL(url).pathname
+        assert.equal(options.redirect, 'error')
+        if (path === '/object_info') return Response.json(info)
+        if (path === '/prompt') {
+          posted++
+          assert.equal(JSON.parse(options.body).prompt['11'].class_type, 'SaveGLB')
+          return Response.json({ prompt_id: 'prompt-1' })
+        }
+        assert.equal(path, '/history/prompt-1')
+        return Response.json(entry ? { 'prompt-1': entry } : {})
+      },
+    }
+    const receipt = await submitMeshCandidate(request, config)
+    assert.equal(receipt.promptId, 'prompt-1')
+    assert.deepEqual(await submitMeshCandidate(request, config), receipt)
+    assert.equal(posted, 1)
+    assert.deepEqual(await pollMeshCandidate(request, config), { status: 'pending', promptId: 'prompt-1' })
+    await assert.rejects(submitMeshCandidate({ ...request, seed: 9 }, config), /mismatched/)
+    const dir = join(outputRoot, 'holodeck', 'benchmark', request.jobId)
+    await mkdir(dir, { recursive: true })
+    const doc = { asset: { version: '2.0' }, buffers: [{ byteLength: 36 }],
+      bufferViews: [{ buffer: 0, byteLength: 36 }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] }
+    const json = Buffer.from(JSON.stringify(doc))
+    const n = Math.ceil(json.length / 4) * 4
+    const bytes = Buffer.alloc(20 + n + 8 + 36)
+    bytes.writeUInt32LE(0x46546c67, 0)
+    bytes.writeUInt32LE(2, 4)
+    bytes.writeUInt32LE(bytes.length, 8)
+    bytes.writeUInt32LE(n, 12)
+    bytes.writeUInt32LE(0x4e4f534a, 16)
+    bytes.fill(32, 20, 20 + n)
+    json.copy(bytes, 20)
+    bytes.writeUInt32LE(36, 20 + n)
+    bytes.writeUInt32LE(0x004e4942, 24 + n)
+    await writeFile(join(dir, 'mesh_00001_.glb'), bytes)
+    entry = {
+      status: { completed: true, status_str: 'success' },
+      outputs: { '11': { '3d': [{ filename: 'mesh_00001_.glb',
+        subfolder: 'holodeck/benchmark/' + request.jobId, type: 'output' }] } },
+    }
+    const result = await pollMeshCandidate(request, config)
+    assert.equal(result.status, 'candidate')
+    assert.equal(result.inspection.estimatedDefinitionTriangles, 1)
+    assert.equal(result.approval, 'not-reviewed')
+    entry.outputs['11']['3d'][0].subfolder = '../elsewhere'
+    await assert.rejects(pollMeshCandidate(request, config), /outside attempt scope/)
+    entry.outputs = { '10': { '3d': [] } }
+    await assert.rejects(pollMeshCandidate(request, config), /exactly one/)
+    entry.status.status_str = 'error'
+    await assert.rejects(pollMeshCandidate(request, config), /execution failed/)
+    assert.equal(posted, 1)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('lost submit response blocks resubmission and nonloopback endpoints fail closed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mesh-uncertain-'))
+  try {
+    const journalRoot = join(root, 'journal')
+    const outputRoot = join(root, 'output')
+    await mkdir(journalRoot)
+    await mkdir(outputRoot)
+    let posted = 0
+    const config = {
+      journalRoot, outputRoot,
+      fetchImpl: async url => {
+        if (new URL(url).pathname === '/object_info') return Response.json(info)
+        posted++
+        throw new Error('lost response')
+      },
+    }
+    await assert.rejects(submitMeshCandidate(request, config), /lost response/)
+    await assert.rejects(submitMeshCandidate(request, config), /uncertain/)
+    assert.equal(posted, 1)
+    await assert.rejects(submitMeshCandidate(request, { ...config, comfyUrl: 'https://example.com' }), /loopback/)
+    await assert.rejects(pollMeshCandidate(request, config), /mismatched/)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
