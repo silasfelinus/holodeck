@@ -7,11 +7,11 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit } from './toolkitState'
+import { Toolkit, tabletActionAt } from './toolkitState'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
-export function createToolkit(canvas: HTMLCanvasElement) {
+export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void) {
   const state = new Toolkit()
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
@@ -19,6 +19,8 @@ export function createToolkit(canvas: HTMLCanvasElement) {
   function sync() {
     canvas.dataset.toolHand = state.hand
     canvas.dataset.snapAngle = String(state.snapAngle)
+    canvas.dataset.toolObjectCount = String(state.objectCount)
+    canvas.dataset.toolSelectedObject = state.selectedObject
     snap.textContent = 'Snap turn: ' + state.snapAngle + '°'
     updateXR()
   }
@@ -58,22 +60,46 @@ export function createToolkit(canvas: HTMLCanvasElement) {
     let holder: WebXRInputSource | undefined
 
     function draw() {
+      const button = (label: string, x: number, y: number, width: number, height: number, active = false) => {
+        context.fillStyle = active ? '#23796f' : '#28566a'
+        context.fillRect(x, y, width, height)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 31px sans-serif'
+        context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
+      }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
       context.fillStyle = '#65e6cf'
       context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK', 34, 62)
-      context.font = '30px sans-serif'
-      context.fillText('CREATOR TABLET / COMFORT', 34, 116)
-      context.fillStyle = '#28566a'
-      context.fillRect(34, 160, 700, 220)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 56px sans-serif'
-      context.fillText('Snap turn: ' + state.snapAngle + '°', 66, 255)
-      context.font = '32px sans-serif'
-      context.fillText('Point and trigger to cycle', 66, 325)
+      context.fillText('HOLODECK / CREATOR', 32, 58)
+      button('Comfort', 32, 85, 344, 64, state.page === 'comfort')
+      button('Room objects', 392, 85, 344, 64, state.page === 'objects')
+      if (state.page === 'comfort') {
+        context.fillStyle = '#28566a'
+        context.fillRect(32, 180, 704, 196)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 56px sans-serif'
+        context.fillText('Snap turn: ' + state.snapAngle + '°', 62, 265)
+        context.font = '32px sans-serif'
+        context.fillText('Point and trigger to cycle', 62, 328)
+      } else {
+        context.fillStyle = '#a6c5d8'
+        context.font = '28px sans-serif'
+        context.fillText(state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room', 32, 193, 704)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 40px sans-serif'
+        context.fillText(state.candidate || 'Join a private room', 32, 248, 704)
+        button('Previous', 32, 275, 344, 68)
+        button('Next', 392, 275, 344, 68)
+        button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)
+        button('Clear', 392, 356, 344, 68)
+        context.fillStyle = '#a6c5d8'
+        context.font = '26px sans-serif'
+        context.fillText(state.selectedObject ? 'Selected: ' + state.selectedObject + ' · point at floor to place' : 'Select an object, then point at the floor', 32, 461, 704)
+      }
       context.fillStyle = '#a6c5d8'
-      context.fillText('Squeeze grip to stow', 34, 454)
+      context.font = '25px sans-serif'
+      context.fillText('Squeeze grip to stow', 32, 496)
       texture.update()
     }
 
@@ -171,12 +197,31 @@ export function createToolkit(canvas: HTMLCanvasElement) {
         if (!holder || !root.isEnabled() || controller === holder) return false
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
-        state.cycleSnap()
+        const uv = hit.getTextureCoordinates()
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
+        if (action === 'comfort' || action === 'objects') state.page = action
+        else if (action === 'snap') state.cycleSnap()
+        else if (action === 'previous') state.browse(-1)
+        else if (action === 'next') state.browse(1)
+        else if (action === 'choose' && state.candidate) selectObject(state.candidate)
+        else if (action === 'clear') selectObject('')
         sync()
+        // Even a blank part of the tablet consumes the click; never place
+        // an object through a private panel into the shared scene.
         return true
       },
     }
   }
 
-  return { attach }
+  return {
+    attach,
+    setObjects(ids: readonly string[]) {
+      state.setObjects(ids)
+      sync()
+    },
+    setSelected(id: string) {
+      state.setSelected(id)
+      sync()
+    },
+  }
 }

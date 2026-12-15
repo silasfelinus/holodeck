@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TOOLS, tabletActionAt } from '../apps/client/src/toolkitState.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
   const state = new Toolkit()
@@ -26,4 +26,44 @@ test('tool registry, equip, stow, handedness and comfort are private local state
   assert.equal(state.snapAngle, 15)
   state.cycleSnap()
   assert.equal(state.snapAngle, 30)
+})
+
+test('tablet room browser wraps only through current authorized IDs and clears on replacement', () => {
+  const state = new Toolkit()
+  assert.equal(state.candidate, '')
+  state.browse(1)
+  state.setObjects(['npc', 'chair', 'chair'])
+  assert.equal(state.objectCount, 2)
+  assert.equal(state.candidate, 'npc')
+  state.browse(-1)
+  assert.equal(state.candidate, 'chair')
+  state.setSelected('chair')
+  assert.equal(state.selectedObject, 'chair')
+  state.browse(1)
+  assert.equal(state.candidate, 'npc')
+  assert.equal(state.selectedObject, 'chair')
+  state.setSelected('not-in-room')
+  assert.equal(state.selectedObject, '')
+  state.setSelected('npc')
+  state.setObjects(['new-room'])
+  assert.equal(state.selectedObject, '')
+  assert.equal(state.candidate, 'new-room')
+  state.setObjects([])
+  assert.equal(state.objectCount, 0)
+  assert.equal(state.candidate, '')
+  assert.equal(state.selectedObject, '')
+})
+
+test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
+  assert.equal(tabletActionAt('comfort', 500, 100), 'objects')
+  assert.equal(tabletActionAt('objects', 100, 100), 'comfort')
+  assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
+  assert.equal(tabletActionAt('objects', 100, 300), 'previous')
+  assert.equal(tabletActionAt('objects', 500, 300), 'next')
+  assert.equal(tabletActionAt('objects', 100, 390), 'choose')
+  assert.equal(tabletActionAt('objects', 500, 390), 'clear')
+  assert.equal(tabletActionAt('objects', 380, 300), null)
+  assert.equal(tabletActionAt('objects', 200, 245), null)
+  assert.equal(tabletActionAt('comfort', 100, 400), null)
+  assert.equal(tabletActionAt('comfort', NaN, 200), null)
 })

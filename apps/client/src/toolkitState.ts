@@ -2,6 +2,22 @@
 export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
+export type TabletPage = 'comfort' | 'objects'
+export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear'
+
+// Coordinates match the 768 x 512 texture. No actions in blank margins.
+export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAction | null {
+  const inside = (left: number, top: number, width: number, height: number) =>
+    x >= left && x < left + width && y >= top && y < top + height
+  if (inside(32, 85, 344, 64)) return 'comfort'
+  if (inside(392, 85, 344, 64)) return 'objects'
+  if (page === 'comfort') return inside(32, 180, 704, 196) ? 'snap' : null
+  if (inside(32, 275, 344, 68)) return 'previous'
+  if (inside(392, 275, 344, 68)) return 'next'
+  if (inside(32, 356, 344, 68)) return 'choose'
+  if (inside(392, 356, 344, 68)) return 'clear'
+  return null
+}
 
 export const TOOLS = {
   tablet: { label: 'Creator tablet' },
@@ -11,6 +27,32 @@ export class Toolkit {
   equipped: ToolId | null = null
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
+  page: TabletPage = 'comfort'
+  private objects: string[] = []
+  private index = 0
+  selectedObject = ''
+
+  get objectCount() { return this.objects.length }
+  get candidate() { return this.objects[this.index] ?? '' }
+  get candidateNumber() { return this.candidate ? this.index + 1 : 0 }
+
+  // Only the current authorized room snapshot supplies these IDs. Discard
+  // previous room contents and selections on every snapshot replacement.
+  setObjects(ids: readonly string[]) {
+    this.objects = [...new Set(ids)].slice(0, 256)
+    this.index = 0
+    this.selectedObject = ''
+  }
+
+  setSelected(id: string) {
+    this.selectedObject = this.objects.includes(id) ? id : ''
+    if (this.selectedObject) this.index = this.objects.indexOf(this.selectedObject)
+  }
+
+  browse(direction: -1 | 1) {
+    if (this.objects.length)
+      this.index = (this.index + direction + this.objects.length) % this.objects.length
+  }
 
   equip(tool: ToolId) {
     this.equipped = tool

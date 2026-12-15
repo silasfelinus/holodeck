@@ -410,7 +410,9 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('Welcome to the threshold'))
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   console.log('PASS private human chat, authenticated sender, literal text, local mute and receipt')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tool-object-count'), '1')
   await xrPage.locator('#move-object').selectOption('npc')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tool-selected-object'), 'npc')
   await xrPage.getByRole('button', { name: 'Move object east' }).click()
   await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
   assert.match(await xrPage.locator('#status').textContent(), /connected/)
@@ -524,6 +526,8 @@ try {
         for (const client of [page, xrPage]) {
           await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
           assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
+          assert.equal(await client.locator('#world').getAttribute('data-tool-object-count'), '0')
+          assert.equal(await client.locator('#world').getAttribute('data-tool-selected-object'), '')
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
       } finally { owner.terminate() }
@@ -546,6 +550,7 @@ try {
   await roomService.close()
   roomService = undefined
   await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
+  assert.equal(await page.locator('#world').getAttribute('data-tool-object-count'), '0')
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
