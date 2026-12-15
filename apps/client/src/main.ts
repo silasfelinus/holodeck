@@ -22,6 +22,7 @@ import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { CubeArena } from './cubeArena'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -423,12 +424,28 @@ async function start() {
       connection.requestMove(chosen.id, target)
     }
   }
+  const cubeArena = new CubeArena(engine, () => !sharedMode && !immersive, active => {
+    heldMove = 0
+    camera.cameraDirection.set(0, 0, 0)
+    canvas.dataset.destination = active ? 'cube-world' : 'threshold'
+    joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
+      if (node !== leave) node.disabled = active
+    })
+    if (active) camera.detachControl()
+    else camera.attachControl(canvas, true)
+    if (active) { enter.disabled = true; reset.disabled = true }
+    else { enter.disabled = !xrAvailable; reset.disabled = false }
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : 'Threshold room'
+  })
+  let xrAvailable = false
   scene.onPointerObservable.add(info => {
-    if (!immersive) handlePlacementPick(info.pickInfo)
+    if (!immersive && !cubeArena.active) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
+    if (cubeArena.active) return
     sharedMode = true
+    cubeArena.updateAvailability()
     try {
       connection.connect(endpoint.value.trim(), room.value.trim(), token.value.trim())
       music.connect(endpoint.value.trim(), token.value.trim())
@@ -436,6 +453,7 @@ async function start() {
       token.value = ''
     } catch {
       sharedMode = false
+      cubeArena.updateAvailability()
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
       token.value = ''
@@ -443,6 +461,7 @@ async function start() {
   })
   leave.addEventListener('click', () => {
     sharedMode = false
+    cubeArena.updateAvailability()
     connection.disconnect()
   })
   comfort.addEventListener('change', () => {
@@ -483,6 +502,7 @@ async function start() {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    if (cubeArena.active) { cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
       resetPending = false
       if (scene.activeCamera === camera && (!sharedMode || current)) {
@@ -519,6 +539,7 @@ async function start() {
     window.clearInterval(counter)
     window.removeEventListener('resize', resize)
     connection.disconnect()
+    cubeArena.dispose()
     engine.dispose()
   }, { once: true })
 
@@ -581,7 +602,8 @@ async function start() {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
     xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
-    enter.disabled = false
+    xrAvailable = true
+    enter.disabled = cubeArena.active
     let xrFrames = 0
     scene.onAfterRenderObservable.add(() => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
@@ -592,6 +614,7 @@ async function start() {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
+      cubeArena.updateAvailability()
       if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {
         xrFrames = 0
@@ -608,6 +631,7 @@ async function start() {
       }
     })
     enter.addEventListener('click', async () => {
+      if (cubeArena.active) return
       enter.disabled = true
       try {
         if (xr.baseExperience.state === WebXRState.IN_XR) {
