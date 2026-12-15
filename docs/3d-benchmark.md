@@ -176,3 +176,39 @@ in [SaveGLB source](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extra
 No server completion, production claim advertisement, catalog registration or live
 GPU execution is enabled by this adapter. Caller-side journal/lease reconciliation,
 Blender validation, verified transfer and catalog delivery remain required.
+
+## Reproducible benchmark matrix (partial t-012)
+
+`tools/benchmark-plan.mjs` generates the data-only 18-run matrix: three distinct
+rights-cleared ArtImage references, two installed geometry profiles, and three
+target thermal conditions per pair. The same reference ID, expected SHA-256
+and seed are used across both profiles. The private manifest contains exactly
+`schemaVersion: 1`, `suiteId` (a unique lowercase slug), `seed`, and
+`references` with `prop`, `furniture`, `character` entries containing
+`artImageId`, `sha256`, and `rightsCleared: true`. Rights clearance is an
+explicit input assertion, not something the tool can verify.
+
+The plan yields stable request keys and the dedicated mesh-enqueue request shape
+for the existing ArtJob path. It does not POST, lease the GPU, load a model or
+provide new queue state. The runner must submit one next request at a time,
+recover its job by the same key after a lost response, observe actual host
+conditions, and persist real receipts before advancing. Use a fresh suite ID
+for a deliberately different experimental configuration.
+
+`reconcileBenchmark(manifest, entries)` validates a completed prefix of the
+matrix. Each entry contains `requestKey`, `jobId`, and a version-1 receipt
+from the existing benchmark receipt builder; its settings include the actual
+profile and seed. A changed input digest, wrong settings, reused job ID or
+skipped run is rejected. Missing metrics stay missing. An unrecovered outcome
+stops advancement until the owning relay reconciles it. The next submission is
+data only and must be executed through the existing GPU lease, never directly
+against ComfyUI from a separate process. Cold/warm labels are targets, not
+evidence that the model was actually cold or warm; shared scheduling may prevent
+a valid warm comparison. Do not treat completion of the matrix as success of
+all attempts, proof of license clearance or approval of an asset. Raw private
+manifests and observations stay off Git.
+
+For offline inspection, the CLI accepts a local manifest JSON, optionally
+followed by a receipt entries JSON file. Automated callers can import the pure
+functions instead. This is not a requirement for the owner to issue individual
+job commands. No actual benchmark result is claimed.
