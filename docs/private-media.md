@@ -30,3 +30,25 @@ directory serving, live data scans or filesystem ACL changes. Plex remains
 an optional metadata integration, not a prerequisite. Use synthetic fixtures
 only in CI. Actual access to Alexandria, mature content policy, authenticated
 streaming, indexing and share authorization remain to be verified.
+
+
+## Bounded media delivery (second slice)
+
+Optional room-service injection of a provisioned PrivateMediaCatalog enables
+authenticated GET /media/libraries, /media/libraries/{id}/items and /folders,
+and /media/libraries/{id}/items/{opaque-id}/content. Existing origin checks,
+human bearer authentication and per-library authorization apply. Range
+responses use one bounded 4 MiB chunk, correct 206 and Content-Range, no
+multipart or unbounded file reads; large files require Range. No tokens in
+URLs, public mount or content caching. Four concurrent media requests are
+allowed. The content adapter uses a short-lived, single-root lookup cache
+(15 seconds), not a durable index. It checks the selected file identity,
+canonical containment and signature on the opened descriptor, then
+reauthenticates before returning data. Read-only mounts and trusted parent
+directory ownership remain mandatory; path checks are not a substitute for
+OS-level protection against concurrent filesystem mutation. Signature
+recognition is not full codec validation. Browser playback transport
+(e.g. authorized short-lived grants or a compatible range-fetch adapter),
+maturity policy, incremental indexing, Admin provisioning, and actual
+Alexandria/service-account access remain pending. Production startup does
+not instantiate this catalog yet; no real source scanned or served.

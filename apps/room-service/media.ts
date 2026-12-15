@@ -1,0 +1,75 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import { MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
+
+function json(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', ...extra })
+  res.end(JSON.stringify(body))
+}
+function number(value: string | null, fallback: number) {
+  if (value === null) return fallback
+  if (!/^\d{1,6}$/.test(value)) throw new MediaAccessError()
+  return Number(value)
+}
+export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
+    res: ServerResponse, bearer: string) {
+  try {
+    const raw = req.url ?? ''
+    if (!raw.startsWith('/media/') || raw.length > 1024) { json(res, 404, { error: 'not-found' }); return }
+    const url = new URL(raw, 'http://localhost')
+    // Match the raw pathname too; do not allow URL normalization to hide
+    // dot segments or encoded path separators.
+    if (url.pathname !== raw.split('?')[0] || url.hash) throw new MediaAccessError()
+    if (url.pathname === '/media/libraries' && !url.search) {
+      json(res, 200, { libraries: await catalog.libraries(bearer) }); return
+    }
+    const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders)$/.exec(url.pathname)
+    if (list) {
+      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId'] : ['offset', 'limit']
+      for (const key of url.searchParams.keys()) {
+        if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
+      }
+      const offset = number(url.searchParams.get('offset'), 0)
+      const limit = number(url.searchParams.get('limit'), 50)
+      if (limit < 1 || limit > 100) throw new MediaAccessError()
+      if (list[2] === 'folders') {
+        json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit)); return
+      }
+      const kind = url.searchParams.get('kind')
+      if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video') throw new MediaAccessError()
+      json(res, 200, await catalog.browse(bearer, list[1]!, { offset, limit,
+        kind: kind ?? undefined, folderId: url.searchParams.get('folderId') ?? undefined }))
+      return
+    }
+    const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
+    if (!content || url.search) { json(res, 404, { error: 'not-found' }); return }
+    const result = await catalog.readRange(bearer, content[1]!, content[2]!, req.headers.range)
+    if (res.destroyed) return
+    const headers: Record<string, string> = {
+      'Content-Type': result.mime, 'Content-Length': String(result.data.length),
+      'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+      'Accept-Ranges': 'bytes', 'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
+    }
+    if (result.partial) headers['Content-Range'] = 'bytes ' + result.start + '-' + result.end + '/' + result.size
+    res.writeHead(result.partial ? 206 : 200, headers)
+    // Hold the room-service concurrency slot until the socket drains/closes.
+    await new Promise<void>(resolve => {
+      const done = () => { res.off('finish', done); res.off('close', done); resolve() }
+      res.once('finish', done); res.once('close', done)
+      res.end(result.data)
+    })
+  } catch (error) {
+    if (res.destroyed) return
+    if (res.headersSent) { res.destroy(); return }
+    if (error instanceof MediaRangeError) {
+      json(res, error.status, { error: 'range' }, {
+        'Content-Range': 'bytes */' + error.size,
+        'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges',
+        'Accept-Ranges': 'bytes',
+      })
+    } else if (error instanceof MediaAccessError) json(res, 403, { error: 'forbidden' })
+    else json(res, 503, { error: 'unavailable' })
+  }
+}

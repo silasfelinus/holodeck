@@ -12,6 +12,8 @@ import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
+import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import { handleMediaRequest } from './media.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -22,6 +24,7 @@ type Options = {
   ticketMs?: number
   sessionMs?: number
   heartbeatMs?: number
+  media?: PrivateMediaCatalog
 }
 type Session = { actor: Principal; bearer: string; roomId: string; until: number }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
@@ -85,6 +88,7 @@ export function createRoomService(options: Options) {
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
+  let mediaRequests = 0
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -154,9 +158,20 @@ export function createRoomService(options: Options) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
     if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, POST, OPTIONS' : 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', options.media ? 'Authorization, Content-Type, Range' : 'Authorization, Content-Type')
       res.writeHead(204); res.end(); return
+    }
+    if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {
+      if (mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      mediaRequests++
+      try {
+        await handleMediaRequest(options.media, req, res, bearerOf(req))
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { mediaRequests-- }
+      return
     }
     if (req.method !== 'POST' || closing) { respond(res, 404, { error: 'not-found' }); return }
     const match = /^\/rooms\/([0-9a-f-]+)\/ticket$/.exec(url)
