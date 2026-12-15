@@ -17,3 +17,19 @@ Remaining: complete folder pagination, album/artist tags, persisted per-user
 playlists/settings, in-headset controls, codec fallback and optional room
 ambience/voice ducking in coordination with t-028. No actual library access,
 physical headset test or production deployment claimed.
+
+
+## Folder navigation and remembered device settings
+
+Folder navigation now pages children within the selected parent, rather than
+loading a fixed list of 100 unrelated folders. Open and Up navigate the tree,
+More folders fetches the next child page, and the selected folder searches its
+descendants. Result paging continues past 500 tracks while bounding rendered
+rows to 500. Queue entries can be individually removed. Shuffle avoids repeats
+until the queue is exhausted; repeat-queue begins a new shuffle cycle.
+
+Volume, mute, shuffle and repeat are remembered on this browser for the
+server-authenticated account ID and exact service origin. No credential,
+track title, track ID, playlist or raw path is persisted. These are device
+preferences, not yet globally synced Kind Robots settings. The preferences
+reset on disconnect before another account can connect.

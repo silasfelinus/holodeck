@@ -139,9 +139,13 @@ export class PrivateMediaCatalog {
       root.allowedUserIds.includes(actor.id)
   }
 
-  async libraries(bearer: string): Promise<Library[]> {
+  async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {
     const actor = await this.#principal(bearer)
-    return this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot)
+    return { actorId: actor.id, libraries: this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot) }
+  }
+
+  async libraries(bearer: string): Promise<Library[]> {
+    return (await this.libraryView(bearer)).libraries
   }
 
   async #root(bearer: string, id: string, expectedActorId?: number) {
@@ -297,7 +301,8 @@ export class PrivateMediaCatalog {
     } finally { await handle.close() }
   }
 
-  async folders(bearer: string, libraryId: string, offset = 0, limit = 50, revision?: string) {
+  async folders(bearer: string, libraryId: string, offset = 0, limit = 50, revision?: string,
+    parentId?: string) {
     const root = await this.#root(bearer, libraryId)
     boundedInteger(offset, 0, this.#maxEntries)
     boundedInteger(limit, 1, 100)
@@ -305,7 +310,10 @@ export class PrivateMediaCatalog {
     await this.#root(bearer, libraryId)
     if (revision !== undefined && !opaqueId(revision)) forbidden()
     if (revision !== undefined && revision !== catalog.revision) throw new MediaRevisionError()
-    return { revision: catalog.revision, folders: catalog.folders.slice(offset, offset + limit),
-      nextOffset: offset + limit < catalog.folders.length ? offset + limit : null }
+    if (parentId !== undefined && parentId !== 'root' && (!opaqueId(parentId) || !catalog.folderPaths.has(parentId))) forbidden()
+    const folders = parentId === undefined ? catalog.folders :
+      catalog.folders.filter(row => row.parentId === (parentId === 'root' ? null : parentId))
+    return { revision: catalog.revision, folders: folders.slice(offset, offset + limit),
+      nextOffset: offset + limit < folders.length ? offset + limit : null }
   }
 }
