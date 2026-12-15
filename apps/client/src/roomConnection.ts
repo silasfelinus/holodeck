@@ -2,6 +2,8 @@ import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/
 import { chatText, parseChatMessage, parseChatAck } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { parseMediaCommand, parseMediaEvent } from '../../../packages/scene-protocol/media'
+import { parseVoiceCommand, parseVoiceEvent } from '../../../packages/scene-protocol/voice'
+import type { VoiceCommand, VoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/media'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
@@ -38,7 +40,16 @@ export class RoomConnection {
     private readonly chat: (message: ChatMessage | null) => void = () => {},
     private readonly chatState: (message: string, busy: boolean) => void = () => {},
     private readonly media: (message: MediaEvent | null) => void = () => {},
-    private readonly mediaError: (code: string) => void = () => {}) {}
+    private readonly mediaError: (code: string) => void = () => {},
+    private readonly voice: (event: VoiceEvent | null) => void = () => {},
+    private readonly voiceError: (code: string) => void = () => {}) {}
+
+  sendVoice(command: VoiceCommand): boolean {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    ws.send(JSON.stringify(parseVoiceCommand(command)))
+    return true
+  }
 
   sendMedia(command: MediaCommand): boolean {
     const ws = this.socket
@@ -104,6 +115,7 @@ export class RoomConnection {
     this.finishChat('Chat disconnected')
     this.chat(null)
     this.media(null)
+    this.voice(null)
     this.finishMove('Move cancelled by disconnect')
     this.generation++
     this.credentials = undefined
@@ -127,6 +139,7 @@ export class RoomConnection {
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)
     this.media(null)
+    this.voice(null)
     this.finishMove('Move interrupted; reconnecting')
     this.presence(null)
     this.update(null)
@@ -195,6 +208,7 @@ export class RoomConnection {
             return
           }
           if (data.type === 'error') {
+            if (data.scope === 'voice') { this.voiceError(String(data.code)); return }
             if (data.scope === 'media') { this.mediaError(String(data.code)); return }
             if (data.scope === 'chat') {
               this.finishChat(data.code === 'conflict' ? 'Chat rate limit; try again shortly' : 'Chat rejected; try again')
@@ -204,6 +218,12 @@ export class RoomConnection {
             else this.finishMove(data.code === 'forbidden' ? 'Move denied' :
               data.code === 'conflict' ? 'Move rejected: object occupied, held or revision changed' :
                 'Move rejected; try again')
+            return
+          }
+          if (typeof data.type === 'string' && data.type.startsWith('voice-')) {
+            const frame = parseVoiceEvent(data)
+            if (!this.revision || frame.roomId !== credentials.room) throw Error('Invalid room voice')
+            this.voice(frame)
             return
           }
           if (typeof data.type === 'string' && data.type.startsWith('media-')) {

@@ -6,6 +6,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { SceneStore } from '../../packages/scene-protocol/store.ts'
 import { roomIdentifier, SceneError } from '../../packages/scene-protocol/index.ts'
 import { parseChatSend } from '../../packages/scene-protocol/chat.ts'
+import { parseVoiceCommand, MAX_VOICE_PEERS } from '../../packages/scene-protocol/voice.ts'
+import type { VoiceCommand } from '../../packages/scene-protocol/voice.ts'
 import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
@@ -89,6 +91,8 @@ export function createRoomService(options: Options) {
   }
   const tickets = new Map<string, Session>()
   const peers = new Set<Peer>()
+  const voiceMembers = new Set<Peer>()
+  const voiceRates = new Map<Peer, { since: number; count: number }>()
   const leases = new InteractionLeases()
   const sharedMedia = new SharedMediaRooms()
   const roomQueues = new Map<string, Promise<unknown>>()
@@ -129,6 +133,8 @@ export function createRoomService(options: Options) {
     peer.socket.send(JSON.stringify(message))
   }
   function drop(peer: Peer) {
+    voiceLeave(peer)
+    voiceRates.delete(peer)
     mediaDisconnect(peer)
     leases.removeHolder(peer.id)
     peer.closed = true
@@ -156,6 +162,65 @@ export function createRoomService(options: Options) {
   type MediaRoom = NonNullable<ReturnType<SharedMediaRooms['get']>>
   function roomPeers(roomId: string) {
     return [...peers].filter(peer => !peer.closed && peer.session?.roomId === roomId)
+  }
+  function voicePeers(roomId: string) {
+    return roomPeers(roomId).filter(peer => voiceMembers.has(peer) &&
+      peer.session!.until > Date.now() && peer.socket.readyState === WebSocket.OPEN)
+  }
+  function voiceLeave(peer: Peer) {
+    const wasMember = voiceMembers.delete(peer)
+    if (peer.closed || !peer.session) voiceRates.delete(peer)
+    const roomId = peer.session?.roomId
+    if (!wasMember || !roomId) return
+    // Departure only reveals the already-known identity of an opted-in peer.
+    for (const recipient of voicePeers(roomId)) send(recipient, { type: 'voice-left', roomId, peerId: peer.id })
+  }
+  async function voiceAuthorized(peer: Peer, roomId: string) {
+    const session = peer.session
+    if (!session || peer.closed || session.roomId !== roomId || !voiceMembers.has(peer)) return false
+    try {
+      const db = await refresh(session)
+      await db.read(roomId, session.actor.id)
+      return peer.session === session && !peer.closed && voiceMembers.has(peer)
+    } catch { drop(peer); return false }
+  }
+  async function voiceCommand(peer: Peer, session: Session, command: VoiceCommand) {
+    const roomId = session.roomId
+    if (command.type === 'voice-leave') {
+      voiceLeave(peer)
+      send(peer, { type: 'voice-left', roomId, peerId: peer.id })
+      return
+    }
+    const now = Date.now()
+    let rate = voiceRates.get(peer)
+    if (!rate || now - rate.since >= 10_000) {
+      rate = { since: now, count: 0 }
+      voiceRates.set(peer, rate)
+    }
+    if (++rate.count > 16) return fail('conflict', 'Voice rate limit')
+    if (command.type === 'voice-join') {
+      if (!voiceMembers.has(peer) && voicePeers(roomId).length >= MAX_VOICE_PEERS)
+        return fail('conflict', 'Voice room full')
+      if (peer.closed || peer.session !== session) return
+      voiceMembers.add(peer)
+      const members: Peer[] = []
+      for (const member of voicePeers(roomId)) {
+        if (await voiceAuthorized(member, roomId)) members.push(member)
+      }
+      const live = members.filter(member => !member.closed && voiceMembers.has(member))
+      for (const member of live) send(member, { type: 'voice-roster', roomId, self: member.id,
+        peers: live.filter(other => other !== member).map(other => other.id) })
+      return
+    }
+    if (!voiceMembers.has(peer)) return fail('forbidden', 'Opt in to room voice first')
+    const recipient = voicePeers(roomId).find(other => other.id === command.to && other !== peer)
+    if (!recipient || !await voiceAuthorized(recipient, roomId) || !voiceMembers.has(peer) || peer.closed)
+      return fail('forbidden', 'Voice recipient unavailable')
+    // One deterministic offerer per pair; no unsolicited offers across rooms.
+    if ((command.signal.kind === 'offer' && peer.id >= recipient.id) ||
+        (command.signal.kind === 'answer' && peer.id <= recipient.id))
+      return fail('invalid', 'Invalid voice negotiation direction')
+    send(recipient, { type: 'voice-signal', roomId, from: peer.id, signal: command.signal })
   }
   function mediaEnd(roomId: string, media: MediaRoom) {
     sharedMedia.remove(roomId, media)
@@ -386,7 +451,7 @@ export function createRoomService(options: Options) {
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
-    socket.on('close', () => { mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('close', () => { voiceLeave(peer); voiceRates.delete(peer); mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
       if (peer.closed || binary) { drop(peer); return }
@@ -410,7 +475,7 @@ export function createRoomService(options: Options) {
       }
       if (peer.busy) {
         let scope: string | undefined
-        try { const type = JSON.parse(raw.toString())?.type; if (type === 'chat-send') scope = 'chat'; else if (typeof type === 'string' && type.startsWith('media-')) scope = 'media' } catch { /* invalid command */ }
+        try { const type = JSON.parse(raw.toString())?.type; if (type === 'chat-send') scope = 'chat'; else if (typeof type === 'string' && type.startsWith('media-')) scope = 'media'; else if (typeof type === 'string' && type.startsWith('voice-')) scope = 'voice' } catch { /* invalid command */ }
         send(peer, { type: 'error', code: 'busy', ...(scope ? { scope } : {}) })
         return
       }
@@ -418,6 +483,7 @@ export function createRoomService(options: Options) {
       let interactionCommand = false
       let chatCommand = false
       let sharedMediaCommand = false
+      let privateVoiceCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -454,7 +520,12 @@ export function createRoomService(options: Options) {
           interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
           chatCommand = message?.type === 'chat-send'
           sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
-          if (sharedMediaCommand) {
+          privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
+          if (privateVoiceCommand) {
+            let command: VoiceCommand
+            try { command = parseVoiceCommand(message) } catch { return fail('invalid', 'Invalid voice command') }
+            await voiceCommand(peer, session, command)
+          } else if (sharedMediaCommand) {
             await mediaCommand(peer, session, current, parseMediaCommand(message))
           } else if (chatCommand) {
             let command: ReturnType<typeof parseChatSend>
@@ -520,7 +591,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : {}) })
       } finally { peer.busy = false }
     })
   })
@@ -587,6 +658,8 @@ export function createRoomService(options: Options) {
       closing = true
       playback?.close()
       sharedMedia.clear()
+      voiceMembers.clear()
+      voiceRates.clear()
       clearInterval(heartbeat)
       clearInterval(presence)
       tickets.clear()
