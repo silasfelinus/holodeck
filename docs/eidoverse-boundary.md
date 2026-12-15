@@ -1,0 +1,70 @@
+# Eidoverse boundary and pinned protocol audit
+
+Owner-approved division (2026-12-14): Kind Robots supplies world canon,
+character and agent behavior, identity, application authorization and media
+policy. Holodeck supplies the experience, orchestration and adapters.
+Eidoverse is a candidate runtime for spatial authority, simulation, log,
+presence and transport, not a replacement for Kind Robots.
+
+## Audited sources
+
+- [World protocol at 785b44f](https://github.com/anima-research/eidoverse-worlds/blob/785b44f687f52a3e5a8a8a86b10737546b17cc5e/spec/PROTOCOL.md)
+  sections 0–3, 5–7, 9–13; kernel pin dialect eidoverse-log, v4. This is a
+  specific trial-kernel snapshot, not a declaration that future main is stable.
+- [Normative set](https://github.com/anima-research/eidoverse-worlds/blob/785b44f687f52a3e5a8a8a86b10737546b17cc5e/spec/NORMATIVE.md):
+  one authoritative request path, role/consent gates, conformance vectors.
+- [Spec license](https://github.com/anima-research/eidoverse-worlds/blob/785b44f687f52a3e5a8a8a86b10737546b17cc5e/spec/LICENSE):
+  CC0. Reference implementation outside spec separately AGPL.
+- [Video fork license at 8b37f0f](https://github.com/anima-research/eidoverse-video/blob/8b37f0fee406f545b06b6cbeb54d78b4f8ac18e5/LICENSE):
+  AGPL-3.0. No upstream implementation or asset copied; individual asset
+  rights and distribution/network-source obligations require further review.
+- [Authentication](https://github.com/anima-research/eidoverse-worlds/blob/785b44f687f52a3e5a8a8a86b10737546b17cc5e/server/auth.ts)
+  supports its own account/session and agent credential paths. A KR JWT
+  is not one of those credentials by assumption. Portable identity research
+  is not evidence of implemented KR federation.
+
+## Responsibility and compatibility
+
+| Subject | Holodeck now | Eidoverse integration contract |
+| --- | --- | --- |
+| Canon, catalog and rights | KR IDs, approved room roles | Private server-side mappings; no KR subjects, tokens or raw paths in world values |
+| Persistent world | Immutable room snapshots and revisions | One authority per room; verified Eidoverse signed log is authoritative in Eidoverse mode, snapshots are derived projections |
+| Spatial transforms | RH, metres, Y-up, xyzw | Same root TRS convention, map names only; Babylon converts handedness at render edge |
+| Physics and placement | Prototype movement/collision/lease | Authority executes accepted requests; no parallel authoritative physics |
+| Presence and chat | Socket pose and private chat | Presence stays transient; do not route private KR chat to a durable public log |
+| Media | Private catalog, individual grants, synchronized timeline | Application-side authorized content plane; no cookies, library paths or media bytes in world log or presence |
+| Gallery | Foldersets and scheduling belong to app | Spatial frame/wing placement through runtime adapter; private media delivery remains independent |
+| Assets | KR asset ID and revision | Resolve through KR authorization; content hashes pin approved immutable bytes, not arbitrary paths |
+| Time | Monotonic client estimate of service epoch | Adapt to Eidoverse clock round trips as needed, keep media timeline separate |
+| Rendering | Babylon/WebXR fallback | Replaceable client; actual Eidoverse Quest 2 support not verified |
+
+## Implemented first seam
+
+`packages/eidoverse-adapter/transform.ts` is independently written from
+the CC0 transform convention. It pins the audited dialect/version and converts
+the strictly supported flat root transform subset in both directions, rejecting
+non-finite, malformed, mirrored, out-of-bounds and hierarchical data instead of
+silently guessing. It does not claim log conformance or connect to an engine.
+
+## Required before runtime activation
+
+1. Audit the exact pinned upstream handshake, features and conformance vectors.
+   No implicit version negotiation; refuse unknown required features.
+2. Implement a scoped, server-side identity binding to an authenticated
+   Eidoverse participant and validate the mapping/room role on every write.
+   Never forward KR JWTs as Eidoverse credentials or expose directory mappings.
+3. Define an immutable room-to-world mapping and a single authority selector.
+   Existing native rooms remain native until a verified migration; no dual
+   writes. Preserve causal request/refusal, signed-chain verification and replay.
+4. Implement exact typed request translation and read-only projection with
+   tests for cross-world messages, replay, stale revisions, malformed input,
+   invalid signatures, revoked access, unknown version/features and reconnect.
+   Full hierarchy/mirror/shear semantics must be handled or explicitly refused.
+5. Verify upstream asset rights, deployment licensing, security and physical
+   headset compatibility before enabling the runtime. Keep current WebXR
+   fallback; no deployment, external account creation or public release implied.
+
+The existing media work is architecturally compatible but is not an
+Eidoverse protocol implementation. Its private HTTP and room media transport
+must be kept distinct from the world authority. No live runtime integration,
+end-to-end conformance, real library or physical Quest 2 proof is claimed.
