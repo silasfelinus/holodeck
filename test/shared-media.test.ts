@@ -32,6 +32,10 @@ test('server clock, revisions, transfer and one timeline per room', () => {
   assert.equal(mediaPosition(session.state, 5000), 1.5)
   assert.throws(() => control(host, 'play', 2, 5000))
   rooms.join(session, guest)
+  const oldMembership = session.membership.get(guest)
+  rooms.leave(session, guest)
+  rooms.join(session, guest)
+  assert.notEqual(session.membership.get(guest), oldMembership)
   rooms.control(session, host, { type: 'media-control', sessionId: session.state.sessionId,
     revision: 3, action: 'transfer', peerId: guest }, 5000)
   assert.throws(() => control(host, 'play', 4, 5000))

@@ -169,7 +169,7 @@ export function createRoomService(options: Options) {
     const media = sharedMedia.get(roomId)
     if (!media) return
     if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
-    else { media.members.delete(peer.id); media.invited.delete(peer.id) }
+    else sharedMedia.leave(media, peer.id)
   }
   async function mediaAuthorized(peer: Peer, media: MediaRoom, host = false) {
     const session = peer.session
@@ -195,8 +195,11 @@ export function createRoomService(options: Options) {
     if (!peer || !session || session.actor.id !== actorId || session.bearer !== bearer) return
     const media = sharedMedia.get(session.roomId)
     if (!media || media.state.sessionId !== sessionId || !media.members.has(peerId)) return
+    const membership = media.membership.get(peerId)
+    if (!membership) return
     const valid = () => !peer.closed && peer.session === session && session.until > Date.now() &&
       sharedMedia.get(session.roomId) === media && media.members.has(peerId) &&
+      media.membership.get(peerId) === membership &&
       media.state.sessionId === sessionId
     const authorize = async () => valid() && await mediaAuthorized(peer, media) && valid()
     if (!await authorize()) return
@@ -222,7 +225,7 @@ export function createRoomService(options: Options) {
       if (!media.members.has(peer.id)) continue
       if (await mediaAuthorized(peer, media)) send(peer, media.state)
       else {
-        media.members.delete(peer.id)
+        sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
       }
@@ -257,13 +260,13 @@ export function createRoomService(options: Options) {
     if (cmd.type === 'media-leave') {
       if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
       else {
-        media.members.delete(peer.id)
+        sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
       }
       return
     }
     if (!await mediaAuthorized(peer, media)) {
-      media.members.delete(peer.id)
+      sharedMedia.leave(media, peer.id)
       send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
       return fail('forbidden', 'Media unavailable')
     }
@@ -563,7 +566,7 @@ export function createRoomService(options: Options) {
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
             if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
-            else { media.members.delete(peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
+            else { sharedMedia.leave(media, peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
           }
         } catch { drop(peer) }
       }).finally(() => { peer.checking = false })
