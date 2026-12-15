@@ -1,4 +1,5 @@
 import { MediaPlayback } from './mediaPlayback'
+import type { MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
 import { MediaClock, correction } from './mediaClock'
 import { mediaPosition } from '../../../packages/scene-protocol/media'
@@ -109,6 +110,17 @@ export class SharedMediaPanel {
       this.message('End of media')
     })
     this.controls()
+  }
+  // XR and desktop use exactly the same gated controls and handlers.
+  snapshot(): MediaTabletState {
+    return { status: this.status.textContent ?? '', muted: this.mute.checked,
+      join: !this.join.disabled, leave: !this.leave.disabled, play: !this.play.disabled,
+      pause: !this.pause.disabled, enable: !this.enable.disabled, mute: !this.mute.disabled }
+  }
+  activate(action: MediaTabletAction) {
+    const control = { join: this.join, leave: this.leave, play: this.play,
+      pause: this.pause, enable: this.enable, mute: this.mute }[action]
+    if (!control.disabled) control.click()
   }
   private message(value: string) { this.status.textContent = value }
   private clearTargets(label = 'Refresh eligible members') {

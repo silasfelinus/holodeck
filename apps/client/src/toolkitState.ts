@@ -2,15 +2,31 @@
 export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
-export type TabletPage = 'comfort' | 'objects'
-export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear'
+export type TabletPage = 'comfort' | 'objects' | 'media'
+export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute'
+export type MediaTabletState = Record<MediaTabletAction, boolean> & { status: string; muted: boolean }
+export type MediaTabletControls = {
+  snapshot(): MediaTabletState
+  activate(action: MediaTabletAction): void
+}
+export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
-  if (inside(32, 85, 344, 64)) return 'comfort'
-  if (inside(392, 85, 344, 64)) return 'objects'
+  if (inside(32, 85, 224, 64)) return 'comfort'
+  if (inside(272, 85, 224, 64)) return 'objects'
+  if (inside(512, 85, 224, 64)) return 'media'
+  if (page === 'media') {
+    if (inside(32, 200, 344, 65)) return 'join'
+    if (inside(392, 200, 344, 65)) return 'leave'
+    if (inside(32, 280, 344, 65)) return 'play'
+    if (inside(392, 280, 344, 65)) return 'pause'
+    if (inside(32, 360, 344, 65)) return 'enable'
+    if (inside(392, 360, 344, 65)) return 'mute'
+    return null
+  }
   if (page === 'comfort') return inside(32, 180, 704, 196) ? 'snap' : null
   if (inside(32, 275, 344, 68)) return 'previous'
   if (inside(392, 275, 344, 68)) return 'next'

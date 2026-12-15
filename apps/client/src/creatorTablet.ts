@@ -8,11 +8,13 @@ import {
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { Toolkit, tabletActionAt } from './toolkitState'
+import type { MediaTabletControls } from './toolkitState'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void) {
   const state = new Toolkit()
+  let media: MediaTabletControls | undefined
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   let updateXR = () => {}
@@ -58,10 +60,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.material = display
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
+    let lastMediaState = ''
 
     function draw() {
-      const button = (label: string, x: number, y: number, width: number, height: number, active = false) => {
-        context.fillStyle = active ? '#23796f' : '#28566a'
+      const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
+        context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
         context.fillRect(x, y, width, height)
         context.fillStyle = '#ffffff'
         context.font = 'bold 31px sans-serif'
@@ -72,8 +75,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle = '#65e6cf'
       context.font = 'bold 40px sans-serif'
       context.fillText('HOLODECK / CREATOR', 32, 58)
-      button('Comfort', 32, 85, 344, 64, state.page === 'comfort')
-      button('Room objects', 392, 85, 344, 64, state.page === 'objects')
+      button('Comfort', 32, 85, 224, 64, state.page === 'comfort')
+      button('Objects', 272, 85, 224, 64, state.page === 'objects')
+      button('Media', 512, 85, 224, 64, state.page === 'media')
       if (state.page === 'comfort') {
         context.fillStyle = '#28566a'
         context.fillRect(32, 180, 704, 196)
@@ -82,6 +86,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText('Snap turn: ' + state.snapAngle + '°', 62, 265)
         context.font = '32px sans-serif'
         context.fillText('Point and trigger to cycle', 62, 328)
+      } else if (state.page === 'media') {
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '26px sans-serif'
+        context.fillText(controls?.status ?? 'Join a private room', 32, 185, 704)
+        button('Join invitation', 32, 200, 344, 65, false, !controls?.join)
+        button('Leave / end', 392, 200, 344, 65, false, !controls?.leave)
+        button('Room play', 32, 280, 344, 65, false, !controls?.play)
+        button('Room pause', 392, 280, 344, 65, false, !controls?.pause)
+        button('Enable playback', 32, 360, 344, 65, false, !controls?.enable)
+        button(controls?.muted ? 'Unmute' : 'Mute', 392, 360, 344, 65, false, !controls?.mute)
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText('Private controls · host controls room time', 32, 461, 704)
       } else {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
@@ -153,6 +172,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
+      if (state.page === 'media' && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === holder || controller.inputSource.handedness === state.hand) stow()
@@ -199,12 +219,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
-        if (action === 'comfort' || action === 'objects') state.page = action
+        if (action === 'comfort' || action === 'objects' || action === 'media') state.page = action
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)
-        else if (action === 'choose' && state.candidate) selectObject(state.candidate)
+        else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
         else if (action === 'clear') selectObject('')
+        else if (action) media?.activate(action)
         sync()
         // Even a blank part of the tablet consumes the click; never place
         // an object through a private panel into the shared scene.
@@ -215,6 +236,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   return {
     attach,
+    connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     setObjects(ids: readonly string[]) {
       state.setObjects(ids)
       sync()

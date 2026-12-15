@@ -55,7 +55,8 @@ test('tablet room browser wraps only through current authorized IDs and clears o
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.equal(tabletActionAt('comfort', 500, 100), 'objects')
+  assert.equal(tabletActionAt('comfort', 400, 100), 'objects')
+  assert.equal(tabletActionAt('comfort', 600, 100), 'media')
   assert.equal(tabletActionAt('objects', 100, 100), 'comfort')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('objects', 100, 300), 'previous')
@@ -66,4 +67,15 @@ test('tablet hit areas route tabs and actions without treating whitespace as a c
   assert.equal(tabletActionAt('objects', 200, 245), null)
   assert.equal(tabletActionAt('comfort', 100, 400), null)
   assert.equal(tabletActionAt('comfort', NaN, 200), null)
+})
+
+test('media tablet controls use disjoint hit regions and leave blank space inactive', () => {
+  assert.equal(tabletActionAt('media', 100, 230), 'join')
+  assert.equal(tabletActionAt('media', 500, 230), 'leave')
+  assert.equal(tabletActionAt('media', 100, 310), 'play')
+  assert.equal(tabletActionAt('media', 500, 310), 'pause')
+  assert.equal(tabletActionAt('media', 100, 390), 'enable')
+  assert.equal(tabletActionAt('media', 500, 390), 'mute')
+  assert.equal(tabletActionAt('media', 380, 310), null)
+  assert.equal(tabletActionAt('media', 100, 450), null)
 })
