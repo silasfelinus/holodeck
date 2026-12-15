@@ -1,0 +1,92 @@
+import { open, lstat, realpath } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
+
+type CatalogOptions = Parameters<typeof PrivateMediaCatalog.create>[0]
+type Root = CatalogOptions['roots'][number]
+type Startup = {
+  configPath?: string
+  keyPath?: string
+  roomRoot: string
+  tlsEnabled: boolean
+  identity: IdentityAdapter
+}
+function invalid(): never { throw new Error('Invalid private media startup configuration') }
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid()
+  return value as Record<string, unknown>
+}
+function keys(value: Record<string, unknown>, allowed: string[], required: string[]) {
+  if (Object.keys(value).some(k => !allowed.includes(k)) ||
+      required.some(k => !Object.hasOwn(value, k))) invalid()
+}
+function contains(parent: string, child: string) {
+  const path = relative(parent, child)
+  return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep))
+}
+async function boundedFile(path: string, maxBytes: number) {
+  if (!isAbsolute(path)) invalid()
+  const canonical = await realpath(path)
+  const initial = await lstat(path)
+  if (relative(path, canonical) !== '' || initial.isSymbolicLink() ||
+      !initial.isFile() || initial.nlink !== 1 || initial.size < 1 || initial.size > maxBytes) invalid()
+  const handle = await open(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const before = await handle.stat()
+    if (before.dev !== initial.dev || before.ino !== initial.ino ||
+        before.size !== initial.size || before.mtimeMs !== initial.mtimeMs) invalid()
+    const data = Buffer.alloc(before.size)
+    let offset = 0
+    while (offset < data.length) {
+      const { bytesRead } = await handle.read(data, offset, data.length - offset, offset)
+      if (!bytesRead) invalid()
+      offset += bytesRead
+    }
+    const after = await handle.stat()
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs ||
+        relative(canonical, await realpath(path)) !== '') invalid()
+    return { canonical, data }
+  } finally { await handle.close() }
+}
+
+// Only trusted operator-supplied startup files are accepted. Neither browser
+// nor room commands can modify roots or media classifications.
+export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCatalog | undefined> {
+  if (!options.configPath && !options.keyPath) return undefined
+  try {
+    if (!options.configPath || !options.keyPath || !options.tlsEnabled) return invalid()
+    const configuration = await boundedFile(options.configPath, 64 * 1024)
+    const key = await boundedFile(options.keyPath, 32)
+    try {
+      if (key.data.length !== 32 || configuration.canonical === key.canonical) invalid()
+      const value = record(JSON.parse(configuration.data.toString('utf8')))
+      keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries'],
+        ['schemaVersion', 'roots'])
+      if (value.schemaVersion !== 1 || !Array.isArray(value.roots) || value.roots.length > 32) invalid()
+      const roots = value.roots.map(raw => {
+        const row = record(raw)
+        const fields = ['id', 'label', 'root', 'enabled', 'allowedUserIds', 'classification', 'kinds']
+        keys(row, fields, fields)
+        return row as unknown as Root
+      })
+      const room = await realpath(options.roomRoot).catch(() => resolve(options.roomRoot))
+      for (const root of roots) {
+        if (typeof root.root !== 'string' || !isAbsolute(root.root)) invalid()
+        const canonical = await realpath(root.root)
+        if (contains(canonical, configuration.canonical) || contains(canonical, key.canonical) ||
+            contains(canonical, room) || contains(room, canonical)) invalid()
+      }
+      const number = (name: string): number | undefined => {
+        const n = value[name]
+        if (n === undefined) return undefined
+        if (typeof n !== 'number' || !Number.isSafeInteger(n)) return invalid()
+        return n
+      }
+      return await PrivateMediaCatalog.create({ identity: options.identity, idKey: key.data, roots,
+        maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
+        snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries') })
+    } finally { key.data.fill(0); configuration.data.fill(0) }
+  } catch { return invalid() } // no raw paths or configuration values in errors
+}
