@@ -15,6 +15,7 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import { PlaybackSessions } from './playback.ts'
+import type { SharedPlaybackScope } from './playback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
@@ -95,7 +96,7 @@ export function createRoomService(options: Options) {
   let requests = 0
   let mediaRequests = 0
   let playbackControls = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.identity) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope) : undefined
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -159,7 +160,7 @@ export function createRoomService(options: Options) {
   function mediaEnd(roomId: string, media: MediaRoom) {
     sharedMedia.remove(roomId, media)
     for (const peer of roomPeers(roomId)) {
-      if (media.members.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+      if (media.members.has(peer.id) || media.invited.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
     }
   }
   function mediaDisconnect(peer: Peer) {
@@ -168,7 +169,7 @@ export function createRoomService(options: Options) {
     const media = sharedMedia.get(roomId)
     if (!media) return
     if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
-    else media.members.delete(peer.id)
+    else sharedMedia.leave(media, peer.id)
   }
   async function mediaAuthorized(peer: Peer, media: MediaRoom, host = false) {
     const session = peer.session
@@ -187,6 +188,23 @@ export function createRoomService(options: Options) {
         sharedMedia.get(session.roomId) === media
     } catch { return false }
   }
+  async function sharedPlaybackScope(sessionId: string, peerId: string, actorId: number,
+      bearer: string): Promise<SharedPlaybackScope | undefined> {
+    const peer = [...peers].find(row => row.id === peerId && !row.closed)
+    const session = peer?.session
+    if (!peer || !session || session.actor.id !== actorId || session.bearer !== bearer) return
+    const media = sharedMedia.get(session.roomId)
+    if (!media || media.state.sessionId !== sessionId || !media.members.has(peerId)) return
+    const membership = media.membership.get(peerId)
+    if (!membership) return
+    const valid = () => !peer.closed && peer.session === session && session.until > Date.now() &&
+      sharedMedia.get(session.roomId) === media && media.members.has(peerId) &&
+      media.membership.get(peerId) === membership &&
+      media.state.sessionId === sessionId
+    const authorize = async () => valid() && await mediaAuthorized(peer, media) && valid()
+    if (!await authorize()) return
+    return { ...media.state.item, version: media.version.version, valid, authorize }
+  }
   async function mediaHost(roomId: string, media: MediaRoom) {
     const host = roomPeers(roomId).find(p => p.id === media.state.hostPeerId)
     if (host && await mediaAuthorized(host, media, true)) return true
@@ -194,8 +212,10 @@ export function createRoomService(options: Options) {
     return false
   }
   async function mediaInvitation(peer: Peer, media: MediaRoom) {
-    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id))
+    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id)) {
+      media.invited.add(peer.id)
       send(peer, { type: 'media-invite', sessionId: media.state.sessionId })
+    }
   }
   async function mediaPublish(roomId: string, media: MediaRoom) {
     // Serialized room changes; revalidate each opted-in recipient before every
@@ -205,7 +225,7 @@ export function createRoomService(options: Options) {
       if (!media.members.has(peer.id)) continue
       if (await mediaAuthorized(peer, media)) send(peer, media.state)
       else {
-        media.members.delete(peer.id)
+        sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
       }
@@ -214,6 +234,10 @@ export function createRoomService(options: Options) {
   async function mediaCommand(peer: Peer, session: Session, current: Snapshot, cmd: MediaCommand) {
     if (!options.media) return fail('unavailable', 'Shared media disabled')
     const roomId = session.roomId
+    if (cmd.type === 'media-clock') {
+      send(peer, { type: 'media-clock', nonce: cmd.nonce, at: Date.now() })
+      return
+    }
     if (cmd.type === 'media-create') {
       const role = roomRole(current.access, session.actor.id)
       if (role !== 'owner' && role !== 'editor') return fail('forbidden', 'Media host must be a room editor')
@@ -236,13 +260,13 @@ export function createRoomService(options: Options) {
     if (cmd.type === 'media-leave') {
       if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
       else {
-        media.members.delete(peer.id)
+        sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
       }
       return
     }
     if (!await mediaAuthorized(peer, media)) {
-      media.members.delete(peer.id)
+      sharedMedia.leave(media, peer.id)
       send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
       return fail('forbidden', 'Media unavailable')
     }
@@ -282,7 +306,7 @@ export function createRoomService(options: Options) {
       res.setHeader('Access-Control-Allow-Headers', options.media ? 'Authorization, Content-Type, Range' : 'Authorization, Content-Type')
       res.writeHead(204); res.end(); return
     }
-    if (playback && !closing && (url.startsWith('/media/playback/') ||
+    if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
         /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/playback$/.test(url))) {
       // Browser-native streams require the trusted HTTPS service. Plain
       // loopback remains usable for the bearer-authenticated metadata API.
@@ -411,6 +435,11 @@ export function createRoomService(options: Options) {
             peer.session = active
             clearTimeout(joinTimeout)
             snapshot(peer, current, 'snapshot', true)
+            if (options.media) {
+              const role = roomRole(current.access, active.actor.id)
+              send(peer, { type: 'media-self', roomId: active.roomId, peerId: peer.id,
+                canHost: role === 'owner' || role === 'editor' })
+            }
             const media = sharedMedia.get(active.roomId)
             if (media && await mediaHost(active.roomId, media)) await mediaInvitation(peer, media)
           })
@@ -537,7 +566,7 @@ export function createRoomService(options: Options) {
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
             if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
-            else { media.members.delete(peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
+            else { sharedMedia.leave(media, peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
           }
         } catch { drop(peer) }
       }).finally(() => { peer.checking = false })

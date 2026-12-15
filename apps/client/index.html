@@ -62,6 +62,35 @@
           <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
           <ul id="music-queue" aria-label="Music queue"></ul>
         </details>
+        <details class="shared-media-panel"><summary>Shared media</summary>
+          <p id="shared-media-status" class="hint" role="status">Join a private room to share media</p>
+          <div class="media-picker">
+            <select id="shared-media-library" aria-label="Shared media library" disabled><option value="">Library</option></select>
+            <select id="shared-media-kind" aria-label="Shared media type" disabled><option value="audio">Music</option><option value="video">Video</option><option value="image">Image</option></select>
+            <input id="shared-media-query" aria-label="Search shared media" maxlength="120" placeholder="Find media" disabled />
+            <button id="shared-media-search" type="button" disabled>Search</button>
+            <select id="shared-media-item" aria-label="Select shared media" disabled><option value="">Select media</option></select>
+            <button id="shared-media-more" type="button" disabled>More</button>
+            <button id="shared-media-create" type="button" disabled>Host session</button>
+          </div>
+          <p id="shared-media-title">No shared session</p>
+          <div class="media-picker">
+            <button id="shared-media-join" type="button" disabled>Join invitation</button>
+            <button id="shared-media-leave" type="button" disabled>Leave / end</button>
+            <button id="shared-media-enable" type="button" disabled>Enable playback</button>
+            <label><input id="shared-media-mute" type="checkbox" checked disabled /> Local mute</label>
+          </div>
+          <video id="shared-media-video" playsinline preload="metadata" hidden></video>
+          <img id="shared-media-image" alt="Shared artwork" hidden />
+          <div class="media-picker">
+            <button id="shared-media-play" type="button" disabled>Room play</button>
+            <button id="shared-media-pause" type="button" disabled>Room pause</button>
+            <input id="shared-media-position" aria-label="Room playback seconds" type="number" min="0" max="86400" step="0.1" value="0" disabled />
+            <button id="shared-media-seek" type="button" disabled>Room seek</button>
+            <input id="shared-media-target" aria-label="Host transfer peer ID" placeholder="Editor peer ID" maxlength="32" disabled />
+            <button id="shared-media-transfer" type="button" disabled>Transfer host</button>
+          </div>
+        </details>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>

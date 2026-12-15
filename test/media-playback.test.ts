@@ -96,3 +96,58 @@ test('playback requires scoped proof, origin, same actor, unchanged file and liv
     await rm(root, { recursive: true, force: true })
   }
 })
+
+
+test('shared grants bind the live participant and cannot outlive room membership', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-shared-playback-'))
+  let server: ReturnType<typeof createServer> | undefined
+  let sessions: PlaybackSessions | undefined
+  try {
+    const image = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)])
+    await writeFile(join(root, 'image.png'), image)
+    const identity = {
+      async identify(bearer: string) { return bearer === 'one' ? { id: 1, admin: true } : null },
+      async authorize() { return false },
+    }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9),
+      roots: [{ id: 'art', label: 'Art', root, enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['image'] }] })
+    const itemId = (await catalog.browse('one', 'art')).items[0]!.id
+    const version = (await catalog.readRange('one', 'art', itemId, 'bytes=0-0')).version
+    let joined = true
+    let authorized = true
+    const sessionId = 'a'.repeat(32), peerId = 'b'.repeat(32)
+    sessions = new PlaybackSessions(catalog, identity, Date.now, async (session, peer, actor, bearer) => {
+      if (!joined || !authorized || session !== sessionId || peer !== peerId || actor !== 1 || bearer !== 'one') return
+      return { libraryId: 'art', itemId, version, valid: () => joined, authorize: async () => authorized }
+    })
+    const origin = 'https://client.example.test'
+    server = createServer((req, res) => { void sessions!.handle(req, res, req.headers.origin ?? '', req.headers.authorization) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port
+    const issue = (peer = peerId) => fetch(base + '/media/shared/' + sessionId + '/' + peer + '/playback',
+      { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    assert.equal((await issue('c'.repeat(32))).status, 403)
+    const response = await issue()
+    assert.equal(response.status, 201)
+    const proof = response.headers.get('set-cookie')!.split(';')[0]!
+    const grant = await response.json()
+    const get = () => fetch(base + grant.path, { headers: { Origin: origin, Cookie: proof, Range: 'bytes=0-0' } })
+    assert.equal((await get()).status, 206)
+    authorized = false
+    assert.equal((await get()).status, 403)
+    authorized = true; joined = false
+    assert.equal((await get()).status, 403)
+    assert.equal((await issue()).status, 403)
+    // Personal access remains independent of room participation.
+    const personal = await fetch(base + '/media/libraries/art/items/' + itemId + '/playback',
+      { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    assert.equal(personal.status, 201)
+  } finally {
+    sessions?.close()
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())) }
+    await rm(root, { recursive: true, force: true })
+  }
+})
