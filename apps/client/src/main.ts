@@ -24,6 +24,7 @@ import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
+import { createToolkit } from './creatorTablet'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -544,6 +545,7 @@ async function start() {
     engine.dispose()
   }, { once: true })
 
+  const toolkit = createToolkit(canvas)
   if (!window.isSecureContext) {
     xrStatus.textContent = 'VR requires a trusted HTTPS origin; desktop is available.'
     return
@@ -566,14 +568,16 @@ async function start() {
       },
     })
     attachControllerHands(scene, xr, canvas)
+    const tablet = toolkit.attach(scene, xr)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const select = (event: XRInputSourceEvent) => {
-        if (!immersive || !current) return
+        if (!immersive) return
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
         if (!controller || event.inputSource.targetRayMode !== 'tracked-pointer') return
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
+        if (tablet.select(controller, ray) || !current) return
         handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)
@@ -599,7 +603,6 @@ async function start() {
       }
       return result
     }
-    if (xr.teleportation) xr.teleportation.rotationAngle = Math.PI / 6
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
@@ -627,7 +630,7 @@ async function start() {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Trigger: select object, then floor · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · thumbstick: teleport / turn'
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
