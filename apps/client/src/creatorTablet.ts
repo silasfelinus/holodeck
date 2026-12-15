@@ -9,16 +9,24 @@ import {
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { Toolkit, tabletActionAt } from './toolkitState'
 import type { MediaTabletControls } from './toolkitState'
+import { LOOKS, isLookId } from './visualLooks'
+import type { LookId } from './visualLooks'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
-export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void) {
+export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
+    applyLook: (id: LookId) => void) {
   const state = new Toolkit()
   let media: MediaTabletControls | undefined
+  let look: LookId = 'original'
+  const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   let updateXR = () => {}
   function sync() {
+    canvas.dataset.visualLook = look
+    lookSelect.value = look
+    applyLook(look)
     canvas.dataset.toolHand = state.hand
     canvas.dataset.snapAngle = String(state.snapAngle)
     canvas.dataset.toolObjectCount = String(state.objectCount)
@@ -26,6 +34,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     snap.textContent = 'Snap turn: ' + state.snapAngle + '°'
     updateXR()
   }
+  lookSelect.addEventListener('change', () => {
+    if (isLookId(lookSelect.value)) look = lookSelect.value
+    sync()
+  })
   hand.addEventListener('change', () => {
     state.setHand(hand.value === 'right' ? 'right' : 'left')
     sync()
@@ -75,9 +87,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle = '#65e6cf'
       context.font = 'bold 40px sans-serif'
       context.fillText('HOLODECK / CREATOR', 32, 58)
-      button('Comfort', 32, 85, 224, 64, state.page === 'comfort')
-      button('Objects', 272, 85, 224, 64, state.page === 'objects')
-      button('Media', 512, 85, 224, 64, state.page === 'media')
+      button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
+      button('Objects', 212, 85, 164, 64, state.page === 'objects')
+      button('Media', 392, 85, 164, 64, state.page === 'media')
+      button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         context.fillStyle = '#28566a'
         context.fillRect(32, 180, 704, 196)
@@ -86,6 +99,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText('Snap turn: ' + state.snapAngle + '°', 62, 265)
         context.font = '32px sans-serif'
         context.fillText('Point and trigger to cycle', 62, 328)
+      } else if (state.page === 'looks') {
+        context.fillStyle = '#a6c5d8'
+        context.font = '28px sans-serif'
+        context.fillText('Local visual style · no room changes', 32, 185, 704)
+        button(LOOKS.original.label, 32, 200, 344, 85, look === 'original')
+        button(LOOKS.vivid.label, 392, 200, 344, 85, look === 'vivid')
+        button(LOOKS.cinema.label, 32, 305, 344, 85, look === 'cinema')
+        button(LOOKS.monochrome.label, 392, 305, 344, 85, look === 'monochrome')
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText('Original restores the scene appearance', 32, 461, 704)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -219,7 +243,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
-        if (action === 'comfort' || action === 'objects' || action === 'media') state.page = action
+        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks') state.page = action
+        else if (isLookId(action)) look = action
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)

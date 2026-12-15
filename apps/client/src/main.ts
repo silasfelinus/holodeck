@@ -26,6 +26,7 @@ import { VoicePanel } from './voicePanel'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
+import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -207,7 +208,7 @@ async function start() {
   const toolkit = createToolkit(canvas, id => {
     selectObject(id)
     if (selectedId) moveStatus.textContent = 'Object selected; pick floor to place'
-  })
+  }, createLocalLooks(scene))
   let exitImmersive: (() => void) | undefined
   let sharedMode = false
   const meshes: import('@babylonjs/core').AbstractMesh[] = []

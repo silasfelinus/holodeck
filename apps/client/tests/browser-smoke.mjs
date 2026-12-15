@@ -215,6 +215,13 @@ try {
   const canvas = page.locator('#world')
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')
+  await page.locator('#tool-look').selectOption('monochrome')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.visualLook === 'monochrome')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const graded = await canvas.screenshot()
+  assert.notDeepEqual(graded, initial, 'Local visual style should change rendered pixels')
+  await page.locator('#tool-look').selectOption('original')
+  assert.equal(await canvas.getAttribute('data-visual-look'), 'original')
   await canvas.click()
   await page.keyboard.down('w')
   try {
