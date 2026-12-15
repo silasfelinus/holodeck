@@ -1,6 +1,6 @@
-import { Color3, Color4, Engine, HemisphericLight, MeshBuilder, PointerEventTypes,
-  Scene, StandardMaterial, UniversalCamera, Vector3 } from '@babylonjs/core'
-import type { Mesh } from '@babylonjs/core'
+import { Color3, Color4, DynamicTexture, Engine, HemisphericLight, MeshBuilder, PointerEventTypes,
+  Ray, Scene, StandardMaterial, TransformNode, UniversalCamera, Vector3, WebXRSessionManager, WebXRState } from '@babylonjs/core'
+import type { Mesh, WebXRDefaultExperience } from '@babylonjs/core'
 import { newPractice, practiceShot, tickPractice, togglePractice } from '../../../packages/cube-world/practice'
 import type { PracticeState, Stance } from '../../../packages/cube-world/practice'
 
@@ -10,6 +10,16 @@ export class CubeArena {
   private scene: Scene | undefined
   private target: Mesh | undefined
   private camera: UniversalCamera | undefined
+  private anchor: TransformNode | undefined
+  private board: DynamicTexture | undefined
+  private xr: WebXRDefaultExperience | undefined
+  private xrBusy = false
+  private calibrated = false
+  private disposed = false
+  private vr = el<HTMLButtonElement>('cube-vr')
+  private reach = el<HTMLSelectElement>('cube-reach')
+  private hand = el<HTMLSelectElement>('cube-hand')
+  private lastBoard = ''
   private state: PracticeState = newPractice(20261214, 'standing')
   private panel = el<HTMLElement>('cube-panel')
   private enterButton = el<HTMLButtonElement>('cube-enter')
@@ -23,19 +33,18 @@ export class CubeArena {
   private blur = () => this.pause()
   constructor(private engine: Engine, private canEnter: () => boolean, private changed: (active: boolean) => void) {
     this.enterButton.addEventListener('click', () => {
-      if (this.active) this.exit()
+      if (this.active) void this.exitWhenSafe()
       else if (this.canEnter()) this.open()
     })
     this.toggle.addEventListener('click', () => {
-      if (!this.active) return
-      if (this.state.phase === 'finished') this.reset()
-      this.state = togglePractice(this.state)
-      this.refresh()
+      if (this.active) this.toggleRun()
     })
     this.stance.addEventListener('change', () => {
       if (!this.active) return
       this.reset()
     })
+    this.reach.addEventListener('change', () => this.refresh())
+    this.vr.addEventListener('click', () => { void this.toggleVR() })
     window.addEventListener('blur', this.blur)
     document.addEventListener('visibilitychange', this.hidden)
   }
@@ -45,6 +54,9 @@ export class CubeArena {
     if (this.scene) return
     const scene = new Scene(this.engine)
     this.scene = scene
+    this.anchor = new TransformNode('cube-arena-origin', scene)
+    this.calibrated = false
+    this.lastBoard = ''
     scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
     this.camera = new UniversalCamera('cube-fixed-camera', new Vector3(0, 1.65, 0), scene)
     this.camera.setTarget(new Vector3(0, 1.65, 5))
@@ -64,6 +76,7 @@ export class CubeArena {
     const crowd = material('audience-purple', '#8266bb')
     const box = (name: string, x: number, y: number, z: number, w: number, h: number, d: number, mat: StandardMaterial) => {
       const mesh = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene)
+      mesh.parent = this.anchor!
       mesh.position.set(x, y, z); mesh.material = mat; mesh.isPickable = false
       return mesh
     }
@@ -79,20 +92,126 @@ export class CubeArena {
       box('camera-drone', side * 2.7, 3.4, 7.5, 0.42, 0.42, 0.42, gold)
     }
     this.target = MeshBuilder.CreateBox('practice-target', { size: 1 }, scene)
+    this.target.parent = this.anchor
     this.target.material = material('target-hot-pink', '#ff467f', true)
+    // An actual in-world scoreboard, not an inaccessible DOM overlay.
+    const sign = MeshBuilder.CreatePlane('practice-scoreboard', { width: 2.6, height: 0.65 }, scene)
+    sign.parent = this.anchor
+    sign.position.set(0, 2.75, 4)
+    sign.isPickable = false
+    const boardMaterial = new StandardMaterial('practice-scoreboard-ink', scene)
+    this.board = new DynamicTexture('practice-scoreboard-text', { width: 1024, height: 256 }, scene, false)
+    boardMaterial.diffuseTexture = this.board
+    boardMaterial.emissiveTexture = this.board
+    boardMaterial.disableLighting = true
+    sign.material = boardMaterial
     scene.onPointerObservable.add(info => {
-      if (this.state.phase !== 'running') return
-      const now = performance.now()
-      if (now - this.lastShotAt < 90) return
-      this.lastShotAt = now
-      const hit = info.pickInfo?.pickedMesh === this.target
-      this.state = practiceShot(this.state, hit ? this.state.target.id : null)
-      this.refresh()
+      if (!this.immersive) this.shoot(info.pickInfo?.pickedMesh === this.target)
     }, PointerEventTypes.POINTERPICK)
     this.panel.hidden = false
     this.enterButton.textContent = 'Exit Cube World'
     this.changed(true)
     this.reset()
+    void this.prepareXR(scene)
+  }
+  private get immersive() { return this.xr?.baseExperience.state === WebXRState.IN_XR }
+  private toggleRun() {
+    if (this.state.phase === 'finished') this.reset()
+    this.state = togglePractice(this.state)
+    this.refresh()
+  }
+  private shoot(hit: boolean) {
+    if (this.state.phase !== 'running') return
+    const now = performance.now()
+    if (now - this.lastShotAt < 90) return
+    this.lastShotAt = now
+    this.state = practiceShot(this.state, hit ? this.state.target.id : null)
+    this.refresh()
+  }
+  private async prepareXR(scene: Scene) {
+    this.vr.disabled = true
+    try {
+      if (!window.isSecureContext || !await WebXRSessionManager.IsSessionSupportedAsync('immersive-vr') ||
+          this.scene !== scene || this.disposed) return
+      const xr = await scene.createDefaultXRExperienceAsync({ disableDefaultUI: true,
+        disableTeleportation: true, disablePointerSelection: true, disableHandTracking: true,
+        inputOptions: { disableOnlineControllerRepository: true, doNotLoadControllerMeshes: true } })
+      if (this.scene !== scene || this.disposed) { xr.dispose(); return }
+      this.xr = xr
+      xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
+        const shoot = (event: XRInputSourceEvent) => {
+          if (!this.immersive || !this.calibrated || !this.target ||
+              event.inputSource.targetRayMode !== 'tracked-pointer' ||
+              (this.hand.value !== 'both' && event.inputSource.handedness !== this.hand.value)) return
+          const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+          if (!controller) return
+          const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          this.shoot(scene.pickWithRay(ray, mesh => mesh === this.target)?.hit === true)
+        }
+        const squeeze = (event: XRInputSourceEvent) => {
+          if (this.immersive && this.calibrated && event.inputSource.targetRayMode === 'tracked-pointer') this.toggleRun()
+        }
+        const visibility = () => { if (session.visibilityState !== 'visible') this.pause() }
+        session.addEventListener('select', shoot)
+        session.addEventListener('squeeze', squeeze)
+        session.addEventListener('visibilitychange', visibility)
+        session.addEventListener('end', () => {
+          session.removeEventListener('select', shoot)
+          session.removeEventListener('squeeze', squeeze)
+          session.removeEventListener('visibilitychange', visibility)
+        }, { once: true })
+      })
+      xr.baseExperience.onStateChangedObservable.add(state => {
+        if (this.xr !== xr) return
+        if (state === WebXRState.ENTERING_XR) {
+          this.pause(); this.calibrated = false
+        } else if (state === WebXRState.IN_XR) {
+          this.panel.dataset.xr = 'active'
+          this.vr.textContent = 'Exit VR practice'
+        } else if (state === WebXRState.NOT_IN_XR) {
+          this.pause(); this.calibrated = false
+          this.anchor?.position.setAll(0)
+          this.anchor?.rotation.setAll(0)
+          this.vr.textContent = 'Enter VR practice'
+          delete this.panel.dataset.xr
+          this.refresh()
+        }
+        this.vr.disabled = state === WebXRState.ENTERING_XR || state === WebXRState.EXITING_XR
+      })
+      this.vr.disabled = false
+    } catch { if (this.scene === scene) this.vr.disabled = true }
+  }
+  private async toggleVR() {
+    const xr = this.xr
+    if (!xr || this.xrBusy) return
+    this.xrBusy = true; this.vr.disabled = true
+    try {
+      if (this.immersive) await xr.baseExperience.exitXRAsync()
+      else if (xr.baseExperience.state === WebXRState.NOT_IN_XR) {
+        this.pause()
+        await xr.baseExperience.enterXRAsync('immersive-vr', 'local-floor', xr.renderTarget)
+      }
+    } catch { this.announcer.textContent = 'VR unavailable; desktop practice remains ready.' }
+    finally { this.xrBusy = false; if (this.xr === xr) this.vr.disabled = false }
+  }
+  private async exitWhenSafe() {
+    if (this.xrBusy) return
+    if (this.immersive) await this.toggleVR()
+    if (!this.immersive && !this.xrBusy) this.exit()
+  }
+  private calibrate() {
+    const head = this.xr?.baseExperience.camera
+    if (!head || !this.anchor) return
+    const forward = head.getDirection(Vector3.Forward())
+    forward.y = 0
+    if (forward.lengthSquared() < 0.01) return
+    const y = this.state.stance === 'seated' ? 1.25 : 1.65
+    this.anchor.position.set(head.position.x, head.position.y - y, head.position.z)
+    this.anchor.rotation.y = Math.atan2(forward.x, forward.z)
+    this.calibrated = true
+    this.refresh()
   }
   private reset() {
     const stance: Stance = this.stance.value === 'seated' ? 'seated' : 'standing'
@@ -106,16 +225,28 @@ export class CubeArena {
   private refresh() {
     const state = this.state
     const target = state.target
-    this.target?.position.set(target.x, target.y, target.z)
+    const reach = this.reach.value === 'compact' ? 0.55 : this.reach.value === 'wide' ? 1.15 : 1
+    const center = state.stance === 'seated' ? 1.25 : 1.65
+    this.target?.position.set(target.x * reach, center + (target.y - center) * reach, target.z)
     this.target?.scaling.setAll(target.size)
     this.target?.setEnabled(state.phase !== 'finished')
     this.toggle.textContent = state.phase === 'running' ? 'Pause' : state.phase === 'finished' ? 'Play again' :
       state.phase === 'paused' ? 'Resume' : 'Start practice'
-    this.stance.disabled = state.phase === 'running'
+    this.stance.disabled = this.immersive || state.phase === 'running'
+    this.reach.disabled = state.phase === 'running'
+    this.hand.disabled = state.phase === 'running'
     const accuracy = state.shots ? Math.round(100 * state.hits / state.shots) : 0
     this.result.textContent = Math.ceil((state.durationMs - state.elapsedMs) / 1000) +
       's · ' + state.hits + ' hits · ' + accuracy + '% accuracy'
     this.panel.dataset.phase = state.phase
+    this.panel.dataset.hits = String(state.hits)
+    const boardText = state.phase === 'running' ? 'TRIGGER: AIM / SQUEEZE: PAUSE' : state.phase === 'finished' ? 'REST / SQUEEZE: RESTART' : 'SQUEEZE TO START / RESUME'
+    const score = Math.ceil((state.durationMs - state.elapsedMs) / 1000) + 's  |  ' + state.hits + ' HITS  |  ' + accuracy + '%'
+    if (this.board && this.lastBoard !== boardText + score) {
+      this.lastBoard = boardText + score
+      this.board.drawText(boardText, null, 80, 'bold 43px sans-serif', '#ffc357', '#211744', true, false)
+      this.board.drawText(score, null, 190, 'bold 75px sans-serif', '#ffffff', null, true, true)
+    }
     if (state.phase === 'finished') this.announcer.textContent = 'The cube citizens applaud! Take a breather.'
     else if (state.phase === 'ready') this.announcer.textContent = 'Clear your space. Stationary practice; no stepping required.'
     else if (state.phase === 'paused') this.announcer.textContent = 'Broadcast paused. Rest whenever you need.'
@@ -134,17 +265,38 @@ export class CubeArena {
     if (before !== Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000) ||
         this.panel.dataset.phase !== this.state.phase) this.refresh()
     this.scene.render()
+    if (this.immersive) {
+      if (!this.calibrated) this.calibrate()
+      if (this.calibrated && this.target) {
+        const head = this.xr!.baseExperience.camera.position
+        const target = this.target.getAbsolutePosition()
+        this.panel.dataset.head = [head.x, head.y, head.z].join(',')
+        this.panel.dataset.target = [target.x, target.y, target.z].join(',')
+      }
+    }
   }
   exit() {
     if (!this.scene) return
-    this.scene.dispose()
-    this.scene = undefined; this.target = undefined; this.camera = undefined
+    const scene = this.scene
+    this.scene = undefined
+    const xr = this.xr
+    this.xr = undefined
+    xr?.dispose()
+    scene.dispose()
+    this.target = undefined; this.camera = undefined; this.anchor = undefined; this.board = undefined
+    this.calibrated = false
+    this.vr.disabled = true
+    this.vr.textContent = 'Enter VR practice'
+    delete this.panel.dataset.xr
+    delete this.panel.dataset.head
+    delete this.panel.dataset.target
     this.panel.hidden = true
     this.enterButton.textContent = 'Cube World'
     this.changed(false)
     this.updateAvailability()
   }
   dispose() {
+    this.disposed = true
     this.exit()
     window.removeEventListener('blur', this.blur)
     document.removeEventListener('visibilitychange', this.hidden)

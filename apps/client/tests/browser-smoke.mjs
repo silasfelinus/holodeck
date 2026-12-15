@@ -315,6 +315,40 @@ try {
     installed: navigator.xr instanceof IWER.XRSystem,
     supported: await navigator.xr.isSessionSupported('immersive-vr'),
   })), { installed: true, supported: true }, 'Test page must use the Quest emulator')
+  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-reach').selectOption('compact')
+  await xrPage.waitForFunction(() => !document.querySelector('#cube-vr')?.disabled)
+  await xrPage.locator('#cube-vr').click()
+  await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.xr === 'active' &&
+    !!document.querySelector('#cube-panel')?.dataset.target)
+  await xrPage.evaluate(async () => {
+    const controller = window.__holodeckTestDevice.controllers.right
+    controller.updateButtonValue('squeeze', 1)
+    await new Promise(resolve => setTimeout(resolve, 250))
+    controller.updateButtonValue('squeeze', 0)
+  })
+  await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.phase === 'running')
+  await xrPage.evaluate(async () => {
+    const device = window.__holodeckTestDevice
+    const controller = device.controllers.right
+    const panel = document.querySelector('#cube-panel').dataset
+    const [hx, hy, hz] = panel.head.split(',').map(Number)
+    const [tx, ty, tz] = panel.target.split(',').map(Number)
+    controller.position.set(device.position.x + tx - hx, device.position.y + ty - hy,
+      device.position.z - tz + hz + 1.2)
+    controller.quaternion.set(0, 0, 0, 1)
+    await new Promise(resolve => setTimeout(resolve, 250))
+    controller.updateButtonValue('trigger', 1)
+    await new Promise(resolve => setTimeout(resolve, 250))
+    controller.updateButtonValue('trigger', 0)
+  })
+  await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.hits === '1')
+  await xrPage.evaluate(() => window.__holodeckTestSession.end())
+  await xrPage.waitForFunction(() => !document.querySelector('#cube-panel')?.dataset.xr &&
+    document.querySelector('#cube-panel')?.dataset.phase === 'paused')
+  await xrPage.locator('#cube-enter').click()
+  assert.equal(await xrPage.locator('#cube-panel').isVisible(), false)
+  console.log('PASS Quest emulator stationary Cube World grip start, native trigger hit and system exit')
   await joinRoom(xrPage)
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
