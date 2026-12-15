@@ -16,3 +16,16 @@ practice only. Quest controller/room destination integration, calibrated
 reach, full launcher and effects controls remain t-034 work. Blaster waves,
 time attack and rhythm modes are separate t-035/036/037 tasks. No physical
 headset verification or deployment claimed.
+
+## Native stationary XR practice
+
+The local arena now offers an independent WebXR session with teleportation and
+Babylon pointer selection disabled. First tracked head pose anchors the
+entire arena to the user's initial facing and height; compact/standard/wide
+angular spread and left/right/both trigger hands are selectable before play.
+A 3D scoreboard shows timer, hits, accuracy and grip-squeeze instructions.
+Native select rays score only the active target, grip squeeze starts/pauses,
+and XR visibility loss or system exit pauses. The desktop room remains a
+separate scene. A synthetic Quest emulator smoke checks grip start, native
+trigger hit and exit. Physical comfort and authenticated persistent room
+integration, complete mode launcher and additional effects controls remain.
