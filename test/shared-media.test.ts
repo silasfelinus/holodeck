@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMediaCommand, parseSharedMediaState, mediaPosition } from '../packages/scene-protocol/media.ts'
+import { parseMediaCommand, parseSharedMediaState, parseMediaEvent, mediaPosition } from '../packages/scene-protocol/media.ts'
 import { SharedMediaRooms } from '../apps/room-service/shared-media.ts'
 
 test('shared media commands reject forged routing, unsafe offsets and credentials', () => {
@@ -42,4 +42,15 @@ test('server clock, revisions, transfer and one timeline per room', () => {
   assert.equal(control(guest, 'stop', 4, 5000), false)
   rooms.remove(roomId, session)
   assert.equal(rooms.get(roomId), undefined)
+})
+
+test('transfer roster validates bounded identifiers, revision and exact fields', () => {
+  const event = { type: 'media-transfer-options', roomId: '13d1ce24-2894-4fb7-a527-858a63c613fc',
+    sessionId: 'a'.repeat(32), revision: 2, options: [{ peerId: 'b'.repeat(32), userId: 2 }] }
+  assert.deepEqual(parseMediaEvent(event), event)
+  assert.throws(() => parseMediaEvent({ ...event, options: [...event.options, ...event.options] }))
+  assert.throws(() => parseMediaEvent({ ...event, options: [{ ...event.options[0], bearer: 'unexpected' }] }))
+  assert.throws(() => parseMediaEvent({ ...event, options: [{ peerId: 'b'.repeat(32), userId: 0 }] }))
+  assert.throws(() => parseMediaEvent({ ...event, revision: 0 }))
+  assert.throws(() => parseMediaEvent({ ...event, options: Array(128).fill(event.options[0]) }))
 })

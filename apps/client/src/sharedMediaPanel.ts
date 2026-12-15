@@ -47,7 +47,8 @@ export class SharedMediaPanel {
   private mute = el<HTMLInputElement>('mute')
   private enable = el<HTMLButtonElement>('enable')
   private transfer = el<HTMLButtonElement>('transfer')
-  private target = el<HTMLInputElement>('target')
+  private target = el<HTMLSelectElement>('target')
+  private refreshTargets = el<HTMLButtonElement>('targets-refresh')
 
   constructor(send: (command: MediaCommand) => boolean) {
     this.send = send
@@ -85,8 +86,14 @@ export class SharedMediaPanel {
       const position = this.position.valueAsNumber
       if (Number.isFinite(position) && position >= 0 && position <= 86400) this.control('seek', position)
     })
+    this.refreshTargets.addEventListener('click', () => {
+      if (!this.state || !this.isHost()) return
+      this.clearTargets('Checking eligible members…')
+      if (!this.send({ type: 'media-sync', sessionId: this.state.sessionId })) this.error('unavailable')
+    })
+    this.target.addEventListener('change', () => this.controls())
     this.transfer.addEventListener('click', () => {
-      const peerId = this.target.value.trim()
+      const peerId = this.target.value
       if (/^[0-9a-f]{32}$/.test(peerId) && this.state && this.isHost())
         this.send({ type: 'media-control', sessionId: this.state.sessionId, revision: this.state.revision, action: 'transfer', peerId })
     })
@@ -104,6 +111,10 @@ export class SharedMediaPanel {
     this.controls()
   }
   private message(value: string) { this.status.textContent = value }
+  private clearTargets(label = 'Refresh eligible members') {
+    this.target.replaceChildren(new Option(label, ''))
+    this.controls()
+  }
   configure(endpoint: string, bearer: string) {
     this.disconnect()
     const origin = serviceOrigin(endpoint)
@@ -132,6 +143,7 @@ export class SharedMediaPanel {
     this.playback = undefined
     if (playback) void playback.close().catch(() => {})
     this.state = undefined; this.invitation = undefined; this.accepted = this.pending = false
+    this.clearTargets()
     this.title.textContent = 'No shared session'
     this.controls()
   }
@@ -143,6 +155,7 @@ export class SharedMediaPanel {
   error(code: string) {
     if (this.pending && !this.state) { this.pending = this.accepted = false; this.controls() }
     if (this.state && code === 'conflict') this.send({ type: 'media-sync', sessionId: this.state.sessionId })
+    this.clearTargets()
     this.message(code === 'forbidden' ? 'Media access denied' : code === 'conflict' ? 'Room state changed; synchronizing' : 'Shared media unavailable')
   }
   private ping() {
@@ -172,10 +185,17 @@ export class SharedMediaPanel {
       if (this.state?.sessionId === event.sessionId || this.invitation === event.sessionId) {
         this.clearMedia(); this.message('Shared session ended')
       }
+    } else if (event.type === 'media-transfer-options') {
+      if (!this.isHost() || !this.state || event.sessionId !== this.state.sessionId ||
+          event.revision !== this.state.revision) return
+      const options = event.options.filter(option => option.peerId !== this.self)
+      this.target.replaceChildren(new Option(options.length ? 'Choose an eligible member' : 'No eligible members', ''),
+        ...options.map(option => new Option('Member #' + option.userId + ' · ' + option.peerId.slice(-6), option.peerId)))
     } else if (event.type === 'media-state') {
       if (!this.accepted || (this.state && this.state.sessionId !== event.sessionId)) return
       if (this.state && event.revision < this.state.revision) return
       const first = !this.state
+      if (first || event.revision !== this.state?.revision) this.clearTargets()
       this.state = event; this.pending = false; this.invitation = undefined
       this.title.textContent = event.kind === 'image' ? 'Shared image' : 'Shared ' + event.kind
       if (first) void this.open(event.sessionId, event.kind)
@@ -242,7 +262,9 @@ export class SharedMediaPanel {
     this.join.disabled = !this.invitation || this.pending || active
     this.leave.disabled = !active && !this.invitation
     this.play.disabled = this.pause.disabled = this.seek.disabled = this.position.disabled = !host || this.state?.kind === 'image'
-    this.transfer.disabled = this.target.disabled = !host
+    this.refreshTargets.disabled = !host
+    this.target.disabled = !host || this.target.options.length < 2
+    this.transfer.disabled = !host || !/^[0-9a-f]{32}$/.test(this.target.value)
     this.enable.disabled = !active || this.state?.kind === 'image'
     this.mute.disabled = !active
   }

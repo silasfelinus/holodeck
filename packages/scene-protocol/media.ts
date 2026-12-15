@@ -86,7 +86,9 @@ export function mediaPosition(state: Pick<SharedMediaState, 'position' | 'playin
   return Math.min(MAX_TIME, state.position + (state.playing ? Math.max(0, serverNow - state.at) / 1000 : 0))
 }
 
+export type TransferOption = { peerId: string; userId: number }
 export type MediaEvent = SharedMediaState |
+  { type: 'media-transfer-options'; roomId: string; sessionId: string; revision: number; options: TransferOption[] } |
   { type: 'media-self'; roomId: string; peerId: string; canHost: boolean } |
   { type: 'media-invite' | 'media-ended'; sessionId: string } |
   { type: 'media-clock'; nonce: string; at: number }
@@ -94,6 +96,18 @@ export type MediaEvent = SharedMediaState |
 export function parseMediaEvent(value: unknown): MediaEvent {
   const type = (value as { type?: unknown } | null)?.type
   if (type === 'media-state') return parseSharedMediaState(value)
+  if (type === 'media-transfer-options') {
+    const row = exact(value, ['type', 'roomId', 'sessionId', 'revision', 'options'])
+    if (!Array.isArray(row.options) || row.options.length > 127) return fail('invalid', 'Invalid transfer options')
+    const options = row.options.map(value => {
+      const option = exact(value, ['peerId', 'userId'])
+      return { peerId: match(option.peerId, identifier), userId: integer(option.userId) }
+    })
+    if (new Set(options.map(option => option.peerId)).size !== options.length)
+      return fail('invalid', 'Duplicate transfer option')
+    return { type, roomId: roomIdentifier(row.roomId), sessionId: match(row.sessionId, identifier),
+      revision: integer(row.revision), options }
+  }
   if (type === 'media-self') {
     const row = exact(value, ['type', 'roomId', 'peerId', 'canHost'])
     if (typeof row.canHost !== 'boolean') return fail('invalid', 'Invalid media role')

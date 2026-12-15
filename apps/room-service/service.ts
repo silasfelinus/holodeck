@@ -341,7 +341,28 @@ export function createRoomService(options: Options) {
       return
     }
     if (!media.members.has(peer.id)) return fail('forbidden', 'Opt in to room media first')
-    if (cmd.type === 'media-sync') { send(peer, media.state); return }
+    if (cmd.type === 'media-sync') {
+      send(peer, media.state)
+      // Only the current host gets a bounded, freshly authorized transfer
+      // roster, and only on explicit sync. No directory/path/credential data.
+      if (media.state.hostPeerId === peer.id) {
+        const candidates = []
+        for (const target of roomPeers(roomId)) {
+          if (target === peer || !media.members.has(target.id)) continue
+          if (await mediaAuthorized(target, media, true) && target.session &&
+              media.members.has(target.id) && !target.closed) {
+            candidates.push({ peerId: target.id, userId: target.session.actor.id })
+          }
+        }
+        if (sharedMedia.get(roomId) === media && media.state.hostPeerId === peer.id &&
+            await mediaAuthorized(peer, media, true)) {
+          send(peer, { type: 'media-transfer-options', roomId, sessionId: media.state.sessionId,
+            revision: media.state.revision, options: candidates.filter(candidate =>
+              media.members.has(candidate.peerId)).slice(0, 127) })
+        }
+      }
+      return
+    }
     if (cmd.type !== 'media-control') return fail('invalid', 'Invalid media command')
     if (media.state.hostPeerId !== peer.id) return fail('forbidden', 'Only the media host controls playback')
     if (cmd.action === 'transfer') {
