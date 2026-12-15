@@ -204,6 +204,10 @@ async function start() {
   })
   let selectedId = ''
   let current: Snapshot | null = null
+  const toolkit = createToolkit(canvas, id => {
+    selectObject(id)
+    if (selectedId) moveStatus.textContent = 'Object selected; pick floor to place'
+  })
   let exitImmersive: (() => void) | undefined
   let sharedMode = false
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
@@ -304,6 +308,7 @@ async function start() {
   function selectObject(id: string) {
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
     objectSelect.value = selectedId
+    toolkit.setSelected(selectedId)
     for (const button of shiftButtons) button.disabled = !selectedId
     for (const mesh of meshes) {
       if (mesh.material instanceof StandardMaterial) {
@@ -315,6 +320,7 @@ async function start() {
   function renderShared(snapshot: Snapshot | null) {
     const first = current === null
     current = snapshot
+    toolkit.setObjects(snapshot?.scene.objects.filter(o => o.interaction === 'move').map(o => o.id) ?? [])
     objectSelect.replaceChildren(new Option('Choose movable object', ''))
     objectSelect.disabled = true
     selectObject('')
@@ -549,7 +555,6 @@ async function start() {
     engine.dispose()
   }, { once: true })
 
-  const toolkit = createToolkit(canvas)
   if (!window.isSecureContext) {
     xrStatus.textContent = 'VR requires a trusted HTTPS origin; desktop is available.'
     return
