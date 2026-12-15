@@ -1,0 +1,104 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { candidateManifest } from './unreal-inventory.mjs'
+
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+const packagePath = /^\/Game\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_]+)+$/
+const safeName = /^[A-Za-z0-9_]+$/
+const decisions = ['allowed', 'denied', 'unreviewed']
+function check(condition, message) {
+  if (!condition) throw Error(message)
+}
+
+// Planning only: never authorization to load, export or distribute assets.
+export function planStaticMeshExports(bytes, review, selected) {
+  check(Buffer.isBuffer(bytes), 'Expected exact inventory bytes')
+  const inventorySha256 = hash(bytes)
+  const report = JSON.parse(bytes.toString('utf8'))
+  const manifest = candidateManifest(report)
+  check(review?.schemaVersion === 1 && review.inventorySha256 === inventorySha256 &&
+    Array.isArray(review.packs), 'Review must match the exact inventory digest')
+  check(Array.isArray(selected) && selected.length > 0 && selected.length <= 100 &&
+    new Set(selected).size === selected.length && selected.every(id => typeof id === 'string'),
+    'Select 1–100 unique candidate object paths')
+  const approvals = new Map()
+  for (const row of review.packs) {
+    check(typeof row?.pack === 'string' && safeName.test(row.pack) && !approvals.has(row.pack) &&
+      typeof row.evidence === 'string' && row.evidence.trim() && row.evidence.length <= 1000 &&
+      decisions.includes(row.conversion) && decisions.includes(row.privateBrowserDelivery),
+      'Invalid or duplicate pack review')
+    approvals.set(row.pack, row)
+  }
+  const packages = new Map()
+  for (const row of report.assets) {
+    const rows = packages.get(row.packageName) ?? []
+    rows.push(row)
+    packages.set(row.packageName, rows)
+  }
+  const candidates = new Map(manifest.candidates.map(row => [row.objectPath, row]))
+  const entries = selected.map(objectPath => {
+    const candidate = candidates.get(objectPath)
+    check(candidate, 'Unknown or non-priority candidate: ' + objectPath)
+    const reasons = new Set()
+    const visited = new Set()
+    const reviewedPacks = new Set()
+    const root = objectPath.slice(0, objectPath.lastIndexOf('.'))
+    if (candidate.className !== 'StaticMesh') reasons.add('Only static meshes are supported by this pilot')
+    if (!safeName.test(objectPath.slice(objectPath.lastIndexOf('.') + 1))) reasons.add('Unsupported object name')
+    const pending = new Set([root])
+    while (pending.size) {
+      const path = pending.values().next().value
+      pending.delete(path)
+      if (visited.has(path)) continue
+      if (visited.size >= 10000) {
+        reasons.add('Dependency traversal budget exceeded')
+        break
+      }
+      visited.add(path)
+      if (!packagePath.test(path)) {
+        reasons.add('External or unsupported package: ' + path)
+        continue
+      }
+      const rows = packages.get(path)
+      if (!rows) {
+        reasons.add('Missing registry dependency: ' + path)
+        continue
+      }
+      const pack = path.split('/')[2]
+      const approval = approvals.get(pack)
+      if (!approval || approval.conversion !== 'allowed' || approval.privateBrowserDelivery !== 'allowed') {
+        reasons.add('Conversion or private browser delivery not approved: ' + pack)
+      } else reviewedPacks.add(pack)
+      for (const row of rows) {
+        if (row.dependencies === null) reasons.add('Unknown registry dependencies: ' + path)
+        else for (const dependency of row.dependencies) {
+          if (!visited.has(dependency)) pending.add(dependency)
+        }
+      }
+    }
+    return {
+      objectPath, className: candidate.className, pack: candidate.pack,
+      status: reasons.size ? 'blocked' : 'eligible-for-export-review',
+      reasons: [...reasons].sort(), registryPackages: [...visited].sort(),
+      evidence: [...reviewedPacks].sort().map(pack => ({ pack, reference: approvals.get(pack).evidence })),
+      proposedFilename: hash(objectPath).slice(0, 32) + '.glb', executable: false,
+    }
+  })
+  return { schemaVersion: 1, inventorySha256, status: 'planning-only', executable: false, entries }
+}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    check(process.argv.length === 6,
+      'Usage: node tools/unreal-export-plan.mjs inventory.json review.json selection.json new-plan.json')
+    const [, , inventory, review, selection, output] = process.argv
+    const plan = planStaticMeshExports(readFileSync(inventory),
+      JSON.parse(readFileSync(review, 'utf8')), JSON.parse(readFileSync(selection, 'utf8')))
+    writeFileSync(output, JSON.stringify(plan, null, 2) + '\n', { flag: 'wx' })
+    console.log('Wrote non-executable export plan:', output)
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
+}
