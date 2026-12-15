@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -91,9 +92,25 @@ try {
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
   }
+  const mediaRoot = join(scratch, 'media')
+  await mkdir(mediaRoot)
+  // Original synthetic silent PCM WAV, not a real library file.
+  const samples = 16000
+  const wave = Buffer.alloc(44 + samples * 2)
+  wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4)
+  wave.write('WAVEfmt ', 8); wave.writeUInt32LE(16, 16)
+  wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(16000, 28)
+  wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34)
+  wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
+  await writeFile(join(mediaRoot, 'silence.wav'), wave)
+  const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
+    roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1],
+      classification: 'reviewed-general', kinds: ['audio'] }] })
+  const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000 })
+      identity, tls: { key, cert }, heartbeatMs: 1000, media })
     return await roomService.listen(port)
   }
   const roomAddress = await startRoomService()
@@ -148,6 +165,39 @@ try {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(origin, { waitUntil: 'load' })
+  const nativeAudio = await page.evaluate(async ({ roomOrigin, track }) => {
+    const response = await fetch(roomOrigin + '/media/libraries/music/items/' + track + '/playback', {
+      method: 'POST', credentials: 'include', headers: { Authorization: 'Bearer mock.jwt.owner' },
+    })
+    if (response.status !== 201) throw Error('Playback session unavailable')
+    const session = await response.json()
+    const audio = document.createElement('audio')
+    audio.crossOrigin = 'use-credentials'
+    audio.preload = 'auto'
+    document.body.append(audio)
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Media metadata timed out')), 10000)
+        audio.onloadedmetadata = () => { clearTimeout(timer); resolve() }
+        audio.onerror = () => { clearTimeout(timer); reject(Error('Native media failed')) }
+        audio.src = roomOrigin + session.path
+      })
+      const duration = audio.duration
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Media seek timed out')), 10000)
+        audio.onseeked = () => { clearTimeout(timer); resolve() }
+        audio.currentTime = 1
+      })
+      const seek = audio.currentTime
+      return { duration, seek }
+    } finally {
+      audio.removeAttribute('src'); audio.load(); audio.remove()
+      await fetch(roomOrigin + session.path + '/revoke', { method: 'POST', credentials: 'include',
+        headers: { Authorization: 'Bearer mock.jwt.owner' } })
+    }
+  }, { roomOrigin, track })
+  assert.equal(nativeAudio.duration, 2)
+  assert.equal(nativeAudio.seek, 1)
   assert.equal(await page.evaluate(() => window.isSecureContext), true)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.match(await page.locator('#status').textContent(), /Local scene/)

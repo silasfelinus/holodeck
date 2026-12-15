@@ -134,10 +134,10 @@ export class PrivateMediaCatalog {
     return this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot)
   }
 
-  async #root(bearer: string, id: string) {
+  async #root(bearer: string, id: string, expectedActorId?: number) {
     const actor = await this.#principal(bearer)
     const root = this.#roots.find(r => r.id === id)
-    if (!root || !this.#allowed(root, actor)) forbidden()
+    if (!root || !this.#allowed(root, actor) || (expectedActorId !== undefined && actor.id !== expectedActorId)) forbidden()
     return root
   }
 
@@ -223,8 +223,8 @@ export class PrivateMediaCatalog {
   // descriptor supplies the signature and returned bytes. Trusted read-only
   // mounts/ACLs remain mandatory; JavaScript cannot guarantee race-free
   // containment against another process that can rewrite parent directories.
-  async readRange(bearer: string, libraryId: string, itemId: string, range?: string) {
-    const root = await this.#root(bearer, libraryId)
+  async readRange(bearer: string, libraryId: string, itemId: string, range?: string, expectedActorId?: number) {
+    const root = await this.#root(bearer, libraryId, expectedActorId)
     if (!opaqueId(itemId)) forbidden()
     const catalog = await this.#scan(root, true)
     const row = catalog.indexed.find(entry => entry.item.id === itemId)
@@ -259,8 +259,11 @@ export class PrivateMediaCatalog {
       if (!same(await lstat(target))) forbidden()
       // A previously browsed ID is not a capability. Reauthorize before any
       // bytes or range metadata are released, including after the local read.
-      await this.#root(bearer, libraryId)
-      return { data, mime, size: row.item.bytes, ...selection }
+      await this.#root(bearer, libraryId, expectedActorId)
+      const version = createHmac('sha256', this.#key).update(JSON.stringify([
+        root.id, row.relativePath, row.dev, row.ino, row.item.bytes, row.mtimeMs,
+      ])).digest('hex')
+      return { data, mime, size: row.item.bytes, version, ...selection }
     } finally { await handle.close() }
   }
 

@@ -1,0 +1,183 @@
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
+import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
+
+const COOKIE = 'holodeck_media'
+const TTL = 5 * 60_000
+type Grant = {
+  id: string; digest: Buffer; actorId: number; bearer: string; origin: string
+  libraryId: string; itemId: string; version: string; size: number; mime: string
+  until: number
+}
+const deny = (): never => { throw new MediaAccessError() }
+const hash = (value: string) => createHash('sha256').update(value).digest()
+const base = (id: string) => '/media/playback/' + id
+
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', ...headers })
+  res.end(JSON.stringify(body))
+}
+function cookie(id: string, value: string, seconds: number) {
+  return COOKIE + '=' + value + '; Path=' + base(id) +
+    '; Max-Age=' + seconds + '; Secure; HttpOnly; SameSite=Strict'
+}
+function proof(req: IncomingMessage) {
+  const cookies = (req.headers.cookie ?? '').split(';').map(s => s.trim())
+    .filter(s => s.startsWith(COOKIE + '='))
+  if (cookies.length !== 1) return deny()
+  const value = cookies[0]!.slice(COOKIE.length + 1)
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return deny()
+  return hash(value)
+}
+
+// Unlike the bounded API read, native HTTP playback advertises the entire
+// requested range. Internally it only allocates one 4 MiB chunk at a time.
+export function nativeRange(header: string | undefined, size: number) {
+  if (header === undefined) return { start: 0, end: size - 1, partial: false }
+  const m = /^bytes=(\d{0,16})-(\d{0,16})$/.exec(header)
+  if (!m || (!m[1] && !m[2])) throw new MediaRangeError(size)
+  const left = m[1] ? Number(m[1]) : undefined
+  const right = m[2] ? Number(m[2]) : undefined
+  if ((left !== undefined && !Number.isSafeInteger(left)) ||
+      (right !== undefined && !Number.isSafeInteger(right))) throw new MediaRangeError(size)
+  if (left === undefined) {
+    if (!right) throw new MediaRangeError(size)
+    return { start: Math.max(0, size - right), end: size - 1, partial: true }
+  }
+  if (left >= size || (right !== undefined && right < left)) throw new MediaRangeError(size)
+  return { start: left, end: Math.min(right ?? size - 1, size - 1), partial: true }
+}
+
+export class PlaybackSessions {
+  #grants = new Map<string, Grant>()
+  #closed = false
+  #catalog: PrivateMediaCatalog
+  #identity: IdentityAdapter
+  #now: () => number
+  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now) {
+    this.#catalog = catalog
+    this.#identity = identity
+    this.#now = now
+  }
+  close() { this.#closed = true; this.#grants.clear() }
+  #prune() {
+    for (const [id, grant] of this.#grants) if (grant.until <= this.#now()) this.#grants.delete(id)
+  }
+  #current(grant: Grant) {
+    if (this.#closed || this.#grants.get(grant.id) !== grant || grant.until <= this.#now()) deny()
+  }
+  #get(id: string, req: IncomingMessage, origin: string) {
+    this.#prune()
+    const grant = this.#grants.get(id)
+    if (!grant || grant.origin !== origin || !timingSafeEqual(grant.digest, proof(req))) return deny()
+    this.#current(grant)
+    return grant
+  }
+  async #actor(bearer: string) {
+    const actor = await this.#identity.identify(bearer)
+    if (!actor) return deny()
+    return actor
+  }
+  async #check(grant: Grant, bearer = grant.bearer) {
+    this.#current(grant)
+    const result = await this.#catalog.readRange(bearer, grant.libraryId, grant.itemId, 'bytes=0-0', grant.actorId)
+    this.#current(grant)
+    if (result.version !== grant.version || result.size !== grant.size || result.mime !== grant.mime) deny()
+  }
+  async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
+    try {
+      if (this.#closed) deny()
+      const url = req.url ?? ''
+      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/playback$/.exec(url)
+      if (issue && req.method === 'POST') {
+        if (!bearer) return deny()
+        this.#prune()
+        const actor = await this.#actor(bearer)
+        const item = await this.#catalog.readRange(bearer, issue[1]!, issue[2]!, 'bytes=0-0', actor.id)
+        if (this.#closed || res.destroyed) return
+        this.#prune()
+        if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
+          json(res, 503, { error: 'busy' }); return
+        }
+        const id = randomBytes(16).toString('hex')
+        const secret = randomBytes(32).toString('base64url')
+        const grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
+          libraryId: issue[1]!, itemId: issue[2]!, version: item.version,
+          size: item.size, mime: item.mime, until: this.#now() + TTL }
+        this.#grants.set(id, grant)
+        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime },
+          { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+        return
+      }
+      const route = /^\/media\/playback\/([0-9a-f]{32})(?:\/(renew|revoke))?$/.exec(url)
+      if (!route) { json(res, 404, { error: 'not-found' }); return }
+      const grant = this.#get(route[1]!, req, origin)
+      if (route[2] && req.method === 'POST') {
+        if (!bearer || (await this.#actor(bearer)).id !== grant.actorId) deny()
+        this.#current(grant)
+        if (route[2] === 'revoke') {
+          this.#grants.delete(grant.id)
+          json(res, 200, { revoked: true }, { 'Set-Cookie': cookie(grant.id, '', 0) })
+          return
+        }
+        await this.#check(grant, bearer)
+        // Rotate the cookie proof, but leave the media URL stable for seeking.
+        const secret = randomBytes(32).toString('base64url')
+        grant.digest = hash(secret)
+        grant.bearer = bearer!
+        grant.until = this.#now() + TTL
+        json(res, 200, { expiresAt: grant.until }, { 'Set-Cookie': cookie(grant.id, secret, TTL / 1000) })
+        return
+      }
+      if (route[2] || !['GET', 'HEAD'].includes(req.method ?? '')) {
+        json(res, 404, { error: 'not-found' }); return
+      }
+      await this.#check(grant)
+      const range = nativeRange(req.headers.range, grant.size)
+      const headers: Record<string, string> = {
+        'Content-Type': grant.mime, 'Content-Length': String(range.end - range.start + 1),
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Accept-Ranges': 'bytes', 'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
+      }
+      if (range.partial) headers['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + grant.size
+      if (res.destroyed) return
+      res.writeHead(range.partial ? 206 : 200, headers)
+      if (req.method === 'HEAD') { res.end(); return }
+      res.setTimeout(15_000, () => res.destroy())
+      for (let start = range.start; start <= range.end && !res.destroyed;) {
+        this.#current(grant)
+        const end = Math.min(start + MAX_MEDIA_CHUNK - 1, range.end)
+        const result = await this.#catalog.readRange(grant.bearer, grant.libraryId, grant.itemId,
+          'bytes=' + start + '-' + end, grant.actorId)
+        this.#current(grant)
+        if (result.version !== grant.version || result.mime !== grant.mime ||
+            result.size !== grant.size || result.start !== start || result.end !== end) deny()
+        if (res.destroyed) return
+        // Wait for the socket write callback; never accumulate queued chunks.
+        await new Promise<void>((resolve, reject) => {
+          const closed = () => { res.off('close', closed); reject(new MediaAccessError()) }
+          res.once('close', closed)
+          res.write(result.data, error => {
+            res.off('close', closed)
+            if (error) reject(error)
+            else resolve()
+          })
+        })
+        start = end + 1
+      }
+      if (!res.destroyed) res.end()
+    } catch (error) {
+      if (res.destroyed) return
+      if (res.headersSent) { res.destroy(); return }
+      if (error instanceof MediaRangeError) json(res, error.status, { error: 'range' },
+        { 'Content-Range': 'bytes */' + error.size, 'Accept-Ranges': 'bytes',
+          'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges' })
+      else if (error instanceof MediaAccessError) json(res, 403, { error: 'forbidden' })
+      else json(res, 503, { error: 'unavailable' })
+    }
+  }
+}

@@ -52,3 +52,32 @@ recognition is not full codec validation. Browser playback transport
 maturity policy, incremental indexing, Admin provisioning, and actual
 Alexandria/service-account access remain pending. Production startup does
 not instantiate this catalog yet; no real source scanned or served.
+
+
+## Browser-native playback sessions
+
+On the optional HTTPS room service, authenticated POST to
+/media/libraries/{id}/items/{opaque-id}/playback returns a random session
+locator, MIME type and five-minute expiration. A separate random proof is
+set only as a Secure, HttpOnly, SameSite=Strict cookie scoped to that exact
+session path. The locator alone cannot play media. No human bearer or cookie
+proof in URLs, logs, local storage or persisted state. The server binds the
+session to the original trusted Origin, human identity, library, item and
+file version; checks access before sending headers and every 4 MiB chunk;
+and honors native full/single-range GET and HEAD with bounded writes.
+Authenticated POST to the session's /renew or /revoke path with the scoped
+cookie renews or ends it. Renewal rotates the proof and requires the same
+human identity and current item authorization. Logout/disconnect integration
+must call close; expiry and service restart fail closed. No public playback.
+
+Browser elements must use crossOrigin = 'use-credentials' before src, and
+the client must fetch session controls with credentials: 'include'. Serve
+the client and media service as distinct trusted HTTPS origins on the same
+site (the existing browser fixture uses 127.0.0.1 on distinct HTTPS ports).
+Cross-site cookie blocking is intentionally not bypassed. The standalone
+MediaPlayback client helper exposes open/renew/close; actual player UI and
+automatic renewal/cleanup on disconnect remain t-027 work. A long request
+may terminate on revocation, expiration or changed file; client must
+reacquire/retry through authorized controls, never fall back to raw URLs.
+Production startup still does not instantiate the catalog. No actual
+Alexandria access, real codec compatibility or physical XR playback claimed.

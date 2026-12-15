@@ -1,0 +1,98 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
+import { MAX_MEDIA_CHUNK } from '../packages/media-catalog/delivery.ts'
+import { PlaybackSessions, nativeRange } from '../apps/room-service/playback.ts'
+
+test('native range does not truncate the requested length', () => {
+  assert.deepEqual(nativeRange('bytes=2-', 2 * MAX_MEDIA_CHUNK),
+    { start: 2, end: 2 * MAX_MEDIA_CHUNK - 1, partial: true })
+  assert.throws(() => nativeRange('bytes=1-2,4-5', 10))
+})
+test('playback requires scoped proof, origin, same actor, unchanged file and live grant', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-playback-'))
+  let server: ReturnType<typeof createServer> | undefined
+  let sessions: PlaybackSessions | undefined
+  try {
+    const data = Buffer.alloc(MAX_MEDIA_CHUNK + 64, 42)
+    Buffer.from('89504e470d0a1a0a', 'hex').copy(data)
+    await writeFile(join(root, 'image.png'), data)
+    let active = true
+    let now = 100_000
+    const identity = {
+      async identify(bearer: string) {
+        return active && bearer === 'one' ? { id: 1, admin: true } :
+          bearer === 'two' ? { id: 2, admin: false } : null
+      },
+      async authorize() { return false },
+    }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9),
+      roots: [{ id: 'art', label: 'Art', root, enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['image'] }] })
+    const id = (await catalog.browse('one', 'art')).items[0]!.id
+    sessions = new PlaybackSessions(catalog, identity, () => now)
+    const origin = 'https://client.example.test'
+    server = createServer((req, res) => {
+      void sessions!.handle(req, res, req.headers.origin ?? '', req.headers.authorization)
+    })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port
+    const issue = () => fetch(base + '/media/libraries/art/items/' + id + '/playback',
+      { method: 'POST', headers: { Origin: origin, Authorization: 'one' } })
+    const issued = await issue()
+    assert.equal(issued.status, 201)
+    const cookie = issued.headers.get('set-cookie')!
+    assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/)
+    const proof = cookie.split(';')[0]!
+    const grant = await issued.json()
+    assert.match(grant.path, /^\/media\/playback\/[0-9a-f]{32}$/)
+    assert.ok(!JSON.stringify(grant).includes(proof))
+    const get = (cookie = proof, from = origin, range?: string) =>
+      fetch(base + grant.path, { headers: { Origin: from, Cookie: cookie, ...(range ? { Range: range } : {}) } })
+    let result = await get()
+    assert.equal(result.status, 200)
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), data)
+    result = await get(proof, origin, 'bytes=2-')
+    assert.equal(result.status, 206)
+    assert.equal(result.headers.get('content-range'), 'bytes 2-' + (data.length - 1) + '/' + data.length)
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), data.subarray(2))
+    for (const [cookie, from] of [['', origin], [proof, 'https://other.example.test']]) {
+      result = await get(cookie, from)
+      assert.equal(result.status, 403); await result.text()
+    }
+    const control = (action: string, auth: string, cookie = proof) => fetch(base + grant.path + '/' + action,
+      { method: 'POST', headers: { Origin: origin, Authorization: auth, Cookie: cookie } })
+    result = await control('renew', 'two')
+    assert.equal(result.status, 403); await result.text()
+    result = await control('renew', 'one')
+    assert.equal(result.status, 200)
+    const renewed = result.headers.get('set-cookie')!.split(';')[0]!
+    await result.json()
+    result = await get()
+    assert.equal(result.status, 403); await result.text()
+    active = false
+    result = await get(renewed)
+    assert.equal(result.status, 403); await result.text()
+    active = true
+    result = await control('revoke', 'one', renewed)
+    assert.equal(result.status, 200); await result.json()
+    result = await get(renewed)
+    assert.equal(result.status, 403); await result.text()
+    const expired = await issue()
+    const expiredGrant = await expired.json()
+    const expiredCookie = expired.headers.get('set-cookie')!.split(';')[0]!
+    now += 300_001
+    result = await fetch(base + expiredGrant.path, { headers: { Origin: origin, Cookie: expiredCookie } })
+    assert.equal(result.status, 403); await result.text()
+  } finally {
+    sessions?.close()
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())) }
+    await rm(root, { recursive: true, force: true })
+  }
+})
