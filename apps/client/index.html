@@ -36,6 +36,28 @@
           <p id="chat-status" class="hint" role="status">Join a private room to chat</p>
           <div class="chat-mutes"><select id="chat-muted" aria-label="Muted members" disabled><option value="">Muted members</option></select><button id="chat-unmute" type="button" disabled>Unmute</button></div>
         </details>
+        <details class="music-panel"><summary>Personal music</summary>
+          <p id="music-status" class="hint" role="status">Join a private room to browse music</p>
+          <div class="music-search">
+            <select id="music-library" aria-label="Music library" disabled><option value="">Library</option></select>
+            <select id="music-folder" aria-label="Music folder" disabled><option value="">All folders</option></select>
+            <input id="music-query" aria-label="Search music" maxlength="120" placeholder="Find a track" disabled />
+            <button id="music-search" type="button" disabled>Search</button>
+          </div>
+          <ul id="music-results" aria-label="Music tracks"></ul>
+          <button id="music-more" type="button" disabled>More tracks</button>
+          <p id="music-title" class="music-title">Nothing playing</p>
+          <audio id="music-audio" controls preload="none" aria-label="Personal music playback"></audio>
+          <div class="music-controls">
+            <button id="music-previous" type="button" aria-label="Previous track" disabled>⏮</button>
+            <button id="music-play" type="button" disabled>Play</button>
+            <button id="music-next" type="button" aria-label="Next track" disabled>⏭</button>
+            <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
+            <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
+          </div>
+          <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
+          <ul id="music-queue" aria-label="Music queue"></ul>
+        </details>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>

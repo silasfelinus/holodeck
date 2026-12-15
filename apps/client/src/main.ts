@@ -20,6 +20,7 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
+import { MusicPanel } from './musicPanel'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -367,7 +368,10 @@ async function start() {
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' placeholders'
   }
+  const music = new MusicPanel()
   const connection = new RoomConnection(renderShared, state => {
+    if (state === 'denied' || state === 'disconnected') music.disconnect()
+    else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
       connected: 'Shared room · connected',
@@ -425,6 +429,7 @@ async function start() {
     sharedMode = true
     try {
       connection.connect(endpoint.value.trim(), room.value.trim(), token.value.trim())
+      music.connect(endpoint.value.trim(), token.value.trim())
       token.value = ''
     } catch {
       sharedMode = false
