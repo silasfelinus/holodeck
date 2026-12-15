@@ -447,6 +447,11 @@ try {
       controller.updateButtonValue('trigger', 0)
     }, { x, z })
   }
+  await xrPage.locator('#tool-snap').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '45')
+  await xrPage.locator('#tool-snap').click()
+  await xrPage.locator('#tool-snap').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '30')
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -454,6 +459,24 @@ try {
     await xrEnter.click()
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
+    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
+    await xrPage.evaluate(async () => {
+      const controller = window.__holodeckTestDevice.controllers.left
+      controller.updateButtonValue('squeeze', 1)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      controller.updateButtonValue('squeeze', 0)
+    })
+    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'tablet')
+    if (cycle === 0) {
+      await xrPage.evaluate(async () => {
+        const controller = window.__holodeckTestDevice.controllers.left
+        controller.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        controller.updateButtonValue('squeeze', 0)
+      })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+    }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
     const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
@@ -513,6 +536,8 @@ try {
       !document.querySelector('#enter')?.disabled &&
       !document.querySelector('#reset')?.disabled,
     )
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-hands'), '0')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.locator('#reset').click()
     await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 4) < 0.08)
   }
