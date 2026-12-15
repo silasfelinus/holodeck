@@ -10,7 +10,8 @@ export class MediaSnapshotCache<T extends Snapshot> {
   #values = new Map<string, { until: number; value: T }>()
   #flight?: { id: string; promise: Promise<T>; invalidated: boolean }
   #total = 0
-  constructor(private readonly options: Options) {}
+  #options: Options
+  constructor(options: Options) { this.#options = options }
   #delete(id: string) {
     const entry = this.#values.get(id)
     if (entry) {
@@ -23,7 +24,7 @@ export class MediaSnapshotCache<T extends Snapshot> {
     if (this.#flight?.id === id) this.#flight.invalidated = true
   }
   async get(id: string, build: () => Promise<T>): Promise<T> {
-    const now = this.options.now()
+    const now = this.#options.now()
     for (const [key, entry] of this.#values) if (entry.until <= now) this.#delete(key)
     const entry = this.#values.get(id)
     if (entry) {
@@ -38,14 +39,14 @@ export class MediaSnapshotCache<T extends Snapshot> {
     const flight = { id, invalidated: false, promise: undefined as unknown as Promise<T> }
     flight.promise = Promise.resolve().then(build).then(value => {
       if (flight.invalidated) throw new Error('Media catalog invalidated')
-      if (!Number.isSafeInteger(value.visited) || value.visited <= 0 || value.visited > this.options.maxEntries)
+      if (!Number.isSafeInteger(value.visited) || value.visited <= 0 || value.visited > this.#options.maxEntries)
         throw new Error('Media index exceeds cache budget')
-      while (this.#values.size >= 4 || this.#total + value.visited > this.options.maxEntries) {
+      while (this.#values.size >= 4 || this.#total + value.visited > this.#options.maxEntries) {
         const oldest = this.#values.keys().next().value
         if (oldest === undefined) throw new Error('Media index exceeds cache budget')
         this.#delete(oldest)
       }
-      this.#values.set(id, { until: this.options.now() + this.options.ttlMs, value })
+      this.#values.set(id, { until: this.#options.now() + this.#options.ttlMs, value })
       this.#total += value.visited
       return value
     }).finally(() => {
