@@ -29,3 +29,12 @@ Kind Robots keeps its existing identity and access policies, locations and chara
 5. Verify security, reconnect, performance and comfort; exercise two physical Quest 2 devices plus desktop when available.
 
 See the [canonical design brief](https://github.com/silasfelinus/conductor/blob/main/projects/holodeck/DESIGN-BRIEF.md) for details.
+
+## Eidoverse runtime boundary
+
+See [pinned protocol audit and adapter boundary](eidoverse-boundary.md).
+Kind Robots remains the creative and identity authority; Holodeck owns private
+media experiences and the application adapter. Eidoverse is a candidate world
+runtime, with one mutation authority per room, not a second writer alongside
+the native room service. The existing renderer and protocol are the fallback
+until integration and headset verification succeed.
