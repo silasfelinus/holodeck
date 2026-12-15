@@ -39,3 +39,17 @@ input, select { min-width: 0; color: inherit; background: #0d1222; border: 1px s
 #chat-log { list-style: none; margin: .4rem 0; padding: 0; max-height: 8rem; overflow: auto; font-size: .8rem; }
 #chat-log li { overflow-wrap: anywhere; margin: .25rem 0; }
 #chat-log button { margin-left: .4rem; }
+
+.music-panel { position: absolute; top: 3rem; left: .75rem; width: min(22rem, 85%); max-height: 68%; overflow: auto; padding: .5rem; border: 1px solid #3c586e; border-radius: .5rem; background: #17283ef5; }
+.music-panel summary { cursor: pointer; color: #83e5dc; font-size: .8rem; }
+.music-search, .music-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+.music-search select, .music-search input { flex: 1 1 8rem; max-width: 100%; font-size: .78rem; }
+.music-panel button { padding: .35rem .5rem; font-size: .75rem; }
+.music-panel ul { list-style: none; margin: .3rem 0; padding: 0; max-height: 7rem; overflow: auto; font-size: .78rem; }
+.music-panel li { display: flex; align-items: center; gap: .3rem; margin: .2rem 0; }
+.music-panel li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.music-panel audio { width: 100%; height: 2.5rem; }
+.music-title { font-size: .8rem; overflow-wrap: anywhere; margin-top: .4rem; }
+.music-controls label { font-size: .75rem; }
+#music-queue button[aria-current="true"] { border-color: #83e5dc; color: #83e5dc; }
+@media (max-width: 600px) { .music-panel { z-index: 2; max-height: 65%; } .music-panel:not([open]) { width: auto; } }
