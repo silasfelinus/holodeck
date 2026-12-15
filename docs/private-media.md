@@ -81,3 +81,29 @@ may terminate on revocation, expiration or changed file; client must
 reacquire/retry through authorized controls, never fall back to raw URLs.
 Production startup still does not instantiate the catalog. No actual
 Alexandria access, real codec compatibility or physical XR playback claimed.
+
+
+## Revisioned folder and item snapshots
+
+The catalog keeps up to four authorized root metadata snapshots in memory,
+with an aggregate visited-entry budget (default 250,000, configurable to
+500,000) and a default 60-second TTL. Only one directory refresh runs at
+once; simultaneous requests for that root coalesce. The least recently used
+root is evicted when the aggregate budget is reached. Failed refreshes do
+not expose stale data. Item byte reads use constant-time opaque-ID lookup,
+then retain the previous path/file identity, signature and authorization
+checks. A replacement detected while reading invalidates the root snapshot.
+
+Item and folder pages include a deterministic opaque revision. Pass it on
+subsequent pages; if the refreshed tree differs, the service returns 409
+index-changed and the client must start pagination again. Folder results
+have parentId (null at root). Item queries support kind, folderId, recursive
+(true/false), and a bounded case-insensitive filename query. The API accepts
+IDs, not raw paths; restricted nested roots are excluded before indexing.
+
+This is bounded in-process snapshot indexing, not a durable incremental
+filesystem index: expired snapshots are rebuilt by walking the tree.
+Actual large-library scan time and memory on Alexandria remain unmeasured.
+Metadata may lag a filesystem change until the next refresh; content reads
+still validate the selected file and current authorization. No production
+startup provisioning or real directory scan is performed.

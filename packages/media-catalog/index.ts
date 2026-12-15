@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto'
 import { lstat, realpath, opendir, open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
+import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 
@@ -27,8 +28,9 @@ type RootConfig = {
 }
 type Library = { id: string; label: string; kinds: Kind[] }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number }
-type Folder = { id: string; name: string }
-type Catalog = { items: Item[]; folders: Folder[]; indexed: Indexed[] }
+type Folder = { id: string; name: string; parentId: string | null }
+type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
+  folderPaths: Map<string, string>; revision: string; visited: number }
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
 type Root = RootConfig & { canonical: string }
 const formats: Record<string, Kind> = {
@@ -68,15 +70,16 @@ export class PrivateMediaCatalog {
   #roots: Root[]
   #maxEntries: number
   #maxDepth: number
-  #busy = false
-  #recent?: { rootId: string; until: number; catalog: Catalog }
+  #cache: MediaSnapshotCache<Catalog>
 
-  private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number) {
+  private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number,
+    cache: MediaSnapshotCache<Catalog>) {
     this.#identity = identity
     this.#key = Buffer.from(key)
     this.#roots = roots
     this.#maxEntries = maxEntries
     this.#maxDepth = maxDepth
+    this.#cache = cache
   }
 
   static async create(options: {
@@ -87,6 +90,9 @@ export class PrivateMediaCatalog {
     roots: RootConfig[]
     maxEntries?: number
     maxDepth?: number
+    snapshotMs?: number
+    maxCachedEntries?: number
+    now?: () => number
   }) {
     if (!Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
       !Array.isArray(options.roots) || options.roots.length > 32) throw new Error('Invalid private media configuration')
@@ -108,9 +114,13 @@ export class PrivateMediaCatalog {
           roots.some(r => relative(r.canonical, canonical) === '')) throw new Error('Invalid or duplicate media root')
       roots.push({ ...value, canonical, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
     }
-    return new PrivateMediaCatalog(options.identity, options.idKey, roots,
-      boundedInteger(options.maxEntries ?? 100_000, 1, 250_000),
-      boundedInteger(options.maxDepth ?? 24, 1, 48))
+    const maxEntries = boundedInteger(options.maxEntries ?? 100_000, 1, 250_000)
+    return new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
+      boundedInteger(options.maxDepth ?? 24, 1, 48), new MediaSnapshotCache<Catalog>({
+        ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 300_000),
+        maxEntries: boundedInteger(options.maxCachedEntries ?? Math.max(250_000, maxEntries + 1), maxEntries + 1, 500_000),
+        now: options.now ?? Date.now,
+      }))
   }
 
   #id(root: Root, type: 'item' | 'folder', relativePath: string) {
@@ -155,18 +165,20 @@ export class PrivateMediaCatalog {
     return canonical
   }
 
-  async #scan(root: Root, reuse = false): Promise<Catalog> {
-    if (reuse && this.#recent?.rootId === root.id && this.#recent.until > Date.now()) return this.#recent.catalog
-    if (this.#busy) throw new Error('Media catalog busy')
-    this.#busy = true
-    try {
+  async #scan(root: Root): Promise<Catalog> {
+    try { await this.#verifyPath(root, root.canonical) }
+    catch { this.#cache.invalidate(root.id); forbidden() }
+    return this.#cache.get(root.id, async () => {
       const folders = new Map<string, Folder>()
+      const folderPaths = new Map<string, string>()
       const items: Indexed[] = []
       let visited = 0
-      const walk = async (directory: string, depth: number) => {
+      const walk = async (directory: string, depth: number, parentId: string | null) => {
         await this.#verifyPath(root, directory)
         const folderPath = relative(root.canonical, directory).split(sep).join('/')
         const folderId = this.#id(root, 'folder', folderPath)
+        folders.set(folderId, { id: folderId, name: folderPath ? basename(directory) : root.label, parentId })
+        folderPaths.set(folderId, folderPath)
         const listing = await opendir(directory)
         for await (const entry of listing) {
           if (++visited > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
@@ -177,7 +189,7 @@ export class PrivateMediaCatalog {
           if (info.isSymbolicLink()) continue
           if (info.isDirectory()) {
             if (depth >= this.#maxDepth) throw new Error('Media catalog exceeds nesting limit')
-            await walk(target, depth + 1)
+            await walk(target, depth + 1, folderId)
             continue
           }
           const kind = formats[extname(entry.name).toLowerCase()]
@@ -185,38 +197,53 @@ export class PrivateMediaCatalog {
               info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) continue
           await this.#verifyPath(root, target)
           const rel = relative(root.canonical, target).split(sep).join('/')
-          folders.set(folderId, { id: folderId, name: folderPath ? basename(directory) : root.label })
           items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
             folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath,
             dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
         }
       }
-      await walk(root.canonical, 0)
+      await walk(root.canonical, 0, null)
       // Deterministic ordering across restarts; no raw relative paths in output.
       items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
-      const catalog = { items: items.map(row => row.item), indexed: items,
-        folders: [...folders.values()].sort((a, b) => a.id.localeCompare(b.id)) }
-      this.#recent = { rootId: root.id, until: Date.now() + 15_000, catalog }
-      return catalog
-    } finally { this.#busy = false }
+      const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
+      // Opaque content-derived revision is deterministic for an unchanged tree.
+      const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
+      for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
+      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])),
+        folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1 }
+    })
   }
 
   async browse(bearer: string, libraryId: string, options: {
-    offset?: number; limit?: number; kind?: Kind; folderId?: string
+    offset?: number; limit?: number; kind?: Kind; folderId?: string;
+    recursive?: boolean; query?: string; revision?: string
   } = {}) {
     const root = await this.#root(bearer, libraryId)
     const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
     const limit = boundedInteger(options.limit ?? 50, 1, 100)
     if (options.kind !== undefined && !kinds.has(options.kind)) throw new Error('Invalid media kind')
     if (options.folderId !== undefined && !opaqueId(options.folderId)) forbidden()
+    if (options.recursive !== undefined && (typeof options.recursive !== 'boolean' || !options.folderId)) forbidden()
+    if (options.revision !== undefined && !opaqueId(options.revision)) forbidden()
+    if (options.query !== undefined && (typeof options.query !== 'string' || options.query.length > 120 || /[\x00-\x1f\x7f]/.test(options.query))) forbidden()
     const catalog = await this.#scan(root)
     // Revocation may occur while a slow directory scan is in progress.
     await this.#root(bearer, libraryId)
-    if (options.folderId !== undefined && !catalog.folders.some(f => f.id === options.folderId)) forbidden()
-    const items = catalog.items.filter(item => (!options.kind || item.kind === options.kind) &&
-      (!options.folderId || item.folder === options.folderId))
-    return { library: publicRoot(root), items: items.slice(offset, offset + limit),
-      total: items.length, nextOffset: offset + limit < items.length ? offset + limit : null }
+    if (options.revision !== undefined && options.revision !== catalog.revision) throw new MediaRevisionError()
+    const folderPath = options.folderId === undefined ? undefined : catalog.folderPaths.get(options.folderId)
+    if (options.folderId !== undefined && folderPath === undefined) forbidden()
+    const query = options.query?.normalize('NFKC').toLowerCase().trim()
+    const items = catalog.items.filter(item => {
+      if (options.kind && item.kind !== options.kind) return false
+      if (query && !item.name.normalize('NFKC').toLowerCase().includes(query)) return false
+      if (folderPath === undefined) return true
+      if (!options.recursive) return item.folder === options.folderId
+      const directory = catalog.byId.get(item.id)!.directory
+      return folderPath === '' || directory === folderPath || directory.startsWith(folderPath + '/')
+    })
+    return { library: publicRoot(root), revision: catalog.revision,
+      items: items.slice(offset, offset + limit), total: items.length,
+      nextOffset: offset + limit < items.length ? offset + limit : null }
   }
 
   // Bounded single-range reads, not whole-file buffering. The same opened
@@ -226,8 +253,8 @@ export class PrivateMediaCatalog {
   async readRange(bearer: string, libraryId: string, itemId: string, range?: string, expectedActorId?: number) {
     const root = await this.#root(bearer, libraryId, expectedActorId)
     if (!opaqueId(itemId)) forbidden()
-    const catalog = await this.#scan(root, true)
-    const row = catalog.indexed.find(entry => entry.item.id === itemId)
+    const catalog = await this.#scan(root)
+    const row = catalog.byId.get(itemId)
     if (!row) forbidden()
     const target = join(root.canonical, ...row.relativePath.split('/'))
     const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) =>
@@ -236,7 +263,7 @@ export class PrivateMediaCatalog {
     try {
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-    } catch { this.#recent = undefined; forbidden() }
+    } catch { this.#cache.invalidate(root.id); forbidden() }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!same(await handle.stat())) forbidden()
@@ -264,16 +291,21 @@ export class PrivateMediaCatalog {
         root.id, row.relativePath, row.dev, row.ino, row.item.bytes, row.mtimeMs,
       ])).digest('hex')
       return { data, mime, size: row.item.bytes, version, ...selection }
+    } catch (error) {
+      if (error instanceof MediaAccessError) this.#cache.invalidate(root.id)
+      throw error
     } finally { await handle.close() }
   }
 
-  async folders(bearer: string, libraryId: string, offset = 0, limit = 50) {
+  async folders(bearer: string, libraryId: string, offset = 0, limit = 50, revision?: string) {
     const root = await this.#root(bearer, libraryId)
     boundedInteger(offset, 0, this.#maxEntries)
     boundedInteger(limit, 1, 100)
     const catalog = await this.#scan(root)
     await this.#root(bearer, libraryId)
-    return { folders: catalog.folders.slice(offset, offset + limit),
+    if (revision !== undefined && !opaqueId(revision)) forbidden()
+    if (revision !== undefined && revision !== catalog.revision) throw new MediaRevisionError()
+    return { revision: catalog.revision, folders: catalog.folders.slice(offset, offset + limit),
       nextOffset: offset + limit < catalog.folders.length ? offset + limit : null }
   }
 }
