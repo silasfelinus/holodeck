@@ -1,23 +1,32 @@
 // Local-only tool state. No network command or asset entitlement is implied.
+import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
-export type TabletPage = 'comfort' | 'objects' | 'media'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks'
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & { status: string; muted: boolean }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
 }
-export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction
+export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
-  if (inside(32, 85, 224, 64)) return 'comfort'
-  if (inside(272, 85, 224, 64)) return 'objects'
-  if (inside(512, 85, 224, 64)) return 'media'
+  if (inside(32, 85, 164, 64)) return 'comfort'
+  if (inside(212, 85, 164, 64)) return 'objects'
+  if (inside(392, 85, 164, 64)) return 'media'
+  if (inside(572, 85, 164, 64)) return 'looks'
+  if (page === 'looks') {
+    if (inside(32, 200, 344, 85)) return 'original'
+    if (inside(392, 200, 344, 85)) return 'vivid'
+    if (inside(32, 305, 344, 85)) return 'cinema'
+    if (inside(392, 305, 344, 85)) return 'monochrome'
+    return null
+  }
   if (page === 'media') {
     if (inside(32, 200, 344, 65)) return 'join'
     if (inside(392, 200, 344, 65)) return 'leave'

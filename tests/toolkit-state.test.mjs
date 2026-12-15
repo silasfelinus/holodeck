@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Toolkit, TOOLS, tabletActionAt } from '../apps/client/src/toolkitState.ts'
+import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
   const state = new Toolkit()
@@ -55,8 +56,9 @@ test('tablet room browser wraps only through current authorized IDs and clears o
 })
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
-  assert.equal(tabletActionAt('comfort', 400, 100), 'objects')
-  assert.equal(tabletActionAt('comfort', 600, 100), 'media')
+  assert.equal(tabletActionAt('comfort', 300, 100), 'objects')
+  assert.equal(tabletActionAt('comfort', 450, 100), 'media')
+  assert.equal(tabletActionAt('comfort', 650, 100), 'looks')
   assert.equal(tabletActionAt('objects', 100, 100), 'comfort')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('objects', 100, 300), 'previous')
@@ -78,4 +80,15 @@ test('media tablet controls use disjoint hit regions and leave blank space inact
   assert.equal(tabletActionAt('media', 500, 390), 'mute')
   assert.equal(tabletActionAt('media', 380, 310), null)
   assert.equal(tabletActionAt('media', 100, 450), null)
+})
+
+test('local look choices are finite and have disjoint tablet hit targets', () => {
+  assert.equal(tabletActionAt('looks', 100, 230), 'original')
+  assert.equal(tabletActionAt('looks', 500, 230), 'vivid')
+  assert.equal(tabletActionAt('looks', 100, 350), 'cinema')
+  assert.equal(tabletActionAt('looks', 500, 350), 'monochrome')
+  assert.equal(tabletActionAt('looks', 380, 350), null)
+  assert.equal(tabletActionAt('looks', 100, 450), null)
+  for (const id of Object.keys(LOOKS)) assert.ok(isLookId(id))
+  for (const id of ['__proto__', 'constructor', 'untrusted shader', null]) assert.equal(isLookId(id), false)
 })
