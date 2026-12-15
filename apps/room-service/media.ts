@@ -23,11 +23,11 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     // dot segments or encoded path separators.
     if (url.pathname !== raw.split('?')[0] || url.hash) throw new MediaAccessError()
     if (url.pathname === '/media/libraries' && !url.search) {
-      json(res, 200, { libraries: await catalog.libraries(bearer) }); return
+      json(res, 200, await catalog.libraryView(bearer)); return
     }
     const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders)$/.exec(url.pathname)
     if (list) {
-      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision'] : ['offset', 'limit', 'revision']
+      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision'] : ['offset', 'limit', 'revision', 'parentId']
       for (const key of url.searchParams.keys()) {
         if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
       }
@@ -36,7 +36,7 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       if (limit < 1 || limit > 100) throw new MediaAccessError()
       const revision = url.searchParams.get('revision') ?? undefined
       if (list[2] === 'folders') {
-        json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit, revision)); return
+        json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit, revision, url.searchParams.get('parentId') ?? undefined)); return
       }
       const kind = url.searchParams.get('kind')
       if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video') throw new MediaAccessError()

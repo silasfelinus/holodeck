@@ -145,3 +145,20 @@ test('cache coalesces refreshes, evicts least recently used roots and rejects fa
   cache.invalidate('b')
   assert.equal((await cache.get('b', () => build('after invalidation'))).value, 'after invalidation')
 })
+
+
+test('authenticated library view and parent folder pages never expose private roots', async () => {
+  const f = await fixture()
+  try {
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const view = await catalog.libraryView('2')
+    assert.equal(view.actorId, 2)
+    assert.deepEqual(view.libraries.map(row => row.id), ['pc'])
+    const rootPage = await catalog.folders('2', 'pc', 0, 1, undefined, 'root')
+    assert.equal(rootPage.folders.length, 1)
+    const children = await catalog.folders('2', 'pc', 0, 100, rootPage.revision, rootPage.folders[0]!.id)
+    assert.deepEqual(children.folders.map(row => row.name), ['art'])
+    await assert.rejects(catalog.folders('2', 'pc', 0, 100, undefined, 'bad'), /Media unavailable/)
+    assert.equal(JSON.stringify(children).includes(f.root), false)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})

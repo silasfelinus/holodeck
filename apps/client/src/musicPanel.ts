@@ -1,5 +1,7 @@
 import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
+import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
+import type { MusicPreferences } from './musicPreferences'
 
 type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
@@ -24,6 +26,17 @@ export class MusicPanel {
   private revision?: string
   private offset = 0
   private nextOffset: number | null = null
+  private folderRevision?: string
+  private folderNext: number | null = null
+  private folderParent = 'root'
+  private folderTrail: { id: string; name: string }[] = []
+  private folderGeneration = 0
+  private preferencesKey?: string
+  private visited = new Set<number>()
+  private folderOpen = element<HTMLButtonElement>('folder-open')
+  private folderUp = element<HTMLButtonElement>('folder-up')
+  private folderMore = element<HTMLButtonElement>('folder-more')
+  private folderLabel = element('folder-label')
   private audio = element<HTMLAudioElement>('audio')
   private libraries = element<HTMLSelectElement>('library')
   private folders = element<HTMLSelectElement>('folder')
@@ -45,8 +58,24 @@ export class MusicPanel {
     this.audio.crossOrigin = 'use-credentials'
     this.audio.preload = 'none'
     this.audio.volume = 0.5
-    this.libraries.addEventListener('change', () => { void this.loadFolders() })
-    this.folders.addEventListener('change', () => { void this.browse(false) })
+    this.libraries.addEventListener('change', () => { this.resetFolders(); void this.loadFolders(false) })
+    this.folders.addEventListener('change', () => { this.controls(); void this.browse(false) })
+    this.folderOpen.addEventListener('click', () => {
+      const selected = this.folders.selectedOptions[0]
+      if (!selected?.value) return
+      this.folderTrail.push({ id: selected.value, name: selected.textContent ?? selected.value })
+      this.folderParent = selected.value
+      void this.loadFolders(false)
+    })
+    this.folderUp.addEventListener('click', () => {
+      this.folderTrail.pop()
+      this.folderParent = this.folderTrail.at(-1)?.id ?? 'root'
+      void this.loadFolders(false)
+    })
+    this.folderMore.addEventListener('click', () => { void this.loadFolders(true) })
+    this.audio.addEventListener('volumechange', () => this.persistPreferences())
+    this.shuffle.addEventListener('change', () => { this.visited.clear(); this.persistPreferences() })
+    this.repeat.addEventListener('change', () => this.persistPreferences())
     this.search.addEventListener('click', () => { void this.browse(false) })
     this.query.addEventListener('keydown', event => {
       if (event.key === 'Enter') { event.preventDefault(); void this.browse(false) }
@@ -64,7 +93,7 @@ export class MusicPanel {
       } else if (this.queue.length) void this.start(Math.max(0, this.cursor))
     })
     this.clear.addEventListener('click', () => {
-      this.queue = []; this.cursor = -1; this.stop(); this.renderQueue()
+      this.queue = []; this.cursor = -1; this.visited.clear(); this.stop(); this.renderQueue()
     })
     this.audio.addEventListener('ended', () => { if (this.playback) void this.advance(true) })
     this.audio.addEventListener('error', () => {
@@ -75,6 +104,26 @@ export class MusicPanel {
   }
 
   private message(value: string) { this.status.textContent = value }
+
+  private persistPreferences() {
+    if (!this.preferencesKey || !this.available) return
+    try { saveMusicPreferences(localStorage, this.preferencesKey, {
+      volume: this.audio.volume, muted: this.audio.muted, shuffle: this.shuffle.checked,
+      repeat: this.repeat.value as MusicPreferences['repeat'],
+    }) } catch { /* No persistent browser storage. */ }
+  }
+
+  private applyPreferences(value: MusicPreferences) {
+    this.audio.volume = value.volume; this.audio.muted = value.muted
+    this.shuffle.checked = value.shuffle; this.repeat.value = value.repeat
+  }
+
+  private resetFolders() {
+    this.folderGeneration++
+    this.folderTrail = []; this.folderParent = 'root'; this.folderRevision = undefined; this.folderNext = null
+    this.folderLabel.textContent = 'All folders'
+    this.folders.replaceChildren(new Option('All folders', ''))
+  }
 
   connect(endpoint: string, bearer: string) {
     this.disconnect()
@@ -89,9 +138,11 @@ export class MusicPanel {
     if (!value) {
       this.stop()
       this.browseGeneration++
-      this.tracks = []; this.queue = []; this.cursor = -1
+      this.tracks = []; this.queue = []; this.cursor = -1; this.visited.clear()
+      this.preferencesKey = undefined
+      this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
-      this.folders.replaceChildren(new Option('All folders', ''))
+      this.resetFolders()
       this.query.value = ''
       this.nextOffset = null
       this.renderResults(); this.renderQueue()
@@ -138,31 +189,58 @@ export class MusicPanel {
     try {
       const data = await this.get('/media/libraries')
       if (generation !== this.browseGeneration || !this.available) return
+      if (!Number.isSafeInteger(data.actorId) || data.actorId <= 0 || !this.credentials) throw Error('Invalid account')
+      const key = preferenceKey(this.credentials.origin, data.actorId)
+      let settings = { ...defaultMusicPreferences }
+      try { settings = readMusicPreferences(localStorage, key) } catch { /* No persistent browser storage. */ }
+      this.applyPreferences(settings)
+      this.preferencesKey = key
       const rows: Library[] = Array.isArray(data.libraries) ? data.libraries.filter((row: Library) =>
         row && libraryId.test(row.id) && typeof row.label === 'string' &&
         Array.isArray(row.kinds) && row.kinds.includes('audio')) : []
       rows.sort((a, b) => Number(b.id === 'music') - Number(a.id === 'music'))
       this.libraries.replaceChildren(...rows.map(row => new Option(row.label, row.id)))
       if (!rows.length) { this.message('No authorized music libraries'); this.controls(); return }
-      await this.loadFolders()
+      this.resetFolders()
+      await this.loadFolders(false)
     } catch {
       if (generation === this.browseGeneration) this.message('Music library unavailable')
     }
     this.controls()
   }
 
-  private async loadFolders() {
-    const generation = ++this.browseGeneration
-    this.folders.replaceChildren(new Option('All folders', ''))
+  private async loadFolders(append: boolean) {
+    const generation = ++this.folderGeneration
     const library = this.libraries.value
+    if (!this.available || !libraryId.test(library)) return
+    const offset = append ? this.folderNext : 0
+    if (offset === null) return
+    this.folderNext = null
+    if (!append) {
+      this.folders.replaceChildren(new Option(this.folderParent === 'root' ? 'All folders' : 'This folder', ''))
+      this.folderLabel.textContent = this.folderTrail.map(row => row.name).join(' / ') || 'All folders'
+    }
+    this.controls()
+    const params = new URLSearchParams({ parentId: this.folderParent, limit: '100', offset: String(offset) })
+    if (this.folderRevision) params.set('revision', this.folderRevision)
     try {
-      const data = await this.get('/media/libraries/' + library + '/folders?limit=100')
-      if (generation !== this.browseGeneration || !this.available) return
-      for (const row of Array.isArray(data.folders) ? data.folders : []) {
+      const data = await this.get('/media/libraries/' + library + '/folders?' + params.toString())
+      if (generation !== this.folderGeneration || !this.available) return
+      if (!id.test(data.revision) || !Array.isArray(data.folders)) throw Error('Invalid folders')
+      this.folderRevision = data.revision
+      for (const row of data.folders) {
         if (row && id.test(row.id) && typeof row.name === 'string') this.folders.add(new Option(row.name, row.id))
       }
-    } catch { /* All-folders search remains available. */ }
-    if (generation === this.browseGeneration && this.available) await this.browse(false)
+      this.folderNext = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
+    } catch (error) {
+      if (generation !== this.folderGeneration) return
+      if (error instanceof Error && error.message === 'Index changed') {
+        this.resetFolders()
+        this.message('Library changed; reopen folders')
+      } else this.message('Folder listing unavailable')
+    }
+    if (generation === this.folderGeneration && this.available && !append) await this.browse(false)
+    this.controls()
   }
 
   private async browse(append: boolean) {
@@ -176,7 +254,8 @@ export class MusicPanel {
     this.renderResults()
     const params = new URLSearchParams({ kind: 'audio', limit: '50', offset: String(this.offset) })
     if (this.query.value.trim()) params.set('query', this.query.value.trim())
-    if (this.folders.value) { params.set('folderId', this.folders.value); params.set('recursive', 'true') }
+    const folder = this.folders.value || (this.folderParent === 'root' ? '' : this.folderParent)
+    if (folder) { params.set('folderId', folder); params.set('recursive', 'true') }
     if (this.revision) params.set('revision', this.revision)
     this.message('Loading music…')
     try {
@@ -184,11 +263,13 @@ export class MusicPanel {
       if (generation !== this.browseGeneration || !this.available) return
       if (!id.test(data.revision) || !Array.isArray(data.items)) throw new Error('Invalid response')
       this.revision = data.revision
+      // Bound rendered rows; subsequent pages replace the oldest results.
+      if (this.tracks.length >= 500) this.tracks.splice(0, 50)
       for (const row of data.items) {
         if (row && id.test(row.id) && row.kind === 'audio' && typeof row.name === 'string')
           this.tracks.push({ id: row.id, library, name: row.name })
       }
-      this.nextOffset = this.tracks.length < 500 && Number.isSafeInteger(data.nextOffset) &&
+      this.nextOffset = Number.isSafeInteger(data.nextOffset) &&
         data.nextOffset > this.offset ? data.nextOffset : null
       this.message(this.tracks.length ? 'Select a track or add it to your queue' : 'No matching tracks')
     } catch (error) {
@@ -234,7 +315,15 @@ export class MusicPanel {
       button.type = 'button'; button.textContent = track.name
       button.setAttribute('aria-current', String(index === this.cursor))
       button.addEventListener('click', () => { void this.start(index) })
-      row.append(button); this.list.append(row)
+      const remove = document.createElement('button')
+      remove.type = 'button'; remove.textContent = 'Remove'
+      remove.setAttribute('aria-label', 'Remove ' + track.name)
+      remove.addEventListener('click', () => {
+        if (index === this.cursor) { this.stop(); this.cursor = -1 }
+        else if (index < this.cursor) this.cursor--
+        this.queue.splice(index, 1); this.visited.clear(); this.renderQueue()
+      })
+      row.append(button, remove); this.list.append(row)
     })
     this.controls()
   }
@@ -243,6 +332,9 @@ export class MusicPanel {
     const ready = this.available && !!this.credentials
     this.libraries.disabled = this.folders.disabled = this.query.disabled = this.search.disabled = !ready || !this.libraries.value
     this.more.disabled = !ready || this.nextOffset === null
+    this.folderOpen.disabled = !ready || !this.folders.value
+    this.folderUp.disabled = !ready || this.folderTrail.length === 0
+    this.folderMore.disabled = !ready || this.folderNext === null
     this.previous.disabled = !ready || this.pending || this.cursor < 0
     this.next.disabled = !ready || this.pending || this.cursor < 0
     this.clear.disabled = !ready || !this.queue.length
@@ -256,7 +348,7 @@ export class MusicPanel {
     if (!track || !credentials || !this.available) return
     this.stop()
     const generation = this.generation
-    this.pending = true; this.cursor = index; this.renderQueue()
+    this.pending = true; this.cursor = index; this.visited.add(index); this.renderQueue()
     const playback = new MediaPlayback(credentials.origin, () => credentials.bearer)
     try {
       this.message('Authorizing track…')
@@ -302,8 +394,12 @@ export class MusicPanel {
     }
     let index = this.cursor + 1
     if (this.shuffle.checked && this.queue.length > 1) {
-      const choices = this.queue.map((_, i) => i).filter(i => i !== this.cursor)
-      index = choices[Math.floor(Math.random() * choices.length)]!
+      let choices = this.queue.map((_, i) => i).filter(i => !this.visited.has(i))
+      if (!choices.length && this.repeat.value === 'queue') {
+        this.visited.clear(); this.visited.add(this.cursor)
+        choices = this.queue.map((_, i) => i).filter(i => i !== this.cursor)
+      }
+      index = choices.length ? choices[Math.floor(Math.random() * choices.length)]! : this.queue.length
     } else if (index >= this.queue.length && this.repeat.value === 'queue') index = 0
     if (index < this.queue.length) await this.start(index)
     else { this.stop(); this.message('End of queue') }
