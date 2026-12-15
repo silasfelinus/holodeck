@@ -1,0 +1,224 @@
+// Private, read-only media catalog. No public file URLs or filesystem paths
+// are returned. Provisioned roots and access policy come from trusted config.
+import { createHmac } from 'node:crypto'
+import { lstat, realpath, opendir } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
+import type { IdentityAdapter } from '../kr-adapter/index.ts'
+
+export const defaultMediaLibraries = [
+  { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
+  { id: 'pc', label: 'General media', alexandriaRoot: '/mnt/user/pc' },
+  { id: 'personal', label: 'Personal media', alexandriaRoot: '/mnt/user/personal' },
+] as const
+
+type Kind = 'audio' | 'video' | 'image'
+type RootConfig = {
+  id: string
+  label: string
+  root: string
+  enabled: boolean
+  allowedUserIds: number[]
+  // Unknown and mature sources cannot be enabled until a verified maturity
+  // contract is available. Only explicitly reviewed general media is eligible.
+  classification: 'reviewed-general' | 'restricted'
+  kinds: Kind[]
+}
+type Library = { id: string; label: string; kinds: Kind[] }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number }
+type Folder = { id: string; name: string }
+type Catalog = { items: Item[]; folders: Folder[] }
+type Indexed = { item: Item; relativePath: string; directory: string }
+type Root = RootConfig & { canonical: string }
+const formats: Record<string, Kind> = {
+  '.mp3': 'audio', '.m4a': 'audio', '.aac': 'audio', '.flac': 'audio',
+  '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio',
+  '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video',
+  '.jpg': 'image', '.jpeg': 'image', '.png': 'image', '.webp': 'image',
+  '.avif': 'image', '.gif': 'image',
+}
+const bytesLimit: Record<Kind, number> = {
+  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2,
+}
+const kinds = new Set<Kind>(['audio', 'video', 'image'])
+const safeId = (s: unknown): s is string => typeof s === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(s)
+const opaqueId = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
+const validUser = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+function contains(root: string, target: string) {
+  const part = relative(root, target)
+  return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep))
+}
+function deniedName(name: string) {
+  return name.startsWith('.') || /[\x00-\x1f\x7f]/.test(name) ||
+    /^(?:secrets?|credentials?|tokens?|keys?|config|configs|appdata|node_modules|system volume information|\$recycle\.bin)$/i.test(name)
+}
+function forbidden(): never { throw new Error('Media unavailable') }
+function boundedInteger(value: number, min: number, max: number) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
+  return value
+}
+function publicRoot(root: Root): Library {
+  return { id: root.id, label: root.label, kinds: [...root.kinds] }
+}
+
+export class PrivateMediaCatalog {
+  #identity: IdentityAdapter
+  #key: Buffer
+  #roots: Root[]
+  #maxEntries: number
+  #maxDepth: number
+  #busy = false
+
+  private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number) {
+    this.#identity = identity
+    this.#key = Buffer.from(key)
+    this.#roots = roots
+    this.#maxEntries = maxEntries
+    this.#maxDepth = maxDepth
+  }
+
+  static async create(options: {
+    identity: IdentityAdapter
+    // Stable, server-owned ID key supplied by the trusted deployment config.
+    // Do not generate a new key on each process restart.
+    idKey: Buffer
+    roots: RootConfig[]
+    maxEntries?: number
+    maxDepth?: number
+  }) {
+    if (!Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
+      !Array.isArray(options.roots) || options.roots.length > 32) throw new Error('Invalid private media configuration')
+    const roots: Root[] = []
+    for (const value of options.roots) {
+      if (!value || !safeId(value.id) || roots.some(r => r.id === value.id) ||
+          typeof value.label !== 'string' || !value.label.trim() || value.label.length > 80 ||
+          typeof value.root !== 'string' || !isAbsolute(value.root) ||
+          typeof value.enabled !== 'boolean' ||
+          !['reviewed-general', 'restricted'].includes(value.classification) ||
+          !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
+          !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
+        throw new Error('Invalid private media library')
+      // Even disabled nested roots are boundaries. Explicitly provision their
+      // canonical directories, or omit the entire ancestor until available.
+      const canonical = await realpath(value.root)
+      const info = await lstat(value.root)
+      if (!info.isDirectory() || info.isSymbolicLink() || relative(value.root, canonical) !== '' ||
+          roots.some(r => relative(r.canonical, canonical) === '')) throw new Error('Invalid or duplicate media root')
+      roots.push({ ...value, canonical, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
+    }
+    return new PrivateMediaCatalog(options.identity, options.idKey, roots,
+      boundedInteger(options.maxEntries ?? 100_000, 1, 250_000),
+      boundedInteger(options.maxDepth ?? 24, 1, 48))
+  }
+
+  #id(root: Root, type: 'item' | 'folder', relativePath: string) {
+    return createHmac('sha256', this.#key)
+      .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
+  }
+
+  async #principal(bearer: string) {
+    const actor = await this.#identity.identify(bearer)
+    if (!actor || !validUser(actor.id)) forbidden()
+    return actor
+  }
+
+  #allowed(root: Root, actor: { id: number }) {
+    return root.enabled && root.classification === 'reviewed-general' &&
+      root.allowedUserIds.includes(actor.id)
+  }
+
+  async libraries(bearer: string): Promise<Library[]> {
+    const actor = await this.#principal(bearer)
+    return this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot)
+  }
+
+  async #root(bearer: string, id: string) {
+    const actor = await this.#principal(bearer)
+    const root = this.#roots.find(r => r.id === id)
+    if (!root || !this.#allowed(root, actor)) forbidden()
+    return root
+  }
+
+  #nestedBoundary(root: Root, target: string) {
+    return this.#roots.some(other => other !== root &&
+      contains(root.canonical, other.canonical) && contains(other.canonical, target))
+  }
+
+  async #verifyPath(root: Root, path: string) {
+    if (!contains(root.canonical, path) || this.#nestedBoundary(root, path)) forbidden()
+    // Reject symlinks/junctions and root replacements, not just a trailing
+    // file symlink. Operator must also enforce read-only mounts and ACLs.
+    const canonical = await realpath(path)
+    if (relative(path, canonical) !== '' || !contains(root.canonical, canonical)) forbidden()
+    return canonical
+  }
+
+  async #scan(root: Root): Promise<Catalog> {
+    if (this.#busy) throw new Error('Media catalog busy')
+    this.#busy = true
+    try {
+      const folders = new Map<string, Folder>()
+      const items: Indexed[] = []
+      let visited = 0
+      const walk = async (directory: string, depth: number) => {
+        await this.#verifyPath(root, directory)
+        const folderPath = relative(root.canonical, directory).split(sep).join('/')
+        const folderId = this.#id(root, 'folder', folderPath)
+        const listing = await opendir(directory)
+        for await (const entry of listing) {
+          if (++visited > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
+          if (deniedName(entry.name) || entry.isSymbolicLink()) continue
+          const target = join(directory, entry.name)
+          if (this.#nestedBoundary(root, target)) continue
+          const info = await lstat(target)
+          if (info.isSymbolicLink()) continue
+          if (info.isDirectory()) {
+            if (depth >= this.#maxDepth) throw new Error('Media catalog exceeds nesting limit')
+            await walk(target, depth + 1)
+            continue
+          }
+          const kind = formats[extname(entry.name).toLowerCase()]
+          if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
+              info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) continue
+          await this.#verifyPath(root, target)
+          const rel = relative(root.canonical, target).split(sep).join('/')
+          folders.set(folderId, { id: folderId, name: folderPath ? basename(directory) : root.label })
+          items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
+            folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath })
+        }
+      }
+      await walk(root.canonical, 0)
+      // Deterministic ordering across restarts; no raw relative paths in output.
+      items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
+      return { items: items.map(row => row.item),
+        folders: [...folders.values()].sort((a, b) => a.id.localeCompare(b.id)) }
+    } finally { this.#busy = false }
+  }
+
+  async browse(bearer: string, libraryId: string, options: {
+    offset?: number; limit?: number; kind?: Kind; folderId?: string
+  } = {}) {
+    const root = await this.#root(bearer, libraryId)
+    const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
+    const limit = boundedInteger(options.limit ?? 50, 1, 100)
+    if (options.kind !== undefined && !kinds.has(options.kind)) throw new Error('Invalid media kind')
+    if (options.folderId !== undefined && !opaqueId(options.folderId)) forbidden()
+    const catalog = await this.#scan(root)
+    // Revocation may occur while a slow directory scan is in progress.
+    await this.#root(bearer, libraryId)
+    if (options.folderId !== undefined && !catalog.folders.some(f => f.id === options.folderId)) forbidden()
+    const items = catalog.items.filter(item => (!options.kind || item.kind === options.kind) &&
+      (!options.folderId || item.folder === options.folderId))
+    return { library: publicRoot(root), items: items.slice(offset, offset + limit),
+      total: items.length, nextOffset: offset + limit < items.length ? offset + limit : null }
+  }
+
+  async folders(bearer: string, libraryId: string, offset = 0, limit = 50) {
+    const root = await this.#root(bearer, libraryId)
+    boundedInteger(offset, 0, this.#maxEntries)
+    boundedInteger(limit, 1, 100)
+    const catalog = await this.#scan(root)
+    await this.#root(bearer, libraryId)
+    return { folders: catalog.folders.slice(offset, offset + limit),
+      nextOffset: offset + limit < catalog.folders.length ? offset + limit : null }
+  }
+}
