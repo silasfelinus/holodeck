@@ -105,7 +105,7 @@ try {
   wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
   await writeFile(join(mediaRoot, 'silence.wav'), wave)
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
-    roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1],
+    roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] }] })
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
@@ -309,6 +309,25 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
   console.log('PASS desktop and Quest clients see each other in the same room')
+  await page.locator('.shared-media-panel summary').click()
+  await xrPage.locator('.shared-media-panel summary').click()
+  await page.locator('#shared-media-item').selectOption(track)
+  await page.locator('#shared-media-create').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-join')?.disabled)
+  assert.equal(await xrPage.locator('#shared-media-video').getAttribute('src'), null)
+  await xrPage.locator('#shared-media-join').click()
+  for (const client of [page, xrPage]) {
+    await client.waitForFunction(() => document.querySelector('#shared-media-video')?.readyState >= 1)
+    assert.equal(await client.locator('#shared-media-video').evaluate(node => node.paused), true)
+  }
+  assert.equal(await xrPage.locator('#shared-media-play').isDisabled(), true)
+  await page.locator('#shared-media-position').fill('1')
+  await page.locator('#shared-media-seek').click()
+  for (const client of [page, xrPage]) await client.waitForFunction(() => Math.abs(document.querySelector('#shared-media-video')?.currentTime - 1) < 0.15)
+  await page.locator('#shared-media-leave').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-video')?.hasAttribute('src'))
+  for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
+  console.log('PASS shared media opt-in, host seek and session cleanup')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   await xrPage.locator('#chat-text').fill('<b>hello from viewer</b>')
   await xrPage.locator('#chat-send').click()

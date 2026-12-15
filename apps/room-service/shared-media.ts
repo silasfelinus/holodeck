@@ -3,7 +3,7 @@ import { SceneError } from '../../packages/scene-protocol/index.ts'
 import { mediaPosition } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand, MediaSelection, SharedMediaState } from '../../packages/scene-protocol/media.ts'
 type Version = { version: string; mime: string; size: number }
-type Session = { state: SharedMediaState; version: Version; members: Set<string> }
+type Session = { state: SharedMediaState; version: Version; members: Set<string>; invited: Set<string> }
 const fail = (code: SceneError['code'], text: string): never => { throw new SceneError(code, text) }
 
 export class SharedMediaRooms {
@@ -17,7 +17,7 @@ export class SharedMediaRooms {
     const session: Session = {
       state: { type: 'media-state', roomId, sessionId: randomBytes(16).toString('hex'), revision: 1,
         hostPeerId: host, item, kind, playing: false, position: 0, at: now },
-      version, members: new Set([host]),
+      version, members: new Set([host]), invited: new Set(),
     }
     this.#rooms.set(roomId, session)
     return session
@@ -32,6 +32,7 @@ export class SharedMediaRooms {
   }
   join(session: Session, peer: string) {
     if (session.members.size >= 128 && !session.members.has(peer)) fail('unavailable', 'Media session full')
+    session.invited.delete(peer)
     session.members.add(peer)
   }
   control(session: Session, peer: string, command: Extract<MediaCommand, { type: 'media-control' }>, now: number) {

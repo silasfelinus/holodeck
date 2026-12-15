@@ -159,7 +159,7 @@ export function createRoomService(options: Options) {
   function mediaEnd(roomId: string, media: MediaRoom) {
     sharedMedia.remove(roomId, media)
     for (const peer of roomPeers(roomId)) {
-      if (media.members.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+      if (media.members.has(peer.id) || media.invited.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
     }
   }
   function mediaDisconnect(peer: Peer) {
@@ -168,7 +168,7 @@ export function createRoomService(options: Options) {
     const media = sharedMedia.get(roomId)
     if (!media) return
     if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
-    else media.members.delete(peer.id)
+    else { media.members.delete(peer.id); media.invited.delete(peer.id) }
   }
   async function mediaAuthorized(peer: Peer, media: MediaRoom, host = false) {
     const session = peer.session
@@ -194,8 +194,10 @@ export function createRoomService(options: Options) {
     return false
   }
   async function mediaInvitation(peer: Peer, media: MediaRoom) {
-    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id))
+    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id)) {
+      media.invited.add(peer.id)
       send(peer, { type: 'media-invite', sessionId: media.state.sessionId })
+    }
   }
   async function mediaPublish(roomId: string, media: MediaRoom) {
     // Serialized room changes; revalidate each opted-in recipient before every
@@ -214,6 +216,10 @@ export function createRoomService(options: Options) {
   async function mediaCommand(peer: Peer, session: Session, current: Snapshot, cmd: MediaCommand) {
     if (!options.media) return fail('unavailable', 'Shared media disabled')
     const roomId = session.roomId
+    if (cmd.type === 'media-clock') {
+      send(peer, { type: 'media-clock', nonce: cmd.nonce, at: Date.now() })
+      return
+    }
     if (cmd.type === 'media-create') {
       const role = roomRole(current.access, session.actor.id)
       if (role !== 'owner' && role !== 'editor') return fail('forbidden', 'Media host must be a room editor')
@@ -411,6 +417,11 @@ export function createRoomService(options: Options) {
             peer.session = active
             clearTimeout(joinTimeout)
             snapshot(peer, current, 'snapshot', true)
+            if (options.media) {
+              const role = roomRole(current.access, active.actor.id)
+              send(peer, { type: 'media-self', roomId: active.roomId, peerId: peer.id,
+                canHost: role === 'owner' || role === 'editor' })
+            }
             const media = sharedMedia.get(active.roomId)
             if (media && await mediaHost(active.roomId, media)) await mediaInvitation(peer, media)
           })

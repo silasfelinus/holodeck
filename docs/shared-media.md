@@ -22,3 +22,24 @@ isolation, opt-in, guest control denial, stale revisions, late join and host
 departure. This slice does not start browser playback, synchronize decoded
 frames, estimate network clock offset, implement buffering/drift correction,
 or expose UI. Those remain t-028 work. No real media or deployment.
+
+
+## Browser shared media console
+
+The room console now has a collapsible shared media panel. Authorized
+editors can choose a catalog item and host a paused session. Invited users
+must join explicitly; only the host can play, pause, seek or transfer.
+Each client obtains its own authenticated media grant; local mute defaults
+on, independent of the timeline and personal music player. Media errors,
+disconnect or a session-ended frame clear the local element and revoke the
+grant. The server sends peer identity and clock-probe responses; clients
+estimate server time using low-latency monotonic round trips, seek on large
+drift and adjust rate slightly for smaller drift. Buffering resumes against
+the current timeline instead of advancing a separate local clock.
+
+Browser smoke checks two independent authenticated clients, explicit opt-in,
+paused-at-create, host seek, guest controls and end cleanup. Unit tests cover
+clock samples and drift. Actual playback clock accuracy, sustained A/V,
+headset controls, friendly host-transfer picker, cinema presentation and
+shared room grant binding remain to be verified/implemented. No real library
+or deployment.

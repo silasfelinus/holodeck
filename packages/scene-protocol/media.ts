@@ -13,6 +13,7 @@ export type SharedMediaState = {
   playing: boolean; position: number; at: number
 }
 export type MediaCommand =
+  | { type: 'media-clock'; nonce: string }
   | { type: 'media-create'; item: MediaSelection }
   | { type: 'media-join' | 'media-leave' | 'media-sync'; sessionId: string }
   | { type: 'media-control'; sessionId: string; revision: number; action: 'play' | 'pause' | 'stop' }
@@ -45,6 +46,10 @@ export function parseMediaSelection(value: unknown): MediaSelection {
 }
 export function parseMediaCommand(value: unknown): MediaCommand {
   const type = (value as { type?: unknown } | null)?.type
+  if (type === 'media-clock') {
+    const row = exact(value, ['type', 'nonce'])
+    return { type, nonce: match(row.nonce, identifier) }
+  }
   if (type === 'media-create') {
     const row = exact(value, ['type', 'item'])
     return { type, item: parseMediaSelection(row.item) }
@@ -79,4 +84,28 @@ export function parseSharedMediaState(value: unknown): SharedMediaState {
 }
 export function mediaPosition(state: Pick<SharedMediaState, 'position' | 'playing' | 'at'>, serverNow: number) {
   return Math.min(MAX_TIME, state.position + (state.playing ? Math.max(0, serverNow - state.at) / 1000 : 0))
+}
+
+export type MediaEvent = SharedMediaState |
+  { type: 'media-self'; roomId: string; peerId: string; canHost: boolean } |
+  { type: 'media-invite' | 'media-ended'; sessionId: string } |
+  { type: 'media-clock'; nonce: string; at: number }
+
+export function parseMediaEvent(value: unknown): MediaEvent {
+  const type = (value as { type?: unknown } | null)?.type
+  if (type === 'media-state') return parseSharedMediaState(value)
+  if (type === 'media-self') {
+    const row = exact(value, ['type', 'roomId', 'peerId', 'canHost'])
+    if (typeof row.canHost !== 'boolean') return fail('invalid', 'Invalid media role')
+    return { type, roomId: roomIdentifier(row.roomId), peerId: match(row.peerId, identifier), canHost: row.canHost }
+  }
+  if (type === 'media-invite' || type === 'media-ended') {
+    const row = exact(value, ['type', 'sessionId'])
+    return { type, sessionId: match(row.sessionId, identifier) }
+  }
+  if (type === 'media-clock') {
+    const row = exact(value, ['type', 'nonce', 'at'])
+    return { type, nonce: match(row.nonce, identifier), at: integer(row.at) }
+  }
+  return fail('invalid', 'Unknown media event')
 }

@@ -1,0 +1,293 @@
+import { MediaPlayback } from './mediaPlayback'
+import { serviceOrigin } from './roomConnection'
+import { MediaClock, correction } from './mediaClock'
+import { mediaPosition } from '../../../packages/scene-protocol/media'
+import type { MediaCommand, MediaEvent, SharedMediaState, MediaSelection } from '../../../packages/scene-protocol/media'
+const slug = /^[a-z][a-z0-9-]{0,63}$/
+const opaque = /^[0-9a-f]{64}$/
+function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
+
+export class SharedMediaPanel {
+  private send: (command: MediaCommand) => boolean
+  private auth?: { origin: string; bearer: string }
+  private self?: string
+  private canHost = false
+  private invitation?: string
+  private state?: SharedMediaState
+  private accepted = false
+  private pending = false
+  private playback?: MediaPlayback
+  private epoch = 0
+  private browseEpoch = 0
+  private clock = new MediaClock()
+  private probe?: { nonce: string; sent: number }
+  private renew?: number
+  private ticker?: number
+  private probeTicker?: number
+  private offset = 0
+  private nextOffset: number | null = null
+  private revision?: string
+  private video = el<HTMLVideoElement>('video')
+  private image = el<HTMLImageElement>('image')
+  private status = el('status')
+  private title = el('title')
+  private libraries = el<HTMLSelectElement>('library')
+  private items = el<HTMLSelectElement>('item')
+  private kind = el<HTMLSelectElement>('kind')
+  private query = el<HTMLInputElement>('query')
+  private search = el<HTMLButtonElement>('search')
+  private more = el<HTMLButtonElement>('more')
+  private create = el<HTMLButtonElement>('create')
+  private join = el<HTMLButtonElement>('join')
+  private leave = el<HTMLButtonElement>('leave')
+  private play = el<HTMLButtonElement>('play')
+  private pause = el<HTMLButtonElement>('pause')
+  private seek = el<HTMLButtonElement>('seek')
+  private position = el<HTMLInputElement>('position')
+  private mute = el<HTMLInputElement>('mute')
+  private enable = el<HTMLButtonElement>('enable')
+  private transfer = el<HTMLButtonElement>('transfer')
+  private target = el<HTMLInputElement>('target')
+
+  constructor(send: (command: MediaCommand) => boolean) {
+    this.send = send
+    this.video.crossOrigin = 'use-credentials'
+    this.image.crossOrigin = 'use-credentials'
+    this.video.preload = 'metadata'
+    this.video.muted = true
+    this.mute.checked = true
+    this.libraries.addEventListener('change', () => { void this.browse(false) })
+    this.kind.addEventListener('change', () => { void this.browse(false) })
+    this.search.addEventListener('click', () => { void this.browse(false) })
+    this.more.addEventListener('click', () => { void this.browse(true) })
+    this.items.addEventListener('change', () => this.controls())
+    this.create.addEventListener('click', () => {
+      if (!this.canHost || !slug.test(this.libraries.value) || !opaque.test(this.items.value)) return
+      this.accepted = true; this.pending = true
+      if (!this.send({ type: 'media-create', item: { libraryId: this.libraries.value, itemId: this.items.value } })) this.error('unavailable')
+      this.controls()
+    })
+    this.join.addEventListener('click', () => {
+      if (!this.invitation) return
+      this.accepted = true; this.pending = true
+      if (!this.send({ type: 'media-join', sessionId: this.invitation })) this.error('unavailable')
+      this.controls()
+    })
+    this.leave.addEventListener('click', () => {
+      const sessionId = this.state?.sessionId ?? this.invitation
+      if (sessionId) this.send({ type: 'media-leave', sessionId })
+      this.clearMedia()
+      this.message('Left shared media')
+    })
+    this.play.addEventListener('click', () => this.control('play'))
+    this.pause.addEventListener('click', () => this.control('pause'))
+    this.seek.addEventListener('click', () => {
+      const position = this.position.valueAsNumber
+      if (Number.isFinite(position) && position >= 0 && position <= 86400) this.control('seek', position)
+    })
+    this.transfer.addEventListener('click', () => {
+      const peerId = this.target.value.trim()
+      if (/^[0-9a-f]{32}$/.test(peerId) && this.state && this.isHost())
+        this.send({ type: 'media-control', sessionId: this.state.sessionId, revision: this.state.revision, action: 'transfer', peerId })
+    })
+    this.mute.addEventListener('change', () => { this.video.muted = this.mute.checked })
+    this.enable.addEventListener('click', () => { void this.align(true) })
+    this.video.addEventListener('loadedmetadata', () => { void this.align() })
+    this.video.addEventListener('canplay', () => { void this.align() })
+    this.video.addEventListener('waiting', () => { if (this.state) this.message('Buffering; will rejoin the room timeline') })
+    this.video.addEventListener('error', () => { if (this.playback) this.mediaFailure('Media unavailable or unsupported') })
+    this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
+    this.video.addEventListener('ended', () => {
+      if (this.isHost() && this.state?.playing) this.control('pause')
+      this.message('End of media')
+    })
+    this.controls()
+  }
+  private message(value: string) { this.status.textContent = value }
+  configure(endpoint: string, bearer: string) {
+    this.disconnect()
+    const origin = serviceOrigin(endpoint)
+    if (origin.startsWith('https:')) this.auth = { origin, bearer }
+  }
+  disconnect() { this.reset(); this.auth = undefined }
+  reset() {
+    this.clearMedia()
+    this.self = undefined; this.canHost = false
+    this.browseEpoch++
+    this.libraries.replaceChildren(new Option('Library', ''))
+    this.items.replaceChildren(new Option('Select media', ''))
+    this.query.value = ''; this.nextOffset = null
+    this.clock.clear(); this.probe = undefined
+    window.clearInterval(this.ticker); window.clearInterval(this.probeTicker)
+    this.message('Join a private room to share media')
+    this.controls()
+  }
+  private clearMedia() {
+    this.epoch++
+    window.clearTimeout(this.renew)
+    this.video.pause(); this.video.removeAttribute('src'); this.video.load()
+    this.image.removeAttribute('src')
+    this.video.hidden = this.image.hidden = true
+    const playback = this.playback
+    this.playback = undefined
+    if (playback) void playback.close().catch(() => {})
+    this.state = undefined; this.invitation = undefined; this.accepted = this.pending = false
+    this.title.textContent = 'No shared session'
+    this.controls()
+  }
+  private mediaFailure(message: string) {
+    const sessionId = this.state?.sessionId
+    if (sessionId) this.send({ type: 'media-leave', sessionId })
+    this.clearMedia(); this.message(message)
+  }
+  error(code: string) {
+    if (this.pending && !this.state) { this.pending = this.accepted = false; this.controls() }
+    if (this.state && code === 'conflict') this.send({ type: 'media-sync', sessionId: this.state.sessionId })
+    this.message(code === 'forbidden' ? 'Media access denied' : code === 'conflict' ? 'Room state changed; synchronizing' : 'Shared media unavailable')
+  }
+  private ping() {
+    if (!this.self) return
+    const nonce = crypto.randomUUID().replaceAll('-', '')
+    this.probe = { nonce, sent: performance.now() }
+    if (!this.send({ type: 'media-clock', nonce })) this.probe = undefined
+  }
+  receive(event: MediaEvent | null) {
+    if (!event) { this.reset(); return }
+    if (event.type === 'media-self') {
+      this.self = event.peerId; this.canHost = event.canHost
+      this.ping()
+      window.clearInterval(this.ticker); window.clearInterval(this.probeTicker)
+      this.ticker = window.setInterval(() => { void this.align() }, 500)
+      this.probeTicker = window.setInterval(() => this.ping(), 15000)
+      if (this.canHost) void this.loadLibraries()
+      this.message('Shared media ready; no autoplay')
+    } else if (event.type === 'media-clock') {
+      if (this.probe?.nonce === event.nonce) {
+        this.clock.sample(this.probe.sent, performance.now(), event.at); this.probe = undefined
+        void this.align()
+      }
+    } else if (event.type === 'media-invite') {
+      if (!this.state && !this.pending) { this.invitation = event.sessionId; this.message('A room media invitation is available') }
+    } else if (event.type === 'media-ended') {
+      if (this.state?.sessionId === event.sessionId || this.invitation === event.sessionId) {
+        this.clearMedia(); this.message('Shared session ended')
+      }
+    } else if (event.type === 'media-state') {
+      if (!this.accepted || (this.state && this.state.sessionId !== event.sessionId)) return
+      if (this.state && event.revision < this.state.revision) return
+      const first = !this.state
+      this.state = event; this.pending = false; this.invitation = undefined
+      this.title.textContent = event.kind === 'image' ? 'Shared image' : 'Shared ' + event.kind
+      if (first) void this.open(event.item, event.kind)
+      else void this.align()
+    }
+    this.controls()
+  }
+  private async get(path: string) {
+    const auth = this.auth
+    if (!auth) throw Error('No session')
+    const res = await fetch(auth.origin + path, { headers: { Authorization: 'Bearer ' + auth.bearer },
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000) })
+    if (!res.ok) throw Error('Media unavailable')
+    return res.json()
+  }
+  private async loadLibraries() {
+    const epoch = ++this.browseEpoch
+    try {
+      const data = await this.get('/media/libraries')
+      if (epoch !== this.browseEpoch) return
+      this.libraries.replaceChildren(...(Array.isArray(data.libraries) ? data.libraries : [])
+        .filter((row: { id: string; label: string }) => row && slug.test(row.id) && typeof row.label === 'string')
+        .map((row: { id: string; label: string }) => new Option(row.label, row.id)))
+      await this.browse(false)
+    } catch { if (epoch === this.browseEpoch) this.message('Media libraries unavailable') }
+    this.controls()
+  }
+  private async browse(append: boolean) {
+    const epoch = ++this.browseEpoch
+    if (!this.canHost || !slug.test(this.libraries.value)) return
+    if (!append) { this.offset = 0; this.revision = undefined; this.items.replaceChildren(new Option('Select media', '')) }
+    else if (this.nextOffset !== null) this.offset = this.nextOffset
+    else return
+    this.nextOffset = null
+    const params = new URLSearchParams({ kind: this.kind.value, offset: String(this.offset), limit: '50' })
+    if (this.query.value.trim()) params.set('query', this.query.value.trim())
+    if (this.revision) params.set('revision', this.revision)
+    try {
+      const data = await this.get('/media/libraries/' + this.libraries.value + '/items?' + params)
+      if (epoch !== this.browseEpoch) return
+      if (!opaque.test(data.revision) || !Array.isArray(data.items)) throw Error('Invalid catalog')
+      this.revision = data.revision
+      while (this.items.options.length > 451) this.items.remove(1)
+      for (const row of data.items) if (row && opaque.test(row.id) && typeof row.name === 'string')
+        this.items.add(new Option(row.name, row.id))
+      this.nextOffset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > this.offset ? data.nextOffset : null
+    } catch { if (epoch === this.browseEpoch) this.message('Catalog unavailable or changed; search again') }
+    this.controls()
+  }
+  private isHost() { return !!this.state && this.state.hostPeerId === this.self }
+  private control(action: 'play' | 'pause' | 'seek', position?: number) {
+    const state = this.state
+    if (!state || !this.isHost()) return
+    const base = { type: 'media-control', sessionId: state.sessionId, revision: state.revision } as const
+    if (!this.send(action === 'seek' ? { ...base, action, position: position! } : { ...base, action })) this.error('unavailable')
+  }
+  private controls() {
+    const active = !!this.state
+    const host = this.isHost()
+    const pick = this.canHost && !active && !this.pending
+    this.libraries.disabled = this.items.disabled = this.kind.disabled = this.query.disabled = this.search.disabled = !pick
+    this.more.disabled = !pick || this.nextOffset === null
+    this.create.disabled = !pick || !opaque.test(this.items.value)
+    this.join.disabled = !this.invitation || this.pending || active
+    this.leave.disabled = !active && !this.invitation
+    this.play.disabled = this.pause.disabled = this.seek.disabled = this.position.disabled = !host || this.state?.kind === 'image'
+    this.transfer.disabled = this.target.disabled = !host
+    this.enable.disabled = !active || this.state?.kind === 'image'
+    this.mute.disabled = !active
+  }
+  private async open(item: MediaSelection, kind: SharedMediaState['kind']) {
+    const auth = this.auth
+    if (!auth) return
+    const epoch = ++this.epoch
+    const playback = new MediaPlayback(auth.origin, () => auth.bearer)
+    try {
+      const grant = await playback.open(item.libraryId, item.itemId)
+      if (epoch !== this.epoch || !this.state) { await playback.close().catch(() => {}); return }
+      if (!grant.mime.startsWith(kind + '/') || (kind !== 'image' && !this.video.canPlayType(grant.mime))) {
+        await playback.close().catch(() => {}); this.mediaFailure('Unsupported media codec'); return
+      }
+      this.playback = playback
+      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
+      else { this.video.hidden = false; this.video.src = grant.url }
+      this.scheduleRenew(epoch, playback, grant.expiresAt)
+      this.message('Joined shared media; sound is muted locally')
+      void this.align()
+    } catch { if (epoch === this.epoch) this.mediaFailure('Shared playback unavailable') }
+  }
+  private scheduleRenew(epoch: number, playback: MediaPlayback, expires: number) {
+    this.renew = window.setTimeout(async () => {
+      if (epoch !== this.epoch) return
+      try {
+        const next = await playback.renew()
+        if (epoch === this.epoch) this.scheduleRenew(epoch, playback, next)
+      } catch { if (epoch === this.epoch) this.mediaFailure('Playback authorization expired') }
+    }, Math.max(1000, expires - Date.now() - 60000))
+  }
+  private async align(explicit = false) {
+    const state = this.state
+    if (!state || state.kind === 'image' || !this.playback || this.video.readyState < 1) return
+    const now = this.clock.now(performance.now())
+    if (now === undefined) { this.video.pause(); return }
+    const target = Math.min(mediaPosition(state, now), Number.isFinite(this.video.duration) ? this.video.duration : 86400)
+    const adjust = correction(this.video.currentTime, target, state.playing)
+    if (adjust.seek && !this.video.seeking) this.video.currentTime = target
+    this.video.playbackRate = adjust.rate
+    if (!state.playing || target >= this.video.duration) this.video.pause()
+    else if (this.video.paused && (explicit || this.video.readyState >= 2)) {
+      try { await this.video.play() }
+      catch { if (this.state === state) this.message('Press Enable playback to allow browser playback') }
+    }
+    if (document.activeElement !== this.position) this.position.value = String(Math.round(target * 10) / 10)
+  }
+}
