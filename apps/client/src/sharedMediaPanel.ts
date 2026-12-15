@@ -2,7 +2,7 @@ import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
 import { MediaClock, correction } from './mediaClock'
 import { mediaPosition } from '../../../packages/scene-protocol/media'
-import type { MediaCommand, MediaEvent, SharedMediaState, MediaSelection } from '../../../packages/scene-protocol/media'
+import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packages/scene-protocol/media'
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
@@ -178,7 +178,7 @@ export class SharedMediaPanel {
       const first = !this.state
       this.state = event; this.pending = false; this.invitation = undefined
       this.title.textContent = event.kind === 'image' ? 'Shared image' : 'Shared ' + event.kind
-      if (first) void this.open(event.item, event.kind)
+      if (first) void this.open(event.sessionId, event.kind)
       else void this.align()
     }
     this.controls()
@@ -246,13 +246,14 @@ export class SharedMediaPanel {
     this.enable.disabled = !active || this.state?.kind === 'image'
     this.mute.disabled = !active
   }
-  private async open(item: MediaSelection, kind: SharedMediaState['kind']) {
+  private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth
-    if (!auth) return
+    const peerId = this.self
+    if (!auth || !peerId) return
     const epoch = ++this.epoch
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
-      const grant = await playback.open(item.libraryId, item.itemId)
+      const grant = await playback.openShared(sessionId, peerId)
       if (epoch !== this.epoch || !this.state) { await playback.close().catch(() => {}); return }
       if (!grant.mime.startsWith(kind + '/') || (kind !== 'image' && !this.video.canPlayType(grant.mime))) {
         await playback.close().catch(() => {}); this.mediaFailure('Unsupported media codec'); return

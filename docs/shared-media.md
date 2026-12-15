@@ -43,3 +43,10 @@ clock samples and drift. Actual playback clock accuracy, sustained A/V,
 headset controls, friendly host-transfer picker, cinema presentation and
 shared room grant binding remain to be verified/implemented. No real library
 or deployment.
+
+Shared playback now requests a grant scoped to the exact opted-in room peer,
+room media session, authenticated bearer and pinned file version. The server
+revalidates room access and membership during issue, renewal and byte delivery.
+Leaving or ending the timeline invalidates shared grants immediately; an
+independent authorized personal grant remains distinct. The client uses the
+shared-session endpoint rather than the personal library issue endpoint.

@@ -22,7 +22,15 @@ export class MediaPlayback {
     if (this.grant) throw new Error('Close the current media session first')
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(libraryId) || !/^[0-9a-f]{64}$/.test(itemId))
       throw new Error('Invalid media selection')
-    const result = await this.post('/media/libraries/' + libraryId + '/items/' + itemId + '/playback')
+    return this.openPath('/media/libraries/' + libraryId + '/items/' + itemId + '/playback')
+  }
+  async openShared(sessionId: string, peerId: string) {
+    if (this.grant || !/^[0-9a-f]{32}$/.test(sessionId) || !/^[0-9a-f]{32}$/.test(peerId))
+      throw new Error('Invalid shared media selection')
+    return this.openPath('/media/shared/' + sessionId + '/' + peerId + '/playback')
+  }
+  private async openPath(path: string) {
+    const result = await this.post(path)
     if (typeof result.path !== 'string' || !pathPattern.test(result.path) ||
         typeof result.mime !== 'string' || !/^(audio|video|image)\/[a-z0-9.-]+$/.test(result.mime) ||
         !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid media session')

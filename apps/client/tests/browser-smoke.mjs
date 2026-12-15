@@ -324,8 +324,10 @@ try {
   await page.locator('#shared-media-position').fill('1')
   await page.locator('#shared-media-seek').click()
   for (const client of [page, xrPage]) await client.waitForFunction(() => Math.abs(document.querySelector('#shared-media-video')?.currentTime - 1) < 0.15)
+  const sharedUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
   await page.locator('#shared-media-leave').click()
   await xrPage.waitForFunction(() => !document.querySelector('#shared-media-video')?.hasAttribute('src'))
+  assert.equal(await xrPage.evaluate(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status, sharedUrl), 403)
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS shared media opt-in, host seek and session cleanup')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
@@ -417,7 +419,15 @@ try {
         const current = JSON.parse(raw.toString()).snapshot
         assert.equal(current.revision, 3)
         assert.deepEqual(current.scene.objects[0].transform.position, [3, 0.8, 1])
-        const committed = once(owner, 'message')
+        const committed = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { owner.off('message', receive); reject(Error('Scene revision timed out')) }, 10000)
+          function receive(raw) {
+            const frame = JSON.parse(raw.toString())
+            if (frame.type !== 'revision' || frame.snapshot?.revision !== 4) return
+            clearTimeout(timer); owner.off('message', receive); resolve([raw])
+          }
+          owner.on('message', receive)
+        })
         owner.send(JSON.stringify({ type: 'commit', edit: {
           baseRevision: 3, name: 'Shared revision four', access: current.access,
           scene: { ...scene, environment: { ...scene.environment, background: '#224466' }, objects: [] },

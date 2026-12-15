@@ -6,10 +6,15 @@ import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packag
 
 const COOKIE = 'holodeck_media'
 const TTL = 5 * 60_000
+export type SharedPlaybackScope = {
+  libraryId: string; itemId: string; version: string; valid: () => boolean
+  authorize: () => Promise<boolean>
+}
+type SharedScopeResolver = (sessionId: string, peerId: string, actorId: number, bearer: string) => Promise<SharedPlaybackScope | undefined>
 type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
-  until: number
+  until: number; scope?: SharedPlaybackScope
 }
 const deny = (): never => { throw new MediaAccessError() }
 const hash = (value: string) => createHash('sha256').update(value).digest()
@@ -57,17 +62,19 @@ export class PlaybackSessions {
   #catalog: PrivateMediaCatalog
   #identity: IdentityAdapter
   #now: () => number
-  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now) {
+  #shared?: SharedScopeResolver
+  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
+    this.#shared = shared
   }
   close() { this.#closed = true; this.#grants.clear() }
   #prune() {
-    for (const [id, grant] of this.#grants) if (grant.until <= this.#now()) this.#grants.delete(id)
+    for (const [id, grant] of this.#grants) if (grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) this.#grants.delete(id)
   }
   #current(grant: Grant) {
-    if (this.#closed || this.#grants.get(grant.id) !== grant || grant.until <= this.#now()) deny()
+    if (this.#closed || this.#grants.get(grant.id) !== grant || grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) deny()
   }
   #get(id: string, req: IncomingMessage, origin: string) {
     this.#prune()
@@ -83,6 +90,7 @@ export class PlaybackSessions {
   }
   async #check(grant: Grant, bearer = grant.bearer) {
     this.#current(grant)
+    if (grant.scope && (bearer !== grant.bearer || !await grant.scope.authorize())) deny()
     const result = await this.#catalog.readRange(bearer, grant.libraryId, grant.itemId, 'bytes=0-0', grant.actorId)
     this.#current(grant)
     if (result.version !== grant.version || result.size !== grant.size || result.mime !== grant.mime) deny()
@@ -92,11 +100,17 @@ export class PlaybackSessions {
       if (this.#closed) deny()
       const url = req.url ?? ''
       const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/playback$/.exec(url)
-      if (issue && req.method === 'POST') {
+      const shared = /^\/media\/shared\/([0-9a-f]{32})\/([0-9a-f]{32})\/playback$/.exec(url)
+      if ((issue || shared) && req.method === 'POST') {
         if (!bearer) return deny()
         this.#prune()
         const actor = await this.#actor(bearer)
-        const item = await this.#catalog.readRange(bearer, issue[1]!, issue[2]!, 'bytes=0-0', actor.id)
+        const scope = shared ? await this.#shared?.(shared[1]!, shared[2]!, actor.id, bearer) : undefined
+        if (shared && !scope) return deny()
+        const libraryId = scope?.libraryId ?? issue![1]!
+        const itemId = scope?.itemId ?? issue![2]!
+        const item = await this.#catalog.readRange(bearer, libraryId, itemId, 'bytes=0-0', actor.id)
+        if (scope && (!scope.valid() || scope.version !== item.version)) deny()
         if (this.#closed || res.destroyed) return
         this.#prune()
         if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
@@ -104,8 +118,8 @@ export class PlaybackSessions {
         }
         const id = randomBytes(16).toString('hex')
         const secret = randomBytes(32).toString('base64url')
-        const grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
-          libraryId: issue[1]!, itemId: issue[2]!, version: item.version,
+        const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
+          libraryId, itemId, version: item.version, scope,
           size: item.size, mime: item.mime, until: this.#now() + TTL }
         this.#grants.set(id, grant)
         json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime },
@@ -149,6 +163,8 @@ export class PlaybackSessions {
       if (req.method === 'HEAD') { res.end(); return }
       res.setTimeout(15_000, () => res.destroy())
       for (let start = range.start; start <= range.end && !res.destroyed;) {
+        this.#current(grant)
+        if (grant.scope && !await grant.scope.authorize()) deny()
         this.#current(grant)
         const end = Math.min(start + MAX_MEDIA_CHUNK - 1, range.end)
         const result = await this.#catalog.readRange(grant.bearer, grant.libraryId, grant.itemId,
