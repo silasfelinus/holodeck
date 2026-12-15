@@ -1,0 +1,41 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseMediaCommand, parseSharedMediaState, mediaPosition } from '../packages/scene-protocol/media.ts'
+import { SharedMediaRooms } from '../apps/room-service/shared-media.ts'
+
+test('shared media commands reject forged routing, unsafe offsets and credentials', () => {
+  const item = { libraryId: 'music', itemId: 'a'.repeat(64) }
+  assert.deepEqual(parseMediaCommand({ type: 'media-create', item }), { type: 'media-create', item })
+  for (const bad of [
+    { type: 'media-create', item, roomId: 'other' },
+    { type: 'media-create', item: { ...item, path: '/private' } },
+    { type: 'media-create', item: { ...item, itemId: '../secret' } },
+    { type: 'media-control', sessionId: 'a'.repeat(32), revision: 1, action: 'seek', position: Infinity },
+    { type: 'media-control', sessionId: 'a'.repeat(32), revision: 1, action: 'seek', position: -1 },
+  ]) assert.throws(() => parseMediaCommand(bad))
+})
+test('server clock, revisions, transfer and one timeline per room', () => {
+  const roomId = '13d1ce24-2894-4fb7-a527-858a63c613fc'
+  const host = '1'.repeat(32), guest = '2'.repeat(32)
+  const rooms = new SharedMediaRooms()
+  const item = { libraryId: 'music', itemId: 'a'.repeat(64) }
+  const version = { version: 'b'.repeat(64), size: 20, mime: 'audio/mpeg' }
+  const session = rooms.create(roomId, host, item, version, 1000)
+  assert.deepEqual(parseSharedMediaState(session.state), session.state)
+  assert.throws(() => rooms.create(roomId, guest, item, version, 1000))
+  const control = (peer: string, action: 'play' | 'pause' | 'stop', revision: number, now: number) =>
+    rooms.control(session, peer, { type: 'media-control', sessionId: session.state.sessionId, revision, action }, now)
+  assert.throws(() => control(guest, 'play', 1, 1000))
+  control(host, 'play', 1, 1000)
+  assert.equal(mediaPosition(session.state, 2500), 1.5)
+  control(host, 'pause', 2, 2500)
+  assert.equal(mediaPosition(session.state, 5000), 1.5)
+  assert.throws(() => control(host, 'play', 2, 5000))
+  rooms.join(session, guest)
+  rooms.control(session, host, { type: 'media-control', sessionId: session.state.sessionId,
+    revision: 3, action: 'transfer', peerId: guest }, 5000)
+  assert.throws(() => control(host, 'play', 4, 5000))
+  assert.equal(control(guest, 'stop', 4, 5000), false)
+  rooms.remove(roomId, session)
+  assert.equal(rooms.get(roomId), undefined)
+})

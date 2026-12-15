@@ -1,0 +1,50 @@
+import { randomBytes } from 'node:crypto'
+import { SceneError } from '../../packages/scene-protocol/index.ts'
+import { mediaPosition } from '../../packages/scene-protocol/media.ts'
+import type { MediaCommand, MediaSelection, SharedMediaState } from '../../packages/scene-protocol/media.ts'
+type Version = { version: string; mime: string; size: number }
+type Session = { state: SharedMediaState; version: Version; members: Set<string> }
+const fail = (code: SceneError['code'], text: string): never => { throw new SceneError(code, text) }
+
+export class SharedMediaRooms {
+  #rooms = new Map<string, Session>()
+  get(roomId: string) { return this.#rooms.get(roomId) }
+  create(roomId: string, host: string, item: MediaSelection, version: Version, now: number) {
+    if (this.#rooms.has(roomId)) fail('conflict', 'A room media session already exists')
+    if (this.#rooms.size >= 64) fail('unavailable', 'Room media capacity reached')
+    const kind = version.mime.split('/')[0]
+    if (kind !== 'audio' && kind !== 'video' && kind !== 'image') return fail('invalid', 'Unsupported shared media')
+    const session: Session = {
+      state: { type: 'media-state', roomId, sessionId: randomBytes(16).toString('hex'), revision: 1,
+        hostPeerId: host, item, kind, playing: false, position: 0, at: now },
+      version, members: new Set([host]),
+    }
+    this.#rooms.set(roomId, session)
+    return session
+  }
+  require(roomId: string, sessionId: string) {
+    const session = this.#rooms.get(roomId)
+    if (!session || session.state.sessionId !== sessionId) return fail('not-found', 'Media session ended')
+    return session
+  }
+  remove(roomId: string, session: Session) {
+    if (this.#rooms.get(roomId) === session) this.#rooms.delete(roomId)
+  }
+  join(session: Session, peer: string) {
+    if (session.members.size >= 128 && !session.members.has(peer)) fail('unavailable', 'Media session full')
+    session.members.add(peer)
+  }
+  control(session: Session, peer: string, command: Extract<MediaCommand, { type: 'media-control' }>, now: number) {
+    const state = session.state
+    if (state.hostPeerId !== peer || !session.members.has(peer)) fail('forbidden', 'Only the media host controls playback')
+    if (command.revision !== state.revision) fail('conflict', 'Media revision changed')
+    if (command.action === 'stop') return false
+    if (command.action === 'transfer' && !session.members.has(command.peerId)) fail('forbidden', 'Target has not joined media')
+    session.state = { ...state, revision: state.revision + 1, at: now,
+      position: command.action === 'seek' ? command.position : mediaPosition(state, now),
+      playing: command.action === 'play' ? true : command.action === 'pause' ? false : state.playing,
+      hostPeerId: command.action === 'transfer' ? command.peerId : state.hostPeerId }
+    return true
+  }
+  clear() { this.#rooms.clear() }
+}
