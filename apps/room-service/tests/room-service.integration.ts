@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -40,9 +41,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string) {
+async function launch(root: string, media?: PrivateMediaCatalog) {
   const service = createRoomService({ root, origins: [origin],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000 })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -273,6 +274,68 @@ test('private text uses authenticated sender, revalidates recipients, bounds tra
     assert.equal(rejoined.messages.some(m => m.type === 'chat'), false)
   } finally {
     allowed.add(2)
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+
+test('shared media is room scoped, opt-in, revisioned and independently authorized', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-shared-media-'))
+  const files = join(root, 'media')
+  const rooms = join(root, 'rooms')
+  await mkdir(files); await mkdir(rooms)
+  await writeFile(join(files, 'sound.mp3'), 'ID3fixture')
+  const adapter = kindRobotsAdapter('https://kr.example.test', mockFetch)
+  const media = await PrivateMediaCatalog.create({ identity: adapter, idKey: Buffer.alloc(32, 31),
+    roots: [{ id: 'music', label: 'Music', root: files, enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['audio'] }] })
+  const track = (await media.browse(identity(1), 'music')).items[0]!
+  const run = await launch(rooms, media)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    const viewer = await run.connect(await run.ticket(3))
+    const other = await run.connect(await run.ticket(1, OTHER))
+    for (const peer of [owner, editor, viewer, other]) await until(() => revision(peer, 1), 'join')
+    viewer.send({ type: 'media-create', item: { libraryId: 'music', itemId: track.id } })
+    await until(() => viewer.messages.find(m => m.scope === 'media' && m.code === 'forbidden'), 'viewer denied')
+    owner.send({ type: 'media-create', item: { libraryId: 'music', itemId: track.id } })
+    const first = await until(() => owner.messages.find(m => m.type === 'media-state'), 'media created')
+    assert.equal(first.playing, false)
+    assert.equal(first.position, 0)
+    const sessionId = first.sessionId
+    const invitation = await until(() => editor.messages.find(m => m.type === 'media-invite'), 'editor invited')
+    assert.deepEqual(Object.keys(invitation).sort(), ['sessionId', 'type'])
+    assert.equal(editor.messages.some(m => m.type === 'media-state'), false)
+    assert.equal(viewer.messages.some(m => m.type === 'media-invite'), false)
+    assert.equal(other.messages.some(m => m.type === 'media-invite'), false)
+    viewer.send({ type: 'media-join', sessionId })
+    await until(() => viewer.messages.find(m => m.type === 'media-ended'), 'unauthorized recipient denied')
+    editor.send({ type: 'media-join', sessionId })
+    await until(() => editor.messages.find(m => m.type === 'media-state'), 'opt in')
+    editor.send({ type: 'media-control', sessionId, revision: 1, action: 'play' })
+    await until(() => editor.messages.find(m => m.scope === 'media' && m.code === 'forbidden'), 'guest control denied')
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'seek', position: 12 })
+    const second = await until(() => editor.messages.find(m => m.type === 'media-state' && m.revision === 2), 'seek shared')
+    assert.equal(second.position, 12)
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'play' })
+    await until(() => owner.messages.find(m => m.scope === 'media' && m.code === 'conflict'), 'stale revision denied')
+    owner.send({ type: 'media-control', sessionId, revision: 2, action: 'transfer', peerId: '0'.repeat(32) })
+    await until(() => owner.messages.find(m => m.scope === 'media' && m.code === 'forbidden'), 'unknown target denied')
+    // A late joiner must opt in anew; no automatic state or playback.
+    const late = await run.connect(await run.ticket(2))
+    await until(() => late.messages.find(m => m.type === 'media-invite'), 'late invitation')
+    assert.equal(late.messages.some(m => m.type === 'media-state'), false)
+    late.send({ type: 'media-join', sessionId })
+    await until(() => late.messages.find(m => m.type === 'media-state' && m.revision === 2), 'late state')
+    owner.ws.close()
+    await until(() => editor.messages.find(m => m.type === 'media-ended'), 'host departure ends media')
+    assert.equal(viewer.messages.some(m => m.type === 'media-state'), false)
+    assert.equal(other.messages.some(m => m.type === 'media-state'), false)
+  } finally {
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }

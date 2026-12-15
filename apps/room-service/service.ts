@@ -15,6 +15,9 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import { PlaybackSessions } from './playback.ts'
+import { SharedMediaRooms } from './shared-media.ts'
+import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
+import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -86,6 +89,7 @@ export function createRoomService(options: Options) {
   const tickets = new Map<string, Session>()
   const peers = new Set<Peer>()
   const leases = new InteractionLeases()
+  const sharedMedia = new SharedMediaRooms()
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
@@ -124,6 +128,7 @@ export function createRoomService(options: Options) {
     peer.socket.send(JSON.stringify(message))
   }
   function drop(peer: Peer) {
+    mediaDisconnect(peer)
     leases.removeHolder(peer.id)
     peer.closed = true
     peer.session = undefined
@@ -146,6 +151,117 @@ export function createRoomService(options: Options) {
         snapshot(peer, latest, 'revision')
       } catch { drop(peer) }
     }))
+  }
+  type MediaRoom = NonNullable<ReturnType<SharedMediaRooms['get']>>
+  function roomPeers(roomId: string) {
+    return [...peers].filter(peer => !peer.closed && peer.session?.roomId === roomId)
+  }
+  function mediaEnd(roomId: string, media: MediaRoom) {
+    sharedMedia.remove(roomId, media)
+    for (const peer of roomPeers(roomId)) {
+      if (media.members.has(peer.id)) send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+    }
+  }
+  function mediaDisconnect(peer: Peer) {
+    const roomId = peer.session?.roomId
+    if (!roomId) return
+    const media = sharedMedia.get(roomId)
+    if (!media) return
+    if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
+    else media.members.delete(peer.id)
+  }
+  async function mediaAuthorized(peer: Peer, media: MediaRoom, host = false) {
+    const session = peer.session
+    if (!session || peer.closed || session.roomId !== media.state.roomId || !options.media)
+      return false
+    try {
+      const db = await refresh(session)
+      const snapshot = await db.read(session.roomId, session.actor.id)
+      const role = roomRole(snapshot.access, session.actor.id)
+      if (host && role !== 'owner' && role !== 'editor') return false
+      const item = media.state.item
+      const result = await options.media.readRange(session.bearer, item.libraryId, item.itemId,
+        'bytes=0-0', session.actor.id)
+      return peer.session === session && !peer.closed && result.version === media.version.version &&
+        result.mime === media.version.mime && result.size === media.version.size &&
+        sharedMedia.get(session.roomId) === media
+    } catch { return false }
+  }
+  async function mediaHost(roomId: string, media: MediaRoom) {
+    const host = roomPeers(roomId).find(p => p.id === media.state.hostPeerId)
+    if (host && await mediaAuthorized(host, media, true)) return true
+    mediaEnd(roomId, media)
+    return false
+  }
+  async function mediaInvitation(peer: Peer, media: MediaRoom) {
+    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id))
+      send(peer, { type: 'media-invite', sessionId: media.state.sessionId })
+  }
+  async function mediaPublish(roomId: string, media: MediaRoom) {
+    // Serialized room changes; revalidate each opted-in recipient before every
+    // state delivery. Invitations intentionally contain no item metadata.
+    if (!await mediaHost(roomId, media)) return
+    for (const peer of roomPeers(roomId)) {
+      if (!media.members.has(peer.id)) continue
+      if (await mediaAuthorized(peer, media)) send(peer, media.state)
+      else {
+        media.members.delete(peer.id)
+        send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+        if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
+      }
+    }
+  }
+  async function mediaCommand(peer: Peer, session: Session, current: Snapshot, cmd: MediaCommand) {
+    if (!options.media) return fail('unavailable', 'Shared media disabled')
+    const roomId = session.roomId
+    if (cmd.type === 'media-create') {
+      const role = roomRole(current.access, session.actor.id)
+      if (role !== 'owner' && role !== 'editor') return fail('forbidden', 'Media host must be a room editor')
+      if (sharedMedia.get(roomId)) return fail('conflict', 'A room media session already exists')
+      let result
+      try { result = await options.media.readRange(session.bearer, cmd.item.libraryId, cmd.item.itemId,
+        'bytes=0-0', session.actor.id) }
+      catch { return fail('forbidden', 'Media unavailable') }
+      if (peer.closed || peer.session !== session) return
+      const media = sharedMedia.create(roomId, peer.id, cmd.item,
+        { version: result.version, mime: result.mime, size: result.size }, Date.now())
+      await mediaPublish(roomId, media)
+      for (const recipient of roomPeers(roomId)) {
+        if (recipient !== peer) await mediaInvitation(recipient, media)
+      }
+      return
+    }
+    const media = sharedMedia.require(roomId, cmd.sessionId)
+    if (!await mediaHost(roomId, media)) return fail('not-found', 'Media host unavailable')
+    if (cmd.type === 'media-leave') {
+      if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
+      else {
+        media.members.delete(peer.id)
+        send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+      }
+      return
+    }
+    if (!await mediaAuthorized(peer, media)) {
+      media.members.delete(peer.id)
+      send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
+      return fail('forbidden', 'Media unavailable')
+    }
+    if (cmd.type === 'media-join') {
+      sharedMedia.join(media, peer.id)
+      send(peer, media.state)
+      return
+    }
+    if (!media.members.has(peer.id)) return fail('forbidden', 'Opt in to room media first')
+    if (cmd.type === 'media-sync') { send(peer, media.state); return }
+    if (cmd.type !== 'media-control') return fail('invalid', 'Invalid media command')
+    if (media.state.hostPeerId !== peer.id) return fail('forbidden', 'Only the media host controls playback')
+    if (cmd.action === 'transfer') {
+      const target = roomPeers(roomId).find(p => p.id === cmd.peerId)
+      if (!target || !media.members.has(target.id) || !await mediaAuthorized(target, media, true))
+        return fail('forbidden', 'Transfer requires an authorized opted-in editor')
+    }
+    if (!sharedMedia.control(media, peer.id, cmd, Date.now())) mediaEnd(roomId, media)
+    else await mediaPublish(roomId, media)
   }
   function expireTickets() {
     for (const [token, s] of tickets) if (s.until <= Date.now()) tickets.delete(token)
@@ -246,7 +362,7 @@ export function createRoomService(options: Options) {
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
     socket.on('error', () => drop(peer))
-    socket.on('close', () => { leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
+    socket.on('close', () => { mediaDisconnect(peer); leases.removeHolder(peer.id); clearTimeout(joinTimeout); peer.closed = true; peer.session = undefined; peers.delete(peer) })
     socket.on('message', async (raw, binary) => {
       // One outstanding command per socket prevents unbounded queues.
       if (peer.closed || binary) { drop(peer); return }
@@ -270,13 +386,14 @@ export function createRoomService(options: Options) {
       }
       if (peer.busy) {
         let scope: string | undefined
-        try { if (JSON.parse(raw.toString())?.type === 'chat-send') scope = 'chat' } catch { /* invalid command */ }
+        try { const type = JSON.parse(raw.toString())?.type; if (type === 'chat-send') scope = 'chat'; else if (typeof type === 'string' && type.startsWith('media-')) scope = 'media' } catch { /* invalid command */ }
         send(peer, { type: 'error', code: 'busy', ...(scope ? { scope } : {}) })
         return
       }
       peer.busy = true
       let interactionCommand = false
       let chatCommand = false
+      let sharedMediaCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -294,6 +411,8 @@ export function createRoomService(options: Options) {
             peer.session = active
             clearTimeout(joinTimeout)
             snapshot(peer, current, 'snapshot', true)
+            const media = sharedMedia.get(active.roomId)
+            if (media && await mediaHost(active.roomId, media)) await mediaInvitation(peer, media)
           })
           return
         }
@@ -305,7 +424,10 @@ export function createRoomService(options: Options) {
           const current = await db.read(session.roomId, session.actor.id)
           interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
           chatCommand = message?.type === 'chat-send'
-          if (chatCommand) {
+          sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
+          if (sharedMediaCommand) {
+            await mediaCommand(peer, session, current, parseMediaCommand(message))
+          } else if (chatCommand) {
             let command: ReturnType<typeof parseChatSend>
             try { command = parseChatSend(message) } catch { return fail('invalid', 'Invalid chat message') }
             const now = Date.now()
@@ -369,7 +491,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : {}) })
       } finally { peer.busy = false }
     })
   })
@@ -412,6 +534,11 @@ export function createRoomService(options: Options) {
         try {
           const db = await refresh(session)
           snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
+          const media = sharedMedia.get(session.roomId)
+          if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
+            if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
+            else { media.members.delete(peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
+          }
         } catch { drop(peer) }
       }).finally(() => { peer.checking = false })
     }
@@ -430,6 +557,7 @@ export function createRoomService(options: Options) {
     async close() {
       closing = true
       playback?.close()
+      sharedMedia.clear()
       clearInterval(heartbeat)
       clearInterval(presence)
       tickets.clear()
