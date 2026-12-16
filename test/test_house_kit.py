@@ -33,7 +33,7 @@ class HouseKitTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first["thirdPartyInputs"], [])
             self.assertEqual(first["approval"], "candidate-only")
-            self.assertEqual(len(first["artifacts"]), 9)
+            self.assertEqual(len(first["artifacts"]), 12)
             with self.assertRaises(FileExistsError):
                 kit.build(a)
             for entry in first["artifacts"]:
@@ -41,7 +41,7 @@ class HouseKitTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(data).hexdigest(), entry["sha256"])
                 self.assertEqual(data, (b/(entry["name"]+".glb")).read_bytes())
                 self.assertLess(entry["bytes"], 5*1024*1024)
-                self.assertLess(entry["instanceTriangles"], 10000)
+                self.assertLess(entry["instanceTriangles"], 150000 if entry["name"] == "nexus-lounge" else 10000)
                 doc, payload = unpack_glb(data)
                 self.assertNotIn("images", doc)
                 self.assertEqual(len(doc["nodes"]), entry["instances"])
@@ -128,6 +128,35 @@ class HouseKitTests(unittest.TestCase):
                 self.assertTrue(max(v[0] for v in world) <= -.899 or
                                 min(v[0] for v in world) >= .899 or
                                 min(v[1] for v in world) >= 2.4)
+
+    def test_organic_props_and_lounge(self):
+        parts = kit.modules()
+        for name in ("pod-seat", "seed-planter"):
+            vertices = []
+            for part in parts[name]:
+                for face, normal in kit.triangles(part):
+                    vertices.extend(face)
+                    self.assertAlmostEqual(sum(n*n for n in normal), 1)
+                    delta = [sum(v[i] for v in face)/3-part["center"][i] for i in range(3)]
+                    self.assertGreater(sum(n*d for n,d in zip(normal,delta)), 0)
+            self.assertAlmostEqual(min(v[1] for v in vertices), 0)
+            self.assertLess(max(v[1] for v in vertices), 1.5)
+        layout = kit.lounge_layout()
+        self.assertEqual(layout[:23], kit.nexus_layout())
+        doc, _ = unpack_glb(kit.glb(parts, layout))
+        self.assertEqual(len(doc["nodes"]), 27)
+        self.assertEqual(len(doc["meshes"]), 9)
+        for name,x,y,z,*turn in layout[23:]:
+            angle = (turn[0] if turn else 0)*math.pi/2
+            for part in parts[name]:
+                for face,_ in kit.triangles(part):
+                    for vx,vy,vz in face:
+                        wx = x+vx*math.cos(angle)+vz*math.sin(angle)
+                        wz = z-vx*math.sin(angle)+vz*math.cos(angle)
+                        self.assertGreater(abs(wx), .9)
+                        self.assertLess(abs(wx), 4.2)
+                        self.assertLess(abs(wz), 4.2)
+                        self.assertGreaterEqual(y+vy, 0)
 
 
 if __name__ == "__main__":
