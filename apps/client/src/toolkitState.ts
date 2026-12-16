@@ -24,9 +24,10 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 }
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
-  'host-back' | 'host-forward'
+  'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
+  hosting: boolean; target: string
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -35,7 +36,7 @@ export type MediaTabletControls = {
 export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(32, 85, 164, 64)) return 'comfort'
@@ -80,6 +81,15 @@ export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAc
     return null
   }
   if (page === 'media-host') {
+    if (hosting) {
+      if (inside(32, 200, 344, 54)) return 'host-refresh'
+      if (inside(392, 200, 344, 54)) return 'host-target-next'
+      if (inside(32, 260, 704, 54)) return 'host-transfer'
+      if (inside(32, 380, 344, 54)) return 'host-back'
+      if (inside(392, 380, 344, 54)) return 'host-forward'
+      if (inside(32, 442, 704, 35)) return 'media'
+      return null
+    }
     if (inside(32, 200, 344, 54)) return 'host-library'
     if (inside(392, 200, 344, 54)) return 'host-kind'
     if (inside(32, 260, 344, 54)) return 'host-previous'
