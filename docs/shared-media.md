@@ -50,3 +50,14 @@ revalidates room access and membership during issue, renewal and byte delivery.
 Leaving or ending the timeline invalidates shared grants immediately; an
 independent authorized personal grant remains distinct. The client uses the
 shared-session endpoint rather than the personal library issue endpoint.
+
+## Shared media headset host controls
+
+The tablet's Media page now links to Browse / host. Eligible room hosts can
+cycle authorized libraries, media types and catalog items, page results, and
+explicitly create a paused session. Once hosting, bounded ±15-second seeks
+use the same server-authoritative clock, session ID, revision and permission
+checks as the flat controls. Viewers cannot browse or host through this page.
+The tablet never creates a separate playback grant or transfers credentials.
+Host transfer and text search still use the flat panel; physical controller
+and playback validation remain separate from hit-region and synthetic CI.
