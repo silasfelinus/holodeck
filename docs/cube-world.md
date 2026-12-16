@@ -54,3 +54,15 @@ connection loss the arena pauses and exits, including native XR teardown.
 Returning to the room restores its current scene. Local guest practice remains
 available independently. No room creation, live host configuration, shared
 combat or ranked persistence is implied by this integration.
+
+## Cube Carnage simulation (t-035, first slice)
+
+`packages/cube-world/carnage.ts` defines versioned 20 ms deterministic ticks,
+seeded spawn schedules, five waves, eight enemy archetypes, armor, splitting,
+a final boss, hit cooldown, combos, score, escape accounting, pause and a hard
+session limit. Enemy positions are bounded in front of the player and use
+integer-tick triangle motion. The pure simulation has no DOM, renderer, clock,
+or external state. A ranged telegraph is a presentation flag only; projectile
+attacks and the client mode are not delivered by this slice. Hit IDs are local
+unranked inputs, not evidence for a leaderboard. Next: pooled arena meshes,
+controller/desktop ray selection, effects and visible wave/score feedback.
