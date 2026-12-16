@@ -33,10 +33,10 @@ export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
 }
-export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LookId
+export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(32, 85, 164, 64)) return 'comfort'
@@ -112,7 +112,11 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 435, 344, 42)) return 'media-host'
     return null
   }
-  if (page === 'comfort') return inside(32, 180, 704, 196) ? 'snap' : null
+  if (page === 'comfort') {
+    if (inside(32, 180, 704, 196)) return 'snap'
+    if (sorterAvailable && inside(32, 400, 704, 64)) return 'art-sorter'
+    return null
+  }
   if (inside(32, 275, 344, 68)) return 'previous'
   if (inside(392, 275, 344, 68)) return 'next'
   if (inside(32, 356, 344, 68)) return 'choose'

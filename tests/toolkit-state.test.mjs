@@ -152,3 +152,13 @@ test('personal music library and track pages have distinct non-overlapping actio
   assert.equal(tabletActionAt('music-browse', 380, 310), null)
   assert.equal(tabletActionAt('music-folders', 500, 390), null)
 })
+
+
+test('private Art Sorter handoff is only targetable when drawn as available', () => {
+  assert.equal(tabletActionAt('comfort', 100, 430), null)
+  assert.equal(tabletActionAt('comfort', 100, 430, false, true), 'art-sorter')
+  assert.equal(tabletActionAt('comfort', 500, 399, false, true), null)
+  assert.equal(tabletActionAt('comfort', 500, 464, false, true), null)
+  assert.equal(tabletActionAt('comfort', 100, 230, false, true), 'snap')
+  assert.equal(tabletActionAt('looks', 100, 430, false, true), null)
+})

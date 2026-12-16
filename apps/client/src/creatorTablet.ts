@@ -19,6 +19,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const state = new Toolkit()
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
+  let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
@@ -75,6 +76,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let holder: WebXRInputSource | undefined
     let lastMediaState = ''
     let drawnHosting = false
+    let drawnSorter = false
     let lastMusicState = ''
 
     function draw() {
@@ -102,6 +104,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText('Snap turn: ' + state.snapAngle + '°', 62, 265)
         context.font = '32px sans-serif'
         context.fillText('Point and trigger to cycle', 62, 328)
+        drawnSorter = sorter?.available() === true
+        if (drawnSorter) button('Leave VR / open private Art Sorter', 32, 400, 704, 64)
       } else if (state.page === 'looks') {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
@@ -267,6 +271,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
+      if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'media' || state.page === 'media-host') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
@@ -315,7 +320,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
         if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'snap') state.cycleSnap()
@@ -323,6 +328,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'next') state.browse(1)
         else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
         else if (action === 'clear') selectObject('')
+        else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
@@ -337,6 +343,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     attach,
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
+    connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     setObjects(ids: readonly string[]) {
       state.setObjects(ids)
       sync()

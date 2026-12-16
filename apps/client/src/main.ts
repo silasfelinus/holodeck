@@ -215,6 +215,7 @@ async function start() {
     if (selectedId) moveStatus.textContent = 'Object selected; pick floor to place'
   }, createLocalLooks(scene))
   let exitImmersive: (() => void) | undefined
+  let finishXRForSorter: (() => Promise<boolean>) | undefined
   let sharedMode = false
   let cubeAuthorized = false
   let cubeCheck = 0
@@ -437,18 +438,30 @@ async function start() {
     chatSend.disabled = busy || !current
   }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
     event => voice.receive(event), code => voice.error(code))
-  sorter.addEventListener('click', async () => {
-    if (sorter.disabled || sorter.hidden) return
+  const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
+  async function launchSorter() {
+    if (!sorterAvailable()) return
     const check = ++sorterCheck
     sorter.disabled = true
     const allowed = await connection.authorizeArtSorter()
     if (check !== sorterCheck) return
     if (!allowed) { sorter.hidden = true; return }
-    // Leave the shared scene before navigating to the actual private source UI.
-    // The source uses its own session; no token, archive state or opener is sent.
+    // A controller launch uses the canonical flat gallery, never an iframe or
+    // a texture containing private archive pixels. Finish XR first, then
+    // reauthorize because membership may have changed during session exit.
+    if (finishXRForSorter && !await finishXRForSorter()) {
+      if (check === sorterCheck) { sorter.disabled = false; status.textContent = 'Could not leave VR; Art Sorter not opened' }
+      return
+    }
+    if (check !== sorterCheck) return
+    const stillAllowed = await connection.authorizeArtSorter()
+    if (check !== sorterCheck) return
+    if (!stillAllowed) { sorter.hidden = true; return }
     connection.disconnect()
     window.location.assign('https://kindrobots.org/butterfly-gallery')
-  })
+  }
+  sorter.addEventListener('click', () => { void launchSorter() })
+  toolkit.connectSorter({ available: sorterAvailable, launch: () => { void launchSorter() } })
   chatForm.addEventListener('submit', event => {
     event.preventDefault()
     try {
@@ -664,6 +677,12 @@ async function start() {
     }
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
+    }
+    finishXRForSorter = async () => {
+      if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return false
+      try { await xr.baseExperience.exitXRAsync() } catch { return false }
+      return Number(xr.baseExperience.state) === WebXRState.NOT_IN_XR
     }
     xrStatus.textContent = 'Immersive VR available · controller teleport / snap turn'
     xrAvailable = true
