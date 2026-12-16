@@ -3,6 +3,19 @@ import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
+export type TabletSize = 'regular' | 'large'
+export const TABLET_SCALE = { regular: 1, large: 1.3 } as const
+
+// WebXR gamepad haptics are optional and browser-specific. Never fall back to
+// unrelated vibration APIs or pulse when the local user has not opted in.
+export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): Promise<boolean> {
+  if (!enabled || !gamepad) return false
+  try {
+    const actuator = (gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] }).hapticActuators?.[0]
+    if (typeof actuator?.pulse !== 'function') return false
+    return await actuator.pulse(0.2, 25) === true
+  } catch { return false }
+}
 export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-open-folder' | 'music-up-folder' |
@@ -33,7 +46,7 @@ export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
 }
-export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | LookId
+export type TabletAction = TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
@@ -113,7 +126,10 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     return null
   }
   if (page === 'comfort') {
-    if (inside(32, 180, 704, 196)) return 'snap'
+    if (inside(32, 180, 704, 76)) return 'snap'
+    if (inside(32, 270, 344, 50)) return 'tablet-size'
+    if (inside(392, 270, 344, 50)) return 'haptics'
+    if (inside(32, 330, 704, 50)) return 'tablet-hand'
     if (sorterAvailable && inside(32, 400, 704, 64)) return 'art-sorter'
     return null
   }
@@ -132,6 +148,8 @@ export class Toolkit {
   equipped: ToolId | null = null
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
+  tabletSize: TabletSize = 'regular'
+  haptics = false
   page: TabletPage = 'comfort'
   private objects: string[] = []
   private index = 0
@@ -176,6 +194,10 @@ export class Toolkit {
     if (hand !== this.hand) this.stow()
     this.hand = hand
   }
+
+  cycleTabletSize() { this.tabletSize = this.tabletSize === 'regular' ? 'large' : 'regular' }
+
+  toggleHaptics() { this.haptics = !this.haptics }
 
   cycleSnap() {
     this.snapAngle = this.snapAngle === 15 ? 30 : this.snapAngle === 30 ? 45 : 15
