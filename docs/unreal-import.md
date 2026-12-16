@@ -128,3 +128,34 @@ should be committed. UE 5.7 API references:
 
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/GLTFExporter?application_version=5.7
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/GLTFExportOptions?application_version=5.7
+
+## Sample-first pack curation (t-012)
+
+Use the existing local inventory, not a new Unreal scan. Example:
+
+```powershell
+node .\tools\pack-triage.mjs 'D:\holodeck-work\unreal-inventory-o7dNfH\inventory.json' AlchemistsHouse 'D:\holodeck-work\alchemists-triage.json'
+```
+
+The tool selects at most five deterministic registry candidates, spanning supported
+asset classes first, then different folders when available. Selection is a
+metadata heuristic, not a claim of statistical representativeness or visual
+quality. It does not load, preview, export or transform assets. Review acquired
+rights before any subsequent inspection or rendering. All rights and scores
+start unknown; no scores are inferred from counts or filenames.
+
+An optional fourth argument is a private review JSON. Use schemaVersion 1,
+copy inventorySha256 and pack from the shortlist, and set samples to the ordered
+array of its objectPath strings. Provide licenseEvidence (actual acquired edition
+and terms reference), rights (inspection, rendering, conversion,
+privateBrowserDelivery and generativeAI, each allowed/denied/unreviewed), and
+scores (visualQuality, houseFit, reuse, technicalEfficiency and productionCost;
+each null or an object with score 0–2 and a nonempty evidence reference).
+The assessment refuses stale inventories and sample lists. Any unknown score
+prevents a numerical total. The [house style rubric](https://github.com/silasfelinus/conductor/blob/main/projects/holodeck/HOUSE-STYLE.md)
+controls 0–4 skip, 5–7 cherry-pick, and 8–10 prioritize for review. Separate rights
+gates hold previews or conversion/delivery regardless of quality. The report is
+never executable or an approval. The existing export planner and pilot retain
+all their independent rights and dependency checks. No automatic AI analysis,
+pack export, GPU execution or catalog change. Keep the reports and evidence local;
+choose a new output path for each run.
