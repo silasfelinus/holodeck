@@ -123,3 +123,15 @@ test('shared media host page supports private catalog cycling and authoritative 
   assert.equal(tabletActionAt('media-host', 100, 257), null)
   assert.equal(tabletActionAt('media-host', 100, 480), null)
 })
+
+
+test('active host tablet routes transfer targets instead of catalog commands', () => {
+  assert.equal(tabletActionAt('media-host', 100, 225, true), 'host-refresh')
+  assert.equal(tabletActionAt('media-host', 500, 225, true), 'host-target-next')
+  assert.equal(tabletActionAt('media-host', 100, 285, true), 'host-transfer')
+  assert.equal(tabletActionAt('media-host', 500, 285, true), 'host-transfer')
+  assert.equal(tabletActionAt('media-host', 100, 345, true), null)
+  assert.equal(tabletActionAt('media-host', 500, 405, true), 'host-forward')
+  assert.equal(tabletActionAt('media-host', 100, 455, true), 'media')
+  assert.equal(tabletActionAt('media-host', 100, 225, false), 'host-library')
+})

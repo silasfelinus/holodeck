@@ -74,6 +74,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
     let lastMediaState = ''
+    let drawnHosting = false
     let lastMusicState = ''
 
     function draw() {
@@ -136,12 +137,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(controls?.selection || 'Select an authorized item', 32, 173, 704)
         context.font = '20px sans-serif'
         context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
-        button(controls?.library || 'Library', 32, 200, 344, 54, false, !controls?.['host-library'])
-        button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
-        button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
-        button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
-        button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
-        button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
+        drawnHosting = controls?.hosting === true
+        if (drawnHosting) {
+          button('Refresh eligible hosts', 32, 200, 344, 54, false, !controls?.['host-refresh'])
+          button('Next eligible member', 392, 200, 344, 54, false, !controls?.['host-target-next'])
+          button('Transfer to selected member', 32, 260, 704, 54, false, !controls?.['host-transfer'])
+          context.fillStyle = '#a6c5d8'
+          context.font = '26px sans-serif'
+          context.fillText(controls?.target || 'Choose an eligible member', 32, 355, 704)
+        } else {
+          button(controls?.library || 'Library', 32, 200, 344, 54, false, !controls?.['host-library'])
+          button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
+          button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
+          button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
+          button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
+          button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
+        }
         button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
         button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
         button('← Shared media', 32, 442, 704, 35)
@@ -278,7 +289,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting) : null
         if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'snap') state.cycleSnap()
