@@ -162,3 +162,24 @@ test('authenticated library view and parent folder pages never expose private ro
     assert.equal(JSON.stringify(children).includes(f.root), false)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('authorized catalog exposes actual MP3 tags and searches artist, album and title without changing opaque IDs', async () => {
+  const f = await fixture()
+  try {
+    const path = join(f.pc, 'music', 'track.mp3')
+    const tag = Buffer.alloc(128)
+    tag.write('TAG', 0); tag.write('Moon Garden', 3); tag.write('Silver Robots', 33); tag.write('Night Shift', 63)
+    await writeFile(path, Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), tag]))
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const result = await catalog.browse('1', 'music', { kind: 'audio', query: 'silver robots' })
+    assert.equal(result.total, 1)
+    assert.deepEqual(result.items[0].metadata, { title: 'Moon Garden', artist: 'Silver Robots', album: 'Night Shift' })
+    for (const query of ['night shift', 'MOON GARDEN', 'track.mp3']) {
+      assert.equal((await catalog.browse('1', 'music', { query })).items[0].id, result.items[0].id)
+    }
+    await assert.rejects(catalog.browse('2', 'music', { query: 'silver robots' }), /Media unavailable/)
+    f.live.delete(1)
+    await assert.rejects(catalog.browse('1', 'music', { query: 'silver robots' }), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})

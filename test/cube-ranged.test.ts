@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { newCarnage, toggleCarnage } from '../packages/cube-world/carnage.ts'
-import { newRanged, stepRanged, boltPose, interceptBolt, BOLT_TICKS, MAX_BOLTS, BOLT_STOP_Z } from '../packages/cube-world/ranged.ts'
+import { newRanged, stepRanged, boltPose, interceptBolt, shootBolt, BOLT_TICKS, MAX_BOLTS, BOLT_STOP_Z } from '../packages/cube-world/ranged.ts'
 
 test('telegraphed attacks spawn once, stay in front, and expire without forcing movement', () => {
   let game = toggleCarnage(newCarnage(4, 'relaxed'))
@@ -38,4 +38,17 @@ test('simultaneous ranged spawns respect fixed capacity and pause', () => {
   assert.equal(stepRanged(state, { ...game, tick: 151, phase: 'paused' }), state)
   const finished = stepRanged(state, { ...game, tick: 151, phase: 'finished' })
   assert.equal(finished.bolts.length, 0)
+})
+
+test('intercepts share the shot cooldown and cannot duplicate points', () => {
+  const game = { ...toggleCarnage(newCarnage(4, 'relaxed')), tick: 150 }
+  const state = { ...newRanged(), tick: 150, bolts: [{ id: 1, born: 150, x: 0, y: 0, z: 7 }] }
+  const result = shootBolt(game, state, 1)
+  assert.equal(result.game.shots, 1)
+  assert.equal(result.game.hits, 1)
+  assert.equal(result.game.score, 25)
+  assert.equal(result.game.kills, 0)
+  assert.equal(result.state.intercepted, 1)
+  assert.deepEqual(shootBolt(result.game, result.state, 1), result)
+  assert.deepEqual(shootBolt({ ...game, lastShot: 149 }, state, 1), { game: { ...game, lastShot: 149 }, state })
 })

@@ -55,3 +55,16 @@ bounded personal queue and authenticated grant path serve both clients.
 Changing the folder invalidates stale track results. Queueing never starts
 playback. Text search, named playlists, full metadata, codec fallback and
 physical headset verification remain outstanding.
+
+## Music metadata search
+
+The existing private catalog indexes bounded ID3v1 and simple ID3v2.3/2.4
+MP3 title, artist and album fields. Search matches filename or actual tags,
+and the personal player displays those fields without changing opaque IDs.
+Unsupported/malformed tags, missing tags and non-MP3 formats retain the
+filename fallback. Each catalog refresh reads at most 16,000 MP3 files and
+64 MiB of tag data, in stable path order; individual ID3v2 bodies are capped
+at 64 KiB. No cover art, arbitrary URLs or nontext frames are decoded.
+Large embedded artwork, extended headers and other unsupported variants
+may therefore omit metadata. FLAC/Vorbis/M4A tags, grouped browse views,
+global playlists and physical headset verification remain outstanding.

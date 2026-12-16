@@ -5,6 +5,8 @@ import { lstat, realpath, opendir, open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
 import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
+import { readMp3Metadata } from './mp3-metadata.ts'
+import type { MusicMetadata } from './mp3-metadata.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 
@@ -27,7 +29,7 @@ type RootConfig = {
   kinds: Kind[]
 }
 type Library = { id: string; label: string; kinds: Kind[] }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata }
 type Folder = { id: string; name: string; parentId: string | null }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number }
@@ -209,6 +211,29 @@ export class PrivateMediaCatalog {
       await walk(root.canonical, 0, null)
       // Deterministic ordering across restarts; no raw relative paths in output.
       items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
+      // Optional tag indexing has an independent I/O ceiling. Missing tags
+      // are not errors and never turn a filename into claimed metadata.
+      let tagBudget = 64 * 1024 ** 2, tagFiles = 0
+      for (const row of items) {
+        if (tagFiles >= 16000 || tagBudget < 138) break
+        if (row.item.kind !== 'audio' || extname(row.relativePath).toLowerCase() !== '.mp3') continue
+        tagFiles++
+        const target = join(root.canonical, ...row.relativePath.split('/'))
+        const same = (stat: Awaited<ReturnType<typeof lstat>>) => stat.isFile() && stat.nlink === 1 &&
+          stat.dev === row.dev && stat.ino === row.ino && stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+        await this.#verifyPath(root, target)
+        if (!same(await lstat(target))) forbidden()
+        const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+        try {
+          if (!same(await handle.stat())) forbidden()
+          const result = await readMp3Metadata(handle, row.item.bytes, tagBudget)
+          tagBudget -= result.used
+          if (!same(await handle.stat())) forbidden()
+          await this.#verifyPath(root, target)
+          if (!same(await lstat(target))) forbidden()
+          if (result.metadata) row.item.metadata = result.metadata
+        } finally { await handle.close() }
+      }
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
@@ -239,7 +264,8 @@ export class PrivateMediaCatalog {
     const query = options.query?.normalize('NFKC').toLowerCase().trim()
     const items = catalog.items.filter(item => {
       if (options.kind && item.kind !== options.kind) return false
-      if (query && !item.name.normalize('NFKC').toLowerCase().includes(query)) return false
+      if (query && ![item.name, item.metadata?.title, item.metadata?.artist, item.metadata?.album]
+        .some(value => value?.normalize('NFKC').toLowerCase().includes(query))) return false
       if (folderPath === undefined) return true
       if (!options.recursive) return item.folder === options.folderId
       const directory = catalog.byId.get(item.id)!.directory

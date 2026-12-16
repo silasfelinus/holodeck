@@ -51,3 +51,29 @@ test('metadata groups pack and asset type and never authorizes exports', () => {
   assert.throws(() => inventorySummary({ ...report, assets: [] }))
   assert.throws(() => inventorySummary({ ...report, assets: [...report.assets, report.assets[0]] }))
 })
+
+test('Fab pack directory stages original mount paths without requiring a project', () => {
+  const root = mkdtempSync(join(tmpdir(), 'holodeck-fab-'))
+  try {
+    const source = join(root, 'Sci-Fi Corridor - Low Poly Environment-2b0e86b8')
+    const work = join(root, 'work')
+    mkdirSync(join(source, 'Content', 'Low_Poly_Sci-Fi_Corridor', 'Models'), { recursive: true })
+    mkdirSync(join(source, 'Plugins'))
+    mkdirSync(work)
+    const file = join('Content', 'Low_Poly_Sci-Fi_Corridor', 'Models', 'Door.uasset')
+    writeFileSync(join(source, file), 'fixture')
+    writeFileSync(join(source, 'Plugins', 'ignore.uasset'), 'do not copy')
+    const staged = stageProject(source, work)
+    assert.equal(staged.sourceEngine, 'unknown')
+    assert.equal(staged.packageFiles, 1)
+    assert.equal(readFileSync(join(staged.folder, file), 'utf8'), 'fixture')
+    assert.equal(existsSync(join(staged.folder, 'Plugins')), false)
+    assert.equal(existsSync(join(source, 'HolodeckInventory.uproject')), false)
+    assert.throws(() => stageProject(source, source), /disjoint/)
+    const report = { schemaVersion: 1, assets: [
+      { packageName: '/Game/Low_Poly_Sci-Fi_Corridor/Models/Door', assetName: 'Door', className: 'StaticMesh', dependencies: [] },
+    ] }
+    assert.equal(candidateManifest(report).candidates[0].objectPath, '/Game/Low_Poly_Sci-Fi_Corridor/Models/Door.Door')
+    assert.equal(candidateManifest(report).candidates[0].executable, false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

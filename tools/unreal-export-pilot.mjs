@@ -79,7 +79,7 @@ export function runPilot(source, workspace, editorPath, inventoryPath, reviewPat
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     check(process.argv.length === 8,
-      'Usage: node tools/unreal-export-pilot.mjs SOURCE.uproject WORKSPACE EDITOR inventory.json review.json OBJECT_PATH')
+      'Usage: node tools/unreal-export-pilot.mjs SOURCE.uproject-or-Fab-pack-folder WORKSPACE EDITOR inventory.json review.json OBJECT_PATH')
     console.log(JSON.stringify(runPilot(...process.argv.slice(2)), null, 2))
   } catch (error) {
     console.error('Export rejected:', error.message)

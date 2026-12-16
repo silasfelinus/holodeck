@@ -37,3 +37,15 @@ export function interceptBolt(state: RangedState, id: number): RangedState {
   if (!state.bolts.some(b => b.id === id)) return state
   return { ...state, bolts: state.bolts.filter(b => b.id !== id), intercepted: state.intercepted + 1 }
 }
+
+// An intercept consumes the same cooldown as an enemy shot and counts as an
+// accurate hit. It cannot advance a wave, kill an enemy or duplicate a reward.
+export function shootBolt(game: Carnage, state: RangedState, id: number) {
+  if (game.phase !== 'running' || game.tick !== state.tick || game.tick - game.lastShot < 5) return { game, state }
+  const next = interceptBolt(state, id)
+  if (next === state) return { game, state }
+  const combo = game.combo + 1
+  return { state: next, game: { ...game, lastShot: game.tick, shots: game.shots + 1,
+    hits: game.hits + 1, combo, bestCombo: Math.max(combo, game.bestCombo),
+    score: game.score + 25 * Math.min(5, 1 + Math.floor(combo / 5)) } }
+}

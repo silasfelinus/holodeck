@@ -9,6 +9,12 @@ type Library = { id: string; label: string; kinds: string[] }
 const id = /^[0-9a-f]{64}$/
 const libraryId = /^[a-z][a-z0-9-]{0,63}$/
 const MAX_QUEUE = 200
+function musicLabel(filename: string, metadata: unknown): string {
+  if (!metadata || typeof metadata !== 'object') return filename
+  const row = metadata as Record<string, unknown>
+  const field = (key: string) => typeof row[key] === 'string' ? row[key].slice(0, 160).trim() : ''
+  return [field('title') || filename, field('artist'), field('album')].filter(Boolean).join(' · ')
+}
 function element<T extends HTMLElement>(name: string): T {
   return document.getElementById('music-' + name) as T
 }
@@ -341,7 +347,7 @@ export class MusicPanel {
       }
       for (const row of data.items) {
         if (row && id.test(row.id) && row.kind === 'audio' && typeof row.name === 'string')
-          this.tracks.push({ id: row.id, library, name: row.name })
+          this.tracks.push({ id: row.id, library, name: musicLabel(row.name, row.metadata) })
       }
       this.nextOffset = Number.isSafeInteger(data.nextOffset) &&
         data.nextOffset > this.offset ? data.nextOffset : null
