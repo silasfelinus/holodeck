@@ -97,3 +97,34 @@ transfer, publish, use with AI or relax runtime asset budgets. Mesh-definition
 triangle counts are not instance-weighted scene totals. Split and optimize
 modular kits into validated individual assets later; preserve the original
 files and verify acquired license terms first.
+
+## Executable static mesh pilot (one locally reviewed object)
+
+After reviewing the acquired pack rights and all actual export dependencies,
+add `pilotApproval` to the local review JSON with exact `objectPath`,
+`inventorySha256`, `dependencyAudit: "confirmed"` and a nonempty private audit
+`reference`. Never manufacture that record from an inventory or current listing.
+The pilot requires the existing per-pack approvals and this separate exact
+object approval. It refuses external/missing dependencies, including Engine
+and plugin references, until the dependency contract is audited separately.
+
+```powershell
+node .\tools\unreal-export-pilot.mjs 'E:\UE\cinemai\CinemAI.uproject' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\unreal-inventory-o7dNfH\inventory.json' 'D:\holodeck-work\review.json' '/Game/AlchemistsHouse/Assets/Models/Alchemist_table.Alchemist_table'
+```
+
+The runner stages a new isolated project, enables the built-in glTF exporter,
+re-scans and compares the exact registry report before loading the selected
+static mesh, and attempts GLB export at centimeter-to-meter scale. It never
+changes the source project. The scan is automatic, not another manual step.
+A registry digest binds metadata, not package bytes; license/dependency review
+must cover the actual source edition. A changed registry is a hard failure.
+The exporter uses commandlet rendering rather than NullRHI for material work;
+this may need the shared GPU to be idle. No GPU lease integration is provided
+by this local pilot. Preserve failed workspaces for diagnosis. Output is
+quarantined local GLB plus metrics/engine warnings, not a catalog admission.
+Visual material fidelity, collision, pivots, optimization, and license-safe
+browser delivery remain separate checks. No commercial assets or receipts
+should be committed. UE 5.7 API references:
+
+- https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/GLTFExporter?application_version=5.7
+- https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/GLTFExportOptions?application_version=5.7
