@@ -12,14 +12,16 @@ function contains(parent, child) {
 }
 function checkedDirectory(path) {
   if (!lstatSync(path).isDirectory() || lstatSync(path).isSymbolicLink()) throw Error('Expected ordinary directory: ' + path)
-  return realpathSync(path)
+  const real = realpathSync(path)
+  if (relative(path, real) !== '') throw Error('Redirected directory: ' + path)
+  return real
 }
 function packages(root, folder = root) {
   const files = []
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name)
     const stat = lstatSync(path)
-    if (stat.isSymbolicLink()) throw Error('Link/junction not allowed: ' + path)
+    if (stat.isSymbolicLink() || relative(path, realpathSync(path)) !== '') throw Error('Link/junction not allowed: ' + path)
     if (stat.isDirectory()) {
       // Never stage Python startup scripts or executable plugin code.
       if (entry.name.toLowerCase() !== 'python') files.push(...packages(root, path))
@@ -33,12 +35,15 @@ function packages(root, folder = root) {
 
 export function stageProject(sourceProject, workspace) {
   const project = resolve(sourceProject)
-  if (extname(project).toLowerCase() !== '.uproject' || !lstatSync(project).isFile() || lstatSync(project).isSymbolicLink()) throw Error('Expected .uproject file')
-  const source = checkedDirectory(dirname(project))
+  const stat = lstatSync(project)
+  if (stat.isSymbolicLink()) throw Error('Source links/junctions not allowed')
+  const isPack = stat.isDirectory()
+  if (!isPack && (extname(project).toLowerCase() !== '.uproject' || !stat.isFile())) throw Error('Expected .uproject file or Fab pack directory containing Content')
+  const source = checkedDirectory(isPack ? project : dirname(project))
   const content = checkedDirectory(join(source, 'Content'))
   const work = checkedDirectory(resolve(workspace))
   if (contains(source, work) || contains(work, source)) throw Error('Source and workspace must be disjoint')
-  const original = JSON.parse(readFileSync(project, 'utf8').replace(/^\uFEFF/, ''))
+  const original = isPack ? {} : JSON.parse(readFileSync(project, 'utf8').replace(/^\uFEFF/, ''))
   const files = packages(content)
   if (!files.length) throw Error('No Unreal packages found')
   const bytes = files.reduce((sum, file) => sum + file.bytes, 0)
@@ -89,14 +94,14 @@ export function candidateManifest(report) {
   inventorySummary(report)
   const allowed = new Set(['StaticMesh', 'SkeletalMesh', 'AnimSequence', 'World'])
   return { schemaVersion: 1, status: 'inventory-only', candidates: report.assets
-    .filter(row => priority.includes(row.packageName.split('/')[2]) && allowed.has(row.className))
+    .filter(row => allowed.has(row.className))
     .map(row => ({ objectPath: row.packageName + '.' + row.assetName, className: row.className,
       pack: row.packageName.split('/')[2], dependencies: row.dependencies,
       conversion: 'unreviewed', generativeAI: 'unreviewed', distribution: 'unreviewed', executable: false })) }
 }
 
 function run(args) {
-  if (args.length !== 3) throw Error('Usage: node tools/unreal-inventory.mjs <source.uproject> <existing-workspace> <UnrealEditor-Cmd.exe>')
+  if (args.length !== 3) throw Error('Usage: node tools/unreal-inventory.mjs <source.uproject-or-Fab-pack-folder> <existing-workspace> <UnrealEditor-Cmd.exe>')
   const editor = realpathSync(resolve(args[2]))
   if (basename(editor).toLowerCase() !== 'unrealeditor-cmd.exe' || !lstatSync(editor).isFile()) throw Error('Expected installed UnrealEditor-Cmd.exe')
   const staged = stageProject(args[0], args[1])

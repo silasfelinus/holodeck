@@ -15,7 +15,7 @@ def main():
     request = json.loads((project / "pilot-request.json").read_text(encoding="utf-8"))
     object_path = request["objectPath"]
     filename = request["filename"]
-    if request["schemaVersion"] != 1 or not re.fullmatch(r"/Game/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)+\.[A-Za-z0-9_]+", object_path):
+    if request["schemaVersion"] != 1 or not re.fullmatch(r"/Game/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)+\.[A-Za-z0-9_-]+", object_path):
         raise RuntimeError("Invalid reviewed object path")
     expected = hashlib.sha256(object_path.encode("utf-8")).hexdigest()[:32] + ".glb"
     if filename != expected:

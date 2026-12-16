@@ -15,7 +15,7 @@ function evidence(value) { return typeof value === 'string' && value.trim() && v
 // Registry-only shortlist. No asset loading, license grant or quality inference.
 export function samplePack(bytes, pack) {
   check(Buffer.isBuffer(bytes) && bytes.length <= 64 * 1024 ** 2, 'Expected bounded inventory bytes')
-  check(typeof pack === 'string' && /^[A-Za-z0-9_]+$/.test(pack), 'Invalid pack name')
+  check(typeof pack === 'string' && /^[A-Za-z0-9_-]+$/.test(pack), 'Invalid pack name')
   const report = JSON.parse(bytes.toString('utf8'))
   check(report?.schemaVersion === 1 && Array.isArray(report.assets) &&
     report.assets.length > 0 && report.assets.length <= 100000, 'Invalid inventory')
