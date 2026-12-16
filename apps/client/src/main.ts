@@ -380,6 +380,17 @@ async function start() {
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' placeholders'
   }
+  const sorter = document.querySelector<HTMLButtonElement>('#art-sorter')!
+  let sorterCheck = 0
+  async function refreshSorter() {
+    const check = ++sorterCheck
+    sorter.hidden = true
+    sorter.disabled = true
+    const allowed = await connection.authorizeArtSorter()
+    if (check !== sorterCheck || !allowed) return
+    sorter.hidden = false
+    sorter.disabled = false
+  }
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
   toolkit.connectMedia(sharedMedia)
@@ -387,6 +398,8 @@ async function start() {
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     voice.setAvailable(state === 'connected')
+    if (state === 'connected') void refreshSorter()
+    else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
@@ -404,6 +417,18 @@ async function start() {
     chatSend.disabled = busy || !current
   }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
     event => voice.receive(event), code => voice.error(code))
+  sorter.addEventListener('click', async () => {
+    if (sorter.disabled || sorter.hidden) return
+    const check = ++sorterCheck
+    sorter.disabled = true
+    const allowed = await connection.authorizeArtSorter()
+    if (check !== sorterCheck) return
+    if (!allowed) { sorter.hidden = true; return }
+    // Leave the shared scene before navigating to the actual private source UI.
+    // The source uses its own session; no token, archive state or opener is sent.
+    connection.disconnect()
+    window.location.assign('https://kindrobots.org/butterfly-gallery')
+  })
   chatForm.addEventListener('submit', event => {
     event.preventDefault()
     try {
