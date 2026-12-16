@@ -33,6 +33,44 @@ def solid(w, h, depth, radius, x, y, z, material, name):
             "depth": depth, "center": (x, y, z), "material": material}
 
 
+def ellipsoid(rx, ry, rz, x, y, z, material, name, tilt=0):
+    """Low-poly organic volume; radii in meters, tilt around Z in degrees."""
+    return {"name": name, "radii": (rx, ry, rz), "center": (x, y, z),
+            "material": material, "tilt": tilt}
+
+
+def organic_triangles(part):
+    rx, ry, rz = part["radii"]
+    cx, cy, cz = part["center"]
+    angle = math.radians(part["tilt"])
+    co, si = math.cos(angle), math.sin(angle)
+    segments, bands = 16, 8
+
+    def point(theta, phi):
+        x = rx * math.sin(theta) * math.cos(phi)
+        y = ry * math.cos(theta)
+        z = rz * math.sin(theta) * math.sin(phi)
+        return (cx + co*x - si*y, cy + si*x + co*y, cz + z)
+
+    def face(a, b, c):
+        u = tuple(b[i]-a[i] for i in range(3))
+        v = tuple(c[i]-a[i] for i in range(3))
+        n = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+        length = math.sqrt(sum(k*k for k in n))
+        return (a, b, c), tuple(k/length for k in n)
+
+    rings = [[point(math.pi*i/bands, math.tau*j/segments) for j in range(segments)]
+             for i in range(1, bands)]
+    top, bottom = point(0, 0), point(math.pi, 0)
+    for j in range(segments):
+        k = (j+1) % segments
+        yield face(top, rings[0][k], rings[0][j])
+        for a, b in zip(rings, rings[1:]):
+            yield face(a[j], a[k], b[k])
+            yield face(a[j], b[k], b[j])
+        yield face(bottom, rings[-1][j], rings[-1][k])
+
+
 def modules():
     # Y up, front +Z, ground pivot at (0,0,0), 3 m wall/portal pitch.
     return {
@@ -68,10 +106,26 @@ def modules():
                   solid(.24, 1.68, .24, .10, 0, .94, 0, "teal", "stem"),
                   solid(.78, .74, .54, .33, 0, 1.99, 0, "ivory", "petal-shell"),
                   solid(.49, .49, .12, .22, 0, 1.99, .28, "mint", "luminous-core")],
+        "pod-seat": [ellipsoid(.43, .14, .43, 0, .14, 0, "ink", "foot"),
+                     ellipsoid(.50, .19, .46, 0, .34, 0, "teal", "seed-shell"),
+                     ellipsoid(.43, .13, .38, 0, .48, .08, "coral", "cushion"),
+                     ellipsoid(.48, .46, .17, 0, .83, -.31, "ivory", "petal-back")] + [
+                     ellipsoid(.13, .18, .35, x, .60, .04, "teal", name)
+                     for x, name in [(-.41, "left-arm"), (.41, "right-arm")]],
+        "seed-planter": [ellipsoid(.34, .25, .34, 0, .25, 0, "teal", "seed-vessel"),
+                         ellipsoid(.26, .08, .26, 0, .47, 0, "ink", "soil"),
+                         ellipsoid(.07, .35, .07, 0, .79, 0, "teal", "stem"),
+                         ellipsoid(.14, .31, .09, -.19, .80, .01, "mint", "left-leaf", 42),
+                         ellipsoid(.14, .31, .09, .19, .91, .02, "mint", "right-leaf", -42),
+                         ellipsoid(.16, .23, .16, 0, 1.20, 0, "violet", "bud"),
+                         ellipsoid(.08, .11, .08, 0, 1.32, .12, "gold", "bud-core")],
     }
 
 
 def triangles(part):
+    if "radii" in part:
+        yield from organic_triangles(part)
+        return
     # Rotate floor geometry +90 degrees around X about its own center.
     # Rotate normals identically, preserving winding and meter units.
     if not part.get("floor"):
@@ -160,6 +214,14 @@ def nexus_layout():
     ]
 
 
+def lounge_layout():
+    """Keep the architectural study unchanged; furnish a separate variation."""
+    return nexus_layout() + [
+        ("pod-seat", -3, 0, 2.5, 1), ("pod-seat", 3, 0, 2.5, -1),
+        ("seed-planter", -3.5, 0, -3.2), ("seed-planter", 3.5, 0, -3.2),
+    ]
+
+
 def build(output):
     """New staging directory only; no writes to existing assets or catalog."""
     output.mkdir(parents=False, exist_ok=False)
@@ -167,6 +229,7 @@ def build(output):
     plans = {name: [(name,0,0,0)] for name in parts}
     plans["assembly"] = [("wall", -3,0,0), ("portal",0,0,0), ("wall",3,0,0), ("terminal",2,0,1)]
     plans["nexus-port"] = nexus_layout()
+    plans["nexus-lounge"] = lounge_layout()
     receipts = []
     for name, placements in plans.items():
         data = glb(parts, placements)
