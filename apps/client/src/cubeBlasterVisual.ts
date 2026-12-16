@@ -1,12 +1,12 @@
-import { Color3, MeshBuilder, StandardMaterial, TransformNode } from '@babylonjs/core'
-import type { Mesh, Scene, WebXRDefaultExperience } from '@babylonjs/core'
+import { Color3, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import type { Scene, WebXRDefaultExperience } from '@babylonjs/core'
 
 // Two small original arcade energy emitters, not controller replacement
 // input devices. Controller target rays remain the only hit source.
 export class CubeBlasterVisual {
   private roots: Record<'left' | 'right', TransformNode>
   private materials: StandardMaterial[] = []
-  private meshes: Mesh[] = []
+  private ray = new Ray(Vector3.Zero(), Vector3.Forward())
   constructor(scene: Scene) {
     const material = (name: string, color: string) => {
       const m = new StandardMaterial(name, scene)
@@ -30,7 +30,6 @@ export class CubeBlasterVisual {
         mesh.position.set(0, y, z)
         mesh.material = m
         mesh.isPickable = false
-        this.meshes.push(mesh)
       }
       const accent = hand === 'left' ? left : right
       add('energy-body', 0.08, 0.08, 0.14, -0.025, 0.08, shell)
@@ -46,9 +45,15 @@ export class CubeBlasterVisual {
       const input = enabled && (hand === 'both' || hand === side)
         ? xr?.input.controllers.find(c => c.inputSource.handedness === side &&
           c.inputSource.targetRayMode === 'tracked-pointer') : undefined
-      root.parent = input?.pointer ?? null
       root.setEnabled(!!input)
-      if (input) count++
+      if (input) {
+        // Copy the tracked pose rather than parenting to a controller that
+        // may be disposed on disconnect or when the XR session ends.
+        input.getWorldPointerRayToRef(this.ray)
+        root.position.copyFrom(this.ray.origin)
+        root.lookAt(this.ray.origin.add(this.ray.direction))
+        count++
+      }
     }
     for (const mat of this.materials.slice(1)) mat.emissiveColor = mat.diffuseColor.scale(reduced ? 0.08 : 0.3)
     return count
@@ -59,6 +64,5 @@ export class CubeBlasterVisual {
       root.dispose()
     }
     for (const material of this.materials) material.dispose()
-    this.meshes = []
   }
 }

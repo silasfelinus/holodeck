@@ -428,6 +428,20 @@ try {
   await xrPage.locator('#cube-enter').click()
   assert.equal(await xrPage.locator('#cube-panel').isVisible(), false)
   console.log('PASS Quest emulator stationary Cube World grip start, native trigger hit and system exit')
+  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-mode').selectOption('carnage')
+  await xrPage.locator('#cube-hand').selectOption('right')
+  await xrPage.waitForFunction(() => !document.querySelector('#cube-vr')?.disabled)
+  await xrPage.locator('#cube-vr').click()
+  await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.xr === 'active' &&
+    document.querySelector('#cube-panel')?.dataset.blasters === '1')
+  await xrPage.evaluate(() => window.__holodeckTestSession.end())
+  await xrPage.waitForFunction(() => !document.querySelector('#cube-panel')?.dataset.xr &&
+    document.querySelector('#cube-panel')?.dataset.blasters === '0')
+  await xrPage.locator('#cube-mode').selectOption('practice')
+  await xrPage.locator('#cube-hand').selectOption('both')
+  await xrPage.locator('#cube-enter').click()
+  console.log('PASS Quest emulator selected-hand energy emitter and system exit cleanup')
   await joinRoom(xrPage)
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')

@@ -90,3 +90,7 @@ controller rays or create additional collision targets. Models are pooled once
 per arena and disposed before the XR experience. Desktop practice retains its
 existing pointer and keyboard aiming. Physical controller fit and performance
 remain part of the final playtest evidence.
+
+The emitters copy controller target-ray poses rather than parenting to transient
+controller nodes, avoiding accidental disposal on controller disconnect or XR
+exit. The Quest emulator test checks the selected-hand emitter and exit cleanup.
