@@ -628,9 +628,15 @@ try {
   }
   assert.deepEqual(xrErrors, [])
   console.log('PASS emulated Quest 2 immersive render, tracked pose, exit/re-entry and desktop recovery')
+  await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
+  await page.locator('#cube-enter').click()
+  await page.locator('#cube-toggle').click()
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'running')
   await roomService.close()
   roomService = undefined
   await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
+  await page.locator('#cube-panel').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('#cube-enter').isDisabled(), true)
   assert.equal(await page.locator('#world').getAttribute('data-tool-object-count'), '0')
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
