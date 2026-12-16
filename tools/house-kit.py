@@ -43,7 +43,7 @@ def modules():
                  solid(.34, .82, .10, .15, 0, 1.47, .31, "violet", "seed-core")],
         "portal": [solid(.58, 2.96, .52, .24, x, 1.50, 0, "teal", side)
                    for x, side in [(-1.19, "left"), (1.19, "right")]] + [
-                   solid(2.98, .54, .52, .25, 0, 2.71, 0, "ink", "lintel"),
+                   solid(2.98, .54, .56, .25, 0, 2.71, 0, "ink", "lintel"),
                    solid(1.72, .20, .10, .085, 0, 2.71, .30, "gold", "header-light")] + [
                    solid(.18, 1.66, .09, .08, x, 1.45, .30, "mint", name)
                    for x, name in [(-1.19, "left-seam"), (1.19, "right-seam")]],
@@ -60,8 +60,8 @@ def modules():
                    solid(.20, 1.25, .08, .085, 0, 1.48, .31, "mint", "status-vein")],
         "window": [solid(.42, 2.96, .30, .18, x, 1.50, 0, "teal", side)
                    for x, side in [(-1.28, "left"), (1.28, "right")]] + [
-                   solid(2.98, .90, .32, .22, 0, .47, 0, "ink", "base"),
-                   solid(2.98, .42, .32, .19, 0, 2.77, 0, "teal", "header"),
+                   solid(2.96, .90, .32, .22, 0, .47, 0, "ink", "base"),
+                   solid(2.96, .42, .32, .19, 0, 2.77, 0, "teal", "header"),
                    solid(2.10, .12, .09, .05, 0, .78, .19, "mint", "sill-light"),
                    solid(2.10, .12, .09, .05, 0, 2.75, .19, "gold", "header-light")],
         "light": [solid(.66, .16, .60, .07, 0, .08, 0, "ink", "foot"),

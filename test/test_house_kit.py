@@ -79,6 +79,17 @@ class HouseKitTests(unittest.TestCase):
                             min(py+y for _,py in p["profile"]) >= 2.4)
 
 
+    def test_frame_joint_surface_offsets(self):
+        parts = kit.modules()
+        for module, rails in [("portal", ("lintel",)), ("window", ("base", "header"))]:
+            by_name = {p["name"]: p for p in parts[module]}
+            for rail in rails:
+                beam, post = by_name[rail], by_name["right"]
+                self.assertGreater(abs(beam["depth"] - post["depth"]), .01)
+                beam_edge = max(x for x,_ in beam["profile"]) + beam["center"][0]
+                post_edge = max(x for x,_ in post["profile"]) + post["center"][0]
+                self.assertGreater(abs(beam_edge - post_edge), .005)
+
     def test_nexus_grid_rotations_and_clearance(self):
         parts = kit.modules()
         floor = [v for p in parts["floor"] for face, _ in kit.triangles(p) for v in face]
