@@ -1,7 +1,7 @@
 // Private asset-vault inventory and resumable GLB intake. No engine or AI execution.
-import { createHash } from 'node:crypto'
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, linkSync, unlinkSync, mkdtempSync, rmSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, linkSync, mkdtempSync, rmSync } from 'node:fs'
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { inspectFile } from './inspect-glb.mjs'
 
@@ -22,12 +22,13 @@ function inside(a, b) {
   const rel = relative(a, b)
   return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
 }
+function samePath(a, b) { return relative(a, b) === '' }
 function directory(path) {
   const abs = resolve(path)
   const stat = lstatSync(abs)
-  check(stat.isDirectory() && !stat.isSymbolicLink() && realpathSync(abs) === abs,
+  check(stat.isDirectory() && !stat.isSymbolicLink() && samePath(realpathSync(abs), abs),
     'Expected ordinary directory: ' + abs)
-  return abs
+  return realpathSync(abs)
 }
 function atomicNew(path, value) {
   const scratch = mkdtempSync(join(dirname(path), '.intake-'))
@@ -36,12 +37,12 @@ function atomicNew(path, value) {
     writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })
     try { linkSync(temp, path) } catch (error) { if (error.code !== 'EEXIST') throw error }
   } finally { rmSync(scratch, { recursive: true, force: true }) }
-  return JSON.parse(readFileSync(path, 'utf8'))
+  return readMarker(path)
 }
 function readMarker(path) {
   const stat = lstatSync(path)
   check(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 128 * 1024 &&
-    realpathSync(path) === path, 'Invalid local intake receipt')
+    samePath(realpathSync(path), path), 'Invalid local intake receipt')
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 function statKey(file, stat) {
@@ -66,7 +67,7 @@ export function scanVault(fab, project, workspace, { limit = 25 } = {}) {
       const path = join(folder, entry.name)
       const stat = lstatSync(path)
       const rel = relative(root.path, path).split(sep).join('/')
-      if (stat.isSymbolicLink() || realpathSync(path) !== path) {
+      if (stat.isSymbolicLink() || !samePath(realpathSync(path), path)) {
         skipped.push({ root: root.id, path: rel, reason: 'link-or-redirect' }); continue
       }
       if (stat.isDirectory()) {
@@ -120,7 +121,7 @@ export function scanVault(fab, project, workspace, { limit = 25 } = {}) {
       newGlbInspections: inspected, uniqueInspectedGlbs: seen.size,
       pendingGlbs: rows.filter(r => r.inspection?.status === 'pending').length,
       rejectedGlbs: rows.filter(r => r.inspection?.status === 'rejected').length } }
-  const output = join(work, 'vault-inventory-' + Date.now() + '-' + process.pid + '.json')
+  const output = join(work, 'vault-inventory-' + randomUUID() + '.json')
   writeFileSync(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' })
   return { output, report }
 }
@@ -148,7 +149,7 @@ export function stageReviewedGlb(inventoryPath, reviewPath, workspace) {
     const root = roots.get(item.root)
     check(root && typeof item.path === 'string' && !isAbsolute(item.path), 'Invalid source locator')
     const source = resolve(root, item.path)
-    check(inside(root, source) && realpathSync(source) === source &&
+    check(inside(root, source) && samePath(realpathSync(source), source) &&
       lstatSync(source).isFile() && !lstatSync(source).isSymbolicLink(), 'Source redirected')
     const metrics = inspectFile(source, { sourceBundle: true })
     check(metrics.sha256 === item.sha256, 'Reviewed source bytes changed')
@@ -175,7 +176,7 @@ export function stageReviewedGlb(inventoryPath, reviewPath, workspace) {
       } finally { rmSync(scratch, { recursive: true, force: true }) }
     }
     check(lstatSync(model).isFile() && !lstatSync(model).isSymbolicLink() &&
-      realpathSync(model) === model && inspectFile(model, { sourceBundle: true }).sha256 === item.sha256,
+      samePath(realpathSync(model), model) && inspectFile(model, { sourceBundle: true }).sha256 === item.sha256,
       'Existing candidate bytes conflict')
     const provenance = { root: item.root, path: item.path, evidence: item.evidence,
       conversion: item.conversion, privateBrowserDelivery: item.privateBrowserDelivery }
