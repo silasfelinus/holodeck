@@ -61,3 +61,14 @@ checks as the flat controls. Viewers cannot browse or host through this page.
 The tablet never creates a separate playback grant or transfers credentials.
 Host transfer and text search still use the flat panel; physical controller
 and playback validation remain separate from hit-region and synthetic CI.
+
+## Headset host handoff
+
+Once a shared session is active, the Browse / host page replaces catalog
+buttons with explicit eligible-member refresh, target cycling and transfer.
+The local tablet shows only the current server-provided eligible member list.
+The actual transfer uses the existing session/revision/peer command and
+server-side reauthorization; no viewer gains host authority from a UI action.
+Targets clear after transfer requests and revision changes. Hit routing uses
+the last drawn mode, and activation rechecks current permission. Physical
+controller testing and headset text search remain outstanding.
