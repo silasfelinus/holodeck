@@ -205,3 +205,24 @@ Do not upload source inventories or models to Git.
 
 The private household scope removes the need to design a public distribution
 pipeline now, but does not override acquired pack restrictions or NoAI.
+
+## Direct Fab pack intake
+
+The owner verified `E:\Fab` downloads contain `Content/<original mount>`.
+Use the pack directory itself instead of a `.uproject` path. Only package
+files under its Content root are copied into a new isolated workspace; the
+original mount names are preserved, including hyphens. No launcher import,
+source mutation, plugin/config copying or license approval. Candidate manifests
+now include all supported registry asset classes, not just priority packs;
+priority still controls inventory summary ordering.
+
+```powershell
+node .\tools\unreal-inventory.mjs 'E:\Fab\Stylized - Clay Forest Village Pack-d2b0d6d6' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+```
+
+The same pack folder is accepted by the existing static export pilot after
+reviewing the exact registry inventory, acquired rights and object dependency
+audit. Unresolved cross-pack, Engine and plugin dependencies remain blocked.
+No automatic merging of different packs or copying the entire vault. Animated
+meshes and batch conversion remain subsequent steps. Each attempt retains its
+isolated workspace; account for disk usage before larger runs.

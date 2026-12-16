@@ -64,3 +64,15 @@ test('skeletal meshes remain blocked despite a reviewed pack', () => {
   assert.equal(entry.status, 'blocked')
   assert.match(entry.reasons.join(' '), /static meshes/)
 })
+
+test('reviewed non-priority Fab mounts including hyphens are eligible without renaming', () => {
+  const pack = 'Low_Poly_Sci-Fi_Corridor'
+  const path = '/Game/' + pack + '/Models/Door'
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, assets: [
+    { packageName: path, assetName: 'Door', className: 'StaticMesh', dependencies: [] },
+  ] }))
+  const review = { schemaVersion: 1, inventorySha256: createHash('sha256').update(bytes).digest('hex'),
+    packs: [{ pack, conversion: 'allowed', privateBrowserDelivery: 'allowed', evidence: 'Synthetic only' }] }
+  assert.equal(planStaticMeshExports(bytes, review, [path + '.Door']).entries[0].status, 'eligible-for-export-review')
+  assert.equal(planStaticMeshExports(bytes, { ...review, packs: [] }, [path + '.Door']).entries[0].status, 'blocked')
+})

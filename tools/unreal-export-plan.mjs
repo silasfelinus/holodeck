@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { candidateManifest } from './unreal-inventory.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-const packagePath = /^\/Game\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_]+)+$/
-const safeName = /^[A-Za-z0-9_]+$/
+const packagePath = /^\/Game\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+$/
+const safeName = /^[A-Za-z0-9_-]+$/
 const decisions = ['allowed', 'denied', 'unreviewed']
 function check(condition, message) {
   if (!condition) throw Error(message)
@@ -40,7 +40,7 @@ export function planStaticMeshExports(bytes, review, selected) {
   const candidates = new Map(manifest.candidates.map(row => [row.objectPath, row]))
   const entries = selected.map(objectPath => {
     const candidate = candidates.get(objectPath)
-    check(candidate, 'Unknown or non-priority candidate: ' + objectPath)
+    check(candidate, 'Unknown candidate: ' + objectPath)
     const reasons = new Set()
     const visited = new Set()
     const reviewedPacks = new Set()
