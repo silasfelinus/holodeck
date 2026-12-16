@@ -17,6 +17,10 @@ export class VoicePanel {
   private joinButton = el<HTMLButtonElement>('voice-join')
   private talkButton = el<HTMLButtonElement>('voice-talk')
   private muteButton = el<HTMLButtonElement>('voice-mute')
+  private microphone = el<HTMLSelectElement>('voice-microphone')
+  private refreshDevices = el<HTMLButtonElement>('voice-refresh-devices')
+  private deviceStatus = el<HTMLElement>('voice-device-status')
+  private deviceRequest = 0
   private status = el<HTMLElement>('voice-status')
   private panel = el<HTMLElement>('voice-panel')
   private muted = false
@@ -59,11 +63,17 @@ export class VoicePanel {
       }
       this.update()
     })
+    this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
   }
   setAvailable(value: boolean) {
     this.available = value
-    if (!value) this.stop(false)
+    if (!value) {
+      this.stop(false)
+      this.deviceRequest++
+      this.microphone.replaceChildren(new Option('System default', ''))
+      this.deviceStatus.textContent = ''
+    }
     this.update()
   }
   private update(message?: string) {
@@ -71,6 +81,8 @@ export class VoicePanel {
     this.joinButton.textContent = this.stream || this.joining ? 'Leave voice' : 'Join voice'
     this.talkButton.disabled = !this.self
     this.muteButton.disabled = !this.self
+    this.microphone.disabled = !this.available || !!this.stream || this.joining
+    this.refreshDevices.disabled = !this.available || this.joining || !navigator.mediaDevices?.enumerateDevices
     this.muteButton.textContent = this.muted ? 'Unmute audio' : 'Mute audio'
     const connected = [...this.remotes.values()].filter(remote => remote.connection.connectionState === 'connected').length
     this.panel.dataset.connected = String(connected)
@@ -81,6 +93,32 @@ export class VoicePanel {
     else if (this.self) this.status.textContent = connected + ' voice peer(s) connected · hold to talk'
     else this.status.textContent = 'Voice off · join explicitly'
   }
+  private async listMicrophones() {
+    if (!this.available || !navigator.mediaDevices?.enumerateDevices) return
+    const request = ++this.deviceRequest
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      if (!this.available || request !== this.deviceRequest) return
+      const chosen = this.microphone.value
+      const options = [new Option('System default', '')]
+      const seen = new Set(['', 'default'])
+      for (const device of devices) {
+        if (device.kind !== 'audioinput' || seen.has(device.deviceId)) continue
+        seen.add(device.deviceId)
+        options.push(new Option(device.label || 'Microphone ' + options.length, device.deviceId))
+      }
+      if (chosen && !seen.has(chosen)) {
+        options.push(new Option('Selected microphone unavailable', chosen))
+      }
+      this.microphone.replaceChildren(...options)
+      this.microphone.value = chosen
+      this.deviceStatus.textContent = chosen && !seen.has(chosen)
+        ? 'Choose another microphone before joining.'
+        : 'Leave voice before changing microphone. Device names depend on browser permission.'
+    } catch {
+      if (request === this.deviceRequest && this.available) this.deviceStatus.textContent = 'Microphone list unavailable.'
+    }
+  }
   private async join() {
     if (!this.available || this.stream || this.joining) return
     if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
@@ -90,10 +128,19 @@ export class VoicePanel {
     const generation = ++this.generation
     this.update()
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      const selected = this.microphone.value
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: selected ? { deviceId: { exact: selected } } : true, video: false,
+      })
       for (const track of stream.getTracks()) track.enabled = false
       if (this.generation !== generation || !this.available) { stream.getTracks().forEach(track => track.stop()); return }
       this.stream = stream
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener('ended', () => {
+          if (this.stream === stream) this.error('Microphone disconnected; choose a device and rejoin')
+        }, { once: true })
+      }
+      void this.listMicrophones()
       if (!this.send({ type: 'voice-join' })) throw Error('Room unavailable')
       this.joinTimer = window.setTimeout(() => {
         if (generation === this.generation && !this.self) this.error('Voice join timed out')

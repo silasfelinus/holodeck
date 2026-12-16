@@ -50,6 +50,9 @@
           <p class="hint">Live members only. No saved history.</p>
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
             <p class="hint">LAN voice shares network connection details with opted-in room peers. No recording. Hold to talk.</p>
+            <div class="chat-mutes"><select id="voice-microphone" aria-label="Microphone" disabled><option value="">System default</option></select>
+              <button id="voice-refresh-devices" type="button" disabled>Refresh microphones</button></div>
+            <p id="voice-device-status" role="status" class="hint"></p>
             <div class="chat-mutes"><button id="voice-join" type="button" disabled>Join voice</button>
               <button id="voice-talk" type="button" aria-pressed="false" disabled>Hold to talk</button>
               <button id="voice-mute" type="button" disabled>Mute audio</button></div>
