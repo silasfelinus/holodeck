@@ -53,3 +53,29 @@ delivery remain the authority for future verified asset registration.
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/AssetRegistry?application_version=5.7
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/AssetRegistryDependencyOptions?application_version=5.7
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python
+
+
+## Static mesh export planning (local, non-executable)
+
+Retain the exact inventory.json bytes. Create a local-only review.json with
+schemaVersion 1, inventorySha256 (SHA-256 of the inventory file), and packs: an
+array of records with pack (exact top-level folder), evidence (private acquired
+edition/license review reference), conversion and privateBrowserDelivery
+(allowed, denied or unreviewed). Verify both permissions; recording review is
+not a license grant. NoAI remains separate; no AI processing is authorized.
+Create selection.json as an array of exact candidate objectPath strings, at most
+100. Start with one static prop.
+
+```powershell
+(Get-FileHash .\inventory.json -Algorithm SHA256).Hash.ToLowerInvariant()
+node D:\code\holodeck\tools\unreal-export-plan.mjs .\inventory.json .\review.json .\selection.json .\export-plan.json
+```
+
+The planner walks all registry dependencies, including cross-pack dependencies
+and cycles; absent, external or unreviewed packages block the candidate. Output
+names are derived from object paths and existing reports are never overwritten.
+Eligible-for-export-review means metadata checks passed, not complete rights or
+dependency clearance. Engine/plugin packages need a separate audited contract;
+skeletal meshes, animation and worlds remain blocked. This non-executable plan
+never invokes Unreal, queues, registers, transfers or publishes assets. Do not
+commit local review evidence, inventory or plan outputs.
