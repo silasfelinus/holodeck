@@ -162,6 +162,8 @@ try {
     assert.equal(await page.locator('#session-token').inputValue(), '')
     assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
     assert.equal(await page.locator('#world').getAttribute('data-room-objects'), '1')
+    if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter').waitFor({ state: 'visible' })
+    else assert.equal(await page.locator('#art-sorter').isVisible(), false)
     await page.locator('.connection summary').click()
   }
 

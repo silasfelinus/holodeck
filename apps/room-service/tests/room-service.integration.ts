@@ -394,3 +394,27 @@ test('voice signaling requires same-room explicit consent and removes departed p
     await rm(root, { recursive: true, force: true })
   }
 })
+
+
+test('Art Sorter handoff is current human Admin only and returns no archive data', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-art-sorter-'))
+  const run = await launch(root)
+  const path = '/rooms/' + ROOM + '/art-sorter'
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const result = await run.post(path, 1)
+    assert.equal(result.status, 200)
+    assert.deepEqual(await result.json(), { destination: 'art-sorter' })
+    assert.equal(result.headers.get('cache-control'), 'no-store')
+    for (const actor of [2, 3, 4]) assert.equal((await run.post(path, actor)).status, 403)
+    assert.equal((await run.post(path, 1, { url: 'https://foreign.test' })).status, 400)
+    assert.equal((await run.post(path, 1, {}, 'https://foreign.test')).status, 403)
+    assert.equal((await run.post('/rooms/' + OTHER + '/art-sorter', 1)).status, 404)
+    active.delete(1)
+    assert.equal((await run.post(path, 1)).status, 403)
+  } finally {
+    active.add(1)
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

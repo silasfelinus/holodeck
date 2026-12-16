@@ -426,7 +426,7 @@ export function createRoomService(options: Options) {
       return
     }
     if (req.method !== 'POST' || closing) { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/ticket$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -446,6 +446,14 @@ export function createRoomService(options: Options) {
       exact(await readBody(req), [])
       const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
       await store(session).read(roomId, actor.id)
+      if (match![2] === 'art-sorter') {
+        // Never return artwork, archive identifiers, credentials or an arbitrary URL.
+        // A fresh human Admin check is required even for an existing room owner.
+        const fresh = await authenticate(bearer)
+        if (!actor.admin || !fresh.admin || fresh.id !== actor.id) fail('forbidden', 'Admin Art Sorter required')
+        respond(res, 200, { destination: 'art-sorter' })
+        return
+      }
       expireTickets()
       if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
       const ticket = randomBytes(32).toString('base64url')
