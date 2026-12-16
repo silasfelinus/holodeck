@@ -1,0 +1,21 @@
+.nexus-authoring {
+  width: min(1200px, 100%); margin: auto; padding: 16px;
+  display: grid; gap: 12px; box-sizing: border-box;
+}
+.nexus-authoring header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nexus-authoring h1, .nexus-authoring h2, .nexus-authoring p { margin: 0; }
+.nexus-kicker { font-size: 12px; letter-spacing: .12em; color: #7ddbc9; }
+.nexus-authoring a { color: #a0e6e2; }
+.nexus-note { color: #b1bdcc; font-size: .9rem; }
+.nexus-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.nexus-controls label { display: grid; gap: 5px; }
+.nexus-controls select, .nexus-controls button { min-height: 40px; }
+.nexus-stage { min-width: 0; overflow: hidden; border: 1px solid #48617a; border-radius: 10px; }
+#hub-world { width: 100%; height: min(56vh, 570px); min-height: 260px; display: block; touch-action: none; }
+.nexus-info { display: grid; gap: 6px; }
+.nexus-info p { color: #b9c9db; }
+@media (max-width: 600px) {
+  .nexus-authoring { padding: 10px; }
+  .nexus-controls label { flex: 1 1 120px; min-width: 0; }
+  .nexus-controls select { width: 100%; }
+}
