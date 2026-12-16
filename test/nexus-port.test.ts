@@ -73,7 +73,7 @@ test('large screens have distinct dimensions, facing and seated viewing position
     const distance = Math.hypot(delta[0]!, delta[2]!)
     assert.ok(distance >= 2 && distance <= 5)
     assert.ok(delta.reduce((sum, v, i) => sum + v * screen.normal[i]!, 0) > 0)
-    assert.equal(screen.width / screen.height, 16 / 9)
+    assert.ok(Math.abs(screen.width / screen.height - 16 / 9) < 1e-9)
     for (const i of [0, 2]) {
       assert.ok(screen.center[i]! >= display.bounds.min[i]! && screen.center[i]! <= display.bounds.max[i]!)
       assert.ok(screen.seatedEye[i]! >= seat.bounds.min[i]! && screen.seatedEye[i]! <= seat.bounds.max[i]!)
