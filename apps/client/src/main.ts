@@ -383,6 +383,7 @@ async function start() {
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
   toolkit.connectMedia(sharedMedia)
+  toolkit.connectMusic(music)
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     voice.setAvailable(state === 'connected')

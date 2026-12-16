@@ -3,14 +3,24 @@ import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music'
+export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
+export type MusicTabletState = Record<MusicTabletAction, boolean> & { title: string; status: string; paused: boolean; muted: boolean }
+export type MusicTabletControls = {
+  snapshot(): MusicTabletState
+  activate(action: MusicTabletAction): void
+}
+export function isMusicTabletAction(action: unknown): action is MusicTabletAction {
+  return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
+    action === 'music-mute' || action === 'music-back' || action === 'music-forward'
+}
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & { status: string; muted: boolean }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
 }
-export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | LookId
+export type TabletAction = TabletPage | 'snap' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAction | null {
@@ -27,6 +37,16 @@ export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAc
     if (inside(392, 305, 344, 85)) return 'monochrome'
     return null
   }
+  if (page === 'music') {
+    if (inside(32, 200, 344, 65)) return 'music-previous'
+    if (inside(392, 200, 344, 65)) return 'music-next'
+    if (inside(32, 280, 344, 65)) return 'music-play'
+    if (inside(392, 280, 344, 65)) return 'music-mute'
+    if (inside(32, 360, 344, 65)) return 'music-back'
+    if (inside(392, 360, 344, 65)) return 'music-forward'
+    if (inside(32, 435, 704, 42)) return 'media'
+    return null
+  }
   if (page === 'media') {
     if (inside(32, 200, 344, 65)) return 'join'
     if (inside(392, 200, 344, 65)) return 'leave'
@@ -34,6 +54,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number): TabletAc
     if (inside(392, 280, 344, 65)) return 'pause'
     if (inside(32, 360, 344, 65)) return 'enable'
     if (inside(392, 360, 344, 65)) return 'mute'
+    if (inside(32, 435, 704, 42)) return 'music'
     return null
   }
   if (page === 'comfort') return inside(32, 180, 704, 196) ? 'snap' : null
