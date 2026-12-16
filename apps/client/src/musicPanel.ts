@@ -2,6 +2,7 @@ import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
 import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
 import type { MusicPreferences } from './musicPreferences'
+import type { MusicTabletAction, MusicTabletState } from './toolkitState'
 
 type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
@@ -101,6 +102,37 @@ export class MusicPanel {
     })
     for (const event of ['play', 'pause', 'ended']) this.audio.addEventListener(event, () => this.controls())
     this.controls()
+  }
+
+  // The XR tablet is a private view/controller of this same player. No
+  // room commands, grants or catalog IDs cross the tablet boundary.
+  snapshot(): MusicTabletState {
+    const ready = this.available && !!this.credentials
+    const seekable = ready && !!this.playback && !this.pending &&
+      Number.isFinite(this.audio.duration) && this.audio.duration > 0
+    return {
+      title: ready ? this.title.textContent || 'Nothing playing' : 'Private music unavailable',
+      status: ready ? this.status.textContent || 'Choose tracks in the music panel' : 'Join a private room',
+      paused: !ready || this.audio.paused, muted: ready && this.audio.muted,
+      'music-play': ready && !this.play.disabled,
+      'music-previous': ready && !this.previous.disabled,
+      'music-next': ready && !this.next.disabled,
+      'music-mute': ready,
+      'music-back': seekable && this.audio.currentTime > 0,
+      'music-forward': seekable && this.audio.currentTime < this.audio.duration,
+    }
+  }
+
+  activate(action: MusicTabletAction) {
+    if (!this.snapshot()[action]) return
+    if (action === 'music-play') this.play.click()
+    else if (action === 'music-previous') this.previous.click()
+    else if (action === 'music-next') this.next.click()
+    else if (action === 'music-mute') this.audio.muted = !this.audio.muted
+    else {
+      const delta = action === 'music-back' ? -15 : 15
+      this.audio.currentTime = Math.max(0, Math.min(this.audio.duration, this.audio.currentTime + delta))
+    }
   }
 
   private message(value: string) { this.status.textContent = value }

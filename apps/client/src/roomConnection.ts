@@ -44,6 +44,26 @@ export class RoomConnection {
     private readonly voice: (event: VoiceEvent | null) => void = () => {},
     private readonly voiceError: (code: string) => void = () => {}) {}
 
+  async authorizeArtSorter(): Promise<boolean> {
+    const credentials = this.credentials
+    const socket = this.socket
+    const generation = this.generation
+    if (!credentials || !this.revision || !socket || socket.readyState !== WebSocket.OPEN) return false
+    try {
+      const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/art-sorter', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) return false
+      const body = await response.json()
+      return generation === this.generation && socket === this.socket &&
+        socket.readyState === WebSocket.OPEN && this.revision > 0 &&
+        body?.destination === 'art-sorter' && Object.keys(body).length === 1
+    } catch { return false }
+  }
+
   sendVoice(command: VoiceCommand): boolean {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false

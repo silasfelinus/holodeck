@@ -7,6 +7,16 @@ import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packag
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
+function cycle(select: HTMLSelectElement, direction: -1 | 1) {
+  if (select.disabled) return
+  const options = Array.from(select.options).filter(option => option.value && !option.disabled)
+  if (!options.length) return
+  const current = options.findIndex(option => option.value === select.value)
+  const next = current < 0 ? (direction === 1 ? 0 : options.length - 1) :
+    (current + direction + options.length) % options.length
+  select.value = options[next]!.value
+  select.dispatchEvent(new Event('change'))
+}
 
 export class SharedMediaPanel {
   private send: (command: MediaCommand) => boolean
@@ -113,14 +123,43 @@ export class SharedMediaPanel {
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
+    const browsing = this.canHost && !this.state && !this.pending
+    const items = browsing && !this.items.disabled && Array.from(this.items.options).some(option => opaque.test(option.value))
+    const seekable = !this.seek.disabled && !!this.state && this.clock.now(performance.now()) !== undefined
     return { status: this.status.textContent ?? '', muted: this.mute.checked,
+      selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
+      library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
+      kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
       join: !this.join.disabled, leave: !this.leave.disabled, play: !this.play.disabled,
-      pause: !this.pause.disabled, enable: !this.enable.disabled, mute: !this.mute.disabled }
+      pause: !this.pause.disabled, enable: !this.enable.disabled, mute: !this.mute.disabled,
+      'host-library': browsing && !this.libraries.disabled && this.libraries.options.length > 1,
+      'host-kind': browsing && !this.kind.disabled,
+      'host-previous': items, 'host-next': items,
+      'host-create': browsing && !this.create.disabled,
+      'host-more': browsing && !this.more.disabled,
+      'host-back': seekable, 'host-forward': seekable,
+    }
   }
   activate(action: MediaTabletAction) {
-    const control = { join: this.join, leave: this.leave, play: this.play,
-      pause: this.pause, enable: this.enable, mute: this.mute }[action]
-    if (!control.disabled) control.click()
+    if (!this.snapshot()[action]) return
+    if (action === 'host-library') cycle(this.libraries, 1)
+    else if (action === 'host-kind') cycle(this.kind, 1)
+    else if (action === 'host-previous') cycle(this.items, -1)
+    else if (action === 'host-next') cycle(this.items, 1)
+    else if (action === 'host-create') this.create.click()
+    else if (action === 'host-more') this.more.click()
+    else if (action === 'host-back' || action === 'host-forward') {
+      const state = this.state
+      const now = this.clock.now(performance.now())
+      if (!state || now === undefined || !this.isHost() || state.kind === 'image') return
+      const delta = action === 'host-back' ? -15 : 15
+      const end = Number.isFinite(this.video.duration) ? Math.min(86400, this.video.duration) : 86400
+      this.control('seek', Math.max(0, Math.min(end, mediaPosition(state, now) + delta)))
+    } else {
+      const control = { join: this.join, leave: this.leave, play: this.play,
+        pause: this.pause, enable: this.enable, mute: this.mute }[action]
+      if (!control.disabled) control.click()
+    }
   }
   private message(value: string) { this.status.textContent = value }
   private clearTargets(label = 'Refresh eligible members') {
