@@ -1,6 +1,6 @@
 import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/scene-protocol/voice'
 
-type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; timer?: number }
+type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
 // Opted-in participants use local ICE only. No external STUN/TURN, recording,
@@ -18,6 +18,8 @@ export class VoicePanel {
   private talkButton = el<HTMLButtonElement>('voice-talk')
   private muteButton = el<HTMLButtonElement>('voice-mute')
   private microphone = el<HTMLSelectElement>('voice-microphone')
+  private speaker = el<HTMLSelectElement>('voice-speaker')
+  private outputStatus = el<HTMLElement>('voice-output-status')
   private refreshDevices = el<HTMLButtonElement>('voice-refresh-devices')
   private deviceStatus = el<HTMLElement>('voice-device-status')
   private deviceRequest = 0
@@ -72,6 +74,8 @@ export class VoicePanel {
       this.stop(false)
       this.deviceRequest++
       this.microphone.replaceChildren(new Option('System default', ''))
+      this.speaker.replaceChildren(new Option('System default', ''))
+      this.outputStatus.textContent = ''
       this.deviceStatus.textContent = ''
     }
     this.update()
@@ -82,6 +86,8 @@ export class VoicePanel {
     this.talkButton.disabled = !this.self
     this.muteButton.disabled = !this.self
     this.microphone.disabled = !this.available || !!this.stream || this.joining
+    this.speaker.disabled = this.microphone.disabled || !this.supportsOutput()
+    if (this.available && !this.supportsOutput()) this.outputStatus.textContent = 'This browser uses the system audio output.'
     this.refreshDevices.disabled = !this.available || this.joining || !navigator.mediaDevices?.enumerateDevices
     this.muteButton.textContent = this.muted ? 'Unmute audio' : 'Mute audio'
     const connected = [...this.remotes.values()].filter(remote => remote.connection.connectionState === 'connected').length
@@ -92,6 +98,9 @@ export class VoicePanel {
     else if (this.joining) this.status.textContent = 'Requesting microphone and room consent…'
     else if (this.self) this.status.textContent = connected + ' voice peer(s) connected · hold to talk'
     else this.status.textContent = 'Voice off · join explicitly'
+  }
+  private supportsOutput() {
+    return typeof (HTMLMediaElement.prototype as HTMLMediaElement & { setSinkId?: unknown }).setSinkId === 'function'
   }
   private async listMicrophones() {
     if (!this.available || !navigator.mediaDevices?.enumerateDevices) return
@@ -112,6 +121,22 @@ export class VoicePanel {
       }
       this.microphone.replaceChildren(...options)
       this.microphone.value = chosen
+      if (this.supportsOutput()) {
+        const selected = this.speaker.value
+        const outputs = [new Option('System default', '')]
+        const outputIds = new Set(['', 'default'])
+        for (const device of devices) {
+          if (device.kind !== 'audiooutput' || outputIds.has(device.deviceId)) continue
+          outputIds.add(device.deviceId)
+          outputs.push(new Option(device.label || 'Speaker ' + outputs.length, device.deviceId))
+        }
+        if (selected && !outputIds.has(selected)) outputs.push(new Option('Selected output unavailable', selected))
+        this.speaker.replaceChildren(...outputs)
+        this.speaker.value = selected
+        if (!this.stream && !this.joining) this.outputStatus.textContent = selected && !outputIds.has(selected)
+          ? 'Selected output unavailable; select another before joining.'
+          : 'Leave voice before changing output. Browser permissions may limit available devices.'
+      }
       this.deviceStatus.textContent = chosen && !seen.has(chosen)
         ? 'Choose another microphone before joining.'
         : 'Leave voice before changing microphone. Device names depend on browser permission.'
@@ -150,7 +175,7 @@ export class VoicePanel {
     }
   }
   private applyMute(remote: Remote) {
-    remote.audio.muted = this.muted || remote.muted
+    remote.audio.muted = this.muted || remote.muted || !remote.outputReady
     if (!remote.audio.muted && remote.audio.srcObject) void remote.audio.play().catch(() => {})
   }
   private closePeer(id: string) {
@@ -203,7 +228,8 @@ export class VoicePanel {
     if (!this.stream || !this.self || !this.roster.has(id)) throw Error('Voice consent missing')
     const connection = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
     const audio = document.createElement('audio')
-    audio.autoplay = true; audio.muted = this.muted; audio.hidden = true
+    const output = this.speaker.value
+    audio.autoplay = true; audio.muted = this.muted || !!output; audio.hidden = true
     const control = document.createElement('div')
     const button = document.createElement('button')
     const label = 'voice peer ' + ++this.peerNumber
@@ -211,7 +237,7 @@ export class VoicePanel {
     button.textContent = 'Mute ' + label
     control.append(button, audio)
     this.peerControls.append(control)
-    const remote: Remote = { connection, audio, control, muted: false }
+    const remote: Remote = { connection, audio, control, muted: false, outputReady: !output }
     this.remotes.set(id, remote)
     button.addEventListener('click', () => {
       if (this.remotes.get(id) !== remote) return
@@ -223,7 +249,8 @@ export class VoicePanel {
     connection.ontrack = event => {
       if (event.track.kind !== 'audio' || this.remotes.get(id) !== remote) return
       audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
-      void audio.play().catch(() => this.update('Audio blocked; use Mute/Unmute audio to resume'))
+      if (output) void this.routeOutput(id, remote, output)
+      else this.applyMute(remote)
     }
     connection.onconnectionstatechange = () => {
       if (this.remotes.get(id) !== remote) return
@@ -238,6 +265,22 @@ export class VoicePanel {
       }
     }, 25_000)
     return remote
+  }
+  private async routeOutput(id: string, remote: Remote, output: string) {
+    // Never unmute on the default device while an explicit sink is pending.
+    const audio = remote.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+    try {
+      if (!audio.setSinkId) throw Error('Output selection unsupported')
+      await audio.setSinkId(output)
+      if (this.remotes.get(id) !== remote) return
+      remote.outputReady = true
+      this.applyMute(remote)
+    } catch {
+      if (this.remotes.get(id) !== remote) return
+      remote.outputReady = false
+      this.applyMute(remote)
+      this.outputStatus.textContent = 'Selected output could not be opened. Audio remains muted; leave voice and select another output.'
+    }
   }
   private async localSignal(id: string, remote: Remote, kind: 'offer' | 'answer') {
     const pc = remote.connection
