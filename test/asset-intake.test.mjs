@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, realpathSync } from 'node:path'
+import { join } from 'node:path'
 import { scanVault, stageReviewedGlb } from '../tools/asset-intake.mjs'
 
 function fixture(t) {
