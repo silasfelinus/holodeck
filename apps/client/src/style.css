@@ -75,3 +75,7 @@ input, select { min-width: 0; color: inherit; background: #0d1222; border: 1px s
 #voice-panel { border-bottom: 1px solid #3c586e; padding-bottom: .45rem; }
 #voice-talk { touch-action: none; user-select: none; }
 #voice-talk[aria-pressed="true"] { background: #286d60; border-color: #83e5dc; }
+
+.cube-mode { display: block; margin: .35rem 0; font-size: .8rem; }
+.cube-mode select { max-width: 100%; }
+.cube-panel { max-height: calc(100% - 1.3rem); overflow-y: auto; }
