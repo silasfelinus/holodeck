@@ -1,6 +1,6 @@
 import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/scene-protocol/voice'
 
-type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; timer?: number }
+type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; timer?: number }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
 // Opted-in participants use local ICE only. No external STUN/TURN, recording,
@@ -20,7 +20,13 @@ export class VoicePanel {
   private status = el<HTMLElement>('voice-status')
   private panel = el<HTMLElement>('voice-panel')
   private muted = false
+  private peerNumber = 0
+  private peerControls = document.createElement('div')
   constructor(private send: (command: VoiceCommand) => boolean) {
+    this.peerControls.className = 'chat-mutes'
+    this.peerControls.setAttribute('role', 'group')
+    this.peerControls.setAttribute('aria-label', 'Individual voice peers')
+    this.panel.append(this.peerControls)
     this.joinButton.addEventListener('click', () => {
       if (this.stream || this.joining) this.stop(true)
       else void this.join()
@@ -49,8 +55,7 @@ export class VoicePanel {
     this.muteButton.addEventListener('click', () => {
       this.muted = !this.muted
       for (const remote of this.remotes.values()) {
-        remote.audio.muted = this.muted
-        if (!this.muted) void remote.audio.play().catch(() => {})
+        this.applyMute(remote)
       }
       this.update()
     })
@@ -97,6 +102,10 @@ export class VoicePanel {
       if (generation === this.generation) { this.stop(true); this.update('Microphone unavailable or voice join failed') }
     }
   }
+  private applyMute(remote: Remote) {
+    remote.audio.muted = this.muted || remote.muted
+    if (!remote.audio.muted && remote.audio.srcObject) void remote.audio.play().catch(() => {})
+  }
   private closePeer(id: string) {
     const remote = this.remotes.get(id)
     if (!remote) return
@@ -105,7 +114,7 @@ export class VoicePanel {
     remote.connection.onconnectionstatechange = null
     remote.connection.ontrack = null
     remote.connection.close()
-    remote.audio.pause(); remote.audio.srcObject = null; remote.audio.remove()
+    remote.audio.pause(); remote.audio.srcObject = null; remote.control.remove()
   }
   private stop(notify: boolean) {
     const active = !!this.stream || this.joining || !!this.self
@@ -115,7 +124,7 @@ export class VoicePanel {
     this.stream?.getTracks().forEach(track => { track.enabled = false; track.stop() })
     this.stream = undefined
     for (const id of [...this.remotes.keys()]) this.closePeer(id)
-    this.roster.clear(); this.muted = false
+    this.roster.clear(); this.muted = false; this.peerNumber = 0
     this.panel.dataset.talking = 'false'
     this.talkButton.setAttribute('aria-pressed', 'false')
     if (active && notify) this.send({ type: 'voice-leave' })
@@ -148,9 +157,21 @@ export class VoicePanel {
     const connection = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
     const audio = document.createElement('audio')
     audio.autoplay = true; audio.muted = this.muted; audio.hidden = true
-    this.panel.append(audio)
-    const remote: Remote = { connection, audio }
+    const control = document.createElement('div')
+    const button = document.createElement('button')
+    const label = 'voice peer ' + ++this.peerNumber
+    button.type = 'button'
+    button.textContent = 'Mute ' + label
+    control.append(button, audio)
+    this.peerControls.append(control)
+    const remote: Remote = { connection, audio, control, muted: false }
     this.remotes.set(id, remote)
+    button.addEventListener('click', () => {
+      if (this.remotes.get(id) !== remote) return
+      remote.muted = !remote.muted
+      button.textContent = (remote.muted ? 'Unmute ' : 'Mute ') + label
+      this.applyMute(remote)
+    })
     for (const track of this.stream.getAudioTracks()) connection.addTrack(track, this.stream)
     connection.ontrack = event => {
       if (event.track.kind !== 'audio' || this.remotes.get(id) !== remote) return
