@@ -495,6 +495,9 @@ try {
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS two-client decoded video, sustained synchronized play/pause/seek and grant revocation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  await page.locator('#voice-refresh-devices').click()
+  assert.equal(await page.locator('#voice-microphone').inputValue(), '')
+  assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
   for (const client of [page, xrPage]) {
     assert.equal(await client.locator('#voice-panel').getAttribute('data-joined'), 'false')
     await client.locator('#voice-join').click()
@@ -503,6 +506,7 @@ try {
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.connected === '1')
     assert.equal(await client.locator('#voice-panel').getAttribute('data-talking'), 'false')
+    assert.equal(await client.locator('#voice-microphone').isDisabled(), true)
   }
   const peerControls = page.getByRole('group', { name: 'Individual voice peers' })
   const peerAudio = peerControls.locator('audio')
@@ -527,7 +531,10 @@ try {
   assert.equal(await peerAudio.count(), 0)
   await page.locator('#voice-join').click()
   assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
-  console.log('PASS explicit LAN WebRTC fake-microphone consent, peer connection, push-to-talk and leave')
+  assert.equal(await page.locator('#voice-microphone').isEnabled(), true)
+  await page.locator('#voice-refresh-devices').click()
+  assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
+  console.log('PASS explicit LAN WebRTC fake-microphone consent, peer connection, microphone controls, push-to-talk and leave')
   await xrPage.locator('#chat-text').fill('<b>hello from viewer</b>')
   await xrPage.locator('#chat-send').click()
   await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')

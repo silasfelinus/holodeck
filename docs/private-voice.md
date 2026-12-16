@@ -17,6 +17,10 @@ learn connection addresses; consent explicitly discloses this. Client teardown
 on authorization loss is cooperative, not a hard server media revocation
 boundary against a modified peer; do not enable for public/untrusted rooms.
 A controlled relay/SFU is required if stricter media revocation or WAN access
-is needed. Spatial mixing by avatar pose, microphone/output device selection,
-per-peer mute, captions, immersive controller talk and physical headset tests
+is needed. The microphone selector lists browser-visible inputs on request or after explicit
+voice consent. Selected devices use an exact input constraint, never an implicit
+fallback; leave voice before switching. Device IDs and labels stay in the local
+panel and clear on room exit. A disconnected input ends the voice session.
+Per-peer and global remote mute are local. Spatial mixing by avatar pose, output
+device selection, captions, immersive controller talk and physical headset tests
 remain. No deployment or physical device verification.
