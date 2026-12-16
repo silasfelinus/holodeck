@@ -183,3 +183,28 @@ test('authorized catalog exposes actual MP3 tags and searches artist, album and 
     await assert.rejects(catalog.browse('1', 'music', { query: 'silver robots' }), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('FLAC comment tags share the authorized music search and stable item contract', async () => {
+  const f = await fixture()
+  try {
+    const entries = ['TITLE=Sea Glass', 'ARTIST=Kind Choir', 'ALBUM=Night Swim']
+    const u32 = (value: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(value); return b }
+    const comments = Buffer.concat([u32(0), u32(entries.length), ...entries.flatMap(value => {
+      const text = Buffer.from(value); return [u32(text.length), text]
+    })])
+    const block = (type: number, data: Buffer) => {
+      const h = Buffer.alloc(4); h[0] = type; h.writeUIntBE(data.length, 1, 3)
+      return Buffer.concat([h, data])
+    }
+    await writeFile(join(f.pc, 'music', '02.flac'), Buffer.concat([
+      Buffer.from('fLaC'), block(0, Buffer.alloc(34)), block(0x84, comments),
+    ]))
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const result = await catalog.browse('1', 'music', { kind: 'audio', query: 'kind choir' })
+    assert.equal(result.total, 1)
+    assert.deepEqual(result.items[0].metadata, { title: 'Sea Glass', artist: 'Kind Choir', album: 'Night Swim' })
+    assert.equal((await catalog.browse('1', 'music', { query: 'night swim' })).items[0].id, result.items[0].id)
+    await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
