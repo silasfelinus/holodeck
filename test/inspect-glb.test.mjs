@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inspectGlb, inspectFile } from '../tools/inspect-glb.mjs'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { inspectGlb, inspectFile, MAX_FILE_BYTES, MAX_SOURCE_BUNDLE_BYTES } from '../tools/inspect-glb.mjs'
+import { mkdtempSync, writeFileSync, rmSync, truncateSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -63,6 +63,34 @@ test('inspects a local file without changing its bytes', () => {
     const bytes = fixture()
     writeFileSync(file, bytes)
     assert.deepEqual(inspectFile(file), inspectGlb(bytes))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('source bundle inspection is opt-in, bounded and hashes the full file', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'holodeck-large-glb-'))
+  try {
+    const file = join(directory, 'bundle.glb')
+    const binBytes = MAX_FILE_BYTES + 4
+    const bytes = fixture(d => { d.buffers[0].byteLength = binBytes })
+    const binStart = 20 + bytes.readUInt32LE(12)
+    const length = binStart + 8 + binBytes
+    bytes.writeUInt32LE(length, 8)
+    bytes.writeUInt32LE(binBytes, binStart)
+    writeFileSync(file, bytes)
+    truncateSync(file, length)
+    const before = statSync(file)
+    assert.throws(() => inspectFile(file), /inspection limits/)
+    const result = inspectFile(file, { sourceBundle: true })
+    assert.equal(result.bytes, length)
+    assert.equal(result.estimatedDefinitionTriangles, 1)
+    assert.equal(result.sha256, inspectFile(file, { sourceBundle: true }).sha256)
+    assert.equal(statSync(file).mtimeMs, before.mtimeMs)
+    truncateSync(file, length - 4)
+    assert.throws(() => inspectFile(file, { sourceBundle: true }), /length/)
+    truncateSync(file, MAX_SOURCE_BUNDLE_BYTES + 1)
+    assert.throws(() => inspectFile(file, { sourceBundle: true }), /inspection limits/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
