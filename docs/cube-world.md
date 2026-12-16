@@ -79,3 +79,14 @@ after 30 simulation ticks (0.6 seconds). Reduced glow also disables fragments
 immediately; pause, reset, mode change and exit clear effects. No impact on
 score, collision, shared room state or replay rules. Physical GPU frame-time
 measurements remain outstanding.
+
+## Modular giant cube and dual energy emitters
+
+The giant cube has six non-pickable armor decorations that disappear as HP drops,
+inside the original authoritative hit silhouette. Native tracked-pointer left and
+right controllers display small procedural energy emitters in Carnage mode only.
+Hand selection and reduced effects apply; the models never replace the actual
+controller rays or create additional collision targets. Models are pooled once
+per arena and disposed before the XR experience. Desktop practice retains its
+existing pointer and keyboard aiming. Physical controller fit and performance
+remain part of the final playtest evidence.

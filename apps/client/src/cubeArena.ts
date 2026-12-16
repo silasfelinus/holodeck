@@ -9,6 +9,8 @@ import { newCarnage, toggleCarnage, stepCarnage, shootCarnage, enemyPose, MAX_EN
 import type { Carnage, Difficulty, Pattern } from '../../../packages/cube-world/carnage'
 import { burst, stepFragments, MAX_FRAGMENTS } from '../../../packages/cube-world/voxelEffects'
 import type { Fragment } from '../../../packages/cube-world/voxelEffects'
+import { CubeBossVisual } from './cubeBossVisual'
+import { CubeBlasterVisual } from './cubeBlasterVisual'
 
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
@@ -44,6 +46,8 @@ export class CubeArena {
   private fragments: Fragment[] = []
   private fragmentMeshes: Mesh[] = []
   private fragmentMaterials: StandardMaterial[] = []
+  private bossVisual: CubeBossVisual | undefined
+  private blasterVisual: CubeBlasterVisual | undefined
   private get combat() { return this.mode.value === 'carnage' }
   private get phase() { return this.combat ? this.carnage.phase : this.state.phase }
   private panel = el<HTMLElement>('cube-panel')
@@ -119,6 +123,8 @@ export class CubeArena {
     const scene = new Scene(this.engine)
     this.scene = scene
     this.anchor = new TransformNode('cube-arena-origin', scene)
+    this.bossVisual = new CubeBossVisual(scene, this.anchor)
+    this.blasterVisual = new CubeBlasterVisual(scene)
     this.calibrated = false
     this.lastBoard = ''
     scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
@@ -254,6 +260,8 @@ export class CubeArena {
   }
   private renderEnemies() {
     this.enemyIds.clear()
+    this.bossVisual?.hide()
+    delete this.panel.dataset.bossHp
     const center = this.state.stance === 'seated' ? 1.25 : 1.65
     for (let i = 0; i < this.enemies.length; i++) {
       const mesh = this.enemies[i]!
@@ -270,6 +278,10 @@ export class CubeArena {
       // A static tilt communicates the ranged telegraph without flashing lights.
       mesh.rotation.z = pose.telegraph ? Math.PI / 4 : 0
       this.enemyIds.set(mesh, enemy.id)
+      if (enemy.pattern === 'boss') {
+        this.bossVisual?.show(mesh, enemy.hp, enemy.maxHp, this.reduced.checked)
+        this.panel.dataset.bossHp = String(enemy.hp)
+      }
     }
   }
   private async prepareXR(scene: Scene) {
@@ -478,6 +490,10 @@ export class CubeArena {
       if (before !== Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000) ||
           this.panel.dataset.phase !== this.state.phase) this.refresh()
     }
+    const visibleBlasters = this.blasterVisual?.update(this.xr,
+      !!this.immersive && this.calibrated && this.combat && !this.revoked,
+      this.hand.value, this.reduced.checked) ?? 0
+    this.panel.dataset.blasters = String(visibleBlasters)
     this.scene.render()
     if (this.immersive) {
       if (!this.calibrated) this.calibrate()
@@ -498,6 +514,11 @@ export class CubeArena {
     this.scene = undefined
     const xr = this.xr
     this.xr = undefined
+    this.blasterVisual?.dispose()
+    this.bossVisual?.dispose()
+    this.blasterVisual = undefined; this.bossVisual = undefined
+    delete this.panel.dataset.blasters
+    delete this.panel.dataset.bossHp
     xr?.dispose()
     scene.dispose()
     this.target = undefined; this.camera = undefined; this.anchor = undefined; this.board = undefined

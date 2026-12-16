@@ -33,7 +33,7 @@ export class CubeBossVisual {
     for (let i = 0; i < this.plates.length; i++) {
       const plate = this.plates[i]!
       const pose = layout[i]!
-      plate.position.set(pose.x, pose.y, pose.z)
+      plate.position.set(pose.x * 0.47, pose.y * 0.47, pose.z * 0.47)
       plate.setEnabled(pose.visible)
     }
   }
