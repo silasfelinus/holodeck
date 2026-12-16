@@ -70,3 +70,12 @@ controller/desktop ray selection, effects and visible wave/score feedback.
 ## Playable unranked Carnage
 
 The local arena now exposes Carnage in its mode selector. Sixteen reusable enemy meshes render the fixed-step simulation; the same stationary camera, pointer, keyboard and native controller rays resolve hits. Pattern colors and a static ranged telegraph distinguish enemies without flashing. Difficulty, wave, score, accuracy and streak appear in the panel and in-world scoreboard. Pause, reset, authorization revocation and scene cleanup follow the existing practice lifecycle. Enemy projectiles, optional dodges, handheld blaster visuals, richer effects, physical headset checks and ranked runs remain outstanding.
+
+## Optional voxel hit effects
+
+Destroyed cubes emit eight original colored fragments, drawn from a fixed pool
+of 64 non-pickable meshes. The cosmetic state has a separate seed and expires
+after 30 simulation ticks (0.6 seconds). Reduced glow also disables fragments
+immediately; pause, reset, mode change and exit clear effects. No impact on
+score, collision, shared room state or replay rules. Physical GPU frame-time
+measurements remain outstanding.

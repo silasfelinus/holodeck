@@ -315,6 +315,7 @@ try {
   await page.locator('#cube-toggle').click()
   await page.waitForFunction(() => Number(document.querySelector('#cube-panel')?.dataset.enemies) > 0)
   assert.equal(await page.locator('#cube-panel').getAttribute('data-wave'), '1')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-fragments'), '0')
   await page.locator('#world').focus()
   await page.keyboard.press('Space')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-shots'), '1')
