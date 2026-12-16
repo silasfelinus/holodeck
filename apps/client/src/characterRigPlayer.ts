@@ -25,6 +25,7 @@ export class CharacterRigPlayer {
   private active?: Clip
   private looping = false
   private disposed = false
+  private newMotion = false
   constructor(object: SceneObject, manifest: unknown, clips: readonly Clip[], morphs: readonly Morph[]) {
     this.animator = new CharacterAnimator(object, manifest)
     this.clips = resolve(clips, Object.values(this.animator.rig.clips), 'clip')
@@ -35,19 +36,22 @@ export class CharacterRigPlayer {
     this.tick(0, false)
   }
   accept(motion: unknown): boolean {
-    return !this.disposed && this.animator.accept(motion)
+    if (this.disposed || !this.animator.accept(motion)) return false
+    this.newMotion = true
+    return true
   }
   tick(elapsedMs: number, audioPlaying: boolean): void {
     if (this.disposed) return
     const sample = this.animator.sample(elapsedMs, audioPlaying)
     const clip = this.clips.get(sample.clip)!
     const loop = sample.state !== 'gesture'
-    if (clip !== this.active || loop !== this.looping) {
+    if (clip !== this.active || loop !== this.looping || (!loop && this.newMotion)) {
       this.active?.stop()
       clip.start(loop)
       this.active = clip
       this.looping = loop
     }
+    this.newMotion = false
     for (const [name, morph] of this.morphs) morph.influence = Number(name === sample.morph)
   }
   interrupt(): void {
