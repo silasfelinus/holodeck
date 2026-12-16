@@ -123,3 +123,20 @@ test('shared media host page supports private catalog cycling and authoritative 
   assert.equal(tabletActionAt('media-host', 100, 257), null)
   assert.equal(tabletActionAt('media-host', 100, 480), null)
 })
+
+
+test('personal music library and track pages have distinct non-overlapping actions', () => {
+  assert.equal(tabletActionAt('music', 500, 450), 'music-browse')
+  assert.equal(tabletActionAt('music', 380, 450), null)
+  for (const [page, x, y, action] of [
+    ['music-browse', 100, 230, 'music-track-prev'], ['music-browse', 500, 230, 'music-track-next'],
+    ['music-browse', 100, 310, 'music-queue-track'], ['music-browse', 500, 310, 'music-start-track'],
+    ['music-browse', 100, 390, 'music-more-tracks'], ['music-browse', 500, 390, 'music-folders'],
+    ['music-browse', 100, 450, 'music'], ['music-folders', 100, 230, 'music-library'],
+    ['music-folders', 500, 230, 'music-folder'], ['music-folders', 100, 310, 'music-open-folder'],
+    ['music-folders', 500, 310, 'music-up-folder'], ['music-folders', 100, 390, 'music-more-folders'],
+    ['music-folders', 100, 450, 'music-browse'],
+  ]) assert.equal(tabletActionAt(page, x, y), action)
+  assert.equal(tabletActionAt('music-browse', 380, 310), null)
+  assert.equal(tabletActionAt('music-folders', 500, 390), null)
+})
