@@ -68,3 +68,35 @@ The existing media work is architecturally compatible but is not an
 Eidoverse protocol implementation. Its private HTTP and room media transport
 must be kept distinct from the world authority. No live runtime integration,
 end-to-end conformance, real library or physical Quest 2 proof is claimed.
+
+
+## Second seam: authenticated admission and checkpoint signatures
+
+The pinned protocol sections 6, 7, 10, 12 and 13 establish actor attribution
+from authenticated connections, scoped authority, hard dialect/version checks,
+feature gating and an Ed25519 chain-point message. The pinned standard client
+wire does **not** expose head/signature data (§12 reserves client head checks).
+A normal join therefore cannot establish verified world history.
+
+The server-side session boundary provides a concrete signature message check
+against a previously trusted, externally validated sequencer key; it does not
+implement strict genesis/key conformance or the full chain reader. A separate
+trusted verifier must establish genesis hash, key and complete chain continuity,
+including feature changes, before returning a checkpoint. No stock upstream
+handshake is fabricated. This slice supports zero required optional features
+and refuses even object-root until its semantics have been implemented.
+
+The admission gate binds one configured KR room to one world and refuses native
+room admission, cross-world requests, unknown fields/actors, missing or mismatched
+opaque authenticated participants, unauthorized KR roles, stale/forked
+checkpoints and racing admissions. KR bearer only reaches KR identity/access
+callbacks. The world/participant mapping and verified log provider must be
+implemented at the trusted server edge, not supplied by the requesting client.
+Revalidate for each request; upstream permission and consent checks still apply.
+The returned admission is private internal context, not a session credential.
+Do not reuse it as authorization for later writes or forward it to the world log.
+
+No runtime is activated. Missing trusted verifier/federation, actual chain replay,
+strict crypto conformance, request translation, durable checkpoint persistence,
+revocation/session transport wiring and Quest evidence remain outstanding.
+The native Babylon room path is unchanged.
