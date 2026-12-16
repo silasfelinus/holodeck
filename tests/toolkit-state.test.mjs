@@ -79,7 +79,8 @@ test('media tablet controls use disjoint hit regions and leave blank space inact
   assert.equal(tabletActionAt('media', 100, 390), 'enable')
   assert.equal(tabletActionAt('media', 500, 390), 'mute')
   assert.equal(tabletActionAt('media', 380, 310), null)
-  assert.equal(tabletActionAt('media', 100, 450), null)
+  assert.equal(tabletActionAt('media', 100, 450), 'music')
+  assert.equal(tabletActionAt('media', 100, 430), null)
 })
 
 test('local look choices are finite and have disjoint tablet hit targets', () => {
@@ -91,4 +92,17 @@ test('local look choices are finite and have disjoint tablet hit targets', () =>
   assert.equal(tabletActionAt('looks', 100, 450), null)
   for (const id of Object.keys(LOOKS)) assert.ok(isLookId(id))
   for (const id of ['__proto__', 'constructor', 'untrusted shader', null]) assert.equal(isLookId(id), false)
+})
+
+test('private music tablet has distinct actions and returns to shared media', () => {
+  assert.equal(tabletActionAt('music', 100, 230), 'music-previous')
+  assert.equal(tabletActionAt('music', 500, 230), 'music-next')
+  assert.equal(tabletActionAt('music', 100, 310), 'music-play')
+  assert.equal(tabletActionAt('music', 500, 310), 'music-mute')
+  assert.equal(tabletActionAt('music', 100, 390), 'music-back')
+  assert.equal(tabletActionAt('music', 500, 390), 'music-forward')
+  assert.equal(tabletActionAt('music', 100, 450), 'media')
+  assert.equal(tabletActionAt('music', 380, 310), null)
+  assert.equal(tabletActionAt('music', 100, 430), null)
+  assert.equal(tabletActionAt('music', 100, 480), null)
 })

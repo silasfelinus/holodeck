@@ -33,3 +33,15 @@ server-authenticated account ID and exact service origin. No credential,
 track title, track ID, playlist or raw path is persisted. These are device
 preferences, not yet globally synced Kind Robots settings. The preferences
 reset on disconnect before another account can connect.
+
+## Private headset playback controls
+
+The creator tablet's Media page now opens a distinct Personal music panel.
+It displays the existing private player's track and status, and provides
+play/pause, previous/next, mute and bounded 15-second seeking. Shared room
+media remains a separate page and authority. The tablet uses the same
+account-authorized player and local preference handlers; unavailable or
+pending actions are disabled. Track discovery and queue editing still use
+the flat panel. No personal track IDs or titles enter room messages or the
+world snapshot. Physical headset readability and controller testing remain
+unverified.

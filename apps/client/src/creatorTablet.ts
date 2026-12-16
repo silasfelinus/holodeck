@@ -7,8 +7,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt } from './toolkitState'
-import type { MediaTabletControls } from './toolkitState'
+import { Toolkit, tabletActionAt, isMusicTabletAction } from './toolkitState'
+import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 
@@ -18,6 +18,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
   let media: MediaTabletControls | undefined
+  let music: MusicTabletControls | undefined
   let look: LookId = 'original'
   const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
@@ -73,6 +74,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
     let lastMediaState = ''
+    let lastMusicState = ''
 
     function draw() {
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
@@ -89,7 +91,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText('HOLODECK / CREATOR', 32, 58)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         context.fillStyle = '#28566a'
@@ -124,7 +126,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 360, 344, 65, false, !controls?.mute)
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
-        context.fillText('Private controls · host controls room time', 32, 461, 704)
+        button('Personal music →', 32, 435, 704, 42)
+      } else if (state.page === 'music') {
+        const controls = music?.snapshot()
+        lastMusicState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '26px sans-serif'
+        context.fillText(controls?.title ?? 'Private music unavailable', 32, 173, 704)
+        context.font = '20px sans-serif'
+        context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
+        button('Previous', 32, 200, 344, 65, false, !controls?.['music-previous'])
+        button('Next', 392, 200, 344, 65, false, !controls?.['music-next'])
+        button(controls?.paused === false ? 'Pause' : 'Play', 32, 280, 344, 65, false, !controls?.['music-play'])
+        button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.['music-mute'])
+        button('Back 15s', 32, 360, 344, 65, false, !controls?.['music-back'])
+        button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])
+        button('← Shared media', 32, 435, 704, 42)
       } else {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
@@ -197,6 +214,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
       if (state.page === 'media' && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if (state.page === 'music' && lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === holder || controller.inputSource.handedness === state.hand) stow()
@@ -243,13 +261,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
-        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks') state.page = action
+        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)
         else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
         else if (action === 'clear') selectObject('')
+        else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
         // Even a blank part of the tablet consumes the click; never place
@@ -262,6 +281,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
+    connectMusic(controls: MusicTabletControls) { music = controls; sync() },
     setObjects(ids: readonly string[]) {
       state.setObjects(ids)
       sync()
