@@ -97,6 +97,12 @@ test('revocation during upstream verification and concurrent stale admissions fa
     verifiedWorld: async () => { active = false; return descriptor() },
   }))
   await assert.rejects(revoked.admit(bearer, connection, write), /revoked/)
+  let connected = true
+  const disconnected = new WorldSessionBoundary(binding, deps({
+    authenticatedParticipant: async () => connected ? 'u-opaque' : null,
+    verifiedWorld: async () => { connected = false; return descriptor() },
+  }))
+  await assert.rejects(disconnected.admit(bearer, connection, write), /participant/)
   let release!: (value: WorldDescriptor) => void
   let entered!: () => void
   const waiting = new Promise<void>(resolve => { entered = resolve })

@@ -151,6 +151,9 @@ export class WorldSessionBoundary {
       fail('conflict', 'Checkpoint rollback or conflicting signed head')
     }
     // Fresh ACL and actor after potentially slow upstream verification.
+    const refreshedMapping = participant(await this.#deps.mappedParticipant(actorId, b.world))
+    const refreshedConnection = participant(await this.#deps.authenticatedParticipant(connection, b.world))
+    if (refreshedMapping !== actual || refreshedConnection !== actual) fail('forbidden', 'Participant binding changed')
     const current = await this.#deps.identify(bearer)
     const access = await this.#deps.currentAccess(bearer, b.roomId)
     if (!current || current.id !== actorId || access === null) fail('forbidden', 'Room access revoked')
