@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { inspectGlb, inspectFile, MAX_FILE_BYTES, MAX_SOURCE_BUNDLE_BYTES } from '../tools/inspect-glb.mjs'
 import { mkdtempSync, writeFileSync, rmSync, truncateSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,7 +86,14 @@ test('source bundle inspection is opt-in, bounded and hashes the full file', () 
     const result = inspectFile(file, { sourceBundle: true })
     assert.equal(result.bytes, length)
     assert.equal(result.estimatedDefinitionTriangles, 1)
-    assert.equal(result.sha256, inspectFile(file, { sourceBundle: true }).sha256)
+    const expected = createHash('sha256').update(bytes)
+    const zero = Buffer.alloc(1024 * 1024)
+    for (let remaining = length - bytes.length; remaining > 0;) {
+      const count = Math.min(remaining, zero.length)
+      expected.update(zero.subarray(0, count))
+      remaining -= count
+    }
+    assert.equal(result.sha256, expected.digest('hex'))
     assert.equal(statSync(file).mtimeMs, before.mtimeMs)
     truncateSync(file, length - 4)
     assert.throws(() => inspectFile(file, { sourceBundle: true }), /length/)
