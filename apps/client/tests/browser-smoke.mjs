@@ -495,8 +495,35 @@ try {
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS two-client decoded video, sustained synchronized play/pause/seek and grant revocation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  // Synthetic device ID; use the existing fake microphone for actual media.
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices
+    const capture = devices.getUserMedia.bind(devices)
+    let calls = 0
+    let lastAudio
+    let lastTrack
+    devices.enumerateDevices = async () => [
+      { kind: 'audioinput', deviceId: 'test-mic', label: 'Test microphone', groupId: '', toJSON() {} },
+      { kind: 'videoinput', deviceId: 'test-camera', label: 'Test camera', groupId: '', toJSON() {} },
+    ]
+    devices.getUserMedia = async constraints => {
+      calls++
+      lastAudio = constraints.audio
+      const stream = await capture({ audio: true, video: false })
+      lastTrack = stream.getAudioTracks()[0]
+      return stream
+    }
+    window.voiceDeviceProbe = {
+      calls: () => calls, audio: () => lastAudio,
+      disconnect: () => lastTrack?.dispatchEvent(new Event('ended')),
+    }
+  })
   await page.locator('#voice-refresh-devices').click()
+  await page.locator('#voice-microphone option[value="test-mic"]').waitFor({ state: 'attached' })
+  assert.equal(await page.locator('#voice-microphone option[value="test-camera"]').count(), 0)
+  assert.equal(await page.evaluate(() => window.voiceDeviceProbe.calls()), 0)
   assert.equal(await page.locator('#voice-microphone').inputValue(), '')
+  await page.locator('#voice-microphone').selectOption('test-mic')
   assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
   for (const client of [page, xrPage]) {
     assert.equal(await client.locator('#voice-panel').getAttribute('data-joined'), 'false')
@@ -508,6 +535,8 @@ try {
     assert.equal(await client.locator('#voice-panel').getAttribute('data-talking'), 'false')
     assert.equal(await client.locator('#voice-microphone').isDisabled(), true)
   }
+  assert.deepEqual(await page.evaluate(() => window.voiceDeviceProbe.audio()), { deviceId: { exact: 'test-mic' } })
+  assert.equal(await page.evaluate(() => window.voiceDeviceProbe.calls()), 1)
   const peerControls = page.getByRole('group', { name: 'Individual voice peers' })
   const peerAudio = peerControls.locator('audio')
   await peerControls.getByRole('button', { name: 'Mute voice peer 1', exact: true }).click()
@@ -529,8 +558,9 @@ try {
   await page.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.connected === '0')
   assert.equal(await peerControls.getByRole('button').count(), 0)
   assert.equal(await peerAudio.count(), 0)
-  await page.locator('#voice-join').click()
-  assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
+  await page.evaluate(() => window.voiceDeviceProbe.disconnect())
+  await page.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.joined === 'false')
+  assert.match(await page.locator('#voice-status').textContent(), /Microphone disconnected/)
   assert.equal(await page.locator('#voice-microphone').isEnabled(), true)
   await page.locator('#voice-refresh-devices').click()
   assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
