@@ -29,10 +29,11 @@
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
           <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
-          <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option disabled>Cube Carnage · in development</option><option disabled>Splatter Sprint · in development</option><option disabled>Beat Breaker · in development</option></select></label>
+          <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option disabled>Splatter Sprint · in development</option><option disabled>Beat Breaker · in development</option></select></label>
           <p id="cube-announcer" role="status">Clear your space.</p>
           <p id="cube-result">60s · 0 hits · 0% accuracy</p>
           <div class="cube-controls">
+            <label>Difficulty <select id="cube-difficulty" disabled><option value="relaxed">Relaxed</option><option value="endurance">Endurance</option></select></label>
             <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
             <label>Reach <select id="cube-reach"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
             <label>Target height <select id="cube-height"><option value="low">Lower</option><option value="center" selected>Centered</option><option value="high">Higher</option></select></label>

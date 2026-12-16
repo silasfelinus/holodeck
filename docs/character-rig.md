@@ -31,3 +31,16 @@ physical collision, real rigs, Serendipity speech-timing integration and
 Babylon animation blending remain. No LLM or inference calls in this module.
 
 Test: node --test test/character-motion.test.ts (Node 24 in CI).
+
+## Local rig playback
+
+`apps/client/src/characterRigPlayer.ts` binds the validated manifest to a
+single authorized model instance's animation groups and morph targets. The
+loader must supply only that instance's channels, with unique names. Skeletal
+clips start only on transitions (gestures are non-looping); each tick selects
+one mouth shape from the caller's audio clock, and interruption restores idle.
+Dispose stops the active clip and clears owned mouth weights; other morphs
+are untouched. Author/import clips without independent viseme animation
+tracks. The bridge does not load assets, grant catalog access, crossfade
+clips, or connect the network dispatcher. Real GLB and headset validation
+remain. Test: node --test test/character-rig-player.test.ts.
