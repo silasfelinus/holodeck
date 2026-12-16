@@ -79,3 +79,21 @@ dependency clearance. Engine/plugin packages need a separate audited contract;
 skeletal meshes, animation and worlds remain blocked. This non-executable plan
 never invokes Unreal, queues, registers, transfers or publishes assets. Do not
 commit local review evidence, inventory or plan outputs.
+
+## Inspect existing portable source bundles
+
+Use the read-only benchmark inspector for existing GLBs before conversion or
+catalog work. The normal 64 MiB limit is unchanged. For a large source kit,
+opt in to the 512 MiB source-bundle ceiling; the JSON metadata limit remains
+4 MiB and the binary payload is hashed in 1 MiB chunks without loading the
+whole file into memory.
+
+```powershell
+node D:\code\holodeck\tools\inspect-glb.mjs --source-bundle 'E:\Fab\Medieval Modular Wall Pack - Kitbash Collection-b1ad8ff7\medieval_modular_wall_pack_glb\Medieval Modular Wall Pack GLB.glb'
+```
+
+The source-bundle option is inspection only, not approval to import, render,
+transfer, publish, use with AI or relax runtime asset budgets. Mesh-definition
+triangle counts are not instance-weighted scene totals. Split and optimize
+modular kits into validated individual assets later; preserve the original
+files and verify acquired license terms first.
