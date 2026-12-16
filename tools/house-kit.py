@@ -54,10 +54,35 @@ def modules():
                      solid(.61, .26, .04, .11, 0, 1.22, .29, "mint", "screen"),
                      solid(.12, .12, .06, .055, -.24, .96, .24, "coral", "control-left"),
                      solid(.12, .12, .06, .055, .24, .96, .24, "gold", "control-right")],
+        "floor": [dict(solid(3, 3, .12, .015, 0, -.06, 0, "ink", "deck"), floor=True)],
+        "corner": [solid(.58, 2.96, .58, .24, 0, 1.50, 0, "teal", "junction"),
+                   solid(.44, .32, .62, .15, 0, 2.55, 0, "ivory", "collar"),
+                   solid(.20, 1.25, .08, .085, 0, 1.48, .31, "mint", "status-vein")],
+        "window": [solid(.42, 2.96, .30, .18, x, 1.50, 0, "teal", side)
+                   for x, side in [(-1.28, "left"), (1.28, "right")]] + [
+                   solid(2.98, .90, .32, .22, 0, .47, 0, "ink", "base"),
+                   solid(2.98, .42, .32, .19, 0, 2.77, 0, "teal", "header"),
+                   solid(2.10, .12, .09, .05, 0, .78, .19, "mint", "sill-light"),
+                   solid(2.10, .12, .09, .05, 0, 2.75, .19, "gold", "header-light")],
+        "light": [solid(.66, .16, .60, .07, 0, .08, 0, "ink", "foot"),
+                  solid(.24, 1.68, .24, .10, 0, .94, 0, "teal", "stem"),
+                  solid(.78, .74, .54, .33, 0, 1.99, 0, "ivory", "petal-shell"),
+                  solid(.49, .49, .12, .22, 0, 1.99, .28, "mint", "luminous-core")],
     }
 
 
 def triangles(part):
+    # Rotate floor geometry +90 degrees around X about its own center.
+    # Rotate normals identically, preserving winding and meter units.
+    if not part.get("floor"):
+        yield from upright_triangles(part)
+        return
+    cx, cy, cz = part["center"]
+    for vertices, (nx, ny, nz) in upright_triangles(part):
+        yield tuple((x, cy - (z-cz), cz + (y-cy)) for x, y, z in vertices), (nx, -nz, ny)
+
+
+def upright_triangles(part):
     outline = part["profile"]
     cx, cy, cz = part["center"]
     z0, z1 = cz - part["depth"]/2, cz + part["depth"]/2
@@ -107,8 +132,12 @@ def glb(parts, placements):
                                "extras": {"part": part["name"]}})
         ids[name] = len(meshes)
         meshes.append({"name": name, "primitives": primitives})
-    for name, x, y, z in placements:
-        nodes.append({"name": name, "mesh": ids[name], "translation": [x,y,z]})
+    for name, x, y, z, *turn in placements:
+        node = {"name": name, "mesh": ids[name], "translation": [x,y,z]}
+        if turn:
+            half_angle = turn[0] * math.pi / 4
+            node["rotation"] = [0, math.sin(half_angle), 0, math.cos(half_angle)]
+        nodes.append(node)
     doc = {"asset": {"version": "2.0", "generator": STYLE}, "scene": 0,
            "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
            "materials": mats, "buffers": [{"byteLength": len(binary)}],
@@ -120,12 +149,24 @@ def glb(parts, placements):
             + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
 
 
+def nexus_layout():
+    """Open-front 9m x 9m study with a central 1.8m portal and clear approach."""
+    return [("floor", x, 0, z) for x in (-3, 0, 3) for z in (-3, 0, 3)] + [
+        ("wall", -3, 0, -4.5), ("portal", 0, 0, -4.5), ("wall", 3, 0, -4.5),
+        ("corner", -4.5, 0, -4.5), ("corner", 4.5, 0, -4.5),
+    ] + [(name, x, 0, z, turn) for x, turn in [(-4.5, 1), (4.5, -1)]
+         for name, z in [("window", -3), ("wall", 0), ("window", 3)]] + [
+        ("light", -3, 0, -2), ("light", 3, 0, -2), ("terminal", 2, 0, 1),
+    ]
+
+
 def build(output):
     """New staging directory only; no writes to existing assets or catalog."""
     output.mkdir(parents=False, exist_ok=False)
     parts = modules()
     plans = {name: [(name,0,0,0)] for name in parts}
     plans["assembly"] = [("wall", -3,0,0), ("portal",0,0,0), ("wall",3,0,0), ("terminal",2,0,1)]
+    plans["nexus-port"] = nexus_layout()
     receipts = []
     for name, placements in plans.items():
         data = glb(parts, placements)
@@ -133,6 +174,7 @@ def build(output):
         with target.open("xb") as stream:
             stream.write(data)
         receipts.append({"name": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+                         "instances": len(placements),
                          "definitionTriangles": sum(sum(1 for _ in triangles(p)) for n in set(v[0] for v in placements) for p in parts[n]),
                          "instanceTriangles": sum(sum(1 for _ in triangles(p)) for n,*_ in placements for p in parts[n])})
     receipt = {"schemaVersion": 1, "style": STYLE, "source": "original procedural geometry",

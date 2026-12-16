@@ -33,7 +33,7 @@ class HouseKitTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first["thirdPartyInputs"], [])
             self.assertEqual(first["approval"], "candidate-only")
-            self.assertEqual(len(first["artifacts"]), 4)
+            self.assertEqual(len(first["artifacts"]), 9)
             with self.assertRaises(FileExistsError):
                 kit.build(a)
             for entry in first["artifacts"]:
@@ -44,6 +44,7 @@ class HouseKitTests(unittest.TestCase):
                 self.assertLess(entry["instanceTriangles"], 10000)
                 doc, payload = unpack_glb(data)
                 self.assertNotIn("images", doc)
+                self.assertEqual(len(doc["nodes"]), entry["instances"])
                 counts = []
                 for mesh in doc["meshes"]:
                     total = 0
@@ -76,6 +77,46 @@ class HouseKitTests(unittest.TestCase):
             self.assertTrue(max(px+x for px,_ in p["profile"]) <= -.899 or
                             min(px+x for px,_ in p["profile"]) >= .899 or
                             min(py+y for _,py in p["profile"]) >= 2.4)
+
+
+    def test_nexus_grid_rotations_and_clearance(self):
+        parts = kit.modules()
+        floor = [v for p in parts["floor"] for face, _ in kit.triangles(p) for v in face]
+        self.assertEqual(max(v[1] for v in floor), 0)
+        self.assertAlmostEqual(min(v[1] for v in floor), -.12)
+        for axis in (0, 2):
+            self.assertAlmostEqual(min(v[axis] for v in floor), -1.5)
+            self.assertAlmostEqual(max(v[axis] for v in floor), 1.5)
+        for p in parts["window"]:
+            x, y, _ = p["center"]
+            self.assertTrue(max(px+x for px,_ in p["profile"]) <= -1 or
+                            min(px+x for px,_ in p["profile"]) >= 1 or
+                            max(py+y for _,py in p["profile"]) <= 1 or
+                            min(py+y for _,py in p["profile"]) >= 2.5)
+        layout = kit.nexus_layout()
+        self.assertEqual({(x,z) for name,x,_,z,*_ in layout if name == "floor"},
+                         {(x,z) for x in (-3,0,3) for z in (-3,0,3)})
+        doc, _ = unpack_glb(kit.glb(parts, layout))
+        self.assertEqual(len(doc["nodes"]), 23)
+        self.assertEqual(len(doc["meshes"]), 7)
+        for node in doc["nodes"]:
+            if "rotation" in node:
+                _, y, _, w = node["rotation"]
+                self.assertAlmostEqual(y*y+w*w, 1)
+                self.assertAlmostEqual(2*y*w, -math.copysign(1, node["translation"][0]))
+        # All above-floor geometry near the centerline is limited to the
+        # rear portal header. Check the 1.8m x 2.4m approach analytically.
+        for name,x,y,z,*turn in layout:
+            if name == "floor":
+                continue
+            for p in parts[name]:
+                vertices = [v for face,_ in kit.triangles(p) for v in face]
+                angle = (turn[0] if turn else 0)*math.pi/2
+                world = [(x+vx*math.cos(angle)+vz*math.sin(angle),y+vy,
+                          z-vx*math.sin(angle)+vz*math.cos(angle)) for vx,vy,vz in vertices]
+                self.assertTrue(max(v[0] for v in world) <= -.899 or
+                                min(v[0] for v in world) >= .899 or
+                                min(v[1] for v in world) >= 2.4)
 
 
 if __name__ == "__main__":
