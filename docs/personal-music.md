@@ -45,3 +45,13 @@ pending actions are disabled. Track discovery and queue editing still use
 the flat panel. No personal track IDs or titles enter room messages or the
 world snapshot. Physical headset readability and controller testing remain
 unverified.
+
+## Headset music discovery
+
+The private tablet player now opens track and library/folder pages. Cycle
+permitted libraries and folders, descend or return to a parent, page results,
+cycle tracks and explicitly queue or play the selected track. The same
+bounded personal queue and authenticated grant path serve both clients.
+Changing the folder invalidates stale track results. Queueing never starts
+playback. Text search, named playlists, full metadata, codec fallback and
+physical headset verification remain outstanding.

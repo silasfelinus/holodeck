@@ -44,6 +44,11 @@ const reset = element<HTMLButtonElement>('reset')
 const fps = element('fps')
 
 async function start() {
+  if (new URLSearchParams(window.location.search).get('preview') === 'nexus') {
+    const { startNexusPreview } = await import('./nexusPreview')
+    startNexusPreview()
+    return
+  }
   const engine = new Engine(canvas, true, {
     preserveDrawingBuffer: false,
     stencil: true,

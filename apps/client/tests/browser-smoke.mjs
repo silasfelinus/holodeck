@@ -172,6 +172,33 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  // Isolated authoring renderer, not a shared room or an XR acceptance claim.
+  const preview = await context.newPage()
+  const previewErrors = []
+  preview.on('pageerror', error => previewErrors.push(error.message))
+  await preview.goto(origin + '/?preview=nexus', { waitUntil: 'load' })
+  const hub = preview.locator('#hub-world')
+  await preview.waitForFunction(() => Number(document.querySelector('#hub-world')?.dataset.hubFrames) >= 3)
+  assert.equal(await hub.getAttribute('data-hub-style'), 'storybook-cottage')
+  assert.equal(await hub.getAttribute('data-hub-anchors'), '8')
+  const cottageImage = await hub.screenshot()
+  for (const id of ['kind-robots-nexus', 'cyberpunk-operations', 'storybook-cottage']) {
+    await preview.locator('#hub-style').selectOption(id)
+    await preview.waitForFunction(style => {
+      const d = document.querySelector('#hub-world')?.dataset
+      return d?.hubStyle === style && Number(d.hubFrames) >= 3
+    }, id)
+    assert.equal(await hub.getAttribute('data-hub-anchors'), '8')
+    assert.ok(Number(await hub.getAttribute('data-hub-tiles')) > 0)
+    if (id !== 'storybook-cottage') assert.notDeepEqual(await hub.screenshot(), cottageImage)
+  }
+  await preview.locator('#hub-station').selectOption('seated-screen')
+  assert.equal(await hub.getAttribute('data-hub-station'), 'seated-screen')
+  await preview.locator('#hub-overview').click()
+  assert.equal(await hub.getAttribute('data-hub-station'), 'overview')
+  assert.equal(await preview.locator('#join-room').count(), 0)
+  assert.deepEqual(previewErrors, [])
+  await preview.close()
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -270,7 +297,7 @@ try {
   await page.locator('#cube-height').selectOption('low')
   await page.locator('#cube-reduced').check()
   assert.equal(await page.locator('#cube-panel').getAttribute('data-effects'), 'reduced')
-  assert.equal(await page.locator('#cube-mode option:disabled').count(), 3)
+  assert.equal(await page.locator('#cube-mode option:disabled').count(), 2)
   await page.locator('#cube-toggle').click()
   assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'running')
   assert.equal(await page.locator('#cube-height').isDisabled(), true)
@@ -283,6 +310,18 @@ try {
   await page.locator('#cube-restart').click()
   assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'ready')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-shots'), '0')
+  await page.locator('#cube-mode').selectOption('carnage')
+  await page.locator('#cube-difficulty').selectOption('relaxed')
+  await page.locator('#cube-toggle').click()
+  await page.waitForFunction(() => Number(document.querySelector('#cube-panel')?.dataset.enemies) > 0)
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-wave'), '1')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-fragments'), '0')
+  await page.locator('#world').focus()
+  await page.keyboard.press('Space')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-shots'), '1')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'paused')
+  await page.locator('#cube-mode').selectOption('practice')
   await page.locator('#cube-enter').click()
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')

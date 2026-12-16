@@ -5,6 +5,10 @@ import { newPractice, practiceShot, tickPractice, togglePractice } from '../../.
 import type { PracticeState, Stance } from '../../../packages/cube-world/practice'
 import { aimStep, targetPlacement } from '../../../packages/cube-world/comfort'
 import type { Reach, TargetHeight, Aim } from '../../../packages/cube-world/comfort'
+import { newCarnage, toggleCarnage, stepCarnage, shootCarnage, enemyPose, MAX_ENEMIES, STEP_MS } from '../../../packages/cube-world/carnage'
+import type { Carnage, Difficulty, Pattern } from '../../../packages/cube-world/carnage'
+import { burst, stepFragments, MAX_FRAGMENTS } from '../../../packages/cube-world/voxelEffects'
+import type { Fragment } from '../../../packages/cube-world/voxelEffects'
 
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
@@ -30,6 +34,18 @@ export class CubeArena {
   private hand = el<HTMLSelectElement>('cube-hand')
   private lastBoard = ''
   private state: PracticeState = newPractice(20261214, 'standing')
+  private carnage: Carnage = newCarnage(20261214, 'relaxed')
+  private mode = el<HTMLSelectElement>('cube-mode')
+  private difficulty = el<HTMLSelectElement>('cube-difficulty')
+  private enemies: Mesh[] = []
+  private enemyIds = new Map<Mesh, number>()
+  private enemyMaterials = new Map<Pattern, StandardMaterial>()
+  private accumulator = 0
+  private fragments: Fragment[] = []
+  private fragmentMeshes: Mesh[] = []
+  private fragmentMaterials: StandardMaterial[] = []
+  private get combat() { return this.mode.value === 'carnage' }
+  private get phase() { return this.combat ? this.carnage.phase : this.state.phase }
   private panel = el<HTMLElement>('cube-panel')
   private enterButton = el<HTMLButtonElement>('cube-enter')
   private toggle = el<HTMLButtonElement>('cube-toggle')
@@ -44,7 +60,7 @@ export class CubeArena {
     if (!this.active || this.immersive || event.target !== this.engine.getRenderingCanvas()) return
     if (event.key === 'Escape') { event.preventDefault(); this.pause(); return }
     if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); this.toggleRun(); return }
-    if (this.state.phase !== 'running') return
+    if (this.phase !== 'running') return
     const steps: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
     }
@@ -59,7 +75,7 @@ export class CubeArena {
       this.showAim()
       const point = new Vector3(this.aim.x, this.camera.position.y + this.aim.y, 5)
       const ray = new Ray(this.camera.position, point.subtract(this.camera.position).normalize(), 20)
-      this.shoot(this.scene.pickWithRay(ray, mesh => mesh === this.target)?.hit === true)
+      this.shoot(this.scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh)
     }
   }
   constructor(private engine: Engine, private canEnter: () => boolean, private changed: (active: boolean) => void) {
@@ -74,12 +90,14 @@ export class CubeArena {
       if (!this.active) return
       this.reset()
     })
+    this.mode.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
+    this.difficulty.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.reach.addEventListener('change', () => this.refresh())
     this.height.addEventListener('change', () => this.refresh())
     this.reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.reduced.addEventListener('change', () => this.refresh())
     this.restart.addEventListener('click', () => {
-      if (this.active && !this.immersive && this.state.phase !== 'running') this.reset()
+      if (this.active && !this.immersive && this.phase !== 'running') this.reset()
     })
     window.addEventListener('keydown', this.keyboard)
     this.vr.addEventListener('click', () => { void this.toggleVR() })
@@ -140,6 +158,25 @@ export class CubeArena {
     this.target = MeshBuilder.CreateBox('practice-target', { size: 1 }, scene)
     this.target.parent = this.anchor
     this.target.material = material('target-hot-pink', '#ff467f', true)
+    const palette: Record<Pattern, string> = {
+      swarm: '#ff467f', zigzag: '#fc9a47', orbit: '#ad86ff', armored: '#8aa9bf',
+      splitter: '#6ee797', rush: '#ffcf50', ranged: '#30d9d2', boss: '#ec52e8',
+    }
+    for (const key of Object.keys(palette) as Pattern[]) {
+      this.enemyMaterials.set(key, material('enemy-' + key, palette[key], true))
+    }
+    for (let i = 0; i < MAX_ENEMIES; i++) {
+      const enemy = box('carnage-enemy-' + i, 0, 0, 0, 1, 1, 1, this.enemyMaterials.get('swarm')!)
+      enemy.setEnabled(false)
+      this.enemies.push(enemy)
+    }
+    this.fragmentMaterials = ['#ff467f', '#ffc357', '#31d9d2', '#ad86ff'].map((color, i) =>
+      material('voxel-color-' + i, color))
+    for (let i = 0; i < MAX_FRAGMENTS; i++) {
+      const fragment = box('voxel-fragment-' + i, 0, 0, 0, 1, 1, 1, this.fragmentMaterials[0]!)
+      fragment.setEnabled(false)
+      this.fragmentMeshes.push(fragment)
+    }
     const ink = material('keyboard-aim', '#ffffff', true)
     this.reticle = [box('aim-horizontal', 0, 1.65, 5, 0.2, 0.025, 0.025, ink),
       box('aim-vertical', 0, 1.65, 5, 0.025, 0.2, 0.025, ink)]
@@ -158,7 +195,7 @@ export class CubeArena {
     scene.onPointerObservable.add(info => {
       if (!this.immersive) {
         this.reticle.forEach(mesh => mesh.setEnabled(false))
-        this.shoot(info.pickInfo?.pickedMesh === this.target)
+        this.shoot(info.pickInfo?.pickedMesh)
       }
     }, PointerEventTypes.POINTERPICK)
     this.panel.hidden = false
@@ -177,17 +214,63 @@ export class CubeArena {
   private get immersive() { return this.xr?.baseExperience.state === WebXRState.IN_XR }
   private toggleRun() {
     if (this.revoked) return
-    if (this.state.phase === 'finished') this.reset()
-    this.state = togglePractice(this.state)
+    if (this.phase === 'finished') this.reset()
+    if (this.combat) this.carnage = toggleCarnage(this.carnage)
+    else this.state = togglePractice(this.state)
     this.refresh()
   }
-  private shoot(hit: boolean) {
-    if (this.revoked || this.state.phase !== 'running') return
-    const now = performance.now()
-    if (now - this.lastShotAt < 90) return
-    this.lastShotAt = now
-    this.state = practiceShot(this.state, hit ? this.state.target.id : null)
+  private isTarget(mesh: import('@babylonjs/core').AbstractMesh) {
+    return this.combat ? this.enemyIds.has(mesh as Mesh) : mesh === this.target
+  }
+  private shoot(mesh?: import('@babylonjs/core').AbstractMesh | null) {
+    if (this.revoked || this.phase !== 'running') return
+    if (this.combat) {
+      const before = this.carnage
+      this.carnage = shootCarnage(before, this.enemyIds.get(mesh as Mesh) ?? null)
+      if (mesh && this.carnage.kills > before.kills) {
+        this.fragments = burst(this.fragments, mesh.position, this.carnage.seed ^ this.carnage.kills, this.reduced.checked)
+      }
+    } else {
+      const now = performance.now()
+      if (now - this.lastShotAt < 90) return
+      this.lastShotAt = now
+      this.state = practiceShot(this.state, mesh === this.target ? this.state.target.id : null)
+    }
     this.refresh()
+  }
+  private renderFragments() {
+    if (this.reduced.checked || !this.combat || this.phase !== 'running') this.fragments = []
+    for (let i = 0; i < this.fragmentMeshes.length; i++) {
+      const mesh = this.fragmentMeshes[i]!
+      const fragment = this.fragments[i]
+      mesh.setEnabled(!!fragment)
+      if (!fragment) continue
+      mesh.position.set(fragment.position.x, fragment.position.y, fragment.position.z)
+      mesh.scaling.setAll(fragment.size)
+      mesh.material = this.fragmentMaterials[fragment.color]!
+      mesh.rotation.set(fragment.age * 0.07, fragment.age * 0.09, 0)
+    }
+    this.panel.dataset.fragments = String(this.fragments.length)
+  }
+  private renderEnemies() {
+    this.enemyIds.clear()
+    const center = this.state.stance === 'seated' ? 1.25 : 1.65
+    for (let i = 0; i < this.enemies.length; i++) {
+      const mesh = this.enemies[i]!
+      const enemy = this.combat ? this.carnage.enemies[i] : undefined
+      mesh.setEnabled(!!enemy)
+      mesh.isPickable = !!enemy
+      if (!enemy) continue
+      const pose = enemyPose(enemy, this.carnage)
+      const placement = targetPlacement({ id: enemy.id, x: pose.x, y: center + pose.y, z: pose.z, size: pose.size },
+        this.state.stance, this.reach.value as Reach, this.height.value as TargetHeight)
+      mesh.position.set(placement.x, placement.y, placement.z)
+      mesh.scaling.setAll(pose.size)
+      mesh.material = this.enemyMaterials.get(enemy.pattern)!
+      // A static tilt communicates the ranged telegraph without flashing lights.
+      mesh.rotation.z = pose.telegraph ? Math.PI / 4 : 0
+      this.enemyIds.set(mesh, enemy.id)
+    }
   }
   private async prepareXR(scene: Scene) {
     this.vr.disabled = true
@@ -209,7 +292,7 @@ export class CubeArena {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
           ray.length = 20
-          this.shoot(scene.pickWithRay(ray, mesh => mesh === this.target)?.hit === true)
+          this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh)
         }
         const squeeze = (event: XRInputSourceEvent) => {
           if (this.immersive && this.calibrated && event.inputSource.targetRayMode === 'tracked-pointer') this.toggleRun()
@@ -282,6 +365,9 @@ export class CubeArena {
   private reset() {
     const stance: Stance = this.stance.value === 'seated' ? 'seated' : 'standing'
     this.state = newPractice(20261214, stance)
+    this.carnage = newCarnage(20261214, this.difficulty.value as Difficulty)
+    this.accumulator = 0
+    this.fragments = []
     this.lastHit = 0; this.lastShotAt = -Infinity
     this.aim = { x: 0, y: 0 }
     this.reticle.forEach(mesh => mesh.setEnabled(false))
@@ -297,7 +383,14 @@ export class CubeArena {
     this.target?.position.set(placement.x, placement.y, placement.z)
     for (const mat of this.glow) mat.emissiveColor = mat.diffuseColor.scale(this.reduced.checked ? 0.12 : 0.55)
     this.target?.scaling.setAll(target.size)
-    this.target?.setEnabled(state.phase !== 'finished')
+    this.target?.setEnabled(!this.combat && state.phase !== 'finished')
+    this.renderEnemies()
+    this.renderFragments()
+    if (this.combat) { this.refreshCombat(); return }
+    this.mode.disabled = this.immersive || state.phase === 'running'
+    this.difficulty.disabled = true
+    delete this.panel.dataset.wave
+    delete this.panel.dataset.enemies
     this.toggle.textContent = state.phase === 'running' ? 'Pause' : state.phase === 'finished' ? 'Play again' :
       state.phase === 'paused' ? 'Resume' : 'Start practice'
     this.stance.disabled = this.immersive || state.phase === 'running'
@@ -327,8 +420,40 @@ export class CubeArena {
     else if (state.hits === 0) this.announcer.textContent = 'On air! Aim and select the pink cube.'
     this.lastHit = state.hits
   }
+  private refreshCombat() {
+    const s = this.carnage
+    const locked = s.phase === 'running'
+    this.mode.disabled = this.immersive || locked
+    this.difficulty.disabled = this.immersive || locked
+    this.stance.disabled = this.immersive || locked
+    this.reach.disabled = this.hand.disabled = this.height.disabled = locked
+    this.restart.disabled = this.immersive || locked
+    this.toggle.textContent = locked ? 'Pause' : s.phase === 'finished' ? 'Play again' : s.phase === 'paused' ? 'Resume' : 'Start Carnage'
+    const accuracy = s.shots ? Math.round(100 * s.hits / s.shots) : 0
+    this.result.textContent = 'Wave ' + s.wave + '/5 · ' + s.score + ' points · ' + accuracy + '% · Streak ' + s.combo
+    this.panel.dataset.phase = s.phase
+    this.panel.dataset.hits = String(s.hits)
+    this.panel.dataset.shots = String(s.shots)
+    this.panel.dataset.wave = String(s.wave)
+    this.panel.dataset.enemies = String(s.enemies.length)
+    this.panel.dataset.effects = this.reduced.checked ? 'reduced' : 'normal'
+    const headline = s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'SQUEEZE TO START / RESUME'
+    const score = s.score + ' PTS  |  ' + s.kills + ' CUBES  |  ' + accuracy + '%'
+    if (this.board && this.lastBoard !== headline + score) {
+      this.lastBoard = headline + score
+      this.board.drawText(headline, null, 80, 'bold 43px sans-serif', '#ffc357', '#211744', true, false)
+      this.board.drawText(score, null, 190, 'bold 55px sans-serif', '#ffffff', null, true, true)
+    }
+    this.announcer.textContent = s.phase === 'finished' ? 'Broadcast complete. Rest! Best streak: ' + s.bestCombo :
+      s.phase === 'paused' ? 'Broadcast paused. Take your time.' :
+      s.phase === 'ready' ? 'Clear your space. No stepping required.' :
+      s.wave === 5 ? 'The grand finale! The boss approaches.' : 'Wave ' + s.wave + ': a cube-tastrophe in progress!'
+  }
   private pause() {
-    if (this.state.phase === 'running') { this.state = togglePractice(this.state); this.refresh() }
+    if (this.phase !== 'running') return
+    if (this.combat) this.carnage = toggleCarnage(this.carnage)
+    else this.state = togglePractice(this.state)
+    this.refresh()
   }
   render(deltaMs: number) {
     if (!this.scene) return
@@ -336,18 +461,34 @@ export class CubeArena {
       void this.exitWhenSafe()
       if (!this.scene) return
     }
-    const before = Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000)
-    this.state = tickPractice(this.state, deltaMs)
-    if (before !== Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000) ||
-        this.panel.dataset.phase !== this.state.phase) this.refresh()
+    if (this.combat) {
+      if (this.phase === 'running' && Number.isFinite(deltaMs) && deltaMs >= 0) {
+        this.accumulator += Math.min(deltaMs, 250)
+        const before = this.carnage
+        while (this.accumulator >= STEP_MS && this.phase === 'running') {
+          this.accumulator -= STEP_MS
+          this.carnage = stepCarnage(this.carnage)
+          this.fragments = stepFragments(this.fragments, this.reduced.checked)
+        }
+        if (this.carnage !== before) this.refresh()
+      }
+    } else {
+      const before = Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000)
+      this.state = tickPractice(this.state, deltaMs)
+      if (before !== Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000) ||
+          this.panel.dataset.phase !== this.state.phase) this.refresh()
+    }
     this.scene.render()
     if (this.immersive) {
       if (!this.calibrated) this.calibrate()
-      if (this.calibrated && this.target) {
+      if (this.calibrated) {
         const head = this.xr!.baseExperience.camera.position
-        const target = this.target.getAbsolutePosition()
+        const mesh = this.combat ? this.enemies.find(m => this.enemyIds.has(m)) : this.target
         this.panel.dataset.head = [head.x, head.y, head.z].join(',')
-        this.panel.dataset.target = [target.x, target.y, target.z].join(',')
+        if (mesh) {
+          const target = mesh.getAbsolutePosition()
+          this.panel.dataset.target = [target.x, target.y, target.z].join(',')
+        } else delete this.panel.dataset.target
       }
     }
   }
@@ -361,6 +502,9 @@ export class CubeArena {
     scene.dispose()
     this.target = undefined; this.camera = undefined; this.anchor = undefined; this.board = undefined
     this.glow = []; this.reticle = []
+    this.enemies = []; this.enemyIds.clear(); this.enemyMaterials.clear()
+    this.fragments = []; this.fragmentMeshes = []; this.fragmentMaterials = []
+    delete this.panel.dataset.fragments
     this.calibrated = false
     this.revoked = false
     this.vr.disabled = true

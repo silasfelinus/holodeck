@@ -2,7 +2,7 @@ import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
 import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
 import type { MusicPreferences } from './musicPreferences'
-import type { MusicTabletAction, MusicTabletState } from './toolkitState'
+import type { MusicTabletAction, MusicBrowseAction, MusicTabletState } from './toolkitState'
 
 type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
@@ -22,6 +22,8 @@ export class MusicPanel {
   private playback?: MediaPlayback
   private renewal?: number
   private tracks: Track[] = []
+  private candidate = 0
+  private folderBusy = false
   private queue: Track[] = []
   private cursor = -1
   private revision?: string
@@ -114,6 +116,20 @@ export class MusicPanel {
       title: ready ? this.title.textContent || 'Nothing playing' : 'Private music unavailable',
       status: ready ? this.status.textContent || 'Choose tracks in the music panel' : 'Join a private room',
       paused: !ready || this.audio.paused, muted: ready && this.audio.muted,
+      library: ready ? this.libraries.selectedOptions[0]?.textContent ?? '' : '',
+      folder: ready ? this.folders.selectedOptions[0]?.textContent ?? '' : '',
+      track: ready ? this.tracks[this.candidate]?.name ?? '' : '',
+      queueCount: ready ? this.queue.length : 0,
+      'music-library': ready && !this.folderBusy && !this.libraries.disabled && this.libraries.options.length > 1,
+      'music-folder': ready && !this.folderBusy && !this.folders.disabled && this.folders.options.length > 1,
+      'music-open-folder': ready && !this.folderBusy && !this.folderOpen.disabled,
+      'music-up-folder': ready && !this.folderBusy && !this.folderUp.disabled,
+      'music-more-folders': ready && !this.folderBusy && !this.folderMore.disabled,
+      'music-track-prev': ready && this.tracks.length > 1,
+      'music-track-next': ready && this.tracks.length > 1,
+      'music-queue-track': ready && !!this.tracks[this.candidate] && this.queue.length < MAX_QUEUE,
+      'music-start-track': ready && !this.pending && !!this.tracks[this.candidate] && this.queue.length < MAX_QUEUE,
+      'music-more-tracks': ready && !this.folderBusy && !this.more.disabled,
       'music-play': ready && !this.play.disabled,
       'music-previous': ready && !this.previous.disabled,
       'music-next': ready && !this.next.disabled,
@@ -123,13 +139,28 @@ export class MusicPanel {
     }
   }
 
-  activate(action: MusicTabletAction) {
+  activate(action: MusicTabletAction | MusicBrowseAction) {
     if (!this.snapshot()[action]) return
     if (action === 'music-play') this.play.click()
     else if (action === 'music-previous') this.previous.click()
     else if (action === 'music-next') this.next.click()
     else if (action === 'music-mute') this.audio.muted = !this.audio.muted
-    else {
+    else if (action === 'music-library' || action === 'music-folder') {
+      const select = action === 'music-library' ? this.libraries : this.folders
+      select.selectedIndex = (select.selectedIndex + 1) % select.options.length
+      select.dispatchEvent(new Event('change'))
+    } else if (action === 'music-open-folder') this.folderOpen.click()
+    else if (action === 'music-up-folder') this.folderUp.click()
+    else if (action === 'music-more-folders') this.folderMore.click()
+    else if (action === 'music-more-tracks') this.more.click()
+    else if (action === 'music-track-prev' || action === 'music-track-next') {
+      this.candidate = (this.candidate + (action === 'music-track-prev' ? -1 : 1) + this.tracks.length) % this.tracks.length
+    } else if (action === 'music-queue-track' || action === 'music-start-track') {
+      const track = this.tracks[this.candidate]
+      if (!track) return
+      const index = this.add(track)
+      if (index >= 0 && action === 'music-start-track') void this.start(index)
+    } else {
       const delta = action === 'music-back' ? -15 : 15
       this.audio.currentTime = Math.max(0, Math.min(this.audio.duration, this.audio.currentTime + delta))
     }
@@ -152,6 +183,7 @@ export class MusicPanel {
 
   private resetFolders() {
     this.folderGeneration++
+    this.folderBusy = false
     this.folderTrail = []; this.folderParent = 'root'; this.folderRevision = undefined; this.folderNext = null
     this.folderLabel.textContent = 'All folders'
     this.folders.replaceChildren(new Option('All folders', ''))
@@ -170,7 +202,7 @@ export class MusicPanel {
     if (!value) {
       this.stop()
       this.browseGeneration++
-      this.tracks = []; this.queue = []; this.cursor = -1; this.visited.clear()
+      this.tracks = []; this.candidate = 0; this.queue = []; this.cursor = -1; this.visited.clear()
       this.preferencesKey = undefined
       this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
@@ -248,7 +280,11 @@ export class MusicPanel {
     const offset = append ? this.folderNext : 0
     if (offset === null) return
     this.folderNext = null
+    this.folderBusy = true
     if (!append) {
+      this.browseGeneration++
+      this.tracks = []; this.candidate = 0; this.nextOffset = null
+      this.renderResults()
       this.folders.replaceChildren(new Option(this.folderParent === 'root' ? 'All folders' : 'This folder', ''))
       this.folderLabel.textContent = this.folderTrail.map(row => row.name).join(' / ') || 'All folders'
     }
@@ -271,15 +307,18 @@ export class MusicPanel {
         this.message('Library changed; reopen folders')
       } else this.message('Folder listing unavailable')
     }
-    if (generation === this.folderGeneration && this.available && !append) await this.browse(false)
-    this.controls()
+    if (generation === this.folderGeneration && this.available) {
+      this.folderBusy = false
+      if (!append) await this.browse(false)
+      this.controls()
+    }
   }
 
   private async browse(append: boolean) {
     const generation = ++this.browseGeneration
     const library = this.libraries.value
     if (!libraryId.test(library) || !this.available) return
-    if (!append) { this.tracks = []; this.revision = undefined; this.offset = 0 }
+    if (!append) { this.tracks = []; this.candidate = 0; this.revision = undefined; this.offset = 0 }
     else if (this.nextOffset === null) return
     else this.offset = this.nextOffset
     this.nextOffset = null
@@ -296,7 +335,10 @@ export class MusicPanel {
       if (!id.test(data.revision) || !Array.isArray(data.items)) throw new Error('Invalid response')
       this.revision = data.revision
       // Bound rendered rows; subsequent pages replace the oldest results.
-      if (this.tracks.length >= 500) this.tracks.splice(0, 50)
+      if (this.tracks.length >= 500) {
+        this.tracks.splice(0, 50)
+        this.candidate = Math.max(0, this.candidate - 50)
+      }
       for (const row of data.items) {
         if (row && id.test(row.id) && row.kind === 'audio' && typeof row.name === 'string')
           this.tracks.push({ id: row.id, library, name: row.name })

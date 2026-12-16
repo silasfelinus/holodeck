@@ -54,3 +54,28 @@ connection loss the arena pauses and exits, including native XR teardown.
 Returning to the room restores its current scene. Local guest practice remains
 available independently. No room creation, live host configuration, shared
 combat or ranked persistence is implied by this integration.
+
+## Cube Carnage simulation (t-035, first slice)
+
+`packages/cube-world/carnage.ts` defines versioned 20 ms deterministic ticks,
+seeded spawn schedules, five waves, eight enemy archetypes, armor, splitting,
+a final boss, hit cooldown, combos, score, escape accounting, pause and a hard
+session limit. Enemy positions are bounded in front of the player and use
+integer-tick triangle motion. The pure simulation has no DOM, renderer, clock,
+or external state. A ranged telegraph is a presentation flag only; projectile
+attacks and the client mode are not delivered by this slice. Hit IDs are local
+unranked inputs, not evidence for a leaderboard. Next: pooled arena meshes,
+controller/desktop ray selection, effects and visible wave/score feedback.
+
+## Playable unranked Carnage
+
+The local arena now exposes Carnage in its mode selector. Sixteen reusable enemy meshes render the fixed-step simulation; the same stationary camera, pointer, keyboard and native controller rays resolve hits. Pattern colors and a static ranged telegraph distinguish enemies without flashing. Difficulty, wave, score, accuracy and streak appear in the panel and in-world scoreboard. Pause, reset, authorization revocation and scene cleanup follow the existing practice lifecycle. Enemy projectiles, optional dodges, handheld blaster visuals, richer effects, physical headset checks and ranked runs remain outstanding.
+
+## Optional voxel hit effects
+
+Destroyed cubes emit eight original colored fragments, drawn from a fixed pool
+of 64 non-pickable meshes. The cosmetic state has a separate seed and expires
+after 30 simulation ticks (0.6 seconds). Reduced glow also disables fragments
+immediately; pause, reset, mode change and exit clear effects. No impact on
+score, collision, shared room state or replay rules. Physical GPU frame-time
+measurements remain outstanding.

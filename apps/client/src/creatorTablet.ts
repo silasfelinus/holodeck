@@ -74,6 +74,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
     let lastMediaState = ''
+    let drawnHosting = false
     let lastMusicState = ''
 
     function draw() {
@@ -91,7 +92,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText('HOLODECK / CREATOR', 32, 58)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         context.fillStyle = '#28566a'
@@ -136,12 +137,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(controls?.selection || 'Select an authorized item', 32, 173, 704)
         context.font = '20px sans-serif'
         context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
-        button(controls?.library || 'Library', 32, 200, 344, 54, false, !controls?.['host-library'])
-        button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
-        button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
-        button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
-        button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
-        button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
+        drawnHosting = controls?.hosting === true
+        if (drawnHosting) {
+          button('Refresh eligible hosts', 32, 200, 344, 54, false, !controls?.['host-refresh'])
+          button('Next eligible member', 392, 200, 344, 54, false, !controls?.['host-target-next'])
+          button('Transfer to selected member', 32, 260, 704, 54, false, !controls?.['host-transfer'])
+          context.fillStyle = '#a6c5d8'
+          context.font = '26px sans-serif'
+          context.fillText(controls?.target || 'Choose an eligible member', 32, 355, 704)
+        } else {
+          button(controls?.library || 'Library', 32, 200, 344, 54, false, !controls?.['host-library'])
+          button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
+          button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
+          button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
+          button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
+          button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
+        }
         button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
         button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
         button('← Shared media', 32, 442, 704, 35)
@@ -159,7 +170,32 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.['music-mute'])
         button('Back 15s', 32, 360, 344, 65, false, !controls?.['music-back'])
         button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])
-        button('← Shared media', 32, 435, 704, 42)
+        button('← Shared media', 32, 435, 344, 42)
+        button('Browse music', 392, 435, 344, 42)
+      } else if (state.page === 'music-browse' || state.page === 'music-folders') {
+        const controls = music?.snapshot()
+        lastMusicState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '26px sans-serif'
+        context.fillText(state.page === 'music-browse' ? controls?.track || 'No tracks' : controls?.folder || 'All folders', 32, 173, 704)
+        context.font = '20px sans-serif'
+        context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
+        if (state.page === 'music-browse') {
+          button('Previous track', 32, 200, 344, 65, false, !controls?.['music-track-prev'])
+          button('Next track', 392, 200, 344, 65, false, !controls?.['music-track-next'])
+          button('Queue (' + (controls?.queueCount ?? 0) + ')', 32, 280, 344, 65, false, !controls?.['music-queue-track'])
+          button('Play selected', 392, 280, 344, 65, false, !controls?.['music-start-track'])
+          button('More tracks', 32, 360, 344, 65, false, !controls?.['music-more-tracks'])
+          button('Libraries / folders', 392, 360, 344, 65)
+          button('← Player', 32, 435, 704, 42)
+        } else {
+          button(controls?.library || 'Library', 32, 200, 344, 65, false, !controls?.['music-library'])
+          button('Next folder', 392, 200, 344, 65, false, !controls?.['music-folder'])
+          button('Open folder', 32, 280, 344, 65, false, !controls?.['music-open-folder'])
+          button('Up a folder', 392, 280, 344, 65, false, !controls?.['music-up-folder'])
+          button('More folders', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
+          button('← Tracks', 32, 435, 704, 42)
+        }
       } else {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
@@ -232,7 +268,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
       if ((state.page === 'media' || state.page === 'media-host') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
-      if (state.page === 'music' && lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
+      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
+          lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === holder || controller.inputSource.handedness === state.hand) stow()
@@ -278,8 +315,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512) : null
-        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host') state.page = action
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting) : null
+        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'previous') state.browse(-1)

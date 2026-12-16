@@ -427,7 +427,10 @@ export function createRoomService(options: Options) {
       } finally { mediaRequests-- }
       return
     }
-    if (req.method !== 'POST' || closing) { respond(res, 404, { error: 'not-found' }); return }
+    // A ticket request during shutdown is transient, not a missing room.
+    // Clients treat 404 as a definitive denial and discard their session.
+    if (closing) { respond(res, 503, { error: 'busy' }); return }
+    if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
     const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }

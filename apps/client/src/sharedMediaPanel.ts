@@ -105,8 +105,12 @@ export class SharedMediaPanel {
     this.target.addEventListener('change', () => this.controls())
     this.transfer.addEventListener('click', () => {
       const peerId = this.target.value
-      if (/^[0-9a-f]{32}$/.test(peerId) && this.state && this.isHost())
-        this.send({ type: 'media-control', sessionId: this.state.sessionId, revision: this.state.revision, action: 'transfer', peerId })
+      if (!/^[0-9a-f]{32}$/.test(peerId) || !this.state || !this.isHost()) return
+      if (!this.send({ type: 'media-control', sessionId: this.state.sessionId, revision: this.state.revision, action: 'transfer', peerId })) {
+        this.error('unavailable')
+        return
+      }
+      this.clearTargets('Transfer requested')
     })
     this.mute.addEventListener('change', () => { this.video.muted = this.mute.checked })
     this.enable.addEventListener('click', () => { void this.align(true) })
@@ -130,6 +134,11 @@ export class SharedMediaPanel {
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
       library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
       kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
+      hosting: this.isHost(),
+      target: this.isHost() ? this.target.selectedOptions[0]?.textContent ?? '' : '',
+      'host-refresh': !this.refreshTargets.disabled,
+      'host-target-next': !this.target.disabled,
+      'host-transfer': !this.transfer.disabled,
       join: !this.join.disabled, leave: !this.leave.disabled, play: !this.play.disabled,
       pause: !this.pause.disabled, enable: !this.enable.disabled, mute: !this.mute.disabled,
       'host-library': browsing && !this.libraries.disabled && this.libraries.options.length > 1,
@@ -148,6 +157,9 @@ export class SharedMediaPanel {
     else if (action === 'host-next') cycle(this.items, 1)
     else if (action === 'host-create') this.create.click()
     else if (action === 'host-more') this.more.click()
+    else if (action === 'host-refresh') this.refreshTargets.click()
+    else if (action === 'host-target-next') cycle(this.target, 1)
+    else if (action === 'host-transfer') this.transfer.click()
     else if (action === 'host-back' || action === 'host-forward') {
       const state = this.state
       const now = this.clock.now(performance.now())
