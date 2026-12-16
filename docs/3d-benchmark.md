@@ -23,6 +23,47 @@ and distribution/territory restrictions before using outputs in an app.
 Review all checkpoints, dependencies, input art rights and generated asset
 use conditions. Do not accept gated terms on the owner's behalf.
 
+### Installed geometry profiles: license screening (2026-12-16)
+
+The upstream weight publications, not merely the Python integration license,
+identify the installed candidates as Tencent Hunyuan community-licensed
+models. This is screening evidence, not confirmation of the exact local
+checkpoint bytes or a legal clearance.
+
+| Profile | Weight publication | Terms reviewed |
+| --- | --- | --- |
+| `mv-turbo` | [Hunyuan3D-2mv Turbo](https://huggingface.co/tencent/Hunyuan3D-2mv/tree/main/hunyuan3d-dit-v2-mv-turbo), [Comfy repack](https://huggingface.co/Comfy-Org/Hunyuan-3D-2.0) | [2.0 weight license, pinned revision](https://huggingface.co/tencent/Hunyuan3D-2mv/blob/16fbe5d77e7db914011e4418df1fc879be772bcd/LICENSE), [current upstream terms](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE) |
+| `v2.1` | [Hunyuan3D-2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) | [2.1 weight license, pinned revision](https://huggingface.co/tencent/Hunyuan3D-2.1/blob/71c41a215032b6f108c85a97ece57f3b9ddc1150/LICENSE), [current upstream terms](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE) |
+| TripoSR (comparison candidate, not installed by this task) | [Stability AI weight publication](https://huggingface.co/stabilityai/TripoSR) | MIT per weight model card; [pinned model card](https://huggingface.co/stabilityai/TripoSR/blob/77ac836c6efe30abc6150108122b41880a9fbaac/README.md). Review actual dependencies, artifacts and source rights before admission. |
+
+Both Hunyuan agreements restrict the licensed territory to regions outside
+the EU, UK and South Korea (§1.l). Their §5.c applies the territorial
+restriction to generated outputs too; §5.b restricts using outputs to improve
+other AI models. §6.d disclaims Tencent's ownership of outputs but does not
+remove these restrictions. Current upstream §3 includes distribution/service
+notice and non-affiliation obligations; §4 specifies a release-date MAU
+threshold for separate permission. The AUP also applies.
+
+Engineering recommendation: preserve both installed profiles as private
+benchmark candidates subject to actual rights verification. Do not use their
+outputs as unrestricted global library assets. The US pilot location alone
+does not establish acceptance of terms, input-art rights, or authorization
+for any particular downstream audience. TripoSR is worth a matched benchmark
+if a permitted local installation and dependency review can be arranged;
+no model switch or installation is implied.
+
+Before catalog promotion, record the exact local checkpoint SHA-256, upstream
+repository and revision, applicable weight and dependency terms, input
+provenance, review date, permitted operations and audience/territory scope.
+Carry these through optimization and derived versions. Unknown provenance
+must remain private candidate-only; private staging or a passing geometry
+receipt is not rights approval. Do not train other models on Hunyuan output,
+serve it to an unrestricted audience, or grant export/publication based only
+on model identity or a successful render. Rights of third-party Unreal
+assets remain independent of model licensing and must be checked per asset
+and operation. Recheck current terms before any distribution decision.
+
+
 Text-to-3D baseline: generate the reference image via the existing Kind Robots
 ArtJob lane, then perform image-to-3D locally. This keeps the prompt, model,
 source image, style and queue provenance traceable.
