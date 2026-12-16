@@ -43,7 +43,7 @@ function edit(snapshot: any, name: string) {
 }
 async function launch(root: string, media?: PrivateMediaCatalog) {
   const service = createRoomService({ root, origins: [origin],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM] })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -89,6 +89,11 @@ test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, re
     assert.equal((await run.post('/rooms', 1, draft())).status, 201)
     assert.equal((await run.post('/rooms/' + ROOM + '/ticket', 4)).status, 403)
     assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    const destination = await run.post('/rooms/' + ROOM + '/cube-world', 3)
+    assert.equal(destination.status, 200)
+    assert.deepEqual(await destination.json(), { destination: 'cube-world', roomId: ROOM, revision: 1 })
+    assert.equal((await run.post('/rooms/' + OTHER + '/cube-world', 1)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/cube-world', 4)).status, 403)
     const firstTicket = await run.ticket(1)
     const owner = await run.connect(firstTicket)
     const s1 = await until(() => revision(owner, 1), 'owner join')
@@ -113,6 +118,7 @@ test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, re
     await until(() => revision(owner, 3), 'owner ACL revision')
     await until(() => viewer.ws.readyState === WebSocket.CLOSED, 'revoked viewer disconnected')
     assert.equal(revision(viewer, 3), undefined)
+    assert.equal((await run.post('/rooms/' + ROOM + '/cube-world', 3)).status, 403)
     allowed.delete(2)
     await until(() => editor.ws.readyState === WebSocket.CLOSED, 'catalog revocation disconnected')
     await run.service.close()

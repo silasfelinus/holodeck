@@ -16,6 +16,7 @@ export class CubeArena {
   private board: DynamicTexture | undefined
   private xr: WebXRDefaultExperience | undefined
   private xrBusy = false
+  private revoked = false
   private calibrated = false
   private disposed = false
   private vr = el<HTMLButtonElement>('cube-vr')
@@ -86,9 +87,17 @@ export class CubeArena {
     document.addEventListener('visibilitychange', this.hidden)
   }
   get active() { return !!this.scene }
-  updateAvailability() { this.enterButton.disabled = !this.active && !this.canEnter() }
+  updateAvailability() {
+    if (this.active && !this.canEnter()) {
+      this.revoked = true
+      this.pause()
+      void this.exitWhenSafe()
+    }
+    this.enterButton.disabled = !this.active && !this.canEnter()
+  }
   private open() {
     if (this.scene) return
+    this.revoked = false
     const scene = new Scene(this.engine)
     this.scene = scene
     this.anchor = new TransformNode('cube-arena-origin', scene)
@@ -167,12 +176,13 @@ export class CubeArena {
   }
   private get immersive() { return this.xr?.baseExperience.state === WebXRState.IN_XR }
   private toggleRun() {
+    if (this.revoked) return
     if (this.state.phase === 'finished') this.reset()
     this.state = togglePractice(this.state)
     this.refresh()
   }
   private shoot(hit: boolean) {
-    if (this.state.phase !== 'running') return
+    if (this.revoked || this.state.phase !== 'running') return
     const now = performance.now()
     if (now - this.lastShotAt < 90) return
     this.lastShotAt = now
@@ -237,7 +247,7 @@ export class CubeArena {
   }
   private async toggleVR() {
     const xr = this.xr
-    if (!xr || this.xrBusy) return
+    if (!xr || this.xrBusy || (this.revoked && !this.immersive)) return
     this.xrBusy = true; this.vr.disabled = true
     try {
       if (this.immersive) await xr.baseExperience.exitXRAsync()
@@ -246,7 +256,11 @@ export class CubeArena {
         await xr.baseExperience.enterXRAsync('immersive-vr', 'local-floor', xr.renderTarget)
       }
     } catch { this.announcer.textContent = 'VR unavailable; desktop practice remains ready.' }
-    finally { this.xrBusy = false; if (this.xr === xr) this.vr.disabled = false }
+    finally {
+      this.xrBusy = false
+      if (this.xr === xr) this.vr.disabled = false
+      if (this.revoked && this.active && !this.immersive) this.exit()
+    }
   }
   private async exitWhenSafe() {
     if (this.xrBusy) return
@@ -318,6 +332,10 @@ export class CubeArena {
   }
   render(deltaMs: number) {
     if (!this.scene) return
+    if (this.revoked && !this.xrBusy) {
+      void this.exitWhenSafe()
+      if (!this.scene) return
+    }
     const before = Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000)
     this.state = tickPractice(this.state, deltaMs)
     if (before !== Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000) ||
@@ -344,6 +362,7 @@ export class CubeArena {
     this.target = undefined; this.camera = undefined; this.anchor = undefined; this.board = undefined
     this.glow = []; this.reticle = []
     this.calibrated = false
+    this.revoked = false
     this.vr.disabled = true
     this.vr.textContent = 'Enter VR practice'
     delete this.panel.dataset.xr

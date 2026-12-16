@@ -32,6 +32,7 @@ type Options = {
   sessionMs?: number
   heartbeatMs?: number
   media?: PrivateMediaCatalog
+  cubeWorldRoomIds?: readonly string[]
 }
 type Session = { actor: Principal; bearer: string; roomId: string; until: number }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
@@ -83,6 +84,7 @@ export function createRoomService(options: Options) {
     return value
   }))
   if (!origins.size) throw new Error('At least one trusted origin is required')
+  const cubeWorldRooms = new Set((options.cubeWorldRoomIds ?? []).map(roomIdentifier))
   const ticketMs = options.ticketMs ?? 60_000
   const sessionMs = options.sessionMs ?? 5 * 60_000
   const heartbeatMs = options.heartbeatMs ?? 15_000
@@ -426,7 +428,7 @@ export function createRoomService(options: Options) {
       return
     }
     if (req.method !== 'POST' || closing) { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -445,7 +447,12 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       exact(await readBody(req), [])
       const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
-      await store(session).read(roomId, actor.id)
+      const current = await store(session).read(roomId, actor.id)
+      if (match![2] === 'cube-world') {
+        if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
+        respond(res, 200, { destination: 'cube-world', roomId, revision: current.revision })
+        return
+      }
       if (match![2] === 'art-sorter') {
         // Never return artwork, archive identifiers, credentials or an arbitrary URL.
         // A fresh human Admin check is required even for an existing room owner.

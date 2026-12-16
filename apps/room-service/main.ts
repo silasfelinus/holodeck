@@ -16,6 +16,7 @@ const service = createRoomService({
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   identity, tls, media,
+  cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
 await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLODECK_HOST || '127.0.0.1')
 console.log('Holodeck room service listening')
