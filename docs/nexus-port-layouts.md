@@ -27,3 +27,15 @@ not real imported meshes, dynamic players, XR reach or render performance.
 Asset delivery, actual collision/navmesh and shared runtime binding remain
 in t-065/t-064/t-067 respectively. No placeholder is one of the eighteen
 original generated models.
+
+## Procedural authoring preview
+
+Open `?preview=nexus` on the local client build (or the authoring link on the
+threshold page). This separate Babylon scene uses the actual authored footprint,
+slot envelopes, palette, light positions, screen dimensions and station poses.
+Orbit the layout, inspect a station, or inspect the screen from the authored
+seated eye position. The three previews switch locally and dispose the old
+scene. No room connection, identity, shared presence, media, saved preferences,
+real model IDs, collision runtime or XR locomotion are activated. Procedural
+proxies are inspection geometry and do not count as delivered models. Browser
+smoke exercises all three styles, screenshots, station view and return to overview.
