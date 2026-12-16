@@ -211,6 +211,8 @@ async function start() {
   }, createLocalLooks(scene))
   let exitImmersive: (() => void) | undefined
   let sharedMode = false
+  let cubeAuthorized = false
+  let cubeCheck = 0
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
   const lights: PointLight[] = []
   const sharedMaterials: StandardMaterial[] = []
@@ -321,6 +323,14 @@ async function start() {
   function renderShared(snapshot: Snapshot | null) {
     const first = current === null
     current = snapshot
+    cubeAuthorized = false
+    const check = ++cubeCheck
+    cubeArena.updateAvailability()
+    if (snapshot) void connection.authorizeCubeWorld().then(allowed => {
+      if (check !== cubeCheck || current !== snapshot) return
+      cubeAuthorized = allowed
+      cubeArena.updateAvailability()
+    })
     toolkit.setObjects(snapshot?.scene.objects.filter(o => o.interaction === 'move').map(o => o.id) ?? [])
     objectSelect.replaceChildren(new Option('Choose movable object', ''))
     objectSelect.disabled = true
@@ -411,6 +421,11 @@ async function start() {
     }
     status.textContent = labels[state]
     leave.disabled = !sharedMode
+    if (state !== 'connected') {
+      cubeAuthorized = false
+      cubeCheck++
+      cubeArena.updateAvailability()
+    }
   }, updatePresence, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
     chatBusy = busy
     chatStatus.textContent = message
@@ -464,10 +479,10 @@ async function start() {
       connection.requestMove(chosen.id, target)
     }
   }
-  const cubeArena = new CubeArena(engine, () => !sharedMode && !immersive, active => {
+  const cubeArena = new CubeArena(engine, () => !immersive && (!sharedMode || (current !== null && cubeAuthorized)), active => {
     heldMove = 0
     camera.cameraDirection.set(0, 0, 0)
-    canvas.dataset.destination = active ? 'cube-world' : 'threshold'
+    canvas.dataset.destination = active ? 'cube-world' : current ? 'shared-room' : 'threshold'
     joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
       if (node !== leave) node.disabled = active
     })
@@ -475,7 +490,7 @@ async function start() {
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
-    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : 'Threshold room'
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Threshold room')
   })
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
@@ -500,9 +515,11 @@ async function start() {
     }
   })
   leave.addEventListener('click', () => {
-    sharedMode = false
+    cubeAuthorized = false
     cubeArena.updateAvailability()
+    sharedMode = false
     connection.disconnect()
+    cubeArena.updateAvailability()
   })
   comfort.addEventListener('change', () => {
     camera.speed = comfort.value === 'gentle' ? 0.12 : 0.22

@@ -40,3 +40,17 @@ reset while stopped. Pointer/touch and native XR trigger/grip remain supported.
 Settings affecting target placement are locked during a run. No network score
 or shared room is created. Authorized destination binding still needs the
 shared spatial-destination contract; no physical headset evidence claimed.
+
+## Authenticated destination entry
+
+The room service accepts an optional comma-separated `HOLODECK_CUBE_WORLD_ROOMS`
+list of existing room UUIDs (empty by default). It checks the existing human
+identity, room ACL and authorized references before returning a revision-bound
+Cube World destination receipt. The connected client only enables entry for
+its current socket, room and revision. Practice is private and unranked; it
+renders a separate arena without transmitting practice poses or scores or
+changing the persistent room. On revision replacement, membership loss or
+connection loss the arena pauses and exits, including native XR teardown.
+Returning to the room restores its current scene. Local guest practice remains
+available independently. No room creation, live host configuration, shared
+combat or ranked persistence is implied by this integration.

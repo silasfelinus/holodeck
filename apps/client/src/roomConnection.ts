@@ -44,6 +44,28 @@ export class RoomConnection {
     private readonly voice: (event: VoiceEvent | null) => void = () => {},
     private readonly voiceError: (code: string) => void = () => {}) {}
 
+  async authorizeCubeWorld(): Promise<boolean> {
+    const credentials = this.credentials
+    const socket = this.socket
+    const generation = this.generation
+    const revision = this.revision
+    if (!credentials || !revision || !socket || socket.readyState !== WebSocket.OPEN) return false
+    try {
+      const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/cube-world', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) return false
+      const body = await response.json()
+      return generation === this.generation && socket === this.socket &&
+        socket.readyState === WebSocket.OPEN && this.revision === revision &&
+        body?.destination === 'cube-world' && body.roomId === credentials.room &&
+        body.revision === revision && Object.keys(body).length === 3
+    } catch { return false }
+  }
+
   async authorizeArtSorter(): Promise<boolean> {
     const credentials = this.credentials
     const socket = this.socket

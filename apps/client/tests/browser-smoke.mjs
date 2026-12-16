@@ -119,7 +119,7 @@ try {
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, media })
+      identity, tls: { key, cert }, heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM] })
     return await roomService.listen(port)
   }
   const roomAddress = await startRoomService()
@@ -287,6 +287,14 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')
   await joinRoom(page, 'mock.jwt.owner')
+  await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
+  await page.locator('#cube-enter').click()
+  assert.equal(await page.locator('#cube-panel').isVisible(), true)
+  assert.equal(await page.locator('#world').getAttribute('data-room-revision'), '1')
+  await page.locator('#cube-enter').click()
+  assert.equal(await page.locator('#cube-panel').isVisible(), false)
+  assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
+  assert.equal(await page.locator('#world').getAttribute('data-destination'), 'shared-room')
   await page.locator('.music-panel summary').click()
   await page.getByRole('button', { name: 'Queue silence.wav', exact: true }).click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
@@ -620,9 +628,15 @@ try {
   }
   assert.deepEqual(xrErrors, [])
   console.log('PASS emulated Quest 2 immersive render, tracked pose, exit/re-entry and desktop recovery')
+  await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
+  await page.locator('#cube-enter').click()
+  await page.locator('#cube-toggle').click()
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'running')
   await roomService.close()
   roomService = undefined
   await page.waitForFunction(() => !document.querySelector('#world')?.dataset.roomRevision)
+  await page.locator('#cube-panel').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('#cube-enter').isDisabled(), true)
   assert.equal(await page.locator('#world').getAttribute('data-tool-object-count'), '0')
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
