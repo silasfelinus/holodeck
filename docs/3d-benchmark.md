@@ -23,6 +23,21 @@ and distribution/territory restrictions before using outputs in an app.
 Review all checkpoints, dependencies, input art rights and generated asset
 use conditions. Do not accept gated terms on the owner's behalf.
 
+### Private household pilot scope (2026-12-16)
+
+Silas clarified that the assets are for personal family use, not a commercial
+entity. Prioritize the local US pilot and retain provenance rather than
+designing a public distribution system. Both [Hunyuan 2.0 terms](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE)
+and [2.1 terms](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE)
+restrict the territory (EU, UK and South Korea excluded) for models and
+outputs (§1.l, §5.c), and restrict use of outputs to improve unrelated AI
+models (§5.b). Tencent disclaims ownership of outputs (§6.d), not these
+conditions. Private US use is the intended pilot context; no acceptance of
+terms or rights clearance is inferred. Record the local checkpoint digest,
+applicable terms, input provenance and permitted operations before catalog
+promotion. Future public distribution requires separate review.
+
+
 Text-to-3D baseline: generate the reference image via the existing Kind Robots
 ArtJob lane, then perform image-to-3D locally. This keeps the prompt, model,
 source image, style and queue provenance traceable.

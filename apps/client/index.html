@@ -22,22 +22,27 @@
           <label>Kind Robots session token <input id="session-token" type="password" required autocomplete="off" /></label>
           <p class="hint">Only enter a token for your own trusted room service. Held in memory, never saved or put in a URL.</p>
           <button type="submit">Join room</button><button id="leave-room" type="button" disabled>Leave room</button>
+          <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
         </form>
       </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
-          <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED TARGET PRACTICE · Desktop / touch / VR</p></div>
+          <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
+          <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option disabled>Cube Carnage · in development</option><option disabled>Splatter Sprint · in development</option><option disabled>Beat Breaker · in development</option></select></label>
           <p id="cube-announcer" role="status">Clear your space.</p>
           <p id="cube-result">60s · 0 hits · 0% accuracy</p>
           <div class="cube-controls">
             <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
             <label>Reach <select id="cube-reach"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
+            <label>Target height <select id="cube-height"><option value="low">Lower</option><option value="center" selected>Centered</option><option value="high">Higher</option></select></label>
+            <label><input type="checkbox" id="cube-reduced"> Reduced glow</label>
             <label>Blaster <select id="cube-hand"><option value="both">Both hands</option><option value="left">Left</option><option value="right">Right</option></select></label>
             <button id="cube-toggle" type="button">Start practice</button>
+            <button id="cube-restart" type="button">Reset</button>
             <button id="cube-vr" type="button" disabled>Enter VR practice</button>
           </div>
-          <p class="hint">VR: trigger shoots, grip squeeze starts or pauses. System menu exits VR. Coming modes: Cube Carnage · Splatter Sprint · Beat Breaker.</p>
+          <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, grip squeeze starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
         </section>
         <details class="chat-panel"><summary>Private room chat</summary>
           <p class="hint">Live members only. No saved history.</p>

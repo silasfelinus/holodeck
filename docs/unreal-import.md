@@ -159,3 +159,49 @@ never executable or an approval. The existing export planner and pilot retain
 all their independent rights and dependency checks. No automatic AI analysis,
 pack export, GPU execution or catalog change. Keep the reports and evidence local;
 choose a new output path for each run.
+
+
+## Asset Foundry vault intake (Fab + CinemAI)
+
+Owner scope: private California household use, not commercial or public
+distribution. Preserve originals on E:; reports and quarantine on D:.
+Run from the Holodeck checkout:
+
+```powershell
+node .\tools\asset-intake.mjs scan 'E:\Fab' 'E:\UE\CinemAI' 'D:\holodeck-work' 100
+```
+
+This reads directory metadata for both vaults, classifies portable models,
+Unreal packages and maps, textures and archives, and inspects at most 100
+previously unseen GLBs (including large source bundles within 512 MiB).
+Repeat the same command to continue; inspections are cached by source
+path, size and timestamps. Use 0 for inventory only or up to 250 for a
+larger batch. Exact digest duplicates are identified among inspected GLBs;
+changed files get new inspections. No archive extraction, Unreal launch,
+GPU work, AI ingestion or original-file modification. Output includes a
+pack table and the path of a private inventory JSON; don't commit it.
+Symlinks/junctions are skipped, and generated UE caches are excluded.
+
+For a reviewed portable GLB batch, create a local review JSON with
+schemaVersion 1 and assets (1–25 entries). Each entry requires root (fab
+or cinemai), path (the exact relative path from the inventory), sha256
+(the inspection digest), evidence (acquired edition/license reference),
+conversion: "allowed", and privateBrowserDelivery: "allowed". This
+is an explicit rights decision, not inferred from folder names. Run:
+
+```powershell
+node .\tools\asset-intake.mjs stage-glb 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work\review.json' 'D:\holodeck-work'
+```
+
+This stages exact reviewed GLB bytes in content-addressed
+portable-candidates/<sha256>/model.glb with separate immutable provenance
+receipts. Repeating a batch verifies and reuses identical copies; changed
+source or conflicting destination bytes fail closed. The output is a
+private candidate only, not a validated runtime or registered catalog asset.
+Other portable formats require Blender conversion; archives need safe
+extraction; Unreal packages require registry inspection and reviewed
+export. The existing static exporter remains the next UE-specific step.
+Do not upload source inventories or models to Git.
+
+The private household scope removes the need to design a public distribution
+pipeline now, but does not override acquired pack restrictions or NoAI.

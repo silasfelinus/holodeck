@@ -29,3 +29,14 @@ and XR visibility loss or system exit pauses. The desktop room remains a
 separate scene. A synthetic Quest emulator smoke checks grip start, native
 trigger hit and exit. Physical comfort and authenticated persistent room
 integration, complete mode launcher and additional effects controls remain.
+
+## Launcher and comfort controls
+
+The mode launcher identifies the three planned modes without claiming they are
+playable. The active unranked studio practice supports bounded target height,
+reach, reduced glow (system reduced-motion preference by default), keyboard
+arrow-key aiming and Space shots, Enter start/pause, Escape pause, and explicit
+reset while stopped. Pointer/touch and native XR trigger/grip remain supported.
+Settings affecting target placement are locked during a run. No network score
+or shared room is created. Authorized destination binding still needs the
+shared spatial-destination contract; no physical headset evidence claimed.
