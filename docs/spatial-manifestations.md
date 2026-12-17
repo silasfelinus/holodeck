@@ -163,3 +163,17 @@ moving through disconnected floor gaps. Selecting an already validated arrival
 station resets this private camera; overview returns to orbit. No pose is sent
 to the room, and no imported-mesh collision, XR locomotion or shared migration
 is claimed. Losing the authorized preview disposes this camera and input.
+
+## Explicit consent at shared roster publication
+
+The in-memory lifecycle requires the owning authority to supply a synchronous,
+read-only consent check for each actor against the exact proposed source,
+destination revisions and all arrival poses. It runs after asynchronous
+geometry and access preparation and immediately before atomic publication;
+missing or revoked consent rejects the entire shared change. Private
+transitions do not consult peer consent. Callback data is cloned, and the
+generation is rechecked after consent evaluation. The authority must serialize
+consent changes with room mutations and maintain actual authenticated,
+revision-bound consent records. This is a fail-closed integration contract,
+not a consent UI, persistent consent store, shared socket migration or live
+activation.
