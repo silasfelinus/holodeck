@@ -138,3 +138,54 @@ test('manifestation storage checks character and asset references, not only base
     await assert.rejects(deny.readManifestation(ROOM, 1, m.id, 1), isCode('forbidden'))
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+
+test('shared binding recovery persists only authorized exact layout metadata; stale base and private instance changes fail closed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-shared-binding-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    const original = await a.create(draft(), 1)
+    const [cottage, nexus] = buildNexusPortLayouts(ROOM).map(x => x.manifestation)
+    await a.publishManifestation(ROOM, 1, 1, cottage)
+    await a.publishManifestation(ROOM, 1, 1, nexus)
+    const binding = { roomId: ROOM, instanceId: 'shared', roomRevision: 1, manifestationId: cottage!.id, manifestationRevision: 1 }
+    assert.equal(await a.readSharedBinding(ROOM, 3), null)
+    await assert.rejects(a.publishSharedBinding(ROOM, 2, 1, 0, binding), isCode('forbidden'))
+    await assert.rejects(a.publishSharedBinding(ROOM, 1, 1, 0, { ...binding, participants: [] }), isCode('invalid'))
+    await assert.rejects(a.publishSharedBinding(ROOM, 1, 1, 0, { ...binding, manifestationRevision: 9 }), isCode('not-found'))
+    const first = await a.publishSharedBinding(ROOM, 1, 1, 0, binding)
+    const b = new SceneStore(root, async () => true)
+    assert.deepEqual(await b.readSharedBinding(ROOM, 3), first)
+    assert.deepEqual(Object.keys(first).sort(), ['baseRoomRevision', 'binding', 'generation', 'schemaVersion'])
+    assert.deepEqual(await b.read(ROOM, 1), original)
+    const next = { ...binding, roomRevision: 2, manifestationId: nexus!.id }
+    await assert.rejects(b.publishSharedBinding(ROOM, 1, 1, 1, { ...next, instanceId: 'private-one' }), isCode('conflict'))
+    const writes = await Promise.allSettled([a.publishSharedBinding(ROOM, 1, 1, 1, next), b.publishSharedBinding(ROOM, 1, 1, 1, next)])
+    assert.equal(writes.filter(x => x.status === 'fulfilled').length, 1)
+    assert.equal((await b.readSharedBinding(ROOM, 1))!.generation, 2)
+    await a.commit(ROOM, { ...edit(original), access: { ownerId: 1, editors: [2], viewers: [] } }, 1)
+    await assert.rejects(b.readSharedBinding(ROOM, 3), isCode('forbidden'))
+    await assert.rejects(b.readSharedBinding(ROOM, 1), isCode('conflict'))
+    await a.publishSharedBinding(ROOM, 1, 2, 2, { ...next, roomRevision: 3 })
+    assert.equal((await b.readSharedBinding(ROOM, 1))!.baseRoomRevision, 2)
+    await writeFile(join(root, ROOM, 'shared-binding', '2.json'), '{}')
+    await assert.rejects(b.readSharedBinding(ROOM, 1), isCode('corrupt'))
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('shared binding recovery rechecks target catalog authorization', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-binding-catalog-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    await a.create(draft(), 1)
+    const m = buildNexusPortLayouts(ROOM)[0]!.manifestation
+    m.scene.objects.push({ id: 'npc', kind: 'character', characterId: 9, asset: null,
+      transform: { ...m.scene.spawn, scale: [1, 1, 1] }, collision: false, interaction: 'inspect' })
+    await a.publishManifestation(ROOM, 1, 1, m)
+    const binding = { roomId: ROOM, instanceId: 'shared', roomRevision: 1, manifestationId: m.id, manifestationRevision: 1 }
+    const deny = new SceneStore(root, async (_actor, ref) => ref.kind !== 'character')
+    await assert.rejects(deny.publishSharedBinding(ROOM, 1, 1, 0, binding), isCode('forbidden'))
+    await a.publishSharedBinding(ROOM, 1, 1, 0, binding)
+    await assert.rejects(deny.readSharedBinding(ROOM, 1), isCode('forbidden'))
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

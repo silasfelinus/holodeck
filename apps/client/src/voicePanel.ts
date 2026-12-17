@@ -3,6 +3,7 @@ import type { PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Vec3 } from '../../../packages/scene-protocol/index'
 import { proximityVolume } from './voiceProximity'
 import { XRVoiceGate } from './xrVoiceGate'
+import { microphoneState } from './micState'
 
 type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
@@ -85,6 +86,7 @@ export class VoicePanel {
     this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
   }
+  microphoneState() { return microphoneState(this.joining, !!this.self, this.stream?.getAudioTracks() ?? []) }
   private setTalking(enabled: boolean) {
     const talking = enabled && !!this.self && !!this.stream && this.available && !document.hidden
     for (const track of this.stream?.getAudioTracks() ?? []) {

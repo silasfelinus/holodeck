@@ -6,14 +6,21 @@ import { join, resolve } from 'node:path'
 import { parseDraft, parseRevision, parseSnapshot, references, roomIdentifier, roomRole, SceneError } from './index.ts'
 import type { Reference, Snapshot } from './index.ts'
 
-import { parseManifestation } from './manifestation.ts'
-import type { Manifestation } from './manifestation.ts'
+import { parseInstanceBinding, parseManifestation } from './manifestation.ts'
+import type { InstanceBinding, Manifestation } from './manifestation.ts'
 
 export type StoredManifestation = {
   schemaVersion: 1
   roomRevision: number
   authoredBy: number
   manifestation: Manifestation
+}
+
+export type SharedBindingRecord = {
+  schemaVersion: 1
+  generation: number
+  baseRoomRevision: number
+  binding: InstanceBinding
 }
 
 function manifestationId(value: unknown): string {
@@ -181,6 +188,65 @@ export class SceneStore {
     const record: StoredManifestation = { schemaVersion: 1, roomRevision: current.revision,
       authoredBy: actor, manifestation: m }
     await this.#publishRecord(this.#manifestationDir(roomId, m.id), m.revision + '.json', record)
+    return record
+  }
+  // Trusted runtime recovery record, not an activation command. Keep only the
+  // shared binding, never private instances, participants, poses or credentials.
+  #sharedBindingDir(roomId: string) { return join(this.#dir(roomId), 'shared-binding') }
+  async #sharedBindingHistory(roomId: string): Promise<SharedBindingRecord[]> {
+    const dir = this.#sharedBindingDir(roomId)
+    const revisions = await this.#revisionsAt(dir)
+    if (revisions.length > 4096) fail('unavailable', 'Shared binding history exceeds budget')
+    const rows: SharedBindingRecord[] = []
+    for (const generation of revisions) {
+      try {
+        const bytes = await readFile(join(dir, generation + '.json'))
+        if (bytes.length > 2048) fail('corrupt', 'Shared binding record too large')
+        const row = JSON.parse(bytes.toString('utf8'))
+        if (!row || Object.keys(row).length !== 4 || row.schemaVersion !== 1 ||
+            row.generation !== generation) fail('corrupt', 'Invalid shared binding record')
+        const binding = parseInstanceBinding(row.binding)
+        const baseRoomRevision = positiveRevision(row.baseRoomRevision)
+        const previous = rows.at(-1)
+        if (binding.roomId !== roomId || (previous &&
+            (binding.instanceId !== previous.binding.instanceId ||
+             binding.roomRevision !== previous.binding.roomRevision + 1 ||
+             baseRoomRevision < previous.baseRoomRevision))) fail('corrupt', 'Shared binding history mismatch')
+        rows.push({ schemaVersion: 1, generation, baseRoomRevision, binding })
+      } catch { fail('corrupt', 'Invalid shared binding history') }
+    }
+    return rows
+  }
+  async readSharedBinding(roomId: string, actor: number): Promise<SharedBindingRecord | null> {
+    const current = await this.read(roomId, actor)
+    const record = (await this.#sharedBindingHistory(roomId)).at(-1)
+    if (!record) return null
+    if (record.baseRoomRevision !== current.revision) fail('conflict', 'Shared binding needs revalidation')
+    await this.readManifestation(roomId, actor, record.binding.manifestationId, record.binding.manifestationRevision)
+    if ((await this.read(roomId, actor)).revision !== current.revision) fail('conflict', 'Room revision changed')
+    return record
+  }
+  // Called only after the existing room authority has prepared and reserved
+  // a shared transition and checked every participant. This receipt is not
+  // a substitute for those checks or for the live commit under serialization.
+  async publishSharedBinding(roomId: string, actor: number, baseRoomRevision: unknown,
+      expectedGeneration: unknown, value: unknown): Promise<SharedBindingRecord> {
+    const current = await this.read(roomId, actor)
+    if (roomRole(current.access, actor) !== 'owner') fail('forbidden', 'Room owner required')
+    if (positiveRevision(baseRoomRevision) !== current.revision) fail('conflict', 'Room revision changed')
+    const binding = parseInstanceBinding(value)
+    if (binding.roomId !== roomId) fail('invalid', 'Binding room mismatch')
+    const history = await this.#sharedBindingHistory(roomId)
+    const prior = history.at(-1)
+    if (expectedGeneration !== history.length) fail('conflict', 'Shared binding generation changed')
+    if (history.length >= 4096) fail('unavailable', 'Shared binding history exceeds budget')
+    if (prior && (binding.instanceId !== prior.binding.instanceId ||
+        binding.roomRevision !== prior.binding.roomRevision + 1)) fail('conflict', 'Shared instance revision changed')
+    await this.readManifestation(roomId, actor, binding.manifestationId, binding.manifestationRevision)
+    if ((await this.read(roomId, actor)).revision !== current.revision) fail('conflict', 'Room revision changed')
+    const record: SharedBindingRecord = { schemaVersion: 1, generation: history.length + 1,
+      baseRoomRevision: current.revision, binding }
+    await this.#publishRecord(this.#sharedBindingDir(roomId), record.generation + '.json', record)
     return record
   }
   async create(input: unknown, actor: number): Promise<Snapshot> {
