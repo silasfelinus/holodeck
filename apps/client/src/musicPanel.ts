@@ -47,6 +47,12 @@ export class MusicPanel {
   private folderTrail: { id: string; name: string }[] = []
   private folderGeneration = 0
   private preferencesKey?: string
+  private preferenceRevision?: number
+  private preferenceEpoch = 0
+  private preferenceBusy = false
+  private preferenceLoad = element<HTMLButtonElement>('preferences-load')
+  private preferenceSave = element<HTMLButtonElement>('preferences-save')
+  private preferenceStatus = element('preferences-status')
   private actorId?: number
   private playlistGeneration = 0
   private playlistBusy = false
@@ -89,6 +95,8 @@ export class MusicPanel {
   private repeat = element<HTMLSelectElement>('repeat')
 
   constructor() {
+    this.preferenceLoad.addEventListener('click', () => { void this.syncPreferences(false) })
+    this.preferenceSave.addEventListener('click', () => { void this.syncPreferences(true) })
     this.playlistSelect.addEventListener('change', () => this.controls())
     this.playlistName.addEventListener('input', () => this.controls())
     this.playlistRefresh.addEventListener('click', () => { void this.refreshPlaylists(false) })
@@ -182,6 +190,15 @@ export class MusicPanel {
       'music-play': ready && !this.play.disabled,
       'music-previous': ready && !this.previous.disabled,
       'music-next': ready && !this.next.disabled,
+      volume: ready ? this.audio.volume : 0,
+      shuffled: ready && this.shuffle.checked,
+      repeat: ready ? this.currentPreferences().repeat : 'off',
+      preferenceStatus: ready ? this.preferenceStatus.textContent ?? '' : 'Join a private room',
+      'music-volume-down': ready && this.audio.volume > 0,
+      'music-volume-up': ready && this.audio.volume < 1,
+      'music-shuffle': ready, 'music-repeat': ready,
+      'music-settings-load': ready && !this.preferenceLoad.disabled,
+      'music-settings-save': ready && !this.preferenceSave.disabled,
       'music-mute': ready,
       'music-back': seekable && this.audio.currentTime > 0,
       'music-forward': seekable && this.audio.currentTime < this.audio.duration,
@@ -190,7 +207,20 @@ export class MusicPanel {
 
   activate(action: MusicTabletAction | MusicBrowseAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'playlist-next') {
+    if (action === 'music-volume-up' || action === 'music-volume-down') {
+      const delta = action === 'music-volume-up' ? 0.1 : -0.1
+      this.audio.volume = Math.max(0, Math.min(1, Math.round((this.audio.volume + delta) * 100) / 100))
+      this.persistPreferences()
+    } else if (action === 'music-shuffle') {
+      this.shuffle.checked = !this.shuffle.checked
+      this.shuffle.dispatchEvent(new Event('change'))
+    } else if (action === 'music-repeat') {
+      const modes = ['off', 'track', 'queue']
+      this.repeat.value = modes[(modes.indexOf(this.repeat.value) + 1) % modes.length]!
+      this.repeat.dispatchEvent(new Event('change'))
+    } else if (action === 'music-settings-load') this.preferenceLoad.click()
+    else if (action === 'music-settings-save') this.preferenceSave.click()
+    else if (action === 'playlist-next') {
       const options = this.playlistSelect.options
       this.playlistSelect.selectedIndex = this.playlistSelect.selectedIndex >= options.length - 1 ? 1 : this.playlistSelect.selectedIndex + 1
       this.playlistSelect.dispatchEvent(new Event('change'))
@@ -240,6 +270,11 @@ export class MusicPanel {
 
   private message(value: string) { this.status.textContent = value }
 
+  private currentPreferences(): MusicPreferences {
+    return { volume: this.audio.volume, muted: this.audio.muted, shuffle: this.shuffle.checked,
+      repeat: this.repeat.value as MusicPreferences['repeat'] }
+  }
+
   private persistPreferences() {
     if (!this.preferencesKey || !this.available) return
     try { saveMusicPreferences(localStorage, this.preferencesKey, {
@@ -248,8 +283,60 @@ export class MusicPanel {
     }) } catch { /* No persistent browser storage. */ }
   }
 
+  // Explicit save avoids background writes from programmatic volume changes,
+  // and a fresh read on connect preserves unsaved local settings.
+  private async syncPreferences(save: boolean) {
+    const credentials = this.credentials
+    const actor = this.actorId
+    if (!credentials || !actor || !this.available || this.preferenceBusy ||
+        (save && this.preferenceRevision === undefined)) return
+    const epoch = ++this.preferenceEpoch
+    const before = this.currentPreferences()
+    this.preferenceBusy = true; this.controls()
+    try {
+      const response = await fetch(credentials.origin + '/media/preferences', {
+        method: save ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + credentials.bearer, ...(save ? { 'Content-Type': 'application/json' } : {}) },
+        ...(save ? { body: JSON.stringify({ baseRevision: this.preferenceRevision, preferences: before }) } : {}),
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000),
+      })
+      if (epoch !== this.preferenceEpoch || !this.available) return
+      if (response.status === 409) {
+        this.preferenceRevision = undefined
+        this.preferenceStatus.textContent = 'Another device saved first. Load account settings before saving again.'
+        return
+      }
+      if (!response.ok) throw Error('Account preferences unavailable')
+      const data = await response.json()
+      if (epoch !== this.preferenceEpoch || !this.available) return
+      const value = data?.preferences
+      if (data?.actorId !== actor || data.version !== 1 || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
+          !value || typeof value.volume !== 'number' || !Number.isFinite(value.volume) || value.volume < 0 || value.volume > 1 ||
+          typeof value.muted !== 'boolean' || typeof value.shuffle !== 'boolean' ||
+          !['off', 'track', 'queue'].includes(value.repeat)) throw Error('Invalid preferences')
+      this.preferenceRevision = data.revision
+      if (save) this.preferenceStatus.textContent = 'Account settings saved'
+      else if (data.revision === 0) this.preferenceStatus.textContent = 'No account settings yet. Save your current settings.'
+      else if (JSON.stringify(before) !== JSON.stringify(this.currentPreferences()))
+        this.preferenceStatus.textContent = 'Local settings changed during load; load again to apply account settings.'
+      else {
+        this.applyPreferences(value)
+        this.persistPreferences()
+        this.preferenceStatus.textContent = 'Account settings loaded'
+      }
+    } catch {
+      if (epoch === this.preferenceEpoch) {
+        this.preferenceRevision = undefined
+        this.preferenceStatus.textContent = 'Account settings unavailable. Local settings still work.'
+      }
+    } finally {
+      if (epoch === this.preferenceEpoch) { this.preferenceBusy = false; this.controls() }
+    }
+  }
+
   private applyPreferences(value: MusicPreferences) {
     this.audio.volume = value.volume; this.audio.muted = value.muted
+    if (this.shuffle.checked !== value.shuffle) this.visited.clear()
     this.shuffle.checked = value.shuffle; this.repeat.value = value.repeat
   }
 
@@ -276,6 +363,8 @@ export class MusicPanel {
       this.stop()
       this.browseGeneration++
       this.tracks = []; this.candidate = 0; this.queue = []; this.cursor = -1; this.visited.clear()
+      this.preferenceEpoch++; this.preferenceBusy = false; this.preferenceRevision = undefined
+      this.preferenceStatus.textContent = 'Settings are local until connected'
       this.preferencesKey = undefined
       this.actorId = undefined
       this.playlistGeneration++
@@ -339,6 +428,7 @@ export class MusicPanel {
       this.applyPreferences(settings)
       this.preferencesKey = key
       this.actorId = data.actorId
+      void this.syncPreferences(false)
       void this.refreshPlaylists(false)
       const rows: Library[] = Array.isArray(data.libraries) ? data.libraries.filter((row: Library) =>
         row && libraryId.test(row.id) && typeof row.label === 'string' &&
@@ -633,6 +723,8 @@ export class MusicPanel {
     this.next.disabled = !ready || this.pending || this.cursor < 0
     this.clear.disabled = !ready || !this.queue.length
     this.play.disabled = !ready || this.pending || !this.queue.length
+    this.preferenceLoad.disabled = !ready || !this.actorId || this.preferenceBusy
+    this.preferenceSave.disabled = this.preferenceLoad.disabled || this.preferenceRevision === undefined
     const playlistReady = ready && !!this.actorId && !this.playlistBusy
     const editable = playlistReady && !!this.playlistView && !this.playlistView.hasHiddenTracks
     this.playlistRefresh.disabled = !playlistReady

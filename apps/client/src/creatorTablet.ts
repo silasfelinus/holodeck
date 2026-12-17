@@ -153,7 +153,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
@@ -253,8 +253,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.['music-mute'])
         button('Back 15s', 32, 360, 344, 65, false, !controls?.['music-back'])
         button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])
-        button('← Shared media', 32, 435, 344, 42)
-        button('Browse music', 392, 435, 344, 42)
+        button('← Shared media', 32, 435, 224, 42)
+        button('Settings', 272, 435, 224, 42)
+        button('Browse music', 512, 435, 224, 42)
+      } else if (state.page === 'music-settings') {
+        const controls = music?.snapshot()
+        lastMusicState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText('Volume: ' + Math.round((controls?.volume ?? 0) * 100) + '%', 32, 173, 704)
+        context.font = '20px sans-serif'
+        context.fillText(controls?.preferenceStatus || 'Join a private room', 32, 195, 704)
+        button('Volume −10%', 32, 200, 344, 65, false, !controls?.['music-volume-down'])
+        button('Volume +10%', 392, 200, 344, 65, false, !controls?.['music-volume-up'])
+        button('Shuffle: ' + (controls?.shuffled ? 'on' : 'off'), 32, 280, 344, 65, controls?.shuffled, !controls?.['music-shuffle'])
+        button('Repeat: ' + (controls?.repeat ?? 'off'), 392, 280, 344, 65, false, !controls?.['music-repeat'])
+        button('Load account settings', 32, 360, 344, 65, false, !controls?.['music-settings-load'])
+        button('Save account settings', 392, 360, 344, 65, false, !controls?.['music-settings-save'])
+        button('← Player', 32, 435, 344, 42)
+        button(controls?.muted ? 'Unmute' : 'Mute', 392, 435, 344, 42, controls?.muted, !controls?.['music-mute'])
       } else if (state.page === 'music-playlists') {
         const controls = music?.snapshot()
         lastMusicState = JSON.stringify(controls ?? null)
@@ -378,7 +395,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
-      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name') &&
+      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
@@ -460,7 +477,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
           }
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists') state.page = action
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()

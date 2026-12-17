@@ -121,6 +121,8 @@
             <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
             <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
           </div>
+          <div class="music-controls"><button id="music-preferences-load" type="button" disabled>Load account settings</button><button id="music-preferences-save" type="button" disabled>Save account settings</button></div>
+          <p id="music-preferences-status" class="hint" role="status">Settings are local until connected</p>
           <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
           <ul id="music-queue" aria-label="Music queue"></ul>
           <div class="music-search">
