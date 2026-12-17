@@ -49,7 +49,39 @@ async function setup(request, config) {
     requireThat(response.ok, 'ComfyUI HTTP ' + response.status + ' on ' + path)
     return response.json()
   }
-  return { key, marker, receipt, outputRoot, api }
+  // ComfyUI's LoadImage dropdown enumerates only top-level files. Resolve the
+  // exact nested input through its local /view route and verify its bytes
+  // against the relay's content-addressed filename before any prompt POST.
+  async function verifyReference() {
+    const parts = request.reference.split('/')
+    if (parts.length !== 3 || parts[0] !== 'kr-mesh' || parts[1] !== request.jobId)
+      return undefined
+    const match = /^reference-([a-f0-9]{64})\.(png|jpg|webp)$/.exec(parts[2])
+    if (!match) return undefined
+    const query = new URLSearchParams({ filename: parts[2], subfolder: parts.slice(0, 2).join('/'), type: 'input' })
+    const response = await fetcher(endpoint.origin + '/view?' + query, {
+      redirect: 'error', signal: AbortSignal.timeout(4_000),
+    })
+    requireThat(response.ok && response.body, 'Staged reference unavailable in ComfyUI')
+    const reader = response.body.getReader()
+    const hash = createHash('sha256')
+    let bytes = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        bytes += value.byteLength
+        requireThat(bytes <= 32 * 1024 * 1024, 'Staged reference exceeds limit')
+        hash.update(value)
+      }
+    } finally {
+      await reader.cancel()
+      reader.releaseLock()
+    }
+    requireThat(bytes > 0 && hash.digest('hex') === match[1], 'Staged reference integrity mismatch')
+    return request.reference
+  }
+  return { key, marker, receipt, outputRoot, api, verifyReference }
 }
 
 async function readOptional(file) {
@@ -81,7 +113,8 @@ export async function submitMeshCandidate(request, config) {
   const saved = await readOptional(ctx.receipt)
   if (saved) return assertReceipt(saved, ctx.key, request)
   requireThat(!(await readOptional(ctx.marker)), 'Mesh submission uncertain; reconcile before retry')
-  const plan = buildHunyuanPrompt(request, await loadHunyuanSchema(request.profile, ctx.api))
+  const verifiedReference = await ctx.verifyReference()
+  const plan = buildHunyuanPrompt(request, await loadHunyuanSchema(request.profile, ctx.api), { verifiedReference })
   const outputDir = join(ctx.outputRoot, 'holodeck', 'benchmark', request.jobId)
   try {
     await stat(outputDir)

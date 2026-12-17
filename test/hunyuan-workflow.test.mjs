@@ -6,6 +6,7 @@ import { submitMeshCandidate, pollMeshCandidate } from '../tools/mesh-executor.m
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 
 const node = (required, output, optional = {}) => ({ input: { required, optional }, output })
 const int = ['INT', { min: 0, max: Number.MAX_SAFE_INTEGER }]
@@ -183,4 +184,53 @@ test('targeted schema requests match each profile and fail before submitting on 
   assert.equal(buildHunyuanPrompt({ ...request, profile: 'v2.1' }, single).profile, 'v2.1')
   await assert.rejects(loadHunyuanSchema('mv-turbo', async () => ({})), /Unavailable local node/)
   await assert.rejects(loadHunyuanSchema('mv-turbo', async () => { throw Error('timeout') }), /ImageOnlyCheckpointLoader/)
+})
+
+test('nested staged image is verified through ComfyUI before bypassing the dropdown', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mesh-nested-'))
+  try {
+    const journalRoot = join(root, 'journal')
+    const outputRoot = join(root, 'output')
+    await mkdir(journalRoot)
+    await mkdir(outputRoot)
+    const bytes = Buffer.from('fixture image')
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    const jobId = 'artjob-77-attempt-2'
+    const filename = 'reference-' + hash + '.webp'
+    const nested = { ...request, jobId, reference: 'kr-mesh/' + jobId + '/' + filename }
+    assert.throws(() => buildHunyuanPrompt(nested, info), /Unregistered option/)
+    assert.throws(() => buildHunyuanPrompt({ ...nested, jobId: 'other' }, info,
+      { verifiedReference: nested.reference }), /Invalid verified/)
+    let verified = false
+    let posted = 0
+    let responseBytes = Buffer.from('wrong bytes')
+    const config = { journalRoot, outputRoot, fetchImpl: async (url, options) => {
+      const u = new URL(url)
+      if (u.pathname === '/view') {
+        assert.equal(u.searchParams.get('filename'), filename)
+        assert.equal(u.searchParams.get('subfolder'), 'kr-mesh/' + jobId)
+        assert.equal(u.searchParams.get('type'), 'input')
+        verified = true
+        return new Response(responseBytes)
+      }
+      if (u.pathname.startsWith('/object_info/')) {
+        const name = u.pathname.split('/').at(-1)
+        return Response.json({ [name]: info[name] })
+      }
+      assert.equal(u.pathname, '/prompt')
+      assert.ok(verified)
+      assert.equal(JSON.parse(options.body).prompt['2'].inputs.image, nested.reference)
+      posted++
+      return Response.json({ prompt_id: 'nested-prompt' })
+    } }
+    await assert.rejects(submitMeshCandidate(nested, config), /integrity mismatch/)
+    assert.equal(posted, 0)
+    responseBytes = bytes
+    assert.equal((await submitMeshCandidate(nested, config)).promptId, 'nested-prompt')
+    assert.equal(posted, 1)
+    verified = false
+    await submitMeshCandidate(nested, config)
+    assert.equal(verified, false)
+    assert.equal(posted, 1)
+  } finally { await rm(root, { recursive: true, force: true }) }
 })

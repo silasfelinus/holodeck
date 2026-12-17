@@ -21,7 +21,7 @@ function imageName(name) {
 function specOptions(spec) {
   return Array.isArray(spec?.[0]) ? spec[0] : spec?.[0] === 'COMBO' ? spec[1]?.options : undefined
 }
-function validate(graph, info) {
+function validate(graph, info, verifiedReference) {
   for (const [id, node] of Object.entries(graph)) {
     const schema = info[node.class_type]
     requireThat(schema && !schema.api_node, 'Unavailable local node: ' + node.class_type)
@@ -40,7 +40,9 @@ function validate(graph, info) {
           spec[0].split(',').includes(type), 'Incompatible graph edge: ' + id + '.' + key)
       } else {
         const options = specOptions(spec)
-        if (options) requireThat(options.includes(value), 'Unregistered option: ' + node.class_type + '.' + key)
+        if (options) requireThat(options.includes(value) ||
+          (node.class_type === 'LoadImage' && key === 'image' && value === verifiedReference),
+          'Unregistered option: ' + node.class_type + '.' + key)
         if (spec[0] === 'INT' || spec[0] === 'FLOAT') {
           requireThat(typeof value === 'number' && Number.isFinite(value) &&
             (spec[0] !== 'INT' || Number.isSafeInteger(value)) &&
@@ -52,7 +54,7 @@ function validate(graph, info) {
   }
 }
 
-export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info) {
+export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { verifiedReference } = {}) {
   requireThat(Object.hasOwn(profiles, profile), 'Unknown local mesh profile')
   requireThat(typeof jobId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(jobId), 'Invalid job ID')
   requireThat(Number.isSafeInteger(seed) && seed >= 0, 'Invalid deterministic seed')
@@ -81,7 +83,16 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info) {
   add('9', 'VAEDecodeHunyuan3D', { samples: ['8', 0], vae: ['1', 2], num_chunks: 8000, octree_resolution: 256 })
   add('10', 'VoxelToMesh', { voxel: ['9', 0], algorithm: 'surface net', threshold: 0.6 })
   add('11', 'SaveGLB', { mesh: ['10', 0], filename_prefix: 'holodeck/benchmark/' + jobId + '/mesh' })
-  validate(graph, info)
+  // Only the executor's verified, attempt-bound content-addressed reference
+  // can bypass the non-recursive dropdown inventory. All other combos stay strict.
+  if (verifiedReference !== undefined) {
+    const parts = reference.split('/')
+    requireThat(verifiedReference === reference && parts.length === 3 &&
+      parts[0] === 'kr-mesh' && parts[1] === jobId &&
+      /^reference-[a-f0-9]{64}\.(png|jpg|webp)$/.test(parts[2]),
+      'Invalid verified mesh reference')
+  }
+  validate(graph, info, verifiedReference)
   return { schemaVersion: 1, profile, checkpoint, reference, seed, jobId,
     outputNode: '11', outputPrefix: graph['11'].inputs.filename_prefix, prompt: graph,
     outputKind: 'geometry-only', requiresGpuLease: true }
