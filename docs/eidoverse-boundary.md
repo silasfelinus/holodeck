@@ -120,3 +120,16 @@ It scans at most 4096 records and refuses further advances at capacity; safe
 compaction, filesystem durability across power loss, external rollback
 protection and runtime load testing remain required before activation. The
 full verified chain provider and identity federation remain outstanding.
+
+
+## Strict log JSON framing
+
+The standalone `parseLogLine` accepts a single raw UTF-8 line (LF removed),
+with the pinned 1 MiB and 64-container nesting limits. It rejects duplicate
+decoded keys, malformed UTF-8, BOM, invalid Unicode scalar/noncharacter values,
+non-finite numbers, negative zero including underflow, and inexact integer
+lexemes. Objects use null prototypes throughout. Malformed input yields a
+generic error, not the original log content. The caller still owns JSONL
+position tracking, envelope validation, JCS skeleton/commitment hashing,
+strict sequencer key/signature verification, redaction, genesis and fold
+validation. This slice is not a trusted chain provider or runtime activation.
