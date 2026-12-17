@@ -1,4 +1,4 @@
-import { Color3, Color4, DynamicTexture, Engine, HemisphericLight, MeshBuilder, PointerEventTypes,
+import { Color3, Color4, DynamicTexture, Engine, HemisphericLight, Matrix, MeshBuilder, PointerEventTypes,
   Ray, Scene, StandardMaterial, TransformNode, UniversalCamera, Vector3, WebXRSessionManager, WebXRState } from '@babylonjs/core'
 import type { Mesh, WebXRDefaultExperience } from '@babylonjs/core'
 import { newPractice, practiceShot, tickPractice, togglePractice } from '../../../packages/cube-world/practice'
@@ -16,6 +16,10 @@ import { movementCue, movementReached, cueText } from '../../../packages/cube-wo
 import type { Cue } from '../../../packages/cube-world/movement'
 import { newSprint, toggleSprint, stepSprint, shootSprint, sprintTicks, SPRINT_TICK_MS } from '../../../packages/cube-world/sprint'
 import type { SprintDuration } from '../../../packages/cube-world/sprint'
+import { SprintReceipt, parseSprintIssue, verifySprintResult } from '../../../packages/cube-world/sprintReceipt'
+import type { SprintRequest, SprintTransport } from '../../../packages/cube-world/sprintReceipt'
+import { rayHitsCube } from '../../../packages/cube-world/sprintReplay'
+import type { SprintShot } from '../../../packages/cube-world/sprintReplay'
 
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
@@ -63,6 +67,14 @@ export class CubeArena {
   private movementCount = 0
   private sprint = newSprint({ seed: 20261214, seconds: 60, difficulty: 'relaxed', stance: 'standing' })
   private duration = el<HTMLSelectElement>('cube-duration')
+  private serverCheck = el<HTMLInputElement>('cube-server-check')
+  private serverStatus = el<HTMLElement>('cube-server-status')
+  private receipt: SprintReceipt | undefined
+  private receiptEpoch = 0
+  private issuing = false
+  private submitting = false
+  private receiptMessage = ''
+  private inverse = Matrix.Identity()
   private get sprinting() { return this.mode.value === 'sprint' }
   private get combat() { return this.mode.value === 'carnage' }
   private get phase() { return this.combat ? this.carnage.phase : this.sprinting ? this.sprint.phase : this.state.phase }
@@ -95,10 +107,10 @@ export class CubeArena {
       this.showAim()
       const point = new Vector3(this.aim.x, this.camera.position.y + this.aim.y, 5)
       const ray = new Ray(this.camera.position, point.subtract(this.camera.position).normalize(), 20)
-      this.shoot(this.scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh)
+      this.shoot(this.scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh, ray)
     }
   }
-  constructor(private engine: Engine, private canEnter: () => boolean, private changed: (active: boolean) => void) {
+  constructor(private engine: Engine, private canEnter: () => boolean, private changed: (active: boolean) => void, private transport: SprintTransport) {
     this.enterButton.addEventListener('click', () => {
       if (this.active) void this.exitWhenSafe()
       else if (this.canEnter()) this.open()
@@ -113,6 +125,7 @@ export class CubeArena {
     this.mode.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.difficulty.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.duration.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
+    this.serverCheck.addEventListener('change', () => this.refresh())
     this.reach.addEventListener('change', () => this.refresh())
     this.height.addEventListener('change', () => this.refresh())
     this.reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -231,9 +244,11 @@ export class CubeArena {
     }, PointerEventTypes.POINTERPICK)
     // Sprint accuracy must include clicks that hit empty space, not only picks.
     scene.onPointerObservable.add(info => {
-      if (!this.immersive && this.sprinting) {
+      if (!this.immersive && this.sprinting && this.camera) {
         this.reticle.forEach(mesh => mesh.setEnabled(false))
-        this.shoot(info.pickInfo?.pickedMesh)
+        const pickRay = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), this.camera)
+        const ray = new Ray(this.camera.position.clone(), pickRay.direction.normalize(), 20)
+        this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh, ray)
       }
     }, PointerEventTypes.POINTERDOWN)
     this.panel.hidden = false
@@ -251,17 +266,75 @@ export class CubeArena {
   }
   private get immersive() { return this.xr?.baseExperience.state === WebXRState.IN_XR }
   private toggleRun() {
-    if (this.revoked) return
+    if (this.revoked || this.issuing || this.submitting) return
     if (this.phase === 'finished') this.reset()
+    if (this.sprinting && this.phase === 'ready' && this.serverCheck.checked && this.transport.available()) {
+      void this.issueSprint(); return
+    }
+    if (this.sprinting && this.phase === 'running') this.discardReceipt('Paused; this run is local only.')
     if (this.combat) this.carnage = toggleCarnage(this.carnage)
     else if (this.sprinting) this.sprint = toggleSprint(this.sprint)
     else this.state = togglePractice(this.state)
     this.refresh()
   }
+  private discardReceipt(message = '') {
+    this.receiptEpoch++
+    this.receipt = undefined
+    this.issuing = false
+    this.submitting = false
+    this.receiptMessage = message
+  }
+  private async issueSprint() {
+    const epoch = ++this.receiptEpoch
+    const request: SprintRequest = { seconds: this.sprint.config.seconds, difficulty: this.sprint.config.difficulty,
+      stance: this.state.stance, partition: { device: this.immersive ? 'xr' : 'desktop',
+        reach: this.reach.value as Reach, height: this.height.value as TargetHeight,
+        hand: this.hand.value as SprintRequest['partition']['hand'] } }
+    this.issuing = true
+    this.receiptMessage = 'Requesting private server run…'
+    this.refresh()
+    try {
+      const issue = parseSprintIssue(await this.transport.start(request), request)
+      if (epoch !== this.receiptEpoch || !this.active || this.revoked || !this.sprinting || this.phase !== 'ready' ||
+          request.partition.device !== (this.immersive ? 'xr' : 'desktop') || document.hidden) return
+      this.receipt = new SprintReceipt(issue)
+      this.sprint = toggleSprint(newSprint(issue.config))
+      this.accumulator = 0
+      this.receiptMessage = 'Private server run; pausing makes it local only.'
+    } catch {
+      if (epoch === this.receiptEpoch) this.receiptMessage = 'Server run unavailable. Uncheck server replay to practice locally.'
+    } finally {
+      if (epoch === this.receiptEpoch) { this.issuing = false; this.refresh() }
+    }
+  }
+  private async submitSprint() {
+    const receipt = this.receipt
+    if (!receipt || this.submitting) return
+    const epoch = this.receiptEpoch
+    const submission = receipt.submission()
+    this.submitting = true
+    this.receiptMessage = 'Checking private replay…'
+    this.refresh()
+    try {
+      const result = verifySprintResult(await this.transport.submit(submission), receipt.issue, submission.shots)
+      if (epoch !== this.receiptEpoch) return
+      this.receiptMessage = result.score === this.sprint.score && result.hits === this.sprint.hits && result.shots === this.sprint.shots
+        ? 'Server replay matched: ' + result.score + ' points (unranked).'
+        : 'Replay differs from local score; unranked.'
+      this.receipt = undefined
+    } catch {
+      if (epoch === this.receiptEpoch) {
+        this.receipt = undefined
+        this.receiptMessage = 'Replay unavailable; local score only.'
+      }
+    } finally {
+      if (epoch === this.receiptEpoch) { this.submitting = false; this.refresh() }
+    }
+  }
   private isTarget(mesh: import('@babylonjs/core').AbstractMesh) {
     return this.combat ? this.enemyIds.has(mesh as Mesh) || this.boltIds.has(mesh as Mesh) : mesh === this.target
   }
-  private shoot(mesh?: import('@babylonjs/core').AbstractMesh | null) {
+  private shoot(mesh?: import('@babylonjs/core').AbstractMesh | null, ray?: Ray) {
     if (this.revoked || this.phase !== 'running') return
     if (this.combat) {
       const before = this.carnage
@@ -275,7 +348,23 @@ export class CubeArena {
         this.fragments = burst(this.fragments, mesh.position, this.carnage.seed ^ this.carnage.kills, this.reduced.checked)
       }
     } else if (this.sprinting) {
-      this.sprint = shootSprint(this.sprint, mesh === this.target ? this.sprint.target.id : null)
+      let hit = mesh === this.target
+      const before = this.sprint
+      const receipt = this.receipt
+      if (receipt && before.tick - before.lastShot >= 5) {
+        try {
+          if (!ray || !this.anchor) throw Error('Missing ray')
+          this.anchor.computeWorldMatrix(true).invertToRef(this.inverse)
+          const origin = Vector3.TransformCoordinates(ray.origin, this.inverse)
+          const direction = Vector3.TransformNormal(ray.direction, this.inverse).normalize()
+          const shot: SprintShot = { tick: before.tick, origin: [origin.x, origin.y, origin.z],
+            direction: [direction.x, direction.y, direction.z] }
+          receipt.append(shot)
+          const target = targetPlacement(before.target, before.config.stance, receipt.issue.partition.reach, receipt.issue.partition.height)
+          hit = rayHitsCube(shot, [target.x, target.y, target.z], before.target.size)
+        } catch { this.discardReceipt('Tracking outside replay bounds; local score only.') }
+      }
+      this.sprint = shootSprint(before, hit ? before.target.id : null)
     } else {
       const now = performance.now()
       if (now - this.lastShotAt < 90) return
@@ -362,7 +451,7 @@ export class CubeArena {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
           ray.length = 20
-          this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh)
+          this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh, ray)
         }
         const squeeze = (event: XRInputSourceEvent) => {
           if (this.immersive && this.calibrated && event.inputSource.targetRayMode === 'tracked-pointer') this.toggleRun()
@@ -400,7 +489,7 @@ export class CubeArena {
   }
   private async toggleVR() {
     const xr = this.xr
-    if (!xr || this.xrBusy || (this.revoked && !this.immersive)) return
+    if (!xr || this.xrBusy || this.issuing || this.submitting || (this.revoked && !this.immersive)) return
     this.xrBusy = true; this.vr.disabled = true
     try {
       if (this.immersive) await xr.baseExperience.exitXRAsync()
@@ -433,6 +522,7 @@ export class CubeArena {
     this.refresh()
   }
   private reset() {
+    this.discardReceipt()
     const stance: Stance = this.stance.value === 'seated' ? 'seated' : 'standing'
     this.state = newPractice(20261214, stance)
     this.carnage = newCarnage(20261214, this.difficulty.value as Difficulty)
@@ -461,8 +551,12 @@ export class CubeArena {
     this.renderEnemies()
     this.renderBolts()
     this.renderFragments()
-    this.duration.disabled = !this.sprinting || !!this.immersive || this.phase !== 'ready'
-    if (!this.sprinting) delete this.panel.dataset.sprintScore
+    this.duration.disabled = !this.sprinting || !!this.immersive || this.phase !== 'ready' || this.issuing
+    this.serverCheck.disabled = !this.sprinting || !this.transport.available() || this.phase !== 'ready' || this.issuing
+    this.serverStatus.hidden = !this.sprinting
+    this.serverStatus.textContent = this.receiptMessage || (this.transport.available() ? 'Optional private server replay. No ranking yet.' : 'Offline practice; server replay requires an authorized room.')
+    this.panel.dataset.sprintReceipt = this.issuing ? 'issuing' : this.submitting ? 'submitting' : this.receipt ? 'active' : 'local'
+    if (!this.sprinting) { delete this.panel.dataset.sprintScore; this.toggle.disabled = false }
     if (this.combat) { this.refreshCombat(); return }
     if (this.sprinting) { this.refreshSprint(); return }
     this.mode.disabled = this.immersive || state.phase === 'running'
@@ -503,13 +597,14 @@ export class CubeArena {
   }
   private refreshSprint() {
     const s = this.sprint
-    const locked = s.phase !== 'ready'
-    this.mode.disabled = !!this.immersive || s.phase === 'running'
+    const locked = s.phase !== 'ready' || this.issuing || this.submitting
+    this.mode.disabled = !!this.immersive || s.phase === 'running' || this.issuing || this.submitting
+    this.toggle.disabled = this.issuing || this.submitting
     this.difficulty.disabled = !!this.immersive || locked
     this.stance.disabled = !!this.immersive || locked
     this.reach.disabled = this.hand.disabled = this.height.disabled = locked
     this.movement.disabled = true
-    this.restart.disabled = !!this.immersive || s.phase === 'running'
+    this.restart.disabled = !!this.immersive || s.phase === 'running' || this.issuing || this.submitting
     delete this.panel.dataset.wave
     delete this.panel.dataset.enemies
     delete this.panel.dataset.movement
@@ -594,7 +689,8 @@ export class CubeArena {
       s.wave === 5 ? 'The grand finale! The boss approaches.' : 'Wave ' + s.wave + ': a cube-tastrophe in progress!'
   }
   private pause() {
-    if (this.phase !== 'running') return
+    if (this.issuing || this.receipt || this.submitting) this.discardReceipt('Interrupted; local score only.')
+    if (this.phase !== 'running') { if (this.active) this.refresh(); return }
     this.cue = null; this.cueOrigin = undefined
     if (this.combat) this.carnage = toggleCarnage(this.carnage)
     else if (this.sprinting) this.sprint = toggleSprint(this.sprint)
@@ -628,6 +724,7 @@ export class CubeArena {
           this.accumulator -= ticks * SPRINT_TICK_MS
           this.sprint = stepSprint(this.sprint, ticks)
           this.refresh()
+          if (this.sprint.phase === 'finished' && this.receipt) void this.submitSprint()
         }
       }
     } else {
@@ -656,6 +753,9 @@ export class CubeArena {
   }
   exit() {
     if (!this.scene) return
+    this.discardReceipt()
+    this.serverCheck.checked = false
+    delete this.panel.dataset.sprintReceipt
     const scene = this.scene
     this.scene = undefined
     const xr = this.xr

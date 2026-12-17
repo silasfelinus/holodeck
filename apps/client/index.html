@@ -44,8 +44,10 @@
           <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option value="sprint">Splatter Sprint · unranked</option><option disabled>Beat Breaker · in development</option></select></label>
           <p id="cube-announcer" role="status">Clear your space.</p>
           <p id="cube-result">60s · 0 hits · 0% accuracy</p>
+          <p id="cube-server-status" role="status" hidden></p>
           <div class="cube-controls">
             <label>Difficulty <select id="cube-difficulty" disabled><option value="relaxed">Relaxed</option><option value="endurance">Endurance</option><option value="competitive">Competitive practice (unranked)</option></select></label>
+            <label><input type="checkbox" id="cube-server-check" disabled> Private server replay</label>
             <label>Duration <select id="cube-duration" disabled><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select></label>
             <label>Position <select id="cube-stance"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
             <label>Reach <select id="cube-reach"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="wide">Wide</option></select></label>
