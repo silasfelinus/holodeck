@@ -1,10 +1,29 @@
 // Local append-only snapshot store; callers supply authenticated actor and
 // a fail-closed catalog authorization callback. No network or production writes.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { link, mkdir, open, readFile, readdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseDraft, parseRevision, parseSnapshot, references, roomIdentifier, roomRole, SceneError } from './index.ts'
 import type { Reference, Snapshot } from './index.ts'
+
+import { parseManifestation } from './manifestation.ts'
+import type { Manifestation } from './manifestation.ts'
+
+export type StoredManifestation = {
+  schemaVersion: 1
+  roomRevision: number
+  authoredBy: number
+  manifestation: Manifestation
+}
+
+function manifestationId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(value)) fail('invalid', 'Invalid manifestation ID')
+  return value
+}
+function positiveRevision(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) fail('invalid', 'Invalid revision')
+  return value
+}
 
 type Authorize = (actor: number, reference: Reference) => Promise<boolean>
 const MAX_BYTES = 1024 * 1024
@@ -49,10 +68,9 @@ export class SceneStore {
     if (revisions.some((rev, i) => !Number.isSafeInteger(rev) || rev !== i + 1)) fail('corrupt', 'Incomplete revision history')
     return this.#load(id, revisions[revisions.length - 1]!)
   }
-  async #publish(snapshot: Snapshot) {
-    const bytes = Buffer.from(JSON.stringify(snapshot) + '\n')
+  async #publishRecord(dir: string, filename: string, value: unknown) {
+    const bytes = Buffer.from(JSON.stringify(value) + '\n')
     if (bytes.length > MAX_BYTES) fail('invalid', 'Snapshot exceeds byte budget')
-    const dir = this.#dir(snapshot.roomId)
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const pending = join(dir, '.pending-' + randomUUID())
     const handle = await open(pending, 'wx', 0o600)
@@ -60,10 +78,72 @@ export class SceneStore {
       try { await handle.writeFile(bytes); await handle.sync() } finally { await handle.close() }
       // Hard link publishes complete bytes without replacing an existing revision.
       // A second process using the same base loses this exclusive race.
-      try { await link(pending, this.#file(snapshot.roomId, snapshot.revision)) }
+      try { await link(pending, join(dir, filename)) }
       catch (error) { if (code(error) === 'EEXIST') fail('conflict', 'Revision changed'); throw error }
     } finally { await unlink(pending).catch(() => {}) }
+  }
+  async #publish(snapshot: Snapshot) {
+    await this.#publishRecord(this.#dir(snapshot.roomId), snapshot.revision + '.json', snapshot)
     return snapshot
+  }
+  #manifestationDir(roomId: string, id: string) {
+    // Hash the validated ID: case-sensitive identity also on Windows filesystems.
+    return join(this.#dir(roomId), 'manifestations', createHash('sha256').update(manifestationId(id)).digest('hex'))
+  }
+  async #manifestationRevisions(roomId: string, id: string): Promise<number[]> {
+    let names: string[]
+    try { names = await readdir(this.#manifestationDir(roomId, id)) }
+    catch (error) { if (code(error) === 'ENOENT') return []; throw error }
+    const revisions = names.filter(n => /^[1-9]\d*\.json$/.test(n))
+      .map(n => Number(n.slice(0, -5))).sort((a, b) => a - b)
+    if (revisions.some((n, i) => !Number.isSafeInteger(n) || n !== i + 1)) fail('corrupt', 'Incomplete manifestation history')
+    return revisions
+  }
+  async #loadManifestation(roomId: string, id: string, revision: number): Promise<StoredManifestation> {
+    try {
+      const bytes = await readFile(join(this.#manifestationDir(roomId, id), revision + '.json'))
+      if (bytes.length > MAX_BYTES) fail('corrupt', 'Manifestation record too large')
+      const row = JSON.parse(bytes.toString('utf8'))
+      if (!row || Object.keys(row).length !== 4 || row.schemaVersion !== 1) fail('corrupt', 'Invalid manifestation record')
+      const m = parseManifestation(row.manifestation)
+      if (m.roomId !== roomId || m.id !== id || m.revision !== revision) fail('corrupt', 'Manifestation identity mismatch')
+      return { schemaVersion: 1, roomRevision: positiveRevision(row.roomRevision),
+        authoredBy: positiveRevision(row.authoredBy), manifestation: m }
+    } catch (error) {
+      if (code(error) === 'ENOENT') fail('not-found', 'Manifestation revision not found')
+      if (error instanceof SceneError && error.code === 'corrupt') throw error
+      fail('corrupt', 'Invalid stored manifestation')
+    }
+  }
+  async readManifestation(roomId: string, actor: number, id: unknown, revision: unknown): Promise<StoredManifestation> {
+    const current = await this.read(roomId, actor)
+    const name = manifestationId(id)
+    const rev = positiveRevision(revision)
+    const history = await this.#manifestationRevisions(roomId, name)
+    if (!history.includes(rev)) fail('not-found', 'Manifestation revision not found')
+    const record = await this.#loadManifestation(roomId, name, rev)
+    if (record.roomRevision > current.revision) fail('corrupt', 'Manifestation references future room revision')
+    await this.#checkReferences({ ...current, scene: record.manifestation.scene }, actor)
+    // Current ACL still governs historical manifestations.
+    if ((await this.read(roomId, actor)).revision !== current.revision) fail('conflict', 'Room revision changed')
+    return record
+  }
+  async publishManifestation(roomId: string, actor: number, baseRoomRevision: unknown, value: unknown): Promise<StoredManifestation> {
+    const current = await this.read(roomId, actor)
+    const role = roomRole(current.access, actor)
+    if (role !== 'owner' && role !== 'editor') fail('forbidden', 'Editor membership required')
+    if (positiveRevision(baseRoomRevision) !== current.revision) fail('conflict', 'Room revision changed')
+    const m = parseManifestation(value)
+    if (m.roomId !== roomId) fail('invalid', 'Manifestation room mismatch')
+    const history = await this.#manifestationRevisions(roomId, m.id)
+    if (m.revision !== history.length + 1) fail('conflict', 'Manifestation revision changed')
+    if (history.length) await this.#loadManifestation(roomId, m.id, history.length)
+    await this.#checkReferences({ ...current, scene: m.scene }, actor)
+    if ((await this.read(roomId, actor)).revision !== current.revision) fail('conflict', 'Room revision changed')
+    const record: StoredManifestation = { schemaVersion: 1, roomRevision: current.revision,
+      authoredBy: actor, manifestation: m }
+    await this.#publishRecord(this.#manifestationDir(roomId, m.id), m.revision + '.json', record)
+    return record
   }
   async create(input: unknown, actor: number): Promise<Snapshot> {
     const draft = parseDraft(input)

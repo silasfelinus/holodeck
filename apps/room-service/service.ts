@@ -431,7 +431,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|manifestation-read|manifestation-publish)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -448,8 +448,21 @@ export function createRoomService(options: Options) {
         return
       }
       const roomId = roomIdentifier(match![1])
-      exact(await readBody(req), [])
+      const body = await readBody(req)
       const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2] === 'manifestation-read' || match![2] === 'manifestation-publish') {
+        const publish = match![2] === 'manifestation-publish'
+        const cmd = exact(body, publish ? ['baseRoomRevision', 'manifestation'] : ['id', 'revision'])
+        const record = await serialize(roomId, async () => {
+          const db = await refresh(session)
+          return publish
+            ? db.publishManifestation(roomId, session.actor.id, cmd.baseRoomRevision, cmd.manifestation)
+            : db.readManifestation(roomId, session.actor.id, cmd.id, cmd.revision)
+        })
+        respond(res, publish ? 201 : 200, { record })
+        return
+      }
+      exact(body, [])
       const current = await store(session).read(roomId, actor.id)
       if (match![2] === 'cube-world') {
         if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
