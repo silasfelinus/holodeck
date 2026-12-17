@@ -54,3 +54,12 @@ test('unattended session expires without awarding completion or score', () => {
   assert.ok(s.escaped > 0)
   assert.equal(s.enemies.length, 0)
 })
+
+test('competitive practice has a distinct deterministic spawn cadence', () => {
+  const relaxed = stepCarnage(toggleCarnage(newCarnage(42, 'relaxed')))
+  const endurance = stepCarnage(toggleCarnage(newCarnage(42, 'endurance')))
+  const competitive = stepCarnage(toggleCarnage(newCarnage(42, 'competitive')))
+  assert.ok(competitive.nextSpawn < endurance.nextSpawn)
+  assert.ok(endurance.nextSpawn < relaxed.nextSpawn)
+  assert.deepEqual(competitive, stepCarnage(toggleCarnage(newCarnage(42, 'competitive'))))
+})

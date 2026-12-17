@@ -116,3 +116,8 @@ remains available. No physical stepping, forced locomotion or camera motion.
 Pause, exit and reset clear active prompts. Optional completions are a separate
 unranked session statistic; no medical or fitness claims. Actual comfort and
 headset tracking need physical playtest verification.
+
+Competitive practice adds a third deterministic, explicitly unranked ruleset
+with faster spawning and shorter target lifetimes. It disables optional
+movement cues. Rule version 2 distinguishes this change from prior runs;
+server-issued ranked sessions and validation remain t-036 work.

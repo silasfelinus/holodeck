@@ -482,7 +482,7 @@ export class CubeArena {
   }
   private updateMovement() {
     const head = this.xr?.baseExperience.camera
-    const eligible = this.movement.checked && this.state.stance === 'standing' &&
+    const eligible = this.movement.checked && this.carnage.difficulty !== 'competitive' && this.state.stance === 'standing' &&
       this.immersive && this.calibrated && this.combat && this.phase === 'running' && !this.revoked
     const cue = eligible ? movementCue(this.carnage.tick) : null
     if (!cue || !head || !this.anchor) {
@@ -508,7 +508,7 @@ export class CubeArena {
     const locked = s.phase === 'running'
     this.mode.disabled = this.immersive || locked
     this.difficulty.disabled = this.immersive || locked
-    this.movement.disabled = !!this.immersive || locked || this.state.stance === 'seated'
+    this.movement.disabled = !!this.immersive || locked || this.state.stance === 'seated' || s.difficulty === 'competitive'
     this.stance.disabled = this.immersive || locked
     this.reach.disabled = this.hand.disabled = this.height.disabled = locked
     this.restart.disabled = this.immersive || locked
