@@ -249,7 +249,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
         button('Previous', 32, 200, 344, 65, false, !controls?.['music-previous'])
         button('Next', 392, 200, 344, 65, false, !controls?.['music-next'])
-        button(controls?.paused === false ? 'Pause' : 'Play', 32, 280, 344, 65, false, !controls?.['music-play'])
+        button(controls?.compatibleRetry ? 'Try compatible audio' : controls?.paused === false ? 'Pause' : 'Play', 32, 280, 344, 65, false, !controls?.['music-play'])
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.['music-mute'])
         button('Back 15s', 32, 360, 344, 65, false, !controls?.['music-back'])
         button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])

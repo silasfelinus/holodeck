@@ -4,6 +4,9 @@ import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
 
+import { MAX_FALLBACK_SOURCE, MAX_FALLBACK_OUTPUT } from './audio-fallback.ts'
+import type { AudioConverter } from './audio-fallback.ts'
+
 const COOKIE = 'holodeck_media'
 const TTL = 5 * 60_000
 export type SharedPlaybackScope = {
@@ -15,6 +18,7 @@ type Grant = {
   id: string; digest: Buffer; actorId: number; bearer: string; origin: string
   libraryId: string; itemId: string; version: string; size: number; mime: string
   until: number; scope?: SharedPlaybackScope
+  converted?: Buffer; sourceSize?: number; sourceMime?: string
 }
 const deny = (): never => { throw new MediaAccessError() }
 const hash = (value: string) => createHash('sha256').update(value).digest()
@@ -63,13 +67,16 @@ export class PlaybackSessions {
   #identity: IdentityAdapter
   #now: () => number
   #shared?: SharedScopeResolver
-  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver) {
+  #converter?: AudioConverter
+  #converting?: AbortController
+  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
     this.#shared = shared
+    this.#converter = converter
   }
-  close() { this.#closed = true; this.#grants.clear() }
+  close() { this.#closed = true; this.#converting?.abort(); this.#grants.clear() }
   #prune() {
     for (const [id, grant] of this.#grants) if (grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) this.#grants.delete(id)
   }
@@ -93,13 +100,13 @@ export class PlaybackSessions {
     if (grant.scope && (bearer !== grant.bearer || !await grant.scope.authorize())) deny()
     const result = await this.#catalog.readRange(bearer, grant.libraryId, grant.itemId, 'bytes=0-0', grant.actorId)
     this.#current(grant)
-    if (result.version !== grant.version || result.size !== grant.size || result.mime !== grant.mime) deny()
+    if (result.version !== grant.version || result.size !== (grant.sourceSize ?? grant.size) || result.mime !== (grant.sourceMime ?? grant.mime)) deny()
   }
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
     try {
       if (this.#closed) deny()
       const url = req.url ?? ''
-      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/playback$/.exec(url)
+      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(playback|playback-compatible)$/.exec(url)
       const shared = /^\/media\/shared\/([0-9a-f]{32})\/([0-9a-f]{32})\/playback$/.exec(url)
       if ((issue || shared) && req.method === 'POST') {
         if (!bearer) return deny()
@@ -116,13 +123,53 @@ export class PlaybackSessions {
         if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
           json(res, 503, { error: 'busy' }); return
         }
+        let converted: Buffer | undefined
+        const compatible = issue?.[3] === 'playback-compatible'
+        const fallbackAvailable = !!this.#converter && !scope && item.mime.startsWith('audio/') && item.size <= MAX_FALLBACK_SOURCE
+        if (compatible) {
+          if (!fallbackAvailable || !this.#converter) deny()
+          if (this.#converting || [...this.#grants.values()].filter(g => g.converted).length >= 2) {
+            json(res, 503, { error: 'busy' }); return
+          }
+          const controller = new AbortController()
+          this.#converting = controller
+          const abort = () => controller.abort()
+          res.once('close', abort)
+          const timer = setTimeout(abort, 12_000)
+          try {
+            const source = Buffer.alloc(item.size)
+            for (let start = 0; start < item.size;) {
+              if (controller.signal.aborted || this.#closed) deny()
+              const end = Math.min(start + MAX_MEDIA_CHUNK - 1, item.size - 1)
+              const chunk = await this.#catalog.readRange(bearer, libraryId, itemId, 'bytes=' + start + '-' + end, actor.id)
+              if (chunk.version !== item.version || chunk.size !== item.size || chunk.mime !== item.mime || chunk.start !== start || chunk.end !== end) deny()
+              chunk.data.copy(source, start)
+              start = end + 1
+            }
+            if (controller.signal.aborted || this.#closed) deny()
+            converted = await this.#converter!(source, item.mime, controller.signal)
+            if (controller.signal.aborted || this.#closed || !Buffer.isBuffer(converted) || !converted.length ||
+                converted.length > MAX_FALLBACK_OUTPUT) deny()
+            const latest = await this.#catalog.readRange(bearer, libraryId, itemId, 'bytes=0-0', actor.id)
+            if (latest.version !== item.version || latest.size !== item.size || latest.mime !== item.mime ||
+                controller.signal.aborted || this.#closed || res.destroyed) deny()
+          } finally {
+            clearTimeout(timer); res.off('close', abort)
+            if (this.#converting === controller) this.#converting = undefined
+          }
+          this.#prune()
+          if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
+            json(res, 503, { error: 'busy' }); return
+          }
+        }
         const id = randomBytes(16).toString('hex')
         const secret = randomBytes(32).toString('base64url')
         const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin,
           libraryId, itemId, version: item.version, scope,
-          size: item.size, mime: item.mime, until: this.#now() + TTL }
+          size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
+          ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)
-        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime },
+        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible },
           { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
         return
       }
@@ -167,17 +214,24 @@ export class PlaybackSessions {
         if (grant.scope && !await grant.scope.authorize()) deny()
         this.#current(grant)
         const end = Math.min(start + MAX_MEDIA_CHUNK - 1, range.end)
-        const result = await this.#catalog.readRange(grant.bearer, grant.libraryId, grant.itemId,
-          'bytes=' + start + '-' + end, grant.actorId)
-        this.#current(grant)
-        if (result.version !== grant.version || result.mime !== grant.mime ||
-            result.size !== grant.size || result.start !== start || result.end !== end) deny()
+        let data: Buffer
+        if (grant.converted) {
+          await this.#check(grant)
+          data = grant.converted.subarray(start, end + 1)
+        } else {
+          const result = await this.#catalog.readRange(grant.bearer, grant.libraryId, grant.itemId,
+            'bytes=' + start + '-' + end, grant.actorId)
+          this.#current(grant)
+          if (result.version !== grant.version || result.mime !== grant.mime ||
+              result.size !== grant.size || result.start !== start || result.end !== end) deny()
+          data = result.data
+        }
         if (res.destroyed) return
         // Wait for the socket write callback; never accumulate queued chunks.
         await new Promise<void>((resolve, reject) => {
           const closed = () => { res.off('close', closed); reject(new MediaAccessError()) }
           res.once('close', closed)
-          res.write(result.data, error => {
+          res.write(data, error => {
             res.off('close', closed)
             if (error) reject(error)
             else resolve()

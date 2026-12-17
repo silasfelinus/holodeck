@@ -31,7 +31,7 @@ export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-groupi
   'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks' |
   'playlist-next' | 'playlist-refresh' | 'playlist-load' | 'playlist-replace' | 'playlist-name' | 'music-search-start'
 export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boolean> & {
-  title: string; status: string; paused: boolean; muted: boolean;
+  title: string; status: string; paused: boolean; muted: boolean; compatibleRetry: boolean;
   library: string; folder: string; track: string; queueCount: number
   grouping: 'folder' | 'artist' | 'album'
   playlist: string; playlistStatus: string; searchDraft: string; nameDraft: string

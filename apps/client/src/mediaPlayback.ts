@@ -18,11 +18,11 @@ export class MediaPlayback {
     if (!response.ok) throw new Error('Media session unavailable')
     return await response.json()
   }
-  async open(libraryId: string, itemId: string) {
+  async open(libraryId: string, itemId: string, compatible = false) {
     if (this.grant) throw new Error('Close the current media session first')
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(libraryId) || !/^[0-9a-f]{64}$/.test(itemId))
       throw new Error('Invalid media selection')
-    return this.openPath('/media/libraries/' + libraryId + '/items/' + itemId + '/playback')
+    return this.openPath('/media/libraries/' + libraryId + '/items/' + itemId + (compatible ? '/playback-compatible' : '/playback'))
   }
   async openShared(sessionId: string, peerId: string) {
     if (this.grant || !/^[0-9a-f]{32}$/.test(sessionId) || !/^[0-9a-f]{32}$/.test(peerId))
@@ -35,7 +35,7 @@ export class MediaPlayback {
         typeof result.mime !== 'string' || !/^(audio|video|image)\/[a-z0-9.-]+$/.test(result.mime) ||
         !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid media session')
     this.grant = result
-    return { url: this.origin + result.path, mime: result.mime, expiresAt: result.expiresAt }
+    return { url: this.origin + result.path, mime: result.mime, expiresAt: result.expiresAt, fallbackAvailable: result.fallbackAvailable === true }
   }
   async renew() {
     if (!this.grant) throw new Error('No active media session')

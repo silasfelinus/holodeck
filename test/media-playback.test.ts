@@ -151,3 +151,59 @@ test('shared grants bind the live participant and cannot outlive room membership
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('compatible audio is explicit, bounded and remains scoped to the original private file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-compatible-audio-'))
+  let server: ReturnType<typeof createServer> | undefined
+  let sessions: PlaybackSessions | undefined
+  try {
+    const data = Buffer.concat([Buffer.from('fLaC'), Buffer.alloc(128)])
+    await writeFile(join(root, 'track.flac'), data)
+    let active = true, calls = 0
+    const identity = {
+      async identify(bearer: string) { return active && bearer === 'one' ? { id: 1, admin: true } : null },
+      async authorize() { return false },
+    }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9),
+      roots: [{ id: 'music', label: 'Music', root, enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['audio'] }] })
+    const id = (await catalog.browse('one', 'music')).items[0]!.id
+    const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(40, 17)])
+    sessions = new PlaybackSessions(catalog, identity, Date.now, undefined, async (source, mime) => {
+      calls++; assert.deepEqual(source, data); assert.equal(mime, 'audio/flac'); return mp3
+    })
+    const origin = 'https://client.example.test'
+    server = createServer((req, res) => { void sessions!.handle(req, res, req.headers.origin ?? '', req.headers.authorization) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port
+    const issue = (compatible: boolean, token = 'one') => fetch(base + '/media/libraries/music/items/' + id + (compatible ? '/playback-compatible' : '/playback'),
+      { method: 'POST', headers: { Origin: origin, Authorization: token } })
+    const direct = await issue(false)
+    assert.equal(direct.status, 201); assert.equal((await direct.json()).fallbackAvailable, true)
+    assert.equal(calls, 0)
+    assert.equal((await issue(true, 'other')).status, 403)
+    assert.equal(calls, 0)
+    const response = await issue(true)
+    assert.equal(response.status, 201); assert.equal(calls, 1)
+    const proof = response.headers.get('set-cookie')!.split(';')[0]!
+    const grant = await response.json()
+    assert.equal(grant.mime, 'audio/mpeg'); assert.equal(grant.fallbackAvailable, false)
+    const get = () => fetch(base + grant.path, { headers: { Origin: origin, Cookie: proof, Range: 'bytes=2-' } })
+    const range = await get()
+    assert.equal(range.status, 206)
+    assert.deepEqual(Buffer.from(await range.arrayBuffer()), mp3.subarray(2))
+    const second = await issue(true)
+    assert.equal(second.status, 201); await second.json()
+    const busy = await issue(true)
+    assert.equal(busy.status, 503); await busy.json()
+    assert.equal(calls, 2)
+    active = false
+    assert.equal((await get()).status, 403)
+  } finally {
+    sessions?.close()
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())) }
+    await rm(root, { recursive: true, force: true })
+  }
+})
