@@ -40,6 +40,10 @@ jobs:
           sudo apt-get install -y libnss3-tools ffmpeg
           cd apps/client
           npx playwright install --with-deps chromium
+      - name: Verify local audio fallback with synthetic codecs
+        run: node --test test/ffmpeg-audio-proof.test.ts
+        env:
+          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
       - name: Prepare pinned test-only Quest emulator
         run: |
           npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
