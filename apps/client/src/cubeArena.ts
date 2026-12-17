@@ -14,6 +14,8 @@ import { CubeBossVisual } from './cubeBossVisual'
 import { CubeBlasterVisual } from './cubeBlasterVisual'
 import { movementCue, movementReached, cueText } from '../../../packages/cube-world/movement'
 import type { Cue } from '../../../packages/cube-world/movement'
+import { newSprint, toggleSprint, stepSprint, shootSprint, sprintTicks, SPRINT_TICK_MS } from '../../../packages/cube-world/sprint'
+import type { SprintDuration } from '../../../packages/cube-world/sprint'
 
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
@@ -59,8 +61,11 @@ export class CubeArena {
   private cueOrigin: Vector3 | undefined
   private cueCompleted = 0
   private movementCount = 0
+  private sprint = newSprint({ seed: 20261214, seconds: 60, difficulty: 'relaxed', stance: 'standing' })
+  private duration = el<HTMLSelectElement>('cube-duration')
+  private get sprinting() { return this.mode.value === 'sprint' }
   private get combat() { return this.mode.value === 'carnage' }
-  private get phase() { return this.combat ? this.carnage.phase : this.state.phase }
+  private get phase() { return this.combat ? this.carnage.phase : this.sprinting ? this.sprint.phase : this.state.phase }
   private panel = el<HTMLElement>('cube-panel')
   private enterButton = el<HTMLButtonElement>('cube-enter')
   private toggle = el<HTMLButtonElement>('cube-toggle')
@@ -107,6 +112,7 @@ export class CubeArena {
     })
     this.mode.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.difficulty.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
+    this.duration.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.reach.addEventListener('change', () => this.refresh())
     this.height.addEventListener('change', () => this.refresh())
     this.reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -241,6 +247,7 @@ export class CubeArena {
     if (this.revoked) return
     if (this.phase === 'finished') this.reset()
     if (this.combat) this.carnage = toggleCarnage(this.carnage)
+    else if (this.sprinting) this.sprint = toggleSprint(this.sprint)
     else this.state = togglePractice(this.state)
     this.refresh()
   }
@@ -260,6 +267,8 @@ export class CubeArena {
       if (mesh && this.carnage.kills > before.kills) {
         this.fragments = burst(this.fragments, mesh.position, this.carnage.seed ^ this.carnage.kills, this.reduced.checked)
       }
+    } else if (this.sprinting) {
+      this.sprint = shootSprint(this.sprint, mesh === this.target ? this.sprint.target.id : null)
     } else {
       const now = performance.now()
       if (now - this.lastShotAt < 90) return
@@ -420,6 +429,8 @@ export class CubeArena {
     const stance: Stance = this.stance.value === 'seated' ? 'seated' : 'standing'
     this.state = newPractice(20261214, stance)
     this.carnage = newCarnage(20261214, this.difficulty.value as Difficulty)
+    this.sprint = newSprint({ seed: 20261214, seconds: Number(this.duration.value) as SprintDuration,
+      difficulty: this.difficulty.value as Difficulty, stance })
     this.accumulator = 0
     this.fragments = []
     this.ranged = newRanged()
@@ -434,16 +445,19 @@ export class CubeArena {
   }
   private refresh() {
     const state = this.state
-    const target = state.target
+    const target = this.sprinting ? this.sprint.target : state.target
     const placement = targetPlacement(target, state.stance, this.reach.value as Reach, this.height.value as TargetHeight)
     this.target?.position.set(placement.x, placement.y, placement.z)
     for (const mat of this.glow) mat.emissiveColor = mat.diffuseColor.scale(this.reduced.checked ? 0.12 : 0.55)
     this.target?.scaling.setAll(target.size)
-    this.target?.setEnabled(!this.combat && state.phase !== 'finished')
+    this.target?.setEnabled(!this.combat && this.phase !== 'finished')
     this.renderEnemies()
     this.renderBolts()
     this.renderFragments()
+    this.duration.disabled = !this.sprinting || !!this.immersive || this.phase !== 'ready'
+    if (!this.sprinting) delete this.panel.dataset.sprintScore
     if (this.combat) { this.refreshCombat(); return }
+    if (this.sprinting) { this.refreshSprint(); return }
     this.mode.disabled = this.immersive || state.phase === 'running'
     this.difficulty.disabled = true
     this.movement.disabled = true
@@ -479,6 +493,38 @@ export class CubeArena {
       ? 'A historic moment in cube civilization!' : 'Direct hit! The crowd goes cubic.'
     else if (state.hits === 0) this.announcer.textContent = 'On air! Aim and select the pink cube.'
     this.lastHit = state.hits
+  }
+  private refreshSprint() {
+    const s = this.sprint
+    const locked = s.phase !== 'ready'
+    this.mode.disabled = !!this.immersive || s.phase === 'running'
+    this.difficulty.disabled = !!this.immersive || locked
+    this.stance.disabled = !!this.immersive || locked
+    this.reach.disabled = this.hand.disabled = this.height.disabled = locked
+    this.movement.disabled = true
+    this.restart.disabled = !!this.immersive || s.phase === 'running'
+    delete this.panel.dataset.wave
+    delete this.panel.dataset.enemies
+    delete this.panel.dataset.movement
+    delete this.panel.dataset.movementCount
+    this.toggle.textContent = s.phase === 'running' ? 'Pause' : s.phase === 'finished' ? 'Play again' : s.phase === 'paused' ? 'Resume' : 'Start Sprint'
+    const seconds = Math.ceil((sprintTicks(s) - s.tick) * SPRINT_TICK_MS / 1000)
+    const accuracy = s.shots ? Math.round(s.hits * 100 / s.shots) : 0
+    const score = seconds + 's | ' + s.score + ' PTS | ' + accuracy + '%'
+    this.result.textContent = score + ' · ' + s.hits + ' hits · Streak ' + s.combo
+    this.panel.dataset.phase = s.phase
+    this.panel.dataset.hits = String(s.hits)
+    this.panel.dataset.shots = String(s.shots)
+    this.panel.dataset.sprintScore = String(s.score)
+    this.panel.dataset.effects = this.reduced.checked ? 'reduced' : 'normal'
+    const headline = s.phase === 'finished' ? 'SPRINT COMPLETE / REST' : s.phase === 'running' ? 'SPLATTER SPRINT / UNRANKED' : 'SQUEEZE TO START / RESUME'
+    if (this.board && this.lastBoard !== headline + score) {
+      this.lastBoard = headline + score
+      this.board.drawText(headline, null, 80, 'bold 43px sans-serif', '#ffc357', '#211744', true, false)
+      this.board.drawText(score, null, 190, 'bold 55px sans-serif', '#ffffff', null, true, true)
+    }
+    this.announcer.textContent = s.phase === 'finished' ? 'Sprint complete! Best streak: ' + s.bestCombo :
+      s.phase === 'paused' ? 'Paused. Take your time.' : 'Unranked timed practice. No stepping required.'
   }
   private updateMovement() {
     const head = this.xr?.baseExperience.camera
@@ -544,6 +590,7 @@ export class CubeArena {
     if (this.phase !== 'running') return
     this.cue = null; this.cueOrigin = undefined
     if (this.combat) this.carnage = toggleCarnage(this.carnage)
+    else if (this.sprinting) this.sprint = toggleSprint(this.sprint)
     else this.state = togglePractice(this.state)
     this.refresh()
   }
@@ -566,6 +613,16 @@ export class CubeArena {
         this.updateMovement()
         if (this.carnage !== before) this.refresh()
       }
+    } else if (this.sprinting) {
+      if (this.phase === 'running' && Number.isFinite(deltaMs) && deltaMs >= 0) {
+        this.accumulator += Math.min(deltaMs, 250)
+        const ticks = Math.floor(this.accumulator / SPRINT_TICK_MS)
+        if (ticks > 0) {
+          this.accumulator -= ticks * SPRINT_TICK_MS
+          this.sprint = stepSprint(this.sprint, ticks)
+          this.refresh()
+        }
+      }
     } else {
       const before = Math.ceil((this.state.durationMs - this.state.elapsedMs) / 1000)
       this.state = tickPractice(this.state, deltaMs)
@@ -573,7 +630,7 @@ export class CubeArena {
           this.panel.dataset.phase !== this.state.phase) this.refresh()
     }
     const visibleBlasters = this.blasterVisual?.update(this.xr,
-      !!this.immersive && this.calibrated && this.combat && !this.revoked,
+      !!this.immersive && this.calibrated && (this.combat || this.sprinting) && !this.revoked,
       this.hand.value, this.reduced.checked) ?? 0
     this.panel.dataset.blasters = String(visibleBlasters)
     this.scene.render()
