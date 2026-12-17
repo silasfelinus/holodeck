@@ -13,6 +13,8 @@ import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
+import { XrArtCollectionPicker } from './xrArtCollectionPicker'
+import type { ArtCollectionChoice } from './artCollectionState'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -38,7 +40,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
   let updateXR = () => {}
+  let loadArtCollections: ((signal: AbortSignal) => Promise<ArtCollectionChoice[]>) | undefined
+  const artwork = new XrArtCollectionPicker(
+    signal => loadArtCollections ? loadArtCollections(signal) : Promise.reject(Error('Artwork unavailable')),
+    () => updateXR(),
+  )
+  function closeArtwork() {
+    artwork.clear()
+    if (state.page === 'artwork') state.page = 'comfort'
+  }
   function sync() {
+    if (state.page !== 'artwork' || state.equipped !== 'tablet') {
+      if (state.page === 'artwork') closeArtwork()
+      else artwork.clear()
+    }
     const visual = equipment.current
     equipmentSelect.value = visual.id
     canvas.dataset.equipmentStyle = visual.id
@@ -163,7 +178,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Hand: ' + state.hand, 32, 330, 344, 50)
         button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
         drawnSorter = sorter?.available() === true
-        if (drawnSorter) button('Leave VR / open private Art Sorter', 32, 400, 704, 64)
+        if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 64)
+        if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 64)
+      } else if (state.page === 'artwork') {
+        const art = artwork.snapshot
+        context.fillStyle = '#a6c5d8'
+        context.font = '24px sans-serif'
+        context.fillText(art.status, 32, 177, 704)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 32px sans-serif'
+        context.fillText(art.candidate ? art.position + ' / ' + art.count + ' · ' + art.candidate : 'No collection selected', 32, 208, 704)
+        button('Find collections', 32, 220, 704, 56, false, !art.available || art.busy)
+        button('Previous', 32, 286, 344, 60, false, art.busy || art.count < 2)
+        button('Next', 392, 286, 344, 60, false, art.busy || art.count < 2)
+        button('Select', 32, 356, 344, 60, art.selected, art.busy || !art.count)
+        button('Clear', 392, 356, 344, 60, false, art.busy || !art.count)
+        button('← Creator settings', 32, 435, 704, 42)
       } else if (state.page === 'looks') {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
@@ -375,6 +405,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
     function stow() {
       state.stow()
+      closeArtwork()
       hide()
     }
 
@@ -490,8 +521,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
-        if (action === 'media-search') {
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available) : null
+        if (action === 'artwork') {
+          if (artwork.available) state.page = 'artwork'
+        } else if (action === 'art-refresh') {
+          void artwork.refresh()
+        } else if (action === 'art-previous') artwork.browse(-1)
+        else if (action === 'art-next') artwork.browse(1)
+        else if (action === 'art-select') artwork.select()
+        else if (action === 'art-clear') artwork.deselect()
+        else if (action === 'media-search') {
           if (media?.snapshot()['host-search']) { media.activate('host-search'); state.page = action }
         } else if (action === 'music-search' || action === 'music-name') {
           const start = action === 'music-search' ? 'music-search-start' : 'playlist-name'
@@ -546,6 +585,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
+    connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
+    setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },
     setObjects(ids: readonly string[]) {
       state.setObjects(ids)
       sync()

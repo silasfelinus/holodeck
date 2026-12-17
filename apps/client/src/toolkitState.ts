@@ -24,7 +24,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'artwork'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -106,16 +106,25 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
+export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(32, 85, 164, 64)) return 'comfort'
   if (inside(212, 85, 164, 64)) return 'objects'
   if (inside(392, 85, 164, 64)) return 'media'
   if (inside(572, 85, 164, 64)) return 'looks'
+  if (page === 'artwork') {
+    if (inside(32, 220, 704, 56)) return 'art-refresh'
+    if (inside(32, 286, 344, 60)) return 'art-previous'
+    if (inside(392, 286, 344, 60)) return 'art-next'
+    if (inside(32, 356, 344, 60)) return 'art-select'
+    if (inside(392, 356, 344, 60)) return 'art-clear'
+    if (inside(32, 435, 704, 42)) return 'comfort'
+    return null
+  }
   if (page === 'looks') {
     if (inside(32, 200, 344, 85)) return 'original'
     if (inside(392, 200, 344, 85)) return 'vivid'
@@ -250,7 +259,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 270, 344, 50)) return 'haptics'
     if (inside(32, 330, 344, 50)) return 'tablet-hand'
     if (inside(392, 330, 344, 50)) return 'grip-placement'
-    if (sorterAvailable && inside(32, 400, 704, 64)) return 'art-sorter'
+    if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 64)) return 'art-sorter'
+    if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 64)) return 'artwork'
     return null
   }
   if (inside(32, 275, 344, 68)) return 'previous'

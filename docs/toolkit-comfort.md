@@ -57,3 +57,15 @@ are displayed. Selection and pending fetches clear on panel close, room revision
 change, disconnect or page exit. No image URLs, bytes, placement, storage or
 broadcast. The browser smoke fixture verifies selection and close cleanup;
 physical XR controls and per-image authorized delivery remain separate.
+
+## XR creator tablet collection picker
+
+The existing tracked tablet Comfort page now offers artwork collection discovery
+in an authorized room, alongside the optional Admin Art Sorter. Explicit
+refresh, previous/next, select and clear use the same bounded room connection
+as the flat picker. The XR picker holds private metadata only and clears on
+page exit, tool stow, room revision change or disconnect; stale replies cannot
+restore selection. Controller hit regions remain disjoint from Art Sorter and
+world placement. Pure lifecycle and hit-map tests exercise cancellation and
+navigation; physical XR usability, individual image delivery and asset placement
+remain separate acceptance work.
