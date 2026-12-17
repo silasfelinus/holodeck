@@ -259,3 +259,29 @@ test('Ogg Opus tags use the same private catalog artist and album search', async
     await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+test('M4A tags use the private catalog artist and album search', async () => {
+  const f = await fixture()
+  try {
+    const box = (type: string, ...parts: Buffer[]) => {
+      const body = Buffer.concat(parts), header = Buffer.alloc(8)
+      header.writeUInt32BE(body.length + 8); header.write(type, 4, 4, 'latin1')
+      return Buffer.concat([header, body])
+    }
+    const tag = (key: string, value: string) => {
+      const flags = Buffer.alloc(8); flags.writeUInt32BE(1)
+      return box(key, box('data', flags, Buffer.from(value)))
+    }
+    await writeFile(join(f.pc, 'music', '04.m4a'), Buffer.concat([
+      box('ftyp', Buffer.from('M4A '), Buffer.alloc(4)),
+      box('moov', box('udta', box('meta', Buffer.alloc(4), box('ilst',
+        tag('©nam', 'Sea Glass'), tag('©ART', 'Kind Choir'), tag('©alb', 'Night Swim'))))),
+    ]))
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const result = await catalog.browse('1', 'music', { query: 'kind choir' })
+    assert.equal(result.total, 1)
+    assert.deepEqual(result.items[0].metadata, { title: 'Sea Glass', artist: 'Kind Choir', album: 'Night Swim' })
+    assert.equal((await catalog.browse('1', 'music', { query: 'night swim' })).items[0].id, result.items[0].id)
+    await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
