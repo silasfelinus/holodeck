@@ -32,6 +32,7 @@ input, select { min-width: 0; color: inherit; background: #0d1222; border: 1px s
 
 .object-tools { position: absolute; bottom: .75rem; left: .75rem; right: .75rem; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; pointer-events: none; }
 .object-tools select, .object-tools button, .object-tools span { pointer-events: auto; background: #17283e; }
+.object-tools label { pointer-events: auto; display: inline-flex; align-items: center; gap: .3rem; background: #17283e; padding: .3rem .5rem; border-radius: .4rem; font-size: .75rem; }
 .object-tools button { padding: .35rem .65rem; }
 .object-tools span { font-size: .75rem; padding: .3rem .5rem; border-radius: .4rem; }
 
