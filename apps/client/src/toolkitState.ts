@@ -47,7 +47,7 @@ export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
 }
-export type TabletAction = TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | LookId
+export type TabletAction = TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
@@ -62,6 +62,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 200, 344, 85)) return 'vivid'
     if (inside(32, 305, 344, 85)) return 'cinema'
     if (inside(392, 305, 344, 85)) return 'monochrome'
+    if (inside(32, 400, 704, 42)) return 'equipment-style'
     return null
   }
   if (page === 'music') {

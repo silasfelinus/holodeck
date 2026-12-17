@@ -778,6 +778,9 @@ try {
   assert.equal(await xrPage.locator('#tool-notes').inputValue(), 'Private synthetic clipboard note')
   assert.equal(await page.locator('#tool-notes').inputValue(), '')
   await xrPage.locator('#tool-clipboard summary').click()
+  await xrPage.locator('#tool-equipment').selectOption('storybook-cottage')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-equipment-style'), 'storybook-cottage')
+  assert.equal(await page.locator('#world').getAttribute('data-equipment-style'), 'kind-robots-nexus')
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
@@ -787,6 +790,10 @@ try {
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
     await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#79563e/#6c9a68')
+    await xrPage.locator('#tool-equipment').selectOption('cyberpunk-operations')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#21273e/#70caff')
+    await xrPage.locator('#tool-equipment').selectOption('storybook-cottage')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.evaluate(async () => {
       const controller = window.__holodeckTestDevice.controllers.left
@@ -795,6 +802,7 @@ try {
       controller.updateButtonValue('squeeze', 0)
     })
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), cycle === 0 ? '#d9ad64' : '#79563e')
     if (cycle === 0) {
       await xrPage.evaluate(async () => {
         const controller = window.__holodeckTestDevice.controllers.left

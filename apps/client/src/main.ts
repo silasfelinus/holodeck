@@ -666,7 +666,8 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
-    attachControllerHands(scene, xr, canvas)
+    const gloves = attachControllerHands(scene, xr, canvas)
+    toolkit.connectEquipmentGloves(gloves.setPalette)
     const tablet = toolkit.attach(scene, xr)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager

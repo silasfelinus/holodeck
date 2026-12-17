@@ -11,12 +11,18 @@ import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolki
 import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
+import { EquipmentPaletteChoice } from './equipmentPalette'
+import type { EquipmentPalette } from './equipmentPalette'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
+  const equipment = new EquipmentPaletteChoice()
+  const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
+  for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
+  let updateGloves: (palette: EquipmentPalette) => void = () => {}
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let sorter: { available(): boolean; launch(): void } | undefined
@@ -31,6 +37,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
   let updateXR = () => {}
   function sync() {
+    const visual = equipment.current
+    equipmentSelect.value = visual.id
+    canvas.dataset.equipmentStyle = visual.id
+    updateGloves(visual.palette)
     canvas.dataset.visualLook = look
     lookSelect.value = look
     applyLook(look)
@@ -51,6 +61,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     snap.textContent = 'Snap turn: ' + state.snapAngle + '°'
     updateXR()
   }
+  equipmentSelect.addEventListener('change', () => { equipment.select(equipmentSelect.value); sync() })
   lookSelect.addEventListener('change', () => {
     if (isLookId(lookSelect.value)) look = lookSelect.value
     sync()
@@ -157,7 +168,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(LOOKS.monochrome.label, 392, 305, 344, 85, look === 'monochrome')
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
-        context.fillText('Original restores the scene appearance', 32, 461, 704)
+        button('Equipment: ' + equipment.current.label, 32, 400, 704, 42)
+        context.fillStyle = '#a6c5d8'
+        context.fillText('Local equipment colors · no layout or wardrobe changes', 32, 471, 704)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -277,7 +290,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
 
     updateXR = () => {
-      body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? '#80674a' : '#263c58')
+      const palette = equipment.current.palette
+      body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
+      canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) hide()
@@ -386,6 +401,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
         if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
+        else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -410,6 +426,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   return {
     attach,
+    connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
     clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },

@@ -7,6 +7,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
+import type { EquipmentPalette } from './equipmentPalette'
 
 // Local-only, controller-driven gloves. No online model repository, skeletal
 // hand-tracking claim, network state, collision or selection targets.
@@ -105,12 +106,22 @@ export function attachControllerHands(
     updateCount()
   })
   updateCount()
+  let disposed = false
   scene.onDisposeObservable.addOnce(() => {
+    disposed = true
     manager.onXRFrameObservable.remove(frames)
     xr.input.onControllerRemovedObservable.remove(removed)
     xr.baseExperience.onStateChangedObservable.remove(state)
     clear()
     glove.dispose()
     accent.dispose()
+    delete canvas.dataset.xrEquipmentGloves
   })
+  return { setPalette(palette: EquipmentPalette) {
+    if (disposed) return
+    glove.diffuseColor = Color3.FromHexString(palette.base)
+    accent.diffuseColor = Color3.FromHexString(palette.accent)
+    accent.emissiveColor = accent.diffuseColor.scale(0.22)
+    canvas.dataset.xrEquipmentGloves = glove.diffuseColor.toHexString().toLowerCase() + '/' + accent.diffuseColor.toHexString().toLowerCase()
+  } }
 }
