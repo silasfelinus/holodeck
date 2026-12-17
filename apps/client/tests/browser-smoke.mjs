@@ -390,7 +390,7 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-sprint-receipt'), 'local')
   // Complete a real 30-second challenge through the private HTTPS service.
-  await page.locator('#cube-toggle').click()
+  await page.locator('#cube-restart').click()
   await page.locator('#cube-duration').selectOption('30')
   await page.locator('#cube-server-check').check()
   await page.locator('#cube-ranked-check').check()
@@ -398,7 +398,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.sprintReceipt === 'active')
   await page.locator('#world').focus()
   await page.keyboard.press('Space')
-  await page.waitForFunction(() => document.querySelector('#cube-server-status')?.textContent?.includes('Server replay matched:'), {timeout: 90000}, {timeout: 90000})
+  await page.waitForFunction(() => document.querySelector('#cube-server-status')?.textContent?.includes('Server replay matched:'), undefined, {timeout: 90000})
   assert.match(await page.locator('#cube-server-status').textContent(), /Private best: .*Ranked in this room/)
   await page.locator('#cube-rank-list').click()
   await page.waitForFunction(() => document.querySelector('#cube-rank-status')?.textContent?.includes('You'))
