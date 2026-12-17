@@ -92,6 +92,10 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async playerAppearance(bearer) {
+      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : '#abcdef',
+        hair: '#654321', outfit: '#347b81', gloves: '#263746' }
+    },
   }
   const mediaRoot = join(scratch, 'media')
   await mkdir(mediaRoot)
@@ -369,6 +373,13 @@ try {
   assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'shared-room')
   await page.locator('.music-panel summary').click()
+  await page.locator('#music-grouping').selectOption('artist')
+  await page.waitForFunction(() => document.querySelector('#music-folder option')?.textContent === 'All artists' && !document.querySelector('#music-grouping').disabled)
+  assert.equal(await page.locator('#music-folder-open').isDisabled(), true)
+  assert.equal(await page.locator('#music-folder-up').isDisabled(), true)
+  await page.locator('#music-grouping').selectOption('album')
+  await page.waitForFunction(() => document.querySelector('#music-folder option')?.textContent === 'All albums' && !document.querySelector('#music-grouping').disabled)
+  await page.locator('#music-grouping').selectOption('folder')
   await page.getByRole('button', { name: 'Queue silence.wav', exact: true }).click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   assert.equal(await page.locator('#music-queue li').count(), 1)
@@ -478,7 +489,8 @@ try {
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
-  console.log('PASS desktop and Quest clients see each other in the same room')
+  for (const client of [page, xrPage]) await client.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
+  console.log('PASS desktop and Quest clients see each other and styled procedural proxies in the same room')
   await page.locator('.shared-media-panel summary').click()
   await xrPage.locator('.shared-media-panel summary').click()
   await page.locator('#shared-media-item').selectOption(track)
@@ -737,10 +749,16 @@ try {
   await xrPage.locator('#tool-snap').click()
   await xrPage.locator('#tool-snap').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '30')
+  await xrPage.locator('#tool-clipboard summary').click()
+  await xrPage.locator('#tool-notes').fill('Private synthetic clipboard note')
+  assert.equal(await xrPage.locator('#tool-notes').inputValue(), 'Private synthetic clipboard note')
+  assert.equal(await page.locator('#tool-notes').inputValue(), '')
+  await xrPage.locator('#tool-clipboard summary').click()
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   for (let cycle = 0; cycle < 2; cycle++) {
+    await xrPage.locator('#tool-choice').selectOption(cycle === 0 ? 'clipboard' : 'tablet')
     await xrEnter.click()
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
@@ -752,7 +770,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
     })
-    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'tablet')
+    await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
     if (cycle === 0) {
       await xrPage.evaluate(async () => {
         const controller = window.__holodeckTestDevice.controllers.left

@@ -1,6 +1,6 @@
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
-export type ToolId = 'tablet'
+export type ToolId = 'tablet' | 'clipboard'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
 export type TabletSize = 'regular' | 'large'
@@ -18,11 +18,12 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
 }
 export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
-export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-open-folder' | 'music-up-folder' |
+export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
   'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks'
 export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boolean> & {
   title: string; status: string; paused: boolean; muted: boolean;
   library: string; folder: string; track: string; queueCount: number
+  grouping: 'folder' | 'artist' | 'album'
 }
 export type MusicTabletControls = {
   snapshot(): MusicTabletState
@@ -31,7 +32,7 @@ export type MusicTabletControls = {
 export function isMusicTabletAction(action: unknown): action is MusicTabletAction | MusicBrowseAction {
   return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
     action === 'music-mute' || action === 'music-back' || action === 'music-forward' ||
-    action === 'music-library' || action === 'music-folder' || action === 'music-open-folder' ||
+    action === 'music-library' || action === 'music-folder' || action === 'music-grouping' || action === 'music-open-folder' ||
     action === 'music-up-folder' || action === 'music-more-folders' || action === 'music-track-prev' ||
     action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks'
 }
@@ -90,6 +91,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 280, 344, 65)) return 'music-open-folder'
     if (inside(392, 280, 344, 65)) return 'music-up-folder'
     if (inside(32, 360, 344, 65)) return 'music-more-folders'
+    if (inside(392, 360, 344, 65)) return 'music-grouping'
     if (inside(32, 435, 704, 42)) return 'music-browse'
     return null
   }
@@ -142,10 +144,55 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
 
 export const TOOLS = {
   tablet: { label: 'Creator tablet' },
+  clipboard: { label: 'Private clipboard' },
 } as const satisfies Record<ToolId, { label: string }>
+
+export function isToolId(value: unknown): value is ToolId {
+  return typeof value === 'string' && Object.hasOwn(TOOLS, value)
+}
+
+export const CLIPBOARD_LIMIT = 1200
+export type ClipboardAction = 'tablet' | 'previous' | 'next'
+export function clipboardActionAt(x: number, y: number): ClipboardAction | null {
+  if (x >= 560 && x < 736 && y >= 18 && y < 72) return 'tablet'
+  if (y >= 430 && y < 480) {
+    if (x >= 32 && x < 376) return 'previous'
+    if (x >= 392 && x < 736) return 'next'
+  }
+  return null
+}
 
 export class Toolkit {
   equipped: ToolId | null = null
+  preferredTool: ToolId = 'tablet'
+  private notes = ''
+  private notePage = 0
+  get clipboardText() { return this.notes }
+  get clipboardPage() { return this.notePage }
+  get clipboardPages() {
+    const lines = this.notes.split('\n').flatMap(line => {
+      const chars = Array.from(line)
+      if (!chars.length) return ['']
+      const rows: string[] = []
+      for (let i = 0; i < chars.length; i += 32) rows.push(chars.slice(i, i + 32).join(''))
+      return rows
+    })
+    const pages: string[][] = []
+    for (let i = 0; i < lines.length; i += 7) pages.push(lines.slice(i, i + 7))
+    return pages
+  }
+  setClipboard(text: string) {
+    this.notes = text.replace(/\r\n?/g, '\n').slice(0, CLIPBOARD_LIMIT)
+    this.notePage = 0
+  }
+  pageClipboard(direction: -1 | 1) {
+    this.notePage = Math.max(0, Math.min(this.clipboardPages.length - 1, this.notePage + direction))
+  }
+  chooseTool(tool: ToolId) {
+    this.preferredTool = tool
+    if (this.equipped) this.equip(tool)
+  }
+  grip() { this.toggle(this.preferredTool) }
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
   tabletSize: TabletSize = 'regular'
@@ -179,6 +226,7 @@ export class Toolkit {
 
   equip(tool: ToolId) {
     this.equipped = tool
+    this.preferredTool = tool
   }
 
   stow() {

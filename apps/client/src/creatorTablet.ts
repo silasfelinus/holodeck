@@ -7,7 +7,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback } from './toolkitState'
+import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from './toolkitState'
 import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -23,6 +23,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let look: LookId = 'original'
   const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
+  const tool = document.querySelector<HTMLSelectElement>('#tool-choice')!
+  const notes = document.querySelector<HTMLTextAreaElement>('#tool-notes')!
+  const clearNotes = document.querySelector<HTMLButtonElement>('#tool-notes-clear')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
@@ -31,6 +34,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     canvas.dataset.visualLook = look
     lookSelect.value = look
     applyLook(look)
+    tool.value = state.preferredTool
+    canvas.dataset.toolChoice = state.preferredTool
+    if (notes.value !== state.clipboardText) notes.value = state.clipboardText
+    clearNotes.disabled = !state.clipboardText
     hand.value = state.hand
     canvas.dataset.toolHand = state.hand
     canvas.dataset.tabletSize = state.tabletSize
@@ -48,6 +55,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (isLookId(lookSelect.value)) look = lookSelect.value
     sync()
   })
+  tool.addEventListener('change', () => {
+    if (isToolId(tool.value)) state.chooseTool(tool.value)
+    sync()
+  })
+  notes.maxLength = CLIPBOARD_LIMIT
+  notes.addEventListener('input', () => { state.setClipboard(notes.value); sync() })
+  clearNotes.addEventListener('click', () => { state.setClipboard(''); sync() })
   hand.addEventListener('change', () => {
     state.setHand(hand.value === 'right' ? 'right' : 'left')
     sync()
@@ -97,11 +111,31 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = 'bold 31px sans-serif'
         context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
       }
+      if (state.equipped === 'clipboard') {
+        context.fillStyle = '#e9e1ce'
+        context.fillRect(0, 0, 768, 512)
+        context.fillStyle = '#25364a'
+        context.font = 'bold 37px sans-serif'
+        context.fillText('PRIVATE / NOTES', 32, 58)
+        button('Tablet', 560, 18, 176, 54)
+        context.font = '30px sans-serif'
+        const pages = state.clipboardPages
+        const lines = pages[state.clipboardPage] ?? []
+        if (!state.clipboardText) context.fillText('Type notes in the flat toolkit panel.', 32, 152, 704)
+        else lines.forEach((line, i) => context.fillText(line, 32, 130 + i * 40, 704))
+        context.font = '24px sans-serif'
+        context.fillText('Page ' + (state.clipboardPage + 1) + ' / ' + pages.length + ' · local only', 32, 417)
+        button('Previous', 32, 430, 344, 50, false, state.clipboardPage === 0)
+        button('Next', 392, 430, 344, 50, false, state.clipboardPage === pages.length - 1)
+        texture.update()
+        return
+      }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
       context.fillStyle = '#65e6cf'
       context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK / CREATOR', 32, 58)
+      context.fillText('HOLODECK / CREATOR', 32, 58, 510)
+      button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
       button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders')
@@ -197,14 +231,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Queue (' + (controls?.queueCount ?? 0) + ')', 32, 280, 344, 65, false, !controls?.['music-queue-track'])
           button('Play selected', 392, 280, 344, 65, false, !controls?.['music-start-track'])
           button('More tracks', 32, 360, 344, 65, false, !controls?.['music-more-tracks'])
-          button('Libraries / folders', 392, 360, 344, 65)
+          button('Libraries / groups', 392, 360, 344, 65)
           button('← Player', 32, 435, 704, 42)
         } else {
           button(controls?.library || 'Library', 32, 200, 344, 65, false, !controls?.['music-library'])
-          button('Next folder', 392, 200, 344, 65, false, !controls?.['music-folder'])
+          const grouping = controls?.grouping ?? 'folder'
+          const groupLabel = grouping === 'album' ? 'album' : grouping === 'artist' ? 'artist' : 'folder'
+          button('Next ' + groupLabel, 392, 200, 344, 65, false, !controls?.['music-folder'])
           button('Open folder', 32, 280, 344, 65, false, !controls?.['music-open-folder'])
           button('Up a folder', 392, 280, 344, 65, false, !controls?.['music-up-folder'])
-          button('More folders', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
+          button('More ' + groupLabel + 's', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
+          button('Browse: ' + groupLabel + 's', 392, 360, 344, 65, false, !controls?.['music-grouping'])
           button('← Tracks', 32, 435, 704, 42)
         }
       } else {
@@ -240,6 +277,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     }
 
     updateXR = () => {
+      body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? '#80674a' : '#263c58')
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) hide()
@@ -279,6 +317,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
+      if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'media' || state.page === 'media-host') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
@@ -298,7 +337,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           event.inputSource.targetRayMode !== 'tracked-pointer' ||
           !event.inputSource.gripSpace
         ) return
-        state.toggle('tablet')
+        state.grip()
         sync()
         void pulseToolkitFeedback(state.haptics, event.inputSource.gamepad)
       }
@@ -329,6 +368,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
         const uv = hit.getTextureCoordinates()
+        const x = uv ? uv.x * 768 : -1
+        const y = uv ? (1 - uv.y) * 512 : -1
+        if (state.equipped === 'clipboard') {
+          const action = clipboardActionAt(x, y)
+          if (action === 'tablet') state.chooseTool('tablet')
+          else if (action === 'previous') state.pageClipboard(-1)
+          else if (action === 'next') state.pageClipboard(1)
+          sync()
+          return true
+        }
+        if (x >= 560 && x < 736 && y >= 18 && y < 72) {
+          state.chooseTool('clipboard')
+          sync()
+          return true
+        }
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
         if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
@@ -356,6 +410,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
   return {
     attach,
+    clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },

@@ -1,10 +1,12 @@
 // Ephemeral, room-scoped pose data. Never written to the scene store.
 import type { Pose, Vec3, Quaternion } from './index.ts'
+import { parsePlayerAppearance } from './player-appearance.ts'
+import type { PlayerAppearance } from './player-appearance.ts'
 
 export type PlayerPose = { mode: 'desktop' | 'xr'; head: Pose; left: Pose | null; right: Pose | null }
 export type PoseUpdate = { type: 'pose'; revision: number; sequence: number; pose: PlayerPose }
 export type PresenceFrame = { type: 'presence'; revision: number; self: string;
-  players: { id: string; sequence: number; pose: PlayerPose }[] }
+  players: { id: string; sequence: number; pose: PlayerPose; appearance?: PlayerAppearance }[] }
 
 function object(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -53,8 +55,10 @@ export function parsePresenceFrame(value: unknown): PresenceFrame {
   if (row.type !== 'presence' || !Array.isArray(row.players) || row.players.length > 127) throw new Error('Invalid presence frame')
   const self = id(row.self)
   const players = row.players.map(value => {
-    const p = object(value, ['id', 'sequence', 'pose'])
-    return { id: id(p.id), sequence: positive(p.sequence), pose: player(p.pose) }
+    const hasAppearance = !!value && typeof value === 'object' && Object.hasOwn(value, 'appearance')
+    const p = object(value, hasAppearance ? ['id', 'sequence', 'pose', 'appearance'] : ['id', 'sequence', 'pose'])
+    return { id: id(p.id), sequence: positive(p.sequence), pose: player(p.pose),
+      ...(hasAppearance ? { appearance: parsePlayerAppearance(p.appearance) } : {}) }
   })
   const ids = players.map(p => p.id)
   if (ids.includes(self) || new Set(ids).size !== ids.length) throw new Error('Duplicate presence identity')

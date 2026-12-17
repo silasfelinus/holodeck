@@ -17,6 +17,7 @@ const identity = (id: number) => 'mock.jwt.' + id
 const active = new Set([1, 2, 3, 4])
 const allowed = new Set([1, 2, 3, 4])
 const allowedCharacters = new Set([1, 2, 3, 4])
+const appearanceOverrides = new Map<number, string>()
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
@@ -27,6 +28,10 @@ const mockFetch: typeof fetch = async (input, init) => {
   if (url.pathname === '/api/users/me') return Response.json({ success: true, data: {
     id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
+  } })
+  if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
+    version: 1, revision: actor, appearance: { body: 'default', skin: appearanceOverrides.get(actor) ?? (actor === 2 ? '#abcdef' : '#123456'),
+      hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
   } })
   if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
@@ -171,6 +176,8 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     assert.equal(roster.players[0].sequence, 1)
     assert.notEqual(roster.self, roster.players[0].id)
     assert.deepEqual(roster.players[0].pose, pose)
+    assert.deepEqual(roster.players[0].appearance, { body: 'default', skin: '#abcdef', hair: '#123456', outfit: '#456789', gloves: '#abcdef' })
+    assert.deepEqual(Object.keys(roster.players[0]).sort(), ['appearance', 'id', 'pose', 'sequence'])
     const isolated = await until(() => c.messages.find(m => m.type === 'presence'), 'isolated roster')
     assert.deepEqual(isolated.players, [])
     await new Promise(resolve => setTimeout(resolve, 110))
@@ -192,7 +199,22 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     assert.deepEqual(resumed.players[0].pose, xr)
     b.ws.terminate()
     await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'peer leaves')
+    appearanceOverrides.set(2, '#fedcba')
+    const rejoined = await run.connect(await run.ticket(2))
+    await until(() => revision(rejoined, 1), 'updated avatar joined')
+    rejoined.send({ type: 'pose', revision: 1, sequence: 1, pose })
+    const updated = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#fedcba')), 'updated account appearance')
+    assert.notEqual(updated.players[0].id, roster.players[0].id)
+    rejoined.ws.terminate()
+    await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'updated avatar leaves')
+    appearanceOverrides.set(2, 'invalid')
+    const fallback = await run.connect(await run.ticket(2))
+    await until(() => revision(fallback, 1), 'generic avatar joined')
+    fallback.send({ type: 'pose', revision: 1, sequence: 1, pose })
+    const generic = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => !p.appearance)), 'invalid appearance withheld')
+    assert.deepEqual(Object.keys(generic.players[0]).sort(), ['id', 'pose', 'sequence'])
   } finally {
+    appearanceOverrides.delete(2)
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
@@ -479,5 +501,25 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     assert.equal((await run.post(path + 'list', 3)).status, 403)
     assert.equal((await run.post(path + 'preview', 3, { baseRoomRevision: 2, id: m.id, revision: 1 })).status, 403)
     assert.equal((await run.post(path + 'preview', 1, { baseRoomRevision: 1, id: m.id, revision: 1 })).status, 409)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+ test('Sprint run issuance reuses room authorization and rejects early or forged submissions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-sprint-'))
+  const run = await launch(root)
+  const cmd = { seconds: 30, difficulty: 'competitive', stance: 'seated', partition: { device: 'desktop', reach: 'compact', height: 'low', hand: 'both' } }
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    assert.equal((await run.post('/rooms/' + OTHER + '/sprint-start', 1, cmd)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 4, cmd)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 1, { ...cmd, seed: 99 })).status, 400)
+    const started = await run.post('/rooms/' + ROOM + '/sprint-start', 3, cmd)
+    assert.equal(started.status, 201)
+    const issued = await started.json()
+    assert.equal(issued.ranked, false)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 2, { runId: issued.runId, shots: [] })).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 3, { runId: issued.runId, shots: [] })).status, 409)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 3, cmd)).status, 409)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })

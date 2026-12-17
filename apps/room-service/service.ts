@@ -12,6 +12,8 @@ import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
+import { parsePlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
+import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
@@ -21,6 +23,7 @@ import type { SharedPlaybackScope } from './playback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
+import { SprintRuns } from './sprint-runs.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -34,7 +37,7 @@ type Options = {
   media?: PrivateMediaCatalog
   cubeWorldRoomIds?: readonly string[]
 }
-type Session = { actor: Principal; bearer: string; roomId: string; until: number }
+type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
@@ -97,6 +100,7 @@ export function createRoomService(options: Options) {
   const voiceRates = new Map<Peer, { since: number; count: number }>()
   const leases = new InteractionLeases()
   const sharedMedia = new SharedMediaRooms()
+  const sprintRuns = new SprintRuns()
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
@@ -431,7 +435,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -449,7 +453,7 @@ export function createRoomService(options: Options) {
       }
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
-      const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
       if (match![2] === 'manifestation-list' || match![2] === 'manifestation-preview') {
         const listing = match![2] === 'manifestation-list'
         const cmd = exact(body, listing ? [] : ['baseRoomRevision', 'id', 'revision'])
@@ -482,6 +486,18 @@ export function createRoomService(options: Options) {
         respond(res, publish ? 201 : 200, { record })
         return
       }
+      if (match![2] === 'sprint-start' || match![2] === 'sprint-submit') {
+        if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
+        const start = match![2] === 'sprint-start'
+        const result = await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          const scope = { userId: actor.id, roomId, revision: current.revision }
+          return start ? sprintRuns.start(scope, body) : sprintRuns.submit(scope, body)
+        })
+        respond(res, start ? 201 : 200, result)
+        return
+      }
       exact(body, [])
       const current = await store(session).read(roomId, actor.id)
       if (match![2] === 'cube-world') {
@@ -497,6 +513,15 @@ export function createRoomService(options: Options) {
         respond(res, 200, { destination: 'art-sorter' })
         return
       }
+      // Read only the authenticated account after room access has been verified.
+      // A missing/failed profile never blocks joining or leaks private fields.
+      if (options.identity.playerAppearance) {
+        try {
+          const appearance = await options.identity.playerAppearance(bearer)
+          if (appearance) session.appearance = parsePlayerAppearance(appearance)
+        } catch { /* generic procedural proxy remains available */ }
+      }
+      session.until = Date.now() + ticketMs
       expireTickets()
       if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
       const ticket = randomBytes(32).toString('base64url')
@@ -685,7 +710,8 @@ export function createRoomService(options: Options) {
         if (peer.socket.bufferedAmount > 64 * 1024) continue
         const players = list.filter(p => p !== peer && p.revision === peer.revision && p.lastPose &&
           p.lastPose.revision === peer.revision && now - p.lastPose.at <= 3000)
-          .map(p => ({ id: p.id, sequence: p.lastPose!.sequence, pose: p.lastPose!.pose }))
+          .map(p => ({ id: p.id, sequence: p.lastPose!.sequence, pose: p.lastPose!.pose,
+            ...(p.session?.appearance ? { appearance: p.session.appearance } : {}) }))
         send(peer, { type: 'presence', revision: peer.revision, self: peer.id, players })
       }
     }
@@ -693,6 +719,7 @@ export function createRoomService(options: Options) {
   presence.unref()
   const heartbeat = setInterval(() => {
     expireTickets()
+    sprintRuns.prune()
     leases.prune(Date.now())
     for (const peer of peers) {
       if (peer.socket.readyState !== WebSocket.OPEN) continue
@@ -730,6 +757,7 @@ export function createRoomService(options: Options) {
       closing = true
       playback?.close()
       sharedMedia.clear()
+      sprintRuns.clear()
       voiceMembers.clear()
       voiceRates.clear()
       clearInterval(heartbeat)
