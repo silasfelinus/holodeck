@@ -1,10 +1,11 @@
 import { HUB_CAPABILITIES } from '../../../packages/scene-protocol/manifestation'
+import type { createSavedLayoutPreview } from './savedLayoutPreview'
 import type { Bounds, Manifestation } from '../../../packages/scene-protocol/manifestation'
 import type { ManifestationChoice, RoomConnection } from './roomConnection'
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
-// A read-only schematic, not a second world renderer or a collision oracle.
+// Private authorized inspection only; never a collision oracle or gameplay scene.
 export class ManifestationPanel {
   private panel = el<HTMLDetailsElement>('manifestation-panel')
   private refresh = el<HTMLButtonElement>('manifestation-refresh')
@@ -13,6 +14,11 @@ export class ManifestationPanel {
   private arrival = el<HTMLSelectElement>('manifestation-arrival')
   private status = el<HTMLElement>('manifestation-status')
   private canvas = el<HTMLCanvasElement>('manifestation-map')
+  private threeD = el<HTMLButtonElement>('manifestation-3d')
+  private overview = el<HTMLButtonElement>('manifestation-overview')
+  private stage = el<HTMLCanvasElement>('manifestation-world')
+  private renderer?: ReturnType<typeof createSavedLayoutPreview>
+  private renderGeneration = 0
   private choices: ManifestationChoice[] = []
   private current?: Manifestation
   private previewSession?: AbortController
@@ -29,6 +35,12 @@ export class ManifestationPanel {
     })
     this.inspect.addEventListener('click', () => { void this.preview() })
     this.arrival.addEventListener('change', () => this.draw())
+    this.threeD.addEventListener('click', () => {
+      if (this.renderer || !this.stage.hidden) this.stop3D()
+      else void this.start3D()
+    })
+    this.overview.addEventListener('click', () => this.renderer?.overview())
+    window.addEventListener('pagehide', () => this.clearPreview(), { once: true })
     this.panel.addEventListener('toggle', () => {
       if (!this.panel.open) {
         this.generation++
@@ -56,7 +68,43 @@ export class ManifestationPanel {
     this.status.textContent = this.available ? 'Find saved layouts for this room.' : 'Room disconnected.'
   }
 
+  private stop3D() {
+    this.renderGeneration++
+    this.renderer?.dispose()
+    this.renderer = undefined
+    this.stage.hidden = true
+    this.overview.hidden = true
+    this.threeD.textContent = 'Inspect in 3D'
+    this.threeD.disabled = !this.current
+  }
+
+  private async start3D() {
+    const m = this.current
+    if (!m || !this.available) return
+    const generation = ++this.renderGeneration
+    this.threeD.disabled = true
+    try {
+      const { createSavedLayoutPreview } = await import('./savedLayoutPreview')
+      if (generation !== this.renderGeneration || this.current !== m) return
+      this.stage.hidden = false
+      this.renderer = createSavedLayoutPreview(this.stage, m)
+      this.overview.hidden = false
+      this.threeD.textContent = 'Close 3D view'
+      this.draw()
+      this.renderer.overview()
+    } catch {
+      if (generation === this.renderGeneration) {
+        this.stop3D()
+        this.status.textContent = '3D inspection unavailable; schematic remains available.'
+      }
+    } finally {
+      if (generation === this.renderGeneration) this.threeD.disabled = !this.current
+    }
+  }
+
   private clearPreview() {
+    this.stop3D()
+    this.threeD.disabled = true
     this.previewSession?.abort()
     this.previewSession = undefined
     this.current = undefined
@@ -112,6 +160,7 @@ export class ManifestationPanel {
       this.arrival.add(new Option('Fallback', 'fallback'))
       for (const capability of HUB_CAPABILITIES) this.arrival.add(new Option(capability, capability))
       this.arrival.disabled = false
+      this.threeD.disabled = false
       this.draw()
     } catch {
       if (generation === this.generation) {
@@ -154,6 +203,7 @@ export class ManifestationPanel {
       m.anchors.find(a => a.capability === selected)?.pose
     if (!pose) return
     marker(pose.position, '#69f2bb', 9)
+    this.renderer?.inspect(pose, selected)
     this.canvas.hidden = false
     this.canvas.dataset.manifestation = m.id
     this.canvas.dataset.arrival = selected
