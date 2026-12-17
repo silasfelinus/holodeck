@@ -27,6 +27,10 @@ const mockFetch: typeof fetch = async (input, init) => {
     id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
+  if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
+    version: 1, revision: actor, appearance: { body: 'default', skin: actor === 2 ? '#abcdef' : '#123456',
+      hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
+  } })
   if (url.pathname === '/api/characters/9' && allowed.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
     success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
@@ -170,6 +174,8 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     assert.equal(roster.players[0].sequence, 1)
     assert.notEqual(roster.self, roster.players[0].id)
     assert.deepEqual(roster.players[0].pose, pose)
+    assert.deepEqual(roster.players[0].appearance, { body: 'default', skin: '#abcdef', hair: '#123456', outfit: '#456789', gloves: '#abcdef' })
+    assert.deepEqual(Object.keys(roster.players[0]).sort(), ['appearance', 'id', 'pose', 'sequence'])
     const isolated = await until(() => c.messages.find(m => m.type === 'presence'), 'isolated roster')
     assert.deepEqual(isolated.players, [])
     await new Promise(resolve => setTimeout(resolve, 110))

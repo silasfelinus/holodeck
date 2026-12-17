@@ -91,6 +91,10 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async playerAppearance(bearer) {
+      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : '#abcdef',
+        hair: '#654321', outfit: '#347b81', gloves: '#263746' }
+    },
   }
   const mediaRoot = join(scratch, 'media')
   await mkdir(mediaRoot)
@@ -462,7 +466,8 @@ try {
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
-  console.log('PASS desktop and Quest clients see each other in the same room')
+  for (const client of [page, xrPage]) await client.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
+  console.log('PASS desktop and Quest clients see each other and styled procedural proxies in the same room')
   await page.locator('.shared-media-panel summary').click()
   await xrPage.locator('.shared-media-panel summary').click()
   await page.locator('#shared-media-item').selectOption(track)

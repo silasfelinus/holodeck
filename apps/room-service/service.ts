@@ -12,6 +12,8 @@ import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
+import { parsePlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
+import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
@@ -34,7 +36,7 @@ type Options = {
   media?: PrivateMediaCatalog
   cubeWorldRoomIds?: readonly string[]
 }
-type Session = { actor: Principal; bearer: string; roomId: string; until: number }
+type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
@@ -449,7 +451,7 @@ export function createRoomService(options: Options) {
       }
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
-      const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
       if (match![2] === 'manifestation-read' || match![2] === 'manifestation-publish') {
         const publish = match![2] === 'manifestation-publish'
         const cmd = exact(body, publish ? ['baseRoomRevision', 'manifestation'] : ['id', 'revision'])
@@ -477,6 +479,15 @@ export function createRoomService(options: Options) {
         respond(res, 200, { destination: 'art-sorter' })
         return
       }
+      // Read only the authenticated account after room access has been verified.
+      // A missing/failed profile never blocks joining or leaks private fields.
+      if (options.identity.playerAppearance) {
+        try {
+          const appearance = await options.identity.playerAppearance(bearer)
+          if (appearance) session.appearance = parsePlayerAppearance(appearance)
+        } catch { /* generic procedural proxy remains available */ }
+      }
+      session.until = Date.now() + ticketMs
       expireTickets()
       if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
       const ticket = randomBytes(32).toString('base64url')
@@ -665,7 +676,8 @@ export function createRoomService(options: Options) {
         if (peer.socket.bufferedAmount > 64 * 1024) continue
         const players = list.filter(p => p !== peer && p.revision === peer.revision && p.lastPose &&
           p.lastPose.revision === peer.revision && now - p.lastPose.at <= 3000)
-          .map(p => ({ id: p.id, sequence: p.lastPose!.sequence, pose: p.lastPose!.pose }))
+          .map(p => ({ id: p.id, sequence: p.lastPose!.sequence, pose: p.lastPose!.pose,
+            ...(p.session?.appearance ? { appearance: p.session.appearance } : {}) }))
         send(peer, { type: 'presence', revision: peer.revision, self: peer.id, players })
       }
     }
