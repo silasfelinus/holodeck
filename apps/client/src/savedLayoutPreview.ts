@@ -1,10 +1,11 @@
 import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder,
-  PointLight, Quaternion, Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
+  PointLight, Quaternion, Scene, StandardMaterial, UniversalCamera, Vector3 } from '@babylonjs/core'
 import type { Bounds, Manifestation } from '../../../packages/scene-protocol/manifestation'
-import type { Pose } from '../../../packages/scene-protocol/index'
+import type { Pose, Vec3 } from '../../../packages/scene-protocol/index'
+import { createPrivateNavigation } from '../../../packages/scene-protocol/private-navigation'
 
 // Render the authenticated saved geometry metadata, not a synthetic fixture.
-// No asset fetching, gameplay, native scene mutations or locomotion authority.
+// No asset fetching, gameplay, native scene mutations or shared locomotion authority.
 export function createSavedLayoutPreview(canvas: HTMLCanvasElement, m: Manifestation) {
   const engine = new Engine(canvas, true, { stencil: true })
   const scene = new Scene(engine)
@@ -73,7 +74,77 @@ export function createSavedLayoutPreview(canvas: HTMLCanvasElement, m: Manifesta
     camera.lowerRadiusLimit = 0.2
     camera.upperRadiusLimit = extent*4
     camera.attachControl(canvas, true)
+    const walker = new UniversalCamera('private-walk-camera', Vector3.Zero(), scene)
+    walker.minZ = 0.03
+    walker.maxZ = camera.maxZ
+    const navigation = createPrivateNavigation(m)
+    let walking = false
+    let feet: Vec3 = [...m.scene.spawn.position]
+    let arrival: Pose = structuredClone(m.scene.spawn)
+    const keys = new Set<string>()
+    const bindings = new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'])
+    const down = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase()
+      if (!walking || !bindings.has(key) || event.altKey || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      keys.add(key)
+    }
+    const up = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase()
+      if (!walking || !bindings.has(key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      keys.delete(key)
+    }
+    const clearKeys = () => keys.clear()
+    canvas.addEventListener('keydown',down)
+    canvas.addEventListener('keyup',up)
+    canvas.addEventListener('blur',clearKeys)
+    window.addEventListener('blur',clearKeys)
+    function positionWalker() {
+      walker.position.set(feet[0],feet[1]+1.6,feet[2])
+      canvas.dataset.previewWalkPosition = feet.map(v=>v.toFixed(3)).join(',')
+    }
+    function enterWalk() {
+      if (walking) return
+      walking = true
+      camera.detachControl()
+      scene.activeCamera = walker
+      feet = [...arrival.position]
+      const q = new Quaternion(...arrival.rotation)
+      walker.rotation = q.toEulerAngles()
+      positionWalker()
+      canvas.dataset.previewMode = 'walk'
+      canvas.focus({preventScroll:true})
+    }
+    function leaveWalk() {
+      if (!walking) return
+      walking = false
+      clearKeys()
+      scene.activeCamera = camera
+      camera.attachControl(canvas,true)
+      canvas.dataset.previewMode = 'orbit'
+      delete canvas.dataset.previewWalkPosition
+    }
+    function turn(amount: number) {
+      if (walking) walker.rotation.y += amount
+    }
+    function step(forward: number, right: number, distance = 0.15) {
+      if (!walking || (!forward && !right)) return false
+      const yaw = walker.rotation.y
+      const length = Math.hypot(forward,right)
+      const dx = (-Math.sin(yaw)*forward+Math.cos(yaw)*right)/length*distance
+      const dz = (-Math.cos(yaw)*forward-Math.sin(yaw)*right)/length*distance
+      const next: Vec3 = [feet[0]+dx,feet[1],feet[2]+dz]
+      if (!navigation.canStep(feet,next)) return false
+      feet = next
+      positionWalker()
+      return true
+    }
     function inspect(pose: Pose, station: string) {
+      arrival = structuredClone(pose)
+      if (walking) { leaveWalk(); enterWalk() }
       cursor.position.set(...pose.position)
       cursor.position.y += 0.06
       // Focus the orbit on the chosen station; not a teleport or eye pose.
@@ -81,11 +152,13 @@ export function createSavedLayoutPreview(canvas: HTMLCanvasElement, m: Manifesta
       canvas.dataset.previewStation = station
     }
     function overview() {
+      leaveWalk()
       camera.setTarget(target)
       camera.alpha = -Math.PI/2.7
       camera.beta = 0.85
       camera.radius = extent*1.5
     }
+    canvas.dataset.previewMode = 'orbit'
     canvas.dataset.previewLayout = m.id
     canvas.dataset.previewFrames = '0'
     canvas.dataset.previewAnchors = String(m.anchors.length)
@@ -94,16 +167,29 @@ export function createSavedLayoutPreview(canvas: HTMLCanvasElement, m: Manifesta
     const resize = () => engine.resize()
     window.addEventListener('resize',resize)
     engine.runRenderLoop(() => {
+      if (walking) {
+        const dt = Math.min(engine.getDeltaTime()/1000,0.05)
+        const has = (a:string,b:string) => Number(keys.has(a)||keys.has(b))
+        const forward = has('w','arrowup')-has('s','arrowdown')
+        const right = Number(keys.has('d'))-Number(keys.has('a'))
+        turn((Number(keys.has('arrowleft'))-Number(keys.has('arrowright')))*dt*1.8)
+        step(forward,right,dt*1.5)
+      }
       scene.render()
       const n = Number(canvas.dataset.previewFrames)
       if (n < 10) canvas.dataset.previewFrames = String(n+1)
     })
-    return { inspect, overview, dispose() {
+    return { inspect, overview, enterWalk, leaveWalk, step, turn, dispose() {
+      clearKeys()
+      canvas.removeEventListener('keydown',down)
+      canvas.removeEventListener('keyup',up)
+      canvas.removeEventListener('blur',clearKeys)
+      window.removeEventListener('blur',clearKeys)
       window.removeEventListener('resize',resize)
       engine.stopRenderLoop()
       scene.dispose()
       engine.dispose()
-      for (const key of ['previewLayout','previewFrames','previewAnchors','previewObstacles','previewObjects','previewStation']) delete canvas.dataset[key]
+      for (const key of ['previewLayout','previewFrames','previewAnchors','previewObstacles','previewObjects','previewStation','previewMode','previewWalkPosition']) delete canvas.dataset[key]
     } }
   } catch (error) {
     scene.dispose()

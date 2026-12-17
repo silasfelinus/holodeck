@@ -17,6 +17,8 @@ export class ManifestationPanel {
   private threeD = el<HTMLButtonElement>('manifestation-3d')
   private overview = el<HTMLButtonElement>('manifestation-overview')
   private stage = el<HTMLCanvasElement>('manifestation-world')
+  private walk = el<HTMLButtonElement>('manifestation-walk')
+  private movement = el<HTMLElement>('manifestation-movement')
   private renderer?: ReturnType<typeof createSavedLayoutPreview>
   private renderGeneration = 0
   private choices: ManifestationChoice[] = []
@@ -39,7 +41,24 @@ export class ManifestationPanel {
       if (this.renderer || !this.stage.hidden) this.stop3D()
       else void this.start3D()
     })
-    this.overview.addEventListener('click', () => this.renderer?.overview())
+    this.overview.addEventListener('click', () => { this.renderer?.overview(); this.setWalkControls(false) })
+    this.walk.addEventListener('click', () => {
+      if (!this.renderer) return
+      const active = this.stage.dataset.previewMode !== 'walk'
+      if (active) this.renderer.enterWalk()
+      else this.renderer.leaveWalk()
+      this.setWalkControls(active)
+    })
+    this.movement.addEventListener('click', event => {
+      const action = (event.target as HTMLElement).closest<HTMLButtonElement>('button')?.dataset.previewMove
+      if (!this.renderer || this.stage.dataset.previewMode !== 'walk') return
+      if (action === 'forward') this.renderer.step(1,0)
+      else if (action === 'back') this.renderer.step(-1,0)
+      else if (action === 'left') this.renderer.step(0,-1)
+      else if (action === 'right') this.renderer.step(0,1)
+      else if (action === 'turn-left') this.renderer.turn(Math.PI/6)
+      else if (action === 'turn-right') this.renderer.turn(-Math.PI/6)
+    })
     window.addEventListener('pagehide', () => this.clearPreview(), { once: true })
     this.panel.addEventListener('toggle', () => {
       if (!this.panel.open) {
@@ -68,12 +87,20 @@ export class ManifestationPanel {
     this.status.textContent = this.available ? 'Find saved layouts for this room.' : 'Room disconnected.'
   }
 
+  private setWalkControls(active: boolean) {
+    this.walk.textContent = active ? 'Return to orbit' : 'Walk preview'
+    this.walk.setAttribute('aria-pressed',String(active))
+    this.movement.hidden = !active
+  }
+
   private stop3D() {
     this.renderGeneration++
     this.renderer?.dispose()
     this.renderer = undefined
     this.stage.hidden = true
     this.overview.hidden = true
+    this.walk.hidden = true
+    this.setWalkControls(false)
     this.threeD.textContent = 'Inspect in 3D'
     this.threeD.disabled = !this.current
   }
@@ -89,6 +116,7 @@ export class ManifestationPanel {
       this.stage.hidden = false
       this.renderer = createSavedLayoutPreview(this.stage, m)
       this.overview.hidden = false
+      this.walk.hidden = false
       this.threeD.textContent = 'Close 3D view'
       this.draw()
       this.renderer.overview()
