@@ -129,3 +129,17 @@ A versioned, seeded 30/60/90-second stationary target challenge, using fixed
 cooldown, accuracy and combo scoring. Pause freezes the local practice clock.
 No trusted ranked score or persistent personal best is claimed; the server
 must independently validate receipts and authoritative timing in a later slice.
+
+### Server replay foundation (not ranked yet)
+
+Authenticated room-service POST routes `/rooms/:id/sprint-start` and
+`/rooms/:id/sprint-submit` issue bounded ephemeral run identities, binding the
+existing human identity, authorized Cube World room and its revision, fixed
+challenge seed, rules version and device/assist partition. A monotonic server
+clock rejects early and stale submissions. The server replays bounded, ordered
+shot rays against the shared target cube geometry, rejects invalid origins,
+directions and cooldown timing, and derives all score fields. Identical
+submissions are idempotent until expiry; altered duplicates fail. No tokens
+are stored in the run table. Restart invalidates runs. This validates reported
+geometry and timing, not actual hardware tracking: scripted rays remain possible.
+No client receipt capture, ranked publication or durable persistence yet.

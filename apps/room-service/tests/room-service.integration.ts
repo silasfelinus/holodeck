@@ -452,3 +452,23 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     assert.equal((await run.post(path + 'read', 3, { id: m.id, revision: 1 })).status, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
+
+ test('Sprint run issuance reuses room authorization and rejects early or forged submissions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-sprint-'))
+  const run = await launch(root)
+  const cmd = { seconds: 30, difficulty: 'competitive', stance: 'seated', partition: { device: 'desktop', reach: 'compact', height: 'low', hand: 'both' } }
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    assert.equal((await run.post('/rooms/' + OTHER + '/sprint-start', 1, cmd)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 4, cmd)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 1, { ...cmd, seed: 99 })).status, 400)
+    const started = await run.post('/rooms/' + ROOM + '/sprint-start', 3, cmd)
+    assert.equal(started.status, 201)
+    const issued = await started.json()
+    assert.equal(issued.ranked, false)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 2, { runId: issued.runId, shots: [] })).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 3, { runId: issued.runId, shots: [] })).status, 409)
+    assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 3, cmd)).status, 409)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
