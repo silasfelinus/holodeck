@@ -8,6 +8,10 @@ import { EIDOVERSE_SPEC_PIN } from './transform.ts'
 
 export type SignedHead = { world: string; seq: number; head: string; sig: string }
 export type Checkpoint = { world: string; seq: number; head: string }
+export interface CheckpointStore {
+  read(): Promise<Checkpoint | null>
+  compareAndAdvance(expected: Checkpoint | null, next: Checkpoint): Promise<void>
+}
 export type WorldDescriptor = {
   dialect: string; v: number; requires: string[]; checkpoint: Checkpoint
 }
@@ -24,6 +28,8 @@ export type Admission = {
   intent: 'read' | 'write'; checkpoint: Checkpoint
 }
 export type BoundaryDependencies = {
+  // Mandatory trusted checkpoint store, scoped to this room/world/key binding.
+  checkpoints: CheckpointStore
   // Only these first two functions receive the Kind Robots bearer.
   identify(bearer: string): Promise<Principal | null>
   currentAccess(bearer: string, roomId: string): Promise<RoomAccess | null>
@@ -67,7 +73,7 @@ function key(value: unknown): string {
   decode(value.slice(8), 32)
   return value
 }
-function checkpoint(value: unknown): Checkpoint {
+export function parseCheckpoint(value: unknown): Checkpoint {
   const c = exact(value, ['world', 'seq', 'head'])
   if (typeof c.head !== 'string' || !HEX.test(c.head)) fail('invalid', 'Invalid checkpoint hash')
   return { world: world(c.world), seq: seq(c.seq), head: c.head }
@@ -89,7 +95,7 @@ function scope(value: unknown): SessionScope {
 // Ed25519 conformance implementation, genesis validator, or chain verifier.
 export function verifySignedHead(value: unknown, expectedWorld: string, trustedKey: string): Checkpoint {
   const h = exact(value, ['world', 'seq', 'head', 'sig'])
-  const c = checkpoint({ world: h.world, seq: h.seq, head: h.head })
+  const c = parseCheckpoint({ world: h.world, seq: h.seq, head: h.head })
   if (c.world !== world(expectedWorld)) fail('conflict', 'Checkpoint belongs to another world')
   const raw = decode(key(trustedKey).slice(8), 32)
   const signature = decode(h.sig, 64)
@@ -108,7 +114,16 @@ function descriptor(value: unknown): Checkpoint {
   // No optional semantics have been implemented in this slice. In particular
   // do not advertise object-root support just because the upstream host has it.
   if (!Array.isArray(d.requires) || d.requires.length !== 0) fail('conflict', 'Unsupported required Eidoverse features')
-  return checkpoint(d.checkpoint)
+  return parseCheckpoint(d.checkpoint)
+}
+
+export function parseRoomWorldBinding(value: unknown): RoomWorldBinding {
+  const b = exact(value, ['roomId', 'world', 'sequencerKey', 'authority'])
+  if (b.authority !== 'native' && b.authority !== 'eidoverse') fail('invalid', 'Invalid authority mode')
+  return {
+    roomId: roomIdentifier(b.roomId), world: world(b.world),
+    sequencerKey: key(b.sequencerKey), authority: b.authority,
+  }
 }
 
 // One configured logical room -> world binding. Revalidate identity and
@@ -118,13 +133,8 @@ function descriptor(value: unknown): Checkpoint {
 export class WorldSessionBoundary {
   readonly #binding: Readonly<RoomWorldBinding>
   readonly #deps: BoundaryDependencies
-  #accepted: Checkpoint | null = null
   constructor(binding: RoomWorldBinding, deps: BoundaryDependencies) {
-    const b = exact(binding, ['roomId', 'world', 'sequencerKey', 'authority'])
-    if (b.authority !== 'native' && b.authority !== 'eidoverse') fail('invalid', 'Invalid authority mode')
-    this.#binding = Object.freeze({
-      roomId: roomIdentifier(b.roomId), world: world(b.world), sequencerKey: key(b.sequencerKey), authority: b.authority,
-    })
+    this.#binding = Object.freeze(parseRoomWorldBinding(binding))
     this.#deps = deps
   }
   async admit(bearer: string, connection: string, requested: unknown): Promise<Admission> {
@@ -136,13 +146,15 @@ export class WorldSessionBoundary {
         typeof connection !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(connection)) {
       fail('forbidden', 'Missing trusted authentication context')
     }
-    const prior = this.#accepted
     const principal = await this.#deps.identify(bearer)
     if (!principal || !Number.isSafeInteger(principal.id) || principal.id < 1) fail('forbidden', 'Kind Robots identity required')
     const actorId = principal.id
     const mapped = participant(await this.#deps.mappedParticipant(actorId, b.world))
     const actual = participant(await this.#deps.authenticatedParticipant(connection, b.world))
     if (mapped !== actual) fail('forbidden', 'Participant binding mismatch')
+    const saved = await this.#deps.checkpoints.read()
+    const prior = saved === null ? null : parseCheckpoint(saved)
+    if (prior && prior.world !== b.world) fail('conflict', 'Stored checkpoint belongs to another world')
     const verified = await this.#deps.verifiedWorld(b, prior ? { ...prior } : null)
     if (verified === null) fail('forbidden', 'Verified world checkpoint required')
     const next = descriptor(verified)
@@ -159,9 +171,9 @@ export class WorldSessionBoundary {
     if (!current || current.id !== actorId || access === null) fail('forbidden', 'Room access revoked')
     const role = roomRole(parseAccess(access), actorId)
     if (role === null || (s.intent === 'write' && role === 'viewer')) fail('forbidden', 'Room role does not allow intent')
-    // Concurrent admissions must not advance from an obsolete chain anchor.
-    if (this.#accepted !== prior) fail('conflict', 'Checkpoint advanced during admission; retry')
-    this.#accepted = { ...next }
+    // The store compares the verified prior and publishes atomically. Never
+    // grant admission when the durable anchor could not be recorded.
+    await this.#deps.checkpoints.compareAndAdvance(prior, { ...next })
     return { ...s, participant: actual, checkpoint: { ...next } }
   }
 }
