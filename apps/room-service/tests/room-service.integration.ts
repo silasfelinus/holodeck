@@ -271,7 +271,7 @@ test('character step uses authorized lease, bounded swept movement and replicate
     const room = draft()
     room.scene.objects = [{ id: 'npc', kind: 'character', asset: null, characterId: 9,
       transform: { position: [0, 0.8, 0], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
-      collision: true, interaction: 'move' }, { id: 'obstacle', kind: 'prop', asset: null, characterId: null,
+      collision: true, interaction: 'move' }, { id: 'obstacle', kind: 'character', asset: null, characterId: 9,
       transform: { position: [0, 0.8, -0.5], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
       collision: true, interaction: 'none' }] as any
     assert.equal((await run.post('/rooms', 1, room)).status, 201)
