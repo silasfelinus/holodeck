@@ -7,8 +7,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
-import type { MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
+import { characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
+import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -23,6 +23,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let updateGloves: (palette: EquipmentPalette) => void = () => {}
+  let characters: CharacterTabletControls | undefined
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let sorter: { available(): boolean; launch(): void } | undefined
@@ -318,7 +319,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       } else {
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
-        context.fillText(state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room', 32, 193, 704)
+        const controls = characters?.snapshot()
+        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, 704)
         context.fillStyle = '#ffffff'
         context.font = 'bold 40px sans-serif'
         context.fillText(state.candidate || 'Join a private room', 32, 248, 704)
@@ -326,9 +328,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Next', 392, 275, 344, 68)
         button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)
         button('Clear', 392, 356, 344, 68)
-        context.fillStyle = '#a6c5d8'
-        context.font = '26px sans-serif'
-        context.fillText(state.selectedObject ? 'Selected: ' + state.selectedObject + ' · point at floor to place' : 'Select an object, then point at the floor', 32, 461, 704)
+        button(controls?.walking ? 'Walk: on' : 'Walk: off', 32, 435, 224, 42, !!controls?.walking, !characterActionEnabled('character-walk', controls))
+        button('Follow me', 272, 435, 224, 42, false, !characterActionEnabled('character-follow', controls))
+        button('Stop', 512, 435, 224, 42, false, !characterActionEnabled('character-stop', controls))
       }
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
@@ -489,6 +491,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'next') state.browse(1)
         else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
         else if (action === 'clear') selectObject('')
+        else if (isCharacterTabletAction(action)) {
+          if (characterActionEnabled(action, characters?.snapshot())) characters?.activate(action)
+        }
         else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
@@ -507,6 +512,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
     clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
+    connectCharacters(controls: CharacterTabletControls) { characters = controls; updateXR() },
+    refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },

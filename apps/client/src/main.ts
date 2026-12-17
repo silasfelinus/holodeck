@@ -219,8 +219,10 @@ async function start() {
   let selectedId = ''
   let current: Snapshot | null = null
   const toolkit = createToolkit(canvas, id => {
+    connection.stopCharacterWalk()
     selectObject(id)
     if (selectedId) moveStatus.textContent = 'Object selected; pick floor to place'
+    toolkit.refreshCharacters()
   }, createLocalLooks(scene))
   let exitImmersive: (() => void) | undefined
   let finishXRForSorter: (() => Promise<boolean>) | undefined
@@ -503,7 +505,7 @@ async function start() {
       cubeCheck++
       cubeArena.updateAvailability()
     }
-  }, frame => { updatePresence(frame); voice.updatePresence(frame) }, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
+  }, frame => { updatePresence(frame); voice.updatePresence(frame) }, message => { moveStatus.textContent = message; toolkit.refreshCharacters() }, receiveChat, (message, busy) => {
     chatBusy = busy
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
@@ -511,6 +513,7 @@ async function start() {
     event => voice.receive(event), code => voice.error(code), active => {
       stopWalk.disabled = !active
       followCharacter.disabled = active || characterWalk.disabled
+      toolkit.refreshCharacters()
     })
   manifestationPanel = new ManifestationPanel(connection)
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
@@ -545,15 +548,35 @@ async function start() {
     } catch { chatStatus.textContent = 'Enter a message of 1–500 characters' }
   })
   stopWalk.addEventListener('click', () => connection.stopCharacterWalk())
-  followCharacter.addEventListener('click', () => {
+  function beginCharacterFollow() {
     if (!current || followCharacter.disabled || !selectedId) return
     const localPlayer = (): Vec3 | null => {
       if (immersive) return xrPose?.()?.head.position ?? null
       if (scene.activeCamera !== camera) return null
       return [camera.position.x, camera.position.y, -camera.position.z]
     }
-    if (!connection.requestCharacterFollow(current, selectedId, localPlayer))
+    if (!connection.requestCharacterFollow(current, selectedId, localPlayer)) {
       moveStatus.textContent = 'Follow unavailable; try again after the current action'
+      toolkit.refreshCharacters()
+    }
+  }
+  followCharacter.addEventListener('click', beginCharacterFollow)
+  toolkit.connectCharacters({
+    snapshot: () => ({
+      walk: !characterWalk.disabled && stopWalk.disabled,
+      walking: characterWalk.checked,
+      follow: !followCharacter.disabled,
+      stop: !stopWalk.disabled,
+      status: moveStatus.textContent ?? '',
+    }),
+    activate: action => {
+      if (action === 'character-stop') connection.stopCharacterWalk()
+      else if (action === 'character-follow') beginCharacterFollow()
+      else if (!characterWalk.disabled && stopWalk.disabled) {
+        characterWalk.checked = !characterWalk.checked
+        updateCharacterWalkMode()
+      }
+    },
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) connection.stopCharacterWalk()
@@ -563,11 +586,13 @@ async function start() {
     connection.stopCharacterWalk()
     selectObject(objectSelect.value)
   })
-  characterWalk.addEventListener('change', () => {
+  function updateCharacterWalkMode() {
     moveStatus.textContent = characterWalk.checked
       ? 'Walk mode: arrows step once; floor pick walks toward a destination'
       : 'Placement mode: arrows or floor pick move the selected object'
-  })
+    toolkit.refreshCharacters()
+  }
+  characterWalk.addEventListener('change', updateCharacterWalkMode)
   for (const button of shiftButtons) {
     button.addEventListener('click', () => {
       const obj = current?.scene.objects.find(o => o.id === selectedId)

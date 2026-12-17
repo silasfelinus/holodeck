@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
+import { characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -330,4 +330,23 @@ test('music settings tablet routes bounded volume, shuffle, repeat and explicit 
   assert.equal(tabletActionAt('music-settings', 500, 450), 'music-mute')
   assert.equal(tabletActionAt('music-settings', 380, 310), null)
   assert.equal(isMusicTabletAction('music-settings-save'), true)
+})
+
+test('native character controls have disjoint object-page targets and gate against current state', () => {
+  for (const [x, action] of [[100, 'character-walk'], [380, 'character-follow'], [600, 'character-stop']]) {
+    assert.equal(tabletActionAt('objects', x, 455), action)
+    assert.equal(isCharacterTabletAction(action), true)
+    assert.equal(characterActionEnabled(action, undefined), false)
+  }
+  for (const x of [31, 256, 260, 496, 505, 736]) assert.equal(tabletActionAt('objects', x, 455), null)
+  assert.equal(tabletActionAt('objects', 100, 477), null)
+  assert.equal(tabletActionAt('comfort', 600, 455), null)
+  const idle = { walk: true, walking: false, follow: true, stop: false, status: '' }
+  const moving = { walk: false, walking: false, follow: false, stop: true, status: '' }
+  assert.equal(characterActionEnabled('character-walk', idle), true)
+  assert.equal(characterActionEnabled('character-follow', idle), true)
+  assert.equal(characterActionEnabled('character-stop', idle), false)
+  assert.equal(characterActionEnabled('character-walk', moving), false)
+  assert.equal(characterActionEnabled('character-follow', moving), false)
+  assert.equal(characterActionEnabled('character-stop', moving), true)
 })

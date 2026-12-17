@@ -78,6 +78,10 @@ targets only the requesting client's current local head position, sampled
 again after each confirmed step. It stops within the conservative personal
 space radius (at least two metres) or after the same eight-step budget;
 there is no indefinite background tracking, remote-player targeting,
-navmesh, obstacle detours or real skeleton animation yet. The flat control
-is usable before entering XR; native immersive toolkit activation remains
-separate. Existing room membership, leases and collision checks still apply.
+navmesh, obstacle detours or real skeleton animation yet. The flat controls and native Creator tablet Objects page share Walk mode,
+Follow me and Stop actions. Select a movable character, enable Walk mode
+and use the existing floor ray, or choose Follow me. Stop remains available
+while the route runs even after a revision clears the object selection.
+Choosing a different object or clearing selection cancels a route. Native
+hit regions and availability are tested; physical headset use is unverified.
+Existing room membership, leases and collision checks still apply.
