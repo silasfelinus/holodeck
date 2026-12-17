@@ -234,6 +234,7 @@ async function start() {
     right: import('@babylonjs/core').AbstractMesh
     target: PlayerPose
     sequence: number
+    ownedMaterials: StandardMaterial[]
   }
   const avatars = new Map<string, Avatar>()
   function updatePresence(frame: PresenceFrame | null) {
@@ -241,6 +242,7 @@ async function start() {
     for (const [id, avatar] of avatars) {
       if (!present.has(id)) {
         avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose()
+        for (const owned of avatar.ownedMaterials) owned.dispose()
         avatars.delete(id)
       }
     }
@@ -250,15 +252,32 @@ async function start() {
         const head = MeshBuilder.CreateSphere('peer-head-' + player.id, { diameter: 0.36, segments: 10 }, scene)
         const left = MeshBuilder.CreateBox('peer-left-' + player.id, { size: 0.12 }, scene)
         const right = MeshBuilder.CreateBox('peer-right-' + player.id, { size: 0.12 }, scene)
-        head.material = peerMaterial
-        left.material = right.material = handMaterial
+        const ownedMaterials: StandardMaterial[] = []
+        if (player.appearance) {
+          const make = (part: string, color: string) => {
+            const owned = material('peer-' + part + '-' + player.id, color)
+            ownedMaterials.push(owned)
+            return owned
+          }
+          head.material = make('skin', player.appearance.skin)
+          left.material = right.material = make('gloves', player.appearance.gloves)
+          const hair = MeshBuilder.CreateSphere('peer-hair-' + player.id, { diameter: 0.37, segments: 10, slice: 0.5 }, scene)
+          hair.parent = head; hair.position.y = 0.025; hair.isPickable = false
+          hair.material = make('hair', player.appearance.hair)
+          const collar = MeshBuilder.CreateTorus('peer-collar-' + player.id, { diameter: 0.26, thickness: 0.07, tessellation: 12 }, scene)
+          collar.parent = head; collar.position.y = -0.2; collar.isPickable = false
+          collar.material = make('outfit', player.appearance.outfit)
+        } else {
+          head.material = peerMaterial
+          left.material = right.material = handMaterial
+        }
         for (const mesh of [head, left, right]) {
           mesh.isPickable = false
           mesh.rotationQuaternion = Quaternion.Identity()
         }
         head.position.copyFrom(position(player.pose.head.position))
         left.setEnabled(false); right.setEnabled(false)
-        avatar = { head, left, right, target: player.pose, sequence: player.sequence }
+        avatar = { head, left, right, target: player.pose, sequence: player.sequence, ownedMaterials }
         avatars.set(player.id, avatar)
       } else if (player.sequence > avatar.sequence) {
         avatar.target = player.pose
@@ -266,6 +285,7 @@ async function start() {
       }
     }
     canvas.dataset.remotePlayers = String(avatars.size)
+    canvas.dataset.styledPlayers = String([...avatars.values()].filter(avatar => avatar.ownedMaterials.length === 4).length)
     canvas.dataset.remoteHands = String([...avatars.values()].reduce((count, avatar) =>
       count + Number(avatar.target.left !== null) + Number(avatar.target.right !== null), 0))
   }

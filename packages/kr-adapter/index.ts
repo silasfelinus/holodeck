@@ -1,9 +1,12 @@
 import type { Reference } from '../scene-protocol/index.ts'
+import { parseAccountAppearance } from '../scene-protocol/player-appearance.ts'
+import type { PlayerAppearance } from '../scene-protocol/player-appearance.ts'
 
 export type Principal = { id: number; admin: boolean }
 export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
+  playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
 }
 
 // Reuse the current Kind Robots human JWT, never a server/agent API key.
@@ -38,6 +41,11 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       const admin = user.isAdmin === true && user.roles.includes('ADMIN')
       if (!admin && !user.roles.includes('FAMILY')) return null
       return { id: user.id, admin }
+    },
+    async playerAppearance(bearer) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
+      const receipt = await get('/api/users/me/holodeck-avatar', bearer)
+      try { return parseAccountAppearance(receipt) } catch { return null }
     },
     async authorize(bearer, ref) {
       // No 3D catalog exists yet. Fail closed until its real authorization

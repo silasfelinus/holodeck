@@ -24,3 +24,16 @@ for the whole task.
 The integration suite also covers a silent peer aging out of the three-second
 roster, recovery on a later higher-sequence tracked-controller pose, and
 stale interaction leases following a committed move.
+
+## Account-linked procedural appearance (t-069)
+
+After verifying room access, the room service reads the joining account's fixed
+Kind Robots `/api/users/me/holodeck-avatar` endpoint with its existing human
+credential. Only the strictly validated v1 body and four color fields are kept
+in the ephemeral ticket/session and sent beside that peer's pose. No account ID,
+profile revision, URLs, private fields or client-supplied appearance is published.
+The client colors its existing head/controller proxy and adds a simple hair cap
+and outfit collar; unavailable or invalid account data retains generic proxies.
+Materials and child meshes are disposed on departure. Changes are loaded on
+rejoin; no live refresh, real wardrobe meshes, editor, or mirror yet. No profile
+is written by Holodeck. No production or physical headset verification.
