@@ -18,7 +18,8 @@ const exact = (v: unknown, keys: string[]): v is Record<string, unknown> =>
 // Monotonic server clock; restart deliberately invalidates in-flight runs.
 export class SprintRuns {
   private runs = new Map<string, Run>()
-  constructor(private now = () => performance.now()) {}
+  private readonly now: () => number
+  constructor(now = () => performance.now()) { this.now = now }
   prune() {
     const now = this.now()
     for (const [id, run] of this.runs) if (run.expires <= now) this.runs.delete(id)
