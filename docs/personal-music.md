@@ -170,4 +170,7 @@ account settings** to restore them. The revision check prevents overwriting
 another device's newer save; no background write, media references, tokens or
 playback state are stored. Only the authenticated actor's small record in
 `.music-preferences` under the existing private storage root is accessed.
-Physical XR-specific settings buttons remain to be added.
+The headset music Settings page exposes volume steps, mute, shuffle, repeat,
+and explicit account load/save using the same player and revision checks.
+Synthetic browser smoke exercises authenticated account save and restore.
+Physical headset verification remains outstanding.

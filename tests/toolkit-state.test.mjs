@@ -140,8 +140,9 @@ test('active host tablet routes transfer targets instead of catalog commands', (
 
 
 test('personal music library and track pages have distinct non-overlapping actions', () => {
-  assert.equal(tabletActionAt('music', 500, 450), 'music-browse')
-  assert.equal(tabletActionAt('music', 380, 450), null)
+  assert.equal(tabletActionAt('music', 600, 450), 'music-browse')
+  assert.equal(tabletActionAt('music', 380, 450), 'music-settings')
+  assert.equal(tabletActionAt('music', 500, 450), null)
   for (const [page, x, y, action] of [
     ['music-browse', 100, 230, 'music-track-prev'], ['music-browse', 500, 230, 'music-track-next'],
     ['music-browse', 100, 310, 'music-queue-track'], ['music-browse', 500, 310, 'music-start-track'],
@@ -315,4 +316,18 @@ test('personal music search and playlist pages reuse private keyboard without ov
   assert.equal(tabletActionAt('music-search', 650, 440), 'search-submit')
   assert.equal(editMediaSearch('a'.repeat(80), 'key-b', 80), 'a'.repeat(80))
   assert.equal(isMusicTabletAction('playlist-load'), true)
+})
+
+test('music settings tablet routes bounded volume, shuffle, repeat and explicit account actions', () => {
+  assert.equal(tabletActionAt('music', 100, 450), 'media')
+  assert.equal(tabletActionAt('music-settings', 100, 230), 'music-volume-down')
+  assert.equal(tabletActionAt('music-settings', 500, 230), 'music-volume-up')
+  assert.equal(tabletActionAt('music-settings', 100, 310), 'music-shuffle')
+  assert.equal(tabletActionAt('music-settings', 500, 310), 'music-repeat')
+  assert.equal(tabletActionAt('music-settings', 100, 390), 'music-settings-load')
+  assert.equal(tabletActionAt('music-settings', 500, 390), 'music-settings-save')
+  assert.equal(tabletActionAt('music-settings', 100, 450), 'music')
+  assert.equal(tabletActionAt('music-settings', 500, 450), 'music-mute')
+  assert.equal(tabletActionAt('music-settings', 380, 310), null)
+  assert.equal(isMusicTabletAction('music-settings-save'), true)
 })

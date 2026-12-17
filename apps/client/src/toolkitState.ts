@@ -24,8 +24,9 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name'
-export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings'
+export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
+  'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
   'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks' |
   'playlist-next' | 'playlist-refresh' | 'playlist-load' | 'playlist-replace' | 'playlist-name' | 'music-search-start'
@@ -34,6 +35,7 @@ export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boo
   library: string; folder: string; track: string; queueCount: number
   grouping: 'folder' | 'artist' | 'album'
   playlist: string; playlistStatus: string; searchDraft: string; nameDraft: string
+  volume: number; shuffled: boolean; repeat: 'off' | 'track' | 'queue'; preferenceStatus: string
 }
 export type MusicTabletControls = {
   snapshot(): MusicTabletState
@@ -43,6 +45,8 @@ export type MusicTabletControls = {
 export function isMusicTabletAction(action: unknown): action is MusicTabletAction | MusicBrowseAction {
   return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
     action === 'music-mute' || action === 'music-back' || action === 'music-forward' ||
+    action === 'music-volume-down' || action === 'music-volume-up' || action === 'music-shuffle' ||
+    action === 'music-repeat' || action === 'music-settings-load' || action === 'music-settings-save' ||
     action === 'music-library' || action === 'music-folder' || action === 'music-grouping' || action === 'music-open-folder' ||
     action === 'music-up-folder' || action === 'music-more-folders' || action === 'music-track-prev' ||
     action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks' ||
@@ -102,8 +106,20 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'music-mute'
     if (inside(32, 360, 344, 65)) return 'music-back'
     if (inside(392, 360, 344, 65)) return 'music-forward'
-    if (inside(32, 435, 344, 42)) return 'media'
-    if (inside(392, 435, 344, 42)) return 'music-browse'
+    if (inside(32, 435, 224, 42)) return 'media'
+    if (inside(272, 435, 224, 42)) return 'music-settings'
+    if (inside(512, 435, 224, 42)) return 'music-browse'
+    return null
+  }
+  if (page === 'music-settings') {
+    if (inside(32, 200, 344, 65)) return 'music-volume-down'
+    if (inside(392, 200, 344, 65)) return 'music-volume-up'
+    if (inside(32, 280, 344, 65)) return 'music-shuffle'
+    if (inside(392, 280, 344, 65)) return 'music-repeat'
+    if (inside(32, 360, 344, 65)) return 'music-settings-load'
+    if (inside(392, 360, 344, 65)) return 'music-settings-save'
+    if (inside(32, 435, 344, 42)) return 'music'
+    if (inside(392, 435, 344, 42)) return 'music-mute'
     return null
   }
   if (page === 'music-browse') {

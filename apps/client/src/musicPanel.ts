@@ -190,6 +190,15 @@ export class MusicPanel {
       'music-play': ready && !this.play.disabled,
       'music-previous': ready && !this.previous.disabled,
       'music-next': ready && !this.next.disabled,
+      volume: ready ? this.audio.volume : 0,
+      shuffled: ready && this.shuffle.checked,
+      repeat: ready ? this.currentPreferences().repeat : 'off',
+      preferenceStatus: ready ? this.preferenceStatus.textContent ?? '' : 'Join a private room',
+      'music-volume-down': ready && this.audio.volume > 0,
+      'music-volume-up': ready && this.audio.volume < 1,
+      'music-shuffle': ready, 'music-repeat': ready,
+      'music-settings-load': ready && !this.preferenceLoad.disabled,
+      'music-settings-save': ready && !this.preferenceSave.disabled,
       'music-mute': ready,
       'music-back': seekable && this.audio.currentTime > 0,
       'music-forward': seekable && this.audio.currentTime < this.audio.duration,
@@ -198,7 +207,20 @@ export class MusicPanel {
 
   activate(action: MusicTabletAction | MusicBrowseAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'playlist-next') {
+    if (action === 'music-volume-up' || action === 'music-volume-down') {
+      const delta = action === 'music-volume-up' ? 0.1 : -0.1
+      this.audio.volume = Math.max(0, Math.min(1, Math.round((this.audio.volume + delta) * 100) / 100))
+      this.persistPreferences()
+    } else if (action === 'music-shuffle') {
+      this.shuffle.checked = !this.shuffle.checked
+      this.shuffle.dispatchEvent(new Event('change'))
+    } else if (action === 'music-repeat') {
+      const modes = ['off', 'track', 'queue']
+      this.repeat.value = modes[(modes.indexOf(this.repeat.value) + 1) % modes.length]!
+      this.repeat.dispatchEvent(new Event('change'))
+    } else if (action === 'music-settings-load') this.preferenceLoad.click()
+    else if (action === 'music-settings-save') this.preferenceSave.click()
+    else if (action === 'playlist-next') {
       const options = this.playlistSelect.options
       this.playlistSelect.selectedIndex = this.playlistSelect.selectedIndex >= options.length - 1 ? 1 : this.playlistSelect.selectedIndex + 1
       this.playlistSelect.dispatchEvent(new Event('change'))
@@ -314,6 +336,7 @@ export class MusicPanel {
 
   private applyPreferences(value: MusicPreferences) {
     this.audio.volume = value.volume; this.audio.muted = value.muted
+    if (this.shuffle.checked !== value.shuffle) this.visited.clear()
     this.shuffle.checked = value.shuffle; this.repeat.value = value.repeat
   }
 
