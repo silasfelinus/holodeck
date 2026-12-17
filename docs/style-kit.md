@@ -28,3 +28,26 @@ The initial implementation and synthetic fourth-kit fixture are contract
 tests only. Real approved assets, actual renderer wiring, input/grip fit,
 XR readability/performance and global wardrobe persistence remain unverified.
 The screen mount is model-local metadata, not an independent media session.
+
+
+## Measured equipment admission
+
+The optional fitted visual resolver accepts an exact kit/slot/asset revision
+and a trusted validation receipt for the verified artifact digest. It refuses
+unknown fields, mismatched digests, wrong handedness, missing rig evidence,
+or incompatible local mounts and interaction surfaces. Catalog entitlement
+is still required before requesting a fit receipt; missing or invalid fit
+keeps the existing fallback, and themed outfits remain opt-in.
+
+Initial engineering budgets: 1 cm/3° mount tolerance, a 16:9 display within
+2% and 1.5–6 m width, tablet surface 226 x 156 mm within 5%, and bounded
+tablet/glove/suit envelopes. These are conservative v1 authored acceptance
+limits, not measured human ergonomics. Mirror surface is portrait, 0.3–2.5 m
+wide and 0.6–3.5 m high. Dimensions are normalized model-local metres; surface
+diagonal must fit the model envelope. Actual mesh, UV mapping, rig quality,
+readability, performance and physical headset comfort remain separate checks.
+
+Synthetic fixtures prove the admission logic only. The asset validator must
+supply trustworthy measurements and digest binding from actual delivered
+bytes before runtime use. No client-supplied receipt, generated asset,
+catalog authorization, renderer activation, or wardrobe mutation is added.
