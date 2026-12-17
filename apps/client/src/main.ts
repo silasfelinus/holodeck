@@ -24,6 +24,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
+import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
@@ -715,6 +716,7 @@ async function start() {
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
     const tablet = toolkit.attach(scene, xr)
+    const micIndicator = createXRVoiceIndicator(scene, xr.baseExperience.camera, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
       const voiceFrame = manager.onXRFrameObservable.add(() => {
@@ -723,6 +725,7 @@ async function start() {
           source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
         const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
+        micIndicator.update(immersive && !!current && session.visibilityState === 'visible', voice.microphoneState())
       })
       const resetVoice = () => voice.updateXRVoice(immersive, null)
       session.addEventListener('visibilitychange', resetVoice)
@@ -744,6 +747,7 @@ async function start() {
         session.removeEventListener('inputsourceschange', resetVoice)
         session.removeEventListener('select', select)
         voice.updateXRVoice(false, null)
+        micIndicator.update(false, 'off')
       }, { once: true })
     })
     xrPose = () => {
@@ -789,6 +793,7 @@ async function start() {
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
       voice.updateXRVoice(immersive, null)
+      if (!immersive) micIndicator.update(false, 'off')
       cubeArena.updateAvailability()
       if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {

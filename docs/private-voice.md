@@ -37,3 +37,13 @@ XR to talk. Trigger, grip and thumbstick remain reserved for existing controls.
 A fresh release is required after entry, reconnect, loss of controller, focus,
 or visibility; leaving XR immediately disables the microphone track. Other
 controller profiles keep desktop controls; no automatic microphone permission. No deployment or physical device verification.
+
+## Private immersive microphone indicator
+
+A small head-relative label is visible in a private immersive room even while
+the toolkit is stowed. It shows off, consent pending, muted, active, or input
+unavailable, derived from room voice opt-in and actual local audio track state
+rather than the controller button alone. Active means capture is enabled, not
+proof of peer reception. No audio samples, network state, scene persistence,
+or additional microphone access. Hidden outside immersive room view. Real
+headset readability and placement still need physical validation.
