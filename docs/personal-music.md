@@ -100,3 +100,22 @@ are disabled in group modes; switching mode clears stale candidates. A
 changed group revision reloads the listing without silently playing anything.
 No independent XR index or room-state publication. Physical headset and
 native text entry remain outstanding.
+
+## Account playlist persistence
+
+The single private media service owns named playlists for its catalog. The
+existing Kind Robots human account ID scopes each record; no new identity,
+client-local list, or database migration. HTTPS `GET /media/playlists` returns
+`{ actorId, version: 1, revision, playlists }`; `POST /media/playlists` takes
+`{ baseRevision, playlists }` and returns the same receipt, or 409 if another
+device saved first. Each playlist has a lowercase UUID `id`, `name` and
+ordered `tracks` (`libraryId`, `itemId` only). Limits: 20 lists, 200 tracks
+per list, 400 total. Never store paths, source titles, URLs or credentials.
+Read hides inaccessible references without modifying the saved record;
+explicit replacement refuses unauthorized tracks. Playback still requires
+fresh item grants. Data lives under the operator's existing private room
+storage root, in `.music-playlists`, separate from media roots and room IDs.
+One room-service process must own that writable root (in-process serialized
+CAS plus atomic replacement; no clustered writers). File creation is lazy,
+only on an explicit authorized save. UI integration, live host provisioning,
+and physical testing remain outstanding.

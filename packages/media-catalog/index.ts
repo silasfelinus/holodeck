@@ -8,6 +8,7 @@ import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
 import { readMp3Metadata } from './mp3-metadata.ts'
 import { readFlacMetadata } from './flac-metadata.ts'
 import type { MusicMetadata } from './mp3-metadata.ts'
+import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 
@@ -282,6 +283,32 @@ export class PrivateMediaCatalog {
     await this.#root(bearer, libraryId)
     return { revision: catalog.revision, groups: sorted.slice(offset, offset + limit),
       total: sorted.length, nextOffset: offset + limit < sorted.length ? offset + limit : null }
+  }
+
+  // Opaque references are not grants. Resolve only currently authorized
+  // audio items, once per library, without reading media payloads.
+  async authorizedPlaylistTracks(bearer: string, actorId: number, refs: readonly PlaylistTrack[]) {
+    if (refs.length > 400) forbidden()
+    const actor = await this.#principal(bearer)
+    if (actor.id !== actorId) forbidden()
+    const byLibrary = new Map<string, Set<string>>()
+    for (const ref of refs) {
+      if (!safeId(ref.libraryId) || !opaqueId(ref.itemId)) forbidden()
+      if (!byLibrary.has(ref.libraryId)) byLibrary.set(ref.libraryId, new Set())
+      byLibrary.get(ref.libraryId)!.add(ref.itemId)
+    }
+    const allowed = new Set<string>()
+    for (const [libraryId, ids] of byLibrary) {
+      const root = this.#roots.find(row => row.id === libraryId)
+      if (!root || !this.#allowed(root, actor) || !root.kinds.includes('audio')) continue
+      const catalog = await this.#scan(root)
+      await this.#root(bearer, libraryId, actorId)
+      for (const id of ids) {
+        if (catalog.byId.get(id)?.item.kind === 'audio') allowed.add(libraryId + ':' + id)
+      }
+    }
+    if ((await this.#principal(bearer)).id !== actorId) forbidden()
+    return refs.filter(ref => allowed.has(ref.libraryId + ':' + ref.itemId))
   }
 
   async browse(bearer: string, libraryId: string, options: {
