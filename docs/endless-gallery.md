@@ -1,0 +1,5 @@
+# Endless Gallery timeline core
+
+The first gallery slice is intentionally independent of the cinema renderer. A deterministic shuffle bag uses only opaque catalog references, independent frame deadlines (default 30–120 seconds), pin, pause/resume, manual next, reshuffle and static mode. Snapshots are defensive copies; no raw paths, credentials, URLs or pixels are stored. Empty and undersized sets work, and a fresh selection clears revoked references even while paused or pinned. A sleeping client advances each due frame at most once per tick.
+
+The catalog adapter accepts one to eight explicit folder IDs and recursive flags, reuses the existing authorized image browse on every page, pins library revisions, deduplicates overlap and rejects sets above 4,000 images or 80 pages. A reference is never an entitlement: each eventual display must acquire a fresh authorized playback grant and renew/revoke through existing media delivery. This is not yet a public endpoint, persisted folderset, rendered walkable room, or shared authoritative timeline. Those follow as separate implementation slices.
