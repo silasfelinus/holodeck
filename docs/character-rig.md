@@ -85,3 +85,19 @@ while the route runs even after a revision clears the object selection.
 Choosing a different object or clearing selection cancels a route. Native
 hit regions and availability are tested; physical headset use is unverified.
 Existing room membership, leases and collision checks still apply.
+
+## Bounded visual movement presentation
+
+The procedural capsule is split into an authoritative pick/collision root and
+non-pickable visible children. Consecutive same-room revisions moving the
+same eligible character horizontally by at most one metre can ease the visual
+position over 220 ms, without moving the authoritative root. The local preview
+never predicts a destination; late/missing revisions, identity or scale changes,
+large moves, height changes and excessive visual lag snap immediately. A new
+small revision may begin at the last rendered position within the same bound.
+Facing uses the committed rotation immediately. This is cosmetic revision
+presentation, not evidence that an update was a navigation command or a
+skeletal walking animation. Pick/collision follow the committed transform;
+short-lived visible lag is intentional. No scene mutation, asset loading or
+network messages are added. Unit tests cover eligibility, interruption and
+bounded timing. Physical headset and real rig rendering remain unverified.

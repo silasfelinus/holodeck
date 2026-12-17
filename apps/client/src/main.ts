@@ -26,6 +26,8 @@ import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
+import { advancePreviewMotion, planPreviewMotion } from './characterPreviewMotion'
+import type { PreviewMotion } from './characterPreviewMotion'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
@@ -232,7 +234,11 @@ async function start() {
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
   const lights: PointLight[] = []
   const sharedMaterials: StandardMaterial[] = []
-  const characterPreviews: { root: import('@babylonjs/core').AbstractMesh; head: import('@babylonjs/core').AbstractMesh; yaw: number }[] = []
+  const characterPreviews: {
+    id: string; root: import('@babylonjs/core').AbstractMesh
+    visual: import('@babylonjs/core').AbstractMesh; head: import('@babylonjs/core').AbstractMesh
+    yaw: number; rendered: Vec3; motion: PreviewMotion | null
+  }[] = []
   const position = (p: [number, number, number]) => new Vector3(p[0], p[1], -p[2])
   // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
   const rotation = (q: [number, number, number, number]) =>
@@ -381,6 +387,8 @@ async function start() {
   let manifestationPanel: ManifestationPanel | undefined
   function renderShared(snapshot: Snapshot | null) {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
+    const previous = current
+    const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
     current = snapshot
     cubeAuthorized = false
@@ -397,6 +405,7 @@ async function start() {
     selectObject('')
     characterPreviews.length = 0
     canvas.dataset.characterPreviews = '0'
+    canvas.dataset.characterMotion = '0'
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -445,9 +454,18 @@ async function start() {
       sharedMaterials.push(mat)
       if (obj.kind === 'character') {
         // Generic preview, not the character's real rig or an inferred identity.
-        // Children are visual only: the authored root retains collision/picking.
+        // The invisible authoritative capsule remains enabled, pickable and
+        // collidable; the visible capsule and head never participate in physics.
+        mesh.visibility = 0
+        const visual = MeshBuilder.CreateCapsule('character-preview-body-' + obj.id, { height: 1.6, radius: 0.3 }, scene)
+        visual.parent = mesh; visual.isPickable = false; visual.checkCollisions = false
+        visual.material = mat
+        const motion = planPreviewMotion(previous, snapshot, obj, oldPreviews.get(obj.id))
+        const rendered = motion?.from ?? obj.transform.position
+        if (motion) visual.position.copyFrom(Vector3.TransformNormal(
+          position(rendered).subtract(mesh.position), mesh.computeWorldMatrix(true).clone().invert()))
         const head = MeshBuilder.CreateSphere('character-preview-head-' + obj.id, { diameter: 0.45, segments: 10 }, scene)
-        head.parent = mesh; head.position.y = 0.72; head.isPickable = false
+        head.parent = visual; head.position.y = 0.72; head.isPickable = false
         head.material = mat
         const eyeMaterial = material('character-preview-eyes-' + obj.id, '#183342')
         sharedMaterials.push(eyeMaterial)
@@ -456,10 +474,11 @@ async function start() {
           eye.parent = head; eye.position.set(side * 0.09, 0.04, 0.205)
           eye.material = eyeMaterial; eye.isPickable = false
         }
-        characterPreviews.push({ root: mesh, head, yaw: 0 })
+        characterPreviews.push({ id: obj.id, root: mesh, visual, head, yaw: 0, rendered, motion })
       }
     }
     canvas.dataset.characterPreviews = String(characterPreviews.length)
+    canvas.dataset.characterMotion = String(characterPreviews.filter(p => p.motion).length)
     for (const obj of data.objects) {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
@@ -727,12 +746,24 @@ async function start() {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
     interpolatePresence()
+    // Visual easing never changes the collision/pick root or outgoing pose.
+    let moving = 0
+    for (const preview of characterPreviews) {
+      if (!preview.motion) continue
+      const sample = advancePreviewMotion(preview.motion, engine.getDeltaTime())
+      preview.rendered = sample.position
+      preview.visual.position.copyFrom(Vector3.TransformNormal(
+        position(sample.position).subtract(preview.root.position), preview.root.computeWorldMatrix(true).clone().invert()))
+      if (sample.active) moving++
+      else { preview.motion = null; preview.visual.position.setAll(0) }
+    }
+    canvas.dataset.characterMotion = String(moving)
     // Local preview only; never write viewer gaze into room state.
     const viewer = scene.activeCamera?.globalPosition
     if (viewer) for (const preview of characterPreviews) {
-      const inverse = preview.root.computeWorldMatrix(true).clone().invert()
+      const inverse = preview.visual.computeWorldMatrix(true).clone().invert()
       const local = Vector3.TransformCoordinates(viewer, inverse)
-      const distance = Vector3.Distance(viewer, preview.root.getAbsolutePosition())
+      const distance = Vector3.Distance(viewer, preview.visual.getAbsolutePosition())
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
