@@ -48,13 +48,16 @@ export function compareSprintResults(a: SprintResult,b: SprintResult): number {
 }
 export class SprintBests {
   private readonly root: string
-  constructor(root:string) {
+  private readonly namespace: string
+  constructor(root:string, namespace = 'sprint-bests') {
     if (!root.trim()) fail('invalid','Trusted room storage required')
+    if (!/^(sprint-bests|sprint-ranked-[1-9][0-9]{0,15})$/.test(namespace)) fail('invalid','Invalid Sprint storage namespace')
     this.root=resolve(root)
+    this.namespace=namespace
   }
   private dir(scope:BestScope) {
     const key=createHash('sha256').update(JSON.stringify(scope)).digest('hex')
-    return join(this.root,scope.roomId,'sprint-bests',String(scope.userId),key)
+    return join(this.root,scope.roomId,this.namespace,String(scope.userId),key)
   }
   private async latest(scope:BestScope):Promise<PersonalBest|null> {
     const dir=this.dir(scope)
