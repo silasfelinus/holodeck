@@ -5,7 +5,13 @@ import type { ToyPoint } from './toyCollision.ts'
 
 export const SUPERBALL_VERSION = 1
 export const SUPERBALL_STEP_MS = 20
-export const SUPERBALL_MAX_ACTIVE = 24
+export const SUPERBALL_LIMIT_CHOICES = [8, 16, 24, 32, 48] as const
+export type SuperballLimit = typeof SUPERBALL_LIMIT_CHOICES[number]
+export const SUPERBALL_DEFAULT_LIMIT: SuperballLimit = 24
+export const SUPERBALL_MAX_ACTIVE = 48
+export function isSuperballLimit(value: unknown): value is SuperballLimit {
+  return typeof value === 'number' && SUPERBALL_LIMIT_CHOICES.some(limit => limit === value)
+}
 export const SUPERBALL_MAX_BOUNCES = 8
 export const SUPERBALL_LIFETIME = 300
 export const SUPERBALL_SESSION_TICKS = 9000
@@ -19,7 +25,7 @@ export type SuperballTarget = { id: number; position: ToyPoint; radius: number; 
 type Phase = 'ready' | 'running' | 'paused' | 'finished'
 export type SuperballState = {
   seed: number; stance: Stance; phase: Phase; tick: number; nextId: number; lastShot: number
-  balls: Superball[]; targets: SuperballTarget[]; shots: number; hits: number; score: number
+  ballLimit: SuperballLimit; balls: Superball[]; targets: SuperballTarget[]; shots: number; hits: number; score: number
 }
 function targets(seed: number, stance: Stance): SuperballTarget[] {
   return Array.from({ length: TARGET_COUNT }, (_, i) => {
@@ -28,29 +34,35 @@ function targets(seed: number, stance: Stance): SuperballTarget[] {
     return { id: t.id, position: { x: (i - 2) * 0.85, y: t.y, z: t.z }, radius: t.size / 2, hit: false }
   })
 }
-export function newSuperballs(seed: number, stance: Stance): SuperballState {
-  if (!Number.isSafeInteger(seed) || !['seated', 'standing'].includes(stance)) throw Error('Invalid superball practice')
+export function newSuperballs(seed: number, stance: Stance, ballLimit = SUPERBALL_DEFAULT_LIMIT): SuperballState {
+  if (!Number.isSafeInteger(seed) || !['seated', 'standing'].includes(stance) || !isSuperballLimit(ballLimit)) throw Error('Invalid superball practice')
   return { seed, stance, phase: 'ready', tick: 0, nextId: 1, lastShot: -SUPERBALL_COOLDOWN,
-    balls: [], targets: targets(seed, stance), shots: 0, hits: 0, score: 0 }
+    ballLimit, balls: [], targets: targets(seed, stance), shots: 0, hits: 0, score: 0 }
 }
 export function toggleSuperballs(s: SuperballState): SuperballState {
   return s.phase === 'finished' ? s : { ...s, phase: s.phase === 'running' ? 'paused' : 'running' }
 }
 export function resetSuperballs(s: SuperballState): SuperballState {
-  return s.phase === 'running' ? s : newSuperballs(s.seed, s.stance)
+  return s.phase === 'running' ? s : newSuperballs(s.seed, s.stance, s.ballLimit)
+}
+// The tablet can change this local setting even during a paused or active run.
+// Keep newest IDs; reducing the limit immediately retires oldest balls.
+export function setSuperballLimit(s: SuperballState, limit: unknown): SuperballState {
+  if (!isSuperballLimit(limit) || limit === s.ballLimit) return s
+  return { ...s, ballLimit: limit, balls: s.balls.slice(-limit) }
 }
 // A local controller adapter supplies a direction only; origin and speed are
 // fixed by the toy arena. No player position or external target is accepted.
 export function launchSuperball(s: SuperballState, direction: ToyPoint): SuperballState {
   if (s.phase !== 'running' || s.tick - s.lastShot < SUPERBALL_COOLDOWN ||
-      s.balls.length >= SUPERBALL_MAX_ACTIVE || !finitePoint(direction) ||
+      !finitePoint(direction) ||
       direction.z <= 0 || Math.max(...TOY_AXES.map(a => Math.abs(direction[a]))) > 1) return s
   const length = Math.hypot(direction.x, direction.y, direction.z)
   if (length < 0.1 || direction.z / length < 0.15) return s
   const velocity = { x: direction.x * 8 / length, y: direction.y * 8 / length, z: direction.z * 8 / length }
   const ball: Superball = { id: s.nextId, born: s.tick, bounces: 0, color: COLORS[(s.nextId - 1) % COLORS.length]!,
     position: { x: 0, y: s.stance === 'seated' ? 1.25 : 1.65, z: 2.25 }, velocity }
-  return { ...s, nextId: s.nextId + 1, lastShot: s.tick, shots: s.shots + 1, balls: [...s.balls, ball] }
+  return { ...s, nextId: s.nextId + 1, lastShot: s.tick, shots: s.shots + 1, balls: [...s.balls, ball].slice(-s.ballLimit) }
 }
 // Find wall event, then test only the actual path to it. Reflect remaining
 // time rather than testing a chord through a corner. Each tick has a hard

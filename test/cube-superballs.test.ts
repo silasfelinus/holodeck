@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { toySphereHit, toyPointInside } from '../packages/cube-world/toyCollision.ts'
 import { newSuperballs, toggleSuperballs, resetSuperballs, launchSuperball, stepSuperballs,
-  SUPERBALL_MAX_ACTIVE, SUPERBALL_MAX_BOUNCES, SUPERBALL_LIFETIME, SUPERBALL_SESSION_TICKS } from '../packages/cube-world/superballs.ts'
+  SUPERBALL_MAX_ACTIVE, SUPERBALL_LIMIT_CHOICES, SUPERBALL_DEFAULT_LIMIT, setSuperballLimit, SUPERBALL_MAX_BOUNCES, SUPERBALL_LIFETIME, SUPERBALL_SESSION_TICKS } from '../packages/cube-world/superballs.ts'
 
 test('shared swept sphere intersection includes tangent and rejects misses', () => {
   const a = { x: 0, y: 0, z: 0 }, b = { x: 4, y: 0, z: 0 }
@@ -56,4 +56,38 @@ test('invalid directions are inert and session expires', () => {
   for (let i = 0; i < SUPERBALL_SESSION_TICKS; i++) s = stepSuperballs(s)
   assert.equal(s.phase, 'finished'); assert.equal(s.balls.length, 0)
   assert.equal(stepSuperballs(s), s)
+})
+
+test('full pool retires oldest IDs and continues firing, with no free score', () => {
+  let s = toggleSuperballs(newSuperballs(7, 'seated', 8))
+  // Advance the cooldown only to isolate FIFO policy from expiry and collisions.
+  for (let i = 0; i < 12; i++) {
+    s = launchSuperball(s, { x: 0, y: 0, z: 1 })
+    s = { ...s, tick: s.tick + 4 }
+  }
+  assert.equal(s.shots, 12)
+  assert.deepEqual(s.balls.map(b => b.id), [5, 6, 7, 8, 9, 10, 11, 12])
+  assert.equal(s.hits, 0); assert.equal(s.score, 0)
+  const before = s
+  assert.equal(launchSuperball(s, { x: 0, y: 0, z: -1 }), before)
+})
+test('tablet limit contract trims oldest immediately and survives reset', () => {
+  let s = toggleSuperballs(newSuperballs(7, 'standing'))
+  assert.equal(s.ballLimit, SUPERBALL_DEFAULT_LIMIT)
+  assert.deepEqual(SUPERBALL_LIMIT_CHOICES, [8, 16, 24, 32, 48])
+  for (let i = 0; i < 20; i++) {
+    s = launchSuperball(s, { x: 0, y: 0, z: 1 })
+    s = { ...s, tick: s.tick + 4 }
+  }
+  s = setSuperballLimit(s, 8)
+  assert.deepEqual(s.balls.map(b => b.id), [13, 14, 15, 16, 17, 18, 19, 20])
+  assert.equal(s.shots, 20)
+  assert.equal(setSuperballLimit(s, 49), s)
+  assert.equal(setSuperballLimit(s, NaN), s)
+  assert.equal(setSuperballLimit(s, '24'), s)
+  s = setSuperballLimit(s, 48)
+  assert.equal(s.balls.length, 8)
+  assert.equal(s.ballLimit, 48)
+  assert.equal(resetSuperballs(toggleSuperballs(s)).ballLimit, 48)
+  assert.throws(() => newSuperballs(7, 'standing', 49 as never), /Invalid/)
 })
