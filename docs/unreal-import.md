@@ -270,3 +270,25 @@ Actual entitlement discovery and batch scheduling are separate remaining tasks.
 Fab Standard terms: https://www.fab.com/eula
 Legacy acquisition context:
 https://dev.epicgames.com/documentation/fab/purchasing-and-downloading-assets-in-fab
+
+
+## One-session static mesh batches
+
+After populating the local pack entitlement ledger, use the same exact inventory
+and source pack for deterministic static mesh windows (up to 25):
+
+~~~powershell
+node .\tools\unreal-export-batch.mjs 'E:\Fab\Stylized - Clay Forest Village Pack-d2b0d6d6' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\unreal-inventory-6sVSIV\inventory.json' 'D:\holodeck-work\fab-entitlements.json' 0 25
+~~~
+
+One disposable package copy, one engine launch, one fresh registry comparison.
+Candidates are ordered by object path, unknown dependencies are held, and each
+attempt receives its own engine receipt. The result records the next offset
+(null at end), held rows and individual inspection outcomes. Partial/unreceipted
+files are not successful results. A failed engine run is not a completed batch,
+even if some per-item outputs can be inspected. The two-hour commandlet
+timeout bounds a window, not the lifetime of the whole vault. Preserve scratch
+and all receipts for follow-up; no automatic deduplication, retry or cleanup
+yet. Engine warnings in stdout can exceed the messages returned by the
+exporter (as observed with the pot's Subsurface fallback), so retain logs.
+No catalog approval, AI ingestion or network transfer.
