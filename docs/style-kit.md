@@ -43,8 +43,7 @@ Initial engineering budgets: 1 cm/3° mount tolerance, a 16:9 display within
 2% and 1.5–6 m width, tablet surface 226 x 156 mm within 5%, and bounded
 tablet/glove/suit envelopes. These are conservative v1 authored acceptance
 limits, not measured human ergonomics. Mirror surface is portrait, 0.3–2.5 m
-wide and 0.6–3.5 m high. Dimensions are normalized model-local metres; surface
-diagonal must fit the model envelope. Actual mesh, UV mapping, rig quality,
+wide and 0.6–3.5 m high. Dimensions are normalized model-local metres; both surface diagonal and maximum projected planar area must fit the measured model envelope (with bounded numerical tolerance). A long thin model cannot pass simply because its diagonal is long enough. These rotation-independent bounds are necessary, not a proof of actual surface containment. Actual mesh, UV mapping, rig quality,
 readability, performance and physical headset comfort remain separate checks.
 
 Synthetic fixtures prove the admission logic only. The asset validator must
@@ -69,3 +68,7 @@ The synthetic fourth kit uses the same palette registration code. Browser
 emulator assertions inspect the applied material colors and confirm a
 second client retains its own selection. Physical headset inspection and
 themed mesh delivery remain required before real kit acceptance.
+
+A successful fit lookup is followed by a fresh catalog entitlement check before
+returning the optional visual reference. Revocation during measurement retains
+the existing fallback; consumers must still reauthorize at actual asset load.

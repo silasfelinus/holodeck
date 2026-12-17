@@ -63,8 +63,17 @@ export function equipmentFitMatches(kit: StyleKit, slot: EquipmentSlot, asset: A
     const surface = r.surface === null ? null : record(r.surface, ['width', 'height'])
     const width = surface ? positive(surface.width) : 0
     const height = surface ? positive(surface.height) : 0
-    // Surface must fit the measured model envelope (rotation-independent).
-    if (surface && Math.hypot(width, height) > Math.hypot(...dimensions) + 0.01) return false
+    // Necessary rotation-independent bounds for a planar rectangle inside
+    // the measured box. A diagonal alone accepts a long needle as a screen.
+    // The maximum orthogonal projection area of an axis-aligned box is
+    // hypot(x*y, x*z, y*z). Inflate each dimension by the existing 1 cm
+    // envelope tolerance, not the claimed surface. This is not a sufficient
+    // fit proof; actual surface orientation/containment remains a mesh check.
+    if (surface) {
+      const [x, y, z] = dimensions.map(v => v + 0.01) as Vec3
+      if (Math.hypot(width, height) > Math.hypot(x, y, z) ||
+          width * height > Math.hypot(x * y, x * z, y * z)) return false
+    }
     if (slot === 'display') {
       return r.handedness === null && !!mount && !!surface &&
         matchesPose(mount, k.screenMount.pose) && near(width / height, 16 / 9, 0.02) &&
@@ -101,6 +110,9 @@ export async function resolveFittedEquipment(
   const kit = bindStyleKit(manifestation, value)
   return resolveEquipmentVisual(kit, slot, explicitlySelected, authorize, async (name, asset) => {
     const fit = await verifiedFit(asset, name)
-    return fit !== null && equipmentFitMatches(kit, name, asset, fit.digest, fit.receipt)
+    if (fit === null || !equipmentFitMatches(kit, name, asset, fit.digest, fit.receipt)) return false
+    // The fit lookup can be slow. Recheck current entitlement before returning
+    // even the optional visual reference; this is not a persistent grant.
+    return await authorize({ ...asset }) === true
   })
 }
