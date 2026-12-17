@@ -44,3 +44,15 @@ are untouched. Author/import clips without independent viseme animation
 tracks. The bridge does not load assets, grant catalog access, crossfade
 clips, or connect the network dispatcher. Real GLB and headset validation
 remain. Test: node --test test/character-rig-player.test.ts.
+
+## Procedural character preview
+
+Already authorized character objects now have a simple noncanonical head and
+visual gaze preview. Local view position drives a bounded ±65° head turn, only
+within six metres and in front of the authored transform, with a 100°/s turn
+limit and neutral return. The original capsule retains picking/collision and
+its authoritative transform. Child geometry is not pickable and is disposed with
+the root on revision or disconnect. This is cosmetic per-viewer behavior, not
+addressed-speaker gaze, a real named rig, navigation, or a conversation signal.
+No model downloads or changes to catalog authorization. Real asset delivery and
+rig playback remain required.
