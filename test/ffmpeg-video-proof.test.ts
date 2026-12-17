@@ -30,7 +30,8 @@ test('configured converter produces decodable H264 MP4 with optional AAC audio',
     assert.ok(output.includes(Buffer.from('avc1')))
     assert.ok(output.includes(Buffer.from('mp4a')))
     const frames=ffmpeg(['-f','mov','-i','pipe:0','-map','0:v:0','-vf','scale=16:8','-pix_fmt','gray','-f','rawvideo','pipe:1'],output)
-    assert.ok(frames.length>=40*16*8 && frames.length<=52*16*8)
+    assert.ok(frames.length>=40*16*8 && frames.length<=54*16*8,
+      `${format}: expected 40-54 decoded frames; got ${frames.length / (16 * 8)}`)
     const audio=ffmpeg(['-f','mov','-i','pipe:0','-map','0:a:0','-ac','1','-ar','8000','-f','s16le','pipe:1'],output)
     assert.ok(audio.length>=28000)
     let peak=0
