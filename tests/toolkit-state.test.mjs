@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback, isMusicTabletAction } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
@@ -150,7 +150,10 @@ test('personal music library and track pages have distinct non-overlapping actio
     ['music-folders', 100, 450, 'music-browse'],
   ]) assert.equal(tabletActionAt(page, x, y), action)
   assert.equal(tabletActionAt('music-browse', 380, 310), null)
-  assert.equal(tabletActionAt('music-folders', 500, 390), null)
+  assert.equal(tabletActionAt('music-folders', 500, 390), 'music-grouping')
+  assert.equal(tabletActionAt('music-folders', 380, 390), null)
+  assert.equal(tabletActionAt('music-folders', 500, 425), null)
+  assert.equal(isMusicTabletAction('music-grouping'), true)
 })
 
 

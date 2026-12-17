@@ -133,6 +133,8 @@ export class MusicPanel {
       folder: ready ? this.folders.selectedOptions[0]?.textContent ?? '' : '',
       track: ready ? this.tracks[this.candidate]?.name ?? '' : '',
       queueCount: ready ? this.queue.length : 0,
+      grouping: ready ? this.groupBy ?? 'folder' : 'folder',
+      'music-grouping': ready && !this.grouping.disabled && !this.folderBusy,
       'music-library': ready && !this.folderBusy && !this.libraries.disabled && this.libraries.options.length > 1,
       'music-folder': ready && !this.folderBusy && !this.folders.disabled && this.folders.options.length > 1,
       'music-open-folder': ready && !this.folderBusy && !this.folderOpen.disabled,
@@ -158,8 +160,8 @@ export class MusicPanel {
     else if (action === 'music-previous') this.previous.click()
     else if (action === 'music-next') this.next.click()
     else if (action === 'music-mute') this.audio.muted = !this.audio.muted
-    else if (action === 'music-library' || action === 'music-folder') {
-      const select = action === 'music-library' ? this.libraries : this.folders
+    else if (action === 'music-library' || action === 'music-folder' || action === 'music-grouping') {
+      const select = action === 'music-library' ? this.libraries : action === 'music-grouping' ? this.grouping : this.folders
       select.selectedIndex = (select.selectedIndex + 1) % select.options.length
       select.dispatchEvent(new Event('change'))
     } else if (action === 'music-open-folder') this.folderOpen.click()
@@ -373,6 +375,11 @@ export class MusicPanel {
       this.message(this.tracks.length ? 'Select a track or add it to your queue' : 'No matching tracks')
     } catch (error) {
       if (generation !== this.browseGeneration) return
+      if (error instanceof Error && error.message === 'Index changed' && this.groupBy) {
+        this.resetFolders()
+        void this.loadFolders(false)
+        return
+      }
       this.message(error instanceof Error && error.message === 'Index changed'
         ? 'Library changed; search again' : 'Music library unavailable')
     }
@@ -429,12 +436,12 @@ export class MusicPanel {
 
   private controls() {
     const ready = this.available && !!this.credentials
-    this.libraries.disabled = this.folders.disabled = this.query.disabled = this.search.disabled = !ready || !this.libraries.value
+    this.libraries.disabled = this.folders.disabled = this.query.disabled = this.search.disabled = !ready || !this.libraries.value || this.folderBusy
     this.more.disabled = !ready || this.nextOffset === null
     this.grouping.disabled = !ready || !this.libraries.value || this.folderBusy
-    this.folderOpen.disabled = !ready || !!this.groupBy || !this.folders.value
-    this.folderUp.disabled = !ready || !!this.groupBy || this.folderTrail.length === 0
-    this.folderMore.disabled = !ready || this.folderNext === null
+    this.folderOpen.disabled = !ready || this.folderBusy || !!this.groupBy || !this.folders.value
+    this.folderUp.disabled = !ready || this.folderBusy || !!this.groupBy || this.folderTrail.length === 0
+    this.folderMore.disabled = !ready || this.folderBusy || this.folderNext === null
     this.previous.disabled = !ready || this.pending || this.cursor < 0
     this.next.disabled = !ready || this.pending || this.cursor < 0
     this.clear.disabled = !ready || !this.queue.length

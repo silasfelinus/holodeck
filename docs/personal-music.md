@@ -90,3 +90,13 @@ with exact group authorization and snapshot validation. The flat music panel
 switches between folders, artists and albums; the tablet can select groups
 already loaded in the shared panel, but a native mode switch remains outstanding.
 No auto-play, raw paths, second index or live library access.
+
+## Headset group selection
+
+The headset music library page cycles the same folder/artist/album selector
+as the desktop player. Group names, track counts, paging and selected track
+results come from the same authorized revisioned catalog. Folder descent/up
+are disabled in group modes; switching mode clears stale candidates. A
+changed group revision reloads the listing without silently playing anything.
+No independent XR index or room-state publication. Physical headset and
+native text entry remain outstanding.
