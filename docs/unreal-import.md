@@ -226,3 +226,19 @@ audit. Unresolved cross-pack, Engine and plugin dependencies remain blocked.
 No automatic merging of different packs or copying the entire vault. Animated
 meshes and batch conversion remain subsequent steps. Each attempt retains its
 isolated workspace; account for disk usage before larger runs.
+
+## Clay village dependency audit and scratch limits
+
+The live UE 5.7.4 registry revealed 42 meshes. The pot's transitive chain
+contains five stock material functions and NavigationSystem. The planner
+records exactly those six references for UE 5.7.x; all other external paths
+remain blocked. The stock references do not grant pack rights or prove
+material baking fidelity. Review the exact inventory and inspect the GLB.
+
+Before copying, staging counts existing `unreal-inventory-*` directories
+and refuses a package copy above `HOLODECK_SCRATCH_MAX_GIB` (default 10)
+or below `HOLODECK_SCRATCH_RESERVE_GIB` free space (default 30), plus the
+incoming package bytes. These are preflight limits, not hard runtime quotas;
+Unreal caches and concurrent processes can grow separately. No deletion yet.
+Retain original E: vault and use Alexandria for verified deliverables;
+automated owned-workspace reclamation and resumable batches remain next.
