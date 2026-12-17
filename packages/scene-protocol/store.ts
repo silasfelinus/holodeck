@@ -91,8 +91,11 @@ export class SceneStore {
     return join(this.#dir(roomId), 'manifestations', createHash('sha256').update(manifestationId(id)).digest('hex'))
   }
   async #manifestationRevisions(roomId: string, id: string): Promise<number[]> {
+    return this.#revisionsAt(this.#manifestationDir(roomId, id))
+  }
+  async #revisionsAt(dir: string): Promise<number[]> {
     let names: string[]
-    try { names = await readdir(this.#manifestationDir(roomId, id)) }
+    try { names = await readdir(dir) }
     catch (error) { if (code(error) === 'ENOENT') return []; throw error }
     const revisions = names.filter(n => /^[1-9]\d*\.json$/.test(n))
       .map(n => Number(n.slice(0, -5))).sort((a, b) => a - b)
@@ -100,13 +103,18 @@ export class SceneStore {
     return revisions
   }
   async #loadManifestation(roomId: string, id: string, revision: number): Promise<StoredManifestation> {
+    const record = await this.#loadManifestationAt(roomId, this.#manifestationDir(roomId, id), revision)
+    if (record.manifestation.id !== id) fail('corrupt', 'Manifestation identity mismatch')
+    return record
+  }
+  async #loadManifestationAt(roomId: string, dir: string, revision: number): Promise<StoredManifestation> {
     try {
-      const bytes = await readFile(join(this.#manifestationDir(roomId, id), revision + '.json'))
+      const bytes = await readFile(join(dir, revision + '.json'))
       if (bytes.length > MAX_BYTES) fail('corrupt', 'Manifestation record too large')
       const row = JSON.parse(bytes.toString('utf8'))
       if (!row || Object.keys(row).length !== 4 || row.schemaVersion !== 1) fail('corrupt', 'Invalid manifestation record')
       const m = parseManifestation(row.manifestation)
-      if (m.roomId !== roomId || m.id !== id || m.revision !== revision) fail('corrupt', 'Manifestation identity mismatch')
+      if (m.roomId !== roomId || this.#manifestationDir(roomId, m.id) !== dir || m.revision !== revision) fail('corrupt', 'Manifestation identity mismatch')
       return { schemaVersion: 1, roomRevision: positiveRevision(row.roomRevision),
         authoredBy: positiveRevision(row.authoredBy), manifestation: m }
     } catch (error) {
@@ -114,6 +122,36 @@ export class SceneStore {
       if (error instanceof SceneError && error.code === 'corrupt') throw error
       fail('corrupt', 'Invalid stored manifestation')
     }
+  }
+  // Discover latest authorized authored variants without exposing hidden IDs,
+  // file paths, author identities or historical versions.
+  async listManifestations(roomId: string, actor: number) {
+    const current = await this.read(roomId, actor)
+    const root = join(this.#dir(roomId), 'manifestations')
+    let dirs: string[]
+    try { dirs = await readdir(root) }
+    catch (error) { if (code(error) === 'ENOENT') dirs = []; else throw error }
+    const names = dirs.filter(n => /^[a-f0-9]{64}$/.test(n))
+    if (names.length > 64) fail('unavailable', 'Manifestation inventory exceeds budget')
+    const items: { id: string; revision: number; styleKit: Manifestation['styleKit'] }[] = []
+    for (const name of names) {
+      const dir = join(root, name)
+      const revisions = await this.#revisionsAt(dir)
+      if (revisions.length > 4096) fail('unavailable', 'Manifestation inventory history exceeds budget')
+      if (!revisions.length) continue
+      const record = await this.#loadManifestationAt(roomId, dir, revisions[revisions.length - 1]!)
+      if (record.roomRevision > current.revision) fail('corrupt', 'Manifestation references future room revision')
+      try {
+        await this.#checkReferences({ ...current, scene: record.manifestation.scene }, actor)
+      } catch (error) {
+        if (error instanceof SceneError && error.code === 'forbidden') continue
+        throw error
+      }
+      const { id, revision, styleKit } = record.manifestation
+      items.push({ id, revision, styleKit })
+    }
+    if ((await this.read(roomId, actor)).revision !== current.revision) fail('conflict', 'Room revision changed')
+    return { roomRevision: current.revision, items: items.sort((a, b) => a.id.localeCompare(b.id)) }
   }
   async readManifestation(roomId: string, actor: number, id: unknown, revision: unknown): Promise<StoredManifestation> {
     const current = await this.read(roomId, actor)

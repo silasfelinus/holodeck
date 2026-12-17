@@ -1,3 +1,5 @@
+import { parseManifestation } from '../../../packages/scene-protocol/manifestation'
+import type { Manifestation } from '../../../packages/scene-protocol/manifestation'
 import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/index'
 import { chatText, parseChatMessage, parseChatAck } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
@@ -8,6 +10,8 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
+
+export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'denied' | 'disconnected'
@@ -44,6 +48,48 @@ export class RoomConnection {
     private readonly mediaError: (code: string) => void = () => {},
     private readonly voice: (event: VoiceEvent | null) => void = () => {},
     private readonly voiceError: (code: string) => void = () => {}) {}
+
+  private async manifestationRequest(path: 'manifestation-list' | 'manifestation-preview', body: object): Promise<unknown> {
+    const credentials = this.credentials
+    const socket = this.socket
+    const generation = this.generation
+    const revision = this.revision
+    if (!credentials || !revision || !socket || socket.readyState !== WebSocket.OPEN) throw new Error('Room disconnected')
+    const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), credentials: 'omit', redirect: 'error', cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!response.ok) throw new Error('Manifestation request refused')
+    const data = await response.json()
+    if (generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
+      this.revision !== revision || data?.roomRevision !== revision) throw new Error('Room changed')
+    return data
+  }
+
+  async listManifestations(): Promise<ManifestationChoice[]> {
+    const data = await this.manifestationRequest('manifestation-list', {}) as { items?: unknown }
+    if (!Array.isArray(data.items) || data.items.length > 64) throw new Error('Invalid manifestation list')
+    const identifier = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(v)
+    const rev = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
+    const items = data.items.map(item => {
+      if (!item || !identifier(item.id) || !rev(item.revision) || !identifier(item.styleKit?.id) ||
+          !rev(item.styleKit?.revision)) throw new Error('Invalid manifestation choice')
+      return { id: item.id, revision: item.revision, styleKit: { id: item.styleKit.id, revision: item.styleKit.revision } }
+    })
+    if (new Set(items.map(item => item.id)).size !== items.length) throw new Error('Duplicate manifestation')
+    return items
+  }
+
+  async previewManifestation(choice: ManifestationChoice): Promise<Manifestation> {
+    const room = this.credentials?.room
+    const data = await this.manifestationRequest('manifestation-preview',
+      { baseRoomRevision: this.revision, id: choice.id, revision: choice.revision }) as { manifestation?: unknown }
+    const m = parseManifestation(data.manifestation)
+    if (m.roomId !== room || m.id !== choice.id || m.revision !== choice.revision ||
+        m.styleKit.id !== choice.styleKit.id || m.styleKit.revision !== choice.styleKit.revision) throw new Error('Manifestation mismatch')
+    return m
+  }
 
   sprintTransport(): SprintTransport {
     const available = () => !!this.credentials && this.revision > 0 && this.socket?.readyState === WebSocket.OPEN
