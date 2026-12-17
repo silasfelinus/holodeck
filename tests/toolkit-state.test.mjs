@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback, isMusicTabletAction } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
@@ -197,4 +197,42 @@ test('haptic feedback never pulses without opt-in and tolerates missing or faile
   assert.deepEqual(calls, [[0.2, 25]])
   assert.equal(await pulseToolkitFeedback(true, {}), false)
   assert.equal(await pulseToolkitFeedback(true, { hapticActuators: [{ pulse: async () => { throw Error('unsupported') } }] }), false)
+})
+
+
+test('tool belt retains chosen tool across grip stow and switches without a second held panel', () => {
+  const state = new Toolkit()
+  assert.equal(isToolId('clipboard'), true)
+  assert.equal(isToolId('__proto__'), false)
+  state.chooseTool('clipboard')
+  assert.equal(state.equipped, null)
+  state.grip()
+  assert.equal(state.equipped, 'clipboard')
+  state.chooseTool('tablet')
+  assert.equal(state.equipped, 'tablet')
+  state.grip()
+  assert.equal(state.equipped, null)
+  state.grip()
+  assert.equal(state.equipped, 'tablet')
+  state.setHand('right')
+  assert.equal(state.equipped, null)
+})
+
+test('clipboard text is bounded and paginated locally, with finite hit regions', () => {
+  const state = new Toolkit()
+  state.setClipboard('A'.repeat(2000))
+  assert.equal(state.clipboardText.length, CLIPBOARD_LIMIT)
+  assert.equal(state.clipboardPages.flat().join(''), state.clipboardText)
+  state.pageClipboard(-1)
+  assert.equal(state.clipboardPage, 0)
+  for (let i = 0; i < 100; i++) state.pageClipboard(1)
+  assert.equal(state.clipboardPage, state.clipboardPages.length - 1)
+  state.setClipboard('')
+  assert.equal(state.clipboardPage, 0)
+  assert.deepEqual(state.clipboardPages, [['']])
+  assert.equal(clipboardActionAt(600, 40), 'tablet')
+  assert.equal(clipboardActionAt(100, 450), 'previous')
+  assert.equal(clipboardActionAt(500, 450), 'next')
+  assert.equal(clipboardActionAt(380, 450), null)
+  assert.equal(clipboardActionAt(100, 200), null)
 })

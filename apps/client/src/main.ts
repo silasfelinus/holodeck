@@ -367,6 +367,7 @@ async function start() {
     for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
     lamp.setEnabled(!sharedMode)
     if (!snapshot) {
+      toolkit.clearPrivateNotes()
       chatInput.disabled = chatSend.disabled = true
       chatStatus.textContent = 'Join a private room to chat'
       if (sharedMode) exitImmersive?.()

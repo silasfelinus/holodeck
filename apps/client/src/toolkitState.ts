@@ -1,6 +1,6 @@
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
-export type ToolId = 'tablet'
+export type ToolId = 'tablet' | 'clipboard'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
 export type TabletSize = 'regular' | 'large'
@@ -144,10 +144,55 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
 
 export const TOOLS = {
   tablet: { label: 'Creator tablet' },
+  clipboard: { label: 'Private clipboard' },
 } as const satisfies Record<ToolId, { label: string }>
+
+export function isToolId(value: unknown): value is ToolId {
+  return typeof value === 'string' && Object.hasOwn(TOOLS, value)
+}
+
+export const CLIPBOARD_LIMIT = 1200
+export type ClipboardAction = 'tablet' | 'previous' | 'next'
+export function clipboardActionAt(x: number, y: number): ClipboardAction | null {
+  if (x >= 560 && x < 736 && y >= 18 && y < 72) return 'tablet'
+  if (y >= 430 && y < 480) {
+    if (x >= 32 && x < 376) return 'previous'
+    if (x >= 392 && x < 736) return 'next'
+  }
+  return null
+}
 
 export class Toolkit {
   equipped: ToolId | null = null
+  preferredTool: ToolId = 'tablet'
+  private notes = ''
+  private notePage = 0
+  get clipboardText() { return this.notes }
+  get clipboardPage() { return this.notePage }
+  get clipboardPages() {
+    const lines = this.notes.split('\n').flatMap(line => {
+      const chars = Array.from(line)
+      if (!chars.length) return ['']
+      const rows: string[] = []
+      for (let i = 0; i < chars.length; i += 32) rows.push(chars.slice(i, i + 32).join(''))
+      return rows
+    })
+    const pages: string[][] = []
+    for (let i = 0; i < lines.length; i += 7) pages.push(lines.slice(i, i + 7))
+    return pages
+  }
+  setClipboard(text: string) {
+    this.notes = text.replace(/\r\n?/g, '\n').slice(0, CLIPBOARD_LIMIT)
+    this.notePage = 0
+  }
+  pageClipboard(direction: -1 | 1) {
+    this.notePage = Math.max(0, Math.min(this.clipboardPages.length - 1, this.notePage + direction))
+  }
+  chooseTool(tool: ToolId) {
+    this.preferredTool = tool
+    if (this.equipped) this.equip(tool)
+  }
+  grip() { this.toggle(this.preferredTool) }
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
   tabletSize: TabletSize = 'regular'
@@ -181,6 +226,7 @@ export class Toolkit {
 
   equip(tool: ToolId) {
     this.equipped = tool
+    this.preferredTool = tool
   }
 
   stow() {
