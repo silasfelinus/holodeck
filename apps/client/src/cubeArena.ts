@@ -9,6 +9,7 @@ import { newCarnage, toggleCarnage, stepCarnage, shootCarnage, enemyPose, MAX_EN
 import type { Carnage, Difficulty, Pattern } from '../../../packages/cube-world/carnage'
 import { burst, stepFragments, MAX_FRAGMENTS } from '../../../packages/cube-world/voxelEffects'
 import type { Fragment } from '../../../packages/cube-world/voxelEffects'
+import { newRanged, stepRanged, boltPose, shootBolt, MAX_BOLTS } from '../../../packages/cube-world/ranged'
 import { CubeBossVisual } from './cubeBossVisual'
 import { CubeBlasterVisual } from './cubeBlasterVisual'
 
@@ -43,6 +44,9 @@ export class CubeArena {
   private enemyIds = new Map<Mesh, number>()
   private enemyMaterials = new Map<Pattern, StandardMaterial>()
   private accumulator = 0
+  private ranged = newRanged()
+  private boltMeshes: Mesh[] = []
+  private boltIds = new Map<Mesh, number>()
   private fragments: Fragment[] = []
   private fragmentMeshes: Mesh[] = []
   private fragmentMaterials: StandardMaterial[] = []
@@ -176,6 +180,13 @@ export class CubeArena {
       enemy.setEnabled(false)
       this.enemies.push(enemy)
     }
+    const boltMaterial = material('incoming-cube-amber', '#ffb23e', true)
+    for (let i = 0; i < MAX_BOLTS; i++) {
+      const bolt = box('incoming-cube-' + i, 0, 0, 0, 1, 1, 1, boltMaterial)
+      bolt.rotation.set(Math.PI / 4, Math.PI / 4, 0)
+      bolt.setEnabled(false)
+      this.boltMeshes.push(bolt)
+    }
     this.fragmentMaterials = ['#ff467f', '#ffc357', '#31d9d2', '#ad86ff'].map((color, i) =>
       material('voxel-color-' + i, color))
     for (let i = 0; i < MAX_FRAGMENTS; i++) {
@@ -226,13 +237,18 @@ export class CubeArena {
     this.refresh()
   }
   private isTarget(mesh: import('@babylonjs/core').AbstractMesh) {
-    return this.combat ? this.enemyIds.has(mesh as Mesh) : mesh === this.target
+    return this.combat ? this.enemyIds.has(mesh as Mesh) || this.boltIds.has(mesh as Mesh) : mesh === this.target
   }
   private shoot(mesh?: import('@babylonjs/core').AbstractMesh | null) {
     if (this.revoked || this.phase !== 'running') return
     if (this.combat) {
       const before = this.carnage
-      this.carnage = shootCarnage(before, this.enemyIds.get(mesh as Mesh) ?? null)
+      const bolt = this.boltIds.get(mesh as Mesh)
+      if (bolt !== undefined) {
+        const result = shootBolt(before, this.ranged, bolt)
+        this.carnage = result.game
+        this.ranged = result.state
+      } else this.carnage = shootCarnage(before, this.enemyIds.get(mesh as Mesh) ?? null)
       if (mesh && this.carnage.kills > before.kills) {
         this.fragments = burst(this.fragments, mesh.position, this.carnage.seed ^ this.carnage.kills, this.reduced.checked)
       }
@@ -257,6 +273,24 @@ export class CubeArena {
       mesh.rotation.set(fragment.age * 0.07, fragment.age * 0.09, 0)
     }
     this.panel.dataset.fragments = String(this.fragments.length)
+  }
+  private renderBolts() {
+    this.boltIds.clear()
+    const center = this.state.stance === 'seated' ? 1.25 : 1.65
+    for (let i = 0; i < this.boltMeshes.length; i++) {
+      const mesh = this.boltMeshes[i]!
+      const bolt = this.combat ? this.ranged.bolts[i] : undefined
+      mesh.setEnabled(!!bolt)
+      mesh.isPickable = !!bolt
+      if (!bolt) continue
+      const pose = boltPose(bolt, this.ranged.tick)
+      const placement = targetPlacement({ ...pose, id: bolt.id, y: center + pose.y },
+        this.state.stance, this.reach.value as Reach, this.height.value as TargetHeight)
+      mesh.position.set(placement.x, placement.y, placement.z)
+      mesh.scaling.setAll(pose.size)
+      this.boltIds.set(mesh, bolt.id)
+    }
+    this.panel.dataset.bolts = String(this.boltIds.size)
   }
   private renderEnemies() {
     this.enemyIds.clear()
@@ -380,6 +414,7 @@ export class CubeArena {
     this.carnage = newCarnage(20261214, this.difficulty.value as Difficulty)
     this.accumulator = 0
     this.fragments = []
+    this.ranged = newRanged()
     this.lastHit = 0; this.lastShotAt = -Infinity
     this.aim = { x: 0, y: 0 }
     this.reticle.forEach(mesh => mesh.setEnabled(false))
@@ -397,6 +432,7 @@ export class CubeArena {
     this.target?.scaling.setAll(target.size)
     this.target?.setEnabled(!this.combat && state.phase !== 'finished')
     this.renderEnemies()
+    this.renderBolts()
     this.renderFragments()
     if (this.combat) { this.refreshCombat(); return }
     this.mode.disabled = this.immersive || state.phase === 'running'
@@ -442,12 +478,13 @@ export class CubeArena {
     this.restart.disabled = this.immersive || locked
     this.toggle.textContent = locked ? 'Pause' : s.phase === 'finished' ? 'Play again' : s.phase === 'paused' ? 'Resume' : 'Start Carnage'
     const accuracy = s.shots ? Math.round(100 * s.hits / s.shots) : 0
-    this.result.textContent = 'Wave ' + s.wave + '/5 · ' + s.score + ' points · ' + accuracy + '% · Streak ' + s.combo
+    this.result.textContent = 'Wave ' + s.wave + '/5 · ' + s.score + ' points · ' + accuracy + '% · Streak ' + s.combo + ' · Intercepts ' + this.ranged.intercepted + ' / missed ' + this.ranged.missed
     this.panel.dataset.phase = s.phase
     this.panel.dataset.hits = String(s.hits)
     this.panel.dataset.shots = String(s.shots)
     this.panel.dataset.wave = String(s.wave)
     this.panel.dataset.enemies = String(s.enemies.length)
+    this.panel.dataset.intercepts = String(this.ranged.intercepted)
     this.panel.dataset.effects = this.reduced.checked ? 'reduced' : 'normal'
     const headline = s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'SQUEEZE TO START / RESUME'
     const score = s.score + ' PTS  |  ' + s.kills + ' CUBES  |  ' + accuracy + '%'
@@ -459,6 +496,7 @@ export class CubeArena {
     this.announcer.textContent = s.phase === 'finished' ? 'Broadcast complete. Rest! Best streak: ' + s.bestCombo :
       s.phase === 'paused' ? 'Broadcast paused. Take your time.' :
       s.phase === 'ready' ? 'Clear your space. No stepping required.' :
+      this.ranged.bolts.length ? 'Incoming amber cubes! Shoot to intercept, or stay still and let them expire.' :
       s.wave === 5 ? 'The grand finale! The boss approaches.' : 'Wave ' + s.wave + ': a cube-tastrophe in progress!'
   }
   private pause() {
@@ -480,6 +518,7 @@ export class CubeArena {
         while (this.accumulator >= STEP_MS && this.phase === 'running') {
           this.accumulator -= STEP_MS
           this.carnage = stepCarnage(this.carnage)
+          this.ranged = stepRanged(this.ranged, this.carnage)
           this.fragments = stepFragments(this.fragments, this.reduced.checked)
         }
         if (this.carnage !== before) this.refresh()
@@ -525,6 +564,9 @@ export class CubeArena {
     this.glow = []; this.reticle = []
     this.enemies = []; this.enemyIds.clear(); this.enemyMaterials.clear()
     this.fragments = []; this.fragmentMeshes = []; this.fragmentMaterials = []
+    this.ranged = newRanged(); this.boltMeshes = []; this.boltIds.clear()
+    delete this.panel.dataset.bolts
+    delete this.panel.dataset.intercepts
     delete this.panel.dataset.fragments
     this.calibrated = false
     this.revoked = false

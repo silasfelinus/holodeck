@@ -68,3 +68,13 @@ at 64 KiB. No cover art, arbitrary URLs or nontext frames are decoded.
 Large embedded artwork, extended headers and other unsupported variants
 may therefore omit metadata. FLAC/Vorbis/M4A tags, grouped browse views,
 global playlists and physical headset verification remain outstanding.
+
+## FLAC metadata
+
+Native FLAC streams now use the same bounded text-only metadata contract.
+Only TITLE, ARTIST and ALBUM from valid UTF-8 Vorbis comment blocks are
+returned. The reader skips other metadata blocks without loading artwork,
+limits block traversal to 128 headers and comment payloads to 64 KiB, and
+shares the MP3 per-refresh file and byte ceilings. Unknown, invalid or
+oversized comments fall back to filenames. Ogg and M4A tags still need
+format-specific readers. No actual library scan or codec test is implied.

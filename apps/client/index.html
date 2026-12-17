@@ -51,7 +51,9 @@
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
             <p class="hint">LAN voice shares network connection details with opted-in room peers. No recording. Hold to talk.</p>
             <div class="chat-mutes"><select id="voice-microphone" aria-label="Microphone" disabled><option value="">System default</option></select>
-              <button id="voice-refresh-devices" type="button" disabled>Refresh microphones</button></div>
+              <select id="voice-speaker" aria-label="Voice audio output" disabled><option value="">System default</option></select>
+              <button id="voice-refresh-devices" type="button" disabled>Refresh audio devices</button></div>
+            <p id="voice-output-status" role="status" class="hint"></p>
             <p id="voice-device-status" role="status" class="hint"></p>
             <div class="chat-mutes"><button id="voice-join" type="button" disabled>Join voice</button>
               <button id="voice-talk" type="button" aria-pressed="false" disabled>Hold to talk</button>
@@ -149,6 +151,8 @@
         <div class="movement" aria-label="Creator tablet settings">
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
           <button id="tool-snap" type="button">Snap turn: 30°</button>
+          <button id="tool-size" type="button">Tablet: regular</button>
+          <button id="tool-haptics" type="button" aria-pressed="false">Haptics: off</button>
           <label>Local visual style <select id="tool-look"><option value="original">Original</option><option value="vivid">Vivid</option><option value="cinema">Cinema</option><option value="monochrome">Monochrome</option></select></label>
         </div>
         <button id="cube-enter" type="button">Cube World</button>

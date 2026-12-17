@@ -316,6 +316,8 @@ try {
   await page.waitForFunction(() => Number(document.querySelector('#cube-panel')?.dataset.enemies) > 0)
   assert.equal(await page.locator('#cube-panel').getAttribute('data-wave'), '1')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-fragments'), '0')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-bolts'), '0')
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-intercepts'), '0')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-boss-hp'), null)
   await page.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.blasters === '0')
   await page.locator('#world').focus()
@@ -522,6 +524,7 @@ try {
     devices.enumerateDevices = async () => [
       { kind: 'audioinput', deviceId: 'test-mic', label: 'Test microphone', groupId: '', toJSON() {} },
       { kind: 'videoinput', deviceId: 'test-camera', label: 'Test camera', groupId: '', toJSON() {} },
+      { kind: 'audiooutput', deviceId: 'test-speaker', label: 'Test speaker', groupId: '', toJSON() {} },
     ]
     devices.getUserMedia = async constraints => {
       calls++
@@ -530,7 +533,14 @@ try {
       lastTrack = stream.getAudioTracks()[0]
       return stream
     }
+    const outputs = []
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true, value: async function (id) {
+        outputs.push({ id, muted: this.muted })
+      },
+    })
     window.voiceDeviceProbe = {
+      outputs: () => outputs,
       calls: () => calls, audio: () => lastAudio,
       disconnect: () => lastTrack?.dispatchEvent(new Event('ended')),
     }
@@ -541,6 +551,18 @@ try {
   assert.equal(await page.evaluate(() => window.voiceDeviceProbe.calls()), 0)
   assert.equal(await page.locator('#voice-microphone').inputValue(), '')
   await page.locator('#voice-microphone').selectOption('test-mic')
+  await page.locator('#voice-speaker').selectOption('test-speaker')
+  await xrPage.evaluate(() => {
+    navigator.mediaDevices.enumerateDevices = async () => [
+      { kind: 'audiooutput', deviceId: 'missing-speaker', label: 'Unavailable test speaker', groupId: '', toJSON() {} },
+    ]
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true, value: async function () { throw Error('synthetic device failure') },
+    })
+  })
+  await xrPage.locator('#voice-refresh-devices').click()
+  await xrPage.locator('#voice-speaker option[value="missing-speaker"]').waitFor({ state: 'attached' })
+  await xrPage.locator('#voice-speaker').selectOption('missing-speaker')
   assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
   for (const client of [page, xrPage]) {
     assert.equal(await client.locator('#voice-panel').getAttribute('data-joined'), 'false')
@@ -551,11 +573,21 @@ try {
     await client.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.connected === '1')
     assert.equal(await client.locator('#voice-panel').getAttribute('data-talking'), 'false')
     assert.equal(await client.locator('#voice-microphone').isDisabled(), true)
+    assert.equal(await client.locator('#voice-speaker').isDisabled(), true)
   }
   assert.deepEqual(await page.evaluate(() => window.voiceDeviceProbe.audio()), { deviceId: { exact: 'test-mic' } })
   assert.equal(await page.evaluate(() => window.voiceDeviceProbe.calls()), 1)
   const peerControls = page.getByRole('group', { name: 'Individual voice peers' })
   const peerAudio = peerControls.locator('audio')
+  await page.waitForFunction(() => window.voiceDeviceProbe.outputs().length > 0)
+  assert.deepEqual(await page.evaluate(() => window.voiceDeviceProbe.outputs()[0]), { id: 'test-speaker', muted: true })
+  await page.waitForFunction(() => document.querySelector('#voice-panel audio')?.muted === false)
+  await xrPage.waitForFunction(() => document.querySelector('#voice-output-status')?.textContent.includes('Audio remains muted'))
+  const failedAudio = xrPage.getByRole('group', { name: 'Individual voice peers' }).locator('audio')
+  assert.equal(await failedAudio.evaluate(audio => audio.muted), true)
+  await xrPage.locator('#voice-mute').click()
+  await xrPage.locator('#voice-mute').click()
+  assert.equal(await failedAudio.evaluate(audio => audio.muted), true)
   await peerControls.getByRole('button', { name: 'Mute voice peer 1', exact: true }).click()
   assert.equal(await peerAudio.evaluate(audio => audio.muted), true)
   await page.locator('#voice-mute').click()
@@ -636,6 +668,15 @@ try {
       controller.updateButtonValue('trigger', 0)
     }, { x, z })
   }
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tool-haptics'), 'false')
+  await xrPage.locator('#tool-haptics').click()
+  assert.equal(await xrPage.locator('#tool-haptics').getAttribute('aria-pressed'), 'true')
+  await xrPage.locator('#tool-haptics').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tool-haptics'), 'false')
+  await xrPage.locator('#tool-size').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tablet-size'), 'large')
+  await xrPage.locator('#tool-size').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-tablet-size'), 'regular')
   await xrPage.locator('#tool-snap').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '45')
   await xrPage.locator('#tool-snap').click()
