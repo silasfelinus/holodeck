@@ -15,6 +15,7 @@ export class AvatarAccountError extends Error {
 export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
+  characterName?(bearer: string, characterId: number): Promise<string | null>
   artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
@@ -100,6 +101,15 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
       const receipt = await get('/api/users/me/holodeck-avatar', bearer)
       try { return parseAccountAppearance(receipt) } catch { return null }
+    },
+    async characterName(bearer, characterId) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3 ||
+          !Number.isSafeInteger(characterId) || characterId < 1) return null
+      const row = await get('/api/characters/' + characterId, bearer)
+      if (row?.id !== characterId || row.isActive !== true || row.isMature !== false ||
+          typeof row.name !== 'string') return null
+      const name = row.name.trim()
+      return name.length > 0 && name.length <= 100 && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ? name : null
     },
     async authorize(bearer, ref) {
       // No 3D catalog exists yet. Fail closed until its real authorization

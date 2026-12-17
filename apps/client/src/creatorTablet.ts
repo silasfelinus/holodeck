@@ -7,7 +7,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
 import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -349,7 +349,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, 704)
         context.fillStyle = '#ffffff'
         context.font = 'bold 40px sans-serif'
-        context.fillText(state.candidate || 'Join a private room', 32, 248, 704)
+        context.fillText(characterCandidateLabel(state.candidate, state.selectedObject, controls), 32, 248, 704)
         button('Previous', 32, 275, 344, 68)
         button('Next', 392, 275, 344, 68)
         button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)

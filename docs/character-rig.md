@@ -101,3 +101,20 @@ skeletal walking animation. Pick/collision follow the committed transform;
 short-lived visible lag is intentional. No scene mutation, asset loading or
 network messages are added. Unit tests cover eligibility, interruption and
 bounded timing. Physical headset and real rig rendering remain unverified.
+
+## Authorized identity labels
+
+Selecting a movable character requests its current authorized Kind Robots name
+through a room-revision-scoped endpoint. The server derives the Character ID
+from the authorized object, reads the existing by-ID API and rejects inactive,
+mature, missing or unauthorized records. It rechecks room access and revision
+before returning only the object/character IDs, revision and bounded name.
+The client discards late results on selection, revision or session changes.
+Names are rendered as plain option text with a preview marker; the generic
+fallback remains when unavailable. No fabricated names, IDs, biography,
+voice data, speech or rig delivery. Synthetic HTTP integration tests cover
+scope and revocation. Actual named characters still require approved assets.
+
+The native Objects tablet shares the same selected identity and preview marker;
+changing the selection, browsing another candidate or replacing the snapshot
+never labels a different object with a stale name. No additional lookup.
