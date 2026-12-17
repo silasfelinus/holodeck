@@ -21,6 +21,7 @@ import type { SharedPlaybackScope } from './playback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
+import { SprintRuns } from './sprint-runs.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -97,6 +98,7 @@ export function createRoomService(options: Options) {
   const voiceRates = new Map<Peer, { since: number; count: number }>()
   const leases = new InteractionLeases()
   const sharedMedia = new SharedMediaRooms()
+  const sprintRuns = new SprintRuns()
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
@@ -431,7 +433,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|manifestation-read|manifestation-publish)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|manifestation-read|manifestation-publish)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -460,6 +462,18 @@ export function createRoomService(options: Options) {
             : db.readManifestation(roomId, session.actor.id, cmd.id, cmd.revision)
         })
         respond(res, publish ? 201 : 200, { record })
+        return
+      }
+      if (match![2] === 'sprint-start' || match![2] === 'sprint-submit') {
+        if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
+        const start = match![2] === 'sprint-start'
+        const result = await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          const scope = { userId: actor.id, roomId, revision: current.revision }
+          return start ? sprintRuns.start(scope, body) : sprintRuns.submit(scope, body)
+        })
+        respond(res, start ? 201 : 200, result)
         return
       }
       exact(body, [])
@@ -673,6 +687,7 @@ export function createRoomService(options: Options) {
   presence.unref()
   const heartbeat = setInterval(() => {
     expireTickets()
+    sprintRuns.prune()
     leases.prune(Date.now())
     for (const peer of peers) {
       if (peer.socket.readyState !== WebSocket.OPEN) continue
@@ -710,6 +725,7 @@ export function createRoomService(options: Options) {
       closing = true
       playback?.close()
       sharedMedia.clear()
+      sprintRuns.clear()
       voiceMembers.clear()
       voiceRates.clear()
       clearInterval(heartbeat)
