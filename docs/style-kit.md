@@ -51,3 +51,21 @@ Synthetic fixtures prove the admission logic only. The asset validator must
 supply trustworthy measurements and digest binding from actual delivered
 bytes before runtime use. No client-supplied receipt, generated asset,
 catalog authorization, renderer activation, or wardrobe mutation is added.
+
+
+## Local procedural equipment palette preview
+
+The existing tracked tablet, clipboard and controller gloves now use the
+registered authoring kit palette when explicitly selected in the flat
+equipment control or XR Looks tab. Selection uses validated local data and
+the same held-tool state and controller handlers; it changes only material
+colors (clipboard uses trim, tablet and gloves use base, glove highlights use
+accent). Existing interaction surface, grip transforms, comfort, text and
+media controls are untouched. This is deliberately separate from a
+manifestation switch or wardrobe save. No catalog model loading, asset fit
+receipt, rig, shared state, automatic outfit or persisted preference implied.
+
+The synthetic fourth kit uses the same palette registration code. Browser
+emulator assertions inspect the applied material colors and confirm a
+second client retains its own selection. Physical headset inspection and
+themed mesh delivery remain required before real kit acceptance.
