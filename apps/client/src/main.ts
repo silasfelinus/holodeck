@@ -24,6 +24,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { CinemaScreen } from './cinemaScreen'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
@@ -502,6 +503,7 @@ async function start() {
   }
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
+  const cinema = new CinemaScreen(scene, canvas)
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   const voice = new VoicePanel(command => connection.sendVoice(command))
@@ -766,6 +768,7 @@ async function start() {
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
+    cinema.update(sharedMedia.cinemaFrame(), current?.scene.spawn, current?.roomId, performance.now())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -796,6 +799,7 @@ async function start() {
     window.removeEventListener('resize', resize)
     connection.disconnect()
     cubeArena.dispose()
+    cinema.dispose()
     engine.dispose()
   }, { once: true })
 
