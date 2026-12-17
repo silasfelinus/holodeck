@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { planStaticMeshExports } from './unreal-export-plan.mjs'
 import { stageProject } from './unreal-inventory.mjs'
 import { inspectFile } from './inspect-glb.mjs'
+import { preparePackPilot } from './fab-pack-policy.mjs'
 
 function check(ok, message) {
   if (!ok) throw Error(message)
@@ -32,13 +33,15 @@ export function preparePilot(inventory, review, objectPath) {
   }
 }
 
-export function runPilot(source, workspace, editorPath, inventoryPath, reviewPath, objectPath) {
+export function runPilot(source, workspace, editorPath, inventoryPath, reviewPath, objectPath, { packLedger = false } = {}) {
   const editor = realpathSync(resolve(editorPath))
   check(basename(editor).toLowerCase() === 'unrealeditor-cmd.exe' &&
     lstatSync(editor).isFile(), 'Expected installed UnrealEditor-Cmd.exe')
   // Rights checks precede staging or launching the engine.
-  const request = preparePilot(readFileSync(inventoryPath),
-    JSON.parse(readFileSync(reviewPath, 'utf8')), objectPath)
+  const inventory = readFileSync(inventoryPath)
+  const review = JSON.parse(readFileSync(reviewPath, 'utf8'))
+  const request = packLedger ? preparePackPilot(inventory, review, source, objectPath) :
+    preparePilot(inventory, review, objectPath)
   const staged = stageProject(source, workspace)
   const project = JSON.parse(readFileSync(staged.project, 'utf8'))
   project.Plugins.push({ Name: 'GLTFExporter', Enabled: true })
@@ -78,9 +81,12 @@ export function runPilot(source, workspace, editorPath, inventoryPath, reviewPat
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    check(process.argv.length === 8,
-      'Usage: node tools/unreal-export-pilot.mjs SOURCE.uproject-or-Fab-pack-folder WORKSPACE EDITOR inventory.json review.json OBJECT_PATH')
-    console.log(JSON.stringify(runPilot(...process.argv.slice(2)), null, 2))
+    const args = process.argv.slice(2)
+    const packLedger = args[0] === '--pack-ledger'
+    if (packLedger) args.shift()
+    check(args.length === 6,
+      'Usage: node tools/unreal-export-pilot.mjs [--pack-ledger] SOURCE WORKSPACE EDITOR inventory.json review-or-ledger.json OBJECT_PATH')
+    console.log(JSON.stringify(runPilot(...args, { packLedger }), null, 2))
   } catch (error) {
     console.error('Export rejected:', error.message)
     process.exitCode = 1

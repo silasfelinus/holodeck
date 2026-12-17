@@ -242,3 +242,31 @@ incoming package bytes. These are preflight limits, not hard runtime quotas;
 Unreal caches and concurrent processes can grow separately. No deletion yet.
 Retain original E: vault and use Alexandria for verified deliverables;
 automated owned-workspace reclamation and resumable batches remain next.
+
+
+## Noninteractive pack-level license policy
+
+The owner wants automatic processing, not an approval prompt for every mesh.
+The local pack ledger is the reusable policy input; it may be populated from
+actual acquisition records by a future local metadata adapter. Do not infer
+the acquired license from a folder name or a current public listing. A ledger
+entry is a trusted local record, not independently authenticated proof.
+
+Schema version 1 has a packs array. Each entry contains absolute sourcePath,
+exact mount, license (fab-standard-personal or fab-standard-professional for
+this first automatic policy), ueOnly: false, privateProjectUse: true, and
+entitlement: { kind, reference }. Kind is fab-library-record, purchase-receipt
+or owner-reviewed-record. Reference names the actual acquired record. Set
+registryPilot: true once per pack to authorize private candidate export under
+the bounded registry dependency audit, not public distribution or catalog
+admission. Other licenses, absent evidence, UE-only, mixed mounts and unresolved
+dependencies are held. AI use is not authorized. The ledger is local only.
+
+Use the existing pilot command with --pack-ledger immediately after the script
+name, substituting the local ledger path for review.json. No per-mesh prompt.
+The result records registry-closure-only audit rather than claiming exhaustive
+dependency or visual verification. The legacy explicit-review mode is unchanged.
+Actual entitlement discovery and batch scheduling are separate remaining tasks.
+Fab Standard terms: https://www.fab.com/eula
+Legacy acquisition context:
+https://dev.epicgames.com/documentation/fab/purchasing-and-downloading-assets-in-fab
