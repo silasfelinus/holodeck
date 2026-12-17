@@ -100,3 +100,23 @@ No runtime is activated. Missing trusted verifier/federation, actual chain repla
 strict crypto conformance, request translation, durable checkpoint persistence,
 revocation/session transport wiring and Quest evidence remain outstanding.
 The native Babylon room path is unchanged.
+
+
+## Durable checkpoint journal
+
+The session boundary now requires an explicit checkpoint store. The local
+server-side implementation uses an append-only per-room journal bound to the
+configured world and sequencer key, with exclusive publication (the existing
+scene store's complete-file hard-link pattern). A fresh process reads the
+last accepted checkpoint before verifying a candidate; concurrent stores
+cannot publish different successors from the same prior. No write occurs for
+the same verified checkpoint. Corruption, changed binding, stale history and
+storage failure refuse admission instead of reverting to an in-memory anchor.
+
+Only verified checkpoint hashes, sequence numbers and public binding data are
+stored, never bearers, participant handles or private media. The journal is a
+trusted local continuity anchor, not a chain verifier or tamper-proof backup.
+It scans at most 4096 records and refuses further advances at capacity; safe
+compaction, filesystem durability across power loss, external rollback
+protection and runtime load testing remain required before activation. The
+full verified chain provider and identity federation remain outstanding.
