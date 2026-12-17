@@ -8,6 +8,7 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
+import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'denied' | 'disconnected'
 
@@ -43,6 +44,26 @@ export class RoomConnection {
     private readonly mediaError: (code: string) => void = () => {},
     private readonly voice: (event: VoiceEvent | null) => void = () => {},
     private readonly voiceError: (code: string) => void = () => {}) {}
+
+  sprintTransport(): SprintTransport {
+    const available = () => !!this.credentials && this.revision > 0 && this.socket?.readyState === WebSocket.OPEN
+    const request = async (route: 'sprint-start' | 'sprint-submit', payload: unknown) => {
+      const credentials = this.credentials, socket = this.socket, generation = this.generation, revision = this.revision
+      if (!available() || !credentials || !socket) throw Error('Room not connected')
+      const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + route, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload), credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok || generation !== this.generation || socket !== this.socket ||
+          revision !== this.revision || socket.readyState !== WebSocket.OPEN) throw Error('Sprint request unavailable')
+      const body: unknown = await response.json()
+      if (generation !== this.generation || socket !== this.socket || revision !== this.revision ||
+          socket.readyState !== WebSocket.OPEN) throw Error('Sprint scope changed')
+      return body
+    }
+    return { available, start: payload => request('sprint-start', payload), submit: payload => request('sprint-submit', payload) }
+  }
 
   async authorizeCubeWorld(): Promise<boolean> {
     const credentials = this.credentials

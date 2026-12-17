@@ -530,7 +530,7 @@ async function start() {
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Threshold room')
-  })
+  }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active) handlePlacementPick(info.pickInfo)
