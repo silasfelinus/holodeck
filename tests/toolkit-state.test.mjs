@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS, tabletActionAt } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
@@ -161,4 +161,37 @@ test('private Art Sorter handoff is only targetable when drawn as available', ()
   assert.equal(tabletActionAt('comfort', 500, 464, false, true), null)
   assert.equal(tabletActionAt('comfort', 100, 230, false, true), 'snap')
   assert.equal(tabletActionAt('looks', 100, 430, false, true), null)
+})
+
+
+test('comfort settings share finite size, hand and opt-in haptics controls', () => {
+  const t = new Toolkit()
+  assert.equal(t.haptics, false)
+  assert.equal(t.tabletSize, 'regular')
+  t.cycleTabletSize()
+  assert.equal(TABLET_SCALE[t.tabletSize], 1.3)
+  t.cycleTabletSize()
+  assert.equal(TABLET_SCALE[t.tabletSize], 1)
+  t.toggleHaptics()
+  assert.equal(t.haptics, true)
+  t.toggleHaptics()
+  assert.equal(t.haptics, false)
+  assert.equal(tabletActionAt('comfort', 100, 230), 'snap')
+  assert.equal(tabletActionAt('comfort', 100, 290), 'tablet-size')
+  assert.equal(tabletActionAt('comfort', 500, 290), 'haptics')
+  assert.equal(tabletActionAt('comfort', 100, 350), 'tablet-hand')
+  assert.equal(tabletActionAt('comfort', 380, 290), null)
+  assert.equal(tabletActionAt('comfort', 100, 390), null)
+  assert.equal(tabletActionAt('comfort', 100, 430, false, true), 'art-sorter')
+})
+
+test('haptic feedback never pulses without opt-in and tolerates missing or failed hardware', async () => {
+  const calls = []
+  const gamepad = { hapticActuators: [{ async pulse(...args) { calls.push(args); return true } }] }
+  assert.equal(await pulseToolkitFeedback(false, gamepad), false)
+  assert.deepEqual(calls, [])
+  assert.equal(await pulseToolkitFeedback(true, gamepad), true)
+  assert.deepEqual(calls, [[0.2, 25]])
+  assert.equal(await pulseToolkitFeedback(true, {}), false)
+  assert.equal(await pulseToolkitFeedback(true, { hapticActuators: [{ pulse: async () => { throw Error('unsupported') } }] }), false)
 })

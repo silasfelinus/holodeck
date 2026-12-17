@@ -1,0 +1,19 @@
+# Creator tablet comfort
+
+The same private toolkit state controls the desktop/touch settings and the
+headset tablet. Comfort exposes snap angle, two fixed readable tablet sizes
+(regular or 30% larger), left/right hand selection, and opt-in controller
+haptics. Changing the holding hand stows the tool: squeeze the newly selected
+controller to summon it. Scaling applies to both shell and hit surface, not
+the semantic hit map or controller pose. Defaults remain regular size, left
+hand, 30-degree snap and haptics off. These settings are session-local.
+
+When opted in, supported tracked controllers receive a short, low-strength
+pulse on equip/stow or local comfort actions. Missing actuators, browser
+rejections and hardware errors are nonfatal; no device vibration fallback.
+No pulses on media actions or blank tablet hits. No additional shared state,
+account preferences, private content or input permission is introduced.
+
+Unit tests cover hit boundaries, state transitions and optional actuator
+behavior; browser smoke exercises equivalent flat settings. Real controller
+actuator behavior, seated reach and readability on Quest 2 remain unverified.
