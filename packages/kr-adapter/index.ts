@@ -4,8 +4,10 @@ import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-pro
 
 export type Principal = { id: number; admin: boolean }
 export class AvatarAccountError extends Error {
-  constructor(readonly code: 'forbidden' | 'conflict' | 'invalid' | 'unavailable') {
+  readonly code: 'forbidden' | 'conflict' | 'invalid' | 'unavailable'
+  constructor(code: AvatarAccountError['code']) {
     super('Avatar account ' + code)
+    this.code = code
   }
 }
 export interface IdentityAdapter {
