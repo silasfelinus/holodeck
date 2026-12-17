@@ -11,6 +11,7 @@ import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
+import { AvatarAccountClient } from './avatarAccountClient'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -40,6 +41,16 @@ export class RoomConnection {
   private walk?: { objectId: string; target: Vec3 | (() => Vec3 | null); remaining: number; timer?: number }
   private pendingChat?: { nonce: string; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
+  // The avatar editor can share this private transport without receiving JWTs.
+  // A room revision does not invalidate an account operation; a socket or
+  // identity replacement does, including reconnect with the same token.
+  readonly avatarAccount = new AvatarAccountClient(() => {
+    const credentials = this.credentials, socket = this.socket, generation = this.generation
+    if (!credentials || !socket || !this.revision || socket.readyState !== WebSocket.OPEN) return null
+    return { origin: credentials.origin, bearer: credentials.bearer,
+      current: () => this.credentials === credentials && this.socket === socket &&
+        this.generation === generation && this.revision > 0 && socket.readyState === WebSocket.OPEN }
+  })
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
     private readonly state: (status: ConnectionState) => void,
     private readonly presence: (frame: PresenceFrame | null) => void = () => {},
@@ -363,6 +374,7 @@ export class RoomConnection {
   }
 
   disconnect() {
+    this.avatarAccount.invalidate()
     this.finishChat('Chat disconnected')
     this.chat(null)
     this.media(null)
@@ -388,6 +400,7 @@ export class RoomConnection {
 
   private retry(generation: number) {
     if (generation !== this.generation || !this.credentials) return
+    this.avatarAccount.invalidate()
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)
     this.media(null)
