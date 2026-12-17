@@ -141,3 +141,12 @@ selected playlist, or name and save the queue with the bounded keyboard.
 Music search uses the same authorized flat-panel search. Names and queries
 remain local until explicit submit; drafts clear on disconnect. No second
 playlist store or room broadcasts. Physical headset testing remains open.
+
+## Ogg and Opus metadata
+
+The private catalog now reads bounded Ogg Vorbis and Opus text comment
+packets alongside MP3 and FLAC. Only title, artist and album are returned.
+Malformed, multiplexed, oversized, padded/unsupported tags or exhausted
+read budgets fall back to filename. The reader stops after the comment
+packet; audio and artwork are never decoded. Existing library authorization,
+path and file revalidation, and aggregate metadata budgets are unchanged.

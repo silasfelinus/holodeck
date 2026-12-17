@@ -235,3 +235,27 @@ test('revisioned music groups separate same-name albums by artist, omit missing 
     await assert.rejects(catalog.musicGroups('1', 'music', 'album'), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('Ogg Opus tags use the same private catalog artist and album search', async () => {
+  const f = await fixture()
+  try {
+    const u32 = (value: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(value); return b }
+    const tags = ['TITLE=Neon Rain', 'ARTIST=Kind Choir', 'ALBUM=Night Swim'].map(value => Buffer.from(value))
+    const head = Buffer.alloc(19); head.write('OpusHead'); head[8] = 1; head[9] = 2
+    const packet = Buffer.concat([Buffer.from('OpusTags'), u32(0), u32(tags.length),
+      ...tags.flatMap(tag => [u32(tag.length), tag])])
+    const page = (sequence: number, flags: number, payload: Buffer) => {
+      const header = Buffer.alloc(27); header.write('OggS'); header[5] = flags
+      header.writeUInt32LE(17, 14); header.writeUInt32LE(sequence, 18); header[26] = 1
+      return Buffer.concat([header, Buffer.from([payload.length]), payload])
+    }
+    await writeFile(join(f.pc, 'music', '03.opus'), Buffer.concat([page(0, 2, head), page(1, 0, packet)]))
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const result = await catalog.browse('1', 'music', { query: 'kind choir' })
+    assert.equal(result.total, 1)
+    assert.deepEqual(result.items[0].metadata, { title: 'Neon Rain', artist: 'Kind Choir', album: 'Night Swim' })
+    assert.equal((await catalog.browse('1', 'music', { query: 'night swim' })).items[0].id, result.items[0].id)
+    await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
