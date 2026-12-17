@@ -21,6 +21,10 @@ is needed. The microphone selector lists browser-visible inputs on request or af
 voice consent. Selected devices use an exact input constraint, never an implicit
 fallback; leave voice before switching. Device IDs and labels stay in the local
 panel and clear on room exit. A disconnected input ends the voice session.
-Per-peer and global remote mute are local. Spatial mixing by avatar pose, output
-device selection, captions, immersive controller talk and physical headset tests
+Per-peer and global remote mute are local. Supported browsers expose local
+output selection before joining. An explicit output is applied to each remote
+audio element while muted; if routing fails, remote audio stays muted rather
+than playing through the default speaker. Unsupported browsers use the system
+output. Device labels/IDs remain local and clear on room exit. Spatial mixing
+by avatar pose, captions, immersive controller talk and physical headset tests
 remain. No deployment or physical device verification.
