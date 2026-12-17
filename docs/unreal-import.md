@@ -324,3 +324,20 @@ Invalidate the retained cache by moving its workspace out of the scratch
 root after an engine installation/driver change. Interrupted or partially
 failed windows are not skipped; previous output remains for diagnosis.
 No automatic deletion or across-workspace partial-item reuse yet.
+
+
+## Completed-batch archival and optional scratch reclamation
+
+unreal-batch-archive.mjs accepts SOURCE WORKSPACE BATCH EDITOR LEDGER PRIVATE_ROOT.
+The default archives an exact complete successful window only after current
+source/engine identity, staged bytes, engine/item receipts, and current
+entitlement-bound private delivery are verified. Immutable archives preserve
+original evidence and separate relative delivery locators. Add --reclaim
+before SOURCE for explicitly selected, tool-owned completed scratch only.
+The exact direct-child workspace is checked for unknown top-level files and
+redirected entries, delivery and archive rechecked, then renamed to a retired
+scratch directory before removal. Originals, unrelated workspaces, incomplete
+windows and unknown files are never automatically removed. Run only on a
+trusted idle workspace; no concurrent writer protection or automatic sweep.
+Archived windows are not yet looked up automatically by the exporter.
+No production/catalog approval or actual host transfer is implied.
