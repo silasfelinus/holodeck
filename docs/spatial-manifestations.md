@@ -48,3 +48,22 @@ authorized separately before activation. The service assumes its existing
 single authoritative process and trusted local storage; this is not a
 cross-process transaction across room ACL and manifestation files.
 Active binding persistence, actual switching and geometry verification remain.
+
+
+## Saved layout discovery and inspection
+
+The existing authorized room service exposes POST manifestation-list and
+manifestation-preview under the room. Listing returns latest authorized
+manifestation IDs, revisions and kit IDs only, without author IDs or paths.
+It is bounded to 64 layout directories and refuses corrupt history. Preview
+requires the current room revision and exact saved manifestation revision.
+Both use current room ACL and existing catalog authorization, with no tickets,
+activation, identity transfer or shared presence changes.
+
+The connected flat client can discover saved layouts, select one and inspect
+its top-down authored navigation, obstacle bounds and semantic arrival
+positions. This is a private schematic, not a rendering of imported assets
+or an XR teleport. Closing the panel, losing connection or receiving a new
+room revision invalidates the preview; stale in-flight responses cannot
+replace it. No separate credential store. The native room and its media,
+voice, avatar, game and interaction state remain unchanged.

@@ -2,6 +2,10 @@
 :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #0d1222; color: #edf5ff; }
 body { margin: 0; }
 .console { height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; padding: clamp(.5rem, 2vw, 1.25rem); gap: .75rem; }
+.console:has(> #manifestation-panel:not([hidden])) { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+#manifestation-panel { min-height: 0; max-height: min(35dvh, 24rem); overflow: auto; padding: .4rem .65rem; border: 1px solid #3c586e; border-radius: .5rem; background: #17283e; }
+#manifestation-panel summary { cursor: pointer; color: #83e5dc; }
+#manifestation-panel .movement { margin-top: .4rem; }
 header, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; }
 h1, p { margin: 0; }
 h1 { font-size: clamp(1.1rem, 3vw, 1.7rem); font-weight: 700; }
