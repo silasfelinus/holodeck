@@ -584,6 +584,31 @@ try {
   await page.waitForFunction(() => window.voiceDeviceProbe.outputs().length > 0)
   assert.deepEqual(await page.evaluate(() => window.voiceDeviceProbe.outputs()[0]), { id: 'test-speaker', muted: true })
   await page.waitForFunction(() => document.querySelector('#voice-panel audio')?.muted === false)
+  assert.equal(await page.locator('#voice-proximity').isChecked(), false)
+  assert.equal(await peerAudio.evaluate(audio => audio.volume), 1)
+  // Keep the actual room socket and peer identity; alter only the remote
+  // client's outgoing pose in this synthetic two-browser test.
+  await xrPage.evaluate(() => {
+    const send = WebSocket.prototype.send
+    window.voiceFar = false
+    WebSocket.prototype.send = function (data) {
+      if (window.voiceFar && typeof data === 'string') {
+        const message = JSON.parse(data)
+        if (message.type === 'pose') {
+          message.pose.head.position = [100, 2, 100]
+          data = JSON.stringify(message)
+        }
+      }
+      return send.call(this, data)
+    }
+  })
+  await page.locator('#voice-proximity').check()
+  await xrPage.evaluate(() => { window.voiceFar = true })
+  await page.waitForFunction(() => document.querySelector('#voice-panel audio')?.volume === 0)
+  assert.equal(await peerAudio.evaluate(audio => audio.muted), false)
+  await page.locator('#voice-proximity').uncheck()
+  assert.equal(await peerAudio.evaluate(audio => audio.volume), 1)
+  await xrPage.evaluate(() => { window.voiceFar = false })
   await xrPage.waitForFunction(() => document.querySelector('#voice-output-status')?.textContent.includes('Audio remains muted'))
   const failedAudio = xrPage.getByRole('group', { name: 'Individual voice peers' }).locator('audio')
   assert.equal(await failedAudio.evaluate(audio => audio.muted), true)

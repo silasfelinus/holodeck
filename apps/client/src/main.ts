@@ -432,7 +432,7 @@ async function start() {
       cubeCheck++
       cubeArena.updateAvailability()
     }
-  }, updatePresence, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
+  }, frame => { updatePresence(frame); voice.updatePresence(frame) }, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
     chatBusy = busy
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
@@ -577,7 +577,7 @@ async function start() {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
-    if (cubeArena.active) { cubeArena.render(engine.getDeltaTime()); return }
+    if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
       resetPending = false
       if (scene.activeCamera === camera && (!sharedMode || current)) {
@@ -592,12 +592,14 @@ async function start() {
     scene.render()
     if (current) {
       const tracked = xrPose?.()
-      connection.sendPose(tracked ?? {
+      const pose: PlayerPose = tracked ?? {
         mode: 'desktop',
         head: toPose(camera.position, camera.rotationQuaternion ?? Quaternion.FromEulerVector(camera.rotation)),
         left: null, right: null,
-      })
-    }
+      }
+      voice.updateListener(pose.head.position)
+      connection.sendPose(pose)
+    } else voice.updateListener(null)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
