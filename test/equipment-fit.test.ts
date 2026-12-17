@@ -72,3 +72,29 @@ test('fit checks preserve authorization, explicit suit selection and fallback', 
     { kind: 'fallback', fallback: 'unchanged-avatar', reason: 'not-selected' })
   assert.equal(calls, 1)
 })
+
+test('diagonal-only needle envelopes cannot admit display, tablet or mirror surfaces', () => {
+  for (const [slot, dimensions, surface, mount] of [
+    ['display', [4, 0.01, 0.01], { width: 3.2, height: 1.8 }, pose],
+    ['tablet', [0.32, 0.01, 0.01], { width: 0.226, height: 0.156 }, pose],
+    ['mirror', [2, 0.01, 0.01], { width: 0.7, height: 1.7 }, null],
+  ] as const) {
+    const { kit, receipt } = fixture(slot)
+    assert.ok(Math.hypot(...dimensions) > Math.hypot(surface.width, surface.height))
+    assert.equal(equipmentFitMatches(kit, slot, asset, digest, { ...receipt, dimensions, surface, mount }), false)
+  }
+})
+test('fit lookup cannot revive a revoked entitlement', async () => {
+  const { kit, receipt } = fixture('tablet')
+  const m = buildNexusPortLayouts(room)[0]!.manifestation
+  let permitted = true, checks = 0
+  const choice = await resolveFittedEquipment(m, kit, 'tablet', true, async () => {
+    checks++
+    return permitted
+  }, async () => {
+    permitted = false
+    return { digest, receipt }
+  })
+  assert.equal(checks, 2)
+  assert.deepEqual(choice, { kind: 'fallback', fallback: 'existing-tablet', reason: 'unavailable' })
+})
