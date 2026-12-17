@@ -15,7 +15,8 @@ const shared = { mode: 'shared', observed: source, destination: { ...destination
   members: [{ actorId: 1, arrival: 'workstation' }, { actorId: 2, arrival: 'large-screen' }] }
 const checks = (extra: Partial<InstanceChecks> = {}): InstanceChecks => ({
   mayTransition: async () => true, mayUseAsset: async () => true,
-  mayEnter: async () => true, destinationReady: async () => true, ...extra,
+  mayEnter: async () => true, destinationReady: async () => true,
+  hasSharedConsent: () => true, ...extra,
 })
 
 test('private commit leaves the other player and source binding untouched', async () => {
@@ -63,4 +64,46 @@ test('concurrent membership changes or competing transitions cannot partially co
   assert.equal(result.filter(x => x.status === 'rejected').length, 1)
   const all = [...(runtime.read('shared')?.participants ?? []), ...(runtime.read('private-one')?.participants ?? [])]
   assert.deepEqual(all.map(p => p.actorId).sort(), [1, 2])
+})
+
+test('shared movement requires fresh explicit consent from every participant for the exact plan', async () => {
+  const runtime = new ManifestationInstances(source, initial)
+  const prior = runtime.read('shared')
+  await assert.rejects(runtime.transition(shared, a!, b!, 1, checks({
+    hasSharedConsent: id => id === 1,
+  })), /consent missing or revoked/)
+  assert.deepEqual(runtime.read('shared'), prior)
+  let grant = true
+  await assert.rejects(runtime.transition(shared, a!, b!, 1, checks({
+    hasSharedConsent: () => grant,
+    destinationReady: async () => { grant = false; return true },
+  })), /consent missing or revoked/)
+  assert.deepEqual(runtime.read('shared'), prior)
+  const observed: number[] = []
+  const plan = await runtime.transition(shared, a!, b!, 1, checks({
+    hasSharedConsent: (id, proposal) => {
+      observed.push(id)
+      assert.deepEqual(proposal.source, source)
+      assert.deepEqual(proposal.destination, shared.destination)
+      assert.deepEqual(proposal.arrivals.map(p => p.actorId), [1, 2])
+      assert.deepEqual(proposal.arrivals[0]!.pose, b!.anchors.find(x => x.capability === 'workstation')!.pose)
+      proposal.arrivals[0]!.pose.position[0] = 999
+      return true
+    },
+  }))
+  assert.deepEqual(observed, [1, 2])
+  assert.deepEqual(runtime.read('shared')!.participants, plan.arrivals)
+  assert.notEqual(plan.arrivals[0]!.pose.position[0], 999)
+})
+test('private transitions never request peer consent and absent shared consent fails closed', async () => {
+  const runtime = new ManifestationInstances(source, initial)
+  const prior = runtime.read('shared')
+  const missing = checks()
+  Reflect.deleteProperty(missing, 'hasSharedConsent')
+  await assert.rejects(runtime.transition(shared, a!, b!, 1, missing), /consent missing or revoked/)
+  assert.deepEqual(runtime.read('shared'), prior)
+  await runtime.transition(priv, a!, b!, 1, checks({
+    hasSharedConsent: () => { throw new Error('private transition must not consult shared consent') },
+  }))
+  assert.deepEqual(runtime.read('shared')!.participants, [initial[1]])
 })

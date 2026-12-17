@@ -17,6 +17,10 @@ export type InstanceChecks = Pick<TransitionAuthority, 'mayTransition' | 'mayUse
   // Existing room authority must authorize the full destination including
   // character references, style and current ACL, not just prop assets.
   mayEnter(actorId: number, manifestation: Manifestation): Promise<boolean>
+  // Read current explicit consent for this actor and exact revision/arrival
+  // plan from the owning authority. Synchronous, read-only, fail closed.
+  // Room access, generic permission or silence is not consent.
+  hasSharedConsent(actorId: number, plan: TransitionPlan): boolean
 }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 function actorId(value: unknown): number {
@@ -115,6 +119,19 @@ export class ManifestationInstances {
       else next.delete(current.binding.instanceId)
     }
     next.set(plan.destination.instanceId, { binding: { ...plan.destination }, participants: structuredClone(plan.arrivals) })
+    // Recheck every participant's explicit consent at the publication boundary,
+    // after all async preparation and target authorization. This is not an
+    // async ticket: the owner must serialize consent with the room lifecycle.
+    // Clones keep a callback from rewriting the plan or another actor's arrival.
+    if (plan.mode === 'shared') {
+      for (const member of plan.arrivals) {
+        if (typeof checks.hasSharedConsent !== 'function' ||
+            checks.hasSharedConsent(member.actorId, structuredClone(plan)) !== true) {
+          fail('forbidden', 'Shared transition consent missing or revoked')
+        }
+      }
+    }
+    if (this.#generation !== generation || this.#states !== snapshot) fail('conflict', 'Instance roster changed during transition')
     // Atomic publication of layout and every arrival in one synchronous step.
     this.#states = next
     this.#generation++
