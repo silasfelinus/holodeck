@@ -745,8 +745,9 @@ async function start() {
         left: null, right: null,
       }
       voice.updateListener(pose.head)
+      sharedMedia.updateMix(voice.speechActive())
       connection.sendPose(pose)
-    } else voice.updateListener(null)
+    } else { voice.updateListener(null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)

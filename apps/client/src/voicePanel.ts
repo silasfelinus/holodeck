@@ -4,6 +4,7 @@ import type { Pose, Vec3 } from '../../../packages/scene-protocol/index'
 import { directionalPan, proximityVolume } from './voiceProximity'
 import { XRVoiceGate } from './xrVoiceGate'
 import { microphoneState } from './micState'
+import { voiceLevelActive } from './roomAudioMix'
 
 type DirectionalGraph = {
   source: MediaStreamAudioSourceNode
@@ -95,6 +96,27 @@ export class VoicePanel {
     })
     this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
+  }
+  private speechSampleAt = -Infinity
+  private speechSample = false
+  speechActive(now = performance.now()) {
+    if (!this.self || !this.available || document.hidden) {
+      this.speechSample = false; this.speechSampleAt = -Infinity; return false
+    }
+    if (this.stream?.getAudioTracks().some(track => track.enabled && track.readyState === 'live')) return true
+    if (now - this.speechSampleAt < 100) return this.speechSample
+    this.speechSampleAt = now; this.speechSample = false
+    for (const remote of this.remotes.values()) {
+      if (remote.audio.muted || remote.audio.paused || remote.audio.volume <= 0 ||
+          !remote.outputReady || remote.connection.connectionState !== 'connected') continue
+      try {
+        if (remote.connection.getReceivers().some(receiver => receiver.track.kind === 'audio' &&
+          receiver.getSynchronizationSources().some(source => voiceLevelActive(source.audioLevel, source.timestamp, now)))) {
+          this.speechSample = true; break
+        }
+      } catch { /* Unsupported receiver telemetry: local push-to-talk still works. */ }
+    }
+    return this.speechSample
   }
   microphoneState() { return microphoneState(this.joining, !!this.self, this.stream?.getAudioTracks() ?? []) }
   private setTalking(enabled: boolean) {
@@ -343,6 +365,7 @@ export class VoicePanel {
     this.audioContext = undefined
     if (context) void context.close().catch(() => {})
     this.roster.clear(); this.muted = false; this.peerNumber = 0
+    this.speechSample = false; this.speechSampleAt = -Infinity
     this.proximity.checked = false
     this.panel.dataset.talking = 'false'
     this.talkButton.setAttribute('aria-pressed', 'false')

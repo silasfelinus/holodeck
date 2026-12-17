@@ -189,3 +189,15 @@ The converted bytes remain tied to the original file revision, identity,
 origin and expiring cookie grant, including range requests and revocation.
 Absent configuration or on failure, direct playback remains unaffected.
 FFmpeg provisioning, real codec compatibility and physical hardware remain unverified.
+
+## Independent room mix and voice ducking
+
+Shared sessions start muted locally, including a new session after leaving.
+Each listener can adjust room volume or disable voice ducking from desktop or
+the headset Room mix page. During local push-to-talk or recent audible remote
+RTP audio activity (where receiver telemetry is supported), the room gain
+is reduced to 25% of the chosen level with a short release hold. No new mic
+permission, raw voice recording, world command or change to personal music
+preferences. Unsupported receiver telemetry retains local push-to-talk
+fallback. Disconnect resets local room mix. Physical headset verification,
+spatial speaker placement and mixed workload validation remain outstanding.

@@ -591,6 +591,16 @@ try {
     await client.waitForFunction(() => document.querySelector('#shared-media-video')?.readyState >= 1)
     assert.equal(await client.locator('#shared-media-video').evaluate(node => node.paused), true)
   }
+  // Independent listener mix must not affect another client or personal music.
+  assert.equal(await page.locator('#shared-media-video').evaluate(video => video.muted), true)
+  const personalVolume = await page.locator('#music-audio').evaluate(audio => audio.volume)
+  await page.locator('#shared-media-volume').fill('0.2')
+  await page.locator('#shared-media-mute').uncheck()
+  await page.waitForFunction(() => document.querySelector('#shared-media-video')?.volume === 0.2)
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.volume), 0.5)
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.muted), true)
+  assert.equal(await page.locator('#music-audio').evaluate(audio => audio.volume), personalVolume)
+  await page.locator('#shared-media-mute').check()
   assert.equal(await xrPage.locator('#shared-media-play').isDisabled(), true)
   assert.equal(await xrPage.locator('#shared-media-targets-refresh').isDisabled(), true)
   await page.locator('#shared-media-targets-refresh').click()

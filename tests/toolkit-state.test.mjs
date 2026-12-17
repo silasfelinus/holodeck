@@ -112,8 +112,9 @@ test('private music tablet has distinct actions and returns to shared media', ()
 
 test('shared media host page supports private catalog cycling and authoritative seek controls', () => {
   assert.equal(tabletActionAt('media', 100, 450), 'music')
-  assert.equal(tabletActionAt('media', 500, 450), 'media-host')
-  assert.equal(tabletActionAt('media', 380, 450), null)
+  assert.equal(tabletActionAt('media', 600, 450), 'media-host')
+  assert.equal(tabletActionAt('media', 380, 450), 'media-mix')
+  assert.equal(tabletActionAt('media', 500, 450), null)
   for (const [x, y, action] of [
     [100, 225, 'host-library'], [500, 225, 'host-kind'],
     [100, 285, 'host-previous'], [500, 285, 'host-next'],
@@ -349,4 +350,13 @@ test('native character controls have disjoint object-page targets and gate again
   assert.equal(characterActionEnabled('character-walk', moving), false)
   assert.equal(characterActionEnabled('character-follow', moving), false)
   assert.equal(characterActionEnabled('character-stop', moving), true)
+})
+
+test('local shared room mix has distinct tablet actions', () => {
+  assert.equal(tabletActionAt('media-mix', 100, 230), 'room-volume-down')
+  assert.equal(tabletActionAt('media-mix', 500, 230), 'room-volume-up')
+  assert.equal(tabletActionAt('media-mix', 100, 310), 'room-duck')
+  assert.equal(tabletActionAt('media-mix', 500, 310), 'mute')
+  assert.equal(tabletActionAt('media-mix', 100, 450), 'media')
+  assert.equal(tabletActionAt('media-mix', 380, 310), null)
 })
