@@ -35,6 +35,7 @@ export class ManifestationPanel {
         this.refresh.disabled = !this.available
         this.choice.disabled = !this.available || !this.choices.length
         this.inspect.disabled = !this.available || !this.choice.value
+        if (this.available) this.status.textContent = this.choices.length ? 'Choose a saved layout.' : 'Find saved layouts for this room.'
       }
     })
   }

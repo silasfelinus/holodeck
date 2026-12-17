@@ -99,7 +99,7 @@ export class SceneStore {
     catch (error) { if (code(error) === 'ENOENT') return []; throw error }
     const revisions = names.filter(n => /^[1-9]\d*\.json$/.test(n))
       .map(n => Number(n.slice(0, -5))).sort((a, b) => a - b)
-    if (revisions.length > 4096 || revisions.some((n, i) => !Number.isSafeInteger(n) || n !== i + 1)) fail('corrupt', 'Invalid or oversized manifestation history')
+    if (revisions.some((n, i) => !Number.isSafeInteger(n) || n !== i + 1)) fail('corrupt', 'Incomplete manifestation history')
     return revisions
   }
   async #loadManifestation(roomId: string, id: string, revision: number): Promise<StoredManifestation> {
@@ -137,6 +137,7 @@ export class SceneStore {
     for (const name of names) {
       const dir = join(root, name)
       const revisions = await this.#revisionsAt(dir)
+      if (revisions.length > 4096) fail('unavailable', 'Manifestation inventory history exceeds budget')
       if (!revisions.length) continue
       const record = await this.#loadManifestationAt(roomId, dir, revisions[revisions.length - 1]!)
       if (record.roomRevision > current.revision) fail('corrupt', 'Manifestation references future room revision')

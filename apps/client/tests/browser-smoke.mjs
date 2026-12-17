@@ -357,6 +357,7 @@ try {
   assert.equal(await page.locator('#manifestation-map').getAttribute('data-arrival'), 'workstation')
   assert.equal(await page.locator('#world').getAttribute('data-room-revision'), '1')
   await page.locator('#manifestation-panel summary').click()
+  await page.waitForFunction(() => !document.querySelector('#manifestation-map')?.dataset.manifestation)
   assert.equal(await page.locator('#manifestation-map').isHidden(), true)
   console.log('PASS authenticated saved manifestation discovery and private schematic preview')
   await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)

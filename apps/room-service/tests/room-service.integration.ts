@@ -16,6 +16,7 @@ const OTHER = '23d1ce24-2894-4fb7-a527-858a63c613fc'
 const identity = (id: number) => 'mock.jwt.' + id
 const active = new Set([1, 2, 3, 4])
 const allowed = new Set([1, 2, 3, 4])
+const allowedCharacters = new Set([1, 2, 3, 4])
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
@@ -27,7 +28,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
-  if (url.pathname === '/api/characters/9' && allowed.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
+  if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
     success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
   })
@@ -453,6 +454,13 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     assert.equal(inventory.roomRevision, 1)
     assert.equal(inventory.items.length, 2)
     assert.deepEqual(inventory.items.find((x: any) => x.id === m.id), { id: m.id, revision: 1, styleKit: m.styleKit })
+    allowedCharacters.delete(3)
+    try {
+      const restrictedList = await run.post(path + 'list', 3)
+      assert.equal(restrictedList.status, 200)
+      assert.deepEqual((await restrictedList.json()).items, [{ id: m.id, revision: 1, styleKit: m.styleKit }])
+      assert.equal((await run.post(path + 'preview', 3, { baseRoomRevision: 1, id: hidden.id, revision: 1 })).status, 403)
+    } finally { allowedCharacters.add(3) }
     const preview = await run.post(path + 'preview', 3, { baseRoomRevision: 1, id: m.id, revision: 1 })
     assert.equal(preview.status, 200)
     assert.deepEqual(await preview.json(), { roomRevision: 1, manifestation: m })

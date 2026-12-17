@@ -455,14 +455,18 @@ export function createRoomService(options: Options) {
         const cmd = exact(body, listing ? [] : ['baseRoomRevision', 'id', 'revision'])
         const result = await serialize(roomId, async () => {
           const db = await refresh(session)
-          if (listing) return db.listManifestations(roomId, session.actor.id)
+          if (listing) {
+            const inventory = await db.listManifestations(roomId, session.actor.id)
+            await refresh(session)
+            return inventory
+          }
           const current = await db.read(roomId, session.actor.id)
           if (cmd.baseRoomRevision !== current.revision) fail('conflict', 'Room revision changed')
           const record = await db.readManifestation(roomId, session.actor.id, cmd.id, cmd.revision)
           if ((await db.read(roomId, session.actor.id)).revision !== current.revision) fail('conflict', 'Room revision changed')
+          await refresh(session)
           return { roomRevision: current.revision, manifestation: record.manifestation }
         })
-        await refresh(session)
         respond(res, 200, result)
         return
       }
