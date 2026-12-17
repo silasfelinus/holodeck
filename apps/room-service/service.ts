@@ -586,7 +586,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -605,6 +605,24 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
       const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2] === 'art-collections') {
+        const cmd = exact(body, ['baseRoomRevision'])
+        const revision = await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          return current.revision
+        })
+        if (!options.identity.artCollections) fail('unavailable', 'Artwork catalog unavailable')
+        // Do not hold the room mutation queue during the upstream catalog call.
+        const items = await options.identity.artCollections!(bearer)
+        await serialize(roomId, async () => {
+          const db = await refresh(session)
+          if ((await db.read(roomId, actor.id)).revision !== revision) fail('conflict', 'Room revision changed')
+        })
+        respond(res, 200, { roomRevision: revision, items })
+        return
+      }
       if (match![2] === 'manifestation-ticket') {
         const cmd = exact(body, ['baseRoomRevision', 'id', 'revision'])
         await serialize(roomId, async () => {
