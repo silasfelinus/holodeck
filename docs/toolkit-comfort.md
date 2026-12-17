@@ -17,3 +17,7 @@ account preferences, private content or input permission is introduced.
 Unit tests cover hit boundaries, state transitions and optional actuator
 behavior; browser smoke exercises equivalent flat settings. Real controller
 actuator behavior, seated reach and readability on Quest 2 remain unverified.
+
+## Local clipboard and tool selection
+
+The holding hand now summons the chosen registered tool. The other hand can switch between tablet and clipboard using the header button; grip stows and recalls the selection. The clipboard is a separate local tool mode on the same grip-attached surface, with a paper-colored display and paginated text. Type up to 1,200 characters in the flat notes panel. Notes stay in this browser session's memory and are cleared on room departure or reconnect. Nothing is submitted, persisted, broadcast, or treated as a scene command. This is not the t-041 authorized creative command or teleport interface. Browser/Quest emulator tests cover grip selection, stow, private text isolation and unit hit boundaries. Real physical readability and controller comfort remain unverified.

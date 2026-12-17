@@ -733,10 +733,16 @@ try {
   await xrPage.locator('#tool-snap').click()
   await xrPage.locator('#tool-snap').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '30')
+  await xrPage.locator('#tool-clipboard summary').click()
+  await xrPage.locator('#tool-notes').fill('Private synthetic clipboard note')
+  assert.equal(await xrPage.locator('#tool-notes').inputValue(), 'Private synthetic clipboard note')
+  assert.equal(await page.locator('#tool-notes').inputValue(), '')
+  await xrPage.locator('#tool-clipboard summary').click()
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   for (let cycle = 0; cycle < 2; cycle++) {
+    await xrPage.locator('#tool-choice').selectOption(cycle === 0 ? 'clipboard' : 'tablet')
     await xrEnter.click()
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
@@ -748,7 +754,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
     })
-    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'tablet')
+    await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
     if (cycle === 0) {
       await xrPage.evaluate(async () => {
         const controller = window.__holodeckTestDevice.controllers.left
