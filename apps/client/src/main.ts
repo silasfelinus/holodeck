@@ -22,6 +22,7 @@ import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
 import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
+import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
@@ -521,22 +522,20 @@ async function start() {
     if (!sorterAvailable()) return
     const check = ++sorterCheck
     sorter.disabled = true
-    const allowed = await connection.authorizeArtSorter()
+    const result = await authorizeSorterLaunch({
+      authorize: () => connection.authorizeArtSorter(),
+      exitXR: () => finishXRForSorter?.() ?? Promise.resolve(true),
+      current: () => check === sorterCheck && !cubeArena.active,
+      disconnect: () => connection.disconnect(),
+      navigate: () => window.location.assign(ART_SORTER_DESTINATION),
+    })
     if (check !== sorterCheck) return
-    if (!allowed) { sorter.hidden = true; return }
-    // A controller launch uses the canonical flat gallery, never an iframe or
-    // a texture containing private archive pixels. Finish XR first, then
-    // reauthorize because membership may have changed during session exit.
-    if (finishXRForSorter && !await finishXRForSorter()) {
-      if (check === sorterCheck) { sorter.disabled = false; status.textContent = 'Could not leave VR; Art Sorter not opened' }
-      return
+    if (result === 'denied') sorter.hidden = true
+    else if (result !== 'launched') {
+      sorter.disabled = false
+      if (result === 'xr-exit-failed') status.textContent = 'Could not leave VR; Art Sorter not opened'
+      else if (result === 'failed') status.textContent = 'Art Sorter unavailable'
     }
-    if (check !== sorterCheck) return
-    const stillAllowed = await connection.authorizeArtSorter()
-    if (check !== sorterCheck) return
-    if (!stillAllowed) { sorter.hidden = true; return }
-    connection.disconnect()
-    window.location.assign('https://kindrobots.org/butterfly-gallery')
   }
   sorter.addEventListener('click', () => { void launchSorter() })
   toolkit.connectSorter({ available: sorterAvailable, launch: () => { void launchSorter() } })
