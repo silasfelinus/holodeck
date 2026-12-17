@@ -59,23 +59,31 @@ async function setup(request, config) {
     const match = /^reference-([a-f0-9]{64})\.(png|jpg|webp)$/.exec(parts[2])
     if (!match) return undefined
     const query = new URLSearchParams({ filename: parts[2], subfolder: parts.slice(0, 2).join('/'), type: 'input' })
-    const response = await fetcher(endpoint.origin + '/view?' + query, {
-      redirect: 'error', signal: AbortSignal.timeout(4_000),
-    })
+    let response
+    try {
+      response = await fetcher(endpoint.origin + '/view?' + query, {
+        redirect: 'error', signal: AbortSignal.timeout(25_000),
+      })
+    } catch (error) {
+      throw new Error('Staged reference request failed', { cause: error })
+    }
     requireThat(response.ok && response.body, 'Staged reference unavailable in ComfyUI')
     const reader = response.body.getReader()
     const hash = createHash('sha256')
     let bytes = 0
     try {
       while (true) {
-        const { done, value } = await reader.read()
+        let chunk
+        try { chunk = await reader.read() }
+        catch (error) { throw new Error('Staged reference request failed', { cause: error }) }
+        const { done, value } = chunk
         if (done) break
         bytes += value.byteLength
         requireThat(bytes <= 32 * 1024 * 1024, 'Staged reference exceeds limit')
         hash.update(value)
       }
     } finally {
-      await reader.cancel()
+      try { await reader.cancel() } catch { /* Preserve the original read failure. */ }
       reader.releaseLock()
     }
     requireThat(bytes > 0 && hash.digest('hex') === match[1], 'Staged reference integrity mismatch')
@@ -113,8 +121,13 @@ export async function submitMeshCandidate(request, config) {
   const saved = await readOptional(ctx.receipt)
   if (saved) return assertReceipt(saved, ctx.key, request)
   requireThat(!(await readOptional(ctx.marker)), 'Mesh submission uncertain; reconcile before retry')
+  // Share the pre-POST budget: a busy ComfyUI can take longer to serve the
+  // reference without exceeding the relay's 90-second total child timeout.
+  const started = performance.now()
   const verifiedReference = await ctx.verifyReference()
-  const plan = buildHunyuanPrompt(request, await loadHunyuanSchema(request.profile, ctx.api), { verifiedReference })
+  const budget = Math.min(55_000, Math.floor(57_000 - (performance.now() - started)))
+  const plan = buildHunyuanPrompt(request,
+    await loadHunyuanSchema(request.profile, ctx.api, budget), { verifiedReference })
   const outputDir = join(ctx.outputRoot, 'holodeck', 'benchmark', request.jobId)
   try {
     await stat(outputDir)
