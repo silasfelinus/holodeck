@@ -19,7 +19,7 @@ export function localAudioConverter(binary: string): AudioConverter {
         '-protocol_whitelist', 'pipe', '-threads', '1', '-f', formats[mime]!, '-i', 'pipe:0',
         '-map', '0:a:0', '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
         '-ac', '2', '-ar', '44100', '-threads', '1', '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1'],
-        { stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true, signal })
+        { stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true, signal, killSignal: 'SIGKILL' })
       const chunks: Buffer[] = []; let size = 0, failed = false
       const fail = () => { failed = true; child.kill('SIGKILL') }
       child.stdout.on('data', (data: Buffer) => {

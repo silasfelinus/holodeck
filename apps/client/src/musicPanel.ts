@@ -170,6 +170,7 @@ export class MusicPanel {
       title: ready ? this.title.textContent || 'Nothing playing' : 'Private music unavailable',
       status: ready ? this.status.textContent || 'Choose tracks in the music panel' : 'Join a private room',
       paused: !ready || this.audio.paused, muted: ready && this.audio.muted,
+      compatibleRetry: ready && this.compatibleRetry,
       library: ready ? this.libraries.selectedOptions[0]?.textContent ?? '' : '',
       folder: ready ? this.folders.selectedOptions[0]?.textContent ?? '' : '',
       track: ready ? this.tracks[this.candidate]?.name ?? '' : '',

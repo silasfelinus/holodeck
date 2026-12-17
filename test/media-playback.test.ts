@@ -194,6 +194,11 @@ test('compatible audio is explicit, bounded and remains scoped to the original p
     const range = await get()
     assert.equal(range.status, 206)
     assert.deepEqual(Buffer.from(await range.arrayBuffer()), mp3.subarray(2))
+    const second = await issue(true)
+    assert.equal(second.status, 201); await second.json()
+    const busy = await issue(true)
+    assert.equal(busy.status, 503); await busy.json()
+    assert.equal(calls, 2)
     active = false
     assert.equal((await get()).status, 403)
   } finally {
