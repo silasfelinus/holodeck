@@ -16,7 +16,7 @@ import { movementCue, movementReached, cueText } from '../../../packages/cube-wo
 import type { Cue } from '../../../packages/cube-world/movement'
 import { newSprint, toggleSprint, stepSprint, shootSprint, sprintTicks, SPRINT_TICK_MS } from '../../../packages/cube-world/sprint'
 import type { SprintDuration } from '../../../packages/cube-world/sprint'
-import { SprintReceipt, parseSprintIssue, verifySprintResult, parsePersonalBest } from '../../../packages/cube-world/sprintReceipt'
+import { SprintReceipt, parseSprintIssue, verifySprintResult, parsePersonalBest, parseLeaderboard } from '../../../packages/cube-world/sprintReceipt'
 import type { SprintRequest, SprintTransport } from '../../../packages/cube-world/sprintReceipt'
 import { rayHitsCube } from '../../../packages/cube-world/sprintReplay'
 import type { SprintShot } from '../../../packages/cube-world/sprintReplay'
@@ -68,6 +68,11 @@ export class CubeArena {
   private sprint = newSprint({ seed: 20261214, seconds: 60, difficulty: 'relaxed', stance: 'standing' })
   private duration = el<HTMLSelectElement>('cube-duration')
   private serverCheck = el<HTMLInputElement>('cube-server-check')
+  private rankedCheck = el<HTMLInputElement>('cube-ranked-check')
+  private rankList = el<HTMLButtonElement>('cube-rank-list')
+  private rankWithdraw = el<HTMLButtonElement>('cube-rank-withdraw')
+  private rankStatus = el<HTMLElement>('cube-rank-status')
+  private rankBusy = false
   private serverStatus = el<HTMLElement>('cube-server-status')
   private receipt: SprintReceipt | undefined
   private receiptEpoch = 0
@@ -125,7 +130,9 @@ export class CubeArena {
     this.mode.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.difficulty.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
     this.duration.addEventListener('change', () => { if (this.active && !this.immersive) this.reset() })
-    this.serverCheck.addEventListener('change', () => this.refresh())
+    this.serverCheck.addEventListener('change', () => { if(!this.serverCheck.checked)this.rankedCheck.checked=false; this.refresh() })
+    this.rankList.addEventListener('click',()=>{void this.showRankings(false)})
+    this.rankWithdraw.addEventListener('click',()=>{void this.showRankings(true)})
     this.reach.addEventListener('change', () => this.refresh())
     this.height.addEventListener('change', () => this.refresh())
     this.reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -279,28 +286,53 @@ export class CubeArena {
   }
   private discardReceipt(message = '') {
     this.receiptEpoch++
+    if(this.receipt && !this.submitting)void this.transport.cancel(this.receipt.issue.runId).catch(()=>{})
+    this.rankedCheck.checked=false
+    this.rankStatus.textContent=''
     this.receipt = undefined
     this.issuing = false
     this.submitting = false
     this.receiptMessage = message
   }
-  private async issueSprint() {
-    const epoch = ++this.receiptEpoch
-    const request: SprintRequest = { seconds: this.sprint.config.seconds, difficulty: this.sprint.config.difficulty,
+  private sprintRequest():SprintRequest {
+    return { seconds: this.sprint.config.seconds, difficulty: this.sprint.config.difficulty,
       stance: this.state.stance, partition: { device: this.immersive ? 'xr' : 'desktop',
         reach: this.reach.value as Reach, height: this.height.value as TargetHeight,
         hand: this.hand.value as SprintRequest['partition']['hand'] } }
+  }
+  private async showRankings(withdraw:boolean) {
+    if(this.rankBusy||!this.transport.available()||!this.sprinting||this.phase==='running')return
+    this.rankBusy=true
+    const epoch=this.receiptEpoch,request=this.sprintRequest()
+    this.rankStatus.textContent=withdraw?'Withdrawing this challenge entry…':'Loading private room standings…'
+    this.refresh()
+    try {
+      if(withdraw)await this.transport.withdraw(request)
+      const rows=parseLeaderboard(await this.transport.leaderboard(request))
+      if(epoch!==this.receiptEpoch||!this.active)return
+      this.rankStatus.textContent=(withdraw?'Entry withdrawn. ':'')+(rows.length?rows.slice(0,20).map(row=>row.rank+'. '+(row.self?'You':'Player')+' · '+row.score+' pts · '+row.accuracy+'%').join(' | '):'No opted-in runs for this challenge.')
+    }catch{if(epoch===this.receiptEpoch)this.rankStatus.textContent='Private standings unavailable.'}
+    finally{this.rankBusy=false;if(this.active)this.refresh()}
+  }
+  private async issueSprint() {
+    const epoch=++this.receiptEpoch
+    const request=this.sprintRequest()
+    if(this.rankedCheck.checked)request.ranked=true
     this.issuing = true
     this.receiptMessage = 'Requesting private server run…'
     this.refresh()
     try {
       const issue = parseSprintIssue(await this.transport.start(request), request)
       if (epoch !== this.receiptEpoch || !this.active || this.revoked || !this.sprinting || this.phase !== 'ready' ||
-          request.partition.device !== (this.immersive ? 'xr' : 'desktop') || document.hidden) return
+          request.partition.device !== (this.immersive ? 'xr' : 'desktop') || document.hidden) {
+        // An interrupted issuance can still allocate a server run. Release it.
+        void this.transport.cancel(issue.runId).catch(() => {})
+        return
+      }
       this.receipt = new SprintReceipt(issue)
       this.sprint = toggleSprint(newSprint(issue.config))
       this.accumulator = 0
-      this.receiptMessage = 'Private server run; pausing makes it local only.'
+      this.receiptMessage = issue.ranked ? 'Opted-in room challenge; pausing makes it local only.' : 'Private server run; pausing makes it local only.'
     } catch {
       if (epoch === this.receiptEpoch) this.receiptMessage = 'Server run unavailable. Uncheck server replay to practice locally.'
     } finally {
@@ -321,7 +353,7 @@ export class CubeArena {
       const best = parsePersonalBest(response, receipt.issue)
       if (epoch !== this.receiptEpoch) return
       this.receiptMessage = result.score === this.sprint.score && result.hits === this.sprint.hits && result.shots === this.sprint.shots
-        ? 'Server replay matched: ' + result.score + ' points · Private best: ' + best.score + ' (unranked).'
+        ? 'Server replay matched: ' + result.score + ' points · Private best: ' + best.score + ((response as {ranked?:boolean}).ranked ? ' · Ranked in this room.' : ' (unranked).')
         : 'Replay differs from local score; unranked.'
       this.receipt = undefined
     } catch {
@@ -555,8 +587,11 @@ export class CubeArena {
     this.renderFragments()
     this.duration.disabled = !this.sprinting || !!this.immersive || this.phase !== 'ready' || this.issuing
     this.serverCheck.disabled = !this.sprinting || !this.transport.available() || this.phase !== 'ready' || this.issuing
+    this.rankedCheck.disabled = this.serverCheck.disabled || !this.serverCheck.checked
+    this.rankList.disabled = this.rankWithdraw.disabled = !this.sprinting || !this.transport.available() || this.phase==='running' || this.issuing || this.submitting || this.rankBusy
+    this.rankStatus.hidden = !this.sprinting
     this.serverStatus.hidden = !this.sprinting
-    this.serverStatus.textContent = this.receiptMessage || (this.transport.available() ? 'Optional private server replay. No ranking yet.' : 'Offline practice; server replay requires an authorized room.')
+    this.serverStatus.textContent = this.receiptMessage || (this.transport.available() ? 'Optional private server replay; room ranking requires separate consent.' : 'Offline practice; server replay requires an authorized room.')
     this.panel.dataset.sprintReceipt = this.issuing ? 'issuing' : this.submitting ? 'submitting' : this.receipt ? 'active' : 'local'
     if (!this.sprinting) { delete this.panel.dataset.sprintScore; this.toggle.disabled = false }
     if (this.combat) { this.refreshCombat(); return }
@@ -757,6 +792,7 @@ export class CubeArena {
     if (!this.scene) return
     this.discardReceipt()
     this.serverCheck.checked = false
+    this.rankedCheck.checked = false
     delete this.panel.dataset.sprintReceipt
     const scene = this.scene
     this.scene = undefined

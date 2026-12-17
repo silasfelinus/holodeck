@@ -619,6 +619,32 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+ test('private ranking is run-bound, opt-in, withdrawable and retry-safe',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'holodeck-sprint-ranked-'))
+  let now=1000
+  const run=await launch(root,undefined,()=>now)
+  const cmd={seconds:30,difficulty:'competitive',stance:'seated',partition:{device:'desktop',reach:'compact',height:'low',hand:'both'}}
+  const path='/rooms/'+ROOM
+  try{
+    assert.equal((await run.post('/rooms',1,draft())).status,201)
+    const issued=await (await run.post(path+'/sprint-start',3,{...cmd,ranked:true})).json()
+    assert.equal(issued.ranked,true)
+    now+=30000
+    const receipt={runId:issued.runId,shots:[]}
+    const accepted=await (await run.post(path+'/sprint-submit',3,receipt)).json()
+    assert.equal(accepted.ranked,true)
+    const rows=await (await run.post(path+'/sprint-leaderboard',2,cmd)).json()
+    assert.equal(rows.rows.length,1); assert.equal(rows.rows[0].self,false)
+    assert.equal((await run.post(path+'/sprint-leaderboard',4,cmd)).status,403)
+    assert.equal((await run.post(path+'/sprint-withdraw',3,cmd)).status,200)
+    assert.equal((await (await run.post(path+'/sprint-submit',3,receipt)).json()).ranked,false)
+    assert.deepEqual(await (await run.post(path+'/sprint-leaderboard',2,cmd)).json(),{rows:[]})
+    const next=await (await run.post(path+'/sprint-start',3,cmd)).json()
+    assert.equal((await run.post(path+'/sprint-cancel',3,{runId:next.runId})).status,200)
+    assert.equal((await run.post(path+'/sprint-start',3,cmd)).status,201)
+  }finally{await run.service.close();await rm(root,{recursive:true,force:true})}
+})
+
 
 test('private manifestation socket admission is single-use, isolated and invalidated by current room revision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-private-preview-'))
