@@ -4,6 +4,14 @@ export type ToolId = 'tablet' | 'clipboard'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
 export type TabletSize = 'regular' | 'large'
+export type GripPlacement = 'standard' | 'near' | 'raised'
+// Controller-local Babylon coordinates, metres. Finite comfort presets,
+// not arbitrary asset transforms or movement of the tracked controller.
+export const GRIP_PLACEMENTS: Readonly<Record<GripPlacement, readonly [number, number, number]>> = {
+  standard: [0, 0.115, 0.13],
+  near: [0, 0.115, 0.09],
+  raised: [0, 0.155, 0.13],
+} as const satisfies Record<GripPlacement, readonly [number, number, number]>
 export const TABLET_SCALE = { regular: 1, large: 1.3 } as const
 
 // WebXR gamepad haptics are optional and browser-specific. Never fall back to
@@ -64,7 +72,7 @@ export function editMediaSearch(value: string, key: MediaSearchKey): string {
     MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))) ? key.slice(4) : ''
   return value.length < 120 ? value + char : value
 }
-export type TabletAction = MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
+export type TabletAction = MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
@@ -162,7 +170,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 180, 704, 76)) return 'snap'
     if (inside(32, 270, 344, 50)) return 'tablet-size'
     if (inside(392, 270, 344, 50)) return 'haptics'
-    if (inside(32, 330, 704, 50)) return 'tablet-hand'
+    if (inside(32, 330, 344, 50)) return 'tablet-hand'
+    if (inside(392, 330, 344, 50)) return 'grip-placement'
     if (sorterAvailable && inside(32, 400, 704, 64)) return 'art-sorter'
     return null
   }
@@ -227,6 +236,7 @@ export class Toolkit {
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
   tabletSize: TabletSize = 'regular'
+  gripPlacement: GripPlacement = 'standard'
   haptics = false
   page: TabletPage = 'comfort'
   private objects: string[] = []
@@ -275,6 +285,10 @@ export class Toolkit {
   }
 
   cycleTabletSize() { this.tabletSize = this.tabletSize === 'regular' ? 'large' : 'regular' }
+
+  cycleGripPlacement() {
+    this.gripPlacement = this.gripPlacement === 'standard' ? 'near' : this.gripPlacement === 'near' ? 'raised' : 'standard'
+  }
 
   toggleHaptics() { this.haptics = !this.haptics }
 

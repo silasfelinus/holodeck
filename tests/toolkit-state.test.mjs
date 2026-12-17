@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -259,6 +259,28 @@ test('equipment palette choice uses registered data, isolates mutable copies and
   assert.equal(tabletActionAt('looks', 100, 415), 'equipment-style')
   assert.equal(tabletActionAt('looks', 100, 442), null)
   assert.equal(tabletActionAt('media', 100, 415), 'enable')
+})
+
+
+test('grip placement cycles bounded local offsets without changing held tool, hand or size', () => {
+  const t = new Toolkit()
+  t.equip('clipboard')
+  assert.equal(t.gripPlacement, 'standard')
+  assert.deepEqual(GRIP_PLACEMENTS.standard, [0, 0.115, 0.13])
+  t.cycleGripPlacement()
+  assert.equal(t.gripPlacement, 'near')
+  t.cycleGripPlacement()
+  assert.equal(t.gripPlacement, 'raised')
+  t.cycleGripPlacement()
+  assert.equal(t.gripPlacement, 'standard')
+  assert.equal(t.equipped, 'clipboard')
+  assert.equal(t.hand, 'left')
+  assert.equal(t.tabletSize, 'regular')
+  for (const position of Object.values(GRIP_PLACEMENTS)) assert.ok(Math.hypot(...position) < 0.25)
+  assert.equal(tabletActionAt('comfort', 100, 350), 'tablet-hand')
+  assert.equal(tabletActionAt('comfort', 500, 350), 'grip-placement')
+  assert.equal(tabletActionAt('comfort', 380, 350), null)
+  assert.equal(tabletActionAt('comfort', 500, 380), null)
 })
 
 test('private media search keyboard accepts bounded text and disjoint hit regions', () => {
