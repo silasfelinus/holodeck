@@ -787,6 +787,13 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-tablet-size'), 'large')
   await xrPage.locator('#tool-size').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-tablet-size'), 'regular')
+  // Test actual flat pointer input before the immersive emulator covers the DOM.
+  await xrPage.locator('#tool-grip-placement').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-grip-placement'), 'near')
+  await xrPage.locator('#tool-grip-placement').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-grip-placement'), 'raised')
+  await xrPage.locator('#tool-grip-placement').click()
+  assert.equal(await xrPage.locator('#world').getAttribute('data-grip-placement'), 'standard')
   await xrPage.locator('#tool-snap').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '45')
   await xrPage.locator('#tool-snap').click()
@@ -823,12 +830,14 @@ try {
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), cycle === 0 ? '#d9ad64' : '#79563e')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
-    await xrPage.locator('#tool-grip-placement').click()
+    // The emulator's immersive canvas intercepts real DOM pointer events.
+    // Invoke the same local control to verify its effect on the held mesh.
+    await xrPage.locator('#tool-grip-placement').evaluate(button => button.click())
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.09')
     assert.equal(await page.locator('#world').getAttribute('data-grip-placement'), 'standard')
-    await xrPage.locator('#tool-grip-placement').click()
+    await xrPage.locator('#tool-grip-placement').evaluate(button => button.click())
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.155,0.13')
-    await xrPage.locator('#tool-grip-placement').click()
+    await xrPage.locator('#tool-grip-placement').evaluate(button => button.click())
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     if (cycle === 0) {
       await xrPage.evaluate(async () => {
