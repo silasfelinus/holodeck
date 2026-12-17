@@ -26,9 +26,9 @@ export function buildTarotRoom(roomId: string) {
       anchor('settings-exit',1.5,-2.6),anchor('large-screen',0,1.2,Math.PI),
       anchor('avatar-mirror',3,1.6),anchor('tablet',1.5,-.8)],
   })
-  const cards = [-.48,0,.48].map((x,i)=>({id:'fixture-'+(i+1),position:[x,.85,-.16] as Vec3}))
+  const cards = [.415,0,-.415].map((x,i)=>({id:'fixture-'+(i+1),position:[x,.85,-.16] as Vec3}))
   return {manifestation,table,shelf,mirror,bench,cards,
-    seatedEye:[0,1.18,-.98] as Vec3,inspectionEye:[0,1.52,-.9] as Vec3,
+    seatedEye:[0,1.51,-.98] as Vec3,inspectionEye:[0,1.65,-.41] as Vec3,
     inspectTarget:[0,.85,-.16] as Vec3}
 }
 export type TarotFocus = 'keyboard'|'touch'|'controller'
@@ -56,6 +56,9 @@ export function createTarotFixture(reducedMotion = false) {
       if (!available||!['keyboard','touch','controller'].includes(owner)||(focus&&focus!==owner)) return false
       focus=owner;return true
     },
+    switchLocalInput(owner: Exclude<TarotFocus,'controller'>) {
+      if (focus === 'keyboard' || focus === 'touch') focus = owner
+    },
     input(owner:TarotFocus,action:TarotInput) {
       if (!available||focus!==owner) return false
       if (action==='back') {conceal();return true}
@@ -64,7 +67,7 @@ export function createTarotFixture(reducedMotion = false) {
         inspecting=false;return true
       }
       if (action==='reveal') {visible.add(descriptors[selected]!.id);return true}
-      if (action==='inspect'&&visible.has(descriptors[selected]!.id)) {inspecting=true;return true}
+      if (action==='inspect'&&visible.has(descriptors[selected]!.id)) {inspecting=!inspecting;return true}
       return false
     },
     setReducedMotion(value:boolean) {reduce=value===true},

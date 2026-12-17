@@ -1,3 +1,4 @@
+import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
@@ -208,6 +209,7 @@ try {
   assert.equal(await preview.locator('#join-room').count(), 0)
   assert.deepEqual(previewErrors, [])
   await preview.close()
+  await verifyTarot(context, origin)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
