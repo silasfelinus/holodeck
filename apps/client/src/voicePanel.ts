@@ -5,6 +5,7 @@ import { directionalPan, proximityVolume } from './voiceProximity'
 import { XRVoiceGate } from './xrVoiceGate'
 import { microphoneState } from './micState'
 import { voiceLevelActive } from './roomAudioMix'
+import { browserCaptionEngine, LocalVoiceCaptions } from './localVoiceCaptions'
 
 type DirectionalGraph = {
   source: MediaStreamAudioSourceNode
@@ -57,11 +58,25 @@ export class VoicePanel {
     } catch { return false }
   })()
   private peerControls = document.createElement('div')
+  private captionStatus = document.createElement('div')
+  private captionText = document.createElement('div')
+  private stopCaptions = document.createElement('button')
+  private captions = new LocalVoiceCaptions(view => {
+    this.captionStatus.textContent = view.status
+    this.captionText.textContent = view.text
+  })
   constructor(private send: (command: VoiceCommand) => boolean) {
     this.peerControls.className = 'chat-mutes'
     this.peerControls.setAttribute('role', 'group')
     this.peerControls.setAttribute('aria-label', 'Individual voice peers')
     this.panel.append(this.peerControls)
+    this.captionStatus.textContent = 'Captions off'
+    this.captionStatus.setAttribute('role', 'status')
+    this.captionText.setAttribute('aria-live', 'polite')
+    this.stopCaptions.type = 'button'
+    this.stopCaptions.textContent = 'Stop local captions'
+    this.stopCaptions.addEventListener('click', () => this.captions.stop())
+    this.panel.append(this.captionStatus, this.captionText, this.stopCaptions)
     this.joinButton.addEventListener('click', () => {
       if (this.stream || this.joining) this.stop(true)
       else void this.join()
@@ -81,7 +96,7 @@ export class VoicePanel {
     })
     this.talkButton.addEventListener('blur', () => talk(false))
     window.addEventListener('blur', () => this.releaseTalk())
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseTalk() })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.releaseTalk(); this.captions.stop() } })
     window.addEventListener('pagehide', () => this.stop(true), { once: true })
     this.muteButton.addEventListener('click', () => {
       this.muted = !this.muted
@@ -266,6 +281,7 @@ export class VoicePanel {
     this.mix()
   }
   private mix() {
+    this.captions.reconcile()
     if (!this.remotes.size || !this.volumeSupported) return
     const valid = !document.hidden && !!this.self && this.self === this.presenceSelf && performance.now() - this.poseAt <= 1500
     for (const [id, remote] of this.remotes) {
@@ -276,6 +292,7 @@ export class VoicePanel {
         : 1
       this.mixDirectional(remote, this.proximity.checked, directionalPan(listener, position))
     }
+    this.captions.reconcile()
   }
   private enableDirectional() {
     // A listening preference activated by the user's checkbox, not an extra
@@ -337,11 +354,13 @@ export class VoicePanel {
   private applyMute(remote: Remote) {
     remote.audio.muted = this.muted || remote.muted || !remote.outputReady
     if (!remote.audio.muted && remote.audio.srcObject) void remote.audio.play().catch(() => {})
+    this.captions.reconcile()
   }
   private closePeer(id: string) {
     const remote = this.remotes.get(id)
     if (!remote) return
     this.remotes.delete(id)
+    this.captions.reconcile()
     window.clearTimeout(remote.timer)
     remote.connection.onconnectionstatechange = null
     remote.connection.ontrack = null
@@ -353,6 +372,7 @@ export class VoicePanel {
   private stop(notify: boolean) {
     const active = !!this.stream || this.joining || !!this.self
     this.generation++
+    this.captions.stop()
     this.releaseTalk()
     window.clearInterval(this.mixTimer)
     this.mixTimer = undefined
@@ -406,10 +426,25 @@ export class VoicePanel {
     const label = 'voice peer ' + ++this.peerNumber
     button.type = 'button'
     button.textContent = 'Mute ' + label
-    control.append(button, audio)
+    const caption = document.createElement('button')
+    caption.type = 'button'
+    caption.textContent = 'Local captions: ' + label
+    caption.disabled = !browserCaptionEngine()
+    caption.title = 'Use installed on-device English recognition for one received peer; no cloud or download'
+    control.append(button, caption, audio)
     this.peerControls.append(control)
     const remote: Remote = { connection, audio, control, muted: false, outputReady: !output }
     this.remotes.set(id, remote)
+    caption.addEventListener('click', () => {
+      const track = remote.received?.getAudioTracks()[0]
+      if (!track) return
+      void this.captions.start(browserCaptionEngine(), { track,
+        current: () => this.available && !!this.self && !document.hidden &&
+          this.remotes.get(id) === remote && remote.received?.getAudioTracks()[0] === track &&
+          remote.connection.connectionState === 'connected' && remote.outputReady &&
+          !remote.audio.muted && !remote.audio.paused && remote.audio.volume > 0,
+      }, label)
+    })
     this.mix()
     button.addEventListener('click', () => {
       if (this.remotes.get(id) !== remote) return
