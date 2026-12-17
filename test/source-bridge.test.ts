@@ -104,3 +104,16 @@ test('disconnect during in-flight authorization does not dispatch or resurrect s
   assert.equal(f.bridge.status().phase, 'disconnected')
   assert.equal(f.bridge.status().focused, null)
 })
+
+test('blur while acquiring focus cannot restore input ownership', async () => {
+  const f = fixture()
+  await f.bridge.open(scope)
+  let release!: (allowed: boolean) => void
+  f.source.authorize = () => new Promise(resolve => { release = resolve })
+  const pending = f.bridge.acquireFocus('keyboard')
+  f.bridge.releaseFocus()
+  release(true)
+  await assert.rejects(pending, /stale/)
+  assert.equal(f.bridge.status().focused, null)
+  assert.equal(f.bridge.status().phase, 'ready')
+})
