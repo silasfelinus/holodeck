@@ -18,7 +18,7 @@ test('seeded timed sprint is repeatable, with bounded shots and combo scoring', 
   assert.equal(s.bestCombo, 10)
   assert.equal(s.score, 1700)
   assert.equal(shootSprint(s, null).combo, 0)
-  assert.notDeepEqual(s.target, newSprint({...config, seed: 43}).target)
+  assert.notDeepEqual(newSprint(config).target, newSprint({...config, seed: 43}).target)
 })
 test('pause freezes ticks and score, completion rejects late hits', () => {
   const running = toggleSprint(newSprint(config))

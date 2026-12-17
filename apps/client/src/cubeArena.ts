@@ -224,11 +224,18 @@ export class CubeArena {
     boardMaterial.disableLighting = true
     sign.material = boardMaterial
     scene.onPointerObservable.add(info => {
-      if (!this.immersive) {
+      if (!this.immersive && !this.sprinting) {
         this.reticle.forEach(mesh => mesh.setEnabled(false))
         this.shoot(info.pickInfo?.pickedMesh)
       }
     }, PointerEventTypes.POINTERPICK)
+    // Sprint accuracy must include clicks that hit empty space, not only picks.
+    scene.onPointerObservable.add(info => {
+      if (!this.immersive && this.sprinting) {
+        this.reticle.forEach(mesh => mesh.setEnabled(false))
+        this.shoot(info.pickInfo?.pickedMesh)
+      }
+    }, PointerEventTypes.POINTERDOWN)
     this.panel.hidden = false
     this.enterButton.textContent = 'Exit Cube World'
     this.changed(true)
@@ -660,6 +667,7 @@ export class CubeArena {
     delete this.panel.dataset.bossHp
     delete this.panel.dataset.movement
     delete this.panel.dataset.movementCount
+    delete this.panel.dataset.sprintScore
     this.cue = null; this.cueOrigin = undefined
     xr?.dispose()
     scene.dispose()
