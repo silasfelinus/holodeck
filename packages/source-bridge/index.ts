@@ -28,11 +28,13 @@ export interface SourceAdapter {
   apply(scope: Scope, action: SourceAction): Promise<unknown>
 }
 export class BridgeError extends Error {
-  constructor(readonly code: 'invalid' | 'denied' | 'busy' | 'stale' | 'unavailable') {
+  readonly code: 'invalid' | 'denied' | 'busy' | 'stale' | 'unavailable'
+  constructor(code: BridgeError['code']) {
     super('Source bridge ' + code)
+    this.code = code
   }
 }
-const fail = (code: BridgeError['code']): never => { throw new BridgeError(code) }
+function fail(code: BridgeError['code']): never { throw new BridgeError(code) }
 const id = (x: unknown): x is string =>
   typeof x === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(x)
 const revision = (x: unknown): x is number => Number.isSafeInteger(x) && Number(x) >= 0
@@ -90,9 +92,18 @@ export class PrivateSourceSession {
   private current: SourceReceipt | null = null
   private focus: Focus | null = null
   private used = new Set<string>()
-  constructor(private readonly registry: Registry, private readonly source: SourceAdapter,
-    private readonly access: (room: string) => RoomAccess | null,
-    private readonly now: () => number = Date.now) {}
+  private readonly registry: Registry
+  private readonly source: SourceAdapter
+  private readonly access: (room: string) => RoomAccess | null
+  private readonly now: () => number
+  private focusEpoch = 0
+  constructor(registry: Registry, source: SourceAdapter,
+    access: (room: string) => RoomAccess | null, now: () => number = Date.now) {
+    this.registry = registry
+    this.source = source
+    this.access = access
+    this.now = now
+  }
 
   // Local UI status only. Never serialize this controller into room state.
   status() {
@@ -113,7 +124,7 @@ export class PrivateSourceSession {
     if (this.binding && this.current) this.phase = 'disconnected'
     else this.close()
   }
-  releaseFocus() { this.focus = null }
+  releaseFocus() { this.focusEpoch++; this.focus = null }
   private async guard(scope: Scope, generation: number) {
     if (generation !== this.generation) fail('stale')
     const access = this.access(scope.room)
@@ -163,7 +174,9 @@ export class PrivateSourceSession {
     await this.exclusive(async generation => {
       const { scope, current } = this.ready()
       if (this.focus && this.focus !== owner) fail('busy')
+      const epoch = this.focusEpoch
       await this.guard(scope, generation)
+      if (epoch !== this.focusEpoch) fail('stale')
       if (current.expiresAt <= this.now()) fail('denied')
       this.focus = owner
     })
