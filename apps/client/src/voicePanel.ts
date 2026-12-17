@@ -36,6 +36,14 @@ export class VoicePanel {
   private presenceSelf?: string
   private poseAt = -Infinity
   private nextMix = 0
+  private mixTimer?: number
+  private volumeSupported = (() => {
+    try {
+      const audio = document.createElement('audio')
+      audio.volume = 0.5
+      return audio.volume === 0.5
+    } catch { return false }
+  })()
   private peerControls = document.createElement('div')
   constructor(private send: (command: VoiceCommand) => boolean) {
     this.peerControls.className = 'chat-mutes'
@@ -98,7 +106,8 @@ export class VoicePanel {
     this.joinButton.textContent = this.stream || this.joining ? 'Leave voice' : 'Join voice'
     this.talkButton.disabled = !this.self
     this.muteButton.disabled = !this.self
-    this.proximity.disabled = !this.self
+    this.proximity.disabled = !this.self || !this.volumeSupported
+    this.proximity.title = this.volumeSupported ? '' : 'Browser does not support per-peer volume'
     this.microphone.disabled = !this.available || !!this.stream || this.joining
     this.speaker.disabled = this.microphone.disabled || !this.supportsOutput()
     if (this.available && !this.supportsOutput()) this.outputStatus.textContent = 'This browser uses the system audio output.'
@@ -196,6 +205,7 @@ export class VoicePanel {
     this.mix()
   }
   updateListener(position: Vec3 | null) {
+    if (!position && !this.listener) return
     this.listener = position
     const now = performance.now()
     if (now < this.nextMix && position) return
@@ -203,8 +213,8 @@ export class VoicePanel {
     this.mix()
   }
   private mix() {
-    if (!this.remotes.size) return
-    const valid = !!this.self && this.self === this.presenceSelf && performance.now() - this.poseAt <= 1500
+    if (!this.remotes.size || !this.volumeSupported) return
+    const valid = !document.hidden && !!this.self && this.self === this.presenceSelf && performance.now() - this.poseAt <= 1500
     for (const [id, remote] of this.remotes) {
       remote.audio.volume = this.proximity.checked
         ? proximityVolume(valid ? this.listener : null, this.positions.get(id) ?? null)
@@ -228,6 +238,8 @@ export class VoicePanel {
   private stop(notify: boolean) {
     const active = !!this.stream || this.joining || !!this.self
     this.generation++
+    window.clearInterval(this.mixTimer)
+    this.mixTimer = undefined
     window.clearTimeout(this.joinTimer)
     this.joining = false; this.self = undefined
     this.stream?.getTracks().forEach(track => { track.enabled = false; track.stop() })
@@ -252,6 +264,7 @@ export class VoicePanel {
       if (this.self && this.self !== event.self) { this.error('Voice identity changed'); return }
       window.clearTimeout(this.joinTimer)
       this.self = event.self; this.joining = false
+      if (this.mixTimer === undefined) this.mixTimer = window.setInterval(() => this.mix(), 250)
       this.roster = new Set(event.peers)
       for (const id of [...this.remotes.keys()]) if (!this.roster.has(id)) this.closePeer(id)
       for (const id of event.peers) {
