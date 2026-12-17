@@ -132,3 +132,12 @@ rather than silently removing them through a whole-snapshot replacement.
 Disconnect clears playlist names, IDs and labels from client memory. Browser
 smoke covers save, clear, reload with labels, and explicit playback. XR playlist
 controls and physical device verification remain outstanding.
+
+## Headset playlists and music search
+
+Browse music now links to a private playlist page and the existing tablet
+keyboard. Cycle saved lists, refresh, load silently, explicitly replace a
+selected playlist, or name and save the queue with the bounded keyboard.
+Music search uses the same authorized flat-panel search. Names and queries
+remain local until explicit submit; drafts clear on disconnect. No second
+playlist store or room broadcasts. Physical headset testing remains open.
