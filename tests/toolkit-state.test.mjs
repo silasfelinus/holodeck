@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -360,4 +360,14 @@ test('local shared room mix has distinct tablet actions', () => {
   assert.equal(tabletActionAt('media-mix', 380, 390), 'room-spatial')
   assert.equal(tabletActionAt('media-mix', 100, 450), 'media')
   assert.equal(tabletActionAt('media-mix', 380, 310), null)
+})
+
+test('tablet labels only the current selected character and never a different candidate', () => {
+  const state = { walk: true, walking: false, follow: true, stop: false, status: '',
+    identity: { objectId: 'npc', name: 'Fixture character' } }
+  assert.equal(characterCandidateLabel('npc', 'npc', state), 'Fixture character (preview)')
+  assert.equal(characterCandidateLabel('other', 'npc', state), 'other')
+  assert.equal(characterCandidateLabel('npc', '', state), 'npc')
+  assert.equal(characterCandidateLabel('npc', 'npc'), 'npc')
+  assert.equal(characterCandidateLabel('', '', state), 'Join a private room')
 })

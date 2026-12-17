@@ -86,10 +86,17 @@ export function editMediaSearch(value: string, key: MediaSearchKey, limit = 120)
 export type CharacterTabletAction = 'character-walk' | 'character-follow' | 'character-stop'
 export type CharacterTabletState = {
   walk: boolean; walking: boolean; follow: boolean; stop: boolean; status: string
+  identity?: { objectId: string; name: string }
 }
 export type CharacterTabletControls = {
   snapshot(): CharacterTabletState
   activate(action: CharacterTabletAction): void
+}
+export function characterCandidateLabel(candidate: string, selected: string, state?: CharacterTabletState): string {
+  if (!candidate) return 'Join a private room'
+  const identity = state?.identity
+  return candidate === selected && identity?.objectId === candidate && identity.name
+    ? identity.name + ' (preview)' : candidate
 }
 export function isCharacterTabletAction(action: unknown): action is CharacterTabletAction {
   return action === 'character-walk' || action === 'character-follow' || action === 'character-stop'

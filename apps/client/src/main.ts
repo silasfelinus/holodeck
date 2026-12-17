@@ -369,8 +369,10 @@ async function start() {
     }
   }
   let characterIdentityCheck = 0
+  let characterLabel: { objectId: string; name: string } | undefined
   function selectObject(id: string) {
     const identityCheck = ++characterIdentityCheck
+    characterLabel = undefined
     const previous = selectedId
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
     const selected = current?.scene.objects.find(o => o.id === selectedId)
@@ -388,6 +390,8 @@ async function start() {
         if (!name || identityCheck !== characterIdentityCheck || current !== snapshot || selectedId !== objectId) return
         const option = Array.from(objectSelect.options).find(o => o.value === objectId)
         if (option) option.text = name + ' (preview)'
+        characterLabel = { objectId, name }
+        toolkit.refreshCharacters()
       })
     }
     toolkit.setSelected(selectedId)
@@ -600,6 +604,7 @@ async function start() {
       follow: !followCharacter.disabled,
       stop: !stopWalk.disabled,
       status: moveStatus.textContent ?? '',
+      identity: characterLabel,
     }),
     activate: action => {
       if (action === 'character-stop') connection.stopCharacterWalk()

@@ -114,3 +114,7 @@ Names are rendered as plain option text with a preview marker; the generic
 fallback remains when unavailable. No fabricated names, IDs, biography,
 voice data, speech or rig delivery. Synthetic HTTP integration tests cover
 scope and revocation. Actual named characters still require approved assets.
+
+The native Objects tablet shares the same selected identity and preview marker;
+changing the selection, browsing another candidate or replacing the snapshot
+never labels a different object with a stale name. No additional lookup.
