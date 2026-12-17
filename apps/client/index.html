@@ -201,6 +201,7 @@
         <div class="movement" aria-label="Creator tablet settings">
           <label>Held tool <select id="tool-choice"><option value="tablet">Creator tablet</option><option value="clipboard">Private clipboard</option></select></label>
           <details id="tool-clipboard"><summary>Private notes</summary><label for="tool-notes">Session-only notes</label><textarea id="tool-notes" rows="3" autocomplete="off" spellcheck="false" maxlength="1200" placeholder="Notes to read in VR"></textarea><button id="tool-notes-clear" type="button" disabled>Clear notes</button><p class="hint">Local memory only. Cleared when leaving the room or reconnecting; not sent to other players.</p></details>
+          <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
           <button id="tool-snap" type="button">Snap turn: 30°</button>
           <button id="tool-size" type="button">Tablet: regular</button>
