@@ -31,3 +31,18 @@ test('ranking requires explicit opt-in, private bests stay private, ties share r
     await assert.rejects(board.list({...scope,userId:4},1,access))
   }finally{await rm(root,{recursive:true,force:true})}
 })
+
+ test('withdrawal prevents old consent from republishing and allows fresh opt-in',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'sprint-withdraw-'))
+  try{
+    const board=new SprintLeaderboard(root)
+    await board.publish(scope,1,access,'a'.repeat(48),b,true,0)
+    assert.deepEqual(await board.withdraw(scope,1,access),{withdrawn:true})
+    assert.deepEqual(await board.list(scope,1,access),[])
+    assert.equal(await board.publish(scope,1,access,'a'.repeat(48),b,true,0),false)
+    const epoch=await new SprintLeaderboard(root).epoch(scope,1)
+    assert.equal(epoch,1)
+    await board.publish(scope,1,access,'b'.repeat(48),a,true,epoch)
+    assert.deepEqual(await board.list(scope,1,access),[{rank:1,self:true,...a}])
+  }finally{await rm(root,{recursive:true,force:true})}
+})

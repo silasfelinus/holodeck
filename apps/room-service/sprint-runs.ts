@@ -11,7 +11,7 @@ const SUBMISSION_GRACE_MS = 15000
 const CHALLENGE_SEED = 20261214
 type Scope = { userId: number; roomId: string; revision: number }
 type Run = { id: string; scope: Scope; config: SprintConfig; partition: SprintPartition; start: number; expires: number;
-  result?: SprintResult; digest?: string }
+  result?: SprintResult; digest?: string; rankEpoch?: number }
 const exact = (v: unknown, keys: string[]): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k))
 
@@ -41,7 +41,11 @@ export class SprintRuns {
       return fail('forbidden', 'Run unavailable')
     return { userId: scope.userId, roomId: scope.roomId, version: SPRINT_VERSION, config: {...run.config}, partition: {...run.partition} }
   }
-  start(scope: Scope, raw: unknown) {
+  rankingEpoch(scope:Scope, runId:string) {
+    this.acceptedScope(scope,runId)
+    return this.runs.get(runId)!.rankEpoch
+  }
+  start(scope: Scope, raw: unknown, rankEpoch?: number) {
     this.prune()
     const {config, partition} = this.bestScope(scope, raw)
     if ([...this.runs.values()].some(r => r.scope.userId === scope.userId && !r.result))
@@ -49,10 +53,17 @@ export class SprintRuns {
     if (this.runs.size >= RUN_LIMIT) return fail('unavailable', 'Sprint capacity')
     const id = randomBytes(24).toString('hex')
     const start = this.now()
-    this.runs.set(id, { id, scope: {...scope}, config, partition, start,
+    this.runs.set(id, { id, scope: {...scope}, config, partition, start, rankEpoch,
       expires: start + config.seconds * 1000 + SUBMISSION_GRACE_MS })
     return { runId: id, version: SPRINT_VERSION, config: {...config}, partition: {...partition},
-      durationMs: config.seconds * 1000, submissionGraceMs: SUBMISSION_GRACE_MS, ranked: false as const }
+      durationMs: config.seconds * 1000, submissionGraceMs: SUBMISSION_GRACE_MS, ranked: rankEpoch !== undefined }
+  }
+  cancel(scope:Scope, raw:unknown) {
+    if(!exact(raw,['runId'])||typeof raw.runId!=='string'||!/^[0-9a-f]{48}$/.test(raw.runId))return fail('invalid','Invalid run ID')
+    const run=this.runs.get(raw.runId)
+    if(!run||run.scope.userId!==scope.userId||run.scope.roomId!==scope.roomId||run.scope.revision!==scope.revision)return fail('forbidden','Run unavailable')
+    if(!run.result)this.runs.delete(run.id)
+    return {cancelled:true}
   }
   submit(scope: Scope, raw: unknown) {
     this.prune()

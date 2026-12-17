@@ -51,7 +51,7 @@ export class SprintBests {
   private readonly namespace: string
   constructor(root:string, namespace = 'sprint-bests') {
     if (!root.trim()) fail('invalid','Trusted room storage required')
-    if (!/^(sprint-bests|sprint-ranked-[1-9][0-9]{0,15})$/.test(namespace)) fail('invalid','Invalid Sprint storage namespace')
+    if (!/^(sprint-bests|sprint-ranked-[1-9][0-9]{0,15}-[0-9]{1,4})$/.test(namespace)) fail('invalid','Invalid Sprint storage namespace')
     this.root=resolve(root)
     this.namespace=namespace
   }

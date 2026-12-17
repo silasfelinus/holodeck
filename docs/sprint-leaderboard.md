@@ -13,3 +13,5 @@ This is a storage-only draft; no route, public exposure or UI yet. Next: bind
 consent to the issued run, enforce fresh authorization and revision on publication
 and reads, add opt-out/withdrawal semantics and client controls. Offline,
 interrupted or modded runs remain unranked. No claim of cheat-proof tracking.
+
+Integrated authenticated start, submit, cancel, list and withdrawal routes. Consent is per issued run, and a durable per-challenge consent epoch prevents a withdrawn receipt from being republished on retry. New opt-in starts a new visible best. Client controls are unchecked by default; room standings show anonymous score rows. Pausing cancels unfinished server runs when connected. Shared scores are not public and are not hardware-attested.

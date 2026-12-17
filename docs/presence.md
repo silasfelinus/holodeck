@@ -34,6 +34,11 @@ in the ephemeral ticket/session and sent beside that peer's pose. No account ID,
 profile revision, URLs, private fields or client-supplied appearance is published.
 The client colors its existing head/controller proxy and adds a simple hair cap
 and outfit collar; unavailable or invalid account data retains generic proxies.
-Materials and child meshes are disposed on departure. Changes are loaded on
-rejoin; no live refresh, real wardrobe meshes, editor, or mirror yet. No profile
-is written by Holodeck. No production or physical headset verification.
+Materials and child meshes are disposed on departure or style replacement.
+After successful heartbeat authorization the service refreshes subscribed
+players' own appearances at most once every 30 seconds per session (four
+concurrent background reads maximum); network failure or malformed receipts
+return to generic proxies. Updates preserve the same peer ID and pose, and
+late responses cannot affect a disconnected session. The client changes only
+local visual resources. Rejoin also reloads. No real wardrobe meshes, editor,
+or mirror yet. No profile is written by Holodeck. No production or physical headset verification.

@@ -24,11 +24,13 @@ import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
+import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
+import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -223,6 +225,7 @@ async function start() {
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
   const lights: PointLight[] = []
   const sharedMaterials: StandardMaterial[] = []
+  const characterPreviews: { root: import('@babylonjs/core').AbstractMesh; head: import('@babylonjs/core').AbstractMesh; yaw: number }[] = []
   const position = (p: [number, number, number]) => new Vector3(p[0], p[1], -p[2])
   // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
   const rotation = (q: [number, number, number, number]) =>
@@ -236,8 +239,36 @@ async function start() {
     target: PlayerPose
     sequence: number
     ownedMaterials: StandardMaterial[]
+    accessories: import('@babylonjs/core').AbstractMesh[]
+    appearanceKey: string
   }
+  let avatarStyleUpdates = 0
   const avatars = new Map<string, Avatar>()
+  function applyAvatarStyle(avatar: Avatar, id: string, appearance?: PlayerAppearance) {
+    const key = JSON.stringify(appearance ?? null)
+    if (avatar.appearanceKey === key) return false
+    avatar.appearanceKey = key
+    for (const accessory of avatar.accessories.splice(0)) accessory.dispose()
+    avatar.head.material = peerMaterial
+    avatar.left.material = avatar.right.material = handMaterial
+    for (const owned of avatar.ownedMaterials.splice(0)) owned.dispose()
+    if (!appearance) return true
+    const make = (part: string, color: string) => {
+      const owned = material('peer-' + part + '-' + id, color)
+      avatar.ownedMaterials.push(owned)
+      return owned
+    }
+    avatar.head.material = make('skin', appearance.skin)
+    avatar.left.material = avatar.right.material = make('gloves', appearance.gloves)
+    const hair = MeshBuilder.CreateSphere('peer-hair-' + id, { diameter: 0.37, segments: 10, slice: 0.5 }, scene)
+    hair.parent = avatar.head; hair.position.y = 0.025; hair.isPickable = false
+    hair.material = make('hair', appearance.hair)
+    const collar = MeshBuilder.CreateTorus('peer-collar-' + id, { diameter: 0.26, thickness: 0.07, tessellation: 12 }, scene)
+    collar.parent = avatar.head; collar.position.y = -0.2; collar.isPickable = false
+    collar.material = make('outfit', appearance.outfit)
+    avatar.accessories.push(hair, collar)
+    return true
+  }
   function updatePresence(frame: PresenceFrame | null) {
     const present = new Set(frame?.players.map(p => p.id) ?? [])
     for (const [id, avatar] of avatars) {
@@ -253,40 +284,28 @@ async function start() {
         const head = MeshBuilder.CreateSphere('peer-head-' + player.id, { diameter: 0.36, segments: 10 }, scene)
         const left = MeshBuilder.CreateBox('peer-left-' + player.id, { size: 0.12 }, scene)
         const right = MeshBuilder.CreateBox('peer-right-' + player.id, { size: 0.12 }, scene)
-        const ownedMaterials: StandardMaterial[] = []
-        if (player.appearance) {
-          const make = (part: string, color: string) => {
-            const owned = material('peer-' + part + '-' + player.id, color)
-            ownedMaterials.push(owned)
-            return owned
-          }
-          head.material = make('skin', player.appearance.skin)
-          left.material = right.material = make('gloves', player.appearance.gloves)
-          const hair = MeshBuilder.CreateSphere('peer-hair-' + player.id, { diameter: 0.37, segments: 10, slice: 0.5 }, scene)
-          hair.parent = head; hair.position.y = 0.025; hair.isPickable = false
-          hair.material = make('hair', player.appearance.hair)
-          const collar = MeshBuilder.CreateTorus('peer-collar-' + player.id, { diameter: 0.26, thickness: 0.07, tessellation: 12 }, scene)
-          collar.parent = head; collar.position.y = -0.2; collar.isPickable = false
-          collar.material = make('outfit', player.appearance.outfit)
-        } else {
-          head.material = peerMaterial
-          left.material = right.material = handMaterial
-        }
         for (const mesh of [head, left, right]) {
           mesh.isPickable = false
           mesh.rotationQuaternion = Quaternion.Identity()
         }
         head.position.copyFrom(position(player.pose.head.position))
         left.setEnabled(false); right.setEnabled(false)
-        avatar = { head, left, right, target: player.pose, sequence: player.sequence, ownedMaterials }
+        avatar = { head, left, right, target: player.pose, sequence: player.sequence,
+          ownedMaterials: [], accessories: [], appearanceKey: '' }
+        applyAvatarStyle(avatar, player.id, player.appearance)
         avatars.set(player.id, avatar)
-      } else if (player.sequence > avatar.sequence) {
-        avatar.target = player.pose
-        avatar.sequence = player.sequence
+      } else {
+        // Appearance is server-owned and may change while pose sequence is unchanged.
+        if (applyAvatarStyle(avatar, player.id, player.appearance)) avatarStyleUpdates++
+        if (player.sequence > avatar.sequence) {
+          avatar.target = player.pose
+          avatar.sequence = player.sequence
+        }
       }
     }
     canvas.dataset.remotePlayers = String(avatars.size)
     canvas.dataset.styledPlayers = String([...avatars.values()].filter(avatar => avatar.ownedMaterials.length === 4).length)
+    canvas.dataset.avatarStyleUpdates = String(avatarStyleUpdates)
     canvas.dataset.remoteHands = String([...avatars.values()].reduce((count, avatar) =>
       count + Number(avatar.target.left !== null) + Number(avatar.target.right !== null), 0))
   }
@@ -364,6 +383,8 @@ async function start() {
     objectSelect.replaceChildren(new Option('Choose movable object', ''))
     objectSelect.disabled = true
     selectObject('')
+    characterPreviews.length = 0
+    canvas.dataset.characterPreviews = '0'
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -410,7 +431,23 @@ async function start() {
       mesh.material = mat
       meshes.push(mesh)
       sharedMaterials.push(mat)
+      if (obj.kind === 'character') {
+        // Generic preview, not the character's real rig or an inferred identity.
+        // Children are visual only: the authored root retains collision/picking.
+        const head = MeshBuilder.CreateSphere('character-preview-head-' + obj.id, { diameter: 0.45, segments: 10 }, scene)
+        head.parent = mesh; head.position.y = 0.72; head.isPickable = false
+        head.material = mat
+        const eyeMaterial = material('character-preview-eyes-' + obj.id, '#183342')
+        sharedMaterials.push(eyeMaterial)
+        for (const side of [-1, 1]) {
+          const eye = MeshBuilder.CreateSphere('character-preview-eye-' + obj.id + '-' + side, { diameter: 0.065, segments: 6 }, scene)
+          eye.parent = head; eye.position.set(side * 0.09, 0.04, 0.205)
+          eye.material = eyeMaterial; eye.isPickable = false
+        }
+        characterPreviews.push({ root: mesh, head, yaw: 0 })
+      }
     }
+    canvas.dataset.characterPreviews = String(characterPreviews.length)
     for (const obj of data.objects) {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
@@ -614,6 +651,15 @@ async function start() {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
     interpolatePresence()
+    // Local preview only; never write viewer gaze into room state.
+    const viewer = scene.activeCamera?.globalPosition
+    if (viewer) for (const preview of characterPreviews) {
+      const inverse = preview.root.computeWorldMatrix(true).clone().invert()
+      const local = Vector3.TransformCoordinates(viewer, inverse)
+      const distance = Vector3.Distance(viewer, preview.root.getAbsolutePosition())
+      preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
+      preview.head.rotation.y = preview.yaw
+    }
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -666,7 +712,8 @@ async function start() {
         doNotLoadControllerMeshes: true,
       },
     })
-    attachControllerHands(scene, xr, canvas)
+    const gloves = attachControllerHands(scene, xr, canvas)
+    toolkit.connectEquipmentGloves(gloves.setPalette)
     const tablet = toolkit.attach(scene, xr)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager

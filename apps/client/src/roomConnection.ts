@@ -93,7 +93,7 @@ export class RoomConnection {
 
   sprintTransport(): SprintTransport {
     const available = () => !!this.credentials && this.revision > 0 && this.socket?.readyState === WebSocket.OPEN
-    const request = async (route: 'sprint-start' | 'sprint-submit', payload: unknown) => {
+    const request = async (route: 'sprint-start' | 'sprint-submit' | 'sprint-cancel' | 'sprint-leaderboard' | 'sprint-withdraw', payload: unknown) => {
       const credentials = this.credentials, socket = this.socket, generation = this.generation, revision = this.revision
       if (!available() || !credentials || !socket) throw Error('Room not connected')
       const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + route, {
@@ -108,7 +108,7 @@ export class RoomConnection {
           socket.readyState !== WebSocket.OPEN) throw Error('Sprint scope changed')
       return body
     }
-    return { available, start: payload => request('sprint-start', payload), submit: payload => request('sprint-submit', payload) }
+    return { available, start: payload => request('sprint-start', payload), submit: payload => request('sprint-submit', payload), cancel: runId => request('sprint-cancel',{runId}), leaderboard: payload => request('sprint-leaderboard',payload), withdraw: payload => request('sprint-withdraw',payload) }
   }
 
   async authorizeCubeWorld(): Promise<boolean> {

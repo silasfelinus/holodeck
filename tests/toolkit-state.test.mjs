@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Toolkit, TOOLS, tabletActionAt, TABLET_SCALE, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
+import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
+import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
 
 test('tool registry, equip, stow, handedness and comfort are private local state', () => {
   const state = new Toolkit()
@@ -163,7 +165,8 @@ test('private Art Sorter handoff is only targetable when drawn as available', ()
   assert.equal(tabletActionAt('comfort', 500, 399, false, true), null)
   assert.equal(tabletActionAt('comfort', 500, 464, false, true), null)
   assert.equal(tabletActionAt('comfort', 100, 230, false, true), 'snap')
-  assert.equal(tabletActionAt('looks', 100, 430, false, true), null)
+  assert.equal(tabletActionAt('looks', 100, 430, false, true), 'equipment-style')
+  assert.equal(tabletActionAt('looks', 100, 450, false, true), null)
 })
 
 
@@ -235,4 +238,25 @@ test('clipboard text is bounded and paginated locally, with finite hit regions',
   assert.equal(clipboardActionAt(500, 450), 'next')
   assert.equal(clipboardActionAt(380, 450), null)
   assert.equal(clipboardActionAt(100, 200), null)
+})
+
+
+test('equipment palette choice uses registered data, isolates mutable copies and accepts a fourth kit', () => {
+  const all = nexusStyleKits()
+  const custom = { ...all[0], id: 'moonbase', palette: { base: '#101010', accent: '#aabbcc', trim: '#ffffff' } }
+  const choice = new EquipmentPaletteChoice([...all, custom])
+  assert.equal(choice.current.id, 'kind-robots-nexus')
+  choice.select('__proto__')
+  assert.equal(choice.current.id, 'kind-robots-nexus')
+  choice.select('moonbase')
+  assert.deepEqual(choice.current.palette, custom.palette)
+  choice.current.palette.base = '#000000'
+  assert.equal(choice.current.palette.base, '#101010')
+  choice.cycle()
+  assert.equal(choice.current.id, 'storybook-cottage')
+  assert.equal(choice.choices.length, 4)
+  assert.throws(() => new EquipmentPaletteChoice([custom, custom]), /unique/)
+  assert.equal(tabletActionAt('looks', 100, 415), 'equipment-style')
+  assert.equal(tabletActionAt('looks', 100, 442), null)
+  assert.equal(tabletActionAt('media', 100, 415), 'enable')
 })
