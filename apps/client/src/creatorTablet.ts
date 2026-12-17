@@ -193,7 +193,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const disabled = !controls?.['host-search']
         context.fillStyle = '#a6c5d8'
         context.font = '23px sans-serif'
-        context.fillText(disabled ? 'Search unavailable' : controls.searchDraft || 'Type a media name', 32, 185, 510)
+        context.fillText(disabled ? 'Search unavailable' : controls?.searchDraft || 'Type a media name', 32, 185, 510)
         button('← Browse', 560, 158, 176, 42)
         MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
           button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
