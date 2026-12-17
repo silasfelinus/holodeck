@@ -101,7 +101,7 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info, { 
 
 // Query only the local nodes used by this profile, never the complete registry.
 // The caller provides the bounded loopback transport. No submission is performed.
-export async function loadHunyuanSchema(profile, api) {
+export async function loadHunyuanSchema(profile, api, budgetMs = 55_000) {
   requireThat(Object.hasOwn(profiles, profile), 'Unknown local mesh profile')
   const multi = profiles[profile].multi
   const nodes = ['ImageOnlyCheckpointLoader', 'LoadImage', 'CLIPVisionEncode',
@@ -111,7 +111,9 @@ export async function loadHunyuanSchema(profile, api) {
     'VoxelToMesh', 'SaveGLB']
   const info = {}
   // Leave time for the 30s prompt POST inside the relay's 90s child deadline.
-  const deadline = performance.now() + 55_000
+  requireThat(Number.isFinite(budgetMs) && budgetMs > 0 && budgetMs <= 55_000,
+    'Comfy schema deadline exhausted')
+  const deadline = performance.now() + budgetMs
   for (const name of nodes) {
     const remaining = Math.floor(deadline - performance.now())
     requireThat(remaining > 0, 'Comfy schema deadline exceeded before ' + name)

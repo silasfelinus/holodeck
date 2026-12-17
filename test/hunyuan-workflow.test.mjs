@@ -234,3 +234,33 @@ test('nested staged image is verified through ComfyUI before bypassing the dropd
     assert.equal(posted, 1)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+
+test('reference transport failures remain pre-intent and preserve a diagnostic category', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mesh-reference-timeout-'))
+  try {
+    const journalRoot = join(root, 'journal')
+    const outputRoot = join(root, 'output')
+    await mkdir(journalRoot)
+    await mkdir(outputRoot)
+    const jobId = 'artjob-77-attempt-2'
+    const nested = { ...request, jobId,
+      reference: 'kr-mesh/' + jobId + '/reference-' + 'a'.repeat(64) + '.webp' }
+    let calls = 0
+    const config = { journalRoot, outputRoot, fetchImpl: async (url, options) => {
+      calls++
+      assert.equal(new URL(url).pathname, '/view')
+      assert.ok(options.signal instanceof AbortSignal)
+      throw new DOMException('private transport detail', 'TimeoutError')
+    } }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(submitMeshCandidate(nested, config),
+        error => error.message === 'Staged reference request failed' &&
+          error.cause.name === 'TimeoutError')
+    }
+    assert.equal(calls, 2)
+    await assert.rejects(loadHunyuanSchema('mv-turbo', () => {
+      assert.fail('expired budget must not call API')
+    }, 0), /deadline exhausted/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
