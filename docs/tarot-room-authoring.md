@@ -1,0 +1,3 @@
+# Tarot authoring preview (t-080)
+
+The isolated client query `?preview=tarot` opens a procedural reading room with velvet table, candles, three synthetic cards and explicit seated/inspection views. Keyboard, touch and standard gamepad input share a local focus controller. Reveal is explicit; concealed card projections omit face and orientation. Release, blur and unavailable source state conceal all cards. Reduced motion is supported; camera changes are explicit and instantaneous. No live draw, interpretation, astrology, user account, real deck, shared state or source launch. t-048 retains real source access, daily draw/reversal, deck and reading parity, and live acceptance. Procedural geometry is not final art or physical headset evidence.
