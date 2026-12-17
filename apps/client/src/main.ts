@@ -164,6 +164,7 @@ async function start() {
   const comfort = element<HTMLSelectElement>('comfort')
   const objectSelect = element<HTMLSelectElement>('move-object')
   const characterWalk = element<HTMLInputElement>('character-walk')
+  const stopWalk = element<HTMLButtonElement>('stop-character-walk')
   const moveStatus = element('move-status')
   const shiftButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shift]')]
   const chatForm = element<HTMLFormElement>('room-chat')
@@ -505,7 +506,7 @@ async function start() {
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
   }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
-    event => voice.receive(event), code => voice.error(code))
+    event => voice.receive(event), code => voice.error(code), active => { stopWalk.disabled = !active })
   manifestationPanel = new ManifestationPanel(connection)
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
@@ -538,10 +539,18 @@ async function start() {
       else chatStatus.textContent = 'Room busy or disconnected; try again'
     } catch { chatStatus.textContent = 'Enter a message of 1–500 characters' }
   })
-  objectSelect.addEventListener('change', () => selectObject(objectSelect.value))
+  stopWalk.addEventListener('click', () => connection.stopCharacterWalk())
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) connection.stopCharacterWalk()
+  })
+  window.addEventListener('pagehide', () => connection.stopCharacterWalk())
+  objectSelect.addEventListener('change', () => {
+    connection.stopCharacterWalk()
+    selectObject(objectSelect.value)
+  })
   characterWalk.addEventListener('change', () => {
     moveStatus.textContent = characterWalk.checked
-      ? 'Walk mode: arrows or floor pick request one collision-checked step'
+      ? 'Walk mode: arrows step once; floor pick walks toward a destination'
       : 'Placement mode: arrows or floor pick move the selected object'
   })
   for (const button of shiftButtons) {
@@ -572,6 +581,7 @@ async function start() {
     const obj = current.scene.objects.find(o => hit.pickedMesh?.name === 'placeholder-' + o.id &&
       o.interaction === 'move')
     if (obj) {
+      connection.stopCharacterWalk()
       selectObject(obj.id)
       moveStatus.textContent = 'Object selected; pick floor to place'
       return
@@ -580,7 +590,9 @@ async function start() {
     if (chosen && hit.pickedMesh === floor && hit.pickedPoint) {
       const snap = (n: number) => Math.round(n * 4) / 4
       const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
-      requestSelectedPlacement(chosen, target)
+      if (characterWalk.checked && !characterWalk.disabled) {
+        connection.requestCharacterWalk(current, chosen.id, target)
+      } else requestSelectedPlacement(chosen, target)
     }
   }
   const cubeArena = new CubeArena(engine, () => !immersive && (!sharedMode || (current !== null && cubeAuthorized)), active => {
@@ -590,7 +602,7 @@ async function start() {
     joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
       if (node !== leave) node.disabled = active
     })
-    if (active) camera.detachControl()
+    if (active) { connection.stopCharacterWalk(); camera.detachControl() }
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
@@ -750,7 +762,10 @@ async function start() {
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
         micIndicator.update(immersive && !!current && session.visibilityState === 'visible', voice.microphoneState())
       })
-      const resetVoice = () => voice.updateXRVoice(immersive, null)
+      const resetVoice = () => {
+        voice.updateXRVoice(immersive, null)
+        connection.stopCharacterWalk()
+      }
       session.addEventListener('visibilitychange', resetVoice)
       session.addEventListener('inputsourceschange', resetVoice)
       const select = (event: XRInputSourceEvent) => {
@@ -770,6 +785,7 @@ async function start() {
         session.removeEventListener('inputsourceschange', resetVoice)
         session.removeEventListener('select', select)
         voice.updateXRVoice(false, null)
+        connection.stopCharacterWalk()
         micIndicator.update(false, 'off')
       }, { once: true })
     })

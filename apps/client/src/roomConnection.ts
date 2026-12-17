@@ -10,6 +10,7 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
+import { MAX_WALK_STEPS, nextWalkStep } from './characterStepTarget'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -36,6 +37,7 @@ export class RoomConnection {
   private sequence = 0
   private lastPoseAt = 0
   private pending?: { objectId: string; revision: number; position: Vec3; command: 'move' | 'character-step'; phase: 'hold' | 'move'; timer: number }
+  private walk?: { objectId: string; target: Vec3; remaining: number; timer?: number }
   private pendingChat?: { nonce: string; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
@@ -47,7 +49,8 @@ export class RoomConnection {
     private readonly media: (message: MediaEvent | null) => void = () => {},
     private readonly mediaError: (code: string) => void = () => {},
     private readonly voice: (event: VoiceEvent | null) => void = () => {},
-    private readonly voiceError: (code: string) => void = () => {}) {}
+    private readonly voiceError: (code: string) => void = () => {},
+    private readonly walkState: (active: boolean) => void = () => {}) {}
 
   private async manifestationRequest(path: 'manifestation-list' | 'manifestation-preview', body: object): Promise<unknown> {
     const credentials = this.credentials
@@ -240,7 +243,7 @@ export class RoomConnection {
 
   sendChat(text: string): boolean {
     const ws = this.socket
-    if (this.pendingChat || this.pending || !this.revision || !ws || ws.readyState !== WebSocket.OPEN ||
+    if (this.pendingChat || this.pending || this.walk || !this.revision || !ws || ws.readyState !== WebSocket.OPEN ||
         ws.bufferedAmount > 64 * 1024) return false
     const nonce = crypto.randomUUID().replaceAll('-', '')
     const content = chatText(text)
@@ -250,20 +253,83 @@ export class RoomConnection {
     return true
   }
 
-  private finishMove(message: string) {
+  private finishMove(message: string, confirmed?: Snapshot) {
     if (!this.pending) return
     window.clearTimeout(this.pending.timer)
     this.pending = undefined
+    if (this.walk) {
+      const walk = this.walk
+      if (!confirmed) { this.stopCharacterWalk(message); return }
+      walk.timer = window.setTimeout(() => {
+        if (this.walk !== walk) return
+        walk.timer = undefined
+        this.advanceWalk(confirmed)
+      }, 350)
+      this.interaction('Walking toward selected destination…')
+      return
+    }
     this.interaction(message)
   }
 
+  stopCharacterWalk(message = 'Walk stopped; a submitted step may still complete') {
+    const walk = this.walk
+    if (!walk) return
+    this.walk = undefined
+    window.clearTimeout(walk.timer)
+    this.walkState(false)
+    if (this.pending?.phase === 'hold') {
+      const pending = this.pending
+      window.clearTimeout(pending.timer)
+      this.pending = undefined
+      const ws = this.socket
+      if (ws?.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: 'release', objectId: pending.objectId }))
+    }
+    this.interaction(message)
+  }
+
+  requestCharacterWalk(snapshot: Snapshot, objectId: string, target: Vec3) {
+    if (this.walk || this.pending || this.pendingChat || !this.revision ||
+        snapshot.revision !== this.revision || snapshot.roomId !== this.credentials?.room ||
+        this.socket?.readyState !== WebSocket.OPEN || document.hidden) return false
+    this.walk = { objectId, target: [...target], remaining: MAX_WALK_STEPS }
+    this.walkState(true)
+    this.advanceWalk(snapshot)
+    return true
+  }
+
+  private advanceWalk(snapshot: Snapshot) {
+    const walk = this.walk
+    if (!walk) return
+    if (snapshot.revision !== this.revision || snapshot.roomId !== this.credentials?.room || document.hidden) {
+      this.stopCharacterWalk('Walk stopped because the room or visibility changed')
+      return
+    }
+    const next = nextWalkStep(snapshot, walk.objectId, walk.target, walk.remaining)
+    if (next.kind !== 'step') {
+      this.stopCharacterWalk(next.kind === 'arrived' ? 'Walk destination reached' :
+        next.kind === 'limit' ? 'Walk step limit reached; choose another destination' : 'Walk target unavailable')
+      return
+    }
+    walk.remaining--
+    if (!this.beginMove(walk.objectId, next.position, 'character-step'))
+      this.stopCharacterWalk('Walk interrupted; select the character again')
+  }
+
   requestMove(objectId: string, position: Vec3, command: 'move' | 'character-step' = 'move') {
+    if (this.walk) return false
+    return this.beginMove(objectId, position, command)
+  }
+
+  private beginMove(objectId: string, position: Vec3, command: 'move' | 'character-step') {
     const ws = this.socket
-    if (this.pending || this.pendingChat || !this.revision || !ws || ws.readyState !== WebSocket.OPEN) return
+    if (this.pending || this.pendingChat || !this.revision || !ws || ws.readyState !== WebSocket.OPEN ||
+        ws.bufferedAmount > 64 * 1024) return false
     this.pending = { objectId, position, command, revision: this.revision, phase: 'hold',
       timer: window.setTimeout(() => this.finishMove('Move timed out; check the current scene'), 7000) }
     this.interaction('Acquiring object lease…')
     ws.send(JSON.stringify({ type: 'hold', objectId, baseRevision: this.revision }))
+    return true
   }
 
   sendPose(pose: PlayerPose) {
@@ -289,6 +355,7 @@ export class RoomConnection {
     this.chat(null)
     this.media(null)
     this.voice(null)
+    this.stopCharacterWalk('Walk cancelled by disconnect')
     this.finishMove('Move cancelled by disconnect')
     this.generation++
     this.credentials = undefined
@@ -313,6 +380,7 @@ export class RoomConnection {
     this.chat(null)
     this.media(null)
     this.voice(null)
+    this.stopCharacterWalk('Walk interrupted; reconnecting')
     this.finishMove('Move interrupted; reconnecting')
     this.presence(null)
     this.update(null)
@@ -433,9 +501,12 @@ export class RoomConnection {
           if (this.pending && snapshot.revision > this.pending.revision) {
             const pending = this.pending
             const moved = snapshot.scene.objects.find(object => object.id === pending.objectId)
-            const confirmed = pending.phase === 'move' && moved?.transform.position.every(
-              (value, index) => value === pending.position[index])
-            this.finishMove(confirmed ? 'Move confirmed' : 'Scene changed; select the object again')
+            const confirmed = pending.phase === 'move' && snapshot.parentRevision === pending.revision &&
+              snapshot.revision === pending.revision + 1 && moved?.transform.position.every(
+                (value, index) => value === pending.position[index])
+            this.finishMove(confirmed ? 'Move confirmed' : 'Scene changed; select the object again', confirmed ? snapshot : undefined)
+          } else if (this.walk) {
+            this.stopCharacterWalk('Walk stopped because the room changed')
           }
           this.failures = 0
           this.state('connected')
