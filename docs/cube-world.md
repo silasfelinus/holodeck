@@ -79,3 +79,14 @@ after 30 simulation ticks (0.6 seconds). Reduced glow also disables fragments
 immediately; pause, reset, mode change and exit clear effects. No impact on
 score, collision, shared room state or replay rules. Physical GPU frame-time
 measurements remain outstanding.
+
+## Ranged arcade attacks
+
+Ranged enemies telegraph with a static tilt before spawning amber cubes on their
+150-tick cycle. The fixed 12-mesh pool advances on the same 20 ms game ticks.
+Bolts expire three metres in front of the calibrated arena origin; no collision
+with the player or compulsory dodge. Intercepts share shot cooldown, accuracy
+and combo scoring, never enemy kills. Missed intercepts are a separate summary
+statistic. Seated/standing, pointer, keyboard and controller aim use the same
+placement and picking paths. Pause freezes the simulation, reset and exit clear
+all bolts. Ranked validation and physical comfort remain separate work.
