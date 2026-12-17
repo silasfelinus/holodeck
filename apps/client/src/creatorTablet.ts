@@ -206,6 +206,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Volume +10%', 392, 200, 344, 65, false, !controls?.['room-volume-up'])
         button('Voice ducking: ' + (controls?.ducking ? 'on' : 'off'), 32, 280, 344, 65, controls?.ducking, !controls?.['room-duck'])
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.mute)
+        button('Spatial: ' + (controls?.spatial ? 'on' : 'off') + ' · ' + (controls?.spatialStatus ?? ''), 32, 360, 704, 65, controls?.spatial, !controls?.['room-spatial'])
         button('← Shared media', 32, 435, 704, 42)
       } else if (state.page === 'media-search' || state.page === 'music-search' || state.page === 'music-name') {
         const controls = media?.snapshot()

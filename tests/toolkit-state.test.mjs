@@ -357,6 +357,7 @@ test('local shared room mix has distinct tablet actions', () => {
   assert.equal(tabletActionAt('media-mix', 500, 230), 'room-volume-up')
   assert.equal(tabletActionAt('media-mix', 100, 310), 'room-duck')
   assert.equal(tabletActionAt('media-mix', 500, 310), 'mute')
+  assert.equal(tabletActionAt('media-mix', 380, 390), 'room-spatial')
   assert.equal(tabletActionAt('media-mix', 100, 450), 'media')
   assert.equal(tabletActionAt('media-mix', 380, 310), null)
 })

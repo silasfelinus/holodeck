@@ -201,3 +201,17 @@ permission, raw voice recording, world command or change to personal music
 preferences. Unsupported receiver telemetry retains local push-to-talk
 fallback. Disconnect resets local room mix. Physical headset verification,
 spatial speaker placement and mixed workload validation remain outstanding.
+
+## Spatial shared-room audio
+
+Opt in to Spatial room speaker from desktop or the Room mix tablet page.
+A deterministic virtual speaker is four metres forward of the authorized
+room spawn. The listener's existing desktop/XR head pose drives smooth
+near/far attenuation and stereo direction, with the existing local gain,
+voice ducking and mute. No extra playback session, media fetch, protocol
+field or persisted pose is introduced. One Web Audio graph attaches only
+after a user gesture; disabling spatial mode returns to stereo through that
+same graph. If unsupported, the default native stereo mix remains. Resume
+suspended audio with Enable playback. Session changes reset spatial mode
+and mute. This is a fixed room-relative prototype, not authored speaker
+placement or HRTF surround. Physical headset audio remains unverified.
