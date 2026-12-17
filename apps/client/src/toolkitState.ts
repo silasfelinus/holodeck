@@ -81,7 +81,21 @@ export function editMediaSearch(value: string, key: MediaSearchKey, limit = 120)
     MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))) ? key.slice(4) : ''
   return value.length < limit ? value + char : value
 }
-export type TabletAction = MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
+export type CharacterTabletAction = 'character-walk' | 'character-follow' | 'character-stop'
+export type CharacterTabletState = {
+  walk: boolean; walking: boolean; follow: boolean; stop: boolean; status: string
+}
+export type CharacterTabletControls = {
+  snapshot(): CharacterTabletState
+  activate(action: CharacterTabletAction): void
+}
+export function isCharacterTabletAction(action: unknown): action is CharacterTabletAction {
+  return action === 'character-walk' || action === 'character-follow' || action === 'character-stop'
+}
+export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
+  return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
+}
+export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
@@ -211,6 +225,11 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   if (inside(392, 275, 344, 68)) return 'next'
   if (inside(32, 356, 344, 68)) return 'choose'
   if (inside(392, 356, 344, 68)) return 'clear'
+  if (page === 'objects') {
+    if (inside(32, 435, 224, 42)) return 'character-walk'
+    if (inside(272, 435, 224, 42)) return 'character-follow'
+    if (inside(512, 435, 224, 42)) return 'character-stop'
+  }
   return null
 }
 
