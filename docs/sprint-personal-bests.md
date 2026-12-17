@@ -14,8 +14,4 @@ checked on read; malformed latest records fail closed. Capacity exhaustion
 returns unavailable instead of deleting data. Existing room storage remains
 the trusted directory; this module makes no direct production changes.
 
-Integration remains: reauthenticate and check room ACL/revision on submit and
-read, persist before reporting success, distinguish storage failure from replay
-validation, and expose an explicitly opt-in private leaderboard separately.
-No claim of cheat-proof tracking or persistent ranking until those routes,
-client UI and tests land.
+Integrated into authenticated sprint-submit and sprint-best routes with fresh room ACL/revision checks. Only replay-derived results persist; submission retries can finish publication if storage previously failed. The client shows the returned private best after matching the replay. Shared opt-in rankings remain separate and unimplemented. No claim of cheat-proof tracking.

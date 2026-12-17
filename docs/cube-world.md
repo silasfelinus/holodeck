@@ -143,3 +143,14 @@ submissions are idempotent until expiry; altered duplicates fail. No tokens
 are stored in the run table. Restart invalidates runs. This validates reported
 geometry and timing, not actual hardware tracking: scripted rays remain possible.
 No client receipt capture, ranked publication or durable persistence yet.
+
+### Optional authenticated client replay
+
+In an authorized Cube World room, opt into Private server replay before starting
+Sprint. The client requests a scoped run, records cooldown-accepted desktop or
+XR rays in arena-local coordinates, applies shared replay geometry and submits
+only those receipts. Server score is shown as matched only when validated and
+consistent with local totals. Pausing, changing modes, losing room authorization,
+tracking beyond bounds or interruption discards the private receipt. Offline
+practice remains local. Abandoned server sessions expire within their bounded
+window; no persistent or shared ranking yet.

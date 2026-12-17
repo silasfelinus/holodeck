@@ -2,6 +2,7 @@ import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/sc
 import type { PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Vec3 } from '../../../packages/scene-protocol/index'
 import { proximityVolume } from './voiceProximity'
+import { XRVoiceGate } from './xrVoiceGate'
 
 type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
@@ -10,6 +11,8 @@ function el<T extends HTMLElement>(id: string) { return document.getElementById(
 // automatic microphone activation, or signaling payloads in durable state.
 export class VoicePanel {
   private available = false
+  private xrActive = false
+  private xrGate = new XRVoiceGate()
   private generation = 0
   private joining = false
   private stream?: MediaStream
@@ -54,11 +57,7 @@ export class VoicePanel {
       if (this.stream || this.joining) this.stop(true)
       else void this.join()
     })
-    const talk = (enabled: boolean) => {
-      for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = enabled && !!this.self
-      this.panel.dataset.talking = String(enabled && !!this.self)
-      this.talkButton.setAttribute('aria-pressed', this.panel.dataset.talking)
-    }
+    const talk = (enabled: boolean) => { if (!this.xrActive) this.setTalking(enabled) }
     this.talkButton.addEventListener('pointerdown', event => {
       if (!event.isPrimary || this.talkButton.disabled) return
       this.talkButton.setPointerCapture(event.pointerId); talk(true)
@@ -72,8 +71,8 @@ export class VoicePanel {
       if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); talk(false) }
     })
     this.talkButton.addEventListener('blur', () => talk(false))
-    window.addEventListener('blur', () => talk(false))
-    document.addEventListener('visibilitychange', () => { if (document.hidden) talk(false) })
+    window.addEventListener('blur', () => this.releaseTalk())
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseTalk() })
     window.addEventListener('pagehide', () => this.stop(true), { once: true })
     this.muteButton.addEventListener('click', () => {
       this.muted = !this.muted
@@ -85,6 +84,26 @@ export class VoicePanel {
     this.proximity.addEventListener('change', () => this.mix())
     this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
+  }
+  private setTalking(enabled: boolean) {
+    const talking = enabled && !!this.self && !!this.stream && this.available && !document.hidden
+    for (const track of this.stream?.getAudioTracks() ?? []) {
+      if (track.enabled !== talking) track.enabled = talking
+    }
+    this.panel.dataset.talking = String(talking)
+    this.talkButton.setAttribute('aria-pressed', String(talking))
+  }
+  private releaseTalk() {
+    this.xrGate.reset()
+    this.setTalking(false)
+  }
+  updateXRVoice(active: boolean, pressed: boolean | null) {
+    if (active !== this.xrActive) {
+      this.xrActive = active
+      this.releaseTalk()
+    }
+    if (active) this.setTalking(this.xrGate.update(
+      this.available && !!this.self && !!this.stream && !document.hidden, pressed))
   }
   setAvailable(value: boolean) {
     this.available = value
@@ -238,6 +257,7 @@ export class VoicePanel {
   private stop(notify: boolean) {
     const active = !!this.stream || this.joining || !!this.self
     this.generation++
+    this.releaseTalk()
     window.clearInterval(this.mixTimer)
     this.mixTimer = undefined
     window.clearTimeout(this.joinTimer)
