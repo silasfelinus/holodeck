@@ -149,7 +149,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
@@ -187,20 +187,24 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Personal music', 32, 435, 344, 42)
         button('Browse / host', 392, 435, 344, 42)
-      } else if (state.page === 'media-search') {
+      } else if (state.page === 'media-search' || state.page === 'music-search' || state.page === 'music-name') {
         const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        const disabled = !controls?.['host-search']
+        const personal = music?.snapshot()
+        const isName = state.page === 'music-name'
+        const isMusic = state.page !== 'media-search'
+        if (isMusic) lastMusicState = JSON.stringify(personal ?? null)
+        else lastMediaState = JSON.stringify(controls ?? null)
+        const disabled = isMusic ? !(isName ? personal?.['playlist-name'] : personal?.['music-search-start']) : !controls?.['host-search']
         context.fillStyle = '#a6c5d8'
         context.font = '23px sans-serif'
-        context.fillText(disabled ? 'Search unavailable' : controls?.searchDraft || 'Type a media name', 32, 185, 510)
+        context.fillText(disabled ? 'Text entry unavailable' : (isMusic ? isName ? personal?.nameDraft : personal?.searchDraft : controls?.searchDraft) || (isName ? 'Name your playlist' : 'Type a media name'), 32, 185, 510)
         button('← Browse', 560, 158, 176, 42)
         MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
           button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
         button('Space', 32, 422, 168, 50, false, disabled)
         button('Backspace', 208, 422, 168, 50, false, disabled)
         button('Clear', 384, 422, 168, 50, false, disabled)
-        button('Search', 560, 422, 176, 50, false, disabled)
+        button(isName ? 'Save' : 'Search', 560, 422, 176, 50, false, disabled)
       } else if (state.page === 'media-host') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -246,6 +250,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])
         button('← Shared media', 32, 435, 344, 42)
         button('Browse music', 392, 435, 344, 42)
+      } else if (state.page === 'music-playlists') {
+        const controls = music?.snapshot()
+        lastMusicState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText(controls?.playlist || 'Saved playlists', 32, 173, 704)
+        context.font = '20px sans-serif'
+        context.fillText(controls?.playlistStatus || 'Join a private room', 32, 195, 704)
+        button('Next playlist', 32, 200, 344, 65, false, !controls?.['playlist-next'])
+        button('Refresh', 392, 200, 344, 65, false, !controls?.['playlist-refresh'])
+        button('Load queue', 32, 280, 344, 65, false, !controls?.['playlist-load'])
+        button('Replace selected', 392, 280, 344, 65, false, !controls?.['playlist-replace'])
+        button('Name & save queue (' + (controls?.queueCount ?? 0) + ')', 32, 360, 704, 65, false, !controls?.['playlist-name'])
+        button('← Tracks', 32, 435, 704, 42)
       } else if (state.page === 'music-browse' || state.page === 'music-folders') {
         const controls = music?.snapshot()
         lastMusicState = JSON.stringify(controls ?? null)
@@ -261,7 +279,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Play selected', 392, 280, 344, 65, false, !controls?.['music-start-track'])
           button('More tracks', 32, 360, 344, 65, false, !controls?.['music-more-tracks'])
           button('Libraries / groups', 392, 360, 344, 65)
-          button('← Player', 32, 435, 704, 42)
+          button('← Player', 32, 435, 224, 42)
+          button('Search', 272, 435, 224, 42, false, !controls?.['music-search-start'])
+          button('Playlists', 512, 435, 224, 42)
         } else {
           button(controls?.library || 'Library', 32, 200, 344, 65, false, !controls?.['music-library'])
           const grouping = controls?.grouping ?? 'folder'
@@ -351,7 +371,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
-      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
+      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
@@ -417,12 +437,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
         if (action === 'media-search') {
           if (media?.snapshot()['host-search']) { media.activate('host-search'); state.page = action }
+        } else if (action === 'music-search' || action === 'music-name') {
+          const start = action === 'music-search' ? 'music-search-start' : 'playlist-name'
+          if (music?.snapshot()[start]) { music.activate(start); state.page = action }
         } else if (isMediaSearchAction(action)) {
-          if (media?.snapshot()['host-search']) {
+          if (state.page === 'music-search' || state.page === 'music-name') {
+            const mode = state.page === 'music-name' ? 'name' : 'search'
+            if (music?.snapshot()[mode === 'name' ? 'playlist-name' : 'music-search-start']) {
+              music.editText(mode, action.slice(7) as MediaSearchKey)
+              if (action === 'search-submit') state.page = mode === 'name' ? 'music-playlists' : 'music-browse'
+            }
+          } else if (state.page === 'media-search' && media?.snapshot()['host-search']) {
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
           }
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()

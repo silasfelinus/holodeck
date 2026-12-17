@@ -16,25 +16,30 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
-  'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks'
+  'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks' |
+  'playlist-next' | 'playlist-refresh' | 'playlist-load' | 'playlist-replace' | 'playlist-name' | 'music-search-start'
 export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boolean> & {
   title: string; status: string; paused: boolean; muted: boolean;
   library: string; folder: string; track: string; queueCount: number
   grouping: 'folder' | 'artist' | 'album'
+  playlist: string; playlistStatus: string; searchDraft: string; nameDraft: string
 }
 export type MusicTabletControls = {
   snapshot(): MusicTabletState
   activate(action: MusicTabletAction | MusicBrowseAction): void
+  editText(mode: 'search' | 'name', key: MediaSearchKey): void
 }
 export function isMusicTabletAction(action: unknown): action is MusicTabletAction | MusicBrowseAction {
   return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
     action === 'music-mute' || action === 'music-back' || action === 'music-forward' ||
     action === 'music-library' || action === 'music-folder' || action === 'music-grouping' || action === 'music-open-folder' ||
     action === 'music-up-folder' || action === 'music-more-folders' || action === 'music-track-prev' ||
-    action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks'
+    action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks' ||
+    action === 'playlist-next' || action === 'playlist-refresh' || action === 'playlist-load' ||
+    action === 'playlist-replace' || action === 'playlist-name' || action === 'music-search-start'
 }
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
@@ -57,12 +62,12 @@ export function isMediaSearchAction(action: unknown): action is MediaSearchActio
   return ['space', 'backspace', 'clear', 'submit'].includes(key) ||
     (key.startsWith('key-') && key.length === 5 && MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))))
 }
-export function editMediaSearch(value: string, key: MediaSearchKey): string {
+export function editMediaSearch(value: string, key: MediaSearchKey, limit = 120): string {
   if (key === 'clear') return ''
   if (key === 'backspace') return Array.from(value).slice(0, -1).join('')
   const char = key === 'space' ? ' ' : key.startsWith('key-') && key.length === 5 &&
     MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))) ? key.slice(4) : ''
-  return value.length < 120 ? value + char : value
+  return value.length < limit ? value + char : value
 }
 export type TabletAction = MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
 
@@ -100,7 +105,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'music-start-track'
     if (inside(32, 360, 344, 65)) return 'music-more-tracks'
     if (inside(392, 360, 344, 65)) return 'music-folders'
-    if (inside(32, 435, 704, 42)) return 'music'
+    if (inside(32, 435, 224, 42)) return 'music'
+    if (inside(272, 435, 224, 42)) return 'music-search'
+    if (inside(512, 435, 224, 42)) return 'music-playlists'
     return null
   }
   if (page === 'music-folders') {
@@ -113,7 +120,16 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 435, 704, 42)) return 'music-browse'
     return null
   }
-  if (page === 'media-search') {
+  if (page === 'music-playlists') {
+    if (inside(32, 200, 344, 65)) return 'playlist-next'
+    if (inside(392, 200, 344, 65)) return 'playlist-refresh'
+    if (inside(32, 280, 344, 65)) return 'playlist-load'
+    if (inside(392, 280, 344, 65)) return 'playlist-replace'
+    if (inside(32, 360, 704, 65)) return 'music-name'
+    if (inside(32, 435, 704, 42)) return 'music-browse'
+    return null
+  }
+  if (page === 'media-search' || page === 'music-search' || page === 'music-name') {
     for (let row = 0; row < MEDIA_SEARCH_ROWS.length; row++) {
       for (let col = 0; col < MEDIA_SEARCH_ROWS[row]!.length; col++) {
         if (inside(32 + 71 * col, 210 + 52 * row, 65, 46))
@@ -124,7 +140,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(208, 422, 168, 50)) return 'search-backspace'
     if (inside(384, 422, 168, 50)) return 'search-clear'
     if (inside(560, 422, 176, 50)) return 'search-submit'
-    if (inside(560, 158, 176, 42)) return 'media-host'
+    if (inside(560, 158, 176, 42)) return page === 'media-search' ? 'media-host' : page === 'music-search' ? 'music-browse' : 'music-playlists'
     return null
   }
   if (page === 'media-host') {

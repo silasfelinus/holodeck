@@ -2,7 +2,8 @@ import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
 import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
 import type { MusicPreferences } from './musicPreferences'
-import type { MusicTabletAction, MusicBrowseAction, MusicTabletState } from './toolkitState'
+import { editMediaSearch } from './toolkitState'
+import type { MusicTabletAction, MusicBrowseAction, MusicTabletState, MediaSearchKey } from './toolkitState'
 
 type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
@@ -49,6 +50,8 @@ export class MusicPanel {
   private actorId?: number
   private playlistGeneration = 0
   private playlistBusy = false
+  private searchDraft = ''
+  private nameDraft = ''
   private playlistView?: PlaylistView
   private playlistSelect = element<HTMLSelectElement>('playlists')
   private playlistName = element<HTMLInputElement>('playlist-name')
@@ -156,6 +159,15 @@ export class MusicPanel {
       track: ready ? this.tracks[this.candidate]?.name ?? '' : '',
       queueCount: ready ? this.queue.length : 0,
       grouping: ready ? this.groupBy ?? 'folder' : 'folder',
+      playlist: ready ? this.playlistSelect.selectedOptions[0]?.textContent ?? '' : '',
+      playlistStatus: ready ? this.playlistStatus.textContent ?? '' : '',
+      searchDraft: ready ? this.searchDraft : '', nameDraft: ready ? this.nameDraft : '',
+      'playlist-next': ready && !this.playlistSelect.disabled,
+      'playlist-refresh': ready && !this.playlistRefresh.disabled,
+      'playlist-load': ready && !this.playlistLoad.disabled,
+      'playlist-replace': ready && !this.playlistReplace.disabled,
+      'playlist-name': ready && !this.playlistName.disabled && this.queue.length > 0 && (this.playlistView?.playlists.length ?? 20) < 20,
+      'music-search-start': ready && !this.search.disabled,
       'music-grouping': ready && !this.grouping.disabled && !this.folderBusy,
       'music-library': ready && !this.folderBusy && !this.libraries.disabled && this.libraries.options.length > 1,
       'music-folder': ready && !this.folderBusy && !this.folders.disabled && this.folders.options.length > 1,
@@ -178,7 +190,16 @@ export class MusicPanel {
 
   activate(action: MusicTabletAction | MusicBrowseAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'music-play') this.play.click()
+    if (action === 'playlist-next') {
+      const options = this.playlistSelect.options
+      this.playlistSelect.selectedIndex = this.playlistSelect.selectedIndex >= options.length - 1 ? 1 : this.playlistSelect.selectedIndex + 1
+      this.playlistSelect.dispatchEvent(new Event('change'))
+    } else if (action === 'playlist-refresh') this.playlistRefresh.click()
+    else if (action === 'playlist-load') this.playlistLoad.click()
+    else if (action === 'playlist-replace') this.playlistReplace.click()
+    else if (action === 'playlist-name') this.nameDraft = this.playlistName.value.slice(0, 80)
+    else if (action === 'music-search-start') this.searchDraft = this.query.value.slice(0, 120)
+    else if (action === 'music-play') this.play.click()
     else if (action === 'music-previous') this.previous.click()
     else if (action === 'music-next') this.next.click()
     else if (action === 'music-mute') this.audio.muted = !this.audio.muted
@@ -201,6 +222,20 @@ export class MusicPanel {
       const delta = action === 'music-back' ? -15 : 15
       this.audio.currentTime = Math.max(0, Math.min(this.audio.duration, this.audio.currentTime + delta))
     }
+  }
+
+  editText(mode: 'search' | 'name', key: MediaSearchKey) {
+    if (!this.snapshot()[mode === 'name' ? 'playlist-name' : 'music-search-start']) return
+    if (mode === 'name') {
+      if (key === 'submit') {
+        this.playlistName.value = this.nameDraft.trim()
+        this.controls()
+        if (!this.playlistSave.disabled) this.playlistSave.click()
+      } else this.nameDraft = editMediaSearch(this.nameDraft, key, 80)
+    } else if (key === 'submit') {
+      this.query.value = this.searchDraft
+      this.search.click()
+    } else this.searchDraft = editMediaSearch(this.searchDraft, key)
   }
 
   private message(value: string) { this.status.textContent = value }
@@ -246,7 +281,7 @@ export class MusicPanel {
       this.playlistGeneration++
       this.playlistBusy = false; this.playlistView = undefined
       this.playlistSelect.replaceChildren(new Option('Saved playlists', ''))
-      this.playlistName.value = ''; this.playlistStatus.textContent = 'Private playlists'
+      this.playlistName.value = ''; this.searchDraft = ''; this.nameDraft = ''; this.playlistStatus.textContent = 'Private playlists'
       this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
       this.grouping.value = 'folder'
@@ -430,7 +465,7 @@ export class MusicPanel {
       const saved = this.parsePlaylists(await response.json())
       if (generation !== this.playlistGeneration || !this.available) return
       this.showPlaylists(saved, list.id)
-      this.playlistName.value = ''
+      this.playlistName.value = ''; this.nameDraft = ''
       this.playlistStatus.textContent = 'Saved ' + name
     } catch {
       if (generation === this.playlistGeneration) {
