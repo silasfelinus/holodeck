@@ -1,4 +1,5 @@
 import { editMediaSearch } from './toolkitState'
+import { RoomAudioMix, DEFAULT_ROOM_VOLUME, roomVolume } from './roomAudioMix'
 import type { MediaSearchKey } from './toolkitState'
 import { MediaPlayback } from './mediaPlayback'
 import type { MediaTabletAction, MediaTabletState } from './toolkitState'
@@ -59,6 +60,12 @@ export class SharedMediaPanel {
   private seek = el<HTMLButtonElement>('seek')
   private position = el<HTMLInputElement>('position')
   private mute = el<HTMLInputElement>('mute')
+  private volume = el<HTMLInputElement>('volume')
+  private duck = el<HTMLInputElement>('duck')
+  private mixStatus = el('mix-status')
+  private mixer = new RoomAudioMix()
+  private speechActive = false
+  private ducked = false
   private enable = el<HTMLButtonElement>('enable')
   private transfer = el<HTMLButtonElement>('transfer')
   private target = el<HTMLSelectElement>('target')
@@ -71,6 +78,9 @@ export class SharedMediaPanel {
     this.video.preload = 'metadata'
     this.video.muted = true
     this.mute.checked = true
+    this.volume.value = String(DEFAULT_ROOM_VOLUME)
+    this.video.volume = DEFAULT_ROOM_VOLUME
+    this.duck.checked = true
     this.libraries.addEventListener('change', () => { void this.browse(false) })
     this.kind.addEventListener('change', () => { void this.browse(false) })
     this.search.addEventListener('click', () => { void this.browse(false) })
@@ -116,6 +126,8 @@ export class SharedMediaPanel {
       this.clearTargets('Transfer requested')
     })
     this.mute.addEventListener('change', () => { this.video.muted = this.mute.checked })
+    this.volume.addEventListener('input', () => this.updateMix(this.speechActive))
+    this.duck.addEventListener('change', () => this.updateMix(this.speechActive))
     this.enable.addEventListener('click', () => { void this.align(true) })
     this.video.addEventListener('loadedmetadata', () => { void this.align() })
     this.video.addEventListener('canplay', () => { void this.align() })
@@ -134,6 +146,10 @@ export class SharedMediaPanel {
     const items = browsing && !this.items.disabled && Array.from(this.items.options).some(option => opaque.test(option.value))
     const seekable = !this.seek.disabled && !!this.state && this.clock.now(performance.now()) !== undefined
     return { status: this.status.textContent ?? '', muted: this.mute.checked,
+      volume: roomVolume(this.volume.valueAsNumber), ducking: this.duck.checked, ducked: this.ducked,
+      'room-volume-down': !this.volume.disabled && this.volume.valueAsNumber > 0,
+      'room-volume-up': !this.volume.disabled && this.volume.valueAsNumber < 1,
+      'room-duck': !this.duck.disabled,
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
       library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
       kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
@@ -156,7 +172,12 @@ export class SharedMediaPanel {
   }
   activate(action: MediaTabletAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
+    if (action === 'room-volume-down' || action === 'room-volume-up') {
+      const delta = action === 'room-volume-up' ? 0.1 : -0.1
+      this.volume.value = String(roomVolume(Math.round((this.volume.valueAsNumber + delta) * 100) / 100))
+      this.updateMix(this.speechActive)
+    } else if (action === 'room-duck') this.duck.click()
+    else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
     else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
     else if (action === 'host-previous') cycle(this.items, -1)
@@ -186,6 +207,15 @@ export class SharedMediaPanel {
       this.search.click()
     } else this.searchDraft = editMediaSearch(this.searchDraft, key)
   }
+  updateMix(speechActive: boolean) {
+    this.speechActive = speechActive
+    const enabled = this.duck.checked && !!this.state && this.state.kind !== 'image' && !this.video.muted
+    const result = this.mixer.update(this.volume.valueAsNumber, enabled, speechActive, performance.now())
+    this.ducked = result.ducked
+    if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
+    const message = this.ducked ? 'Voice active · room audio reduced' : 'Local room volume only'
+    if (this.mixStatus.textContent !== message) this.mixStatus.textContent = message
+  }
   private message(value: string) { this.status.textContent = value }
   private clearTargets(label = 'Refresh eligible members') {
     this.target.replaceChildren(new Option(label, ''))
@@ -200,6 +230,9 @@ export class SharedMediaPanel {
   reset() {
     this.clearMedia()
     this.self = undefined; this.canHost = false
+    this.mute.checked = true; this.video.muted = true
+    this.volume.value = String(DEFAULT_ROOM_VOLUME); this.duck.checked = true
+    this.mixer.reset(); this.updateMix(false)
     this.browseEpoch++
     this.libraries.replaceChildren(new Option('Library', ''))
     this.items.replaceChildren(new Option('Select media', ''))
@@ -219,6 +252,8 @@ export class SharedMediaPanel {
     this.playback = undefined
     if (playback) void playback.close().catch(() => {})
     this.state = undefined; this.invitation = undefined; this.accepted = this.pending = false
+    this.mute.checked = true; this.video.muted = true
+    this.mixer.reset(); this.updateMix(false)
     this.clearTargets()
     this.title.textContent = 'No shared session'
     this.controls()
@@ -343,7 +378,8 @@ export class SharedMediaPanel {
     this.target.disabled = !host || this.target.options.length < 2
     this.transfer.disabled = !host || !/^[0-9a-f]{32}$/.test(this.target.value)
     this.enable.disabled = !active || this.state?.kind === 'image'
-    this.mute.disabled = !active
+    this.mute.disabled = !active || this.state?.kind === 'image'
+    this.volume.disabled = this.duck.disabled = this.mute.disabled
   }
   private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth

@@ -154,7 +154,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
@@ -191,8 +191,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.muted ? 'Unmute' : 'Mute', 392, 360, 344, 65, false, !controls?.mute)
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
-        button('Personal music', 32, 435, 344, 42)
-        button('Browse / host', 392, 435, 344, 42)
+        button('Personal music', 32, 435, 224, 42)
+        button('Room mix', 272, 435, 224, 42)
+        button('Browse / host', 512, 435, 224, 42)
+      } else if (state.page === 'media-mix') {
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText('Room volume: ' + Math.round((controls?.volume ?? 0) * 100) + '%', 32, 173, 704)
+        context.font = '20px sans-serif'
+        context.fillText(controls?.ducked ? 'Voice active · room audio reduced' : 'Local room audio only', 32, 195, 704)
+        button('Volume −10%', 32, 200, 344, 65, false, !controls?.['room-volume-down'])
+        button('Volume +10%', 392, 200, 344, 65, false, !controls?.['room-volume-up'])
+        button('Voice ducking: ' + (controls?.ducking ? 'on' : 'off'), 32, 280, 344, 65, controls?.ducking, !controls?.['room-duck'])
+        button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.mute)
+        button('← Shared media', 32, 435, 704, 42)
       } else if (state.page === 'media-search' || state.page === 'music-search' || state.page === 'music-name') {
         const controls = media?.snapshot()
         const personal = music?.snapshot()
@@ -396,7 +410,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
-      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
@@ -479,7 +493,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
           }
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings') state.page = action
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()
