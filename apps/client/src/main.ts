@@ -669,7 +669,7 @@ async function start() {
         head: toPose(camera.position, camera.rotationQuaternion ?? Quaternion.FromEulerVector(camera.rotation)),
         left: null, right: null,
       }
-      voice.updateListener(pose.head.position)
+      voice.updateListener(pose.head)
       connection.sendPose(pose)
     } else voice.updateListener(null)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)

@@ -1,11 +1,17 @@
 import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/scene-protocol/voice'
 import type { PresenceFrame } from '../../../packages/scene-protocol/presence'
-import type { Vec3 } from '../../../packages/scene-protocol/index'
-import { proximityVolume } from './voiceProximity'
+import type { Pose, Vec3 } from '../../../packages/scene-protocol/index'
+import { directionalPan, proximityVolume } from './voiceProximity'
 import { XRVoiceGate } from './xrVoiceGate'
 import { microphoneState } from './micState'
 
-type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number }
+type DirectionalGraph = {
+  source: MediaStreamAudioSourceNode
+  pan: StereoPannerNode
+  output: MediaStreamAudioDestinationNode
+}
+type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number
+  received?: MediaStream; directional?: DirectionalGraph; directionUnavailable?: boolean }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
 // Opted-in participants use local ICE only. No external STUN/TURN, recording,
@@ -35,7 +41,8 @@ export class VoicePanel {
   private muted = false
   private peerNumber = 0
   private proximity = el<HTMLInputElement>('voice-proximity')
-  private listener: Vec3 | null = null
+  private listener: Pose | null = null
+  private audioContext?: AudioContext
   private positions = new Map<string, Vec3>()
   private presenceSelf?: string
   private poseAt = -Infinity
@@ -82,7 +89,10 @@ export class VoicePanel {
       }
       this.update()
     })
-    this.proximity.addEventListener('change', () => this.mix())
+    this.proximity.addEventListener('change', () => {
+      if (this.proximity.checked && this.self) this.enableDirectional()
+      this.mix()
+    })
     this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
   }
@@ -225,11 +235,11 @@ export class VoicePanel {
     for (const player of frame?.players ?? []) this.positions.set(player.id, player.pose.head.position)
     this.mix()
   }
-  updateListener(position: Vec3 | null) {
-    if (!position && !this.listener) return
-    this.listener = position
+  updateListener(pose: Pose | null) {
+    if (!pose && !this.listener) return
+    this.listener = pose
     const now = performance.now()
-    if (now < this.nextMix && position) return
+    if (now < this.nextMix && pose) return
     this.nextMix = now + 100
     this.mix()
   }
@@ -237,10 +247,70 @@ export class VoicePanel {
     if (!this.remotes.size || !this.volumeSupported) return
     const valid = !document.hidden && !!this.self && this.self === this.presenceSelf && performance.now() - this.poseAt <= 1500
     for (const [id, remote] of this.remotes) {
+      const listener = valid ? this.listener : null
+      const position = this.positions.get(id) ?? null
       remote.audio.volume = this.proximity.checked
-        ? proximityVolume(valid ? this.listener : null, this.positions.get(id) ?? null)
+        ? proximityVolume(listener?.position ?? null, position)
         : 1
+      this.mixDirectional(remote, this.proximity.checked, directionalPan(listener, position))
     }
+  }
+  private enableDirectional() {
+    // A listening preference activated by the user's checkbox, not an extra
+    // microphone permission. The graph never connects to context.destination.
+    try {
+      if (typeof AudioContext === 'undefined' || !AudioContext.prototype.createStereoPanner) return
+      const context = this.audioContext ??= new AudioContext()
+      if (context.state !== 'running') void context.resume().then(() => {
+        if (this.audioContext === context) this.mix()
+      }).catch(() => {})
+    } catch { /* distance-only fallback */ }
+  }
+  private mixDirectional(remote: Remote, enabled: boolean, pan: number) {
+    const context = this.audioContext
+    if (!enabled || context?.state !== 'running') {
+      if (remote.directional) {
+        this.disposeDirectional(remote)
+        remote.audio.srcObject = remote.received ?? null
+        this.applyMute(remote)
+      }
+      return
+    }
+    if (!remote.received || remote.directionUnavailable) return
+    if (!remote.directional) {
+      let source: MediaStreamAudioSourceNode | undefined
+      let panner: StereoPannerNode | undefined
+      let output: MediaStreamAudioDestinationNode | undefined
+      try {
+        source = context.createMediaStreamSource(remote.received)
+        panner = context.createStereoPanner()
+        output = context.createMediaStreamDestination()
+        panner.pan.value = pan
+        source.connect(panner)
+        panner.connect(output)
+        remote.directional = { source, pan: panner, output }
+        // Reuse the already authorized and sink-routed element. No second
+        // playback destination, recording, or bypass of peer/global mute.
+        remote.audio.srcObject = output.stream
+        this.applyMute(remote)
+      } catch {
+        source?.disconnect(); panner?.disconnect()
+        output?.stream.getTracks().forEach(track => track.stop())
+        remote.directional = undefined
+        remote.directionUnavailable = true
+        remote.audio.srcObject = remote.received
+        this.applyMute(remote)
+      }
+    } else {
+      remote.directional.pan.pan.setTargetAtTime(pan, context.currentTime, 0.04)
+    }
+  }
+  private disposeDirectional(remote: Remote) {
+    const graph = remote.directional
+    if (!graph) return
+    remote.directional = undefined
+    graph.source.disconnect(); graph.pan.disconnect()
+    graph.output.stream.getTracks().forEach(track => track.stop())
   }
   private applyMute(remote: Remote) {
     remote.audio.muted = this.muted || remote.muted || !remote.outputReady
@@ -254,6 +324,8 @@ export class VoicePanel {
     remote.connection.onconnectionstatechange = null
     remote.connection.ontrack = null
     remote.connection.close()
+    this.disposeDirectional(remote)
+    remote.received = undefined
     remote.audio.pause(); remote.audio.srcObject = null; remote.control.remove()
   }
   private stop(notify: boolean) {
@@ -267,6 +339,9 @@ export class VoicePanel {
     this.stream?.getTracks().forEach(track => { track.enabled = false; track.stop() })
     this.stream = undefined
     for (const id of [...this.remotes.keys()]) this.closePeer(id)
+    const context = this.audioContext
+    this.audioContext = undefined
+    if (context) void context.close().catch(() => {})
     this.roster.clear(); this.muted = false; this.peerNumber = 0
     this.proximity.checked = false
     this.panel.dataset.talking = 'false'
@@ -322,7 +397,11 @@ export class VoicePanel {
     for (const track of this.stream.getAudioTracks()) connection.addTrack(track, this.stream)
     connection.ontrack = event => {
       if (event.track.kind !== 'audio' || this.remotes.get(id) !== remote) return
-      audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
+      this.disposeDirectional(remote)
+      remote.directionUnavailable = false
+      remote.received = event.streams[0] ?? new MediaStream([event.track])
+      audio.srcObject = remote.received
+      this.mix()
       if (output) void this.routeOutput(id, remote, output)
       else this.applyMute(remote)
     }
