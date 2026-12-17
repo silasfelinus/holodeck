@@ -47,3 +47,22 @@ rather than the controller button alone. Active means capture is enabled, not
 proof of peer reception. No audio samples, network state, scene persistence,
 or additional microphone access. Hidden outside immersive room view. Real
 headset readability and placement still need physical validation.
+
+## Optional local peer captions (desktop first)
+
+An explicit per-peer Local captions action uses an already received audio
+track only. Initial support is restricted to desktop Chromium 142+ with
+SpeechRecognition.available and processLocally, and an already installed
+English (en-US) language pack. Require the local flag before start(track);
+no implicit download, cloud fallback, extra microphone capture, transcript
+history, room broadcast or automatic recognition restart. Unsupported
+browsers (including Quest until independently verified) leave this action
+disabled. One peer/one recognition at a time, final text only, bounded to 240
+characters, displayed as literal local text. Stop, mute, inaudible output,
+track replacement, peer removal, disconnect or hidden page invalidate late
+results and clear the caption. The last final result remains until scope loss
+or explicit stop/new selection. No claim that real speech recognition or
+physical XR captions are verified by synthetic tests. Browser API references:
+https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/start
+https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally
+https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static
