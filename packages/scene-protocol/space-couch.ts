@@ -64,7 +64,7 @@ export function presentVoyageFixture(value: unknown, reducedMotion: boolean) {
   if (Object.keys(row).length !== keys.length || keys.some(k => !Object.hasOwn(row, k)) ||
       (row.mode !== 'classic' && row.mode !== 'expedition') ||
       !Number.isSafeInteger(row.revision) || Number(row.revision) < 0 ||
-      !['idle', 'encounter', 'outfit'].includes(String(row.cue)) ||
+      (row.cue !== 'idle' && row.cue !== 'encounter' && row.cue !== 'outfit') ||
       !Number.isSafeInteger(row.occupiedSeats) || Number(row.occupiedSeats) < 0 ||
       Number(row.occupiedSeats) > 4) throw Error('Invalid fixture')
   return { modeLabel: row.mode === 'classic' ? 'Classic Solo' : 'Expedition',
