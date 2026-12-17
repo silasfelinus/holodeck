@@ -1,0 +1,5 @@
+# Compatible audio verification
+
+The client-build workflow already provisions FFmpeg for synthetic browser video. It now also invokes the production audio converter against generated WAV, FLAC, Vorbis, Opus, AAC and fragmented M4A fixtures, decodes the output back to PCM and checks bounded duration and non-silent samples. Tests reject malformed media, unsupported MIME, cancellation and oversize input. No new installation, dependency or private media is required outside existing CI.
+
+Run with `HOLODECK_TEST_FFMPEG=/usr/bin/ffmpeg node --test test/ffmpeg-audio-proof.test.ts` in an isolated Linux test environment with FFmpeg installed. The binary tests skip in the bootstrap job, but run explicitly after the browser job installs FFmpeg. Windows/operator binary provisioning and physical Quest playback are separate evidence gates. Pipe-only conversion can reject containers requiring seekable input (including some M4A layouts); direct playback remains preferred and unsupported inputs fail closed.
