@@ -25,9 +25,10 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     if (url.pathname === '/media/libraries' && !url.search) {
       json(res, 200, await catalog.libraryView(bearer)); return
     }
-    const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders)$/.exec(url.pathname)
+    const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders|groups)$/.exec(url.pathname)
     if (list) {
-      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision'] : ['offset', 'limit', 'revision', 'parentId']
+      const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision', 'groupBy', 'groupId'] :
+        list[2] === 'groups' ? ['offset', 'limit', 'revision', 'by'] : ['offset', 'limit', 'revision', 'parentId']
       for (const key of url.searchParams.keys()) {
         if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
       }
@@ -35,6 +36,11 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       const limit = number(url.searchParams.get('limit'), 50)
       if (limit < 1 || limit > 100) throw new MediaAccessError()
       const revision = url.searchParams.get('revision') ?? undefined
+      if (list[2] === 'groups') {
+        const by = url.searchParams.get('by')
+        if (by !== 'artist' && by !== 'album') throw new MediaAccessError()
+        json(res, 200, await catalog.musicGroups(bearer, list[1]!, by, offset, limit, revision)); return
+      }
       if (list[2] === 'folders') {
         json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit, revision, url.searchParams.get('parentId') ?? undefined)); return
       }
@@ -42,7 +48,10 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video') throw new MediaAccessError()
       const recursive = url.searchParams.get('recursive')
       if (recursive !== null && recursive !== 'true' && recursive !== 'false') throw new MediaAccessError()
+      const groupBy = url.searchParams.get('groupBy')
+      if (groupBy !== null && groupBy !== 'artist' && groupBy !== 'album') throw new MediaAccessError()
       json(res, 200, await catalog.browse(bearer, list[1]!, { offset, limit,
+        groupBy: groupBy ?? undefined, groupId: url.searchParams.get('groupId') ?? undefined,
         kind: kind ?? undefined, folderId: url.searchParams.get('folderId') ?? undefined,
         recursive: recursive === null ? undefined : recursive === 'true',
         query: url.searchParams.get('query') ?? undefined, revision }))

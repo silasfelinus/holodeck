@@ -32,6 +32,8 @@ type RootConfig = {
 type Library = { id: string; label: string; kinds: Kind[] }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata }
 type Folder = { id: string; name: string; parentId: string | null }
+type GroupBy = 'artist' | 'album'
+type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number }
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
@@ -246,9 +248,45 @@ export class PrivateMediaCatalog {
     })
   }
 
+  #musicGroup(root: Root, item: Item, by: GroupBy) {
+    if (item.kind !== 'audio') return undefined
+    const value = item.metadata?.[by]
+    if (!value) return undefined
+    const artist = by === 'album' ? item.metadata?.artist ?? '' : ''
+    const normalize = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+    const id = createHmac('sha256', this.#key).update(JSON.stringify([
+      'music-group', root.id, by, normalize(value), normalize(artist),
+    ])).digest('hex')
+    return { id, name: artist ? value + ' · ' + artist : value }
+  }
+
+  async musicGroups(bearer: string, libraryId: string, by: GroupBy,
+    offset = 0, limit = 50, revision?: string) {
+    const root = await this.#root(bearer, libraryId)
+    if (!root.kinds.includes('audio') || (by !== 'artist' && by !== 'album')) forbidden()
+    boundedInteger(offset, 0, this.#maxEntries)
+    boundedInteger(limit, 1, 100)
+    if (revision !== undefined && !opaqueId(revision)) forbidden()
+    const catalog = await this.#scan(root)
+    if (revision !== undefined && revision !== catalog.revision) throw new MediaRevisionError()
+    const groups = new Map<string, MusicGroup>()
+    for (const item of catalog.items) {
+      const group = this.#musicGroup(root, item, by)
+      if (!group) continue
+      const existing = groups.get(group.id)
+      if (existing) existing.count++
+      else groups.set(group.id, { ...group, count: 1 })
+    }
+    const sorted = [...groups.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id))
+    await this.#root(bearer, libraryId)
+    return { revision: catalog.revision, groups: sorted.slice(offset, offset + limit),
+      total: sorted.length, nextOffset: offset + limit < sorted.length ? offset + limit : null }
+  }
+
   async browse(bearer: string, libraryId: string, options: {
     offset?: number; limit?: number; kind?: Kind; folderId?: string;
-    recursive?: boolean; query?: string; revision?: string
+    recursive?: boolean; query?: string; revision?: string; groupBy?: GroupBy; groupId?: string
   } = {}) {
     const root = await this.#root(bearer, libraryId)
     const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
@@ -262,11 +300,17 @@ export class PrivateMediaCatalog {
     // Revocation may occur while a slow directory scan is in progress.
     await this.#root(bearer, libraryId)
     if (options.revision !== undefined && options.revision !== catalog.revision) throw new MediaRevisionError()
+    if (options.groupBy !== undefined || options.groupId !== undefined) {
+      if ((options.groupBy !== 'artist' && options.groupBy !== 'album') || !opaqueId(options.groupId) ||
+          options.kind !== 'audio' || options.folderId !== undefined || options.revision === undefined ||
+          !catalog.items.some(item => this.#musicGroup(root, item, options.groupBy!)?.id === options.groupId)) forbidden()
+    }
     const folderPath = options.folderId === undefined ? undefined : catalog.folderPaths.get(options.folderId)
     if (options.folderId !== undefined && folderPath === undefined) forbidden()
     const query = options.query?.normalize('NFKC').toLowerCase().trim()
     const items = catalog.items.filter(item => {
       if (options.kind && item.kind !== options.kind) return false
+      if (options.groupBy && this.#musicGroup(root, item, options.groupBy)?.id !== options.groupId) return false
       if (query && ![item.name, item.metadata?.title, item.metadata?.artist, item.metadata?.album]
         .some(value => value?.normalize('NFKC').toLowerCase().includes(query))) return false
       if (folderPath === undefined) return true

@@ -208,3 +208,30 @@ test('FLAC comment tags share the authorized music search and stable item contra
     await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('revisioned music groups separate same-name albums by artist, omit missing tags and deny unauthorized access', async () => {
+  const f = await fixture()
+  try {
+    for (const [file, artist] of [['a.mp3', 'Choir A'], ['b.mp3', 'Choir B'], ['c.mp3', 'Choir A']]) {
+      const tag = Buffer.alloc(128)
+      tag.write('TAG'); tag.write(file, 3); tag.write(artist, 33); tag.write('Night', 63)
+      await writeFile(join(f.pc, 'music', file), Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), tag]))
+    }
+    const catalog = await PrivateMediaCatalog.create(f.options)
+    const first = await catalog.musicGroups('1', 'music', 'album', 0, 1)
+    assert.equal(first.total, 2); assert.equal(first.nextOffset, 1)
+    const second = await catalog.musicGroups('1', 'music', 'album', 1, 1, first.revision)
+    assert.notEqual(first.groups[0].id, second.groups[0].id)
+    const artists = await catalog.musicGroups('1', 'music', 'artist')
+    assert.deepEqual(artists.groups.map(group => [group.name, group.count]), [['Choir A', 2], ['Choir B', 1]])
+    const album = first.groups[0]
+    const tracks = await catalog.browse('1', 'music', { kind: 'audio', groupBy: 'album', groupId: album.id, revision: first.revision })
+    assert.equal(tracks.total, album.count)
+    await assert.rejects(catalog.browse('1', 'music', { kind: 'audio', groupBy: 'artist', groupId: album.id, revision: first.revision }), /Media unavailable/)
+    await assert.rejects(catalog.musicGroups('2', 'music', 'album'), /Media unavailable/)
+    await assert.rejects(catalog.musicGroups('1', 'music', 'album', 0, 1, 'a'.repeat(64)))
+    f.live.delete(1)
+    await assert.rejects(catalog.musicGroups('1', 'music', 'album'), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
