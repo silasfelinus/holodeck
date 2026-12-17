@@ -73,5 +73,11 @@ bounded straight-line route of at most eight steps. Each step has a fresh
 lease and authoritative revision; the client waits 350 ms between confirmed
 steps and stops on rejection, unrelated revision, disconnect, hidden page,
 XR exit or explicit stop. A submitted step may finish after stop; no new
-step is sent. Ordinary placement stays separate. No automatic following,
-navmesh, obstacle detours or real skeleton animation yet.
+step is sent. Ordinary placement stays separate. Follow me explicitly
+targets only the requesting client's current local head position, sampled
+again after each confirmed step. It stops within the conservative personal
+space radius (at least two metres) or after the same eight-step budget;
+there is no indefinite background tracking, remote-player targeting,
+navmesh, obstacle detours or real skeleton animation yet. The flat control
+is usable before entering XR; native immersive toolkit activation remains
+separate. Existing room membership, leases and collision checks still apply.

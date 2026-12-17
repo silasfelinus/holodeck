@@ -16,7 +16,7 @@ export function boundedCharacterStep(start: Vec3, target: Vec3): Vec3 | null {
 
 export const MAX_WALK_STEPS = 8
 
-// A chosen destination never follows a changing peer pose.
+// Fixed destinations and local-player follow share the same bounded step planner.
 export function nextWalkStep(snapshot: Snapshot, objectId: string, target: Vec3, remaining: number):
   { kind: 'step'; position: Vec3 } | { kind: 'arrived' | 'limit' | 'invalid' } {
   const object = snapshot.scene.objects.find(candidate => candidate.id === objectId)
@@ -29,4 +29,22 @@ export function nextWalkStep(snapshot: Snapshot, objectId: string, target: Vec3,
   if (remaining <= 0) return { kind: 'limit' }
   const step = boundedCharacterStep(start, target)
   return step ? { kind: 'step', position: step } : { kind: 'invalid' }
+}
+
+export function nextFollowStep(snapshot: Snapshot, objectId: string, player: Vec3 | null, remaining: number):
+  ReturnType<typeof nextWalkStep> {
+  const object = snapshot.scene.objects.find(candidate => candidate.id === objectId)
+  if (!object || object.kind !== 'character' || object.characterId === null ||
+      !object.collision || object.interaction !== 'move' || !player ||
+      player.some(value => !Number.isFinite(value) || Math.abs(value) > 1000)) return { kind: 'invalid' }
+  const start = object.transform.position
+  // Leave room for the conservative collision proxy and the human player.
+  const separation = Math.max(2, Math.hypot(...object.transform.scale) * 0.8 + 0.7)
+  const dx = player[0] - start[0]
+  const dz = player[2] - start[2]
+  const distance = Math.hypot(dx, dz)
+  if (distance <= separation + 0.05) return { kind: 'arrived' }
+  const fraction = (distance - separation) / distance
+  return nextWalkStep(snapshot, objectId,
+    [start[0] + dx * fraction, start[1], start[2] + dz * fraction], remaining)
 }
