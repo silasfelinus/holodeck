@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { open, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildHunyuanPrompt } from './hunyuan-workflow.mjs'
+import { buildHunyuanPrompt, loadHunyuanSchema } from './hunyuan-workflow.mjs'
 import { inspectCandidate } from './mesh-candidate.mjs'
 
 function requireThat(ok, message) {
@@ -38,13 +38,13 @@ async function setup(request, config) {
   const marker = join(journalRoot, request.jobId + '.submitting.json')
   const receipt = join(journalRoot, request.jobId + '.prompt.json')
   const fetcher = config.fetchImpl ?? fetch
-  async function api(path, body) {
+  async function api(path, body, timeout = 30_000) {
     const response = await fetcher(endpoint.origin + path, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : {
         body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
       }),
-      redirect: 'error', signal: AbortSignal.timeout(30_000),
+      redirect: 'error', signal: AbortSignal.timeout(timeout),
     })
     requireThat(response.ok, 'ComfyUI HTTP ' + response.status + ' on ' + path)
     return response.json()
@@ -81,7 +81,7 @@ export async function submitMeshCandidate(request, config) {
   const saved = await readOptional(ctx.receipt)
   if (saved) return assertReceipt(saved, ctx.key, request)
   requireThat(!(await readOptional(ctx.marker)), 'Mesh submission uncertain; reconcile before retry')
-  const plan = buildHunyuanPrompt(request, await ctx.api('/object_info'))
+  const plan = buildHunyuanPrompt(request, await loadHunyuanSchema(request.profile, ctx.api))
   const outputDir = join(ctx.outputRoot, 'holodeck', 'benchmark', request.jobId)
   try {
     await stat(outputDir)

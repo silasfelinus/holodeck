@@ -86,3 +86,30 @@ export function buildHunyuanPrompt({ profile, reference, jobId, seed }, info) {
     outputNode: '11', outputPrefix: graph['11'].inputs.filename_prefix, prompt: graph,
     outputKind: 'geometry-only', requiresGpuLease: true }
 }
+
+
+// Query only the local nodes used by this profile, never the complete registry.
+// The caller provides the bounded loopback transport. No submission is performed.
+export async function loadHunyuanSchema(profile, api) {
+  requireThat(Object.hasOwn(profiles, profile), 'Unknown local mesh profile')
+  const multi = profiles[profile].multi
+  const nodes = ['ImageOnlyCheckpointLoader', 'LoadImage', 'CLIPVisionEncode',
+    multi ? 'Hunyuan3Dv2ConditioningMultiView' : 'Hunyuan3Dv2Conditioning',
+    'ModelSamplingAuraFlow', 'EmptyLatentHunyuan3Dv2',
+    ...(multi ? ['FluxGuidance'] : []), 'KSampler', 'VAEDecodeHunyuan3D',
+    'VoxelToMesh', 'SaveGLB']
+  const info = {}
+  // Leave time for the 30s prompt POST inside the relay's 90s child deadline.
+  const deadline = performance.now() + 55_000
+  for (const name of nodes) {
+    const remaining = Math.floor(deadline - performance.now())
+    requireThat(remaining > 0, 'Comfy schema deadline exceeded before ' + name)
+    let response
+    try { response = await api('/object_info/' + name, undefined, remaining) }
+    catch (error) { throw new Error('Comfy schema request failed for ' + name, { cause: error }) }
+    requireThat(response && Object.hasOwn(response, name) && response[name] &&
+      typeof response[name] === 'object', 'Unavailable local node: ' + name)
+    info[name] = response[name]
+  }
+  return info
+}
