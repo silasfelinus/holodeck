@@ -24,6 +24,7 @@ import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../pack
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
+import type { AudioConverter } from './audio-fallback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
@@ -42,6 +43,7 @@ type Options = {
   heartbeatMs?: number
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
+  audioConverter?: AudioConverter
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
 }
@@ -119,7 +121,7 @@ export function createRoomService(options: Options) {
   let mediaRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
-  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
 
@@ -447,7 +449,7 @@ export function createRoomService(options: Options) {
       res.writeHead(204); res.end(); return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
-        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/playback$/.test(url))) {
+        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible)$/.test(url))) {
       // Browser-native streams require the trusted HTTPS service. Plain
       // loopback remains usable for the bearer-authenticated metadata API.
       if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }

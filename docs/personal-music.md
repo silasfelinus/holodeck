@@ -174,3 +174,18 @@ The headset music Settings page exposes volume steps, mute, shuffle, repeat,
 and explicit account load/save using the same player and revision checks.
 Synthetic browser smoke exercises authenticated account save and restore.
 Physical headset verification remains outstanding.
+
+## Opt-in compatible audio
+
+Direct playback remains the default. When an audio codec is unsupported and
+an operator has explicitly configured an absolute existing FFmpeg executable
+via `HOLODECK_AUDIO_FFMPEG`, the private player offers **Try compatible audio**.
+The client never supplies a path, command or codec. The service reads at most
+32 MiB of authorized source bytes and converts to MP3 through a pipe-only,
+single-threaded local process, with a 12-second deadline and 16 MiB output
+cap. Only one conversion and two converted grants may exist at a time.
+No file cache, network input, artwork, shared-room conversion or paid fallback.
+The converted bytes remain tied to the original file revision, identity,
+origin and expiring cookie grant, including range requests and revocation.
+Absent configuration or on failure, direct playback remains unaffected.
+FFmpeg provisioning, real codec compatibility and physical hardware remain unverified.

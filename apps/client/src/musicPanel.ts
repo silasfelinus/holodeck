@@ -32,6 +32,8 @@ export class MusicPanel {
   private browseGeneration = 0
   private pending = false
   private playback?: MediaPlayback
+  private fallbackOffered = false
+  private compatibleRetry = false
   private renewal?: number
   private tracks: Track[] = []
   private candidate = 0
@@ -139,14 +141,20 @@ export class MusicPanel {
       if (this.playback) {
         if (this.audio.paused) void this.audio.play().catch(() => this.message('Press Play in the audio controls'))
         else this.audio.pause()
-      } else if (this.queue.length) void this.start(Math.max(0, this.cursor))
+      } else if (this.queue.length) void this.start(Math.max(0, this.cursor), this.compatibleRetry)
     })
     this.clear.addEventListener('click', () => {
       this.queue = []; this.cursor = -1; this.visited.clear(); this.stop(); this.renderQueue()
     })
     this.audio.addEventListener('ended', () => { if (this.playback) void this.advance(true) })
     this.audio.addEventListener('error', () => {
-      if (this.playback) { this.stop(); this.message('Track unavailable or unsupported by this browser') }
+      if (this.playback) {
+        const offer = this.fallbackOffered && (this.audio.error?.code === 3 || this.audio.error?.code === 4)
+        this.stop()
+        this.compatibleRetry = offer
+        this.message(offer ? 'Codec rejected. Press Try compatible audio to convert locally.' : 'Track unavailable or unsupported by this browser')
+        this.controls()
+      }
     })
     for (const event of ['play', 'pause', 'ended']) this.audio.addEventListener(event, () => this.controls())
     this.controls()
@@ -395,6 +403,7 @@ export class MusicPanel {
     window.clearTimeout(this.renewal)
     const playback = this.playback
     this.playback = undefined
+    this.fallbackOffered = false; this.compatibleRetry = false
     this.audio.pause()
     this.audio.removeAttribute('src')
     this.audio.load()
@@ -733,10 +742,10 @@ export class MusicPanel {
     this.playlistName.disabled = !editable
     this.playlistSave.disabled = !editable || !this.queue.length || !this.playlistName.value.trim() || (this.playlistView?.playlists.length ?? 20) >= 20
     this.playlistReplace.disabled = !editable || !this.queue.length || !this.playlistSelect.value
-    this.play.textContent = this.playback && !this.audio.paused ? 'Pause' : 'Play'
+    this.play.textContent = this.compatibleRetry ? 'Try compatible audio' : this.playback && !this.audio.paused ? 'Pause' : 'Play'
   }
 
-  private async start(index: number) {
+  private async start(index: number, compatible = false) {
     const track = this.queue[index]
     const credentials = this.credentials
     if (!track || !credentials || !this.available) return
@@ -745,24 +754,26 @@ export class MusicPanel {
     this.pending = true; this.cursor = index; this.visited.add(index); this.renderQueue()
     const playback = new MediaPlayback(credentials.origin, () => credentials.bearer)
     try {
-      this.message('Authorizing track…')
-      const grant = await playback.open(track.library, track.id)
+      this.message(compatible ? 'Preparing compatible audio…' : 'Authorizing track…')
+      const grant = await playback.open(track.library, track.id, compatible)
       if (generation !== this.generation || !this.available) { await playback.close().catch(() => {}); return }
       if (!grant.mime.startsWith('audio/') || !this.audio.canPlayType(grant.mime)) {
         await playback.close().catch(() => {})
-        this.message('Audio codec unsupported by this browser')
+        this.compatibleRetry = !compatible && grant.fallbackAvailable
+        this.message(this.compatibleRetry ? 'Codec unsupported. Press Try compatible audio to convert locally.' : 'Audio codec unsupported by this browser')
         return
       }
       this.playback = playback
+      this.fallbackOffered = !compatible && grant.fallbackAvailable
       this.title.textContent = track.name
       this.audio.src = grant.url
       this.scheduleRenewal(generation, playback, grant.expiresAt)
-      this.message('Personal listening · only you can hear this')
+      this.message(compatible ? 'Compatible audio · only you can hear this' : 'Personal listening · only you can hear this')
       await this.audio.play().catch(() => {
         if (generation === this.generation) this.message('Track ready; press Play')
       })
     } catch {
-      if (generation === this.generation) this.message('Track unavailable')
+      if (generation === this.generation) this.message(compatible ? 'Compatible audio unavailable; try another track' : 'Track unavailable')
     } finally {
       if (generation === this.generation) { this.pending = false; this.controls() }
     }
