@@ -60,7 +60,7 @@ async function setup(request, config) {
     if (!match) return undefined
     const query = new URLSearchParams({ filename: parts[2], subfolder: parts.slice(0, 2).join('/'), type: 'input' })
     const response = await fetcher(endpoint.origin + '/view?' + query, {
-      redirect: 'error', signal: AbortSignal.timeout(30_000),
+      redirect: 'error', signal: AbortSignal.timeout(4_000),
     })
     requireThat(response.ok && response.body, 'Staged reference unavailable in ComfyUI')
     const reader = response.body.getReader()
