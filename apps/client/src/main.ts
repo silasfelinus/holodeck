@@ -368,7 +368,9 @@ async function start() {
       camera.setTarget(camera.position.add(Vector3.TransformNormal(new Vector3(0, 0, 1), matrix)))
     }
   }
+  let characterIdentityCheck = 0
   function selectObject(id: string) {
+    const identityCheck = ++characterIdentityCheck
     const previous = selectedId
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
     const selected = current?.scene.objects.find(o => o.id === selectedId)
@@ -376,6 +378,18 @@ async function start() {
     followCharacter.disabled = characterWalk.disabled || !stopWalk.disabled
     if (characterWalk.disabled || previous !== selectedId) characterWalk.checked = false
     objectSelect.value = selectedId
+    // A name is requested only for the explicitly selected authorized NPC.
+    // Replace the generic label only while the same selection is current.
+    for (const option of objectSelect.options) if (option.value) option.text = option.value
+    if (selected?.kind === 'character' && selected.characterId !== null) {
+      const snapshot = current
+      const objectId = selected.id
+      void connection.characterIdentity(objectId, selected.characterId).then(name => {
+        if (!name || identityCheck !== characterIdentityCheck || current !== snapshot || selectedId !== objectId) return
+        const option = Array.from(objectSelect.options).find(o => o.value === objectId)
+        if (option) option.text = name + ' (preview)'
+      })
+    }
     toolkit.setSelected(selectedId)
     for (const button of shiftButtons) button.disabled = !selectedId
     for (const mesh of meshes) {

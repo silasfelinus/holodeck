@@ -189,6 +189,26 @@ export class RoomConnection {
     return { available, start: payload => request('sprint-start', payload), submit: payload => request('sprint-submit', payload), cancel: runId => request('sprint-cancel',{runId}), leaderboard: payload => request('sprint-leaderboard',payload), withdraw: payload => request('sprint-withdraw',payload) }
   }
 
+  async characterIdentity(objectId: string, characterId: number): Promise<string | null> {
+    const credentials = this.credentials, socket = this.socket, generation = this.generation, revision = this.revision
+    if (!credentials || !revision || !socket || socket.readyState !== WebSocket.OPEN) return null
+    try {
+      const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/character-identity', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseRoomRevision: revision, objectId }), credentials: 'omit',
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) return null
+      const data = await response.json()
+      if (this.generation !== generation || this.socket !== socket || socket.readyState !== WebSocket.OPEN ||
+          this.revision !== revision || data?.roomRevision !== revision || data.objectId !== objectId ||
+          data.characterId !== characterId || Object.keys(data).length !== 4 || typeof data.name !== 'string' ||
+          !data.name.trim() || data.name.length > 100 ||
+          /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(data.name)) return null
+      return data.name
+    } catch { return null }
+  }
+
   async authorizeCubeWorld(): Promise<boolean> {
     const credentials = this.credentials
     const socket = this.socket

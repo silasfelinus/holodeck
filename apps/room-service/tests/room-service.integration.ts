@@ -45,7 +45,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     version: 1, revision: actor, appearance: { body: 'default', skin: appearanceOverrides.get(actor) ?? (actor === 2 ? '#abcdef' : '#123456'),
       hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
   } })
-  if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
+  if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, name: 'Fixture character', isActive: true, isMature: false, personality: 'Private fixture' } })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
     success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
   })
@@ -753,4 +753,32 @@ test('art collection metadata is private to authorized room requests and revisio
     assert.equal((await run.post(route, 3, { baseRoomRevision: 1, url: 'https://foreign.test' })).status, 400)
     assert.equal((await run.post(route, 3, { baseRoomRevision: 1 }, 'https://foreign.test')).status, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('character identity resolves only an authorized object at the current room revision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-character-identity-'))
+  const run = await launch(root)
+  try {
+    const scene = draft()
+    const input = { ...scene, scene: { ...scene.scene, objects: [{
+      id: 'npc', kind: 'character', characterId: 9, asset: null, collision: true, interaction: 'move',
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    }] } }
+    assert.equal((await run.post('/rooms', 1, input)).status, 201)
+    const path = '/rooms/' + ROOM + '/character-identity'
+    const body = { baseRoomRevision: 1, objectId: 'npc' }
+    const result = await run.post(path, 2, body)
+    assert.equal(result.status, 200)
+    assert.deepEqual(await result.json(), { roomRevision: 1, objectId: 'npc', characterId: 9, name: 'Fixture character' })
+    assert.equal((await run.post(path, 4, body)).status, 403)
+    assert.equal((await run.post(path, 2, { ...body, characterId: 9 })).status, 400)
+    assert.equal((await run.post(path, 2, { ...body, objectId: 'unknown' })).status, 404)
+    assert.equal((await run.post(path, 2, { ...body, baseRoomRevision: 2 })).status, 409)
+    allowedCharacters.delete(2)
+    assert.equal((await run.post(path, 2, body)).status, 403)
+  } finally {
+    allowedCharacters.add(2)
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
