@@ -11,6 +11,7 @@ import { parseVoiceCommand, MAX_VOICE_PEERS } from '../../packages/scene-protoco
 import type { VoiceCommand } from '../../packages/scene-protocol/voice.ts'
 import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
+import { characterStep } from '../../packages/scene-protocol/character-navigation.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import { parsePlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
@@ -42,7 +43,8 @@ type Options = {
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
 }
-type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
+type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
+type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
@@ -154,6 +156,18 @@ export function createRoomService(options: Options) {
         session.appearance = appearance
     }).finally(() => appearanceRequests.delete(peer))
   }
+  // Preview tickets are pinned to a single immutable saved layout and native
+  // room revision. Never convert them into native room membership.
+  async function previewFrame(session: Session, db: SceneStore) {
+    const selected = session.preview!
+    const current = await db.read(session.roomId, session.actor.id)
+    if (current.revision !== selected.baseRoomRevision) fail('conflict', 'Preview room revision changed')
+    const record = await db.readManifestation(session.roomId, session.actor.id, selected.id, selected.revision)
+    if ((await db.read(session.roomId, session.actor.id)).revision !== current.revision) fail('conflict', 'Preview room revision changed')
+    await refresh(session)
+    return { type: 'manifestation-preview-snapshot', instanceId: selected.instanceId,
+      roomRevision: current.revision, manifestation: record.manifestation }
+  }
   function serialize<T>(roomId: string, fn: () => Promise<T>): Promise<T> {
     const previous = roomQueues.get(roomId) ?? Promise.resolve()
     const next = previous.catch(() => {}).then(fn)
@@ -186,7 +200,7 @@ export function createRoomService(options: Options) {
   }
   async function distribute(roomId: string) {
     // Never forward the editor's authorized snapshot to another user blindly.
-    await Promise.all([...peers].filter(p => p.session?.roomId === roomId).map(async peer => {
+    await Promise.all(roomPeers(roomId).map(async peer => {
       try {
         const session = peer.session!
         const db = await refresh(session)
@@ -197,7 +211,7 @@ export function createRoomService(options: Options) {
   }
   type MediaRoom = NonNullable<ReturnType<SharedMediaRooms['get']>>
   function roomPeers(roomId: string) {
-    return [...peers].filter(peer => !peer.closed && peer.session?.roomId === roomId)
+    return [...peers].filter(peer => !peer.closed && peer.session?.roomId === roomId && !peer.session.preview)
   }
   function voicePeers(roomId: string) {
     return roomPeers(roomId).filter(peer => voiceMembers.has(peer) &&
@@ -266,7 +280,7 @@ export function createRoomService(options: Options) {
   }
   function mediaDisconnect(peer: Peer) {
     const roomId = peer.session?.roomId
-    if (!roomId) return
+    if (!roomId || peer.session?.preview) return
     const media = sharedMedia.get(roomId)
     if (!media) return
     if (media.state.hostPeerId === peer.id) mediaEnd(roomId, media)
@@ -503,7 +517,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -522,6 +536,25 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
       const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2] === 'manifestation-ticket') {
+        const cmd = exact(body, ['baseRoomRevision', 'id', 'revision'])
+        await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, session.actor.id)
+          if (cmd.baseRoomRevision !== current.revision) fail('conflict', 'Room revision changed')
+          const record = await db.readManifestation(roomId, session.actor.id, cmd.id, cmd.revision)
+          session.preview = { baseRoomRevision: current.revision, id: record.manifestation.id,
+            revision: record.manifestation.revision, instanceId: randomBytes(16).toString('hex') }
+          await previewFrame(session, db)
+        })
+        session.until = Date.now() + ticketMs
+        expireTickets()
+        if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
+        const ticket = randomBytes(32).toString('base64url')
+        tickets.set(ticket, session)
+        respond(res, 200, { ticket, expiresAt: session.until })
+        return
+      }
       if (match![2] === 'manifestation-list' || match![2] === 'manifestation-preview') {
         const listing = match![2] === 'manifestation-list'
         const cmd = exact(body, listing ? [] : ['baseRoomRevision', 'id', 'revision'])
@@ -631,7 +664,7 @@ export function createRoomService(options: Options) {
         try { tracking = JSON.parse(raw.toString()) } catch { /* command parser below */ }
         if (tracking && typeof tracking === 'object' && (tracking as { type?: string }).type === 'pose') {
           const now = Date.now()
-          if (peer.busy || peer.checking || now >= peer.session.until || now - peer.lastPoseAt < 75) return
+          if (peer.session.preview || peer.busy || peer.checking || now >= peer.session.until || now - peer.lastPoseAt < 75) return
           try {
             const update = parsePoseUpdate(tracking)
             if (update.revision !== peer.revision || update.sequence <= (peer.lastPose?.sequence ?? 0)) return
@@ -665,6 +698,14 @@ export function createRoomService(options: Options) {
           active.until = Date.now() + sessionMs
           await serialize(active.roomId, async () => {
             const db = await refresh(active)
+            if (active.preview) {
+              const frame = await previewFrame(active, db)
+              if (peer.closed) return
+              peer.session = active
+              clearTimeout(joinTimeout)
+              send(peer, frame)
+              return
+            }
             const current = await db.read(active.roomId, active.actor.id)
             if (peer.closed) return
             peer.session = active
@@ -684,9 +725,18 @@ export function createRoomService(options: Options) {
         await serialize(session.roomId, async () => {
           if (peer.closed) return
           const db = await refresh(session)
+          if (session.preview) {
+            // Only explicit read-only resync is supported. No pose, chat,
+            // voice, media, lease, scene edit or gameplay command can enter
+            // the native room's routing/authority paths.
+            if (message?.type !== 'sync') fail('forbidden', 'Private preview is read-only')
+            exact(message, ['type'])
+            try { send(peer, await previewFrame(session, db)) } catch { drop(peer) }
+            return
+          }
           // A revoked membership or reference must not be allowed to mutate.
           const current = await db.read(session.roomId, session.actor.id)
-          interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
+          interactionCommand = ['hold', 'move', 'release', 'character-step'].includes(message?.type)
           chatCommand = message?.type === 'chat-send'
           sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
           privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
@@ -706,7 +756,7 @@ export function createRoomService(options: Options) {
               senderId: session.actor.id, peerId: peer.id, sentAt: now, text: command.text }
             // Revalidate every recipient before sending private text. No disk,
             // public Chat API, history replay, or client-chosen routing.
-            await Promise.all([...peers].filter(p => p !== peer && p.session?.roomId === session.roomId).map(async recipient => {
+            await Promise.all(roomPeers(session.roomId).filter(p => p !== peer).map(async recipient => {
               try {
                 const membership = recipient.session!
                 const recipientStore = await refresh(membership)
@@ -744,13 +794,15 @@ export function createRoomService(options: Options) {
             if (typeof cmd.objectId !== 'string') fail('invalid', 'Invalid object')
             leases.release(session.roomId, cmd.objectId, peer.id)
             send(peer, { type: 'released', objectId: cmd.objectId })
-          } else if (message?.type === 'move') {
+          } else if (message?.type === 'move' || message?.type === 'character-step') {
             const cmd = exact(message, ['type', 'objectId', 'baseRevision', 'position'])
             if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
-            const target = moveTarget(current, session.actor.id, cmd.objectId, cmd.position)
+            const target = cmd.type === 'character-step'
+              ? characterStep(current, session.actor.id, cmd.objectId, cmd.position)
+              : { ...moveTarget(current, session.actor.id, cmd.objectId, cmd.position), rotation: undefined }
             leases.require(session.roomId, target.object.id, peer.id, current.revision, Date.now())
             const objects = current.scene.objects.map(o => o.id === target.object.id
-              ? { ...o, transform: { ...o.transform, position: target.position } } : o)
+              ? { ...o, transform: { ...o.transform, position: target.position, rotation: target.rotation ?? o.transform.rotation } } : o)
             await db.commit(session.roomId, { baseRevision: current.revision, name: current.name,
               access: current.access, scene: { ...current.scene, objects } }, session.actor.id)
             leases.invalidate(session.roomId)
@@ -770,7 +822,7 @@ export function createRoomService(options: Options) {
     const now = Date.now()
     const rooms = new Map<string, Peer[]>()
     for (const peer of peers) {
-      if (!peer.session || peer.closed || !peer.subscribed || peer.session.until <= now || peer.busy || peer.checking) continue
+      if (!peer.session || peer.session.preview || peer.closed || !peer.subscribed || peer.session.until <= now || peer.busy || peer.checking) continue
       // Never broadcast a roster during a serialized room mutation/revalidation.
       if (roomQueues.has(peer.session.roomId)) continue
       const list = rooms.get(peer.session.roomId) ?? []
@@ -804,6 +856,7 @@ export function createRoomService(options: Options) {
       void serialize(session.roomId, async () => {
         try {
           const db = await refresh(session)
+          if (session.preview) { await previewFrame(session, db); return }
           snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
           maybeRefreshAppearance(peer, session)
           const media = sharedMedia.get(session.roomId)

@@ -292,3 +292,20 @@ and all receipts for follow-up; no automatic deduplication, retry or cleanup
 yet. Engine warnings in stdout can exceed the messages returned by the
 exporter (as observed with the pot's Subsurface fallback), so retain logs.
 No catalog approval, AI ingestion or network transfer.
+
+
+## Private batch delivery
+
+Once the acquisition ledger exists and a batch has run, the separate
+unreal-batch-delivery.mjs command accepts SOURCE BATCH_WORKSPACE LEDGER
+PRIVATE_DELIVERY_ROOT. Use an existing, ACL-restricted Alexandria directory
+with storage-preflight verified under the actual service identity.
+The command regenerates the exact batch plan from its current entitlement
+ledger and registry inventory, independently inspects receipted GLBs, and
+copies each to unreal-candidates/<sha256>/model.glb using exclusive
+publication and readback. Separate provenance receipts preserve identical
+content from different sources. Retries reuse matching immutable bytes;
+conflicts fail closed. Unconfirmed or failed items remain held.
+This is private candidate delivery, not Blender or visual approval, catalog
+registration, or public release. No originals or scratch workspaces are
+removed. Legacy single-pilot artifacts are not automatically migrated.

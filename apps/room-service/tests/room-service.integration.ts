@@ -294,6 +294,44 @@ test('movable objects have exclusive leases, collision and durable revision auth
   }
 })
 
+test('character step uses authorized lease, bounded swept movement and replicated revision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-character-step-'))
+  const run = await launch(root)
+  try {
+    const room = draft()
+    room.scene.objects = [{ id: 'npc', kind: 'character', asset: null, characterId: 9,
+      transform: { position: [0, 0.8, 0], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
+      collision: true, interaction: 'move' }, { id: 'obstacle', kind: 'character', asset: null, characterId: 9,
+      transform: { position: [0, 0.8, -0.5], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
+      collision: true, interaction: 'none' }] as any
+    assert.equal((await run.post('/rooms', 1, room)).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const viewer = await run.connect(await run.ticket(3))
+    for (const peer of [owner, viewer]) await until(() => revision(peer, 1), 'joined')
+    const step = { type: 'character-step', objectId: 'npc', baseRevision: 1, position: [1, 0.8, 0] }
+    viewer.send(step)
+    await until(() => viewer.messages.find(m => m.scope === 'interaction' && m.code === 'forbidden'), 'viewer denied')
+    owner.send(step)
+    await until(() => owner.messages.find(m => m.scope === 'interaction' && m.code === 'conflict'), 'lease required')
+    owner.send({ type: 'hold', objectId: 'npc', baseRevision: 1 })
+    await until(() => owner.messages.find(m => m.type === 'held'), 'hold')
+    let before = owner.messages.length
+    owner.send({ ...step, position: [0, 0.8, -1] })
+    await until(() => owner.messages.slice(before).find(m => m.code === 'conflict'), 'swept obstacle')
+    before = owner.messages.length
+    owner.send({ ...step, position: [2, 0.8, 0] })
+    await until(() => owner.messages.slice(before).find(m => m.code === 'invalid'), 'step too long')
+    owner.send(step)
+    const updated = await until(() => revision(viewer, 2), 'replicated step')
+    assert.deepEqual(updated.scene.objects[0].transform.position, [1, 0.8, 0])
+    assert.ok(Math.abs(updated.scene.objects[0].transform.rotation[1] + Math.SQRT1_2) < 1e-9)
+    assert.deepEqual(await until(() => revision(owner, 2), 'owner revision'), updated)
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('private text uses authenticated sender, revalidates recipients, bounds traffic and never replays', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-chat-'))
   let run = await launch(root)
@@ -578,5 +616,43 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     run = await launch(root, undefined, () => now)
     assert.deepEqual(await (await run.post(path + '/sprint-best', 3, cmd)).json(), { personalBest: result.result })
     assert.equal((await run.post(path + '/sprint-submit', 3, receipt)).status, 403)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+
+test('private manifestation socket admission is single-use, isolated and invalidated by current room revision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-private-preview-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const m = buildNexusPortLayouts(ROOM)[0]!.manifestation
+    const path = '/rooms/' + ROOM + '/manifestation-'
+    assert.equal((await run.post(path + 'publish', 1, { baseRoomRevision: 1, manifestation: m })).status, 201)
+    const request = { baseRoomRevision: 1, id: m.id, revision: 1 }
+    assert.equal((await run.post(path + 'ticket', 4, request)).status, 403)
+    assert.equal((await run.post(path + 'ticket', 3, { ...request, instanceId: 'shared' })).status, 400)
+    assert.equal((await run.post(path + 'ticket', 3, { ...request, baseRoomRevision: 2 })).status, 409)
+    const token = (await (await run.post(path + 'ticket', 3, request)).json()).ticket
+    const preview = await run.connect(token)
+    const frame = await until(() => preview.messages.find(x => x.type === 'manifestation-preview-snapshot'), 'private preview')
+    assert.deepEqual(frame.manifestation, m)
+    assert.equal(frame.roomRevision, 1)
+    assert.match(frame.instanceId, /^[0-9a-f]{32}$/)
+    const replay = await run.connect(token)
+    await until(() => replay.ws.readyState === WebSocket.CLOSED, 'preview replay denied')
+    const native = await run.connect(await run.ticket(1))
+    const original = await until(() => revision(native, 1), 'native join')
+    assert.deepEqual(original.scene, draft().scene)
+    preview.send({ type: 'chat-send', text: 'must not enter native room', nonce: 'test' })
+    await until(() => preview.messages.find(x => x.code === 'forbidden'), 'preview command denied')
+    preview.send({ type: 'sync' })
+    await until(() => preview.messages.filter(x => x.type === 'manifestation-preview-snapshot').length === 2, 'private resync')
+    assert.equal(preview.messages.at(-1).instanceId, frame.instanceId)
+    assert.equal(native.messages.some(x => x.type === 'chat' || x.type === 'manifestation-preview-snapshot'), false)
+    native.send({ type: 'commit', edit: edit(original, 'New revision') })
+    await until(() => revision(native, 2), 'native revision changed')
+    await until(() => preview.ws.readyState === WebSocket.CLOSED, 'stale preview ended')
+    assert.equal(preview.messages.some(x => x.type === 'revision' || x.type === 'presence' || x.type === 'media-self'), false)
+    assert.equal((await run.post(path + 'ticket', 3, request)).status, 409)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
