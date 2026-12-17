@@ -48,9 +48,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number) {
   const service = createRoomService({ root, origins: [origin],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM] })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM], sprintNow })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -521,5 +521,32 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 2, { runId: issued.runId, shots: [] })).status, 403)
     assert.equal((await run.post('/rooms/' + ROOM + '/sprint-submit', 3, { runId: issued.runId, shots: [] })).status, 409)
     assert.equal((await run.post('/rooms/' + ROOM + '/sprint-start', 3, cmd)).status, 409)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+ test('verified personal best is private, durable, and not accepted from client scores', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-sprint-best-'))
+  let now = 1000
+  let run = await launch(root, undefined, () => now)
+  const cmd = { seconds: 30, difficulty: 'competitive', stance: 'seated', partition: { device: 'desktop', reach: 'compact', height: 'low', hand: 'both' } }
+  const path = '/rooms/' + ROOM
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.deepEqual(await (await run.post(path + '/sprint-best', 3, cmd)).json(), { personalBest: null })
+    const issued = await (await run.post(path + '/sprint-start', 3, cmd)).json()
+    now += 30000
+    assert.equal((await run.post(path + '/sprint-submit', 3, { runId: issued.runId, shots: [], score: 99999 })).status, 400)
+    const receipt = { runId: issued.runId, shots: [] }
+    const response = await run.post(path + '/sprint-submit', 3, receipt)
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.deepEqual(result.personalBest, result.result)
+    assert.deepEqual(await (await run.post(path + '/sprint-submit', 3, receipt)).json(), result)
+    assert.deepEqual(await (await run.post(path + '/sprint-best', 2, cmd)).json(), { personalBest: null })
+    assert.equal((await run.post(path + '/sprint-best', 4, cmd)).status, 403)
+    await run.service.close()
+    run = await launch(root, undefined, () => now)
+    assert.deepEqual(await (await run.post(path + '/sprint-best', 3, cmd)).json(), { personalBest: result.result })
+    assert.equal((await run.post(path + '/sprint-submit', 3, receipt)).status, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
