@@ -1,3 +1,4 @@
+import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
   Color4,
@@ -252,7 +253,10 @@ async function start() {
     new Quaternion(-q[0], -q[1], q[2], q[3])
   const peerMaterial = material('peer-avatar', '#95baff', true)
   const handMaterial = material('peer-controller', '#ffcc89', true)
+  const defaultOutfit = material('peer-default-outfit', '#627d9e')
   type Avatar = {
+    torso: import('@babylonjs/core').AbstractMesh
+    torsoYaw: number
     head: import('@babylonjs/core').AbstractMesh
     left: import('@babylonjs/core').AbstractMesh
     right: import('@babylonjs/core').AbstractMesh
@@ -270,6 +274,7 @@ async function start() {
     avatar.appearanceKey = key
     for (const accessory of avatar.accessories.splice(0)) accessory.dispose()
     avatar.head.material = peerMaterial
+    avatar.torso.material = defaultOutfit
     avatar.left.material = avatar.right.material = handMaterial
     for (const owned of avatar.ownedMaterials.splice(0)) owned.dispose()
     if (!appearance) return true
@@ -285,7 +290,7 @@ async function start() {
     hair.material = make('hair', appearance.hair)
     const collar = MeshBuilder.CreateTorus('peer-collar-' + id, { diameter: 0.26, thickness: 0.07, tessellation: 12 }, scene)
     collar.parent = avatar.head; collar.position.y = -0.2; collar.isPickable = false
-    collar.material = make('outfit', appearance.outfit)
+    collar.material = avatar.torso.material = make('outfit', appearance.outfit)
     avatar.accessories.push(hair, collar)
     return true
   }
@@ -293,7 +298,7 @@ async function start() {
     const present = new Set(frame?.players.map(p => p.id) ?? [])
     for (const [id, avatar] of avatars) {
       if (!present.has(id)) {
-        avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose()
+        avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose(); avatar.torso.dispose()
         for (const owned of avatar.ownedMaterials) owned.dispose()
         avatars.delete(id)
       }
@@ -301,6 +306,9 @@ async function start() {
     for (const player of frame?.players ?? []) {
       let avatar = avatars.get(player.id)
       if (!avatar) {
+        const torso = MeshBuilder.CreateCapsule('peer-torso-' + player.id, { height: 0.63, radius: 0.23, tessellation: 12, subdivisions: 1 }, scene)
+        torso.scaling.set(1, 1, 0.68)
+        torso.isPickable = false; torso.checkCollisions = false
         const head = MeshBuilder.CreateSphere('peer-head-' + player.id, { diameter: 0.36, segments: 10 }, scene)
         const left = MeshBuilder.CreateBox('peer-left-' + player.id, { size: 0.12 }, scene)
         const right = MeshBuilder.CreateBox('peer-right-' + player.id, { size: 0.12 }, scene)
@@ -309,8 +317,12 @@ async function start() {
           mesh.rotationQuaternion = Quaternion.Identity()
         }
         head.position.copyFrom(position(player.pose.head.position))
+        head.rotationQuaternion!.copyFrom(rotation(player.pose.head.rotation))
+        const initialBody = previewTorso(head.position, head.rotationQuaternion!, 0)
+        torso.position.set(initialBody.position.x, initialBody.position.y, initialBody.position.z)
+        torso.rotation.y = initialBody.yaw
         left.setEnabled(false); right.setEnabled(false)
-        avatar = { head, left, right, target: player.pose, sequence: player.sequence,
+        avatar = { torso, torsoYaw: initialBody.yaw, head, left, right, target: player.pose, sequence: player.sequence,
           ownedMaterials: [], accessories: [], appearanceKey: '' }
         applyAvatarStyle(avatar, player.id, player.appearance)
         avatars.set(player.id, avatar)
@@ -340,6 +352,10 @@ async function start() {
         Quaternion.SlerpToRef(mesh.rotationQuaternion!, rotation(pose.rotation), alpha, mesh.rotationQuaternion!)
       }
       apply(avatar.head, avatar.target.head)
+      const body = previewTorso(avatar.head.position, avatar.head.rotationQuaternion!, avatar.torsoYaw)
+      avatar.torsoYaw = body.yaw
+      avatar.torso.position.set(body.position.x, body.position.y, body.position.z)
+      avatar.torso.rotation.y = body.yaw
       apply(avatar.left, avatar.target.left)
       apply(avatar.right, avatar.target.right)
     }
