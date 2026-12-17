@@ -287,7 +287,8 @@ export class PrivateMediaCatalog {
 
   // Opaque references are not grants. Resolve only currently authorized
   // audio items, once per library, without reading media payloads.
-  async authorizedPlaylistTracks(bearer: string, actorId: number, refs: readonly PlaylistTrack[]) {
+  async authorizedPlaylistTracks(bearer: string, actorId: number, refs: readonly PlaylistTrack[],
+    onItem?: (ref: PlaylistTrack, item: Item) => void) {
     if (refs.length > 400) forbidden()
     const actor = await this.#principal(bearer)
     if (actor.id !== actorId) forbidden()
@@ -304,7 +305,11 @@ export class PrivateMediaCatalog {
       const catalog = await this.#scan(root)
       await this.#root(bearer, libraryId, actorId)
       for (const id of ids) {
-        if (catalog.byId.get(id)?.item.kind === 'audio') allowed.add(libraryId + ':' + id)
+        const item = catalog.byId.get(id)?.item
+        if (item?.kind === 'audio') {
+          allowed.add(libraryId + ':' + id)
+          onItem?.({ libraryId, itemId: id }, item)
+        }
       }
     }
     if ((await this.#principal(bearer)).id !== actorId) forbidden()

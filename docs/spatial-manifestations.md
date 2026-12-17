@@ -89,3 +89,24 @@ reserve verified geometry, and provide current ACL/catalog checks. It assumes
 one logical participant per actor; duplicate active sockets need an explicit
 policy. State is process-local, not a persistent binding or save. No activation
 endpoint, mesh collision claim, teleport or physical headset evidence.
+
+
+## Shared binding recovery receipt
+
+SceneStore can persist the shared instance binding separately from native room
+snapshots and authored manifestation history. The owner-only internal write
+requires the current room revision, expected journal generation and exact
+saved layout; subsequent records preserve instance identity and increment the
+instance revision. Reuses the exclusive complete-file publication primitive.
+Recovery rechecks current room ACL and full target catalog references. A changed
+base room revision requires explicit owner revalidation before recovery, rather
+than silently restoring the old binding. Records contain no participants,
+poses, private preferences, credentials or media state. Corrupt/gapped history
+fails closed, and the journal is bounded to 4096 records.
+
+No public endpoint or automatic activation: the existing authority must call
+this only after complete participant consent, style/asset validation and geometry
+reservation, and coordinate durable publication with its live roster under the
+room serializer. Recovery starts with empty membership and fresh joins; it does
+not resurrect sessions. Cross-process ACL atomicity, power-loss directory
+flush, compaction, live socket routing and physical verification remain open.

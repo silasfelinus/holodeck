@@ -119,3 +119,16 @@ One room-service process must own that writable root (in-process serialized
 CAS plus atomic replacement; no clustered writers). File creation is lazy,
 only on an explicit authorized save. UI integration, live host provisioning,
 and physical testing remain outstanding.
+
+## Saved playlist controls
+
+The private music panel can save its current queue as a named playlist, replace
+an explicitly selected playlist, refresh from the service, and load a saved
+queue without autoplay. Loading refreshes authorization and resolves labels
+from the existing catalog; the receipt contains only authorized track names
+and metadata, never paths or grants. A stale revision requires explicit refresh
+and retry. If any saved references are currently hidden, writes are disabled
+rather than silently removing them through a whole-snapshot replacement.
+Disconnect clears playlist names, IDs and labels from client memory. Browser
+smoke covers save, clear, reload with labels, and explicit playback. XR playlist
+controls and physical device verification remain outstanding.

@@ -38,11 +38,12 @@ type Options = {
   ticketMs?: number
   sessionMs?: number
   heartbeatMs?: number
+  avatarRefreshMs?: number
   media?: PrivateMediaCatalog
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
 }
-type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance }
+type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
@@ -96,7 +97,8 @@ export function createRoomService(options: Options) {
   const ticketMs = options.ticketMs ?? 60_000
   const sessionMs = options.sessionMs ?? 5 * 60_000
   const heartbeatMs = options.heartbeatMs ?? 15_000
-  if (![ticketMs, sessionMs, heartbeatMs].every(x => Number.isSafeInteger(x) && x > 0)) {
+  const avatarRefreshMs = options.avatarRefreshMs ?? 30_000
+  if (![ticketMs, sessionMs, heartbeatMs, avatarRefreshMs].every(x => Number.isSafeInteger(x) && x > 0)) {
     throw new Error('Invalid time limits')
   }
   const tickets = new Map<string, Session>()
@@ -112,6 +114,7 @@ export function createRoomService(options: Options) {
   let requests = 0
   let mediaRequests = 0
   let playbackControls = 0
+  const appearanceRequests = new Set<Peer>()
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
 
@@ -130,6 +133,27 @@ export function createRoomService(options: Options) {
     if (actor.id !== session.actor.id) fail('forbidden', 'Identity changed')
     session.actor = actor
     return store(session)
+  }
+  async function readAppearance(bearer: string): Promise<PlayerAppearance | undefined> {
+    try {
+      const value = await options.identity.playerAppearance?.(bearer)
+      return value ? parsePlayerAppearance(value) : undefined
+    } catch { return undefined }
+  }
+  // Profile lookup starts only after a successful room authorization check.
+  // It never holds the room mutation queue or grants access. Limit concurrency
+  // and cadence; late responses cannot change a replaced or closed session.
+  function maybeRefreshAppearance(peer: Peer, session: Session) {
+    const now = Date.now()
+    if (!options.identity.playerAppearance || !peer.subscribed || peer.closed ||
+        peer.session !== session || session.until <= now || appearanceRequests.has(peer) ||
+        appearanceRequests.size >= 4 || now - (session.appearanceCheckedAt ?? 0) < avatarRefreshMs) return
+    session.appearanceCheckedAt = now
+    appearanceRequests.add(peer)
+    void readAppearance(session.bearer).then(appearance => {
+      if (!closing && !peer.closed && peer.session === session && session.until > Date.now())
+        session.appearance = appearance
+    }).finally(() => appearanceRequests.delete(peer))
   }
   function serialize<T>(roomId: string, fn: () => Promise<T>): Promise<T> {
     const previous = roomQueues.get(roomId) ?? Promise.resolve()
@@ -435,11 +459,18 @@ export function createRoomService(options: Options) {
       try {
         const bearer = bearerOf(req)
         const actor = await authenticate(bearer)
-        const authorize = (refs: Parameters<PrivateMediaCatalog['authorizedPlaylistTracks']>[2]) =>
-          options.media!.authorizedPlaylistTracks(bearer, actor.id, refs)
+        const labels: { libraryId: string; itemId: string; name: string; metadata?: unknown }[] = []
+        let hasHiddenTracks = false
+        const authorize = async (refs: Parameters<PrivateMediaCatalog['authorizedPlaylistTracks']>[2]) => {
+          const allowed = await options.media!.authorizedPlaylistTracks(bearer, actor.id, refs, (ref, item) => {
+            labels.push({ ...ref, name: item.name, metadata: item.metadata })
+          })
+          hasHiddenTracks = allowed.length !== refs.length
+          return allowed
+        }
         if (req.method === 'GET') {
           const saved = await playlists.load(actor.id, authorize)
-          respond(res, 200, { actorId: actor.id, ...saved })
+          respond(res, 200, { actorId: actor.id, ...saved, labels, hasHiddenTracks })
         } else {
           if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
             fail('invalid', 'Expected JSON')
@@ -447,7 +478,7 @@ export function createRoomService(options: Options) {
           const body = await readBody(req)
           try { update = parsePlaylistUpdate(body) } catch { fail('invalid', 'Invalid playlists') }
           const saved = await playlists.save(actor.id, update!, authorize)
-          respond(res, 200, { actorId: actor.id, ...saved })
+          respond(res, 200, { actorId: actor.id, ...saved, labels, hasHiddenTracks })
         }
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
@@ -561,12 +592,8 @@ export function createRoomService(options: Options) {
       }
       // Read only the authenticated account after room access has been verified.
       // A missing/failed profile never blocks joining or leaks private fields.
-      if (options.identity.playerAppearance) {
-        try {
-          const appearance = await options.identity.playerAppearance(bearer)
-          if (appearance) session.appearance = parsePlayerAppearance(appearance)
-        } catch { /* generic procedural proxy remains available */ }
-      }
+      session.appearance = await readAppearance(bearer)
+      session.appearanceCheckedAt = Date.now()
       session.until = Date.now() + ticketMs
       expireTickets()
       if (tickets.size >= 512) { respond(res, 503, { error: 'busy' }); return }
@@ -781,6 +808,7 @@ export function createRoomService(options: Options) {
         try {
           const db = await refresh(session)
           snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
+          maybeRefreshAppearance(peer, session)
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
             if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)

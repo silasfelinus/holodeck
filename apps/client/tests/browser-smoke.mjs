@@ -85,6 +85,7 @@ try {
   const endpoint = origin.replace('https:', 'wss:') + '/probe'
   const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
   const roomRoot = join(scratch, 'rooms')
+  let viewerSkin = '#abcdef'
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -93,7 +94,7 @@ try {
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
     async playerAppearance(bearer) {
-      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : '#abcdef',
+      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : viewerSkin,
         hair: '#654321', outfit: '#347b81', gloves: '#263746' }
     },
   }
@@ -124,7 +125,7 @@ try {
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM] })
+      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM] })
     return await roomService.listen(port)
   }
   const roomAddress = await startRoomService()
@@ -395,6 +396,13 @@ try {
   await page.getByRole('button', { name: 'Queue silence.wav', exact: true }).click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   assert.equal(await page.locator('#music-queue li').count(), 1)
+  await page.locator('#music-playlist-name').fill('Quiet mix')
+  await page.locator('#music-playlist-save').click()
+  await page.waitForFunction(() => document.querySelector('#music-playlist-status')?.textContent === 'Saved Quiet mix')
+  await page.locator('#music-clear').click()
+  await page.locator('#music-playlist-load').click()
+  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence.wav')
+  assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await page.locator('#music-play').click()
   await page.waitForFunction(() => document.querySelector('#music-audio')?.readyState >= 1)
   assert.equal(await page.locator('#music-title').textContent(), 'silence.wav')
@@ -502,6 +510,16 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
   for (const client of [page, xrPage]) await client.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
+  const beforeStyle = Number(await page.locator('#world').getAttribute('data-avatar-style-updates'))
+  viewerSkin = '#fedcba'
+  await page.waitForFunction(before => Number(document.querySelector('#world')?.dataset.avatarStyleUpdates) > before, beforeStyle)
+  assert.equal(await page.locator('#world').getAttribute('data-styled-players'), '1')
+  viewerSkin = 'invalid'
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '0' &&
+    document.querySelector('#world')?.dataset.remotePlayers === '1')
+  viewerSkin = '#abcdef'
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
+  console.log('PASS live account avatar refresh, generic fallback and recovery without reconnect')
   console.log('PASS desktop and Quest clients see each other and styled procedural proxies in the same room')
   await page.locator('.shared-media-panel summary').click()
   await xrPage.locator('.shared-media-panel summary').click()

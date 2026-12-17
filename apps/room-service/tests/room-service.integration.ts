@@ -48,9 +48,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number) {
   const service = createRoomService({ root, origins: [origin],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, media, cubeWorldRoomIds: [ROOM], sprintNow })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -213,6 +213,36 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     fallback.send({ type: 'pose', revision: 1, sequence: 1, pose })
     const generic = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => !p.appearance)), 'invalid appearance withheld')
     assert.deepEqual(Object.keys(generic.players[0]).sort(), ['id', 'pose', 'sequence'])
+  } finally {
+    appearanceOverrides.delete(2)
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('live account appearance refresh keeps peer identity and withholds malformed updates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-avatar-refresh-'))
+  const run = await launch(root, undefined, undefined, 1000)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const a = await run.connect(await run.ticket(1))
+    const b = await run.connect(await run.ticket(2))
+    for (const peer of [a, b]) await until(() => revision(peer, 1), 'joined')
+    const pose = { mode: 'desktop', head: { position: [1, 1.6, 2], rotation: [0, 0, 0, 1] }, left: null, right: null }
+    let sequence = 0
+    const send = () => { for (const peer of [a, b]) peer.send({ type: 'pose', revision: 1, sequence: ++sequence, pose }) }
+    const tracking = setInterval(send, 120)
+    try {
+      send()
+      const first = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#abcdef')), 'initial appearance')
+      const id = first.players[0].id
+      appearanceOverrides.set(2, '#fedcba')
+      const updated = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#fedcba')), 'live appearance')
+      assert.equal(updated.players[0].id, id)
+      appearanceOverrides.set(2, 'invalid')
+      const fallback = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.id === id && !p.appearance)), 'invalid refresh withheld')
+      assert.deepEqual(Object.keys(fallback.players[0]).sort(), ['id', 'pose', 'sequence'])
+    } finally { clearInterval(tracking) }
   } finally {
     appearanceOverrides.delete(2)
     await run.service.close()
