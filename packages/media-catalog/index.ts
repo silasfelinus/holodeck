@@ -6,6 +6,7 @@ import { constants } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
 import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
 import { readMp3Metadata } from './mp3-metadata.ts'
+import { readFlacMetadata } from './flac-metadata.ts'
 import type { MusicMetadata } from './mp3-metadata.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
@@ -216,7 +217,8 @@ export class PrivateMediaCatalog {
       let tagBudget = 64 * 1024 ** 2, tagFiles = 0
       for (const row of items) {
         if (tagFiles >= 16000 || tagBudget < 138) break
-        if (row.item.kind !== 'audio' || extname(row.relativePath).toLowerCase() !== '.mp3') continue
+        const extension = extname(row.relativePath).toLowerCase()
+        if (row.item.kind !== 'audio' || (extension !== '.mp3' && extension !== '.flac')) continue
         tagFiles++
         const target = join(root.canonical, ...row.relativePath.split('/'))
         const same = (stat: Awaited<ReturnType<typeof lstat>>) => stat.isFile() && stat.nlink === 1 &&
@@ -226,7 +228,8 @@ export class PrivateMediaCatalog {
         const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
         try {
           if (!same(await handle.stat())) forbidden()
-          const result = await readMp3Metadata(handle, row.item.bytes, tagBudget)
+          const readTags = extension === '.flac' ? readFlacMetadata : readMp3Metadata
+          const result = await readTags(handle, row.item.bytes, tagBudget)
           tagBudget -= result.used
           if (!same(await handle.stat())) forbidden()
           await this.#verifyPath(root, target)
