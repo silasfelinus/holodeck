@@ -25,6 +25,10 @@ Per-peer and global remote mute are local. Supported browsers expose local
 output selection before joining. An explicit output is applied to each remote
 audio element while muted; if routing fails, remote audio stays muted rather
 than playing through the default speaker. Unsupported browsers use the system
-output. Device labels/IDs remain local and clear on room exit. Spatial mixing
-by avatar pose, captions, immersive controller talk and physical headset tests
-remain. No deployment or physical device verification.
+output. Device labels/IDs remain local and clear on room exit. Optional local
+proximity listening uses the same authenticated room peer IDs and head poses,
+with full volume within 2 metres, smooth fade to silence at 12 metres, and
+silence when pose information is stale or absent. Room-wide audio is the default
+and can be restored instantly; this is not a privacy or authorization boundary.
+No audio graph bypasses the selected output device or mute. Directional stereo
+panning, captions, immersive controller talk and physical headset tests remain. No deployment or physical device verification.

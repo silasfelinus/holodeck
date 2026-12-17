@@ -1,4 +1,7 @@
 import type { VoiceCommand, VoiceEvent, VoiceSignal } from '../../../packages/scene-protocol/voice'
+import type { PresenceFrame } from '../../../packages/scene-protocol/presence'
+import type { Vec3 } from '../../../packages/scene-protocol/index'
+import { proximityVolume } from './voiceProximity'
 
 type Remote = { connection: RTCPeerConnection; audio: HTMLAudioElement; control: HTMLDivElement; muted: boolean; outputReady: boolean; timer?: number }
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
@@ -27,6 +30,12 @@ export class VoicePanel {
   private panel = el<HTMLElement>('voice-panel')
   private muted = false
   private peerNumber = 0
+  private proximity = el<HTMLInputElement>('voice-proximity')
+  private listener: Vec3 | null = null
+  private positions = new Map<string, Vec3>()
+  private presenceSelf?: string
+  private poseAt = -Infinity
+  private nextMix = 0
   private peerControls = document.createElement('div')
   constructor(private send: (command: VoiceCommand) => boolean) {
     this.peerControls.className = 'chat-mutes'
@@ -65,6 +74,7 @@ export class VoicePanel {
       }
       this.update()
     })
+    this.proximity.addEventListener('change', () => this.mix())
     this.refreshDevices.addEventListener('click', () => { void this.listMicrophones() })
     this.update()
   }
@@ -73,6 +83,9 @@ export class VoicePanel {
     if (!value) {
       this.stop(false)
       this.deviceRequest++
+      this.proximity.checked = false
+      this.updatePresence(null)
+      this.listener = null
       this.microphone.replaceChildren(new Option('System default', ''))
       this.speaker.replaceChildren(new Option('System default', ''))
       this.outputStatus.textContent = ''
@@ -85,6 +98,7 @@ export class VoicePanel {
     this.joinButton.textContent = this.stream || this.joining ? 'Leave voice' : 'Join voice'
     this.talkButton.disabled = !this.self
     this.muteButton.disabled = !this.self
+    this.proximity.disabled = !this.self
     this.microphone.disabled = !this.available || !!this.stream || this.joining
     this.speaker.disabled = this.microphone.disabled || !this.supportsOutput()
     if (this.available && !this.supportsOutput()) this.outputStatus.textContent = 'This browser uses the system audio output.'
@@ -174,6 +188,29 @@ export class VoicePanel {
       if (generation === this.generation) { this.stop(true); this.update('Microphone unavailable or voice join failed') }
     }
   }
+  updatePresence(frame: PresenceFrame | null) {
+    this.positions.clear()
+    this.presenceSelf = frame?.self
+    this.poseAt = frame ? performance.now() : -Infinity
+    for (const player of frame?.players ?? []) this.positions.set(player.id, player.pose.head.position)
+    this.mix()
+  }
+  updateListener(position: Vec3 | null) {
+    this.listener = position
+    const now = performance.now()
+    if (now < this.nextMix && position) return
+    this.nextMix = now + 100
+    this.mix()
+  }
+  private mix() {
+    if (!this.remotes.size) return
+    const valid = !!this.self && this.self === this.presenceSelf && performance.now() - this.poseAt <= 1500
+    for (const [id, remote] of this.remotes) {
+      remote.audio.volume = this.proximity.checked
+        ? proximityVolume(valid ? this.listener : null, this.positions.get(id) ?? null)
+        : 1
+    }
+  }
   private applyMute(remote: Remote) {
     remote.audio.muted = this.muted || remote.muted || !remote.outputReady
     if (!remote.audio.muted && remote.audio.srcObject) void remote.audio.play().catch(() => {})
@@ -197,6 +234,7 @@ export class VoicePanel {
     this.stream = undefined
     for (const id of [...this.remotes.keys()]) this.closePeer(id)
     this.roster.clear(); this.muted = false; this.peerNumber = 0
+    this.proximity.checked = false
     this.panel.dataset.talking = 'false'
     this.talkButton.setAttribute('aria-pressed', 'false')
     if (active && notify) this.send({ type: 'voice-leave' })
@@ -239,6 +277,7 @@ export class VoicePanel {
     this.peerControls.append(control)
     const remote: Remote = { connection, audio, control, muted: false, outputReady: !output }
     this.remotes.set(id, remote)
+    this.mix()
     button.addEventListener('click', () => {
       if (this.remotes.get(id) !== remote) return
       remote.muted = !remote.muted

@@ -59,6 +59,8 @@
             <div class="chat-mutes"><button id="voice-join" type="button" disabled>Join voice</button>
               <button id="voice-talk" type="button" aria-pressed="false" disabled>Hold to talk</button>
               <button id="voice-mute" type="button" disabled>Mute audio</button></div>
+            <label><input id="voice-proximity" type="checkbox" disabled> Nearby voices only</label>
+            <p class="hint">Local listening preference: voices fade with distance. This does not make distant speech private.</p>
             <p id="voice-status" role="status" class="hint">Join a private room first</p>
           </section>
           <ol id="chat-log" role="log" aria-label="Room messages" aria-live="polite"></ol>
