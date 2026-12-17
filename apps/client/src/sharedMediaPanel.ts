@@ -1,3 +1,5 @@
+import { editMediaSearch } from './toolkitState'
+import type { MediaSearchKey } from './toolkitState'
 import { MediaPlayback } from './mediaPlayback'
 import type { MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
@@ -30,6 +32,7 @@ export class SharedMediaPanel {
   private playback?: MediaPlayback
   private epoch = 0
   private browseEpoch = 0
+  private searchDraft = ''
   private clock = new MediaClock()
   private probe?: { nonce: string; sent: number }
   private renew?: number
@@ -135,6 +138,8 @@ export class SharedMediaPanel {
       library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
       kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
       hosting: this.isHost(),
+      searchDraft: browsing ? this.searchDraft : '',
+      'host-search': browsing && !this.search.disabled,
       target: this.isHost() ? this.target.selectedOptions[0]?.textContent ?? '' : '',
       'host-refresh': !this.refreshTargets.disabled,
       'host-target-next': !this.target.disabled,
@@ -151,7 +156,8 @@ export class SharedMediaPanel {
   }
   activate(action: MediaTabletAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'host-library') cycle(this.libraries, 1)
+    if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
+    else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
     else if (action === 'host-previous') cycle(this.items, -1)
     else if (action === 'host-next') cycle(this.items, 1)
@@ -173,6 +179,13 @@ export class SharedMediaPanel {
       if (!control.disabled) control.click()
     }
   }
+  editSearch(key: MediaSearchKey) {
+    if (!this.snapshot()['host-search']) return
+    if (key === 'submit') {
+      this.query.value = this.searchDraft
+      this.search.click()
+    } else this.searchDraft = editMediaSearch(this.searchDraft, key)
+  }
   private message(value: string) { this.status.textContent = value }
   private clearTargets(label = 'Refresh eligible members') {
     this.target.replaceChildren(new Option(label, ''))
@@ -190,7 +203,7 @@ export class SharedMediaPanel {
     this.browseEpoch++
     this.libraries.replaceChildren(new Option('Library', ''))
     this.items.replaceChildren(new Option('Select media', ''))
-    this.query.value = ''; this.nextOffset = null
+    this.query.value = ''; this.searchDraft = ''; this.nextOffset = null
     this.clock.clear(); this.probe = undefined
     window.clearInterval(this.ticker); window.clearInterval(this.probeTicker)
     this.message('Join a private room to share media')
@@ -293,6 +306,7 @@ export class SharedMediaPanel {
     else if (this.nextOffset !== null) this.offset = this.nextOffset
     else return
     this.nextOffset = null
+    this.controls()
     const params = new URLSearchParams({ kind: this.kind.value, offset: String(this.offset), limit: '50' })
     if (this.query.value.trim()) params.set('query', this.query.value.trim())
     if (this.revision) params.set('revision', this.revision)

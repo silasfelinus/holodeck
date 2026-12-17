@@ -16,7 +16,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
   'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks'
@@ -38,16 +38,33 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 }
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
-  'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer'
+  'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
-  hosting: boolean; target: string
+  hosting: boolean; target: string; searchDraft: string
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
+  editSearch(key: MediaSearchKey): void
 }
-export type TabletAction = TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
+export const MEDIA_SEARCH_ROWS = ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789.-_&'] as const
+export type MediaSearchKey = 'space' | 'backspace' | 'clear' | 'submit' | `key-${string}`
+export type MediaSearchAction = `search-${MediaSearchKey}`
+export function isMediaSearchAction(action: unknown): action is MediaSearchAction {
+  if (typeof action !== 'string' || !action.startsWith('search-')) return false
+  const key = action.slice(7)
+  return ['space', 'backspace', 'clear', 'submit'].includes(key) ||
+    (key.startsWith('key-') && key.length === 5 && MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))))
+}
+export function editMediaSearch(value: string, key: MediaSearchKey): string {
+  if (key === 'clear') return ''
+  if (key === 'backspace') return Array.from(value).slice(0, -1).join('')
+  const char = key === 'space' ? ' ' : key.startsWith('key-') && key.length === 5 &&
+    MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))) ? key.slice(4) : ''
+  return value.length < 120 ? value + char : value
+}
+export type TabletAction = MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false): TabletAction | null {
@@ -96,6 +113,20 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 435, 704, 42)) return 'music-browse'
     return null
   }
+  if (page === 'media-search') {
+    for (let row = 0; row < MEDIA_SEARCH_ROWS.length; row++) {
+      for (let col = 0; col < MEDIA_SEARCH_ROWS[row]!.length; col++) {
+        if (inside(32 + 71 * col, 210 + 52 * row, 65, 46))
+          return `search-key-${MEDIA_SEARCH_ROWS[row]![col]}`
+      }
+    }
+    if (inside(32, 422, 168, 50)) return 'search-space'
+    if (inside(208, 422, 168, 50)) return 'search-backspace'
+    if (inside(384, 422, 168, 50)) return 'search-clear'
+    if (inside(560, 422, 176, 50)) return 'search-submit'
+    if (inside(560, 158, 176, 42)) return 'media-host'
+    return null
+  }
   if (page === 'media-host') {
     if (hosting) {
       if (inside(32, 200, 344, 54)) return 'host-refresh'
@@ -112,8 +143,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 260, 344, 54)) return 'host-next'
     if (inside(32, 320, 344, 54)) return 'host-create'
     if (inside(392, 320, 344, 54)) return 'host-more'
-    if (inside(32, 380, 344, 54)) return 'host-back'
-    if (inside(392, 380, 344, 54)) return 'host-forward'
+    if (inside(32, 380, 704, 54)) return 'media-search'
     if (inside(32, 442, 704, 35)) return 'media'
     return null
   }
