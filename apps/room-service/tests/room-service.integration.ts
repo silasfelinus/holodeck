@@ -25,6 +25,18 @@ const mockFetch: typeof fetch = async (input, init) => {
   const bearer = new Headers(init?.headers).get('authorization')
   const actor = Number(bearer?.split('.').at(-1))
   if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
+  if (url.pathname === '/api/art/collection') {
+    assert.equal(url.searchParams.get('counts'), 'false')
+    assert.equal(url.searchParams.get('includeImages'), 'false')
+    assert.equal(url.searchParams.get('privacy'), 'public')
+    assert.equal(url.searchParams.get('maturity'), 'safe')
+    return Response.json({ success: true, data: [
+      { id: 12, label: 'Public sketches', isActive: true, isPublic: true, isMature: false, path: '/private/file', userId: 99 },
+      { id: 13, label: 'Private', isActive: true, isPublic: false, isMature: false },
+      { id: 14, label: 'Mature', isActive: true, isPublic: true, isMature: true },
+      { id: 15, label: 'Inactive', isActive: false, isPublic: true, isMature: false },
+    ] })
+  }
   if (url.pathname === '/api/users/me') return Response.json({ success: true, data: {
     id: actor, authKind: 'jwt', isServerKey: false, isActive: true,
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
@@ -725,4 +737,20 @@ test('private avatar account route uses only authenticated account and upstream 
     assert.deepEqual(await reset.json(), { version: 1, revision: 2, appearance: initial })
     assert.equal((await post(2, { action: 'save', update: { baseRevision: 0, appearance: { ...initial, assetId: 'unknown' } } })).status, 400)
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('art collection metadata is private to authorized room requests and revision scoped', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const route = '/rooms/' + ROOM + '/art-collections'
+    const result = await run.post(route, 3, { baseRoomRevision: 1 })
+    assert.equal(result.status, 200)
+    assert.deepEqual(await result.json(), { roomRevision: 1, items: [{ id: 12, label: 'Public sketches' }] })
+    assert.equal((await run.post(route, 4, { baseRoomRevision: 1 })).status, 403)
+    assert.equal((await run.post(route, 3, { baseRoomRevision: 2 })).status, 409)
+    assert.equal((await run.post(route, 3, { baseRoomRevision: 1, url: 'https://foreign.test' })).status, 400)
+    assert.equal((await run.post(route, 3, { baseRoomRevision: 1 }, 'https://foreign.test')).status, 403)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })

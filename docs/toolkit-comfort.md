@@ -35,3 +35,16 @@ stow/re-equip. The original standard position remains the default. Tests cover
 finite presets, touch/flat controls and applied root coordinates in the Quest
 emulator. These are engineering comfort presets, not physical fit or reach
 certification, and not imported style-kit grip offsets.
+
+## Artwork collection discovery boundary
+
+The room service exposes authenticated POST /rooms/:roomId/art-collections
+with the current baseRoomRevision. It uses the existing Kind Robots collection
+API with public, safe, no-image and no-count filters, then independently
+projects at most 64 active safe public collection IDs and labels. The response
+body is bounded to 1 MiB. Room and identity authorization are checked before
+and after the upstream request, without holding the room mutation queue during
+the catalog read. No paths, prompt text, image bytes, private collection
+metadata or credentials reach the client or peers. The endpoint does not grant
+asset placement or 3D access. Flat/XR selection and per-image authorized
+delivery are subsequent slices; no new catalog or mesh authorization is added.

@@ -1,3 +1,5 @@
+import { ART_COLLECTION_PATH, readArtCollections } from './art-collections.ts'
+import type { ArtCollectionChoice } from './art-collections.ts'
 import type { Reference } from '../scene-protocol/index.ts'
 import { parseAccountAppearance, parseAvatarAccount, parseAvatarUpdate } from '../scene-protocol/player-appearance.ts'
 import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-protocol/player-appearance.ts'
@@ -13,6 +15,7 @@ export class AvatarAccountError extends Error {
 export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
+  artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
   saveAvatarAccount?(bearer: string, update: AvatarUpdate): Promise<AvatarAccount>
@@ -73,6 +76,14 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     }
   }
   return {
+    async artCollections(bearer) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw Error('Artwork catalog unavailable')
+      const response = await request(new URL(ART_COLLECTION_PATH, origin), {
+        headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json' },
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      })
+      return readArtCollections(response)
+    },
     avatarAccount: bearer => account(bearer),
     saveAvatarAccount: (bearer, update) => account(bearer, update),
     async identify(bearer) {
