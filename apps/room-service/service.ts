@@ -11,6 +11,7 @@ import { parseVoiceCommand, MAX_VOICE_PEERS } from '../../packages/scene-protoco
 import type { VoiceCommand } from '../../packages/scene-protocol/voice.ts'
 import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
+import { characterStep } from '../../packages/scene-protocol/character-navigation.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import { parsePlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
@@ -686,7 +687,7 @@ export function createRoomService(options: Options) {
           const db = await refresh(session)
           // A revoked membership or reference must not be allowed to mutate.
           const current = await db.read(session.roomId, session.actor.id)
-          interactionCommand = ['hold', 'move', 'release'].includes(message?.type)
+          interactionCommand = ['hold', 'move', 'release', 'character-step'].includes(message?.type)
           chatCommand = message?.type === 'chat-send'
           sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
           privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
@@ -744,13 +745,15 @@ export function createRoomService(options: Options) {
             if (typeof cmd.objectId !== 'string') fail('invalid', 'Invalid object')
             leases.release(session.roomId, cmd.objectId, peer.id)
             send(peer, { type: 'released', objectId: cmd.objectId })
-          } else if (message?.type === 'move') {
+          } else if (message?.type === 'move' || message?.type === 'character-step') {
             const cmd = exact(message, ['type', 'objectId', 'baseRevision', 'position'])
             if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
-            const target = moveTarget(current, session.actor.id, cmd.objectId, cmd.position)
+            const target = cmd.type === 'character-step'
+              ? characterStep(current, session.actor.id, cmd.objectId, cmd.position)
+              : { ...moveTarget(current, session.actor.id, cmd.objectId, cmd.position), rotation: undefined }
             leases.require(session.roomId, target.object.id, peer.id, current.revision, Date.now())
             const objects = current.scene.objects.map(o => o.id === target.object.id
-              ? { ...o, transform: { ...o.transform, position: target.position } } : o)
+              ? { ...o, transform: { ...o.transform, position: target.position, rotation: target.rotation ?? o.transform.rotation } } : o)
             await db.commit(session.roomId, { baseRevision: current.revision, name: current.name,
               access: current.access, scene: { ...current.scene, objects } }, session.actor.id)
             leases.invalidate(session.roomId)

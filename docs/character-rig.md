@@ -56,3 +56,15 @@ the root on revision or disconnect. This is cosmetic per-viewer behavior, not
 addressed-speaker gaze, a real named rig, navigation, or a conversation signal.
 No model downloads or changes to catalog authorization. Real asset delivery and
 rig playback remain required.
+
+## Explicit navigation step
+
+The room socket accepts `character-step` with the existing move fields and
+current object lease. A fresh authorized editor/owner snapshot is required.
+Only movable collidable character objects may take a nonzero horizontal step
+of at most one metre. The conservative proxy sphere sweep rejects obstacles
+along the entire segment, and the new authored facing and position are
+committed atomically through the existing revision store. No autonomous
+movement, navmesh, terrain/door checks, continuous walking animation or LLM
+physics authority. The socket contract is a first slice; no user-facing
+follow or approach control yet. Tests use synthetic authorized objects.

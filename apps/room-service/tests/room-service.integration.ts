@@ -294,6 +294,44 @@ test('movable objects have exclusive leases, collision and durable revision auth
   }
 })
 
+test('character step uses authorized lease, bounded swept movement and replicated revision', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-character-step-'))
+  const run = await launch(root)
+  try {
+    const room = draft()
+    room.scene.objects = [{ id: 'npc', kind: 'character', asset: null, characterId: 9,
+      transform: { position: [0, 0.8, 0], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
+      collision: true, interaction: 'move' }, { id: 'obstacle', kind: 'character', asset: null, characterId: 9,
+      transform: { position: [0, 0.8, -0.5], rotation: [0, 0, 0, 1], scale: [0.1, 0.1, 0.1] },
+      collision: true, interaction: 'none' }] as any
+    assert.equal((await run.post('/rooms', 1, room)).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const viewer = await run.connect(await run.ticket(3))
+    for (const peer of [owner, viewer]) await until(() => revision(peer, 1), 'joined')
+    const step = { type: 'character-step', objectId: 'npc', baseRevision: 1, position: [1, 0.8, 0] }
+    viewer.send(step)
+    await until(() => viewer.messages.find(m => m.scope === 'interaction' && m.code === 'forbidden'), 'viewer denied')
+    owner.send(step)
+    await until(() => owner.messages.find(m => m.scope === 'interaction' && m.code === 'conflict'), 'lease required')
+    owner.send({ type: 'hold', objectId: 'npc', baseRevision: 1 })
+    await until(() => owner.messages.find(m => m.type === 'held'), 'hold')
+    let before = owner.messages.length
+    owner.send({ ...step, position: [0, 0.8, -1] })
+    await until(() => owner.messages.slice(before).find(m => m.code === 'conflict'), 'swept obstacle')
+    before = owner.messages.length
+    owner.send({ ...step, position: [2, 0.8, 0] })
+    await until(() => owner.messages.slice(before).find(m => m.code === 'invalid'), 'step too long')
+    owner.send(step)
+    const updated = await until(() => revision(viewer, 2), 'replicated step')
+    assert.deepEqual(updated.scene.objects[0].transform.position, [1, 0.8, 0])
+    assert.ok(Math.abs(updated.scene.objects[0].transform.rotation[1] + Math.SQRT1_2) < 1e-9)
+    assert.deepEqual(await until(() => revision(owner, 2), 'owner revision'), updated)
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('private text uses authenticated sender, revalidates recipients, bounds traffic and never replays', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-chat-'))
   let run = await launch(root)
