@@ -90,3 +90,34 @@ and combo scoring, never enemy kills. Missed intercepts are a separate summary
 statistic. Seated/standing, pointer, keyboard and controller aim use the same
 placement and picking paths. Pause freezes the simulation, reset and exit clear
 all bolts. Ranked validation and physical comfort remain separate work.
+## Modular giant cube and dual energy emitters
+
+The giant cube has six non-pickable armor decorations that disappear as HP drops,
+inside the original authoritative hit silhouette. Native tracked-pointer left and
+right controllers display small procedural energy emitters in Carnage mode only.
+Hand selection and reduced effects apply; the models never replace the actual
+controller rays or create additional collision targets. Models are pooled once
+per arena and disposed before the XR experience. Desktop practice retains its
+existing pointer and keyboard aiming. Physical controller fit and performance
+remain part of the final playtest evidence.
+
+The emitters copy controller target-ray poses rather than parenting to transient
+controller nodes, avoiding accidental disposal on controller disconnect or XR
+exit. The Quest emulator test checks the selected-hand emitter and exit cleanup.
+
+
+## Optional standing movement
+
+Standing XR players may opt into small left/right lean and head-lowering cues.
+They are off by default, unavailable seated or on desktop, last three seconds,
+and use small relative head offsets with tracking-jump rejection. Skipping
+never changes score, wave progression or accuracy; stationary interception
+remains available. No physical stepping, forced locomotion or camera motion.
+Pause, exit and reset clear active prompts. Optional completions are a separate
+unranked session statistic; no medical or fitness claims. Actual comfort and
+headset tracking need physical playtest verification.
+
+Competitive practice adds a third deterministic, explicitly unranked ruleset
+with faster spawning and shorter target lifetimes. It disables optional
+movement cues. Rule version 2 distinguishes this change from prior runs;
+server-issued ranked sessions and validation remain t-036 work.

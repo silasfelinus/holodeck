@@ -1,11 +1,11 @@
 // Renderer-neutral unranked arcade rules. Fixed integer ticks; no wall clock or random globals.
-export const CARNAGE_RULES_VERSION = 1
+export const CARNAGE_RULES_VERSION = 2
 export const STEP_MS = 20
 export const MAX_ENEMIES = 16
 export const MAX_WAVES = 5
 export const MAX_TICKS = 9000
 export type Pattern = 'swarm' | 'zigzag' | 'orbit' | 'armored' | 'splitter' | 'rush' | 'ranged' | 'boss'
-export type Difficulty = 'relaxed' | 'endurance'
+export type Difficulty = 'relaxed' | 'endurance' | 'competitive'
 export type Enemy = { id: number; pattern: Pattern; lane: number; altitude: number; born: number; hp: number; maxHp: number }
 export type Carnage = {
   seed: number; difficulty: Difficulty; phase: 'ready' | 'running' | 'paused' | 'finished'
@@ -21,7 +21,7 @@ function random(seed: number, id: number, salt: number) {
   return (x >>> 0) / 4294967296
 }
 export function newCarnage(seed: number, difficulty: Difficulty): Carnage {
-  if (!Number.isSafeInteger(seed) || !['relaxed', 'endurance'].includes(difficulty)) throw Error('Invalid Carnage rules')
+  if (!Number.isSafeInteger(seed) || !['relaxed', 'endurance', 'competitive'].includes(difficulty)) throw Error('Invalid Carnage rules')
   return { seed, difficulty, phase: 'ready', tick: 0, wave: 1, nextId: 1, spawned: 0,
     nextSpawn: 1, enemies: [], shots: 0, hits: 0, kills: 0, score: 0, combo: 0,
     bestCombo: 0, escaped: 0, lastShot: -100, completed: false }
@@ -41,7 +41,7 @@ function triangle(t: number, period: number) {
   return 1 - 4 * Math.abs(p / period - 0.5)
 }
 function lifetime(e: Enemy, difficulty: Difficulty) {
-  return (e.pattern === 'rush' ? 240 : e.pattern === 'boss' ? 1000 : 500) + (difficulty === 'relaxed' ? 150 : 0)
+  return (e.pattern === 'rush' ? 240 : e.pattern === 'boss' ? 1000 : 500) + (difficulty === 'relaxed' ? 150 : difficulty === 'competitive' ? -60 : 0)
 }
 export function enemyPose(e: Enemy, s: Pick<Carnage, 'tick' | 'difficulty'>) {
   const age = Math.max(0, s.tick - e.born)
@@ -65,7 +65,7 @@ export function stepCarnage(s: Carnage): Carnage {
     const pattern = n.wave === MAX_WAVES && n.spawned === count - 1 ? 'boss' :
       patterns[(n.spawned + n.wave - 1 + Math.floor(random(n.seed, id, 3) * 3)) % patterns.length]!
     n = { ...n, nextId: id + 1, spawned: n.spawned + 1,
-      nextSpawn: n.tick + (n.difficulty === 'relaxed' ? 38 : 24),
+      nextSpawn: n.tick + (n.difficulty === 'relaxed' ? 38 : n.difficulty === 'competitive' ? 18 : 24),
       enemies: [...n.enemies, createEnemy(n, id, pattern)] }
   }
   if (n.spawned === count && !n.enemies.length) {
