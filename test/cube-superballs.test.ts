@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { toySphereHit, toyPointInside } from '../packages/cube-world/toyCollision.ts'
+import { newSuperballs, toggleSuperballs, resetSuperballs, launchSuperball, stepSuperballs,
+  SUPERBALL_MAX_ACTIVE, SUPERBALL_MAX_BOUNCES, SUPERBALL_LIFETIME, SUPERBALL_SESSION_TICKS } from '../packages/cube-world/superballs.ts'
+
+test('shared swept sphere intersection includes tangent and rejects misses', () => {
+  const a = { x: 0, y: 0, z: 0 }, b = { x: 4, y: 0, z: 0 }
+  assert.equal(toySphereHit(a, b, { x: 2, y: 0, z: 0 }, 1), 0.25)
+  assert.equal(toySphereHit(a, b, { x: 2, y: 1, z: 0 }, 1), 0.5)
+  assert.equal(toySphereHit(a, b, { x: 2, y: 2, z: 0 }, 1), undefined)
+  assert.equal(toySphereHit(a, b, a, 1), 0)
+  assert.equal(toySphereHit(a, a, b, 1), undefined)
+})
+test('seeded balls ricochet without escape, deterministic capped workload', () => {
+  const run = () => {
+    let s = toggleSuperballs(newSuperballs(7, 'seated'))
+    let max = 0, ricochet = false
+    for (let i = 0; i < 600; i++) {
+      s = launchSuperball(s, { x: 1, y: 0.7, z: 0.4 })
+      s = stepSuperballs(s)
+      max = Math.max(max, s.balls.length)
+      for (const ball of s.balls) {
+        assert.ok(toyPointInside(ball.position))
+        assert.ok(ball.bounces < SUPERBALL_MAX_BOUNCES)
+        assert.ok(s.tick - ball.born < SUPERBALL_LIFETIME)
+        ricochet ||= ball.bounces > 0
+      }
+    }
+    assert.ok(ricochet); assert.ok(max <= SUPERBALL_MAX_ACTIVE)
+    assert.ok(s.shots > 1); return s
+  }
+  assert.deepEqual(run(), run())
+})
+test('stationary local target scores once, pause and reset clear practice', () => {
+  let s = toggleSuperballs(newSuperballs(2, 'standing'))
+  const target = s.targets[2]!
+  const dx = target.position.x, dy = target.position.y - 1.65, dz = target.position.z - 2.25
+  s = launchSuperball(s, { x: dx / dz, y: dy / dz + 0.09, z: 1 })
+  assert.equal(s.shots, 1)
+  assert.equal(launchSuperball(s, { x: 0, y: 0, z: 1 }), s)
+  for (let i = 0; i < 100; i++) s = stepSuperballs(s)
+  assert.equal(s.hits, 1); assert.equal(s.score, 100)
+  assert.equal(s.targets.filter(t => t.hit).length, 1)
+  assert.equal(resetSuperballs(s), s)
+  s = toggleSuperballs(s)
+  assert.equal(stepSuperballs(s), s)
+  assert.equal(launchSuperball(s, { x: 0, y: 0, z: 1 }), s)
+  assert.deepEqual(resetSuperballs(s), newSuperballs(2, 'standing'))
+})
+test('invalid directions are inert and session expires', () => {
+  let s = toggleSuperballs(newSuperballs(3, 'seated'))
+  for (const d of [{ x: NaN, y: 0, z: 1 }, { x: 0, y: 0, z: -1 },
+    { x: 9, y: 0, z: 1 }, { x: 0, y: 0, z: 0.001 }]) assert.equal(launchSuperball(s, d), s)
+  s = launchSuperball(s, { x: 0, y: 0, z: 1 })
+  for (let i = 0; i < SUPERBALL_SESSION_TICKS; i++) s = stepSuperballs(s)
+  assert.equal(s.phase, 'finished'); assert.equal(s.balls.length, 0)
+  assert.equal(stepSuperballs(s), s)
+})
