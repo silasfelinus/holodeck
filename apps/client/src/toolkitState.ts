@@ -7,7 +7,7 @@ export type TabletSize = 'regular' | 'large'
 export type GripPlacement = 'standard' | 'near' | 'raised'
 // Controller-local Babylon coordinates, metres. Finite comfort presets,
 // not arbitrary asset transforms or movement of the tracked controller.
-export const GRIP_PLACEMENTS = {
+export const GRIP_PLACEMENTS: Readonly<Record<GripPlacement, readonly [number, number, number]>> = {
   standard: [0, 0.115, 0.13],
   near: [0, 0.115, 0.09],
   raised: [0, 0.155, 0.13],
