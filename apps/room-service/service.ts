@@ -26,6 +26,7 @@ import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
 import { SprintRuns } from './sprint-runs.ts'
+import { SprintBests } from './sprint-bests.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -39,6 +40,7 @@ type Options = {
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
   cubeWorldRoomIds?: readonly string[]
+  sprintNow?: () => number
 }
 type Session = { actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
 type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
@@ -104,7 +106,8 @@ export function createRoomService(options: Options) {
   const voiceRates = new Map<Peer, { since: number; count: number }>()
   const leases = new InteractionLeases()
   const sharedMedia = new SharedMediaRooms()
-  const sprintRuns = new SprintRuns()
+  const sprintRuns = new SprintRuns(options.sprintNow)
+  const sprintBests = new SprintBests(options.root)
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
@@ -493,7 +496,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -544,14 +547,22 @@ export function createRoomService(options: Options) {
         respond(res, publish ? 201 : 200, { record })
         return
       }
-      if (match![2] === 'sprint-start' || match![2] === 'sprint-submit') {
+      if (match![2] === 'sprint-start' || match![2] === 'sprint-submit' || match![2] === 'sprint-best') {
         if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
         const start = match![2] === 'sprint-start'
         const result = await serialize(roomId, async () => {
           const db = await refresh(session)
           const current = await db.read(roomId, actor.id)
           const scope = { userId: actor.id, roomId, revision: current.revision }
-          return start ? sprintRuns.start(scope, body) : sprintRuns.submit(scope, body)
+          if (start) return sprintRuns.start(scope, body)
+          if (match![2] === 'sprint-best') {
+            const best = await sprintBests.read(sprintRuns.bestScope(scope, body))
+            return { personalBest: best?.result ?? null }
+          }
+          const accepted = sprintRuns.submit(scope, body)
+          const best = await sprintBests.record(sprintRuns.acceptedScope(scope, accepted.runId), accepted.runId, accepted.result)
+          // Never acknowledge a persistent best before exclusive publication.
+          return { ...accepted, personalBest: best.result }
         })
         respond(res, start ? 201 : 200, result)
         return

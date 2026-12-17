@@ -4,6 +4,7 @@ import { newSprint, SPRINT_VERSION } from '../../packages/cube-world/sprint.ts'
 import type { SprintConfig } from '../../packages/cube-world/sprint.ts'
 import { parsePartition, replaySprint, parseSprintShots } from '../../packages/cube-world/sprintReplay.ts'
 import type { SprintPartition, SprintResult } from '../../packages/cube-world/sprintReplay.ts'
+import type { BestScope } from './sprint-bests.ts'
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 const RUN_LIMIT = 128
 const SUBMISSION_GRACE_MS = 15000
@@ -25,14 +26,24 @@ export class SprintRuns {
     for (const [id, run] of this.runs) if (run.expires <= now) this.runs.delete(id)
   }
   clear() { this.runs.clear() }
-  start(scope: Scope, raw: unknown) {
-    this.prune()
+  bestScope(scope: Scope, raw: unknown): BestScope {
     if (!exact(raw, ['seconds','difficulty','stance','partition'])) return fail('invalid', 'Invalid Sprint request')
     let config: SprintConfig, partition: SprintPartition
     try {
       config = newSprint({ seed: CHALLENGE_SEED, seconds: raw.seconds, difficulty: raw.difficulty, stance: raw.stance } as SprintConfig).config
       partition = parsePartition(raw.partition)
     } catch { return fail('invalid', 'Invalid Sprint configuration') }
+    return { userId: scope.userId, roomId: scope.roomId, version: SPRINT_VERSION, config, partition }
+  }
+  acceptedScope(scope: Scope, runId: string): BestScope {
+    const run = this.runs.get(runId)
+    if (!run?.result || run.scope.userId !== scope.userId || run.scope.roomId !== scope.roomId || run.scope.revision !== scope.revision)
+      return fail('forbidden', 'Run unavailable')
+    return { userId: scope.userId, roomId: scope.roomId, version: SPRINT_VERSION, config: {...run.config}, partition: {...run.partition} }
+  }
+  start(scope: Scope, raw: unknown) {
+    this.prune()
+    const {config, partition} = this.bestScope(scope, raw)
     if ([...this.runs.values()].some(r => r.scope.userId === scope.userId && !r.result))
       return fail('conflict', 'Existing active Sprint')
     if (this.runs.size >= RUN_LIMIT) return fail('unavailable', 'Sprint capacity')

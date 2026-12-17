@@ -35,6 +35,17 @@ export function verifySprintResult(raw: unknown, issued: SprintIssue, shots: Spr
   if (Object.keys(expected).some(k => result[k] !== expected[k as keyof SprintResult])) throw Error('Sprint replay mismatch')
   return expected
 }
+export function parsePersonalBest(raw: unknown, issued: SprintIssue): SprintResult {
+  const row = object(object(raw).personalBest)
+  const { score, hits, shots, bestCombo, accuracy } = row
+  if (typeof score !== 'number' || typeof hits !== 'number' || typeof shots !== 'number' ||
+      typeof bestCombo !== 'number' || typeof accuracy !== 'number' ||
+      ![score,hits,shots,bestCombo].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+      shots > issued.config.seconds * 10 || hits > shots || bestCombo > hits ||
+      score < hits * 100 || score > hits * 500 ||
+      accuracy !== (shots ? Math.round(10000*hits/shots)/100 : 0)) throw Error('Invalid personal best')
+  return {score,hits,shots,bestCombo,accuracy}
+}
 export class SprintReceipt {
   readonly issue: SprintIssue
   private shots: SprintShot[] = []

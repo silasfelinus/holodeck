@@ -16,7 +16,7 @@ import { movementCue, movementReached, cueText } from '../../../packages/cube-wo
 import type { Cue } from '../../../packages/cube-world/movement'
 import { newSprint, toggleSprint, stepSprint, shootSprint, sprintTicks, SPRINT_TICK_MS } from '../../../packages/cube-world/sprint'
 import type { SprintDuration } from '../../../packages/cube-world/sprint'
-import { SprintReceipt, parseSprintIssue, verifySprintResult } from '../../../packages/cube-world/sprintReceipt'
+import { SprintReceipt, parseSprintIssue, verifySprintResult, parsePersonalBest } from '../../../packages/cube-world/sprintReceipt'
 import type { SprintRequest, SprintTransport } from '../../../packages/cube-world/sprintReceipt'
 import { rayHitsCube } from '../../../packages/cube-world/sprintReplay'
 import type { SprintShot } from '../../../packages/cube-world/sprintReplay'
@@ -316,10 +316,12 @@ export class CubeArena {
     this.receiptMessage = 'Checking private replay…'
     this.refresh()
     try {
-      const result = verifySprintResult(await this.transport.submit(submission), receipt.issue, submission.shots)
+      const response = await this.transport.submit(submission)
+      const result = verifySprintResult(response, receipt.issue, submission.shots)
+      const best = parsePersonalBest(response, receipt.issue)
       if (epoch !== this.receiptEpoch) return
       this.receiptMessage = result.score === this.sprint.score && result.hits === this.sprint.hits && result.shots === this.sprint.shots
-        ? 'Server replay matched: ' + result.score + ' points (unranked).'
+        ? 'Server replay matched: ' + result.score + ' points · Private best: ' + best.score + ' (unranked).'
         : 'Replay differs from local score; unranked.'
       this.receipt = undefined
     } catch {
