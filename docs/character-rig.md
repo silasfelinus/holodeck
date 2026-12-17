@@ -66,5 +66,8 @@ of at most one metre. The conservative proxy sphere sweep rejects obstacles
 along the entire segment, and the new authored facing and position are
 committed atomically through the existing revision store. No autonomous
 movement, navmesh, terrain/door checks, continuous walking animation or LLM
-physics authority. The socket contract is a first slice; no user-facing
-follow or approach control yet. Tests use synthetic authorized objects.
+physics authority. An explicit Walk character checkbox on the selected movable collidable NPC
+uses the same lease-backed command for arrows and the shared floor-pick path.
+Distant floor picks are clamped to a single horizontal step; each revision or
+selection change clears walk mode. Regular placement remains separate. No
+autonomous follow or approach control yet. Tests use synthetic authorized objects.

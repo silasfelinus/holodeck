@@ -35,7 +35,7 @@ export class RoomConnection {
   private revision = 0
   private sequence = 0
   private lastPoseAt = 0
-  private pending?: { objectId: string; revision: number; position: Vec3; phase: 'hold' | 'move'; timer: number }
+  private pending?: { objectId: string; revision: number; position: Vec3; command: 'move' | 'character-step'; phase: 'hold' | 'move'; timer: number }
   private pendingChat?: { nonce: string; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
@@ -193,10 +193,10 @@ export class RoomConnection {
     this.interaction(message)
   }
 
-  requestMove(objectId: string, position: Vec3) {
+  requestMove(objectId: string, position: Vec3, command: 'move' | 'character-step' = 'move') {
     const ws = this.socket
     if (this.pending || this.pendingChat || !this.revision || !ws || ws.readyState !== WebSocket.OPEN) return
-    this.pending = { objectId, position, revision: this.revision, phase: 'hold',
+    this.pending = { objectId, position, command, revision: this.revision, phase: 'hold',
       timer: window.setTimeout(() => this.finishMove('Move timed out; check the current scene'), 7000) }
     this.interaction('Acquiring object lease…')
     ws.send(JSON.stringify({ type: 'hold', objectId, baseRevision: this.revision }))
@@ -347,8 +347,8 @@ export class RoomConnection {
                 data.revision !== pending.revision || pending.revision !== this.revision ||
                 !Number.isFinite(data.until)) return
             pending.phase = 'move'
-            this.interaction('Applying authorized move…')
-            ws.send(JSON.stringify({ type: 'move', objectId: pending.objectId,
+            this.interaction(pending.command === 'character-step' ? 'Applying authorized character step…' : 'Applying authorized move…')
+            ws.send(JSON.stringify({ type: pending.command, objectId: pending.objectId,
               baseRevision: pending.revision, position: pending.position }))
             return
           }

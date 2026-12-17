@@ -746,16 +746,20 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-object-count'), '1')
   await xrPage.locator('#move-object').selectOption('npc')
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-selected-object'), 'npc')
+  await xrPage.locator('#character-walk').check()
   await xrPage.getByRole('button', { name: 'Move object east' }).click()
   await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
   assert.match(await xrPage.locator('#status').textContent(), /connected/)
   await page.locator('#move-object').selectOption('npc')
+  await page.locator('#character-walk').check()
   await page.getByRole('button', { name: 'Move object east' }).click()
   await page.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move confirmed')
   for (const client of [page, xrPage]) {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
   }
-  console.log('PASS viewer cannot move objects; owner placement updates both clients')
+  assert.equal(await page.locator('#character-walk').isChecked(), false)
+  assert.equal(await page.locator('#character-walk').isDisabled(), true)
+  console.log('PASS viewer cannot walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
   await xrPage.locator('.connection summary').click()
@@ -881,6 +885,9 @@ try {
         const current = JSON.parse(raw.toString()).snapshot
         assert.equal(current.revision, 3)
         assert.deepEqual(current.scene.objects[0].transform.position, [3, 0.8, 1])
+        // The earlier authorized eastward character step changed facing; the
+        // subsequent normal XR placement preserves that authored orientation.
+        assert.ok(Math.abs(current.scene.objects[0].transform.rotation[1] + Math.SQRT1_2) < 1e-9)
         const committed = new Promise((resolve, reject) => {
           const timer = setTimeout(() => { owner.off('message', receive); reject(Error('Scene revision timed out')) }, 10000)
           function receive(raw) {

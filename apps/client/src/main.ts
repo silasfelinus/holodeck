@@ -32,6 +32,7 @@ import { createToolkit } from './creatorTablet'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
+import { boundedCharacterStep } from './characterStepTarget'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -162,6 +163,7 @@ async function start() {
   const leave = element<HTMLButtonElement>('leave-room')
   const comfort = element<HTMLSelectElement>('comfort')
   const objectSelect = element<HTMLSelectElement>('move-object')
+  const characterWalk = element<HTMLInputElement>('character-walk')
   const moveStatus = element('move-status')
   const shiftButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shift]')]
   const chatForm = element<HTMLFormElement>('room-chat')
@@ -356,7 +358,11 @@ async function start() {
     }
   }
   function selectObject(id: string) {
+    const previous = selectedId
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
+    const selected = current?.scene.objects.find(o => o.id === selectedId)
+    characterWalk.disabled = !(selected?.kind === 'character' && selected.characterId !== null && selected.collision)
+    if (characterWalk.disabled || previous !== selectedId) characterWalk.checked = false
     objectSelect.value = selectedId
     toolkit.setSelected(selectedId)
     for (const button of shiftButtons) button.disabled = !selectedId
@@ -533,14 +539,31 @@ async function start() {
     } catch { chatStatus.textContent = 'Enter a message of 1–500 characters' }
   })
   objectSelect.addEventListener('change', () => selectObject(objectSelect.value))
+  characterWalk.addEventListener('change', () => {
+    moveStatus.textContent = characterWalk.checked
+      ? 'Walk mode: arrows or floor pick request one collision-checked step'
+      : 'Placement mode: arrows or floor pick move the selected object'
+  })
   for (const button of shiftButtons) {
     button.addEventListener('click', () => {
       const obj = current?.scene.objects.find(o => o.id === selectedId)
       if (!obj) return
       const [dx, dz] = button.dataset.shift!.split(',').map(Number)
       const [x, y, z] = obj.transform.position
-      connection.requestMove(obj.id, [x + dx!, y, z + dz!])
+      requestSelectedPlacement(obj, [x + dx!, y, z + dz!])
     })
+  }
+  function requestSelectedPlacement(object: Snapshot['scene']['objects'][number], target: Vec3) {
+    if (!characterWalk.checked || characterWalk.disabled) {
+      connection.requestMove(object.id, target)
+      return
+    }
+    const step = boundedCharacterStep(object.transform.position, target)
+    if (!step) {
+      moveStatus.textContent = 'Choose a different floor position to walk toward'
+      return
+    }
+    connection.requestMove(object.id, step, 'character-step')
   }
   // Desktop and native XR trigger input share exactly one placement path.
   // Only the authoritative room server commits a destination.
@@ -557,7 +580,7 @@ async function start() {
     if (chosen && hit.pickedMesh === floor && hit.pickedPoint) {
       const snap = (n: number) => Math.round(n * 4) / 4
       const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
-      connection.requestMove(chosen.id, target)
+      requestSelectedPlacement(chosen, target)
     }
   }
   const cubeArena = new CubeArena(engine, () => !immersive && (!sharedMode || (current !== null && cubeAuthorized)), active => {
