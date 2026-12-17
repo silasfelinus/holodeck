@@ -22,8 +22,12 @@ kit work. No new media, game, identity or asset authority is introduced.
 The operations overhead mezzanine is currently non-walkable architectural
 dressing; required functions remain on a single accessible floor. No fake
 stairs, ramps, collision mesh or physical comfort validation are claimed.
-The floor-grid regression checks static clearance and connected approach poses,
-not real imported meshes, dynamic players, XR reach or render performance.
+The navigation acceptance test traverses the same swept-volume step checks as
+the private walking preview. It requires all eight station approach poses and
+the fallback to share a bidirectionally traversable quarter-metre grid with the
+arrival, and verifies that restarting at the fallback recovers the same
+component. This is evidence about authored volumes only, not imported meshes,
+dynamic players, XR reach or render performance.
 Asset delivery, actual collision/navmesh and shared runtime binding remain
 in t-065/t-064/t-067 respectively. No placeholder is one of the eighteen
 original generated models.
