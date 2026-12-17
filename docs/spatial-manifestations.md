@@ -110,3 +110,18 @@ reservation, and coordinate durable publication with its live roster under the
 room serializer. Recovery starts with empty membership and fresh joins; it does
 not resurrect sessions. Cross-process ACL atomicity, power-loss directory
 flush, compaction, live socket routing and physical verification remain open.
+
+
+## Private manifestation socket admission
+
+The existing authenticated room service can issue a single-use ticket from
+POST /rooms/:roomId/manifestation-ticket with the exact saved layout ID,
+revision and baseRoomRevision. The socket's join consumes that ticket and
+rechecks current room membership and all target catalog references. Its
+server-generated ephemeral instance ID and dedicated
+manifestation-preview-snapshot frame cannot be confused with native room
+snapshots. Only read-only sync is supported; previews never enter native
+presence, chat, voice, media or mutation routing. Heartbeat revalidates the
+pinned layout and closes the socket on changed room revision or denied access.
+No client UI uses this endpoint yet. It is an isolated admission foundation,
+not full manifestation activation, shared migration, or geometry reservation.

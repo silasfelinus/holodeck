@@ -309,3 +309,18 @@ conflicts fail closed. Unconfirmed or failed items remain held.
 This is private candidate delivery, not Blender or visual approval, catalog
 registration, or public release. No originals or scratch workspaces are
 removed. Legacy single-pilot artifacts are not automatically migrated.
+
+
+## Retained-window conversion reuse
+
+New batch runs fingerprint exact source package and sidecar bytes, the editor
+executable, relevant tool scripts and current entitlement-bound batch plan.
+Before launching Unreal, a complete matching retained window is re-inspected
+and reused only if its engine and item receipts and GLB metrics match.
+The staged package copy and source fingerprint are checked again before a
+new export. This is a conservative local cache, not a fingerprint of the
+entire Unreal installation, plugins, GPU driver or all material dependencies.
+Invalidate the retained cache by moving its workspace out of the scratch
+root after an engine installation/driver change. Interrupted or partially
+failed windows are not skipped; previous output remains for diagnosis.
+No automatic deletion or across-workspace partial-item reuse yet.

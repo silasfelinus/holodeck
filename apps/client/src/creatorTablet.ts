@@ -7,8 +7,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from './toolkitState'
-import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
+import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
+import type { MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -34,6 +34,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const clearNotes = document.querySelector<HTMLButtonElement>('#tool-notes-clear')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
+  const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
   let updateXR = () => {}
   function sync() {
@@ -51,6 +52,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     hand.value = state.hand
     canvas.dataset.toolHand = state.hand
     canvas.dataset.tabletSize = state.tabletSize
+    placement.textContent = 'Grip placement: ' + state.gripPlacement
+    canvas.dataset.gripPlacement = state.gripPlacement
     canvas.dataset.toolHaptics = String(state.haptics)
     size.textContent = state.tabletSize === 'large' ? 'Tablet: large' : 'Tablet: regular'
     haptics.textContent = state.haptics ? 'Haptics: on' : 'Haptics: off'
@@ -82,6 +85,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     sync()
   })
   size.addEventListener('click', () => { state.cycleTabletSize(); sync() })
+  placement.addEventListener('click', () => { state.cycleGripPlacement(); sync() })
   haptics.addEventListener('click', () => { state.toggleHaptics(); sync() })
   sync()
 
@@ -149,13 +153,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
         button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
-        button('Tablet hand: ' + state.hand + ' · stow / switch', 32, 330, 704, 50)
+        button('Hand: ' + state.hand, 32, 330, 344, 50)
+        button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Leave VR / open private Art Sorter', 32, 400, 704, 64)
       } else if (state.page === 'looks') {
@@ -187,6 +192,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Personal music', 32, 435, 344, 42)
         button('Browse / host', 392, 435, 344, 42)
+      } else if (state.page === 'media-search') {
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        const disabled = !controls?.['host-search']
+        context.fillStyle = '#a6c5d8'
+        context.font = '23px sans-serif'
+        context.fillText(disabled ? 'Search unavailable' : controls?.searchDraft || 'Type a media name', 32, 185, 510)
+        button('← Browse', 560, 158, 176, 42)
+        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+        button('Space', 32, 422, 168, 50, false, disabled)
+        button('Backspace', 208, 422, 168, 50, false, disabled)
+        button('Clear', 384, 422, 168, 50, false, disabled)
+        button('Search', 560, 422, 176, 50, false, disabled)
       } else if (state.page === 'media-host') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -211,8 +230,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
           button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
         }
-        button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
-        button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
+        if (drawnHosting) {
+          button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
+          button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
+        } else button('Search media', 32, 380, 704, 54, false, !controls?.['host-search'])
         button('← Shared media', 32, 442, 704, 35)
       } else if (state.page === 'music') {
         const controls = music?.snapshot()
@@ -294,6 +315,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
+      root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
+      canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) hide()
       draw()
@@ -328,13 +351,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (holder !== controller) {
         holder = controller
         root.parent = controller.grip
-        root.position.set(0, 0.115, 0.13)
+        root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       }
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
-      if ((state.page === 'media' || state.page === 'media-host') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
@@ -369,6 +392,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       xr.baseExperience.onStateChangedObservable.remove(stateObserver)
       updateXR = () => {}
       stow()
+      delete canvas.dataset.xrGripOffset
       root.dispose()
       texture.dispose()
       display.dispose()
@@ -399,12 +423,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           return true
         }
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
-        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
+        if (action === 'media-search') {
+          if (media?.snapshot()['host-search']) { media.activate('host-search'); state.page = action }
+        } else if (isMediaSearchAction(action)) {
+          if (media?.snapshot()['host-search']) {
+            media.editSearch(action.slice(7) as MediaSearchKey)
+            if (action === 'search-submit') state.page = 'media-host'
+          }
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
+        else if (action === 'grip-placement') state.cycleGripPlacement()
         else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)
@@ -414,7 +446,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
-        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand') {
+        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement') {
           void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
         }
         // Even a blank part of the tablet consumes the click; never place

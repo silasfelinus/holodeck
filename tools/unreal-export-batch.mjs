@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { planPackCandidates } from './fab-pack-policy.mjs'
 import { candidateManifest, stageProject } from './unreal-inventory.mjs'
 import { inspectFile } from './inspect-glb.mjs'
+import { cacheIdentity, findCompletedBatch, packageFingerprint } from './unreal-batch-resume.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
@@ -81,7 +82,14 @@ export function runBatch(source, workspace, editorPath, inventoryPath, ledgerPat
   const editor = realpathSync(resolve(editorPath))
   check(basename(editor).toLowerCase() === 'unrealeditor-cmd.exe' &&
     lstatSync(editor).isFile(), 'Expected installed UnrealEditor-Cmd.exe')
+  const identity = cacheIdentity(source, editor, batch)
+  const cached = findCompletedBatch(workspace, identity, batch, collectBatch)
+  if (cached) return { ...cached, reused: true }
   const staged = stageProject(source, workspace)
+  check(JSON.stringify(packageFingerprint(join(staged.folder, 'Content'))) === JSON.stringify(identity.sourceFingerprint) &&
+    JSON.stringify(cacheIdentity(source, editor, batch)) === JSON.stringify(identity),
+    'Source or exporter changed during staging; retain workspace')
+  writeFileSync(join(staged.folder, 'batch-cache-identity.json'), JSON.stringify(identity, null, 2), { flag: 'wx' })
   const project = JSON.parse(readFileSync(staged.project, 'utf8'))
   project.Plugins.push({ Name: 'GLTFExporter', Enabled: true })
   writeFileSync(staged.project, JSON.stringify(project, null, 2))
