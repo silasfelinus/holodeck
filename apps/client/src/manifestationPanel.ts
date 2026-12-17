@@ -15,6 +15,7 @@ export class ManifestationPanel {
   private canvas = el<HTMLCanvasElement>('manifestation-map')
   private choices: ManifestationChoice[] = []
   private current?: Manifestation
+  private previewSession?: AbortController
   private generation = 0
   private available = false
   private roomRevision = 0
@@ -56,7 +57,10 @@ export class ManifestationPanel {
   }
 
   private clearPreview() {
+    this.previewSession?.abort()
+    this.previewSession = undefined
     this.current = undefined
+    delete this.canvas.dataset.instance
     this.arrival.replaceChildren(new Option('Entrance', 'spawn'))
     this.arrival.disabled = true
     this.canvas.hidden = true
@@ -93,15 +97,27 @@ export class ManifestationPanel {
     this.inspect.disabled = true
     this.status.textContent = 'Checking current room and catalog access…'
     try {
-      const m = await this.connection.previewManifestation(choice)
-      if (generation !== this.generation || !this.available) return
-      this.current = m
+      const controller = new AbortController()
+      this.previewSession = controller
+      const result = await this.connection.openManifestationPreview(choice, controller.signal, () => {
+        if (generation !== this.generation || controller.signal.aborted) return
+        this.generation++
+        this.clearPreview()
+        this.inspect.disabled = !this.available || !this.choice.value
+        this.status.textContent = 'Private preview ended. Refresh saved layouts.'
+      })
+      if (generation !== this.generation || !this.available || controller.signal.aborted) return
+      this.current = result.manifestation
+      this.canvas.dataset.instance = result.instanceId
       this.arrival.add(new Option('Fallback', 'fallback'))
       for (const capability of HUB_CAPABILITIES) this.arrival.add(new Option(capability, capability))
       this.arrival.disabled = false
       this.draw()
     } catch {
-      if (generation === this.generation) this.status.textContent = 'Layout preview refused or unavailable. Refresh saved layouts.'
+      if (generation === this.generation) {
+        this.clearPreview()
+        this.status.textContent = 'Layout preview refused or unavailable. Refresh saved layouts.'
+      }
     } finally { if (generation === this.generation) this.inspect.disabled = !this.available || !this.choice.value }
   }
 

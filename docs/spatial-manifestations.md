@@ -125,3 +125,14 @@ presence, chat, voice, media or mutation routing. Heartbeat revalidates the
 pinned layout and closes the socket on changed room revision or denied access.
 No client UI uses this endpoint yet. It is an isolated admission foundation,
 not full manifestation activation, shared migration, or geometry reservation.
+
+
+The saved-layout panel now uses the authenticated private preview ticket and
+socket for its schematic, rather than relying on a one-shot HTTP response.
+It validates the exact requested room, revision, manifestation and style kit
+before displaying the map, and keeps the native room connection independent.
+Closing the panel, changing selection, losing the native connection or a
+room revision invalidates the private socket and clears the map; a server
+closure also clears it. Reopening obtains a fresh instance. No automatic
+retry, credentials in URLs, shared interaction, 3D asset loading or headset
+locomotion. Browser assertions cover the distinct instance IDs and cleanup.
