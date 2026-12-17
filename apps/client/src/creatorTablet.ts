@@ -204,7 +204,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Space', 32, 422, 168, 50, false, disabled)
         button('Backspace', 208, 422, 168, 50, false, disabled)
         button('Clear', 384, 422, 168, 50, false, disabled)
-        button(isName ? 'Save' : 'Search', 560, 422, 176, 50, false, disabled)
+        button(isName ? 'Save' : 'Search', 560, 422, 176, 50, false, disabled || (isName && !personal?.nameDraft.trim()))
       } else if (state.page === 'media-host') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -443,7 +443,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         } else if (isMediaSearchAction(action)) {
           if (state.page === 'music-search' || state.page === 'music-name') {
             const mode = state.page === 'music-name' ? 'name' : 'search'
-            if (music?.snapshot()[mode === 'name' ? 'playlist-name' : 'music-search-start']) {
+            if (music?.snapshot()[mode === 'name' ? 'playlist-name' : 'music-search-start'] &&
+                !(mode === 'name' && action === 'search-submit' && !music.snapshot().nameDraft.trim())) {
               music.editText(mode, action.slice(7) as MediaSearchKey)
               if (action === 'search-submit') state.page = mode === 'name' ? 'music-playlists' : 'music-browse'
             }
