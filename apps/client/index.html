@@ -35,6 +35,9 @@
         </div>
         <p id="manifestation-status" role="status">Join a private room to inspect saved layouts.</p>
         <canvas id="manifestation-map" width="640" height="320" hidden aria-label="Read-only schematic floor plan" style="max-width:100%;height:auto"></canvas>
+        <div><button id="manifestation-3d" type="button" disabled>Inspect in 3D</button>
+        <button id="manifestation-overview" type="button" hidden>Overview</button></div>
+        <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
         <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
       </details>
       <section class="stage" aria-label="Local prototype room">

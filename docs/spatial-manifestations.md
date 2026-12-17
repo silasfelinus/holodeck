@@ -136,3 +136,18 @@ room revision invalidates the private socket and clears the map; a server
 closure also clears it. Reopening obtains a fresh instance. No automatic
 retry, credentials in URLs, shared interaction, 3D asset loading or headset
 locomotion. Browser assertions cover the distinct instance IDs and cleanup.
+
+## Authorized saved-layout 3D inspection
+
+The saved-layout panel now offers an explicit, private 3D inspection view of the
+authenticated manifestation frame. Uses Babylon with right-handed coordinates,
+authored lights, navigation floor overlays, obstacle envelopes, semantic station
+markers and unit-box transform placeholders for scene objects. The station
+selector focuses the orbit camera and highlights the corresponding authored
+position. Overview resets the camera. No fixture substitution, asset fetching,
+teleportation, collision claims, shared scene mutation or XR activation.
+The lazy-loaded renderer exists only while requested; panel close, revision
+change, preview loss or page exit disposes its engine and scene. The schematic
+remains available on WebGL failure. Browser tests cover actual rendered frames,
+station selection, metadata counts and cleanup. Physical headset and generated
+mesh acceptance remain separate.
