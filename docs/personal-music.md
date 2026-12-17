@@ -159,3 +159,15 @@ box hierarchy is traversed; audio, cover art and unknown payloads are skipped.
 64 KiB per-file reads and 1,024 box headers are bounded within the existing
 aggregate budget; malformed or unsupported tags fall back to filenames.
 This does not imply codec compatibility or transcoding support.
+
+## Account music settings
+
+On connection, the music player reads account-scoped volume, mute, shuffle
+and repeat from the existing HTTPS room service. Local-device preferences
+remain usable when offline or when no account record exists. Use **Save
+account settings** to explicitly synchronize the current values, or **Load
+account settings** to restore them. The revision check prevents overwriting
+another device's newer save; no background write, media references, tokens or
+playback state are stored. Only the authenticated actor's small record in
+`.music-preferences` under the existing private storage root is accessed.
+Physical XR-specific settings buttons remain to be added.

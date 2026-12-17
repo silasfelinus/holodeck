@@ -21,6 +21,7 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
+import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
@@ -120,6 +121,7 @@ export function createRoomService(options: Options) {
   const appearanceRequests = new Set<Peer>()
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
+  const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -464,6 +466,33 @@ export function createRoomService(options: Options) {
         if (control) playbackControls--
         else mediaRequests--
       }
+      return
+    }
+    if (url === '/media/preferences' && musicPreferences && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'GET' && req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const actor = await authenticate(bearerOf(req))
+        if (req.method === 'GET') {
+          respond(res, 200, { actorId: actor.id, ...await musicPreferences.load(actor.id) })
+        } else {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+            fail('invalid', 'Expected JSON')
+          const body = await readBody(req)
+          let update: ReturnType<typeof parsePreferenceUpdate>
+          try { update = parsePreferenceUpdate(body) } catch { fail('invalid', 'Invalid preferences') }
+          const saved = await musicPreferences.save(actor.id, update!)
+          respond(res, 200, { actorId: actor.id, ...saved })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof PreferenceConflict) respond(res, 409, { error: 'conflict' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
       return
     }
     if (url === '/media/playlists' && options.media && playlists && !closing) {
