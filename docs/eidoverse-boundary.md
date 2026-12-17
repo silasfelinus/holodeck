@@ -133,3 +133,19 @@ generic error, not the original log content. The caller still owns JSONL
 position tracking, envelope validation, JCS skeleton/commitment hashing,
 strict sequencer key/signature verification, redaction, genesis and fold
 validation. This slice is not a trusted chain provider or runtime activation.
+
+
+## Canonical chain commitment primitives
+
+The strict JSON parser now feeds a deterministic RFC 8785 canonical serializer
+(UTF-16 key ordering, ECMAScript binary64 serialization and direct member
+emission). The server-only commitment helper constructs the pinned section 12
+skeleton for supported kinds, strips chain fields, hashes salted set values
+including batch ops, and hashes salted request/say/physics bodies. Exact
+redacted stubs produce the same candidate link. Unknown kinds, governance,
+ambiguous commitments and unsalted bodies fail closed; this subset deliberately
+does not invent a hash rule for refused/unsalted requests. Candidate heads
+use SHA-256(previous 32 bytes || SHA-256(UTF-8(canonical skeleton))).
+These are hash primitives only: envelope/sequence validation, genesis identity,
+strict signature verification, authorized redaction and fold conformance remain
+mandatory before a verified-world provider or runtime activation.
