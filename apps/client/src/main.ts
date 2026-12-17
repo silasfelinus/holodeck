@@ -53,6 +53,11 @@ const reset = element<HTMLButtonElement>('reset')
 const fps = element('fps')
 
 async function start() {
+  if (new URLSearchParams(window.location.search).get('preview') === 'arcade') {
+    const { startArcadePreview } = await import('./arcadePreview')
+    startArcadePreview()
+    return
+  }
   if (new URLSearchParams(window.location.search).get('preview') === 'space-couch') {
     const { startSpaceCouchPreview } = await import('./spaceCouchPreview')
     startSpaceCouchPreview()
