@@ -18,11 +18,12 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
 }
 export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward'
-export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-open-folder' | 'music-up-folder' |
+export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
   'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks'
 export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boolean> & {
   title: string; status: string; paused: boolean; muted: boolean;
   library: string; folder: string; track: string; queueCount: number
+  grouping: 'folder' | 'artist' | 'album'
 }
 export type MusicTabletControls = {
   snapshot(): MusicTabletState
@@ -31,7 +32,7 @@ export type MusicTabletControls = {
 export function isMusicTabletAction(action: unknown): action is MusicTabletAction | MusicBrowseAction {
   return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
     action === 'music-mute' || action === 'music-back' || action === 'music-forward' ||
-    action === 'music-library' || action === 'music-folder' || action === 'music-open-folder' ||
+    action === 'music-library' || action === 'music-folder' || action === 'music-grouping' || action === 'music-open-folder' ||
     action === 'music-up-folder' || action === 'music-more-folders' || action === 'music-track-prev' ||
     action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks'
 }
@@ -90,6 +91,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 280, 344, 65)) return 'music-open-folder'
     if (inside(392, 280, 344, 65)) return 'music-up-folder'
     if (inside(32, 360, 344, 65)) return 'music-more-folders'
+    if (inside(392, 360, 344, 65)) return 'music-grouping'
     if (inside(32, 435, 704, 42)) return 'music-browse'
     return null
   }

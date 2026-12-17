@@ -197,14 +197,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Queue (' + (controls?.queueCount ?? 0) + ')', 32, 280, 344, 65, false, !controls?.['music-queue-track'])
           button('Play selected', 392, 280, 344, 65, false, !controls?.['music-start-track'])
           button('More tracks', 32, 360, 344, 65, false, !controls?.['music-more-tracks'])
-          button('Libraries / folders', 392, 360, 344, 65)
+          button('Libraries / groups', 392, 360, 344, 65)
           button('← Player', 32, 435, 704, 42)
         } else {
           button(controls?.library || 'Library', 32, 200, 344, 65, false, !controls?.['music-library'])
-          button('Next folder', 392, 200, 344, 65, false, !controls?.['music-folder'])
+          const grouping = controls?.grouping ?? 'folder'
+          const groupLabel = grouping === 'album' ? 'album' : grouping === 'artist' ? 'artist' : 'folder'
+          button('Next ' + groupLabel, 392, 200, 344, 65, false, !controls?.['music-folder'])
           button('Open folder', 32, 280, 344, 65, false, !controls?.['music-open-folder'])
           button('Up a folder', 392, 280, 344, 65, false, !controls?.['music-up-folder'])
-          button('More folders', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
+          button('More ' + groupLabel + 's', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
+          button('Browse: ' + groupLabel + 's', 392, 360, 344, 65, false, !controls?.['music-grouping'])
           button('← Tracks', 32, 435, 704, 42)
         }
       } else {
