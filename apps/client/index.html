@@ -26,6 +26,17 @@
           <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
         </form>
       </details>
+      <details id="manifestation-panel" hidden><summary>Saved hub layouts · private preview</summary>
+        <div class="movement">
+          <button id="manifestation-refresh" type="button">Find saved layouts</button>
+          <label>Layout <select id="manifestation-choice" disabled><option value="">Choose layout</option></select></label>
+          <button id="manifestation-inspect" type="button" disabled>Inspect layout</button>
+          <label>Arrival station <select id="manifestation-arrival" disabled><option value="spawn">Entrance</option></select></label>
+        </div>
+        <p id="manifestation-status" role="status">Join a private room to inspect saved layouts.</p>
+        <canvas id="manifestation-map" width="640" height="320" hidden aria-label="Read-only schematic floor plan" style="max-width:100%;height:auto"></canvas>
+        <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
+      </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">

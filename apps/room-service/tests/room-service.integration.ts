@@ -441,6 +441,24 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     assert.equal((await run.post(path + 'read', 4, { id: m.id, revision: 1 })).status, 403)
     await run.service.close()
     run = await launch(root)
+    const hidden = buildNexusPortLayouts(ROOM)[1]!.manifestation
+    hidden.scene.objects.push({ id: 'restricted', kind: 'character', characterId: 9, asset: null,
+      transform: { ...hidden.scene.spawn, scale: [1, 1, 1] }, collision: false, interaction: 'inspect' })
+    assert.equal((await run.post(path + 'publish', 1, { baseRoomRevision: 1, manifestation: hidden })).status, 201)
+    // An outsider cannot enumerate even the existence of layouts.
+    assert.equal((await run.post(path + 'list', 4)).status, 403)
+    const listed = await run.post(path + 'list', 3)
+    assert.equal(listed.status, 200)
+    const inventory = await listed.json()
+    assert.equal(inventory.roomRevision, 1)
+    assert.equal(inventory.items.length, 2)
+    assert.deepEqual(inventory.items.find((x: any) => x.id === m.id), { id: m.id, revision: 1, styleKit: m.styleKit })
+    const preview = await run.post(path + 'preview', 3, { baseRoomRevision: 1, id: m.id, revision: 1 })
+    assert.equal(preview.status, 200)
+    assert.deepEqual(await preview.json(), { roomRevision: 1, manifestation: m })
+    assert.equal((await run.post(path + 'preview', 3, { baseRoomRevision: 2, id: m.id, revision: 1 })).status, 409)
+    assert.equal((await run.post(path + 'preview', 4, { baseRoomRevision: 1, id: m.id, revision: 1 })).status, 403)
+    assert.equal((await run.post(path + 'preview', 3, { baseRoomRevision: 1, id: m.id, revision: 1, activate: true })).status, 400)
     const response = await run.post(path + 'read', 3, { id: m.id, revision: 1 })
     assert.equal(response.status, 200)
     assert.deepEqual((await response.json()).record.manifestation, m)
@@ -450,5 +468,8 @@ test('HTTP manifestation authoring reuses room auth and persists without activat
     peer.send({ type: 'commit', edit: { ...edit(snapshot, 'Private'), access: { ownerId: 1, editors: [2], viewers: [] } } })
     await until(() => revision(peer, 2), 'room ACL updated')
     assert.equal((await run.post(path + 'read', 3, { id: m.id, revision: 1 })).status, 403)
+    assert.equal((await run.post(path + 'list', 3)).status, 403)
+    assert.equal((await run.post(path + 'preview', 3, { baseRoomRevision: 2, id: m.id, revision: 1 })).status, 403)
+    assert.equal((await run.post(path + 'preview', 1, { baseRoomRevision: 1, id: m.id, revision: 1 })).status, 409)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })

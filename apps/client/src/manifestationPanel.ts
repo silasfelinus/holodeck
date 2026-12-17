@@ -1,0 +1,146 @@
+import { HUB_CAPABILITIES } from '../../../packages/scene-protocol/manifestation'
+import type { Bounds, Manifestation } from '../../../packages/scene-protocol/manifestation'
+import type { ManifestationChoice, RoomConnection } from './roomConnection'
+
+const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+
+// A read-only schematic, not a second world renderer or a collision oracle.
+export class ManifestationPanel {
+  private panel = el<HTMLDetailsElement>('manifestation-panel')
+  private refresh = el<HTMLButtonElement>('manifestation-refresh')
+  private choice = el<HTMLSelectElement>('manifestation-choice')
+  private inspect = el<HTMLButtonElement>('manifestation-inspect')
+  private arrival = el<HTMLSelectElement>('manifestation-arrival')
+  private status = el<HTMLElement>('manifestation-status')
+  private canvas = el<HTMLCanvasElement>('manifestation-map')
+  private choices: ManifestationChoice[] = []
+  private current?: Manifestation
+  private generation = 0
+  private available = false
+  private roomRevision = 0
+
+  constructor(private connection: RoomConnection) {
+    this.refresh.addEventListener('click', () => { void this.list() })
+    this.choice.addEventListener('change', () => {
+      this.generation++
+      this.clearPreview()
+      this.inspect.disabled = !this.choice.value
+    })
+    this.inspect.addEventListener('click', () => { void this.preview() })
+    this.arrival.addEventListener('change', () => this.draw())
+    this.panel.addEventListener('toggle', () => {
+      if (!this.panel.open) {
+        this.generation++
+        this.clearPreview()
+        this.refresh.disabled = !this.available
+        this.choice.disabled = !this.available || !this.choices.length
+        this.inspect.disabled = !this.available || !this.choice.value
+      }
+    })
+  }
+
+  setRoom(revision: number) {
+    if (revision === this.roomRevision) return
+    this.roomRevision = revision
+    this.available = revision > 0
+    this.generation++
+    this.clearPreview()
+    this.choices = []
+    this.choice.replaceChildren(new Option('Choose layout', ''))
+    this.choice.disabled = this.inspect.disabled = true
+    this.refresh.disabled = !this.available
+    this.panel.hidden = !this.available
+    if (!this.available) this.panel.open = false
+    this.status.textContent = this.available ? 'Find saved layouts for this room.' : 'Room disconnected.'
+  }
+
+  private clearPreview() {
+    this.current = undefined
+    this.arrival.replaceChildren(new Option('Entrance', 'spawn'))
+    this.arrival.disabled = true
+    this.canvas.hidden = true
+    delete this.canvas.dataset.manifestation
+    delete this.canvas.dataset.arrival
+    this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
+  }
+
+  private async list() {
+    if (!this.available) return
+    const generation = ++this.generation
+    this.clearPreview()
+    this.choices = []
+    this.choice.replaceChildren(new Option('Choose layout', ''))
+    this.refresh.disabled = this.choice.disabled = this.inspect.disabled = true
+    this.status.textContent = 'Loading authorized layouts…'
+    try {
+      const choices = await this.connection.listManifestations()
+      if (generation !== this.generation || !this.available) return
+      this.choices = choices
+      for (const c of choices) this.choice.add(new Option(c.id + ' · rev ' + c.revision, c.id))
+      this.choice.disabled = !choices.length
+      this.status.textContent = choices.length ? 'Choose a saved layout.' : 'No authorized saved layouts.'
+    } catch {
+      if (generation === this.generation) this.status.textContent = 'Saved layouts unavailable.'
+    } finally { if (generation === this.generation) this.refresh.disabled = !this.available }
+  }
+
+  private async preview() {
+    const choice = this.choices.find(c => c.id === this.choice.value)
+    if (!this.available || !choice) return
+    const generation = ++this.generation
+    this.clearPreview()
+    this.inspect.disabled = true
+    this.status.textContent = 'Checking current room and catalog access…'
+    try {
+      const m = await this.connection.previewManifestation(choice)
+      if (generation !== this.generation || !this.available) return
+      this.current = m
+      this.arrival.add(new Option('Fallback', 'fallback'))
+      for (const capability of HUB_CAPABILITIES) this.arrival.add(new Option(capability, capability))
+      this.arrival.disabled = false
+      this.draw()
+    } catch {
+      if (generation === this.generation) this.status.textContent = 'Layout preview refused or unavailable. Refresh saved layouts.'
+    } finally { if (generation === this.generation) this.inspect.disabled = !this.available || !this.choice.value }
+  }
+
+  private draw() {
+    const m = this.current
+    if (!m || !this.available) return
+    const context = this.canvas.getContext('2d')
+    if (!context) { this.status.textContent = 'Schematic renderer unavailable.'; return }
+    const { width, height } = this.canvas
+    const minX = Math.min(...m.navigation.map(b => b.min[0]))
+    const maxX = Math.max(...m.navigation.map(b => b.max[0]))
+    const minZ = Math.min(...m.navigation.map(b => b.min[2]))
+    const maxZ = Math.max(...m.navigation.map(b => b.max[2]))
+    const scale = Math.min((width - 48) / (maxX - minX), (height - 48) / (maxZ - minZ))
+    const x = (v: number) => width / 2 + (v - (minX + maxX) / 2) * scale
+    const z = (v: number) => height / 2 - (v - (minZ + maxZ) / 2) * scale
+    const rect = (b: Bounds, color: string) => {
+      context.fillStyle = color
+      context.fillRect(x(b.min[0]), z(b.max[2]), (b.max[0] - b.min[0]) * scale, (b.max[2] - b.min[2]) * scale)
+    }
+    context.fillStyle = '#132233'
+    context.fillRect(0, 0, width, height)
+    m.navigation.forEach(b => rect(b, '#395a71'))
+    m.obstacles.forEach(b => rect(b, '#a67c52'))
+    const marker = (position: number[], color: string, size: number) => {
+      context.beginPath()
+      context.arc(x(position[0]!), z(position[2]!), size, 0, Math.PI * 2)
+      context.fillStyle = color
+      context.fill()
+    }
+    m.anchors.forEach(a => marker(a.pose.position, '#c5d9ea', 4))
+    const selected = this.arrival.value
+    const pose = selected === 'fallback' ? m.fallback : selected === 'spawn' ? m.scene.spawn :
+      m.anchors.find(a => a.capability === selected)?.pose
+    if (!pose) return
+    marker(pose.position, '#69f2bb', 9)
+    this.canvas.hidden = false
+    this.canvas.dataset.manifestation = m.id
+    this.canvas.dataset.arrival = selected
+    this.status.textContent = m.id + ' · rev ' + m.revision + ' · ' + m.anchors.length +
+      ' stations · ' + selected + ' at (' + pose.position.map(v => v.toFixed(2)).join(', ') + ') · preview only'
+  }
+}

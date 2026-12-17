@@ -431,7 +431,7 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|manifestation-read|manifestation-publish)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -450,6 +450,22 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
       const session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2] === 'manifestation-list' || match![2] === 'manifestation-preview') {
+        const listing = match![2] === 'manifestation-list'
+        const cmd = exact(body, listing ? [] : ['baseRoomRevision', 'id', 'revision'])
+        const result = await serialize(roomId, async () => {
+          const db = await refresh(session)
+          if (listing) return db.listManifestations(roomId, session.actor.id)
+          const current = await db.read(roomId, session.actor.id)
+          if (cmd.baseRoomRevision !== current.revision) fail('conflict', 'Room revision changed')
+          const record = await db.readManifestation(roomId, session.actor.id, cmd.id, cmd.revision)
+          if ((await db.read(roomId, session.actor.id)).revision !== current.revision) fail('conflict', 'Room revision changed')
+          return { roomRevision: current.revision, manifestation: record.manifestation }
+        })
+        await refresh(session)
+        respond(res, 200, result)
+        return
+      }
       if (match![2] === 'manifestation-read' || match![2] === 'manifestation-publish') {
         const publish = match![2] === 'manifestation-publish'
         const cmd = exact(body, publish ? ['baseRoomRevision', 'manifestation'] : ['id', 'revision'])

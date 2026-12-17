@@ -20,6 +20,7 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
+import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
@@ -326,7 +327,9 @@ async function start() {
       }
     }
   }
+  let manifestationPanel: ManifestationPanel | undefined
   function renderShared(snapshot: Snapshot | null) {
+    manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     const first = current === null
     current = snapshot
     cubeAuthorized = false
@@ -438,6 +441,7 @@ async function start() {
     chatSend.disabled = busy || !current
   }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
     event => voice.receive(event), code => voice.error(code))
+  manifestationPanel = new ManifestationPanel(connection)
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
     if (!sorterAvailable()) return

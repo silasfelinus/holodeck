@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
+import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -152,6 +153,8 @@ try {
   const created = await post('/rooms', { schemaVersion: 1, roomId: ROOM, locationId: 42,
     name: 'Shared threshold', access: { ownerId: 1, editors: [], viewers: [2] }, scene })
   assert.equal(created.snapshot.revision, 1)
+  const savedLayout = buildNexusPortLayouts(ROOM)[0].manifestation
+  await post('/rooms/' + ROOM + '/manifestation-publish', { baseRoomRevision: 1, manifestation: savedLayout })
   const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
     await page.locator('.connection summary').click()
     await page.locator('#room-endpoint').fill(roomOrigin)
@@ -344,6 +347,18 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')
   await joinRoom(page, 'mock.jwt.owner')
+  await page.locator('#manifestation-panel summary').click()
+  await page.locator('#manifestation-refresh').click()
+  await page.locator('#manifestation-choice option[value="storybook-cottage"]').waitFor({ state: 'attached' })
+  await page.locator('#manifestation-choice').selectOption('storybook-cottage')
+  await page.locator('#manifestation-inspect').click()
+  await page.waitForFunction(() => document.querySelector('#manifestation-map')?.dataset.manifestation === 'storybook-cottage')
+  await page.locator('#manifestation-arrival').selectOption('workstation')
+  assert.equal(await page.locator('#manifestation-map').getAttribute('data-arrival'), 'workstation')
+  assert.equal(await page.locator('#world').getAttribute('data-room-revision'), '1')
+  await page.locator('#manifestation-panel summary').click()
+  assert.equal(await page.locator('#manifestation-map').isHidden(), true)
+  console.log('PASS authenticated saved manifestation discovery and private schematic preview')
   await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
   await page.locator('#cube-enter').click()
   assert.equal(await page.locator('#cube-panel').isVisible(), true)
