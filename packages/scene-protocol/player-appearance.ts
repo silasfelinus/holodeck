@@ -19,9 +19,26 @@ export function parsePlayerAppearance(value: unknown): PlayerAppearance {
   return { body: 'default', skin: color(row.skin), hair: color(row.hair),
     outfit: color(row.outfit), gloves: color(row.gloves) }
 }
-export function parseAccountAppearance(value: unknown): PlayerAppearance {
+// Account-only receipt and update. Neither revision nor reset instruction
+// belongs in presence; only parseAccountAppearance's projection is public.
+export type AvatarAccount = { version: 1; revision: number; appearance: PlayerAppearance }
+export type AvatarUpdate = { baseRevision: number; appearance: PlayerAppearance | null }
+function revision(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) ||
+      value < 0 || value > 2147483647) throw Error('Invalid avatar revision')
+  return value
+}
+export function parseAvatarAccount(value: unknown): AvatarAccount {
   const row = exact(value, ['version', 'revision', 'appearance'])
-  if (row.version !== 1 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) ||
-      row.revision < 0 || row.revision > 2147483647) throw Error('Invalid avatar receipt')
-  return parsePlayerAppearance(row.appearance)
+  if (row.version !== 1) throw Error('Invalid avatar receipt')
+  return { version: 1, revision: revision(row.revision), appearance: parsePlayerAppearance(row.appearance) }
+}
+export function parseAvatarUpdate(value: unknown): AvatarUpdate {
+  const row = exact(value, ['baseRevision', 'appearance'])
+  const baseRevision = revision(row.baseRevision)
+  if (baseRevision === 2147483647) throw Error('Avatar revision exhausted')
+  return { baseRevision, appearance: row.appearance === null ? null : parsePlayerAppearance(row.appearance) }
+}
+export function parseAccountAppearance(value: unknown): PlayerAppearance {
+  return parseAvatarAccount(value).appearance
 }

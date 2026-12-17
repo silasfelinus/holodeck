@@ -1,12 +1,19 @@
 import type { Reference } from '../scene-protocol/index.ts'
-import { parseAccountAppearance } from '../scene-protocol/player-appearance.ts'
-import type { PlayerAppearance } from '../scene-protocol/player-appearance.ts'
+import { parseAccountAppearance, parseAvatarAccount, parseAvatarUpdate } from '../scene-protocol/player-appearance.ts'
+import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-protocol/player-appearance.ts'
 
 export type Principal = { id: number; admin: boolean }
+export class AvatarAccountError extends Error {
+  constructor(readonly code: 'forbidden' | 'conflict' | 'invalid' | 'unavailable') {
+    super('Avatar account ' + code)
+  }
+}
 export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
+  avatarAccount?(bearer: string): Promise<AvatarAccount>
+  saveAvatarAccount?(bearer: string, update: AvatarUpdate): Promise<AvatarAccount>
 }
 
 // Reuse the current Kind Robots human JWT, never a server/agent API key.
@@ -31,7 +38,41 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
         ? body.data : null
     } catch { return null }
   }
+  async function account(bearer: string, update?: AvatarUpdate): Promise<AvatarAccount> {
+    if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
+      throw new AvatarAccountError('forbidden')
+    let validated: AvatarUpdate | undefined
+    if (update !== undefined) {
+      try { validated = parseAvatarUpdate(update) }
+      catch { throw new AvatarAccountError('invalid') }
+    }
+    try {
+      const response = await request(new URL('/api/users/me/holodeck-avatar', origin), {
+        method: validated ? 'PUT' : 'GET',
+        headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json',
+          ...(validated ? { 'Content-Type': 'application/json' } : {}) },
+        ...(validated ? { body: JSON.stringify(validated) } : {}),
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      })
+      if (response.status === 401 || response.status === 403) throw new AvatarAccountError('forbidden')
+      if (response.status === 409) throw new AvatarAccountError('conflict')
+      if (response.status === 400) throw new AvatarAccountError('invalid')
+      if (!response.ok) throw new AvatarAccountError('unavailable')
+      const body = await response.json()
+      if (body?.success !== true) throw new AvatarAccountError('unavailable')
+      const receipt = parseAvatarAccount(body.data)
+      if (validated && (receipt.revision !== validated.baseRevision + 1 ||
+          (validated.appearance !== null && JSON.stringify(receipt.appearance) !== JSON.stringify(validated.appearance))))
+        throw new AvatarAccountError('unavailable')
+      return receipt
+    } catch (error) {
+      if (error instanceof AvatarAccountError) throw error
+      throw new AvatarAccountError('unavailable')
+    }
+  }
   return {
+    avatarAccount: bearer => account(bearer),
+    saveAvatarAccount: (bearer, update) => account(bearer, update),
     async identify(bearer) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
       const user = await get('/api/users/me', bearer)
