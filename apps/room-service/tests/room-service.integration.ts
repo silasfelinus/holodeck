@@ -16,6 +16,7 @@ const OTHER = '23d1ce24-2894-4fb7-a527-858a63c613fc'
 const identity = (id: number) => 'mock.jwt.' + id
 const active = new Set([1, 2, 3, 4])
 const allowed = new Set([1, 2, 3, 4])
+const appearanceOverrides = new Map<number, string>()
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
@@ -28,7 +29,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     roles: actor === 1 ? ['ADMIN'] : actor === 4 ? ['USER'] : ['FAMILY'], isAdmin: actor === 1,
   } })
   if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
-    version: 1, revision: actor, appearance: { body: 'default', skin: actor === 2 ? '#abcdef' : '#123456',
+    version: 1, revision: actor, appearance: { body: 'default', skin: appearanceOverrides.get(actor) ?? (actor === 2 ? '#abcdef' : '#123456'),
       hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
   } })
   if (url.pathname === '/api/characters/9' && allowed.has(actor)) return Response.json({ success: true, data: { id: 9, isActive: true, isMature: false } })
@@ -197,7 +198,22 @@ test('ephemeral room presence rejects stale, spoofed and cross-room poses', asyn
     assert.deepEqual(resumed.players[0].pose, xr)
     b.ws.terminate()
     await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'peer leaves')
+    appearanceOverrides.set(2, '#fedcba')
+    const rejoined = await run.connect(await run.ticket(2))
+    await until(() => revision(rejoined, 1), 'updated avatar joined')
+    rejoined.send({ type: 'pose', revision: 1, sequence: 1, pose })
+    const updated = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#fedcba')), 'updated account appearance')
+    assert.notEqual(updated.players[0].id, roster.players[0].id)
+    rejoined.ws.terminate()
+    await until(() => a.messages.filter(m => m.type === 'presence').at(-1)?.players.length === 0, 'updated avatar leaves')
+    appearanceOverrides.set(2, 'invalid')
+    const fallback = await run.connect(await run.ticket(2))
+    await until(() => revision(fallback, 1), 'generic avatar joined')
+    fallback.send({ type: 'pose', revision: 1, sequence: 1, pose })
+    const generic = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => !p.appearance)), 'invalid appearance withheld')
+    assert.deepEqual(Object.keys(generic.players[0]).sort(), ['id', 'pose', 'sequence'])
   } finally {
+    appearanceOverrides.delete(2)
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
