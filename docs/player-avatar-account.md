@@ -16,3 +16,17 @@ A cancelled write may still have committed upstream. Presence never carries
 private account revision. No editor, asset picker or real wardrobe mesh is
 introduced by this transport. Synthetic tests cover CAS, session replacement,
 no automatic retry and malformed receipts; production remains unverified.
+
+## Private draft and conflict recovery
+
+RoomConnection also owns a shared AvatarDraft model for future flat and XR
+editors. Loading gives a detached editable appearance; preview changes are
+local until explicit save. Cancel restores the last confirmed appearance,
+while reset explicitly writes a null update through the account transport.
+The model refuses overlapping operations and dirty-save without a receipt,
+blocks further writes after conflict or uncertain completion until reload,
+and clears account and draft on session invalidation. Reload deliberately
+discards unsaved changes, so an editor must communicate that before invoking
+it. Reset and save are not automatically retried. No editor UI, catalog asset
+IDs, new storage or actual wardrobe meshes are added. Tests use synthetic
+receipts, conflict, uncertain write and session replacement.
