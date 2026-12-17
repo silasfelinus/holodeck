@@ -91,6 +91,70 @@ export class RoomConnection {
     return m
   }
 
+  // A private, read-only preview connection never replaces the native room
+  // socket, broadcasts a pose or obtains media/game/interaction authority.
+  async openManifestationPreview(choice: ManifestationChoice, signal: AbortSignal,
+      onLost: () => void): Promise<{ manifestation: Manifestation; instanceId: string }> {
+    const credentials = this.credentials, native = this.socket
+    const generation = this.generation, revision = this.revision
+    const current = () => !signal.aborted && !!credentials && !!revision &&
+      this.generation === generation && this.socket === native &&
+      native?.readyState === WebSocket.OPEN && this.revision === revision
+    if (!current() || !credentials || !native) throw Error('Room disconnected')
+    const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/manifestation-ticket', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseRoomRevision: revision, id: choice.id, revision: choice.revision }),
+      credentials: 'omit', redirect: 'error', cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    })
+    if (!response.ok || !current()) throw Error('Preview admission refused')
+    const data = await response.json()
+    if (!current() || typeof data?.ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(data.ticket))
+      throw Error('Invalid preview ticket')
+    const endpoint = new URL('/socket', credentials.origin)
+    endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(endpoint)
+      let settled = false, closed = false
+      const timer = window.setTimeout(() => close(), 15000)
+      function close() {
+        if (closed) return
+        closed = true
+        window.clearTimeout(timer)
+        signal.removeEventListener('abort', close)
+        native!.removeEventListener('close', close)
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+        ws.close()
+        if (!settled) reject(Error('Preview unavailable'))
+        else if (!signal.aborted) onLost()
+      }
+      signal.addEventListener('abort', close, { once: true })
+      native.addEventListener('close', close, { once: true })
+      ws.onopen = () => {
+        if (!current()) { close(); return }
+        ws.send(JSON.stringify({ type: 'join', ticket: data.ticket }))
+      }
+      ws.onerror = ws.onclose = close
+      ws.onmessage = event => {
+        try {
+          if (!current() || settled || typeof event.data !== 'string' || event.data.length > 1024 * 1024) throw Error('Invalid preview frame')
+          const frame = JSON.parse(event.data)
+          if (frame.type !== 'manifestation-preview-snapshot' || frame.roomRevision !== revision ||
+              typeof frame.instanceId !== 'string' || !/^[0-9a-f]{32}$/.test(frame.instanceId) ||
+              Object.keys(frame).length !== 4) throw Error('Invalid preview scope')
+          const m = parseManifestation(frame.manifestation)
+          if (m.roomId !== credentials.room || m.id !== choice.id || m.revision !== choice.revision ||
+              m.styleKit.id !== choice.styleKit.id || m.styleKit.revision !== choice.styleKit.revision)
+            throw Error('Manifestation mismatch')
+          settled = true
+          window.clearTimeout(timer)
+          resolve({ manifestation: m, instanceId: frame.instanceId })
+        } catch { close() }
+      }
+      if (!current()) close()
+    })
+  }
+
   sprintTransport(): SprintTransport {
     const available = () => !!this.credentials && this.revision > 0 && this.socket?.readyState === WebSocket.OPEN
     const request = async (route: 'sprint-start' | 'sprint-submit' | 'sprint-cancel' | 'sprint-leaderboard' | 'sprint-withdraw', payload: unknown) => {
