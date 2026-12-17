@@ -341,3 +341,19 @@ windows and unknown files are never automatically removed. Run only on a
 trusted idle workspace; no concurrent writer protection or automatic sweep.
 Archived windows are not yet looked up automatically by the exporter.
 No production/catalog approval or actual host transfer is implied.
+
+
+## Archive-first conversion reuse
+
+Use `unreal-batch-reuse.mjs SOURCE WORKSPACE EDITOR INVENTORY LEDGER PRIVATE_ROOT [OFFSET LIMIT]`
+instead of the ordinary exporter when private archives are available. It checks the
+current entitlement-bound plan and exact exporter/source fingerprint, archive
+content hash, embedded registry and engine receipts, and every delivered
+model and provenance digest before returning an already-delivered result.
+This works after the original batch scratch has been reclaimed. Keep the
+approved inventory outside the reclaimed batch directory. If no valid archive
+matches, the existing retained-window cache/exporter runs as before.
+The wrapper intentionally leaves exporter fingerprint inputs unchanged.
+No automatic deletion, new storage writes on cache hits, catalog approval,
+or partial-window reuse. A corrupt archive is a cache miss, not proof of
+successful delivery.

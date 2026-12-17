@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { prepareBatch, collectBatch } from '../tools/unreal-export-batch.mjs'
 import { cacheIdentity } from '../tools/unreal-batch-resume.mjs'
 import { archiveBatch } from '../tools/unreal-batch-archive.mjs'
+import { findArchivedBatch, runArchiveFirst } from '../tools/unreal-batch-reuse.mjs'
 
 function glb() {
   const doc={asset:{version:'2.0'},buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],
@@ -68,4 +69,27 @@ test('unknown scratch files and changed source block reclamation',t=>{
   writeFileSync(join(f.source,'Content','Pot.uasset'),'changed')
   assert.throws(()=>archiveBatch(...f.args),/identity differs/)
   assert.ok(existsSync(f.folder))
+})
+
+
+test('archive-first reuse works after scratch removal and refuses changed stored bytes',t=>{
+  const f=fixture(t)
+  const [source,work,folder,editor,ledgerPath,dest]=f.args
+  const inventory=readFileSync(join(folder,'inventory.json'))
+  const inventoryPath=join(work,'approved-inventory.json')
+  writeFileSync(inventoryPath,inventory)
+  const batch=prepareBatch(inventory,JSON.parse(readFileSync(ledgerPath)),source)
+  const identity=cacheIdentity(source,editor,batch)
+  const archived=archiveBatch(...f.args,{reclaim:true})
+  assert.equal(existsSync(folder),false)
+  const result=runArchiveFirst(source,work,editor,inventoryPath,ledgerPath,dest)
+  assert.equal(result.status,'archived-batch-reused')
+  assert.equal(result.archive,archived.archive)
+  assert.equal(result.results.length,1)
+  assert.equal(result.catalogApproved,false)
+  assert.equal(findArchivedBatch(dest,{...identity,changed:true},batch),null)
+  const data=readFileSync(result.results[0].modelPath)
+  data[data.length-1]^=1
+  writeFileSync(result.results[0].modelPath,data)
+  assert.equal(findArchivedBatch(dest,identity,batch),null)
 })
