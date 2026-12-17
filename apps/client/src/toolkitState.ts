@@ -57,7 +57,7 @@ export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
   'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
-  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom'
+  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'private-view'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
@@ -206,8 +206,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 200, 344, 54)) return 'host-kind'
     if (inside(32, 260, 344, 54)) return 'host-previous'
     if (inside(392, 260, 344, 54)) return 'host-next'
-    if (inside(32, 320, 344, 54)) return 'host-create'
-    if (inside(392, 320, 344, 54)) return 'host-more'
+    if (inside(32, 320, 224, 54)) return 'host-create'
+    if (inside(272, 320, 224, 54)) return 'private-view'
+    if (inside(512, 320, 224, 54)) return 'host-more'
     if (inside(32, 380, 704, 54)) return 'media-search'
     if (inside(32, 442, 704, 35)) return 'media'
     return null
@@ -229,6 +230,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 200, 704, 65)) return 'cinema-toggle'
     if (inside(32, 280, 344, 65)) return 'cinema-fit'
     if (inside(392, 280, 344, 65)) return 'cinema-zoom'
+    if (inside(32, 360, 344, 65)) return 'host-back'
+    if (inside(392, 360, 344, 65)) return 'host-forward'
     if (inside(32, 435, 704, 42)) return 'media'
     return null
   }

@@ -666,8 +666,27 @@ try {
   assert.equal(await xrPage.evaluate(async url => (await fetch(url, {
     credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' }
   })).status, videoUrl), 403)
+  await xrPage.locator('#shared-media-library').selectOption('video')
+  await xrPage.locator('#shared-media-kind').selectOption('video')
+  await xrPage.waitForFunction(id => [...document.querySelector('#shared-media-item').options].some(option => option.value === id), clip)
+  await xrPage.locator('#shared-media-item').selectOption(clip)
+  assert.equal(await xrPage.locator('#shared-media-create').isDisabled(), true)
+  await xrPage.locator('#shared-media-private-view').click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.readyState >= 2)
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.paused), true)
+  assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
+  assert.equal(await page.locator('#shared-media-video').getAttribute('src'), null)
+  await xrPage.locator('#shared-media-cinema').check()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
+  await xrPage.locator('#shared-media-play').click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.2)
+  await xrPage.locator('#shared-media-pause').click()
+  const privateUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
+  await xrPage.locator('#shared-media-leave').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status === 403, privateUrl)
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
-  console.log('PASS two-client decoded video, sustained synchronized play/pause/seek and grant revocation')
+  console.log('PASS two-client decoded video, synchronized and private viewing isolation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {

@@ -204,6 +204,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.cinema ? 'Hide cinema screen' : 'Show cinema screen', 32, 200, 704, 65, controls?.cinema, !controls?.['cinema-toggle'])
         button('Fit: ' + (controls?.cinemaFit ?? 'contain'), 32, 280, 344, 65, false, !controls?.['cinema-fit'])
         button('Zoom: ' + (controls?.cinemaZoom ?? 1) + '×', 392, 280, 344, 65, false, !controls?.['cinema-zoom'])
+        button('−15s', 32, 360, 344, 65, false, !controls?.['host-back'])
+        button('+15s', 392, 360, 344, 65, false, !controls?.['host-forward'])
         button('← Shared media', 32, 435, 704, 42)
       } else if (state.page === 'media-mix') {
         const controls = media?.snapshot()
@@ -258,8 +260,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
           button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
           button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
-          button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
-          button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
+          button('Host selected', 32, 320, 224, 54, false, !controls?.['host-create'])
+          button('View privately', 272, 320, 224, 54, false, !controls?.['private-view'])
+          button('More items', 512, 320, 224, 54, false, !controls?.['host-more'])
         }
         if (drawnHosting) {
           button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
