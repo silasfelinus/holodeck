@@ -68,6 +68,10 @@ committed atomically through the existing revision store. No autonomous
 movement, navmesh, terrain/door checks, continuous walking animation or LLM
 physics authority. An explicit Walk character checkbox on the selected movable collidable NPC
 uses the same lease-backed command for arrows and the shared floor-pick path.
-Distant floor picks are clamped to a single horizontal step; each revision or
-selection change clears walk mode. Regular placement remains separate. No
-autonomous follow or approach control yet. Tests use synthetic authorized objects.
+Arrows request one step; an explicit floor pick in walk mode requests a
+bounded straight-line route of at most eight steps. Each step has a fresh
+lease and authoritative revision; the client waits 350 ms between confirmed
+steps and stops on rejection, unrelated revision, disconnect, hidden page,
+XR exit or explicit stop. A submitted step may finish after stop; no new
+step is sent. Ordinary placement stays separate. No automatic following,
+navmesh, obstacle detours or real skeleton animation yet.

@@ -909,6 +909,16 @@ try {
         await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
       }
       console.log('PASS real emulated trigger selects and places an object; desktop receives revision')
+      await triggerAt(3, -1)
+      await xrPage.waitForFunction(() => document.querySelector('#move-object')?.value === 'npc')
+      await xrPage.locator('#character-walk').evaluate(button => button.click())
+      await triggerAt(4.75, -1)
+      await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Walk destination reached')
+      for (const client of [page, xrPage]) {
+        await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '5')
+      }
+      assert.equal(await xrPage.locator('#stop-character-walk').isDisabled(), true)
+      console.log('PASS emulated floor destination walks two authorized steps and stops')
       const { ticket } = await post('/rooms/' + ROOM + '/ticket', {})
       const owner = new WebSocket(roomOrigin.replace('https:', 'wss:') + '/socket', { origin, ca: cert })
       try {
@@ -917,28 +927,27 @@ try {
         owner.send(JSON.stringify({ type: 'join', ticket }))
         const [raw] = await initial
         const current = JSON.parse(raw.toString()).snapshot
-        assert.equal(current.revision, 3)
-        assert.deepEqual(current.scene.objects[0].transform.position, [3, 0.8, 1])
-        // The earlier authorized eastward character step changed facing; the
-        // subsequent normal XR placement preserves that authored orientation.
+        assert.equal(current.revision, 5)
+        assert.deepEqual(current.scene.objects[0].transform.position, [4.75, 0.8, 1])
+        // The eastward walk ends facing its destination.
         assert.ok(Math.abs(current.scene.objects[0].transform.rotation[1] + Math.SQRT1_2) < 1e-9)
         const committed = new Promise((resolve, reject) => {
           const timer = setTimeout(() => { owner.off('message', receive); reject(Error('Scene revision timed out')) }, 10000)
           function receive(raw) {
             const frame = JSON.parse(raw.toString())
-            if (frame.type !== 'revision' || frame.snapshot?.revision !== 4) return
+            if (frame.type !== 'revision' || frame.snapshot?.revision !== 6) return
             clearTimeout(timer); owner.off('message', receive); resolve([raw])
           }
           owner.on('message', receive)
         })
         owner.send(JSON.stringify({ type: 'commit', edit: {
-          baseRevision: 3, name: 'Shared revision four', access: current.access,
+          baseRevision: 5, name: 'Shared revision six', access: current.access,
           scene: { ...scene, environment: { ...scene.environment, background: '#224466' }, objects: [] },
         } }))
         const [changed] = await committed
-        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 4)
+        assert.equal(JSON.parse(changed.toString()).snapshot.revision, 6)
         for (const client of [page, xrPage]) {
-          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
+          await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
           assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
           assert.equal(await client.locator('#world').getAttribute('data-character-previews'), '0')
           assert.equal(await client.locator('#world').getAttribute('data-tool-object-count'), '0')
@@ -974,7 +983,7 @@ try {
   assert.equal(await page.locator('#world').getAttribute('data-tool-object-count'), '0')
   await startRoomService(roomAddress.port)
   for (const client of [page, xrPage]) {
-    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
+    await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
   }
   console.log('PASS shared room disconnect clears private scene and restart reconnect restores latest revision')
   assert.deepEqual(errors, [])
