@@ -21,6 +21,8 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
+import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
+import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '../../packages/gallery-core/foldersets.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { PlaybackSessions } from './playback.ts'
@@ -126,6 +128,7 @@ export function createRoomService(options: Options) {
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
+  const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -504,6 +507,38 @@ export function createRoomService(options: Options) {
         if (control) playbackControls--
         else mediaRequests--
       }
+      return
+    }
+    if (url === '/media/gallery-foldersets' && options.media && galleryFolderSets && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'GET' && req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        const authorize = async (folders: readonly GalleryFolder[]) => {
+          try {
+            for (const folder of folders) await options.media!.browse(bearer, folder.libraryId, { kind: 'image', folderId: folder.folderId, recursive: folder.recursive, limit: 1 })
+            return (await authenticate(bearer)).id === actor.id
+          } catch (error) { if (error instanceof MediaAccessError) return false; throw error }
+        }
+        if (req.method === 'GET') {
+          respond(res, 200, { actorId: actor.id, ...await galleryFolderSets.load(actor.id, authorize) })
+        } else {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+          let update: ReturnType<typeof parseFolderSetUpdate>
+          const body = await readBody(req)
+          try { update = parseFolderSetUpdate(body) } catch { fail('invalid', 'Invalid gallery foldersets') }
+          respond(res, 200, { actorId: actor.id, ...await galleryFolderSets.save(actor.id, update!, authorize) })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof FolderSetConflict) respond(res, 409, { error: 'conflict' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
       return
     }
     if (url === '/media/preferences' && musicPreferences && !closing) {
