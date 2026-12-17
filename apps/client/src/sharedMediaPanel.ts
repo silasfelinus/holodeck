@@ -1,5 +1,7 @@
 import { editMediaSearch } from './toolkitState'
 import { RoomAudioMix, DEFAULT_ROOM_VOLUME, roomVolume } from './roomAudioMix'
+import { SpatialRoomAudio, roomSpeakerPosition, spatialRoomMix } from './spatialRoomAudio'
+import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 import type { MediaSearchKey } from './toolkitState'
 import { MediaPlayback } from './mediaPlayback'
 import type { MediaTabletAction, MediaTabletState } from './toolkitState'
@@ -63,6 +65,15 @@ export class SharedMediaPanel {
   private volume = el<HTMLInputElement>('volume')
   private duck = el<HTMLInputElement>('duck')
   private mixStatus = el('mix-status')
+  private spatial = el<HTMLInputElement>('spatial')
+  private spatialStatus = el('spatial-status')
+  private spatialGraph = new SpatialRoomAudio(this.video)
+  private spatialEpoch = 0
+  private listener: Pose | null = null
+  private speaker: Vec3 | null = null
+  private lastSpatialSample = -Infinity
+  private attenuation = 1
+  private pan = 0
   private mixer = new RoomAudioMix()
   private speechActive = false
   private ducked = false
@@ -81,6 +92,9 @@ export class SharedMediaPanel {
     this.volume.value = String(DEFAULT_ROOM_VOLUME)
     this.video.volume = DEFAULT_ROOM_VOLUME
     this.duck.checked = true
+    this.spatial.checked = false
+    window.addEventListener('pagehide', () => this.spatialGraph.dispose(), { once: true })
+    this.spatial.addEventListener('change', () => { void this.toggleSpatial() })
     this.libraries.addEventListener('change', () => { void this.browse(false) })
     this.kind.addEventListener('change', () => { void this.browse(false) })
     this.search.addEventListener('click', () => { void this.browse(false) })
@@ -125,10 +139,13 @@ export class SharedMediaPanel {
       }
       this.clearTargets('Transfer requested')
     })
-    this.mute.addEventListener('change', () => { this.video.muted = this.mute.checked })
+    this.mute.addEventListener('change', () => { this.video.muted = this.mute.checked; this.updateMix(this.speechActive) })
     this.volume.addEventListener('input', () => this.updateMix(this.speechActive))
     this.duck.addEventListener('change', () => this.updateMix(this.speechActive))
-    this.enable.addEventListener('click', () => { void this.align(true) })
+    this.enable.addEventListener('click', () => {
+      if (this.spatialGraph.attached && !this.spatialGraph.running) void this.toggleSpatial(true)
+      void this.align(true)
+    })
     this.video.addEventListener('loadedmetadata', () => { void this.align() })
     this.video.addEventListener('canplay', () => { void this.align() })
     this.video.addEventListener('waiting', () => { if (this.state) this.message('Buffering; will rejoin the room timeline') })
@@ -150,6 +167,8 @@ export class SharedMediaPanel {
       'room-volume-down': !this.volume.disabled && this.volume.valueAsNumber > 0,
       'room-volume-up': !this.volume.disabled && this.volume.valueAsNumber < 1,
       'room-duck': !this.duck.disabled,
+      spatial: this.spatial.checked, spatialStatus: this.spatialStatus.textContent ?? '',
+      'room-spatial': !this.spatial.disabled,
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
       library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
       kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
@@ -177,6 +196,7 @@ export class SharedMediaPanel {
       this.volume.value = String(roomVolume(Math.round((this.volume.valueAsNumber + delta) * 100) / 100))
       this.updateMix(this.speechActive)
     } else if (action === 'room-duck') this.duck.click()
+    else if (action === 'room-spatial') this.spatial.click()
     else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
     else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
@@ -207,12 +227,41 @@ export class SharedMediaPanel {
       this.search.click()
     } else this.searchDraft = editMediaSearch(this.searchDraft, key)
   }
+  updateSpatial(listener: Pose | null, spawn: Pose | null) {
+    this.listener = listener
+    this.speaker = spawn ? roomSpeakerPosition(spawn) : null
+  }
+  private async toggleSpatial(resume = false) {
+    const epoch = ++this.spatialEpoch
+    if (this.spatial.checked || resume) {
+      this.controls()
+      const ready = await this.spatialGraph.enable(() => epoch === this.spatialEpoch && !!this.state)
+      if (epoch !== this.spatialEpoch) { this.controls(); return }
+      if (!ready) this.spatial.checked = false
+    }
+    this.lastSpatialSample = -Infinity
+    this.updateMix(this.speechActive)
+    this.controls()
+  }
   updateMix(speechActive: boolean) {
     this.speechActive = speechActive
     const enabled = this.duck.checked && !!this.state && this.state.kind !== 'image' && !this.video.muted
     const result = this.mixer.update(this.volume.valueAsNumber, enabled, speechActive, performance.now())
     this.ducked = result.ducked
-    if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
+    const now = performance.now()
+    if (now - this.lastSpatialSample >= 100) {
+      this.lastSpatialSample = now
+      const spatial = spatialRoomMix(this.listener, this.speaker, this.spatial.checked && this.spatialGraph.running)
+      this.attenuation = spatial.attenuation; this.pan = spatial.pan
+    }
+    if (this.spatialGraph.attached) {
+      this.spatialGraph.apply(result.gain * this.attenuation, this.pan, this.video.muted || !this.state)
+    } else if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
+    const spatialMessage = this.spatialGraph.pending ? 'Starting spatial audio…' :
+      this.spatialGraph.attached && !this.spatialGraph.running ? 'Audio suspended · Enable playback to resume' :
+      this.spatial.checked ? 'Spatial speaker · near room entrance' :
+      !this.spatialGraph.supported ? 'Spatial audio unavailable · stereo mix' : 'Stereo room mix'
+    if (this.spatialStatus.textContent !== spatialMessage) this.spatialStatus.textContent = spatialMessage
     const message = this.ducked ? 'Voice active · room audio reduced' : 'Local room volume only'
     if (this.mixStatus.textContent !== message) this.mixStatus.textContent = message
   }
@@ -232,6 +281,7 @@ export class SharedMediaPanel {
     this.self = undefined; this.canHost = false
     this.mute.checked = true; this.video.muted = true
     this.volume.value = String(DEFAULT_ROOM_VOLUME); this.duck.checked = true
+    this.listener = this.speaker = null
     this.mixer.reset(); this.updateMix(false)
     this.browseEpoch++
     this.libraries.replaceChildren(new Option('Library', ''))
@@ -253,6 +303,7 @@ export class SharedMediaPanel {
     if (playback) void playback.close().catch(() => {})
     this.state = undefined; this.invitation = undefined; this.accepted = this.pending = false
     this.mute.checked = true; this.video.muted = true
+    this.spatialEpoch++; this.spatial.checked = false; this.lastSpatialSample = -Infinity
     this.mixer.reset(); this.updateMix(false)
     this.clearTargets()
     this.title.textContent = 'No shared session'
@@ -380,6 +431,7 @@ export class SharedMediaPanel {
     this.enable.disabled = !active || this.state?.kind === 'image'
     this.mute.disabled = !active || this.state?.kind === 'image'
     this.volume.disabled = this.duck.disabled = this.mute.disabled
+    this.spatial.disabled = this.mute.disabled || !this.spatialGraph.supported || this.spatialGraph.pending
   }
   private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth

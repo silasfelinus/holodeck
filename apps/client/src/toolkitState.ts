@@ -56,11 +56,11 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
-  'room-volume-down' | 'room-volume-up' | 'room-duck'
+  'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
-  volume: number; ducking: boolean; ducked: boolean
+  volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -220,6 +220,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 200, 344, 65)) return 'room-volume-up'
     if (inside(32, 280, 344, 65)) return 'room-duck'
     if (inside(392, 280, 344, 65)) return 'mute'
+    if (inside(32, 360, 704, 65)) return 'room-spatial'
     if (inside(32, 435, 704, 42)) return 'media'
     return null
   }
