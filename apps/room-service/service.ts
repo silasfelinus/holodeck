@@ -14,10 +14,11 @@ import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/int
 import { characterStep } from '../../packages/scene-protocol/character-navigation.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
-import { parsePlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
+import { parsePlayerAppearance, parseAvatarAccount, parseAvatarUpdate } from '../../packages/scene-protocol/player-appearance.ts'
 import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
+import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
@@ -121,6 +122,7 @@ export function createRoomService(options: Options) {
   let mediaRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
+  let avatarAccountRequests = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
@@ -447,6 +449,40 @@ export function createRoomService(options: Options) {
       res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, HEAD, POST, OPTIONS' : 'POST, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', options.media ? 'Authorization, Content-Type, Range' : 'Authorization, Content-Type')
       res.writeHead(204); res.end(); return
+    }
+    // Account-only operations; no room ownership, peer ID or avatar revision
+    // from presence can select another account. Kind Robots retains CAS authority.
+    if (url === '/account/avatar' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        let account
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          if (!options.identity.avatarAccount) fail('unavailable', 'Avatar account unavailable')
+          account = await options.identity.avatarAccount!(bearer)
+        } else if (body?.action === 'save') {
+          const command = exact(body, ['action', 'update'])
+          let update: ReturnType<typeof parseAvatarUpdate>
+          try { update = parseAvatarUpdate(command.update) }
+          catch { return fail('invalid', 'Invalid avatar update') }
+          if (!options.identity.saveAvatarAccount) fail('unavailable', 'Avatar account unavailable')
+          account = await options.identity.saveAvatarAccount!(bearer, update)
+        } else return fail('invalid', 'Unknown avatar action')
+        respond(res, 200, parseAvatarAccount(account))
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
         /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible)$/.test(url))) {

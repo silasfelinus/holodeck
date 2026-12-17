@@ -682,3 +682,47 @@ test('private manifestation socket admission is single-use, isolated and invalid
     assert.equal((await run.post(path + 'ticket', 3, request)).status, 409)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
+
+test('private avatar account route uses only authenticated account and upstream CAS', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-avatar-account-'))
+  const initial = { body: 'default', skin: '#123456', hair: '#123456', outfit: '#456789', gloves: '#abcdef' }
+  const rows = new Map<number, { revision: number; appearance: typeof initial }>()
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    if (new URL(String(input)).pathname !== '/api/users/me/holodeck-avatar') return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    if (actor !== 1 && actor !== 2) return Response.json({ success: false }, { status: 403 })
+    let row = rows.get(actor) ?? { revision: 0, appearance: initial }
+    if (init?.method === 'PUT') {
+      const update = JSON.parse(String(init.body))
+      if (update.baseRevision !== row.revision) return Response.json({ success: false }, { status: 409 })
+      row = { revision: row.revision + 1, appearance: update.appearance ?? initial }
+      rows.set(actor, row)
+    }
+    return Response.json({ success: true, data: { version: 1, ...row } })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/account/avatar', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const load = { action: 'load' }
+    const savedAppearance = { ...initial, outfit: '#112233' }
+    const save = { action: 'save', update: { baseRevision: 0, appearance: savedAppearance } }
+    assert.equal((await post(4, load)).status, 403)
+    assert.equal((await post(1, load, 'https://foreign.test')).status, 403)
+    assert.equal((await post(1, { ...load, userId: 2 })).status, 400)
+    const saved = await post(1, save)
+    assert.equal(saved.status, 200)
+    assert.equal(saved.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await saved.json(), { version: 1, revision: 1, appearance: savedAppearance })
+    assert.equal((await post(1, save)).status, 409)
+    assert.equal((await (await post(2, load)).json()).revision, 0)
+    assert.deepEqual(await (await post(1, load)).json(), { version: 1, revision: 1, appearance: savedAppearance })
+    const reset = await post(1, { action: 'save', update: { baseRevision: 1, appearance: null } })
+    assert.deepEqual(await reset.json(), { version: 1, revision: 2, appearance: initial })
+    assert.equal((await post(2, { action: 'save', update: { baseRevision: 0, appearance: { ...initial, assetId: 'unknown' } } })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseAccountAppearance, parsePlayerAppearance } from '../packages/scene-protocol/player-appearance.ts'
+import { parseAccountAppearance, parsePlayerAppearance, parseAvatarAccount, parseAvatarUpdate } from '../packages/scene-protocol/player-appearance.ts'
 import { parsePresenceFrame, parsePoseUpdate } from '../packages/scene-protocol/presence.ts'
 import { kindRobotsAdapter } from '../packages/kr-adapter/index.ts'
 const appearance = { body: 'default', skin: '#AB9876', hair: '#123456', outfit: '#abcdef', gloves: '#001122' }
@@ -36,4 +36,33 @@ test('adapter uses the fixed authenticated account route and fails closed on bad
   const invalid = kindRobotsAdapter('https://kr.example.test', async () =>
     Response.json({ success: true, data: { ...receipt, appearance: { ...appearance, userId: 1 } } }))
   assert.equal(await invalid.playerAppearance!('mock.jwt.owner'), null)
+})
+
+test('private avatar account load/save uses fixed CAS endpoint and preserves conflict', async () => {
+  let calls = 0
+  const adapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    calls++
+    assert.equal(String(input), 'https://kr.example.test/api/users/me/holodeck-avatar')
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer mock.jwt.owner')
+    assert.equal(init?.redirect, 'error')
+    assert.equal(init?.cache, 'no-store')
+    if (init?.method === 'GET') return Response.json({ success: true, data: receipt })
+    assert.equal(init?.method, 'PUT')
+    const update = JSON.parse(String(init?.body))
+    if (update.baseRevision !== 5) return Response.json({ success: false }, { status: 409 })
+    return Response.json({ success: true, data: { ...receipt, revision: 6, appearance: update.appearance ?? appearance } })
+  })
+  const loaded = await adapter.avatarAccount!('mock.jwt.owner')
+  assert.deepEqual(loaded, parseAvatarAccount(receipt))
+  const update = parseAvatarUpdate({ baseRevision: loaded.revision, appearance: { ...appearance, outfit: '#112233' } })
+  assert.equal((await adapter.saveAvatarAccount!('mock.jwt.owner', update)).appearance.outfit, '#112233')
+  await assert.rejects(adapter.saveAvatarAccount!('mock.jwt.owner', { ...update, baseRevision: 4 }), { code: 'conflict' })
+  assert.equal((await adapter.saveAvatarAccount!('mock.jwt.owner', { baseRevision: 5, appearance: null })).revision, 6)
+  await assert.rejects(adapter.avatarAccount!('server-key'), { code: 'forbidden' })
+  assert.equal(calls, 4)
+  assert.throws(() => parseAvatarUpdate({ baseRevision: 5, appearance, userId: 1 }))
+  assert.throws(() => parseAvatarUpdate({ baseRevision: 2147483647, appearance }))
+  const invalid = kindRobotsAdapter('https://kr.example.test', async () =>
+    Response.json({ success: true, data: receipt }))
+  await assert.rejects(invalid.saveAvatarAccount!('mock.jwt.owner', update), { code: 'unavailable' })
 })
