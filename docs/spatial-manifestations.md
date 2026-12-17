@@ -10,3 +10,22 @@ The logical room and its Kind Robots location, authorization, source sessions an
 - Future integration must revalidate all references, resolve actual collision and safe routes, retain the current scene if loading fails, use coordinated revisions for shared transitions, and not create a second state authority. Ambient audio must use the existing authorized media system, not a free-form URL or a new stream.
 
 This slice supplies validation and tests only. Runtime storage, migration, authorization wiring, real asset delivery, authored layouts and headset acceptance are not claimed.
+
+
+## Transition preparation
+
+The server-side preparation contract accepts a semantic destination, never a
+client's old coordinates. Private switches require a different instance ID
+and only the requesting participant; shared switches require the same
+instance with the next revision, exact current membership, non-overlapping
+arrivals and explicit authorization for everyone. Each participant's catalog
+access is checked. Destination readiness is a required server callback for
+real geometry, capacity and occupancy; placeholder clearance is not proof.
+
+The result is a proposed plan, not a ticket, mutation or new authority.
+The existing room service must serialize preparation/commit with its
+authoritative instance lifecycle, reserve the destination and perform fresh
+authorization at commit. Failed preparation must leave the original room,
+avatar, source save, media consent and participant state untouched. No
+shared instance migration, persistent store, renderer switching, real
+mesh collision or physical headset proof is delivered in this slice.
