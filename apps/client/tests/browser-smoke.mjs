@@ -822,6 +822,14 @@ try {
     })
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), cycle === 0 ? '#d9ad64' : '#79563e')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
+    await xrPage.locator('#tool-grip-placement').click()
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.09')
+    assert.equal(await page.locator('#world').getAttribute('data-grip-placement'), 'standard')
+    await xrPage.locator('#tool-grip-placement').click()
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.155,0.13')
+    await xrPage.locator('#tool-grip-placement').click()
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     if (cycle === 0) {
       await xrPage.evaluate(async () => {
         const controller = window.__holodeckTestDevice.controllers.left

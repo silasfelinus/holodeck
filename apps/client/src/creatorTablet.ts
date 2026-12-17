@@ -7,7 +7,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from './toolkitState'
+import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from './toolkitState'
 import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -34,6 +34,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const clearNotes = document.querySelector<HTMLButtonElement>('#tool-notes-clear')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
+  const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
   let updateXR = () => {}
   function sync() {
@@ -51,6 +52,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     hand.value = state.hand
     canvas.dataset.toolHand = state.hand
     canvas.dataset.tabletSize = state.tabletSize
+    placement.textContent = 'Grip placement: ' + state.gripPlacement
+    canvas.dataset.gripPlacement = state.gripPlacement
     canvas.dataset.toolHaptics = String(state.haptics)
     size.textContent = state.tabletSize === 'large' ? 'Tablet: large' : 'Tablet: regular'
     haptics.textContent = state.haptics ? 'Haptics: on' : 'Haptics: off'
@@ -82,6 +85,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     sync()
   })
   size.addEventListener('click', () => { state.cycleTabletSize(); sync() })
+  placement.addEventListener('click', () => { state.cycleGripPlacement(); sync() })
   haptics.addEventListener('click', () => { state.toggleHaptics(); sync() })
   sync()
 
@@ -155,7 +159,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
         button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
-        button('Tablet hand: ' + state.hand + ' · stow / switch', 32, 330, 704, 50)
+        button('Hand: ' + state.hand, 32, 330, 344, 50)
+        button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Leave VR / open private Art Sorter', 32, 400, 704, 64)
       } else if (state.page === 'looks') {
@@ -294,6 +299,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
+      root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
+      canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
       if (!state.equipped) hide()
       draw()
@@ -328,7 +335,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (holder !== controller) {
         holder = controller
         root.parent = controller.grip
-        root.position.set(0, 0.115, 0.13)
+        root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       }
       root.setEnabled(true)
       canvas.dataset.xrTool = state.equipped
@@ -369,6 +376,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       xr.baseExperience.onStateChangedObservable.remove(stateObserver)
       updateXR = () => {}
       stow()
+      delete canvas.dataset.xrGripOffset
       root.dispose()
       texture.dispose()
       display.dispose()
@@ -405,6 +413,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
+        else if (action === 'grip-placement') state.cycleGripPlacement()
         else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
         else if (action === 'previous') state.browse(-1)
         else if (action === 'next') state.browse(1)
@@ -414,7 +423,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
-        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand') {
+        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement') {
           void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
         }
         // Even a blank part of the tablet consumes the click; never place
