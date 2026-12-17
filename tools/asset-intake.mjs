@@ -131,6 +131,11 @@ export function scanVault(fab, project, workspace, { limit = 25 } = {}) {
 export function stageReviewedGlb(inventoryPath, reviewPath, workspace) {
   const report = JSON.parse(readFileSync(inventoryPath, 'utf8'))
   const review = JSON.parse(readFileSync(reviewPath, 'utf8'))
+  return stageReviewedGlbReport(report, review, workspace)
+}
+
+// Same bounded intake for trusted in-process producers; no automatic rights inference.
+export function stageReviewedGlbReport(report, review, workspace) {
   const work = directory(workspace)
   check(report.schemaVersion === 1 && Array.isArray(report.roots) && Array.isArray(report.files) &&
     review.schemaVersion === 1 && Array.isArray(review.assets) && review.assets.length > 0 &&

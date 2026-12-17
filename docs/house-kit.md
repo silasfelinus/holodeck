@@ -27,3 +27,24 @@ Measured local synthetic output: 23 nodes, seven mesh definitions, 3,072 definit
 The separate Nexus Lounge variation adds two inward-facing pod seats and two seed planters without changing the nine previously generated GLBs. Original lathed ellipsoid geometry uses 16 segments and eight latitude bands with outward-wound faces, finite unit normals and ground pivots. The seat combines a teal seed shell, coral cushion and ivory petal back; the planter has a seed vessel, tilted mint leaves and a violet/gold bud. No external references or textures. These low-poly geometric studies are not collision-ready furniture or dynamic plants.
 
 Measured on local CPU: pod-seat 1,344 triangles / 101,908 bytes, seed-planter 1,568 triangles / 118,680 bytes; furnished scene 27 nodes, nine mesh definitions, 13,504 instance triangles / 459,292 bytes. All previous nine GLB SHA-256 values unchanged. Five Python tests passed including outward normals, ground contact and aisle clearance; independent trimesh loading confirmed counts, finite vertices and nondegenerate faces for the three new GLBs. No physical XR, production-renderer or Alexandria delivery evidence. Scene target is 150k triangles, individual props remain under 10k.
+
+
+## Private candidate handoff
+
+For a trusted host with an installed Python interpreter and an existing
+ACL-restricted private asset root, run the fixed original generator and reuse
+the existing content-addressed portable GLB intake:
+
+~~~powershell
+node .\tools\house-kit-handoff.mjs (Get-Command python).Source 'D:\holodeck-work' 'PRIVATE_ROOT'
+~~~
+
+Replace PRIVATE_ROOT with the actual private Alexandria root already
+preflighted under the relay's service identity. The tool generates a new
+local scratch directory, verifies the exact generator receipt and all twelve
+GLB hashes and definition counts, then stages candidate bytes using the
+existing intake, with original-generator provenance and instance counts.
+Repeated delivery reuses identical candidate content. No external references,
+catalog approval, physical playtest or Blender validation is implied.
+Scratch and original generator receipt are retained. No automatic installation,
+production deployment or removal.
