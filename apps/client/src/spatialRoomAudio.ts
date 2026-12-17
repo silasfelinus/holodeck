@@ -22,7 +22,8 @@ export class SpatialRoomAudio {
   private panner?: StereoPannerNode
   private gain?: GainNode
   private busy = false
-  constructor(private readonly media: HTMLMediaElement) {}
+  private readonly media: HTMLMediaElement
+  constructor(media: HTMLMediaElement) { this.media = media }
   get attached() { return !!this.source }
   get running() { return this.context?.state === 'running' }
   get pending() { return this.busy }
