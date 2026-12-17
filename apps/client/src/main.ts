@@ -665,6 +665,17 @@ async function start() {
     attachControllerHands(scene, xr, canvas)
     const tablet = toolkit.attach(scene, xr)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
+      const manager = xr.baseExperience.sessionManager
+      const voiceFrame = manager.onXRFrameObservable.add(() => {
+        const right = Array.from(session.inputSources).find(source =>
+          source.handedness === 'right' && source.targetRayMode === 'tracked-pointer' &&
+          source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
+        const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
+        voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
+      })
+      const resetVoice = () => voice.updateXRVoice(immersive, null)
+      session.addEventListener('visibilitychange', resetVoice)
+      session.addEventListener('inputsourceschange', resetVoice)
       const select = (event: XRInputSourceEvent) => {
         if (!immersive) return
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
@@ -676,7 +687,13 @@ async function start() {
         handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)
-      session.addEventListener('end', () => session.removeEventListener('select', select), { once: true })
+      session.addEventListener('end', () => {
+        manager.onXRFrameObservable.remove(voiceFrame)
+        session.removeEventListener('visibilitychange', resetVoice)
+        session.removeEventListener('inputsourceschange', resetVoice)
+        session.removeEventListener('select', select)
+        voice.updateXRVoice(false, null)
+      }, { once: true })
     })
     xrPose = () => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return null
@@ -720,6 +737,7 @@ async function start() {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
+      voice.updateXRVoice(immersive, null)
       cubeArena.updateAvailability()
       if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {
@@ -731,7 +749,7 @@ async function start() {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · B: hold to talk after joining voice · thumbstick: teleport / turn'
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
