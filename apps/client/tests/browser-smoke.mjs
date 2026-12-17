@@ -805,6 +805,9 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-object-count'), '1')
   await xrPage.locator('#move-object').selectOption('npc')
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-selected-object'), 'npc')
+  await xrPage.locator('#follow-character').click()
+  await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
+  assert.equal(await xrPage.locator('#stop-character-walk').isDisabled(), true)
   await xrPage.locator('#character-walk').check()
   await xrPage.getByRole('button', { name: 'Move object east' }).click()
   await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move denied')
@@ -818,7 +821,8 @@ try {
   }
   assert.equal(await page.locator('#character-walk').isChecked(), false)
   assert.equal(await page.locator('#character-walk').isDisabled(), true)
-  console.log('PASS viewer cannot walk characters; authorized owner step updates both clients and clears walk mode')
+  assert.equal(await page.locator('#follow-character').isDisabled(), true)
+  console.log('PASS viewer cannot follow or walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
   await xrPage.locator('.connection summary').click()

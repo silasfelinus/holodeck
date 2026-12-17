@@ -165,6 +165,7 @@ async function start() {
   const objectSelect = element<HTMLSelectElement>('move-object')
   const characterWalk = element<HTMLInputElement>('character-walk')
   const stopWalk = element<HTMLButtonElement>('stop-character-walk')
+  const followCharacter = element<HTMLButtonElement>('follow-character')
   const moveStatus = element('move-status')
   const shiftButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-shift]')]
   const chatForm = element<HTMLFormElement>('room-chat')
@@ -363,6 +364,7 @@ async function start() {
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
     const selected = current?.scene.objects.find(o => o.id === selectedId)
     characterWalk.disabled = !(selected?.kind === 'character' && selected.characterId !== null && selected.collision)
+    followCharacter.disabled = characterWalk.disabled || !stopWalk.disabled
     if (characterWalk.disabled || previous !== selectedId) characterWalk.checked = false
     objectSelect.value = selectedId
     toolkit.setSelected(selectedId)
@@ -506,7 +508,10 @@ async function start() {
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
   }, event => sharedMedia.receive(event), code => sharedMedia.error(code),
-    event => voice.receive(event), code => voice.error(code), active => { stopWalk.disabled = !active })
+    event => voice.receive(event), code => voice.error(code), active => {
+      stopWalk.disabled = !active
+      followCharacter.disabled = active || characterWalk.disabled
+    })
   manifestationPanel = new ManifestationPanel(connection)
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
@@ -540,6 +545,16 @@ async function start() {
     } catch { chatStatus.textContent = 'Enter a message of 1–500 characters' }
   })
   stopWalk.addEventListener('click', () => connection.stopCharacterWalk())
+  followCharacter.addEventListener('click', () => {
+    if (!current || followCharacter.disabled || !selectedId) return
+    const localPlayer = (): Vec3 | null => {
+      if (immersive) return xrPose?.()?.head.position ?? null
+      if (scene.activeCamera !== camera) return null
+      return [camera.position.x, camera.position.y, -camera.position.z]
+    }
+    if (!connection.requestCharacterFollow(current, selectedId, localPlayer))
+      moveStatus.textContent = 'Follow unavailable; try again after the current action'
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) connection.stopCharacterWalk()
   })

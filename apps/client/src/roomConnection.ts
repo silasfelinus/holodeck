@@ -10,7 +10,7 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
-import { MAX_WALK_STEPS, nextWalkStep } from './characterStepTarget'
+import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -37,7 +37,7 @@ export class RoomConnection {
   private sequence = 0
   private lastPoseAt = 0
   private pending?: { objectId: string; revision: number; position: Vec3; command: 'move' | 'character-step'; phase: 'hold' | 'move'; timer: number }
-  private walk?: { objectId: string; target: Vec3; remaining: number; timer?: number }
+  private walk?: { objectId: string; target: Vec3 | (() => Vec3 | null); remaining: number; timer?: number }
   private pendingChat?: { nonce: string; timer: number }
   private credentials?: { origin: string; room: string; bearer: string }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
@@ -265,7 +265,7 @@ export class RoomConnection {
         walk.timer = undefined
         this.advanceWalk(confirmed)
       }, 350)
-      this.interaction('Walking toward selected destination…')
+      this.interaction(typeof walk.target === 'function' ? 'Following you…' : 'Walking toward selected destination…')
       return
     }
     this.interaction(message)
@@ -289,10 +289,18 @@ export class RoomConnection {
   }
 
   requestCharacterWalk(snapshot: Snapshot, objectId: string, target: Vec3) {
+    return this.startCharacterWalk(snapshot, objectId, [...target])
+  }
+
+  requestCharacterFollow(snapshot: Snapshot, objectId: string, localPlayer: () => Vec3 | null) {
+    return this.startCharacterWalk(snapshot, objectId, localPlayer)
+  }
+
+  private startCharacterWalk(snapshot: Snapshot, objectId: string, target: Vec3 | (() => Vec3 | null)) {
     if (this.walk || this.pending || this.pendingChat || !this.revision ||
         snapshot.revision !== this.revision || snapshot.roomId !== this.credentials?.room ||
         this.socket?.readyState !== WebSocket.OPEN || document.hidden) return false
-    this.walk = { objectId, target: [...target], remaining: MAX_WALK_STEPS }
+    this.walk = { objectId, target, remaining: MAX_WALK_STEPS }
     this.walkState(true)
     this.advanceWalk(snapshot)
     return true
@@ -305,10 +313,14 @@ export class RoomConnection {
       this.stopCharacterWalk('Walk stopped because the room or visibility changed')
       return
     }
-    const next = nextWalkStep(snapshot, walk.objectId, walk.target, walk.remaining)
+    const following = typeof walk.target === 'function'
+    const next = typeof walk.target === 'function'
+      ? nextFollowStep(snapshot, walk.objectId, walk.target(), walk.remaining)
+      : nextWalkStep(snapshot, walk.objectId, walk.target, walk.remaining)
     if (next.kind !== 'step') {
-      this.stopCharacterWalk(next.kind === 'arrived' ? 'Walk destination reached' :
-        next.kind === 'limit' ? 'Walk step limit reached; choose another destination' : 'Walk target unavailable')
+      this.stopCharacterWalk(next.kind === 'arrived' ? (following ? 'Character is nearby' : 'Walk destination reached') :
+        next.kind === 'limit' ? (following ? 'Follow step limit reached; select the character again' :
+          'Walk step limit reached; choose another destination') : 'Walk target unavailable')
       return
     }
     walk.remaining--
