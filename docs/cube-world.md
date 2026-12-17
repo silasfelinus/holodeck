@@ -121,3 +121,11 @@ Competitive practice adds a third deterministic, explicitly unranked ruleset
 with faster spawning and shorter target lifetimes. It disables optional
 movement cues. Rule version 2 distinguishes this change from prior runs;
 server-issued ranked sessions and validation remain t-036 work.
+
+## Splatter Sprint (unranked first slice)
+
+A versioned, seeded 30/60/90-second stationary target challenge, using fixed
+20 ms ticks, shared target placement, three target sizes, five-tick shot
+cooldown, accuracy and combo scoring. Pause freezes the local practice clock.
+No trusted ranked score or persistent personal best is claimed; the server
+must independently validate receipts and authoritative timing in a later slice.
