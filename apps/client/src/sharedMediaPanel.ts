@@ -31,6 +31,8 @@ export class SharedMediaPanel {
   private canHost = false
   private invitation?: string
   private state?: SharedMediaState
+  private privateKind?: 'image' | 'video'
+  private browsePending = false
   private accepted = false
   private pending = false
   private playback?: MediaPlayback
@@ -63,6 +65,7 @@ export class SharedMediaPanel {
   private search = el<HTMLButtonElement>('search')
   private more = el<HTMLButtonElement>('more')
   private create = el<HTMLButtonElement>('create')
+  private view = el<HTMLButtonElement>('private-view')
   private join = el<HTMLButtonElement>('join')
   private leave = el<HTMLButtonElement>('leave')
   private play = el<HTMLButtonElement>('play')
@@ -109,18 +112,24 @@ export class SharedMediaPanel {
     this.more.addEventListener('click', () => { void this.browse(true) })
     this.items.addEventListener('change', () => this.controls())
     this.create.addEventListener('click', () => {
-      if (!this.canHost || !slug.test(this.libraries.value) || !opaque.test(this.items.value)) return
+      if (this.create.disabled || !this.canHost || !slug.test(this.libraries.value) || !opaque.test(this.items.value)) return
       this.accepted = true; this.pending = true
       if (!this.send({ type: 'media-create', item: { libraryId: this.libraries.value, itemId: this.items.value } })) this.error('unavailable')
       this.controls()
     })
+    this.view.addEventListener('click', () => { if (!this.view.disabled) void this.openPrivate() })
     this.join.addEventListener('click', () => {
-      if (!this.invitation) return
+      if (this.join.disabled || !this.invitation) return
       this.accepted = true; this.pending = true
       if (!this.send({ type: 'media-join', sessionId: this.invitation })) this.error('unavailable')
       this.controls()
     })
     this.leave.addEventListener('click', () => {
+      if (this.privateKind) {
+        const invite = this.invitation
+        this.clearMedia(); this.invitation = invite; this.controls()
+        this.message('Closed private viewing'); return
+      }
       const sessionId = this.state?.sessionId ?? this.invitation
       if (sessionId) this.send({ type: 'media-leave', sessionId })
       this.clearMedia()
@@ -152,7 +161,8 @@ export class SharedMediaPanel {
     this.duck.addEventListener('change', () => this.updateMix(this.speechActive))
     this.enable.addEventListener('click', () => {
       if (this.spatialGraph.attached && !this.spatialGraph.running) void this.toggleSpatial(true)
-      void this.align(true)
+      if (this.privateKind) this.control('play')
+      else void this.align(true)
     })
     this.video.addEventListener('loadedmetadata', () => { void this.align() })
     this.video.addEventListener('canplay', () => { void this.align() })
@@ -167,25 +177,26 @@ export class SharedMediaPanel {
     this.fit.addEventListener('click', () => { this.cinemaFit = this.cinemaFit === 'contain' ? 'cover' : 'contain'; this.controls() })
     this.zoom.addEventListener('click', () => { this.cinemaZoom = this.cinemaZoom === 2 ? 1 : this.cinemaZoom + 0.5; this.controls() })
     this.fullscreen.addEventListener('click', () => {
-      const node = this.state?.kind === 'image' ? this.image : this.video
+      const node = this.kindNow() === 'image' ? this.image : this.video
       if (!this.fullscreen.disabled) void node.requestFullscreen().catch(() => { this.cinemaStatus.textContent = 'Fullscreen unavailable' })
     })
+    this.video.addEventListener('timeupdate', () => { if (this.privateKind === 'video' && document.activeElement !== this.position) this.position.value = String(Math.round(this.video.currentTime * 10) / 10) })
     this.video.addEventListener('loadedmetadata', () => this.controls())
     this.image.addEventListener('load', () => this.controls())
     this.controls()
   }
   cinemaFrame(): CinemaFrame | undefined {
-    if (!this.cinema.checked || !this.playback || !this.state || !this.accepted) return
-    if (this.state.kind === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
+    if (!this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
+    if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
-    if (this.state.kind === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
+    if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
-    const browsing = this.canHost && !this.state && !this.pending
+    const browsing = !!this.self && !this.kindNow() && !this.pending
     const items = browsing && !this.items.disabled && Array.from(this.items.options).some(option => opaque.test(option.value))
-    const seekable = !this.seek.disabled && !!this.state && this.clock.now(performance.now()) !== undefined
+    const seekable = !this.seek.disabled && (this.privateKind === 'video' || (!!this.state && this.clock.now(performance.now()) !== undefined))
     return { status: this.status.textContent ?? '', muted: this.mute.checked,
       volume: roomVolume(this.volume.valueAsNumber), ducking: this.duck.checked, ducked: this.ducked,
       'room-volume-down': !this.volume.disabled && this.volume.valueAsNumber > 0,
@@ -211,6 +222,7 @@ export class SharedMediaPanel {
       'host-kind': browsing && !this.kind.disabled,
       'host-previous': items, 'host-next': items,
       'host-create': browsing && !this.create.disabled,
+      'private-view': browsing && !this.view.disabled,
       'host-more': browsing && !this.more.disabled,
       'host-back': seekable, 'host-forward': seekable,
     }
@@ -232,11 +244,15 @@ export class SharedMediaPanel {
     else if (action === 'host-previous') cycle(this.items, -1)
     else if (action === 'host-next') cycle(this.items, 1)
     else if (action === 'host-create') this.create.click()
+    else if (action === 'private-view') this.view.click()
     else if (action === 'host-more') this.more.click()
     else if (action === 'host-refresh') this.refreshTargets.click()
     else if (action === 'host-target-next') cycle(this.target, 1)
     else if (action === 'host-transfer') this.transfer.click()
     else if (action === 'host-back' || action === 'host-forward') {
+      if (this.privateKind === 'video') {
+        this.control('seek', this.video.currentTime + (action === 'host-back' ? -15 : 15)); return
+      }
       const state = this.state
       const now = this.clock.now(performance.now())
       if (!state || now === undefined || !this.isHost() || state.kind === 'image') return
@@ -264,7 +280,7 @@ export class SharedMediaPanel {
     const epoch = ++this.spatialEpoch
     if (this.spatial.checked || resume) {
       this.controls()
-      const ready = await this.spatialGraph.enable(() => epoch === this.spatialEpoch && !!this.state)
+      const ready = await this.spatialGraph.enable(() => epoch === this.spatialEpoch && !!this.kindNow())
       if (epoch !== this.spatialEpoch) { this.controls(); return }
       if (!ready) this.spatial.checked = false
     }
@@ -274,7 +290,7 @@ export class SharedMediaPanel {
   }
   updateMix(speechActive: boolean) {
     this.speechActive = speechActive
-    const enabled = this.duck.checked && !!this.state && this.state.kind !== 'image' && !this.video.muted
+    const enabled = this.duck.checked && !!this.kindNow() && this.kindNow() !== 'image' && !this.video.muted
     const result = this.mixer.update(this.volume.valueAsNumber, enabled, speechActive, performance.now())
     this.ducked = result.ducked
     const now = performance.now()
@@ -284,7 +300,7 @@ export class SharedMediaPanel {
       this.attenuation = spatial.attenuation; this.pan = spatial.pan
     }
     if (this.spatialGraph.attached) {
-      this.spatialGraph.apply(result.gain * this.attenuation, this.pan, this.video.muted || !this.state)
+      this.spatialGraph.apply(result.gain * this.attenuation, this.pan, this.video.muted || !this.kindNow())
     } else if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
     const spatialMessage = this.spatialGraph.pending ? 'Starting spatial audio…' :
       this.spatialGraph.attached && !this.spatialGraph.running ? 'Audio suspended · Enable playback to resume' :
@@ -312,7 +328,7 @@ export class SharedMediaPanel {
     this.volume.value = String(DEFAULT_ROOM_VOLUME); this.duck.checked = true
     this.listener = this.speaker = null
     this.mixer.reset(); this.updateMix(false)
-    this.browseEpoch++
+    this.browseEpoch++; this.browsePending = false
     this.libraries.replaceChildren(new Option('Library', ''))
     this.items.replaceChildren(new Option('Select media', ''))
     this.query.value = ''; this.searchDraft = ''; this.nextOffset = null
@@ -332,7 +348,7 @@ export class SharedMediaPanel {
     const playback = this.playback
     this.playback = undefined
     if (playback) void playback.close().catch(() => {})
-    this.state = undefined; this.invitation = undefined; this.accepted = this.pending = false
+    this.state = undefined; this.privateKind = undefined; this.invitation = undefined; this.accepted = this.pending = false
     this.mute.checked = true; this.video.muted = true
     this.spatialEpoch++; this.spatial.checked = false; this.lastSpatialSample = -Infinity
     this.mixer.reset(); this.updateMix(false)
@@ -342,8 +358,9 @@ export class SharedMediaPanel {
   }
   private mediaFailure(message: string) {
     const sessionId = this.state?.sessionId
+    const invite = this.privateKind ? this.invitation : undefined
     if (sessionId) this.send({ type: 'media-leave', sessionId })
-    this.clearMedia(); this.message(message)
+    this.clearMedia(); this.invitation = invite; this.controls(); this.message(message)
   }
   error(code: string) {
     if (this.pending && !this.state) { this.pending = this.accepted = false; this.controls() }
@@ -365,7 +382,7 @@ export class SharedMediaPanel {
       window.clearInterval(this.ticker); window.clearInterval(this.probeTicker)
       this.ticker = window.setInterval(() => { void this.align() }, 500)
       this.probeTicker = window.setInterval(() => this.ping(), 15000)
-      if (this.canHost) void this.loadLibraries()
+      void this.loadLibraries()
       this.message('Shared media ready; no autoplay')
     } else if (event.type === 'media-clock') {
       if (this.probe?.nonce === event.nonce) {
@@ -373,9 +390,10 @@ export class SharedMediaPanel {
         void this.align()
       }
     } else if (event.type === 'media-invite') {
-      if (!this.state && !this.pending) { this.invitation = event.sessionId; this.message('A room media invitation is available') }
+      if (!this.state && (!this.pending || this.privateKind)) { this.invitation = event.sessionId; if (!this.privateKind) this.message('A room media invitation is available') }
     } else if (event.type === 'media-ended') {
-      if (this.state?.sessionId === event.sessionId || this.invitation === event.sessionId) {
+      if (this.privateKind && this.invitation === event.sessionId) this.invitation = undefined
+      else if (this.state?.sessionId === event.sessionId || this.invitation === event.sessionId) {
         this.clearMedia(); this.message('Shared session ended')
       }
     } else if (event.type === 'media-transfer-options') {
@@ -418,7 +436,8 @@ export class SharedMediaPanel {
   }
   private async browse(append: boolean) {
     const epoch = ++this.browseEpoch
-    if (!this.canHost || !slug.test(this.libraries.value)) return
+    if (!this.self || this.kindNow() || this.pending || !slug.test(this.libraries.value)) return
+    this.browsePending = true
     if (!append) { this.offset = 0; this.revision = undefined; this.items.replaceChildren(new Option('Select media', '')) }
     else if (this.nextOffset !== null) this.offset = this.nextOffset
     else return
@@ -437,39 +456,77 @@ export class SharedMediaPanel {
         this.items.add(new Option(row.name, row.id))
       this.nextOffset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > this.offset ? data.nextOffset : null
     } catch { if (epoch === this.browseEpoch) this.message('Catalog unavailable or changed; search again') }
+    if (epoch === this.browseEpoch) this.browsePending = false
     this.controls()
   }
+  private kindNow() { return this.privateKind ?? this.state?.kind }
   private isHost() { return !!this.state && this.state.hostPeerId === this.self }
   private control(action: 'play' | 'pause' | 'seek', position?: number) {
+    if (this.privateKind === 'video' && this.playback) {
+      if (action === 'play') void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
+      else if (action === 'pause') this.video.pause()
+      else if (typeof position === 'number' && Number.isFinite(position) && Number.isFinite(this.video.duration)) this.video.currentTime = Math.max(0, Math.min(this.video.duration, position))
+      return
+    }
     const state = this.state
     if (!state || !this.isHost()) return
     const base = { type: 'media-control', sessionId: state.sessionId, revision: state.revision } as const
     if (!this.send(action === 'seek' ? { ...base, action, position: position! } : { ...base, action })) this.error('unavailable')
   }
   private controls() {
-    const active = !!this.state
+    const active = !!this.kindNow()
     const host = this.isHost()
-    const pick = this.canHost && !active && !this.pending
+    const privateVideo = this.privateKind === 'video' && !!this.playback
+    const pick = !!this.self && !active && !this.pending
     this.libraries.disabled = this.items.disabled = this.kind.disabled = this.query.disabled = this.search.disabled = !pick
     this.more.disabled = !pick || this.nextOffset === null
-    this.create.disabled = !pick || !opaque.test(this.items.value)
+    this.create.disabled = !pick || !this.canHost || this.browsePending || !opaque.test(this.items.value)
+    this.view.disabled = !pick || this.browsePending || !opaque.test(this.items.value) || !['image','video'].includes(this.kind.value)
     this.join.disabled = !this.invitation || this.pending || active
     this.leave.disabled = !active && !this.invitation
-    this.play.disabled = this.pause.disabled = this.seek.disabled = this.position.disabled = !host || this.state?.kind === 'image'
+    this.play.disabled = this.pause.disabled = this.seek.disabled = this.position.disabled = !privateVideo && (!host || this.state?.kind === 'image')
+    this.play.textContent = this.privateKind ? 'Private play' : 'Room play'
+    this.pause.textContent = this.privateKind ? 'Private pause' : 'Room pause'
+    this.seek.textContent = this.privateKind ? 'Private seek' : 'Room seek'
     this.refreshTargets.disabled = !host
     this.target.disabled = !host || this.target.options.length < 2
     this.transfer.disabled = !host || !/^[0-9a-f]{32}$/.test(this.target.value)
-    this.enable.disabled = !active || this.state?.kind === 'image'
-    this.mute.disabled = !active || this.state?.kind === 'image'
+    this.enable.disabled = !active || !this.playback || this.kindNow() === 'image'
+    this.mute.disabled = !active || !this.playback || this.kindNow() === 'image'
     this.volume.disabled = this.duck.disabled = this.mute.disabled
     this.spatial.disabled = this.mute.disabled || !this.spatialGraph.supported || this.spatialGraph.pending
-    const visual = active && !!this.playback && (this.state?.kind === 'video' || this.state?.kind === 'image')
+    const visual = active && !!this.playback && (this.kindNow() === 'video' || this.kindNow() === 'image')
     this.cinema.disabled = !visual
     this.fit.disabled = this.zoom.disabled = !visual || !this.cinema.checked
     this.fullscreen.disabled = !visual || !document.fullscreenEnabled
     this.fit.textContent = 'Fit: ' + this.cinemaFit
     this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
-    this.cinemaStatus.textContent = visual ? 'Local screen · shared timeline' : 'Join an authorized photo or video session'
+    this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
+  }
+  private async openPrivate() {
+    const auth = this.auth
+    const library = this.libraries.value, item = this.items.value, kind = this.kind.value
+    if (!auth || !this.self || this.view.disabled || !slug.test(library) || !opaque.test(item) ||
+        (kind !== 'image' && kind !== 'video')) return
+    const epoch = ++this.epoch
+    this.privateKind = kind; this.pending = true
+    this.title.textContent = 'Private ' + kind
+    this.message('Authorizing private viewing…'); this.controls()
+    const playback = new MediaPlayback(auth.origin, () => auth.bearer)
+    try {
+      const grant = await playback.open(library, item)
+      if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return }
+      if (!grant.mime.startsWith(kind + '/') || (kind === 'video' && !this.video.canPlayType(grant.mime))) {
+        await playback.close().catch(() => {})
+        if (epoch === this.epoch) this.mediaFailure('Unsupported private media codec')
+        return
+      }
+      this.playback = playback; this.pending = false
+      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
+      else { this.video.hidden = false; this.video.src = grant.url }
+      this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
+      this.message('Private viewing · no room invitation or autoplay')
+    } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable') }
   }
   private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth
