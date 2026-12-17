@@ -86,7 +86,7 @@ function move(ball: Superball, remainingTargets: SuperballTarget[]) {
       const fraction = toySphereHit(position, end, t.position, t.radius + TOY_RADIUS)
       if (fraction !== undefined && fraction < first) { first = fraction; hit = t }
     }
-    if (hit) return { hit: hit.id, ball: undefined }
+    if (hit) return { hit: hit.id, bounces, ball: undefined }
     position = toyLerp(position, end, 1)
     time -= travel
     if (wallAt > travel) break
@@ -112,7 +112,7 @@ export function stepSuperballs(s: SuperballState): SuperballState {
     const result = move(b, nextTargets)
     if (result.hit !== undefined) {
       nextTargets = nextTargets.map(t => t.id === result.hit ? { ...t, hit: true } : t)
-      hits++; score += 100 + 25 * b.bounces
+      hits++; score += 100 + 25 * (result.bounces ?? b.bounces)
     } else if (result.ball) balls.push(result.ball)
   }
   return { ...s, tick, targets: nextTargets, balls, hits, score }

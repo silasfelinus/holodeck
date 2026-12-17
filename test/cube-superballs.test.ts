@@ -91,3 +91,17 @@ test('tablet limit contract trims oldest immediately and survives reset', () => 
   assert.equal(resetSuperballs(toggleSuperballs(s)).ballLimit, 48)
   assert.throws(() => newSuperballs(7, 'standing', 49 as never), /Invalid/)
 })
+
+test('ricochet immediately before a hit counts toward the bonus in the same tick', () => {
+  let s = toggleSuperballs(newSuperballs(7, 'standing'))
+  s = { ...s, balls: [{ id: 1, born: 0, bounces: 0, color: 'coral',
+    position: { x: 2.65, y: 1.5, z: 4.5 }, velocity: { x: 8, y: 0, z: 0 } }],
+    targets: [{ id: 1, position: { x: 2.4, y: 1.5, z: 4.5 }, radius: 0.05, hit: false }],
+    shots: 1, nextId: 2 }
+  s = stepSuperballs(s)
+  assert.equal(s.hits, 1)
+  assert.equal(s.score, 125)
+  assert.equal(s.balls.length, 0)
+  assert.equal(s.targets[0]!.hit, true)
+  assert.equal(stepSuperballs(s).score, 125)
+})
