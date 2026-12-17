@@ -116,11 +116,16 @@ try {
   execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
     'testsrc2=size=160x90:rate=12', '-t', '20', '-an', '-c:v', 'libvpx',
     '-b:v', '150k', join(videoRoot, 'motion.webm')])
+  const photoRoot = join(scratch, 'photos')
+  await mkdir(photoRoot)
+  for (const color of ['red', 'blue']) execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c='+color+':s=64x48', '-frames:v', '1', '-threads', '1', join(photoRoot, color+'.png')])
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['video'] }] })
+      classification: 'reviewed-general', kinds: ['video'] },
+    { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['image'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
@@ -685,8 +690,29 @@ try {
   await xrPage.locator('#shared-media-leave').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status === 403, privateUrl)
+  await xrPage.locator('#shared-media-library').selectOption('photos')
+  await xrPage.locator('#shared-media-kind').selectOption('image')
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-item')?.options.length === 3)
+  await xrPage.locator('#shared-media-item').selectOption({index:1})
+  await xrPage.locator('#shared-media-private-view').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-slide-next')?.disabled)
+  const firstPhoto = await xrPage.locator('#shared-media-image').getAttribute('src')
+  await xrPage.locator('#shared-media-cinema').check()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
+  await xrPage.locator('#shared-media-slide-next').click()
+  await xrPage.waitForFunction(url => document.querySelector('#shared-media-image')?.getAttribute('src') !== url &&
+    !document.querySelector('#shared-media-slide-next')?.disabled, firstPhoto)
+  assert.equal(await xrPage.evaluate(async url => (await fetch(url, {credentials:'include',cache:'no-store',headers:{Range:'bytes=0-0'}})).status,firstPhoto),403)
+  assert.equal(await page.locator('#shared-media-join').isDisabled(),true)
+  const secondPhoto = await xrPage.locator('#shared-media-image').getAttribute('src')
+  await xrPage.locator('#shared-media-slide-auto').click()
+  await xrPage.waitForFunction(url => document.querySelector('#shared-media-image')?.getAttribute('src') !== url &&
+    !document.querySelector('#shared-media-slide-next')?.disabled,secondPhoto,{timeout:25000})
+  await xrPage.locator('#shared-media-slide-auto').click()
+  await xrPage.locator('#shared-media-leave').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
-  console.log('PASS two-client decoded video, synchronized and private viewing isolation')
+  console.log('PASS two-client decoded video, private photo slideshow and grant isolation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {
