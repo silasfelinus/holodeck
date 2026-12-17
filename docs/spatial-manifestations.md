@@ -151,3 +151,15 @@ change, preview loss or page exit disposes its engine and scene. The schematic
 remains available on WebGL failure. Browser tests cover actual rendered frames,
 station selection, metadata counts and cleanup. Physical headset and generated
 mesh acceptance remain separate.
+
+## Private authored-volume walk preview
+
+Explicit walk mode inside the authenticated 3D preview uses a local camera at
+1.6 m eye height. WASD, arrows and discrete accessible movement buttons share
+bounded horizontal motion. The 0.35 m radius / 1.8 m player envelope must
+remain inside overlapping eroded authored navigation volumes for the entire
+step, with a swept expanded-obstacle check. No stepping between elevations or
+moving through disconnected floor gaps. Selecting an already validated arrival
+station resets this private camera; overview returns to orbit. No pose is sent
+to the room, and no imported-mesh collision, XR locomotion or shared migration
+is claimed. Losing the authorized preview disposes this camera and input.

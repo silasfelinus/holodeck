@@ -36,7 +36,12 @@
         <p id="manifestation-status" role="status">Join a private room to inspect saved layouts.</p>
         <canvas id="manifestation-map" width="640" height="320" hidden aria-label="Read-only schematic floor plan" style="max-width:100%;height:auto"></canvas>
         <div><button id="manifestation-3d" type="button" disabled>Inspect in 3D</button>
-        <button id="manifestation-overview" type="button" hidden>Overview</button></div>
+        <button id="manifestation-overview" type="button" hidden>Overview</button>
+        <button id="manifestation-walk" type="button" aria-pressed="false" hidden>Walk preview</button></div>
+        <div id="manifestation-movement" hidden><p>Private walking preview · WASD / arrow keys when canvas focused. Select an arrival station to restart there.</p>
+          <button type="button" data-move="forward">Forward</button><button type="button" data-move="back">Back</button>
+          <button type="button" data-move="left">Strafe left</button><button type="button" data-move="right">Strafe right</button>
+          <button type="button" data-move="turn-left">Turn left</button><button type="button" data-move="turn-right">Turn right</button></div>
         <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
         <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
       </details>
