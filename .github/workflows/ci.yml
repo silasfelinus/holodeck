@@ -44,6 +44,10 @@ jobs:
         run: node --test test/ffmpeg-audio-proof.test.ts
         env:
           HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
+      - name: Verify local short-video fallback with synthetic codecs
+        run: node --test test/ffmpeg-video-proof.test.ts
+        env:
+          HOLODECK_TEST_FFMPEG: /usr/bin/ffmpeg
       - name: Prepare pinned test-only Quest emulator
         run: |
           npm pack --ignore-scripts iwer@2.9.2 --pack-destination "$RUNNER_TEMP"
