@@ -150,3 +150,12 @@ Malformed, multiplexed, oversized, padded/unsupported tags or exhausted
 read budgets fall back to filename. The reader stops after the comment
 packet; audio and artwork are never decoded. Existing library authorization,
 path and file revalidation, and aggregate metadata budgets are unchanged.
+
+## M4A metadata
+
+The catalog supports standard iTunes UTF-8 title, artist and album atoms in
+M4A containers, including metadata after media data. Only the known metadata
+box hierarchy is traversed; audio, cover art and unknown payloads are skipped.
+64 KiB per-file reads and 1,024 box headers are bounded within the existing
+aggregate budget; malformed or unsupported tags fall back to filenames.
+This does not imply codec compatibility or transcoding support.
