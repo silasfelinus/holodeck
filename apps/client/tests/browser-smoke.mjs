@@ -315,6 +315,8 @@ try {
   await page.locator('#cube-toggle').click()
   await page.waitForFunction(() => Number(document.querySelector('#cube-panel')?.dataset.enemies) > 0)
   assert.equal(await page.locator('#cube-panel').getAttribute('data-wave'), '1')
+  assert.equal(await page.locator('#cube-movement').isDisabled(), true)
+  assert.equal(await page.locator('#cube-panel').getAttribute('data-movement'), 'off')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-fragments'), '0')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-bolts'), '0')
   assert.equal(await page.locator('#cube-panel').getAttribute('data-intercepts'), '0')

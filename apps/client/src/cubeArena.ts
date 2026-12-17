@@ -12,6 +12,8 @@ import type { Fragment } from '../../../packages/cube-world/voxelEffects'
 import { newRanged, stepRanged, boltPose, shootBolt, MAX_BOLTS } from '../../../packages/cube-world/ranged'
 import { CubeBossVisual } from './cubeBossVisual'
 import { CubeBlasterVisual } from './cubeBlasterVisual'
+import { movementCue, movementReached, cueText } from '../../../packages/cube-world/movement'
+import type { Cue } from '../../../packages/cube-world/movement'
 
 function el<T extends HTMLElement>(id: string) { return document.getElementById(id) as T }
 
@@ -52,6 +54,11 @@ export class CubeArena {
   private fragmentMaterials: StandardMaterial[] = []
   private bossVisual: CubeBossVisual | undefined
   private blasterVisual: CubeBlasterVisual | undefined
+  private movement = el<HTMLInputElement>('cube-movement')
+  private cue: Cue | null = null
+  private cueOrigin: Vector3 | undefined
+  private cueCompleted = 0
+  private movementCount = 0
   private get combat() { return this.mode.value === 'carnage' }
   private get phase() { return this.combat ? this.carnage.phase : this.state.phase }
   private panel = el<HTMLElement>('cube-panel')
@@ -104,6 +111,7 @@ export class CubeArena {
     this.height.addEventListener('change', () => this.refresh())
     this.reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.reduced.addEventListener('change', () => this.refresh())
+    this.movement.addEventListener('change', () => this.refresh())
     this.restart.addEventListener('click', () => {
       if (this.active && !this.immersive && this.phase !== 'running') this.reset()
     })
@@ -415,6 +423,7 @@ export class CubeArena {
     this.accumulator = 0
     this.fragments = []
     this.ranged = newRanged()
+    this.cue = null; this.cueOrigin = undefined; this.cueCompleted = 0; this.movementCount = 0
     this.lastHit = 0; this.lastShotAt = -Infinity
     this.aim = { x: 0, y: 0 }
     this.reticle.forEach(mesh => mesh.setEnabled(false))
@@ -437,6 +446,9 @@ export class CubeArena {
     if (this.combat) { this.refreshCombat(); return }
     this.mode.disabled = this.immersive || state.phase === 'running'
     this.difficulty.disabled = true
+    this.movement.disabled = true
+    delete this.panel.dataset.movement
+    delete this.panel.dataset.movementCount
     delete this.panel.dataset.wave
     delete this.panel.dataset.enemies
     this.toggle.textContent = state.phase === 'running' ? 'Pause' : state.phase === 'finished' ? 'Play again' :
@@ -468,11 +480,35 @@ export class CubeArena {
     else if (state.hits === 0) this.announcer.textContent = 'On air! Aim and select the pink cube.'
     this.lastHit = state.hits
   }
+  private updateMovement() {
+    const head = this.xr?.baseExperience.camera
+    const eligible = this.movement.checked && this.state.stance === 'standing' &&
+      this.immersive && this.calibrated && this.combat && this.phase === 'running' && !this.revoked
+    const cue = eligible ? movementCue(this.carnage.tick) : null
+    if (!cue || !head || !this.anchor) {
+      this.cue = null; this.cueOrigin = undefined
+      return
+    }
+    if (this.cue?.id !== cue.id || !this.cueOrigin) {
+      this.cue = cue
+      this.cueOrigin = head.position.clone()
+    }
+    if (this.cueCompleted === cue.id) return
+    const delta = head.position.subtract(this.cueOrigin)
+    const yaw = this.anchor.rotation.y
+    const local = { x: delta.x * Math.cos(yaw) - delta.z * Math.sin(yaw), y: delta.y,
+      z: delta.x * Math.sin(yaw) + delta.z * Math.cos(yaw) }
+    if (movementReached(cue.kind, local)) {
+      this.cueCompleted = cue.id
+      this.movementCount++
+    }
+  }
   private refreshCombat() {
     const s = this.carnage
     const locked = s.phase === 'running'
     this.mode.disabled = this.immersive || locked
     this.difficulty.disabled = this.immersive || locked
+    this.movement.disabled = !!this.immersive || locked || this.state.stance === 'seated'
     this.stance.disabled = this.immersive || locked
     this.reach.disabled = this.hand.disabled = this.height.disabled = locked
     this.restart.disabled = this.immersive || locked
@@ -486,21 +522,27 @@ export class CubeArena {
     this.panel.dataset.enemies = String(s.enemies.length)
     this.panel.dataset.intercepts = String(this.ranged.intercepted)
     this.panel.dataset.effects = this.reduced.checked ? 'reduced' : 'normal'
-    const headline = s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'SQUEEZE TO START / RESUME'
+    const activeCue = locked && this.cue && this.movement.checked && this.immersive && this.state.stance === 'standing' ? this.cue : null
+    const prompt = activeCue ? (this.cueCompleted === activeCue.id ? 'OPTIONAL MOVE COMPLETE / REST' : cueText(activeCue.kind)) : null
+    this.panel.dataset.movement = activeCue?.kind ?? 'off'
+    this.panel.dataset.movementCount = String(this.movementCount)
+    const headline = prompt ?? (s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'SQUEEZE TO START / RESUME')
     const score = s.score + ' PTS  |  ' + s.kills + ' CUBES  |  ' + accuracy + '%'
     if (this.board && this.lastBoard !== headline + score) {
       this.lastBoard = headline + score
       this.board.drawText(headline, null, 80, 'bold 43px sans-serif', '#ffc357', '#211744', true, false)
       this.board.drawText(score, null, 190, 'bold 55px sans-serif', '#ffffff', null, true, true)
     }
-    this.announcer.textContent = s.phase === 'finished' ? 'Broadcast complete. Rest! Best streak: ' + s.bestCombo :
+    this.announcer.textContent = s.phase === 'finished' ? 'Broadcast complete. Rest! Best streak: ' + s.bestCombo + '. Optional moves: ' + this.movementCount :
       s.phase === 'paused' ? 'Broadcast paused. Take your time.' :
       s.phase === 'ready' ? 'Clear your space. No stepping required.' :
+      prompt ? prompt + '. Skip freely; no score penalty.' :
       this.ranged.bolts.length ? 'Incoming amber cubes! Shoot to intercept, or stay still and let them expire.' :
       s.wave === 5 ? 'The grand finale! The boss approaches.' : 'Wave ' + s.wave + ': a cube-tastrophe in progress!'
   }
   private pause() {
     if (this.phase !== 'running') return
+    this.cue = null; this.cueOrigin = undefined
     if (this.combat) this.carnage = toggleCarnage(this.carnage)
     else this.state = togglePractice(this.state)
     this.refresh()
@@ -521,6 +563,7 @@ export class CubeArena {
           this.ranged = stepRanged(this.ranged, this.carnage)
           this.fragments = stepFragments(this.fragments, this.reduced.checked)
         }
+        this.updateMovement()
         if (this.carnage !== before) this.refresh()
       }
     } else {
@@ -558,6 +601,9 @@ export class CubeArena {
     this.blasterVisual = undefined; this.bossVisual = undefined
     delete this.panel.dataset.blasters
     delete this.panel.dataset.bossHp
+    delete this.panel.dataset.movement
+    delete this.panel.dataset.movementCount
+    this.cue = null; this.cueOrigin = undefined
     xr?.dispose()
     scene.dispose()
     this.target = undefined; this.camera = undefined; this.anchor = undefined; this.board = undefined

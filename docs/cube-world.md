@@ -105,3 +105,14 @@ The emitters copy controller target-ray poses rather than parenting to transient
 controller nodes, avoiding accidental disposal on controller disconnect or XR
 exit. The Quest emulator test checks the selected-hand emitter and exit cleanup.
 
+
+## Optional standing movement
+
+Standing XR players may opt into small left/right lean and head-lowering cues.
+They are off by default, unavailable seated or on desktop, last three seconds,
+and use small relative head offsets with tracking-jump rejection. Skipping
+never changes score, wave progression or accuracy; stationary interception
+remains available. No physical stepping, forced locomotion or camera motion.
+Pause, exit and reset clear active prompts. Optional completions are a separate
+unranked session statistic; no medical or fitness claims. Actual comfort and
+headset tracking need physical playtest verification.
