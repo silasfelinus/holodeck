@@ -44,8 +44,9 @@ export class CinemaScreen {
     const [x,y,z,w]=placement.rotation
     this.mesh.rotationQuaternion=new Quaternion(-x,-y,z,w)
     const changed=frame.source!==this.source||frame.fit!==this.fit||frame.zoom!==this.zoom
-    const video=frame.source instanceof HTMLVideoElement
-    const time=video?frame.source.currentTime:-1
+    const source=frame.source
+    const video=source instanceof HTMLVideoElement
+    const time=video?source.currentTime:-1
     if(!changed&&(!video||time===this.time||now-this.last<1000/24))return
     const rect=cinemaImageRect(frame.width,frame.height,WIDTH,HEIGHT,frame.fit,frame.zoom)
     if(!rect){this.clear();return}
