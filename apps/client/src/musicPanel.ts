@@ -6,6 +6,11 @@ import type { MusicTabletAction, MusicBrowseAction, MusicTabletState } from './t
 
 type Track = { id: string; library: string; name: string }
 type Library = { id: string; label: string; kinds: string[] }
+type TrackRef = { libraryId: string; itemId: string }
+type Playlist = { id: string; name: string; tracks: TrackRef[] }
+type PlaylistView = { revision: number; playlists: Playlist[]; labels: Map<string, string>; hasHiddenTracks: boolean }
+const playlistId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const trackKey = (ref: TrackRef) => ref.libraryId + ':' + ref.itemId
 const id = /^[0-9a-f]{64}$/
 const libraryId = /^[a-z][a-z0-9-]{0,63}$/
 const MAX_QUEUE = 200
@@ -41,6 +46,17 @@ export class MusicPanel {
   private folderTrail: { id: string; name: string }[] = []
   private folderGeneration = 0
   private preferencesKey?: string
+  private actorId?: number
+  private playlistGeneration = 0
+  private playlistBusy = false
+  private playlistView?: PlaylistView
+  private playlistSelect = element<HTMLSelectElement>('playlists')
+  private playlistName = element<HTMLInputElement>('playlist-name')
+  private playlistLoad = element<HTMLButtonElement>('playlist-load')
+  private playlistRefresh = element<HTMLButtonElement>('playlist-refresh')
+  private playlistSave = element<HTMLButtonElement>('playlist-save')
+  private playlistReplace = element<HTMLButtonElement>('playlist-replace')
+  private playlistStatus = element('playlist-status')
   private visited = new Set<number>()
   private folderOpen = element<HTMLButtonElement>('folder-open')
   private folderUp = element<HTMLButtonElement>('folder-up')
@@ -70,6 +86,12 @@ export class MusicPanel {
   private repeat = element<HTMLSelectElement>('repeat')
 
   constructor() {
+    this.playlistSelect.addEventListener('change', () => this.controls())
+    this.playlistName.addEventListener('input', () => this.controls())
+    this.playlistRefresh.addEventListener('click', () => { void this.refreshPlaylists(false) })
+    this.playlistLoad.addEventListener('click', () => { void this.refreshPlaylists(true) })
+    this.playlistSave.addEventListener('click', () => { void this.savePlaylist(false) })
+    this.playlistReplace.addEventListener('click', () => { void this.savePlaylist(true) })
     this.audio.crossOrigin = 'use-credentials'
     this.audio.preload = 'none'
     this.audio.volume = 0.5
@@ -220,6 +242,11 @@ export class MusicPanel {
       this.browseGeneration++
       this.tracks = []; this.candidate = 0; this.queue = []; this.cursor = -1; this.visited.clear()
       this.preferencesKey = undefined
+      this.actorId = undefined
+      this.playlistGeneration++
+      this.playlistBusy = false; this.playlistView = undefined
+      this.playlistSelect.replaceChildren(new Option('Saved playlists', ''))
+      this.playlistName.value = ''; this.playlistStatus.textContent = 'Private playlists'
       this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
       this.grouping.value = 'folder'
@@ -276,6 +303,8 @@ export class MusicPanel {
       try { settings = readMusicPreferences(localStorage, key) } catch { /* No persistent browser storage. */ }
       this.applyPreferences(settings)
       this.preferencesKey = key
+      this.actorId = data.actorId
+      void this.refreshPlaylists(false)
       const rows: Library[] = Array.isArray(data.libraries) ? data.libraries.filter((row: Library) =>
         row && libraryId.test(row.id) && typeof row.label === 'string' &&
         Array.isArray(row.kinds) && row.kinds.includes('audio')) : []
@@ -288,6 +317,129 @@ export class MusicPanel {
       if (generation === this.browseGeneration) this.message('Music library unavailable')
     }
     this.controls()
+  }
+
+  private parsePlaylists(data: any): PlaylistView {
+    if (data?.actorId !== this.actorId || data.version !== 1 ||
+        !Number.isSafeInteger(data.revision) || data.revision < 0 ||
+        typeof data.hasHiddenTracks !== 'boolean' ||
+        !Array.isArray(data.playlists) || data.playlists.length > 20 ||
+        !Array.isArray(data.labels) || data.labels.length > 400) throw Error('Invalid playlists')
+    const validRef = (ref: any): ref is TrackRef =>
+      !!ref && typeof ref.libraryId === 'string' && libraryId.test(ref.libraryId) &&
+      typeof ref.itemId === 'string' && id.test(ref.itemId)
+    const labels = new Map<string, string>()
+    for (const row of data.labels) {
+      if (!validRef(row) || typeof (row as any).name !== 'string') throw Error('Invalid track label')
+      labels.set(trackKey(row), musicLabel((row as any).name, (row as any).metadata))
+    }
+    const playlists: Playlist[] = []
+    const seen = new Set<string>()
+    let count = 0
+    for (const row of data.playlists) {
+      if (!row || typeof row.id !== 'string' || !playlistId.test(row.id) || seen.has(row.id) ||
+          typeof row.name !== 'string' || !row.name.trim() || row.name.length > 80 ||
+          !Array.isArray(row.tracks) || row.tracks.length > MAX_QUEUE ||
+          !row.tracks.every((ref: unknown) => validRef(ref) && labels.has(trackKey(ref))))
+        throw Error('Invalid playlist')
+      seen.add(row.id); count += row.tracks.length
+      if (count > 400) throw Error('Invalid playlist size')
+      playlists.push({ id: row.id, name: row.name, tracks: row.tracks.map((ref: TrackRef) => ({
+        libraryId: ref.libraryId, itemId: ref.itemId,
+      })) })
+    }
+    return { revision: data.revision, playlists, labels, hasHiddenTracks: data.hasHiddenTracks }
+  }
+
+  private showPlaylists(view: PlaylistView, selected: string) {
+    this.playlistView = view
+    this.playlistSelect.replaceChildren(new Option('Saved playlists', ''),
+      ...view.playlists.map(row => new Option(row.name + ' (' + row.tracks.length + ')', row.id)))
+    this.playlistSelect.value = view.playlists.some(row => row.id === selected) ? selected : ''
+    this.playlistStatus.textContent = view.hasHiddenTracks
+      ? 'Some saved tracks are inaccessible. Loading is allowed; saving is disabled to preserve them.'
+      : 'Private playlists · loading never starts playback'
+  }
+
+  private async refreshPlaylists(load: boolean) {
+    if (!this.available || !this.actorId || this.playlistBusy) return
+    const generation = ++this.playlistGeneration
+    const selected = this.playlistSelect.value
+    const queue = [...this.queue]
+    this.playlistBusy = true; this.controls()
+    try {
+      const view = this.parsePlaylists(await this.get('/media/playlists'))
+      if (generation !== this.playlistGeneration || !this.available) return
+      this.showPlaylists(view, selected)
+      if (load) {
+        const list = view.playlists.find(row => row.id === selected)
+        if (!list) throw Error('Playlist unavailable')
+        if (queue.length !== this.queue.length || queue.some((track, i) => track !== this.queue[i])) {
+          this.playlistStatus.textContent = 'Queue changed while loading; try again'
+          return
+        }
+        this.stop(); this.cursor = -1; this.visited.clear()
+        this.queue = list.tracks.map(ref => ({
+          library: ref.libraryId, id: ref.itemId, name: view.labels.get(trackKey(ref))!,
+        }))
+        this.renderQueue()
+        this.playlistStatus.textContent = 'Loaded ' + list.name + ' · press Play to listen'
+      }
+    } catch {
+      if (generation === this.playlistGeneration) {
+        this.playlistView = undefined
+        this.playlistSelect.replaceChildren(new Option('Saved playlists', ''))
+        this.playlistStatus.textContent = 'Playlists unavailable; refresh to retry'
+      }
+    } finally {
+      if (generation === this.playlistGeneration) { this.playlistBusy = false; this.controls() }
+    }
+  }
+
+  private async savePlaylist(replace: boolean) {
+    const view = this.playlistView
+    const credentials = this.credentials
+    if (!view || view.hasHiddenTracks || !credentials || !this.available || this.playlistBusy || !this.queue.length) return
+    const selected = view.playlists.find(row => row.id === this.playlistSelect.value)
+    const name = replace ? selected?.name : this.playlistName.value.trim()
+    if (!name || name.length > 80 || (!replace && view.playlists.length >= 20)) return
+    const list: Playlist = {
+      id: replace && selected ? selected.id : crypto.randomUUID(),
+      name, tracks: this.queue.map(track => ({ libraryId: track.library, itemId: track.id })),
+    }
+    const playlists = replace ? view.playlists.map(row => row.id === list.id ? list : row) : [...view.playlists, list]
+    if (playlists.reduce((count, row) => count + row.tracks.length, 0) > 400) {
+      this.playlistStatus.textContent = 'Saved playlists can contain at most 400 tracks total'
+      return
+    }
+    const generation = ++this.playlistGeneration
+    this.playlistBusy = true; this.controls()
+    try {
+      const response = await fetch(credentials.origin + '/media/playlists', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseRevision: view.revision, playlists }),
+        credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      })
+      if (generation !== this.playlistGeneration || !this.available) return
+      if (response.status === 409) {
+        this.playlistView = undefined
+        this.playlistStatus.textContent = 'Another device saved first. Refresh before trying again; your queue is unchanged.'
+        return
+      }
+      if (!response.ok) throw Error('Save failed')
+      const saved = this.parsePlaylists(await response.json())
+      if (generation !== this.playlistGeneration || !this.available) return
+      this.showPlaylists(saved, list.id)
+      this.playlistName.value = ''
+      this.playlistStatus.textContent = 'Saved ' + name
+    } catch {
+      if (generation === this.playlistGeneration) {
+        this.playlistView = undefined
+        this.playlistStatus.textContent = 'Save not confirmed; refresh before retrying'
+      }
+    } finally {
+      if (generation === this.playlistGeneration) { this.playlistBusy = false; this.controls() }
+    }
   }
 
   private async loadFolders(append: boolean) {
@@ -446,6 +598,14 @@ export class MusicPanel {
     this.next.disabled = !ready || this.pending || this.cursor < 0
     this.clear.disabled = !ready || !this.queue.length
     this.play.disabled = !ready || this.pending || !this.queue.length
+    const playlistReady = ready && !!this.actorId && !this.playlistBusy
+    const editable = playlistReady && !!this.playlistView && !this.playlistView.hasHiddenTracks
+    this.playlistRefresh.disabled = !playlistReady
+    this.playlistSelect.disabled = !playlistReady || !this.playlistView?.playlists.length
+    this.playlistLoad.disabled = this.playlistSelect.disabled || !this.playlistSelect.value
+    this.playlistName.disabled = !editable
+    this.playlistSave.disabled = !editable || !this.queue.length || !this.playlistName.value.trim() || (this.playlistView?.playlists.length ?? 20) >= 20
+    this.playlistReplace.disabled = !editable || !this.queue.length || !this.playlistSelect.value
     this.play.textContent = this.playback && !this.audio.paused ? 'Pause' : 'Play'
   }
 

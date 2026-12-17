@@ -458,11 +458,18 @@ export function createRoomService(options: Options) {
       try {
         const bearer = bearerOf(req)
         const actor = await authenticate(bearer)
-        const authorize = (refs: Parameters<PrivateMediaCatalog['authorizedPlaylistTracks']>[2]) =>
-          options.media!.authorizedPlaylistTracks(bearer, actor.id, refs)
+        const labels: { libraryId: string; itemId: string; name: string; metadata?: unknown }[] = []
+        let hasHiddenTracks = false
+        const authorize = async (refs: Parameters<PrivateMediaCatalog['authorizedPlaylistTracks']>[2]) => {
+          const allowed = await options.media!.authorizedPlaylistTracks(bearer, actor.id, refs, (ref, item) => {
+            labels.push({ ...ref, name: item.name, metadata: item.metadata })
+          })
+          hasHiddenTracks = allowed.length !== refs.length
+          return allowed
+        }
         if (req.method === 'GET') {
           const saved = await playlists.load(actor.id, authorize)
-          respond(res, 200, { actorId: actor.id, ...saved })
+          respond(res, 200, { actorId: actor.id, ...saved, labels, hasHiddenTracks })
         } else {
           if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
             fail('invalid', 'Expected JSON')
@@ -470,7 +477,7 @@ export function createRoomService(options: Options) {
           const body = await readBody(req)
           try { update = parsePlaylistUpdate(body) } catch { fail('invalid', 'Invalid playlists') }
           const saved = await playlists.save(actor.id, update!, authorize)
-          respond(res, 200, { actorId: actor.id, ...saved })
+          respond(res, 200, { actorId: actor.id, ...saved, labels, hasHiddenTracks })
         }
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
