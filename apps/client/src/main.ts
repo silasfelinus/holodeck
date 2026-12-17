@@ -24,6 +24,7 @@ import { ManifestationPanel } from './manifestationPanel'
 import { MusicPanel } from './musicPanel'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { VoicePanel } from './voicePanel'
+import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
@@ -223,6 +224,7 @@ async function start() {
   const meshes: import('@babylonjs/core').AbstractMesh[] = []
   const lights: PointLight[] = []
   const sharedMaterials: StandardMaterial[] = []
+  const characterPreviews: { root: import('@babylonjs/core').AbstractMesh; head: import('@babylonjs/core').AbstractMesh; yaw: number }[] = []
   const position = (p: [number, number, number]) => new Vector3(p[0], p[1], -p[2])
   // RH protocol -> LH Babylon: reflect Z and conjugate X/Y rotations.
   const rotation = (q: [number, number, number, number]) =>
@@ -364,6 +366,8 @@ async function start() {
     objectSelect.replaceChildren(new Option('Choose movable object', ''))
     objectSelect.disabled = true
     selectObject('')
+    characterPreviews.length = 0
+    canvas.dataset.characterPreviews = '0'
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -410,7 +414,23 @@ async function start() {
       mesh.material = mat
       meshes.push(mesh)
       sharedMaterials.push(mat)
+      if (obj.kind === 'character') {
+        // Generic preview, not the character's real rig or an inferred identity.
+        // Children are visual only: the authored root retains collision/picking.
+        const head = MeshBuilder.CreateSphere('character-preview-head-' + obj.id, { diameter: 0.45, segments: 10 }, scene)
+        head.parent = mesh; head.position.y = 0.72; head.isPickable = false
+        head.material = mat
+        const eyeMaterial = material('character-preview-eyes-' + obj.id, '#183342')
+        sharedMaterials.push(eyeMaterial)
+        for (const side of [-1, 1]) {
+          const eye = MeshBuilder.CreateSphere('character-preview-eye-' + obj.id + '-' + side, { diameter: 0.065, segments: 6 }, scene)
+          eye.parent = head; eye.position.set(side * 0.09, 0.04, 0.205)
+          eye.material = eyeMaterial; eye.isPickable = false
+        }
+        characterPreviews.push({ root: mesh, head, yaw: 0 })
+      }
     }
+    canvas.dataset.characterPreviews = String(characterPreviews.length)
     for (const obj of data.objects) {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
@@ -614,6 +634,15 @@ async function start() {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
     interpolatePresence()
+    // Local preview only; never write viewer gaze into room state.
+    const viewer = scene.activeCamera?.globalPosition
+    if (viewer) for (const preview of characterPreviews) {
+      const inverse = preview.root.computeWorldMatrix(true).clone().invert()
+      const local = Vector3.TransformCoordinates(viewer, inverse)
+      const distance = Vector3.Distance(viewer, preview.root.getAbsolutePosition())
+      preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
+      preview.head.rotation.y = preview.yaw
+    }
     scene.render()
     if (current) {
       const tracked = xrPose?.()

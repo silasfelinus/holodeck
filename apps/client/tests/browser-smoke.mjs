@@ -169,6 +169,7 @@ try {
     assert.equal(await page.locator('#session-token').inputValue(), '')
     assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
     assert.equal(await page.locator('#world').getAttribute('data-room-objects'), '1')
+    assert.equal(await page.locator('#world').getAttribute('data-character-previews'), '1')
     if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter').waitFor({ state: 'visible' })
     else assert.equal(await page.locator('#art-sorter').isVisible(), false)
     await page.locator('.connection summary').click()
@@ -851,6 +852,7 @@ try {
         for (const client of [page, xrPage]) {
           await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '4')
           assert.equal(await client.locator('#world').getAttribute('data-room-objects'), '0')
+          assert.equal(await client.locator('#world').getAttribute('data-character-previews'), '0')
           assert.equal(await client.locator('#world').getAttribute('data-tool-object-count'), '0')
           assert.equal(await client.locator('#world').getAttribute('data-tool-selected-object'), '')
         }
