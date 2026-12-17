@@ -1,3 +1,4 @@
+import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
@@ -18,6 +19,7 @@ import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
+import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import { SharedMediaRooms } from './shared-media.ts'
@@ -107,6 +109,7 @@ export function createRoomService(options: Options) {
   let mediaRequests = 0
   let playbackControls = 0
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope) : undefined
+  const playlists = options.media ? new PlaylistStore(options.root) : undefined
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -418,6 +421,37 @@ export function createRoomService(options: Options) {
         if (control) playbackControls--
         else mediaRequests--
       }
+      return
+    }
+    if (url === '/media/playlists' && options.media && playlists && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'GET' && req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        const authorize = (refs: Parameters<PrivateMediaCatalog['authorizedPlaylistTracks']>[2]) =>
+          options.media!.authorizedPlaylistTracks(bearer, actor.id, refs)
+        if (req.method === 'GET') {
+          const saved = await playlists.load(actor.id, authorize)
+          respond(res, 200, { actorId: actor.id, ...saved })
+        } else {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+            fail('invalid', 'Expected JSON')
+          let update: ReturnType<typeof parsePlaylistUpdate>
+          const body = await readBody(req)
+          try { update = parsePlaylistUpdate(body) } catch { fail('invalid', 'Invalid playlists') }
+          const saved = await playlists.save(actor.id, update!, authorize)
+          respond(res, 200, { actorId: actor.id, ...saved })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof PlaylistConflict) respond(res, 409, { error: 'conflict' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
       return
     }
     if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {
