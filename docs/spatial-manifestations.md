@@ -67,3 +67,25 @@ or an XR teleport. Closing the panel, losing connection or receiving a new
 room revision invalidates the preview; stale in-flight responses cannot
 replace it. No separate credential store. The native room and its media,
 voice, avatar, game and interaction state remain unchanged.
+
+
+## Atomic instance lifecycle building block
+
+The room-service internal ManifestationInstances helper now owns an in-memory
+layout/arrival roster for one logical room. It calls the existing semantic
+transition preparation, requires existing room and complete target catalog
+authorization (including character and style dependencies), and requires a
+trusted destination readiness check. It publishes the entire replacement
+roster and binding synchronously after comparing the captured generation.
+Private transitions create a distinct instance and leave other members in
+the original layout; shared transitions replace all arrivals together.
+Concurrent transitions or membership changes reject rather than partially
+apply. Failed preparation leaves the original roster unchanged.
+
+This is not a live routing authority yet: the existing service must adopt the
+helper under its room serializer, bind each socket and reconnect to exactly
+one current instance, isolate all presence/chat/media/interaction paths,
+reserve verified geometry, and provide current ACL/catalog checks. It assumes
+one logical participant per actor; duplicate active sockets need an explicit
+policy. State is process-local, not a persistent binding or save. No activation
+endpoint, mesh collision claim, teleport or physical headset evidence.
