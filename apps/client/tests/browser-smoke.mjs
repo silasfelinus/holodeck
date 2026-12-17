@@ -636,6 +636,13 @@ try {
       return video?.readyState >= 2 && video.videoWidth === 160 && video.videoHeight === 90
     })
   }
+  assert.equal(await page.locator('#shared-media-cinema').isChecked(), false)
+  await page.locator('#shared-media-cinema').check()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
+  assert.equal(await xrPage.locator('#shared-media-cinema').isChecked(), false)
+  await page.locator('#shared-media-cinema-fit').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaFit === 'cover')
+  await page.locator('#shared-media-cinema-zoom').click()
   await page.locator('#shared-media-play').click()
   await Promise.all([page, xrPage].map(client => client.waitForFunction(() => {
     const video = document.querySelector('#shared-media-video')
@@ -654,6 +661,7 @@ try {
     Math.abs(document.querySelector('#shared-media-video')?.currentTime - 8) < 0.2)))
   const videoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
   await page.locator('#shared-media-leave').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   await xrPage.waitForFunction(() => !document.querySelector('#shared-media-video')?.hasAttribute('src'))
   assert.equal(await xrPage.evaluate(async url => (await fetch(url, {
     credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' }

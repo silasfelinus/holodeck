@@ -1,4 +1,5 @@
 import { editMediaSearch } from './toolkitState'
+import type { CinemaFrame } from './cinemaScreen'
 import { RoomAudioMix, DEFAULT_ROOM_VOLUME, roomVolume } from './roomAudioMix'
 import { SpatialRoomAudio, roomSpeakerPosition, spatialRoomMix } from './spatialRoomAudio'
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
@@ -46,6 +47,13 @@ export class SharedMediaPanel {
   private revision?: string
   private video = el<HTMLVideoElement>('video')
   private image = el<HTMLImageElement>('image')
+  private cinema = el<HTMLInputElement>('cinema')
+  private fit = el<HTMLButtonElement>('cinema-fit')
+  private zoom = el<HTMLButtonElement>('cinema-zoom')
+  private fullscreen = el<HTMLButtonElement>('cinema-fullscreen')
+  private cinemaStatus = el('cinema-status')
+  private cinemaFit: 'contain' | 'cover' = 'contain'
+  private cinemaZoom = 1
   private status = el('status')
   private title = el('title')
   private libraries = el<HTMLSelectElement>('library')
@@ -155,7 +163,23 @@ export class SharedMediaPanel {
       if (this.isHost() && this.state?.playing) this.control('pause')
       this.message('End of media')
     })
+    this.cinema.addEventListener('change', () => this.controls())
+    this.fit.addEventListener('click', () => { this.cinemaFit = this.cinemaFit === 'contain' ? 'cover' : 'contain'; this.controls() })
+    this.zoom.addEventListener('click', () => { this.cinemaZoom = this.cinemaZoom === 2 ? 1 : this.cinemaZoom + 0.5; this.controls() })
+    this.fullscreen.addEventListener('click', () => {
+      const node = this.state?.kind === 'image' ? this.image : this.video
+      if (!this.fullscreen.disabled) void node.requestFullscreen().catch(() => { this.cinemaStatus.textContent = 'Fullscreen unavailable' })
+    })
+    this.video.addEventListener('loadedmetadata', () => this.controls())
+    this.image.addEventListener('load', () => this.controls())
     this.controls()
+  }
+  cinemaFrame(): CinemaFrame | undefined {
+    if (!this.cinema.checked || !this.playback || !this.state || !this.accepted) return
+    if (this.state.kind === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
+      return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
+    if (this.state.kind === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
+      return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
@@ -167,6 +191,8 @@ export class SharedMediaPanel {
       'room-volume-down': !this.volume.disabled && this.volume.valueAsNumber > 0,
       'room-volume-up': !this.volume.disabled && this.volume.valueAsNumber < 1,
       'room-duck': !this.duck.disabled,
+      cinema: this.cinema.checked, cinemaFit: this.cinemaFit, cinemaZoom: this.cinemaZoom,
+      'cinema-toggle': !this.cinema.disabled, 'cinema-fit': !this.fit.disabled, 'cinema-zoom': !this.zoom.disabled,
       spatial: this.spatial.checked, spatialStatus: this.spatialStatus.textContent ?? '',
       'room-spatial': !this.spatial.disabled,
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
@@ -197,6 +223,9 @@ export class SharedMediaPanel {
       this.updateMix(this.speechActive)
     } else if (action === 'room-duck') this.duck.click()
     else if (action === 'room-spatial') this.spatial.click()
+    else if (action === 'cinema-toggle') this.cinema.click()
+    else if (action === 'cinema-fit') this.fit.click()
+    else if (action === 'cinema-zoom') this.zoom.click()
     else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
     else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
@@ -298,6 +327,8 @@ export class SharedMediaPanel {
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
     this.video.hidden = this.image.hidden = true
+    this.cinema.checked = false; this.cinemaFit = 'contain'; this.cinemaZoom = 1
+    if (document.fullscreenElement === this.video || document.fullscreenElement === this.image) void document.exitFullscreen().catch(() => {})
     const playback = this.playback
     this.playback = undefined
     if (playback) void playback.close().catch(() => {})
@@ -432,6 +463,13 @@ export class SharedMediaPanel {
     this.mute.disabled = !active || this.state?.kind === 'image'
     this.volume.disabled = this.duck.disabled = this.mute.disabled
     this.spatial.disabled = this.mute.disabled || !this.spatialGraph.supported || this.spatialGraph.pending
+    const visual = active && !!this.playback && (this.state?.kind === 'video' || this.state?.kind === 'image')
+    this.cinema.disabled = !visual
+    this.fit.disabled = this.zoom.disabled = !visual || !this.cinema.checked
+    this.fullscreen.disabled = !visual || !document.fullscreenEnabled
+    this.fit.textContent = 'Fit: ' + this.cinemaFit
+    this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
+    this.cinemaStatus.textContent = visual ? 'Local screen · shared timeline' : 'Join an authorized photo or video session'
   }
   private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth
@@ -448,6 +486,7 @@ export class SharedMediaPanel {
       this.playback = playback
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
       else { this.video.hidden = false; this.video.src = grant.url }
+      this.controls()
       this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Joined shared media; sound is muted locally')
       void this.align()

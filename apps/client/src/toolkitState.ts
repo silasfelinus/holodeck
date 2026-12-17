@@ -24,7 +24,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -56,11 +56,13 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
-  'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial'
+  'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
+  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
   volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
+  cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -210,9 +212,17 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'pause'
     if (inside(32, 360, 344, 65)) return 'enable'
     if (inside(392, 360, 344, 65)) return 'mute'
-    if (inside(32, 435, 224, 42)) return 'music'
-    if (inside(272, 435, 224, 42)) return 'media-mix'
-    if (inside(512, 435, 224, 42)) return 'media-host'
+    if (inside(32, 435, 164, 42)) return 'music'
+    if (inside(212, 435, 164, 42)) return 'media-mix'
+    if (inside(392, 435, 164, 42)) return 'media-cinema'
+    if (inside(572, 435, 164, 42)) return 'media-host'
+    return null
+  }
+  if (page === 'media-cinema') {
+    if (inside(32, 200, 704, 65)) return 'cinema-toggle'
+    if (inside(32, 280, 344, 65)) return 'cinema-fit'
+    if (inside(392, 280, 344, 65)) return 'cinema-zoom'
+    if (inside(32, 435, 704, 42)) return 'media'
     return null
   }
   if (page === 'media-mix') {

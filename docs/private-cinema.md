@@ -1,0 +1,3 @@
+# Private cinema screen
+
+Enable In-room cinema after joining an authorized shared photo/video session. The local 4 m by 2.25 m screen follows the room spawn, four metres forward. It draws the existing media element into a bounded 1024×576 texture, at most 24 updates per second during normal playback, without a duplicate stream or audio. Contain is default; cover and 1×/1.5×/2× zoom are explicit. Desktop fullscreen and headset tablet controls are local. Leaving the session disables and clears the texture. Independent viewing, slideshow sequencing, subtitles and video fallback remain future t-029 slices. No production or physical headset claim.

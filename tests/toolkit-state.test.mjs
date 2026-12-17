@@ -113,8 +113,12 @@ test('private music tablet has distinct actions and returns to shared media', ()
 test('shared media host page supports private catalog cycling and authoritative seek controls', () => {
   assert.equal(tabletActionAt('media', 100, 450), 'music')
   assert.equal(tabletActionAt('media', 600, 450), 'media-host')
-  assert.equal(tabletActionAt('media', 380, 450), 'media-mix')
-  assert.equal(tabletActionAt('media', 500, 450), null)
+  assert.equal(tabletActionAt('media', 300, 450), 'media-mix')
+  assert.equal(tabletActionAt('media', 380, 450), null)
+  assert.equal(tabletActionAt('media', 500, 450), 'media-cinema')
+  assert.equal(tabletActionAt('media-cinema', 300, 230), 'cinema-toggle')
+  assert.equal(tabletActionAt('media-cinema', 100, 310), 'cinema-fit')
+  assert.equal(tabletActionAt('media-cinema', 500, 310), 'cinema-zoom')
   for (const [x, y, action] of [
     [100, 225, 'host-library'], [500, 225, 'host-kind'],
     [100, 285, 'host-previous'], [500, 285, 'host-next'],
