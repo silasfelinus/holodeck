@@ -324,7 +324,11 @@ export class CubeArena {
     try {
       const issue = parseSprintIssue(await this.transport.start(request), request)
       if (epoch !== this.receiptEpoch || !this.active || this.revoked || !this.sprinting || this.phase !== 'ready' ||
-          request.partition.device !== (this.immersive ? 'xr' : 'desktop') || document.hidden) return
+          request.partition.device !== (this.immersive ? 'xr' : 'desktop') || document.hidden) {
+        // An interrupted issuance can still allocate a server run. Release it.
+        void this.transport.cancel(issue.runId).catch(() => {})
+        return
+      }
       this.receipt = new SprintReceipt(issue)
       this.sprint = toggleSprint(newSprint(issue.config))
       this.accumulator = 0
