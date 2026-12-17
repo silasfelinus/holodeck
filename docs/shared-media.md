@@ -72,3 +72,13 @@ server-side reauthorization; no viewer gains host authority from a UI action.
 Targets clear after transfer requests and revision changes. Hit routing uses
 the last drawn mode, and activation rechecks current permission. Physical
 controller testing and headset text search remain outstanding.
+
+## Private headset catalog search
+
+The Browse / host tablet includes a private on-screen lower-case letters,
+numbers and punctuation keyboard. Edit locally, clear or backspace, and
+explicitly submit to the existing authenticated search; nothing is hosted by
+searching. The draft is limited to 120 characters, cleared on disconnect and
+not transmitted as room state. Search is disabled while a shared session is
+active; active hosts retain the existing seek and transfer controls. Physical
+controller readability and targeting remain to be verified.

@@ -7,8 +7,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from './toolkitState'
-import type { MediaTabletControls, MusicTabletControls } from './toolkitState'
+import { Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
+import type { MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -149,7 +149,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
       button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders')
+      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search')
       button('Looks', 572, 85, 164, 64, state.page === 'looks')
       if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
@@ -187,6 +187,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Personal music', 32, 435, 344, 42)
         button('Browse / host', 392, 435, 344, 42)
+      } else if (state.page === 'media-search') {
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        const disabled = !controls?.['host-search']
+        context.fillStyle = '#a6c5d8'
+        context.font = '23px sans-serif'
+        context.fillText(disabled ? 'Search unavailable' : controls?.searchDraft || 'Type a media name', 32, 185, 510)
+        button('← Browse', 560, 158, 176, 42)
+        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+        button('Space', 32, 422, 168, 50, false, disabled)
+        button('Backspace', 208, 422, 168, 50, false, disabled)
+        button('Clear', 384, 422, 168, 50, false, disabled)
+        button('Search', 560, 422, 176, 50, false, disabled)
       } else if (state.page === 'media-host') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -211,8 +225,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button('Host selected', 32, 320, 344, 54, false, !controls?.['host-create'])
           button('More items', 392, 320, 344, 54, false, !controls?.['host-more'])
         }
-        button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
-        button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
+        if (drawnHosting) {
+          button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
+          button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
+        } else button('Search media', 32, 380, 704, 54, false, !controls?.['host-search'])
         button('← Shared media', 32, 442, 704, 35)
       } else if (state.page === 'music') {
         const controls = music?.snapshot()
@@ -334,7 +350,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
-      if ((state.page === 'media' || state.page === 'media-host') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
@@ -399,7 +415,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           return true
         }
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter) : null
-        if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
+        if (action === 'media-search') {
+          if (media?.snapshot()['host-search']) { media.activate('host-search'); state.page = action }
+        } else if (isMediaSearchAction(action)) {
+          if (media?.snapshot()['host-search']) {
+            media.editSearch(action.slice(7) as MediaSearchKey)
+            if (action === 'search-submit') state.page = 'media-host'
+          }
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'snap') state.cycleSnap()
