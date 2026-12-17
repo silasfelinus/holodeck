@@ -78,3 +78,15 @@ limits block traversal to 128 headers and comment payloads to 64 KiB, and
 shares the MP3 per-refresh file and byte ceilings. Unknown, invalid or
 oversized comments fall back to filenames. Ogg and M4A tags still need
 format-specific readers. No actual library scan or codec test is implied.
+
+## Album and artist browse
+
+The authenticated `/media/libraries/{id}/groups?by=artist|album` endpoint
+returns revisioned, paginated opaque groups with track counts. Album identity
+includes artist to distinguish same-name albums. Only actual supported tags
+produce groups; untagged tracks remain browsable by filename or folder.
+Track selection uses `/items?kind=audio&groupBy=...&groupId=...&revision=...`,
+with exact group authorization and snapshot validation. The flat music panel
+switches between folders, artists and albums; the tablet can select groups
+already loaded in the shared panel, but a native mode switch remains outstanding.
+No auto-play, raw paths, second index or live library access.

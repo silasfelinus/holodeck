@@ -49,6 +49,12 @@ export class MusicPanel {
   private audio = element<HTMLAudioElement>('audio')
   private libraries = element<HTMLSelectElement>('library')
   private folders = element<HTMLSelectElement>('folder')
+  private grouping = element<HTMLSelectElement>('grouping')
+  private get groupBy(): 'artist' | 'album' | undefined {
+    const value = this.grouping.value
+    return value === 'artist' || value === 'album' ? value : undefined
+  }
+  private get allGroupsLabel() { return this.groupBy === 'artist' ? 'All artists' : 'All albums' }
   private query = element<HTMLInputElement>('query')
   private search = element<HTMLButtonElement>('search')
   private results = element<HTMLUListElement>('results')
@@ -69,6 +75,7 @@ export class MusicPanel {
     this.audio.volume = 0.5
     this.libraries.addEventListener('change', () => { this.resetFolders(); void this.loadFolders(false) })
     this.folders.addEventListener('change', () => { this.controls(); void this.browse(false) })
+    this.grouping.addEventListener('change', () => { this.resetFolders(); void this.loadFolders(false) })
     this.folderOpen.addEventListener('click', () => {
       const selected = this.folders.selectedOptions[0]
       if (!selected?.value) return
@@ -191,8 +198,9 @@ export class MusicPanel {
     this.folderGeneration++
     this.folderBusy = false
     this.folderTrail = []; this.folderParent = 'root'; this.folderRevision = undefined; this.folderNext = null
-    this.folderLabel.textContent = 'All folders'
-    this.folders.replaceChildren(new Option('All folders', ''))
+    const label = this.groupBy ? this.allGroupsLabel : 'All folders'
+    this.folderLabel.textContent = label
+    this.folders.replaceChildren(new Option(label, ''))
   }
 
   connect(endpoint: string, bearer: string) {
@@ -212,6 +220,7 @@ export class MusicPanel {
       this.preferencesKey = undefined
       this.applyPreferences(defaultMusicPreferences)
       this.libraries.replaceChildren(new Option('Library', ''))
+      this.grouping.value = 'folder'
       this.resetFolders()
       this.query.value = ''
       this.nextOffset = null
@@ -291,19 +300,25 @@ export class MusicPanel {
       this.browseGeneration++
       this.tracks = []; this.candidate = 0; this.nextOffset = null
       this.renderResults()
-      this.folders.replaceChildren(new Option(this.folderParent === 'root' ? 'All folders' : 'This folder', ''))
-      this.folderLabel.textContent = this.folderTrail.map(row => row.name).join(' / ') || 'All folders'
+      const label = this.groupBy ? this.allGroupsLabel : this.folderParent === 'root' ? 'All folders' : 'This folder'
+      this.folders.replaceChildren(new Option(label, ''))
+      this.folderLabel.textContent = this.groupBy ? label : this.folderTrail.map(row => row.name).join(' / ') || 'All folders'
     }
     this.controls()
-    const params = new URLSearchParams({ parentId: this.folderParent, limit: '100', offset: String(offset) })
+    const by = this.groupBy
+    const params = new URLSearchParams({ ...(by ? { by } : { parentId: this.folderParent }), limit: '100', offset: String(offset) })
     if (this.folderRevision) params.set('revision', this.folderRevision)
     try {
-      const data = await this.get('/media/libraries/' + library + '/folders?' + params.toString())
+      const data = await this.get('/media/libraries/' + library + (by ? '/groups?' : '/folders?') + params.toString())
       if (generation !== this.folderGeneration || !this.available) return
-      if (!id.test(data.revision) || !Array.isArray(data.folders)) throw Error('Invalid folders')
+      const rows = by ? data.groups : data.folders
+      if (!id.test(data.revision) || !Array.isArray(rows) || rows.length > 100) throw Error('Invalid browse groups')
       this.folderRevision = data.revision
-      for (const row of data.folders) {
-        if (row && id.test(row.id) && typeof row.name === 'string') this.folders.add(new Option(row.name, row.id))
+      for (const row of rows) {
+        if (row && id.test(row.id) && typeof row.name === 'string' && row.name.length <= 323 &&
+            (!by || Number.isSafeInteger(row.count) && row.count > 0)) {
+          this.folders.add(new Option(by ? row.name + ' (' + row.count + ')' : row.name, row.id))
+        }
       }
       this.folderNext = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
     } catch (error) {
@@ -332,7 +347,11 @@ export class MusicPanel {
     const params = new URLSearchParams({ kind: 'audio', limit: '50', offset: String(this.offset) })
     if (this.query.value.trim()) params.set('query', this.query.value.trim())
     const folder = this.folders.value || (this.folderParent === 'root' ? '' : this.folderParent)
-    if (folder) { params.set('folderId', folder); params.set('recursive', 'true') }
+    if (folder && this.groupBy) {
+      if (!this.folderRevision) { this.message('Refresh music groups'); return }
+      params.set('groupBy', this.groupBy); params.set('groupId', folder)
+      params.set('revision', this.folderRevision)
+    } else if (folder) { params.set('folderId', folder); params.set('recursive', 'true') }
     if (this.revision) params.set('revision', this.revision)
     this.message('Loading music…')
     try {
@@ -412,8 +431,9 @@ export class MusicPanel {
     const ready = this.available && !!this.credentials
     this.libraries.disabled = this.folders.disabled = this.query.disabled = this.search.disabled = !ready || !this.libraries.value
     this.more.disabled = !ready || this.nextOffset === null
-    this.folderOpen.disabled = !ready || !this.folders.value
-    this.folderUp.disabled = !ready || this.folderTrail.length === 0
+    this.grouping.disabled = !ready || !this.libraries.value || this.folderBusy
+    this.folderOpen.disabled = !ready || !!this.groupBy || !this.folders.value
+    this.folderUp.disabled = !ready || !!this.groupBy || this.folderTrail.length === 0
     this.folderMore.disabled = !ready || this.folderNext === null
     this.previous.disabled = !ready || this.pending || this.cursor < 0
     this.next.disabled = !ready || this.pending || this.cursor < 0
