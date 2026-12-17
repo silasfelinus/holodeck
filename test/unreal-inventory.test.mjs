@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { stageProject, inventorySummary, candidateManifest } from '../tools/unreal-inventory.mjs'
+import { stageProject, inventorySummary, candidateManifest, scratchBudget } from '../tools/unreal-inventory.mjs'
 
 test('staging preserves original project, copies package sidecars but not code/config', () => {
   const root = mkdtempSync(join(tmpdir(), 'holodeck-unreal-'))
@@ -21,7 +21,7 @@ test('staging preserves original project, copies package sidecars but not code/c
     writeFileSync(join(source, 'Content', 'Python', 'init_unreal.py'), 'do not copy')
     writeFileSync(join(source, 'Config', 'DefaultEngine.ini'), 'do not copy')
     assert.throws(() => stageProject(project, source), /disjoint/)
-    const staged = stageProject(project, work)
+    const staged = stageProject(project, work, { HOLODECK_SCRATCH_RESERVE_GIB: '1' })
     assert.equal(staged.packageFiles, 2)
     assert.equal(staged.sourceEngine, '5.6')
     assert.equal(readFileSync(project, 'utf8'), before)
@@ -29,7 +29,7 @@ test('staging preserves original project, copies package sidecars but not code/c
     assert.equal(existsSync(join(staged.folder, 'Content', 'Python')), false)
     assert.equal(existsSync(join(staged.folder, 'Config')), false)
     assert.deepEqual(JSON.parse(readFileSync(staged.project, 'utf8')).Plugins, [{ Name: 'PythonScriptPlugin', Enabled: true }])
-    assert.notEqual(stageProject(project, work).folder, staged.folder)
+    assert.notEqual(stageProject(project, work, { HOLODECK_SCRATCH_RESERVE_GIB: '1' }).folder, staged.folder)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 test('metadata groups pack and asset type and never authorizes exports', () => {
@@ -63,7 +63,7 @@ test('Fab pack directory stages original mount paths without requiring a project
     const file = join('Content', 'Low_Poly_Sci-Fi_Corridor', 'Models', 'Door.uasset')
     writeFileSync(join(source, file), 'fixture')
     writeFileSync(join(source, 'Plugins', 'ignore.uasset'), 'do not copy')
-    const staged = stageProject(source, work)
+    const staged = stageProject(source, work, { HOLODECK_SCRATCH_RESERVE_GIB: '1' })
     assert.equal(staged.sourceEngine, 'unknown')
     assert.equal(staged.packageFiles, 1)
     assert.equal(readFileSync(join(staged.folder, file), 'utf8'), 'fixture')
@@ -75,5 +75,21 @@ test('Fab pack directory stages original mount paths without requiring a project
     ] }
     assert.equal(candidateManifest(report).candidates[0].objectPath, '/Game/Low_Poly_Sci-Fi_Corridor/Models/Door.Door')
     assert.equal(candidateManifest(report).candidates[0].executable, false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('scratch preflight counts retained workspaces and refuses excess before copying', () => {
+  const root = mkdtempSync(join(tmpdir(), 'holodeck-scratch-'))
+  try {
+    const retained = join(root, 'unreal-inventory-retained')
+    mkdirSync(retained)
+    writeFileSync(join(retained, 'receipt.json'), '12345')
+    assert.throws(() => scratchBudget(root, 1024 ** 3, {
+      HOLODECK_SCRATCH_MAX_GIB: '1', HOLODECK_SCRATCH_RESERVE_GIB: '1',
+    }), /budget exceeded/)
+    assert.throws(() => scratchBudget(root, 1, {
+      HOLODECK_SCRATCH_MAX_GIB: '0',
+    }), /Invalid/)
+    assert.equal(readFileSync(join(retained, 'receipt.json'), 'utf8'), '12345')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

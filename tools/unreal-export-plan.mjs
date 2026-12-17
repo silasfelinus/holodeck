@@ -8,6 +8,17 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const packagePath = /^\/Game\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)+$/
 const safeName = /^[A-Za-z0-9_-]+$/
 const decisions = ['allowed', 'denied', 'unreviewed']
+// Observed stock UE 5.7 references from the Clay Forest Village pot audit.
+// These are engine implementation dependencies, not portable asset inputs.
+// Never accept arbitrary /Engine, /Script, plugin or missing /Game paths.
+const stockDependencies = new Set([
+  '/Script/NavigationSystem',
+  '/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast_RGB',
+  '/Engine/Functions/Engine_MaterialFunctions02/HueShift',
+  '/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components',
+  '/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat2',
+  '/Engine/Functions/Engine_MaterialFunctions02/WorldPositionOffset/ObjectPivotPoint',
+])
 function check(condition, message) {
   if (!condition) throw Error(message)
 }
@@ -44,6 +55,7 @@ export function planStaticMeshExports(bytes, review, selected) {
     const reasons = new Set()
     const visited = new Set()
     const reviewedPacks = new Set()
+    const engineReferences = new Set()
     const root = objectPath.slice(0, objectPath.lastIndexOf('.'))
     if (candidate.className !== 'StaticMesh') reasons.add('Only static meshes are supported by this pilot')
     if (!safeName.test(objectPath.slice(objectPath.lastIndexOf('.') + 1))) reasons.add('Unsupported object name')
@@ -57,6 +69,11 @@ export function planStaticMeshExports(bytes, review, selected) {
         break
       }
       visited.add(path)
+      if (stockDependencies.has(path) && typeof report.engine === 'string' &&
+          /^5\.7\.\d+(?:-|$)/.test(report.engine)) {
+        engineReferences.add(path)
+        continue
+      }
       if (!packagePath.test(path)) {
         reasons.add('External or unsupported package: ' + path)
         continue
@@ -82,6 +99,7 @@ export function planStaticMeshExports(bytes, review, selected) {
       objectPath, className: candidate.className, pack: candidate.pack,
       status: reasons.size ? 'blocked' : 'eligible-for-export-review',
       reasons: [...reasons].sort(), registryPackages: [...visited].sort(),
+      engineReferences: [...engineReferences].sort(),
       evidence: [...reviewedPacks].sort().map(pack => ({ pack, reference: approvals.get(pack).evidence })),
       proposedFilename: hash(objectPath).slice(0, 32) + '.glb', executable: false,
     }

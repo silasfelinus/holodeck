@@ -33,7 +33,39 @@ function packages(root, folder = root) {
   return files
 }
 
-export function stageProject(sourceProject, workspace) {
+export function scratchBudget(workspace, packageBytes, env = process.env) {
+  const gib = 1024 ** 3
+  function limit(key, fallback) {
+    const value = env[key] === undefined ? fallback : Number(env[key])
+    if (!Number.isSafeInteger(value) || value < 1 || value > 1024) throw Error('Invalid ' + key)
+    return value * gib
+  }
+  const ceiling = limit('HOLODECK_SCRATCH_MAX_GIB', 10)
+  const reserve = limit('HOLODECK_SCRATCH_RESERVE_GIB', 30)
+  let existing = 0
+  function count(folder) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name)
+      const stat = lstatSync(path)
+      if (stat.isSymbolicLink() || relative(path, realpathSync(path)) !== '') throw Error('Redirected scratch entry: ' + path)
+      if (stat.isDirectory()) count(path)
+      else if (stat.isFile()) existing += stat.size
+    }
+  }
+  // Count only our Unreal workspaces; other users' files affect free space.
+  for (const entry of readdirSync(workspace, { withFileTypes: true })) {
+    if (!entry.name.startsWith('unreal-inventory-')) continue
+    count(checkedDirectory(join(workspace, entry.name)))
+  }
+  if (!Number.isSafeInteger(packageBytes) || packageBytes < 1 || existing + packageBytes > ceiling)
+    throw Error('Unreal scratch budget exceeded; retain receipts and reclaim completed workspaces before retrying')
+  const disk = statfsSync(workspace)
+  if (disk.bavail * disk.bsize < packageBytes + reserve)
+    throw Error('Not enough space for packages plus configured free-space reserve')
+  return { existing, ceiling, reserve }
+}
+
+export function stageProject(sourceProject, workspace, env = process.env) {
   const project = resolve(sourceProject)
   const stat = lstatSync(project)
   if (stat.isSymbolicLink()) throw Error('Source links/junctions not allowed')
@@ -47,8 +79,7 @@ export function stageProject(sourceProject, workspace) {
   const files = packages(content)
   if (!files.length) throw Error('No Unreal packages found')
   const bytes = files.reduce((sum, file) => sum + file.bytes, 0)
-  const disk = statfsSync(work)
-  if (disk.bavail * disk.bsize < bytes + 2 * 1024 ** 3) throw Error('Not enough space for packages plus 2 GiB reserve')
+  scratchBudget(work, bytes, env)
   const folder = mkdtempSync(join(work, 'unreal-inventory-'))
   const target = join(folder, 'Content')
   mkdirSync(target)

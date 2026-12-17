@@ -76,3 +76,33 @@ test('reviewed non-priority Fab mounts including hyphens are eligible without re
   assert.equal(planStaticMeshExports(bytes, review, [path + '.Door']).entries[0].status, 'eligible-for-export-review')
   assert.equal(planStaticMeshExports(bytes, { ...review, packs: [] }, [path + '.Door']).entries[0].status, 'blocked')
 })
+
+test('audited UE 5.7 stock dependencies are recorded, not a wildcard exemption', () => {
+  const pack = 'Kobo_ForestVillage'
+  const path = '/Game/' + pack + '/Meshes/SM-Pot-01'
+  const mat = '/Game/' + pack + '/Materials/M-ClayMaster'
+  const stock = [
+    '/Script/NavigationSystem',
+    '/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast_RGB',
+    '/Engine/Functions/Engine_MaterialFunctions02/HueShift',
+    '/Engine/Functions/Engine_MaterialFunctions02/Utility/BreakOutFloat3Components',
+    '/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat2',
+    '/Engine/Functions/Engine_MaterialFunctions02/WorldPositionOffset/ObjectPivotPoint',
+  ]
+  function plan(engine, extra = []) {
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, engine, assets: [
+      { packageName: path, assetName: 'SM-Pot-01', className: 'StaticMesh', dependencies: [mat, stock[0]] },
+      { packageName: mat, assetName: 'M-ClayMaster', className: 'Material', dependencies: [...stock.slice(1), ...extra] },
+    ] }))
+    const review = { schemaVersion: 1, inventorySha256: createHash('sha256').update(bytes).digest('hex'),
+      packs: [{ pack, conversion: 'allowed', privateBrowserDelivery: 'allowed', evidence: 'Synthetic fixture only' }] }
+    return planStaticMeshExports(bytes, review, [path + '.SM-Pot-01']).entries[0]
+  }
+  assert.equal(plan('5.7.4-51494982+++UE5+Release-5.7').status, 'eligible-for-export-review')
+  assert.deepEqual(plan('5.7.4').engineReferences, stock.slice().sort())
+  for (const dep of ['/Script/Unknown', '/Engine/Unknown', '/Plugin/Foo', '/Game/Kobo_ForestVillage/Missing']) {
+    assert.equal(plan('5.7.4', [dep]).status, 'blocked')
+  }
+  assert.equal(plan('5.6.0').status, 'blocked')
+  assert.equal(plan(undefined).status, 'blocked')
+})
