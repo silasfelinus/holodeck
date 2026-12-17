@@ -111,6 +111,15 @@
           </div>
           <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
           <ul id="music-queue" aria-label="Music queue"></ul>
+          <div class="music-search">
+            <select id="music-playlists" aria-label="Saved playlists" disabled><option value="">Saved playlists</option></select>
+            <button id="music-playlist-load" type="button" disabled>Load queue</button>
+            <button id="music-playlist-refresh" type="button" disabled>Refresh</button>
+            <input id="music-playlist-name" aria-label="New playlist name" maxlength="80" placeholder="New playlist name" disabled />
+            <button id="music-playlist-save" type="button" disabled>Save new</button>
+            <button id="music-playlist-replace" type="button" disabled>Replace selected</button>
+          </div>
+          <p id="music-playlist-status" class="hint" role="status">Private playlists</p>
         </details>
         <details class="shared-media-panel"><summary>Shared media</summary>
           <p id="shared-media-status" class="hint" role="status">Join a private room to share media</p>
