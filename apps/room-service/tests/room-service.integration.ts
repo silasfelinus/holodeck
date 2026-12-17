@@ -8,6 +8,7 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { kindRobotsAdapter } from '../../../packages/kr-adapter/index.ts'
 import { createRoomService } from '../service.ts'
+import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 
 const origin = 'http://127.0.0.1:3000'
 const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
@@ -423,4 +424,31 @@ test('Art Sorter handoff is current human Admin only and returns no archive data
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+
+test('HTTP manifestation authoring reuses room auth and persists without activating layout', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-manifestation-http-'))
+  let run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const m = buildNexusPortLayouts(ROOM)[0]!.manifestation
+    const path = '/rooms/' + ROOM + '/manifestation-'
+    const input = { baseRoomRevision: 1, manifestation: m }
+    assert.equal((await run.post(path + 'publish', 3, input)).status, 403)
+    assert.equal((await run.post(path + 'publish', 2, input)).status, 201)
+    assert.equal((await run.post(path + 'publish', 1, input)).status, 409)
+    assert.equal((await run.post(path + 'read', 4, { id: m.id, revision: 1 })).status, 403)
+    await run.service.close()
+    run = await launch(root)
+    const response = await run.post(path + 'read', 3, { id: m.id, revision: 1 })
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).record.manifestation, m)
+    const peer = await run.connect(await run.ticket(1))
+    const snapshot = await until(() => revision(peer, 1), 'native room remains unchanged')
+    assert.deepEqual(snapshot.scene, draft().scene)
+    peer.send({ type: 'commit', edit: { ...edit(snapshot, 'Private'), access: { ownerId: 1, editors: [2], viewers: [] } } })
+    await until(() => revision(peer, 2), 'room ACL updated')
+    assert.equal((await run.post(path + 'read', 3, { id: m.id, revision: 1 })).status, 403)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })

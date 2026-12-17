@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseDraft, parseScene, parseSnapshot, SceneError } from '../packages/scene-protocol/index.ts'
+import { buildNexusPortLayouts } from '../packages/scene-protocol/nexus-port.ts'
 import { SceneStore } from '../packages/scene-protocol/store.ts'
 import type { RoomDraft, Snapshot } from '../packages/scene-protocol/index.ts'
 
@@ -89,5 +90,51 @@ test('concurrent stores cannot overwrite a revision; corrupt history fails close
     assert.equal((await a.read(ROOM, 1)).revision, 2)
     await writeFile(join(root, ROOM, '4.json'), '{}')
     await assert.rejects(a.read(ROOM, 1), isCode('corrupt'))
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+
+test('manifestations persist independently of room snapshots and current ACL governs reads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-manifestation-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    const original = await a.create(draft(), 1)
+    const [cottage, nexus] = buildNexusPortLayouts(ROOM).map(x => x.manifestation)
+    const first = await a.publishManifestation(ROOM, 2, 1, cottage)
+    assert.equal(first.authoredBy, 2)
+    await a.publishManifestation(ROOM, 1, 1, nexus)
+    await assert.rejects(a.publishManifestation(ROOM, 3, 1, { ...cottage, revision: 2 }), isCode('forbidden'))
+    await assert.rejects(a.publishManifestation(ROOM, 1, 1, cottage), isCode('conflict'))
+    const b = new SceneStore(root, async () => true)
+    assert.deepEqual(await b.readManifestation(ROOM, 3, cottage!.id, 1), first)
+    assert.deepEqual(await b.read(ROOM, 1), original)
+    const next = { ...cottage, revision: 2 }
+    const results = await Promise.allSettled([
+      a.publishManifestation(ROOM, 1, 1, next), b.publishManifestation(ROOM, 2, 1, next),
+    ])
+    assert.equal(results.filter(x => x.status === 'fulfilled').length, 1)
+    const updated = await a.commit(ROOM, { ...edit(original), access: { ownerId: 1, editors: [2], viewers: [] } }, 1)
+    await assert.rejects(b.readManifestation(ROOM, 3, cottage!.id, 1), isCode('forbidden'))
+    await assert.rejects(b.publishManifestation(ROOM, 1, 1, { ...next, revision: 3 }), isCode('conflict'))
+    assert.equal(updated.revision, 2)
+    assert.deepEqual(await b.readManifestation(ROOM, 1, cottage!.id, 1), first)
+    await assert.rejects(b.readManifestation(ROOM, 1, '../escape', 1), isCode('invalid'))
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('manifestation storage checks character and asset references, not only base room references', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-manifestation-'))
+  try {
+    const a = new SceneStore(root, async () => true)
+    await a.create(draft(), 1)
+    const m = buildNexusPortLayouts(ROOM)[0]!.manifestation
+    m.scene.objects.push({
+      id: 'synthetic-character', kind: 'character', characterId: 9, asset: null,
+      transform: { ...m.scene.spawn, scale: [1, 1, 1] }, collision: false, interaction: 'inspect',
+    })
+    const deny = new SceneStore(root, async (_actor, ref) => ref.kind !== 'character')
+    await assert.rejects(deny.publishManifestation(ROOM, 1, 1, m), isCode('forbidden'))
+    await a.publishManifestation(ROOM, 1, 1, m)
+    await assert.rejects(deny.readManifestation(ROOM, 1, m.id, 1), isCode('forbidden'))
   } finally { await rm(root, { recursive: true, force: true }) }
 })

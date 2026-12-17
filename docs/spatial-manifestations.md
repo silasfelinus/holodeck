@@ -29,3 +29,22 @@ authorization at commit. Failed preparation must leave the original room,
 avatar, source save, media consent and participant state untouched. No
 shared instance migration, persistent store, renderer switching, real
 mesh collision or physical headset proof is delivered in this slice.
+
+
+## Persisted authoring revisions
+
+The existing SceneStore now publishes immutable manifestation revisions under the
+logical room's storage directory, using the same complete-file exclusive
+publication primitive. The room service exposes authenticated POST
+/rooms/:roomId/manifestation-publish with {baseRoomRevision, manifestation}
+and /rooms/:roomId/manifestation-read with {id, revision}. Both serialize
+with normal room operations and refresh identity and current ACL. Only owners
+and editors publish; readers need current membership and catalog access to
+both the base room and requested layout, including characters. A stale room
+revision or duplicate manifestation revision is rejected. Layout publication
+does not change the native snapshot, active instance, player poses or saves.
+A style-kit ID/revision is not a catalog grant; equipment assets must be
+authorized separately before activation. The service assumes its existing
+single authoritative process and trusted local storage; this is not a
+cross-process transaction across room ACL and manifestation files.
+Active binding persistence, actual switching and geometry verification remain.
