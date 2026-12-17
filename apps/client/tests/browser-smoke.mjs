@@ -373,7 +373,7 @@ try {
   await page.locator('#manifestation-walk').click()
   assert.equal(await page.locator('#manifestation-world').getAttribute('data-preview-mode'),'walk')
   const walkStart = await page.locator('#manifestation-world').getAttribute('data-preview-walk-position')
-  await page.locator('#manifestation-movement [data-move="forward"]').click()
+  await page.locator('#manifestation-movement [data-preview-move="forward"]').click()
   assert.notEqual(await page.locator('#manifestation-world').getAttribute('data-preview-walk-position'), walkStart)
   await page.locator('#manifestation-arrival').selectOption('workstation')
   assert.equal(await page.locator('#manifestation-world').getAttribute('data-preview-mode'),'walk')

@@ -50,7 +50,7 @@ export class ManifestationPanel {
       this.setWalkControls(active)
     })
     this.movement.addEventListener('click', event => {
-      const action = (event.target as HTMLElement).closest<HTMLButtonElement>('button')?.dataset.move
+      const action = (event.target as HTMLElement).closest<HTMLButtonElement>('button')?.dataset.previewMove
       if (!this.renderer || this.stage.dataset.previewMode !== 'walk') return
       if (action === 'forward') this.renderer.step(1,0)
       else if (action === 'back') this.renderer.step(-1,0)
