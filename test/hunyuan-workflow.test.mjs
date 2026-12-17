@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildHunyuanPrompt } from '../tools/hunyuan-workflow.mjs'
+import { buildHunyuanPrompt, loadHunyuanSchema } from '../tools/hunyuan-workflow.mjs'
 import { inspectCandidate } from '../tools/mesh-candidate.mjs'
 import { submitMeshCandidate, pollMeshCandidate } from '../tools/mesh-executor.mjs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -77,7 +77,10 @@ test('leased mesh submission is durable, resumes without duplicate POST, and pol
       fetchImpl: async (url, options) => {
         const path = new URL(url).pathname
         assert.equal(options.redirect, 'error')
-        if (path === '/object_info') return Response.json(info)
+        if (path.startsWith('/object_info/')) {
+          const name = path.split('/').at(-1)
+          return Response.json({ [name]: info[name] })
+        }
         if (path === '/prompt') {
           posted++
           assert.equal(JSON.parse(options.body).prompt['11'].class_type, 'SaveGLB')
@@ -142,7 +145,10 @@ test('lost submit response blocks resubmission and nonloopback endpoints fail cl
     const config = {
       journalRoot, outputRoot,
       fetchImpl: async url => {
-        if (new URL(url).pathname === '/object_info') return Response.json(info)
+        if (new URL(url).pathname.startsWith('/object_info/')) {
+          const name = new URL(url).pathname.split('/').at(-1)
+          return Response.json({ [name]: info[name] })
+        }
         posted++
         throw new Error('lost response')
       },
@@ -153,4 +159,28 @@ test('lost submit response blocks resubmission and nonloopback endpoints fail cl
     await assert.rejects(submitMeshCandidate(request, { ...config, comfyUrl: 'https://example.com' }), /loopback/)
     await assert.rejects(pollMeshCandidate(request, config), /mismatched/)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+
+test('targeted schema requests match each profile and fail before submitting on missing node', async () => {
+  const paths = []
+  const api = async (path, body, timeout) => {
+    assert.ok(path.startsWith('/object_info/'))
+    assert.equal(body, undefined)
+    assert.ok(timeout > 0 && timeout <= 55000)
+    const name = path.split('/').at(-1)
+    paths.push(name)
+    return { [name]: info[name] }
+  }
+  const mv = await loadHunyuanSchema('mv-turbo', api)
+  assert.equal(paths.length, 11)
+  assert.equal(buildHunyuanPrompt(request, mv).profile, 'mv-turbo')
+  assert.ok(paths.includes('FluxGuidance'))
+  paths.length = 0
+  const single = await loadHunyuanSchema('v2.1', api)
+  assert.equal(paths.length, 10)
+  assert.ok(!paths.includes('FluxGuidance'))
+  assert.equal(buildHunyuanPrompt({ ...request, profile: 'v2.1' }, single).profile, 'v2.1')
+  await assert.rejects(loadHunyuanSchema('mv-turbo', async () => ({})), /Unavailable local node/)
+  await assert.rejects(loadHunyuanSchema('mv-turbo', async () => { throw Error('timeout') }), /ImageOnlyCheckpointLoader/)
 })
