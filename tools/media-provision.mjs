@@ -9,20 +9,21 @@
 //   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --share \\192.168.7.172\pc --only movies,tv,pictures
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, realpath, stat, writeFile, rename } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { loadMediaCatalog } from '../apps/room-service/media-config.ts'
 
 // Owner direction 2026-12-16: selective general roots under Alexandria pc,
 // not broad pc/personal access. Kind Robots art is its own library.
+// Owner direction 2026-12-18: the mature genre folders inside movies/ are
+// adult art films, not pornography. Each is its own library granted only to
+// the listed adults, so a future child account added to Movies never sees
+// them. Personal folders (pornography) are never configured here.
 export const ALEXANDRIA_LIBRARIES = [
-  // Mature genre folders sit inside movies/. They are configured as disabled,
-  // restricted nested roots so the general Movies library can never list or
-  // stream them, until a verified maturity access contract exists.
-  { id: 'movies', label: 'Movies', folder: ['movies'], kinds: ['video'],
-    restricted: [['sensual'], ['animation_mature'], ['cinemax']] },
-  { id: 'tv', label: 'Television', folder: ['tv'], kinds: ['video'] },
+  { id: 'movies', label: 'Movies', folder: ['movies'], kinds: ['video'], arr: 'radarr',
+    adult: [['sensual', 'Sensual'], ['animation_mature', 'Mature animation'], ['cinemax', 'Cinemax'], ['b-movie', 'B-movies']] },
+  { id: 'tv', label: 'Television', folder: ['tv'], kinds: ['video'], arr: 'sonarr' },
   { id: 'musicvideos', label: 'Music videos', folder: ['musicvideos'], kinds: ['video'] },
   { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image'] },
   { id: 'artwork', label: 'Kind Robots art', folder: ['kindrobots', 'images'], kinds: ['image'] },
@@ -34,7 +35,7 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
-    if (!['--out', '--users', '--share', '--only', '--kr-origin'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
   }
   if (!options.out || !isAbsolute(options.out)) throw new Error('--out must be an absolute directory outside every media folder')
@@ -52,18 +53,19 @@ function inside(parent, child) {
   return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep))
 }
 
-export async function buildConfig(options, exists = async path => (await stat(path).catch(() => null))?.isDirectory() ?? false) {
+export async function buildConfig(options, exists = async path => (await stat(path).catch(() => null))?.isDirectory() ?? false, arr = {}) {
   const roots = [], skipped = []
   for (const library of ALEXANDRIA_LIBRARIES.filter(l => options.only.includes(l.id))) {
     const root = join(options.share, ...library.folder)
     if (!(await exists(root))) { skipped.push(library.label); continue }
+    const source = library.arr && arr[library.arr] ? { arr: { service: library.arr, url: arr[library.arr].url, keyFile: arr[library.arr].keyFile, base: root } } : {}
     roots.push({ id: library.id, label: library.label, root, enabled: true, allowedUserIds: options.users,
-      classification: 'reviewed-general', kinds: library.kinds })
-    for (const folder of library.restricted ?? []) {
-      const nested = join(root, ...folder)
+      classification: 'reviewed-general', kinds: library.kinds, ...source })
+    for (const [folder, label] of library.adult ?? []) {
+      const nested = join(root, folder)
       if (!(await exists(nested))) continue
-      roots.push({ id: library.id + '-' + folder.join('-').replace(/_/g, '-'), label: library.label + ' · ' + folder.join('/') + ' (restricted)',
-        root: nested, enabled: false, allowedUserIds: [], classification: 'restricted', kinds: library.kinds })
+      roots.push({ id: library.id + '-' + folder.replace(/_/g, '-'), label: library.label + ' · ' + label,
+        root: nested, enabled: true, allowedUserIds: options.adults ?? options.users, classification: 'reviewed-general', kinds: library.kinds, ...source })
     }
   }
   return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped }
@@ -136,6 +138,44 @@ export async function diagnose(folder, { maxDepth = 24, maxEntries = 250000, max
   return { counts, problems, visited, seconds: (Date.now() - started) / 1000, stopped }
 }
 
+/** Read a Radarr/Sonarr config.xml (port, URL base, SSL, API key). */
+export function parseArrConfig(xml) {
+  const tag = name => new RegExp('<' + name + '>([^<]*)</' + name + '>', 'i').exec(xml)?.[1]?.trim()
+  const key = tag('ApiKey'), port = Number(tag('Port')), ssl = /^true$/i.test(tag('EnableSsl') ?? ''), sslPort = Number(tag('SslPort'))
+  const base = (tag('UrlBase') ?? '').replace(/^\/*/, '/').replace(/\/+$/, '')
+  if (!key || !/^[A-Za-z0-9]{16,64}$/.test(key) || !Number.isSafeInteger(port) || port < 1) return undefined
+  return { key, port: ssl && Number.isSafeInteger(sslPort) && sslPort > 0 ? sslPort : port, scheme: ssl ? 'https' : 'http', base: base === '/' ? '' : base }
+}
+
+/** Find Radarr/Sonarr on Alexandria: their own config.xml via the appdata share, then check the API. */
+export async function detectArr(service, options, out, request = fetch, read = path => readFile(path, 'utf8')) {
+  const host = /^\\\\([^\\]+)\\/.exec(options.share)?.[1] ?? /^\/\/([^/]+)\//.exec(options.share)?.[1]
+  let url = options[service], key
+  const keyFile = options[service + '-key-file']
+  if (keyFile) key = (await read(keyFile)).trim()
+  if (!key || !url) {
+    const appdata = options.appdata ?? (host ? '\\\\' + host + '\\appdata' : undefined)
+    for (const folder of appdata ? [service, 'binhex-' + service, service[0].toUpperCase() + service.slice(1)] : []) {
+      const found = parseArrConfig(await read(join(appdata, folder, 'config.xml')).catch(() => ''))
+      if (!found) continue
+      key ??= found.key
+      url ??= found.scheme + '://' + host + ':' + found.port + found.base
+      break
+    }
+  }
+  if (!key || !url) return { reason: 'no ' + service + ' config found (pass --' + service + ' URL and --' + service + '-key-file)' }
+  try {
+    const res = await request(url.replace(/\/+$/, '') + '/api/v3/system/status', { headers: { 'X-Api-Key': key }, signal: AbortSignal.timeout(15000) })
+    if (!res.ok) return { reason: service + ' at ' + url + ' answered ' + res.status }
+    const status = await res.json().catch(() => ({}))
+    const file = join(out, service + '.key')
+    const temp = file + '.tmp-' + process.pid
+    await writeFile(temp, key, { flag: 'wx', mode: 0o600 })
+    await rename(temp, file)
+    return { url: url.replace(/\/+$/, ''), keyFile: file, version: typeof status.version === 'string' ? status.version : '' }
+  } catch (error) { return { reason: service + ' at ' + url + ' unreachable (' + (error?.cause?.code ?? error?.name ?? 'error') + ')' } }
+}
+
 async function writeExclusive(path, data) {
   const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
   try { await handle.writeFile(data); await handle.sync() } finally { await handle.close() }
@@ -159,7 +199,14 @@ async function main() {
   console.log('Access for Kind Robots user IDs ' + options.users.join(', '))
   await mkdir(options.out, { recursive: true })
   const out = await realpath(options.out)
-  const { config, skipped } = await buildConfig(options)
+  const arr = {}
+  for (const service of ['radarr', 'sonarr']) {
+    const found = await detectArr(service, options, out)
+    if (found.url) { arr[service] = found; console.log('Using ' + service + (found.version ? ' ' + found.version : '') + ' at ' + found.url + ' for the library index') }
+    else console.log('Not using ' + service + ': ' + found.reason + '; that library falls back to walking the share (slow over Tailscale)')
+  }
+  const { config, skipped } = await buildConfig(options, undefined, arr)
+  config.snapshotMs = 30 * 60 * 1000
   if (!config.roots.length) throw new Error('None of the Alexandria library folders are reachable under ' + options.share)
   for (const root of config.roots) if (inside(await realpath(root.root), out)) throw new Error('--out must not be inside ' + root.label)
   const configPath = join(out, 'media-config.json'), keyPath = join(out, 'media-id.key')
@@ -181,17 +228,17 @@ async function main() {
   const catalog = await loadMediaCatalog({ configPath, keyPath, roomRoot: room, tlsEnabled: true, identity })
   if (!(catalog instanceof PrivateMediaCatalog)) throw new Error('Room service would not load this configuration')
   console.log('Room service startup check passed for ' + config.roots.filter(root => root.enabled).length + ' libraries.')
-  const fenced = config.roots.filter(root => !root.enabled)
-  if (fenced.length) console.log('Fenced off as restricted (never listed or streamed): ' + fenced.map(root => root.label).join(', '))
+  const adults = config.roots.filter(root => root.id.startsWith('movies-'))
+  if (adults.length) console.log('Separate adult genre libraries: ' + adults.map(root => root.label).join(', '))
   if (options.check) for (const root of config.roots.filter(root => root.enabled)) {
     const started = Date.now()
-    console.log('  ' + root.label.padEnd(16) + 'indexing… (large libraries over Tailscale can take minutes)')
+    console.log('  ' + root.label.padEnd(28) + 'indexing… (large libraries over Tailscale can take minutes)')
     try {
       const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check', root.id, { kind, limit: 1 })).total]))
-      console.log('  ' + root.label.padEnd(16) + counts.map(([kind, n]) => n + ' ' + kind).join(', ') + ' · indexed in ' + ((Date.now() - started) / 1000).toFixed(1) + 's')
+      console.log('  ' + root.label.padEnd(28) + counts.map(([kind, n]) => n + ' ' + kind).join(', ') + ' · indexed in ' + ((Date.now() - started) / 1000).toFixed(1) + 's')
     } catch (error) {
       const detail = error instanceof Error ? [error.name, error.code, error.message].filter(Boolean).join(' ') : String(error)
-      console.log('  ' + root.label.padEnd(16) + 'could not be indexed after ' + ((Date.now() - started) / 1000).toFixed(1) + 's: ' + (detail || 'no detail') +
+      console.log('  ' + root.label.padEnd(28) + 'could not be indexed after ' + ((Date.now() - started) / 1000).toFixed(1) + 's: ' + (detail || 'no detail') +
         '\n' + ' '.repeat(18) + 'run: node tools/media-provision.mjs --diagnose ' + root.root)
     }
   }

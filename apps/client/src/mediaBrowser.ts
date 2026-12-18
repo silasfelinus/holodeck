@@ -3,13 +3,16 @@
 // hands it to SharedMediaPanel's private viewing, which owns playback grants,
 // renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
-import { displayTitle, posterHue, progressFraction, RecentMedia, resumePoint } from './mediaLibrary'
-import type { RecentEntry } from './mediaLibrary'
+import { displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
+import type { RecentEntry, Video } from './mediaLibrary'
 
 type Kind = 'image' | 'video' | 'audio'
-type Library = { id: string; label: string; kinds: Kind[] }
-type Folder = { id: string; name: string; parentId: string | null }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number }
+// Radarr-backed libraries are 'films' (genre shelves of single-film folders),
+// Sonarr-backed ones 'series'; both carry real titles and server posters.
+type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
+type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video }
+type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
 type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
 
@@ -19,6 +22,21 @@ const CHUNK = 4 * 1024 * 1024
 const THUMB_MAX_BYTES = 16 * 1024 * 1024
 const PAGE = 100
 const MAX_ENTRIES = 600
+// A genre shelf lists every film beneath it; Alexandria's largest is a few thousand.
+const MAX_FILMS = 4000
+
+function text(value: unknown, max = 200) { return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined }
+function whole(value: unknown, max: number) { return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max ? value as number : undefined }
+
+/** Keep only the metadata fields the browser shows, type-checked. */
+function cleanVideo(raw: unknown): Video | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const row = raw as Record<string, unknown>
+  const video: Video = { title: text(row.title), year: whole(row.year, 3000), show: text(row.show),
+    season: whole(row.season, 999), episode: whole(row.episode, 9999), runtimeMinutes: whole(row.runtimeMinutes, 6000) }
+  return Object.values(video).some(value => value !== undefined) ? video : undefined
+}
+
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag)
@@ -49,8 +67,9 @@ export class MediaBrowser {
   private epoch = 0
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
   private names = new Map<string, string>()
+  private videos = new Map<string, Video>()
   private thumbs = new Map<string, string>()
-  private thumbQueue: { library: string; item: Item; img: HTMLImageElement }[] = []
+  private thumbQueue: Job[] = []
   private thumbActive = 0
   private observer?: IntersectionObserver
   private ticker?: number
@@ -71,7 +90,7 @@ export class MediaBrowser {
       for (const entry of entries) if (entry.isIntersecting) {
         const img = entry.target as HTMLImageElement
         this.observer?.unobserve(img)
-        const job = (img as HTMLImageElement & { job?: MediaBrowser['thumbQueue'][number] }).job
+        const job = (img as HTMLImageElement & { job?: Job }).job
         if (job) { this.thumbQueue.push(job); this.pump() }
       }
     }, { root: this.grid, rootMargin: '200px' })
@@ -124,6 +143,8 @@ export class MediaBrowser {
       this.libraries = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
         row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
         row.kinds.some(kind => kind === 'image' || kind === 'video'))
+        .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
+          layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television or photo libraries are shared with you yet.'); return }
       const recent = this.recent.list()
       if (recent.length) { this.view = { recent: true }; this.render() }
@@ -150,6 +171,9 @@ export class MediaBrowser {
     this.say('Loading ' + folder.name + '…')
     try {
       const folders: Folder[] = [], items: Item[] = []
+      // Inside a film genre, show the films themselves rather than one folder per film.
+      const flat = library.layout === 'films' && trail.length > 1
+      const limit = flat ? MAX_FILMS : MAX_ENTRIES
       let revision: string | undefined
       for (let offset: number | null = 0; offset !== null && folders.length < MAX_ENTRIES;) {
         const params = new URLSearchParams({ parentId: folder.id, offset: String(offset), limit: String(PAGE) })
@@ -159,11 +183,12 @@ export class MediaBrowser {
         if (!opaque.test(data.revision)) throw Error('Invalid catalog')
         revision = data.revision
         for (const row of Array.isArray(data.folders) ? data.folders : [])
-          if (row && opaque.test(row.id) && typeof row.name === 'string') folders.push(row)
+          if (row && opaque.test(row.id) && typeof row.name === 'string' && !(flat && row.poster === true))
+            folders.push({ id: row.id, name: row.name, parentId: row.parentId ?? null, poster: row.poster === true })
         offset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
       }
-      for (let offset: number | null = 0; offset !== null && items.length < MAX_ENTRIES;) {
-        const params = new URLSearchParams({ folderId: folder.id, recursive: 'false', offset: String(offset), limit: String(PAGE) })
+      for (let offset: number | null = 0; offset !== null && items.length < limit;) {
+        const params = new URLSearchParams({ folderId: folder.id, recursive: String(flat), offset: String(offset), limit: String(PAGE) })
         if (revision) params.set('revision', revision)
         const data = await this.get('/media/libraries/' + library.id + '/items?' + params)
         if (epoch !== this.epoch) return
@@ -172,7 +197,8 @@ export class MediaBrowser {
         offset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
       }
       folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
-      items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+      const order = (item: Item) => item.kind === 'video' ? videoTitle(item.name, item.video).title.replace(/^(the|a|an)\s+/i, '') : item.name
+      items.sort((a, b) => order(a).localeCompare(order(b), undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name))
       this.view = { library, trail, folders, items, query: '', revision }
       this.render()
     } catch (error) { if (epoch === this.epoch) this.failed(error) }
@@ -202,7 +228,9 @@ export class MediaBrowser {
 
   private accept(row: Item, into: Item[]) {
     if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video')) {
-      into.push(row); this.names.set(row.id, row.name)
+      const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: row.bytes, video: row.kind === 'video' ? cleanVideo(row.video) : undefined }
+      into.push(item); this.names.set(row.id, row.name)
+      if (item.video) this.videos.set(row.id, item.video)
     }
   }
 
@@ -280,19 +308,22 @@ export class MediaBrowser {
     tile.type = 'button'
     const title = displayTitle(folder.name, 'video')
     tile.style.setProperty('--hue', String(posterHue(folder.id)))
-    tile.append(node('span', 'media-tile__art'), node('span', 'media-tile__title', title.title))
+    const art = node('span', 'media-tile__art')
+    if (library.posters && folder.poster) { tile.classList.add('has-poster'); art.append(this.poster(library.id, 'folders', folder.id)) }
+    tile.append(art, node('span', 'media-tile__title', title.title))
     if (title.detail) tile.append(node('span', 'media-tile__detail', title.detail))
     tile.addEventListener('click', () => void this.openFolder(library, [...trail, { id: folder.id, name: folder.name }]))
     return tile
   }
 
-  private videoTile(library: string, item: Pick<Item, 'id' | 'name'>, entry = this.recent.get(library, item.id)) {
+  private videoTile(library: string, item: Pick<Item, 'id' | 'name'> & Partial<Item>, entry = this.recent.get(library, item.id)) {
     const tile = node('button', 'media-tile media-tile--video')
     tile.type = 'button'
-    const title = displayTitle(item.name, 'video')
+    const title = videoTitle(item.name, item.video)
     tile.style.setProperty('--hue', String(posterHue(item.id)))
     const art = node('span', 'media-tile__art')
     art.append(node('span', 'media-tile__marquee', title.title))
+    if (this.libraries.find(row => row.id === library)?.posters) art.append(this.poster(library, 'items', item.id))
     tile.append(art, node('span', 'media-tile__title', title.title))
     if (title.detail) tile.append(node('span', 'media-tile__detail', title.detail))
     const progress = progressFraction(entry)
@@ -316,13 +347,24 @@ export class MediaBrowser {
     const cached = this.thumbs.get(item.id)
     if (cached) img.src = cached
     else if (item.bytes && item.bytes <= THUMB_MAX_BYTES && item.kind) {
-      (img as HTMLImageElement & { job?: unknown }).job = { library, item: item as Item, img }
+      (img as HTMLImageElement & { job?: Job }).job = { library, item: { id: item.id, bytes: item.bytes }, img }
       this.observer?.observe(img)
     }
     art.append(img)
     tile.append(art, node('span', 'media-tile__title', displayTitle(item.name, 'image').title))
     tile.addEventListener('click', () => void this.play(library, 'image', item.id, item.name, siblings))
     return tile
+  }
+
+  /** A lazily loaded Radarr/Sonarr poster, fetched through the room service with the bearer. */
+  private poster(library: string, kind: 'items' | 'folders', id: string) {
+    const img = node('img', 'media-tile__thumb media-tile__poster')
+    img.alt = ''
+    img.decoding = 'async'
+    const cached = this.thumbs.get('poster:' + id)
+    if (cached) img.src = cached
+    else { (img as HTMLImageElement & { job?: Job }).job = { library, item: { id, bytes: 0 }, img, poster: kind }; this.observer?.observe(img) }
+    return img
   }
 
   private recentTile(row: RecentEntry) {
@@ -359,7 +401,7 @@ export class MediaBrowser {
     this.now.hidden = !now
     if (!now) return
     const name = this.names.get(now.item) ?? this.recent.get(now.library, now.item)?.name ?? ''
-    const title = name ? displayTitle(name, now.kind) : { title: now.kind === 'image' ? 'Photo' : 'Video', detail: '' }
+    const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : displayTitle(name, now.kind)) : { title: now.kind === 'image' ? 'Photo' : 'Video', detail: '' }
     this.nowTitle.textContent = title.title
     const video = document.getElementById('shared-media-video') as HTMLVideoElement
     if (now.kind === 'image') {
@@ -386,14 +428,38 @@ export class MediaBrowser {
   private pump() {
     while (this.thumbActive < 2 && this.thumbQueue.length) {
       const job = this.thumbQueue.shift()!
-      if (!job.img.isConnected || this.thumbs.has(job.item.id)) { if (this.thumbs.has(job.item.id)) job.img.src = this.thumbs.get(job.item.id)!; continue }
+      const key = (job.poster ? 'poster:' : '') + job.item.id
+      if (!job.img.isConnected || this.thumbs.has(key)) { if (this.thumbs.has(key)) job.img.src = this.thumbs.get(key)!; continue }
       this.thumbActive++
-      void this.thumbnail(job.library, job.item).then(url => { if (url && job.img.isConnected) job.img.src = url })
+      void (job.poster ? this.posterImage(job.library, job.poster, job.item.id) : this.thumbnail(job.library, job.item))
+        .then(url => { if (url && job.img.isConnected) job.img.src = url })
         .finally(() => { this.thumbActive--; this.pump() })
     }
   }
 
-  private async thumbnail(library: string, item: Item) {
+  private async posterImage(library: string, kind: 'items' | 'folders', id: string) {
+    const access = this.panel.catalogAccess()
+    if (!access) return
+    try {
+      const res = await fetch(access.origin + '/media/libraries/' + library + '/' + kind + '/' + id + '/poster', {
+        headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) })
+      const type = res.headers.get('Content-Type') ?? ''
+      if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return
+      return this.remember('poster:' + id, await res.blob())
+    } catch { return undefined }
+  }
+
+  private remember(key: string, blob: Blob) {
+    if (this.thumbs.size >= 400) {
+      const [oldest, url] = this.thumbs.entries().next().value as [string, string]
+      URL.revokeObjectURL(url); this.thumbs.delete(oldest)
+    }
+    const url = URL.createObjectURL(blob)
+    this.thumbs.set(key, url)
+    return url
+  }
+
+  private async thumbnail(library: string, item: Pick<Item, 'id' | 'bytes'>) {
     const access = this.panel.catalogAccess()
     if (!access) return
     try {
@@ -416,18 +482,12 @@ export class MediaBrowser {
       bitmap.close()
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82))
       if (!blob) return
-      if (this.thumbs.size >= 400) {
-        const [oldest, url] = this.thumbs.entries().next().value as [string, string]
-        URL.revokeObjectURL(url); this.thumbs.delete(oldest)
-      }
-      const url = URL.createObjectURL(blob)
-      this.thumbs.set(item.id, url)
-      return url
+      return this.remember(item.id, blob)
     } catch { return undefined }
   }
 
   private clearThumbs() {
     for (const url of this.thumbs.values()) URL.revokeObjectURL(url)
-    this.thumbs.clear(); this.names.clear()
+    this.thumbs.clear(); this.names.clear(); this.videos.clear()
   }
 }

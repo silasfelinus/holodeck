@@ -57,6 +57,16 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         query: url.searchParams.get('query') ?? undefined, revision }))
       return
     }
+    const poster = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:items|folders)\/([0-9a-f]{64})\/poster$/.exec(url.pathname)
+    if (poster && !url.search) {
+      const image = await catalog.poster(bearer, poster[1]!, poster[2]!)
+      if (res.destroyed) return
+      res.writeHead(200, { 'Content-Type': image.mime, 'Content-Length': String(image.data.length),
+        'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox" })
+      res.end(image.data)
+      return
+    }
     const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
     if (!content || url.search) { json(res, 404, { error: 'not-found' }); return }
     const result = await catalog.readRange(bearer, content[1]!, content[2]!, req.headers.range)

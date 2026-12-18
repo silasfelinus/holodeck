@@ -65,17 +65,30 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries'],
         ['schemaVersion', 'roots'])
       if (value.schemaVersion !== 1 || !Array.isArray(value.roots) || value.roots.length > 32) invalid()
-      const roots = value.roots.map(raw => {
+      const keyFiles: string[] = []
+      const roots = await Promise.all(value.roots.map(async raw => {
         const row = record(raw)
         const fields = ['id', 'label', 'root', 'enabled', 'allowedUserIds', 'classification', 'kinds']
-        keys(row, fields, fields)
-        return row as unknown as Root
-      })
+        keys(row, [...fields, 'arr'], fields)
+        if (row.arr === undefined) return row as unknown as Root
+        // Radarr/Sonarr source: the API key lives in its own operator file,
+        // never in the config, a browser, logs or room state.
+        const arr = record(row.arr)
+        keys(arr, ['service', 'url', 'keyFile', 'base'], ['service', 'url', 'keyFile', 'base'])
+        if (typeof arr.keyFile !== 'string') invalid()
+        const secret = await boundedFile(arr.keyFile, 128)
+        try {
+          keyFiles.push(secret.canonical)
+          const apiKey = secret.data.toString('utf8').trim()
+          return { ...row, arr: { service: arr.service, url: arr.url, base: arr.base, key: apiKey } } as unknown as Root
+        } finally { secret.data.fill(0) }
+      }))
       const room = await realpath(options.roomRoot).catch(() => resolve(options.roomRoot))
       for (const root of roots) {
         if (typeof root.root !== 'string' || !isAbsolute(root.root)) invalid()
         const canonical = await realpath(root.root)
-        if (contains(canonical, configuration.canonical) || contains(canonical, key.canonical) ||
+        if (keyFiles.some(file => contains(canonical, file)) ||
+            contains(canonical, configuration.canonical) || contains(canonical, key.canonical) ||
             contains(canonical, room) || contains(room, canonical)) invalid()
       }
       const number = (name: string): number | undefined => {

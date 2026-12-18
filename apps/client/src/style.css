@@ -124,6 +124,11 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-tile--photo .media-tile__art { aspect-ratio: 1; background: #120f18; }
 .media-tile__thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .media-tile__thumb:not([src]) { visibility: hidden; }
+.media-tile__poster { position: absolute; inset: 0; z-index: 0; }
+.media-tile__art:has(.media-tile__poster[src]) .media-tile__marquee { display: none; }
+.media-tile--folder.has-poster .media-tile__art { aspect-ratio: 2 / 3; }
+.media-tile--folder.has-poster .media-tile__art::before { display: none; }
+.media-tile--video .media-tile__art::before, .media-tile--video .media-tile__art::after { z-index: 1; }
 .media-tile__title { font-size: .82rem; font-weight: 700; color: #f7ecd6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tile__detail { margin-top: -.2rem; font-size: .72rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tile__progress { position: absolute; left: .4rem; right: .4rem; top: calc(100% - 3.1rem); height: .22rem; border-radius: 999px; background: #ffffff33; overflow: hidden; }

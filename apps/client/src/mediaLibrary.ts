@@ -104,3 +104,18 @@ export class RecentMedia {
     try { this.store?.setItem(this.key(), JSON.stringify(rows.slice(0, LIMIT))) } catch { /* storage full or blocked */ }
   }
 }
+
+/** Radarr/Sonarr metadata the room service attaches to Arr-indexed videos. */
+export type Video = { title?: string; year?: number; show?: string; season?: number; episode?: number; runtimeMinutes?: number }
+
+/** Title and detail line for a video, preferring Radarr/Sonarr metadata. */
+export function videoTitle(name: string, video?: Video) {
+  const fallback = displayTitle(name, 'video')
+  if (!video?.title && !video?.show) return fallback
+  if (video.episode !== undefined) {
+    const code = 'S' + String(video.season ?? 0).padStart(2, '0') + 'E' + String(video.episode).padStart(2, '0')
+    return { title: video.title ?? fallback.title, detail: [video.show, code].filter(Boolean).join(' · ') }
+  }
+  const detail = [video.year, video.runtimeMinutes ? video.runtimeMinutes + ' min' : undefined].filter(Boolean).join(' · ')
+  return { title: video.title ?? fallback.title, detail: detail || fallback.detail }
+}

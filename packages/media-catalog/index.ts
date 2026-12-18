@@ -13,6 +13,8 @@ import type { MusicMetadata } from './mp3-metadata.ts'
 import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
+import { arrPoster, arrUrl, listArr } from './arr.ts'
+import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -31,16 +33,21 @@ type RootConfig = {
   // contract is available. Only explicitly reviewed general media is eligible.
   classification: 'reviewed-general' | 'restricted'
   kinds: Kind[]
+  // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
+  // the share folder the service's library maps to (e.g. ...\pc\movies);
+  // this root may be that folder or a folder inside it.
+  arr?: { service: ArrService; url: string; key: string; base: string }
 }
-type Library = { id: string; label: string; kinds: Kind[] }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata }
-type Folder = { id: string; name: string; parentId: string | null }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata }
+type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number }
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
-type Root = RootConfig & { canonical: string }
+  folderPaths: Map<string, string>; revision: string; visited: number; covers: Map<string, number> }
+// dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number }
+type Root = RootConfig & { canonical: string; arrBase?: string }
 const formats: Record<string, Kind> = {
   '.mp3': 'audio', '.m4a': 'audio', '.aac': 'audio', '.flac': 'audio',
   '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio',
@@ -69,7 +76,8 @@ function boundedInteger(value: number, min: number, max: number) {
   return value
 }
 function publicRoot(root: Root): Library {
-  return { id: root.id, label: root.label, kinds: [...root.kinds] }
+  return { id: root.id, label: root.label, kinds: [...root.kinds],
+    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr }
 }
 
 export class PrivateMediaCatalog {
@@ -79,6 +87,11 @@ export class PrivateMediaCatalog {
   #maxEntries: number
   #maxDepth: number
   #cache: MediaSnapshotCache<Catalog>
+  #fetch: typeof fetch = fetch
+  // Arr listings are API calls, not disk walks: index them in their own
+  // cache so a long Sonarr refresh never blocks browsing another library.
+  #arrCache?: MediaSnapshotCache<Catalog>
+  #posters = new Map<string, { data: Buffer; mime: string }>()
 
   private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number,
     cache: MediaSnapshotCache<Catalog>) {
@@ -101,6 +114,7 @@ export class PrivateMediaCatalog {
     snapshotMs?: number
     maxCachedEntries?: number
     now?: () => number
+    fetch?: typeof fetch
   }) {
     if (!Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
       !Array.isArray(options.roots) || options.roots.length > 32) throw new Error('Invalid private media configuration')
@@ -120,15 +134,127 @@ export class PrivateMediaCatalog {
       const info = await lstat(value.root)
       if (!info.isDirectory() || info.isSymbolicLink() || relative(value.root, canonical) !== '' ||
           roots.some(r => relative(r.canonical, canonical) === '')) throw new Error('Invalid or duplicate media root')
-      roots.push({ ...value, canonical, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
+      let arrBase: string | undefined
+      if (value.arr !== undefined) {
+        const arr = value.arr
+        if (!arr || (arr.service !== 'radarr' && arr.service !== 'sonarr') || typeof arr.key !== 'string' ||
+            !/^[A-Za-z0-9]{16,64}$/.test(arr.key) || typeof arr.base !== 'string' || !isAbsolute(arr.base) ||
+            !value.kinds.every(kind => kind === 'video')) throw new Error('Invalid media library source')
+        arrUrl(arr.url)
+        arrBase = await realpath(arr.base)
+        if (relative(arr.base, arrBase) !== '' || !contains(arrBase, canonical)) throw new Error('Invalid media library source')
+      }
+      roots.push({ ...value, canonical, arrBase, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
     }
     const maxEntries = boundedInteger(options.maxEntries ?? 100_000, 1, 250_000)
-    return new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
+    const catalog = new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
       boundedInteger(options.maxDepth ?? 24, 1, 48), new MediaSnapshotCache<Catalog>({
-        ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 300_000),
+        ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
         maxEntries: boundedInteger(options.maxCachedEntries ?? Math.max(250_000, maxEntries + 1), maxEntries + 1, 500_000),
         now: options.now ?? Date.now,
       }))
+    if (options.fetch) catalog.#fetch = options.fetch
+    catalog.#now = options.now ?? Date.now
+    catalog.#listingTtl = Math.max(1_000, boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000) - 1_000)
+    catalog.#arrCache = new MediaSnapshotCache<Catalog>({ ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
+      maxEntries: 500_000, now: options.now ?? Date.now })
+    return catalog
+  }
+
+  /** Build enabled indexes in the background so the first browse is fast. */
+  async prewarm() {
+    for (const root of this.#roots) {
+      if (!root.enabled || root.classification !== 'reviewed-general') continue
+      try { await this.#scan(root) } catch { /* reported on the next authorized browse */ }
+    }
+  }
+
+  #invalidate(root: Root) { (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id) }
+
+  // One Radarr/Sonarr listing serves every library mapped onto it (Movies and
+  // its separately granted genre libraries), refreshed with the snapshot TTL.
+  #listings = new Map<string, { until: number; files: ReturnType<typeof listArr> }>()
+  #listingTtl = 60_000
+  #now: () => number = Date.now
+  #listing(root: Root) {
+    const source = this.#source(root)
+    const key = source.service + ' ' + arrUrl(source.url) + ' ' + source.folder
+    const cached = this.#listings.get(key)
+    if (cached && cached.until > this.#now()) return cached.files
+    const files = listArr(source, this.#fetch)
+    this.#listings.set(key, { until: this.#now() + this.#listingTtl, files })
+    files.catch(() => { if (this.#listings.get(key)?.files === files) this.#listings.delete(key) })
+    return files
+  }
+
+  #source(root: Root): ArrSource {
+    return { service: root.arr!.service, url: root.arr!.url, key: root.arr!.key, folder: basename(root.arrBase!) }
+  }
+
+  async #arrCatalog(root: Root): Promise<Catalog> {
+    const listed = await this.#listing(root)
+    const folders = new Map<string, Folder>(), folderPaths = new Map<string, string>(), covers = new Map<string, number>()
+    const folderFor = (path: string): string => {
+      const id = this.#id(root, 'folder', path)
+      if (!folders.has(id)) {
+        const at = path.lastIndexOf('/')
+        const parentId = path === '' ? null : folderFor(at < 0 ? '' : path.slice(0, at))
+        folders.set(id, { id, name: path ? path.slice(at + 1) : root.label, parentId })
+        folderPaths.set(id, path)
+      }
+      return id
+    }
+    folderFor('')
+    const items: Indexed[] = []
+    for (const file of listed) {
+      const target = join(root.arrBase!, ...file.segments)
+      if (!contains(root.canonical, target) || this.#nestedBoundary(root, target)) continue
+      const rel = relative(root.canonical, target).split(sep).join('/')
+      const parts = rel.split('/')
+      if (!rel || parts.some(part => !part || deniedName(part)) || parts.length > this.#maxDepth + 1) continue
+      const kind = formats[extname(rel).toLowerCase()]
+      if (!kind || !root.kinds.includes(kind) || file.size > bytesLimit[kind]) continue
+      const directory = parts.slice(0, -1).join('/')
+      const folder = folderFor(directory)
+      // A film's own folder and a series folder show that title's poster.
+      if (directory) covers.set(folder, file.coverId)
+      if (file.seriesSegments) {
+        const series = join(root.arrBase!, ...file.seriesSegments)
+        if (contains(root.canonical, series)) {
+          const seriesPath = relative(root.canonical, series).split(sep).join('/')
+          if (seriesPath) covers.set(folderFor(seriesPath), file.coverId)
+        }
+      }
+      items.push({ item: { id: this.#id(root, 'item', rel), kind, name: parts[parts.length - 1]!, folder, bytes: file.size, video: file.video },
+        relativePath: rel, directory, dev: -1, ino: -1, mtimeMs: -1, cover: file.coverId })
+      if (items.length + folders.size > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
+    }
+    items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
+    for (const [id] of covers) { const folder = folders.get(id); if (folder) folder.poster = true }
+    const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
+    const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, 'arr', sortedFolders]))
+    for (const row of items) digest.update(JSON.stringify([row.item, row.cover]))
+    return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers,
+      folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size }
+  }
+
+  /** Poster for an Arr-backed film/episode or film/series folder, proxied from Radarr/Sonarr. */
+  async poster(bearer: string, libraryId: string, id: string) {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(id) || !root.arr) forbidden()
+    const catalog = await this.#scan(root)
+    const cover = catalog.byId.get(id)?.cover ?? catalog.covers.get(id)
+    if (cover === undefined) forbidden()
+    const key = root.id + ':' + cover
+    let image = this.#posters.get(key)
+    if (!image) {
+      image = await arrPoster(this.#source(root), cover, this.#fetch)
+      if (!image) forbidden()
+      if (this.#posters.size >= 600) this.#posters.delete(this.#posters.keys().next().value!)
+      this.#posters.set(key, image)
+    }
+    await this.#root(bearer, libraryId)
+    return image
   }
 
   #id(root: Root, type: 'item' | 'folder', relativePath: string) {
@@ -179,7 +305,8 @@ export class PrivateMediaCatalog {
 
   async #scan(root: Root): Promise<Catalog> {
     try { await this.#verifyPath(root, root.canonical) }
-    catch { this.#cache.invalidate(root.id); forbidden() }
+    catch { this.#invalidate(root); forbidden() }
+    if (root.arr) return this.#arrCache!.get(root.id, () => this.#arrCatalog(root))
     return this.#cache.get(root.id, async () => {
       const folders = new Map<string, Folder>()
       const folderPaths = new Map<string, string>()
@@ -246,7 +373,7 @@ export class PrivateMediaCatalog {
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
-      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])),
+      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
         folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1 }
     })
   }
@@ -368,13 +495,16 @@ export class PrivateMediaCatalog {
     const row = catalog.byId.get(itemId)
     if (!row) forbidden()
     const target = join(root.canonical, ...row.relativePath.split('/'))
-    const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) =>
-      stat.isFile() && stat.nlink === 1 && stat.dev === row.dev && stat.ino === row.ino &&
-      stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+    const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
+      // Listed by Radarr/Sonarr: bind to the first verified on-disk identity.
+      if (row.ino === -1) { row.dev = stat.dev; row.ino = stat.ino; row.mtimeMs = stat.mtimeMs; return true }
+      return stat.dev === row.dev && stat.ino === row.ino && stat.mtimeMs === row.mtimeMs
+    }
     try {
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-    } catch { this.#cache.invalidate(root.id); forbidden() }
+    } catch { this.#invalidate(root); forbidden() }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!same(await handle.stat())) forbidden()
@@ -403,7 +533,7 @@ export class PrivateMediaCatalog {
       ])).digest('hex')
       return { data, mime, size: row.item.bytes, version, ...selection }
     } catch (error) {
-      if (error instanceof MediaAccessError) this.#cache.invalidate(root.id)
+      if (error instanceof MediaAccessError) this.#invalidate(root)
       throw error
     } finally { await handle.close() }
   }

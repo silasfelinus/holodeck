@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, buildConfig, resolveUsers, diagnose } from '../tools/media-provision.mjs'
+import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr } from '../tools/media-provision.mjs'
 
 const run = promisify(execFile)
 const tool = fileURLToPath(new URL('../tools/media-provision.mjs', import.meta.url))
@@ -43,15 +43,17 @@ test('provisions config and key once, validates with the room service loader and
     await writeFile(join(share, 'pictures', 'Holiday', 'a.png'), png)
     await writeFile(join(share, 'pictures', 'b.png'), png)
     const first = await run(process.execPath, [tool, '--out', out, '--users', '1,2', '--share', share])
-    assert.match(first.stdout, /Room service startup check passed for 2 libraries/)
+    assert.match(first.stdout, /Room service startup check passed for 3 libraries/)
     assert.match(first.stdout, /Photos\s+2 image/)
-    assert.match(first.stdout, /Movies\s+1 video/, 'only the general film is counted; the restricted folder is fenced off')
-    assert.match(first.stdout, /Fenced off as restricted \(never listed or streamed\): Movies · sensual \(restricted\)/)
+    assert.match(first.stdout, /Movies\s+1 video/, 'the sensual genre is its own library, not part of Movies')
+    assert.match(first.stdout, /Separate adult genre libraries: Movies · Sensual/)
+    assert.match(first.stdout, /Not using radarr: no radarr config found/)
     assert.match(first.stdout, /Not found, skipped: Television, Music videos, Kind Robots art, Music/)
     const key = await readFile(join(out, 'media-id.key'))
     assert.equal(key.length, 32)
     const config = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
-    assert.deepEqual(config.roots.map(r => [r.id, r.enabled, r.classification]), [['movies', true, 'reviewed-general'], ['movies-sensual', false, 'restricted'], ['pictures', true, 'reviewed-general']])
+    assert.deepEqual(config.roots.map(r => [r.id, r.enabled, r.classification]), [['movies', true, 'reviewed-general'], ['movies-sensual', true, 'reviewed-general'], ['pictures', true, 'reviewed-general']])
+    assert.equal(config.snapshotMs, 30 * 60 * 1000)
     const again = await run(process.execPath, [tool, '--out', out, '--users', '1,2', '--share', share, '--no-check'])
     assert.match(again.stdout, /kept existing key/)
     assert.deepEqual(await readFile(join(out, 'media-id.key')), key, 'key is never rotated silently')
@@ -82,5 +84,30 @@ test('diagnose walks a folder with catalog rules and names what stops indexing',
     const tooDeep = await diagnose(scratch, { maxDepth: 2, log: () => {} })
     assert.equal(tooDeep.stopped, 'nesting limit')
     assert.match(tooDeep.problems[0], /nested deeper than 2 folders/)
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('Radarr and Sonarr are found from their own config.xml and their key stays in a file', async () => {
+  const xml = '<Config><Port>7878</Port><UrlBase></UrlBase><EnableSsl>False</EnableSsl><ApiKey>0123456789abcdef0123456789abcdef</ApiKey></Config>'
+  assert.deepEqual(parseArrConfig(xml), { key: '0123456789abcdef0123456789abcdef', port: 7878, scheme: 'http', base: '' })
+  assert.equal(parseArrConfig('<Config><Port>1</Port><ApiKey>short</ApiKey></Config>'), undefined)
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-media-arr-'))
+  try {
+    const appdata = join(scratch, 'appdata')
+    await mkdir(join(appdata, 'binhex-radarr'), { recursive: true })
+    await writeFile(join(appdata, 'binhex-radarr', 'config.xml'), xml)
+    const seen = []
+    const request = async (url, init) => { seen.push([url, init.headers['X-Api-Key']]); return { ok: true, json: async () => ({ version: '5.1' }) } }
+    const found = await detectArr('radarr', { share: '//alexandria/pc', appdata }, scratch, request)
+    assert.equal(found.url, 'http://alexandria:7878')
+    assert.equal(found.version, '5.1')
+    assert.deepEqual(seen, [['http://alexandria:7878/api/v3/system/status', '0123456789abcdef0123456789abcdef']])
+    assert.equal(await readFile(found.keyFile, 'utf8'), '0123456789abcdef0123456789abcdef')
+    const missing = await detectArr('sonarr', { share: '//alexandria/pc', appdata }, scratch, request)
+    assert.match(missing.reason, /no sonarr config found/)
+    const { config } = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share', '--only', 'movies']), async () => true, { radarr: found })
+    assert.deepEqual(config.roots.map(r => [r.id, r.arr?.service, r.arr?.base]), [
+      ['movies', 'radarr', join('/share', 'movies')], ['movies-sensual', 'radarr', join('/share', 'movies')],
+      ['movies-animation-mature', 'radarr', join('/share', 'movies')], ['movies-cinemax', 'radarr', join('/share', 'movies')], ['movies-b-movie', 'radarr', join('/share', 'movies')]])
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })

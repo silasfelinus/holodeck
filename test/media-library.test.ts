@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {displayTitle,posterHue,progressFraction,RecentMedia,resumePoint} from '../apps/client/src/mediaLibrary.ts'
+import {displayTitle,posterHue,progressFraction,RecentMedia,resumePoint,videoTitle} from '../apps/client/src/mediaLibrary.ts'
 
 test('film and episode file names become readable titles',()=>{
   assert.deepEqual(displayTitle('The.Matrix.1999.1080p.BluRay.x264.mkv','video'),{title:'The Matrix',detail:'1999'})
@@ -48,4 +48,10 @@ test('recent list is bounded, deduplicated, per account and keeps resume points'
   store.setItem('holodeck.media.recent.v1:7','{broken')
   assert.deepEqual(mine.list(),[])
   mine.clear()
+})
+
+test('Radarr and Sonarr metadata win over file names when present',()=>{
+  assert.deepEqual(videoTitle('Sherlock.Jr.1924.1080p.mkv',{title:'Sherlock Jr.',year:1924,runtimeMinutes:45}),{title:'Sherlock Jr.',detail:'1924 · 45 min'})
+  assert.deepEqual(videoTitle('Bluey - S01E02.mkv',{title:'Hospital',show:'Bluey',season:1,episode:2}),{title:'Hospital',detail:'Bluey · S01E02'})
+  assert.deepEqual(videoTitle('motion.webm'),displayTitle('motion.webm','video'))
 })
