@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { accountVault } from './vault-accounting.mjs'
 import { classifyPackLicense } from './fab-pack-policy.mjs'
 import { runPackWindows } from './unreal-pack-windows.mjs'
+import { prepareBatch } from './unreal-export-batch.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
@@ -32,6 +33,25 @@ function writeState(workspace, state) {
   const temp = join(workspace, '.' + STATE + '-' + randomUUID())
   writeFileSync(temp, JSON.stringify(state, null, 2) + '\n', { flag: 'wx' })
   renameSync(temp, path)
+}
+
+// Engine-free look at a whole pack: how many static meshes the current policy
+// would export and why the rest are held. Costs seconds, not an Unreal session.
+export function planPack(inventoryPath, ledger, source) {
+  const bytes = readFileSync(inventoryPath)
+  const reasons = new Map()
+  let exportable = 0, held = 0, offset = 0
+  while (offset !== null) {
+    let plan
+    try { plan = prepareBatch(bytes, ledger, source, { offset, limit: 25 }) }
+    catch (error) { reasons.set(error.message, (reasons.get(error.message) ?? 0) + 1); break }
+    exportable += plan.requests.length; held += plan.held.length
+    for (const row of plan.held) for (const reason of row.reasons) reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
+    offset = plan.nextOffset
+  }
+  const heldReasons = [...reasons].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20)
+    .map(([reason, objects]) => ({ reason: reason.slice(0, 300), objects }))
+  return { exportable, held, heldReasons }
 }
 
 // Default inventory step: the existing isolated commandlet scanner.
@@ -57,7 +77,7 @@ export function defaultGpuBusy(threshold = Number(process.env.HOLODECK_GPU_BUSY_
 
 export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot,
   { maxPacks = 50, maxHours = 8, now = Date.now } = {},
-  { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy } = {}) {
+  { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack } = {}) {
   check(Number.isSafeInteger(maxPacks) && maxPacks >= 1 && maxPacks <= 500 &&
     Number.isFinite(maxHours) && maxHours > 0 && maxHours <= 72, 'Expected maxPacks 1–500 and maxHours 0–72')
   const work = realpathSync(resolve(workspace))
@@ -80,6 +100,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     const record = state.packs[pack.id] ?? { pack: pack.pack, root: pack.root, status: 'pending', attempts: 0, nextOffset: 0 }
     state.packs[pack.id] = record
     record.accountingState = pack.state
+    if (record.status === 'done' && !record.delivered) record.status = 'pending'
     if (record.status === 'done' || record.status === 'gave-up') continue
     // Only canonical Fab packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
@@ -91,6 +112,17 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     const source = join(roots.get('fab'), pack.pack)
     const license = classifyPackLicense(ledgerRows.get(key(source)))
     if (license !== 'eligible-private-candidate') { record.status = 'held'; record.reason = license; continue }
+    // A pack already inventoried is re-planned without the engine, so a policy
+    // change unblocks it on the next run and a still-blocked pack costs nothing.
+    if (record.inventory && existsSync(record.inventory)) {
+      Object.assign(record, plan(record.inventory, ledger, source))
+      if (record.exportable === 0) {
+        record.status = 'blocked-dependencies'
+        record.reason = record.heldReasons[0]?.reason ?? 'no static mesh candidates'
+        continue
+      }
+      if (record.status === 'blocked-dependencies') { record.status = 'pending'; record.nextOffset = 0 }
+    }
     if (stop) continue
     if (worked >= maxPacks) { stop = 'pack-limit'; continue }
     if (now() >= deadline) { stop = 'time-limit'; continue }
@@ -99,13 +131,20 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     worked++
     record.status = 'running'; record.attempts++; record.reason = null; save()
     try {
-      if (!record.inventory || !existsSync(record.inventory)) record.inventory = inventory(source, work, editor)
-      save()
+      if (!record.inventory || !existsSync(record.inventory)) {
+        record.inventory = inventory(source, work, editor)
+        Object.assign(record, plan(record.inventory, ledger, source))
+        save()
+        if (record.exportable === 0) {
+          record.status = 'blocked-dependencies'
+          record.reason = record.heldReasons[0]?.reason ?? 'no static mesh candidates'
+          save(); continue
+        }
+      }
       for (;;) {
         const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
           { offset: record.nextOffset, limit: 25, maxWindows: 8 })
         record.delivered = (record.delivered ?? 0) + result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
-        record.held = (record.held ?? 0) + result.held
         if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
         record.nextOffset = result.nextOffset
         save()
@@ -131,8 +170,25 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2)
+    if (args[0] === 'report' && args.length === 2) {
+      const packs = Object.values(readState(realpathSync(resolve(args[1]))).packs)
+      const counts = {}, reasons = new Map()
+      for (const record of packs) {
+        counts[record.status] = (counts[record.status] ?? 0) + 1
+        for (const row of record.heldReasons ?? []) {
+          const entry = reasons.get(row.reason) ?? { objects: 0, packs: 0 }
+          entry.objects += row.objects; entry.packs++; reasons.set(row.reason, entry)
+        }
+      }
+      console.log(JSON.stringify(counts, null, 2))
+      console.table(packs.filter(r => r.inventory).map(r => ({ status: r.status, pack: r.pack.slice(0, 50),
+        exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0 })))
+      console.table([...reasons].sort((a, b) => b[1].objects - a[1].objects).slice(0, 40)
+        .map(([reason, n]) => ({ objects: n.objects, packs: n.packs, reason })))
+      process.exit(0)
+    }
     check(args.length === 5 || args.length === 7,
-      'Usage: node tools/unreal-vault.mjs VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS]')
+      'Usage: node tools/unreal-vault.mjs VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | report WORKSPACE')
     const result = runVault(...args.slice(0, 5), args.length === 7
       ? { maxPacks: Number(args[5]), maxHours: Number(args[6]) } : {})
     console.log(JSON.stringify(result, null, 2))

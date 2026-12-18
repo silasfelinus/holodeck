@@ -407,7 +407,13 @@ are skipped, a stopped pack resumes at its recorded offset, and a pack that
 fails three runs is marked `gave-up` with its last reason, while every other
 pack continues. Before each pack and window the run checks `nvidia-smi`; at or
 above `HOLODECK_GPU_BUSY_PERCENT` (default 60) it stops cleanly so ComfyUI and
-Ollama jobs are never interrupted, and the next run carries on. CinemAI
+Ollama jobs are never interrupted, and the next run carries on. After the
+inventory, each pack is planned without the engine: a pack whose every static
+mesh is held (usually engine references outside the audited allow-list) is
+marked `blocked-dependencies` with its top hold reasons, never `done`, and is
+re-planned for free on later runs so a policy change unblocks it.
+`node .\tools\unreal-vault.mjs report 'D:\holodeck-work'` prints the per-pack
+table and the hold reasons added up across the vault. CinemAI
 project mounts are held until they have a per-mount source. Not yet: resuming
 a half-finished individual item inside a window, and automatic scratch
 reclamation.
