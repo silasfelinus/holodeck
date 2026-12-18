@@ -1,0 +1,3 @@
+# Arcade hall authoring (t-079)
+
+The private client query `?preview=arcade` renders four synthetic cabinets in a retro checkerboard hall. The authoring fixture uses the existing manifestation clearance and swept private navigation helpers. Explicit cabinet inspection supports seated and standing views, keyboard, touch and standard gamepad selection, and releases focus on blur or Back. Unsupported and unavailable states never dispatch a source action. No live game names, scores, account data or launch endpoints are included. Walking is validated in the fixture core; the preview uses fixed inspection views rather than live XR locomotion. Real source games and physical headset acceptance remain t-047.
