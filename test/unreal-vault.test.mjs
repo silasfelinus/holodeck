@@ -12,7 +12,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const fab = join(root, 'fab'), ue = join(root, 'cinemai'), work = join(root, 'work'), priv = join(root, 'private')
   for (const folder of [fab, ue, work, priv]) mkdirSync(folder)
-  for (const pack of ['Good-a1', 'Bad-b2', 'Unlicensed-c3']) put(join(fab, pack, 'Content', pack.split('-')[0], 'Prop.uasset'), pack)
+  for (const pack of ['Good-a1', 'Bad-b2', 'Unlicensed-c3', 'Engine-e5']) put(join(fab, pack, 'Content', pack.split('-')[0], 'Prop.uasset'), pack)
   put(join(ue, 'Content', 'Creatures', 'Dragon.uasset'))
   put(join(fab, 'Walls-d4', 'walls.glb'), 'not inspected')
   const { output } = scanVault(fab, ue, work, { limit: 0 })
@@ -20,7 +20,7 @@ function fixture(t) {
     ueOnly: false, privateProjectUse: true, registryPilot: true,
     entitlement: { kind: 'owner-reviewed-record', reference: 'synthetic fixture record ' + pack } })
   const ledger = join(work, 'ledger.json')
-  writeFileSync(ledger, JSON.stringify({ schemaVersion: 1, packs: [entry('Good-a1'), entry('Bad-b2')] }))
+  writeFileSync(ledger, JSON.stringify({ schemaVersion: 1, packs: [entry('Good-a1'), entry('Bad-b2'), entry('Engine-e5')] }))
   return { fab, work, priv, inventory: output, ledger }
 }
 function fakes(calls) {
@@ -34,6 +34,9 @@ function fakes(calls) {
         : { status: 'end-of-pack', nextOffset: null, held: 0, windows: [{ delivered: 12 }] }
     },
     gpuBusy: () => null,
+    plan: (inv, ledger, source) => source.endsWith('Engine-e5') && !calls.unblocked
+      ? { exportable: 0, held: 46, heldReasons: [{ reason: 'External or unsupported package: /Engine/X', objects: 46 }] }
+      : { exportable: 5, held: 0, heldReasons: [] },
   }
 }
 
@@ -51,6 +54,10 @@ test('one command converts eligible packs, holds the rest and survives a failing
   assert.equal(by('Unlicensed-c3').reason, 'held-license')
   assert.match(by('Creatures').reason, /CinemAI/)
   assert.equal(by('Walls-d4').status, 'not-unreal')
+  // A pack whose every object is held is never called done and never reaches the exporter.
+  assert.equal(by('Engine-e5').status, 'blocked-dependencies')
+  assert.match(by('Engine-e5').reason, /Engine\/X/)
+  assert.equal(calls.windows.filter(([s]) => s.endsWith('Engine-e5')).length, 0)
   // Rerun: finished pack is skipped, the failed one resumes without a new inventory, then gives up.
   for (let i = 1; i < MAX_ATTEMPTS; i++) runVault(inventory, work, 'editor', ledger, priv, {}, fakes(calls))
   const after = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
@@ -58,6 +65,12 @@ test('one command converts eligible packs, holds the rest and survives a failing
   assert.equal(calls.inventory.filter(s => s.endsWith('Good-a1')).length, 1)
   assert.equal(calls.inventory.filter(s => s.endsWith('Bad-b2')).length, 1)
   assert.equal(calls.windows.filter(([s]) => s.endsWith('Good-a1')).length, 2)
+  // After a policy change the blocked pack converts on the next run without a new inventory.
+  calls.unblocked = true
+  runVault(inventory, work, 'editor', ledger, priv, {}, fakes(calls))
+  const final = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  assert.equal(Object.values(final).find(r => r.pack === 'Engine-e5').status, 'done')
+  assert.equal(calls.inventory.filter(s => s.endsWith('Engine-e5')).length, 1)
 })
 
 test('a busy GPU or a spent time budget leaves packs pending for the next run', t => {
