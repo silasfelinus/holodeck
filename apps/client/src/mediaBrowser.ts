@@ -138,6 +138,7 @@ export class MediaBrowser {
     const res = await fetch(access.origin + path, { headers: { Authorization: 'Bearer ' + access.bearer },
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
     if (res.status === 409) throw Object.assign(Error('changed'), { changed: true })
+    if (res.status === 503 && (await res.json().catch(() => ({}))).error === 'indexing') throw Object.assign(Error('indexing'), { indexing: true })
     if (!res.ok) throw Error('Media unavailable')
     return res.json()
   }
@@ -246,7 +247,9 @@ export class MediaBrowser {
   }
 
   private failed(error: unknown) {
-    this.renderEmpty((error as { changed?: boolean })?.changed ? 'The library changed while loading. Choose it again.' : 'That shelf is unavailable right now.')
+    const reason = error as { changed?: boolean; indexing?: boolean }
+    this.renderEmpty(reason?.indexing ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
+      : reason?.changed ? 'The library changed while loading. Choose it again.' : 'That shelf is unavailable right now.')
   }
 
   private say(text: string) { this.status.textContent = text }

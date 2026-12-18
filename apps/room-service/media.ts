@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
-import { MediaRevisionError } from '../../packages/media-catalog/snapshot.ts'
+import { MediaIndexingError, MediaRevisionError } from '../../packages/media-catalog/snapshot.ts'
 
 function json(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
@@ -95,6 +95,7 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         'Accept-Ranges': 'bytes',
       })
     } else if (error instanceof MediaRevisionError) json(res, 409, { error: 'index-changed' })
+    else if (error instanceof MediaIndexingError) json(res, 503, { error: 'indexing' }, { 'Retry-After': '30' })
     else if (error instanceof MediaAccessError) json(res, 403, { error: 'forbidden' })
     else json(res, 503, { error: 'unavailable' })
   }

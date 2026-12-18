@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, readFile, readdir, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -54,6 +54,8 @@ test('provisions config and key once, validates with the room service loader and
     const config = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
     assert.deepEqual(config.roots.map(r => [r.id, r.enabled, r.classification]), [['movies', true, 'reviewed-general'], ['movies-sensual', true, 'reviewed-general'], ['pictures', true, 'reviewed-general']])
     assert.equal(config.snapshotMs, 30 * 60 * 1000)
+    assert.equal(config.indexDir, join(out, 'index'))
+    assert.deepEqual((await readdir(join(out, 'index'))).sort(), ['movies-sensual.index', 'movies.index', 'pictures.index'])
     const again = await run(process.execPath, [tool, '--out', out, '--users', '1,2', '--share', share, '--no-check'])
     assert.match(again.stdout, /kept existing key/)
     assert.deepEqual(await readFile(join(out, 'media-id.key')), key, 'key is never rotated silently')

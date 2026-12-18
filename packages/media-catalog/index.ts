@@ -1,10 +1,10 @@
 // Private, read-only media catalog. No public file URLs or filesystem paths
 // are returned. Provisioned roots and access policy come from trusted config.
-import { createHmac } from 'node:crypto'
-import { lstat, realpath, opendir, open } from 'node:fs/promises'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { lstat, realpath, opendir, open, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises'
 import { constants, type Dirent } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
-import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
+import { MediaSnapshotCache, MediaRevisionError, MediaLibraryIndex } from './snapshot.ts'
 import { readMp3Metadata } from './mp3-metadata.ts'
 import { readFlacMetadata } from './flac-metadata.ts'
 import { readOggMetadata } from './ogg-metadata.ts'
@@ -46,7 +46,7 @@ type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number }
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Concurrent share operations while indexing (directory listings and stats; tag reads).
 const SCAN_IO = 24
@@ -95,6 +95,13 @@ export class PrivateMediaCatalog {
   // cache so a long Sonarr refresh never blocks browsing another library.
   #arrCache?: MediaSnapshotCache<Catalog>
   #posters = new Map<string, { data: Buffer; mime: string }>()
+  // Library mode (indexDir configured): persistent, stale-while-refreshing
+  // indexes. Disk walks and Arr listings queue separately.
+  #indexDir?: string
+  #walkIndex?: MediaLibraryIndex<Catalog>
+  #arrIndex?: MediaLibraryIndex<Catalog>
+  #walkTtl = 86_400_000
+  #arrTtl = 60_000
 
   private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number,
     cache: MediaSnapshotCache<Catalog>) {
@@ -116,6 +123,10 @@ export class PrivateMediaCatalog {
     maxDepth?: number
     snapshotMs?: number
     maxCachedEntries?: number
+    /** Existing private directory outside every root; enables library mode. */
+    indexDir?: string
+    /** How long a walked (non-Arr) index stays fresh in library mode. */
+    walkSnapshotMs?: number
     now?: () => number
     fetch?: typeof fetch
   }) {
@@ -161,18 +172,80 @@ export class PrivateMediaCatalog {
     catalog.#listingTtl = Math.max(1_000, boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000) - 1_000)
     catalog.#arrCache = new MediaSnapshotCache<Catalog>({ ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
       maxEntries: 500_000, now: options.now ?? Date.now })
+    if (options.indexDir !== undefined) {
+      if (typeof options.indexDir !== 'string' || !isAbsolute(options.indexDir)) throw new Error('Invalid private media configuration')
+      const indexDir = await realpath(options.indexDir)
+      if (!(await stat(indexDir)).isDirectory() || roots.some(root => contains(root.canonical, indexDir) || contains(indexDir, root.canonical)))
+        throw new Error('Invalid private media configuration')
+      catalog.#indexDir = indexDir
+      catalog.#arrTtl = boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000)
+      catalog.#walkTtl = boundedInteger(options.walkSnapshotMs ?? 86_400_000, 1_000, 604_800_000)
+      const hooks = { now: catalog.#now, waitMs: 12_000, retryMs: 30_000,
+        load: (id: string) => catalog.#loadIndex(id), save: (id: string, entry: { value: Catalog; builtAt: number }) => catalog.#saveIndex(id, entry) }
+      catalog.#walkIndex = new MediaLibraryIndex<Catalog>(hooks)
+      catalog.#arrIndex = new MediaLibraryIndex<Catalog>(hooks)
+    }
     return catalog
   }
 
   /** Build enabled indexes in the background so the first browse is fast. */
-  async prewarm() {
-    for (const root of this.#roots) {
-      if (!root.enabled || root.classification !== 'reviewed-general') continue
-      try { await this.#scan(root) } catch { /* reported on the next authorized browse */ }
+  async prewarm(only?: string) {
+    const ready = this.#roots.filter(root => root.enabled && root.classification === 'reviewed-general' && (only === undefined || root.id === only))
+    const run = async (roots: Root[]) => {
+      for (const root of roots) try { await this.#scan(root, true) } catch { /* reported on the next authorized browse */ }
     }
+    // Arr listings and disk walks do not wait on each other.
+    await Promise.all([run(ready.filter(root => root.arr)), run(ready.filter(root => !root.arr))])
   }
 
-  #invalidate(root: Root) { (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id) }
+  #invalidate(root: Root) {
+    if (this.#indexDir) (root.arr ? this.#arrIndex! : this.#walkIndex!).invalidate(root.id)
+    else (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id)
+  }
+
+  // A saved index is only trusted for the exact library shape it was built
+  // for: adding a nested library (a new separately granted genre) or changing
+  // kinds must never leave its files listed in the parent from an old file.
+  #shape(root: Root) {
+    const nested = this.#roots.filter(other => other !== root && contains(root.canonical, other.canonical)).map(other => other.canonical).sort()
+    return createHmac('sha256', this.#key).update(JSON.stringify(['library-index-v1', root.id, root.canonical, [...root.kinds].sort(),
+      root.arr?.service ?? null, root.arrBase ?? null, nested, this.#maxDepth])).digest('hex')
+  }
+
+  async #loadIndex(id: string): Promise<{ value: Catalog; builtAt: number } | undefined> {
+    const root = this.#roots.find(row => row.id === id)
+    if (!root || !this.#indexDir) return undefined
+    const file = join(this.#indexDir, id + '.index')
+    const info = await stat(file)
+    if (!info.isFile() || info.size < 66 || info.size > 384 * 1024 ** 2) return undefined
+    const raw = await readFile(file)
+    // First line: HMAC of the rest under the ID key, so only this deployment's own index loads.
+    const claimed = Buffer.from(raw.subarray(0, 64).toString('latin1'), 'hex')
+    const actual = createHmac('sha256', this.#key).update(raw.subarray(65)).digest()
+    if (raw[64] !== 10 || claimed.length !== actual.length || !timingSafeEqual(claimed, actual)) return undefined
+    const data = JSON.parse(raw.subarray(65).toString('utf8'))
+    if (data.shape !== this.#shape(root) || !Array.isArray(data.rows) || !Array.isArray(data.folders) ||
+        typeof data.builtAt !== 'number' || data.rows.length + data.folders.length > this.#maxEntries + 1) return undefined
+    const rows = data.rows as Indexed[]
+    return { builtAt: data.builtAt, value: { items: rows.map(row => row.item), byId: new Map(rows.map(row => [row.item.id, row])),
+      folders: data.folders, folderPaths: new Map(data.folderPaths), covers: new Map(data.covers),
+      revision: data.revision, visited: data.visited, skipped: data.skipped } }
+  }
+
+  async #saveIndex(id: string, entry: { value: Catalog; builtAt: number }) {
+    const root = this.#roots.find(row => row.id === id)
+    if (!root || !this.#indexDir) return
+    const value = entry.value
+    const body = Buffer.from(JSON.stringify({ shape: this.#shape(root), builtAt: entry.builtAt, revision: value.revision,
+      visited: value.visited, skipped: value.skipped, folders: value.folders, folderPaths: [...value.folderPaths],
+      covers: [...value.covers], rows: [...value.byId.values()] }))
+    const mac = createHmac('sha256', this.#key).update(body).digest('hex')
+    const file = join(this.#indexDir, id + '.index'), temp = file + '.tmp-' + process.pid
+    try {
+      await writeFile(temp, Buffer.concat([Buffer.from(mac + '\n', 'latin1'), body]), { flag: 'w', mode: 0o600 })
+      await rename(temp, file)
+    } catch (error) { await unlink(temp).catch(() => {}); throw error }
+  }
 
   // One Radarr/Sonarr listing serves every library mapped onto it (Movies and
   // its separately granted genre libraries), refreshed with the snapshot TTL.
@@ -307,11 +380,18 @@ export class PrivateMediaCatalog {
     return canonical
   }
 
-  async #scan(root: Root): Promise<Catalog> {
+  async #scan(root: Root, wait = false): Promise<Catalog> {
     try { await this.#verifyPath(root, root.canonical) }
-    catch { this.#invalidate(root); forbidden() }
+    catch { if (!this.#indexDir) this.#invalidate(root); forbidden() }
+    if (this.#indexDir) return root.arr
+      ? this.#arrIndex!.get(root.id, () => this.#arrCatalog(root), this.#arrTtl, wait)
+      : this.#walkIndex!.get(root.id, () => this.#walkCatalog(root), this.#walkTtl, wait)
     if (root.arr) return this.#arrCache!.get(root.id, () => this.#arrCatalog(root))
-    return this.#cache.get(root.id, async () => {
+    return this.#cache.get(root.id, () => this.#walkCatalog(root))
+  }
+
+  async #walkCatalog(root: Root): Promise<Catalog> {
+    {
       const folders = new Map<string, Folder>()
       const folderPaths = new Map<string, string>()
       const items: Indexed[] = []
@@ -388,10 +468,21 @@ export class PrivateMediaCatalog {
       // Optional tag indexing has an independent I/O ceiling (reserved per
       // file, so concurrent readers never exceed it). Missing tags are not
       // errors and never turn a filename into claimed metadata.
-      let tagBudget = 64 * 1024 ** 2, tagFiles = 0, next = 0
-      const tagged = items.filter(row => row.item.kind === 'audio' && ['.mp3', '.flac', '.ogg', '.opus', '.m4a', '.m4b'].includes(extname(row.relativePath).toLowerCase()))
+      // In library mode an unchanged file keeps the tags read last time, and
+      // the ceiling covers a whole large music library across refreshes.
+      const previous = this.#walkIndex?.peek(root.id)
+      const tagLimit = this.#indexDir ? this.#maxEntries : 16000
+      let tagBudget = (this.#indexDir ? 512 : 64) * 1024 ** 2, tagFiles = 0, next = 0
+      const tagged = items.filter(row => {
+        if (row.item.kind !== 'audio' || !['.mp3', '.flac', '.ogg', '.opus', '.m4a', '.m4b'].includes(extname(row.relativePath).toLowerCase())) return false
+        const before = previous?.byId.get(row.item.id)
+        if (!before?.tagged || before.dev !== row.dev || before.ino !== row.ino || before.mtimeMs !== row.mtimeMs || before.item.bytes !== row.item.bytes) return true
+        if (before.item.metadata) row.item.metadata = before.item.metadata
+        row.tagged = true
+        return false
+      })
       const tagWorker = async () => {
-        while (next < tagged.length && tagFiles < 16000 && tagBudget >= 138) {
+        while (next < tagged.length && tagFiles < tagLimit && tagBudget >= 138) {
           const row = tagged[next++]!
           tagFiles++
           const reserve = Math.min(tagBudget, 4 * 1024 ** 2)
@@ -414,6 +505,7 @@ export class PrivateMediaCatalog {
               await this.#verifyPath(root, target)
               if (!same(await lstat(target))) forbidden()
               if (result.metadata) row.item.metadata = result.metadata
+              row.tagged = true
             } finally { await handle.close() }
           } finally { tagBudget += reserve - Math.min(reserve, used) }
         }
@@ -425,7 +517,7 @@ export class PrivateMediaCatalog {
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
       return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
         folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1, skipped }
-    })
+    }
   }
 
   #musicGroup(root: Root, item: Item, by: GroupBy) {

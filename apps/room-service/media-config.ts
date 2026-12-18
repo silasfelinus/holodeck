@@ -62,7 +62,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
     try {
       if (key.data.length !== 32 || configuration.canonical === key.canonical) invalid()
       const value = record(JSON.parse(configuration.data.toString('utf8')))
-      keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries'],
+      keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries', 'indexDir', 'walkSnapshotMs'],
         ['schemaVersion', 'roots'])
       if (value.schemaVersion !== 1 || !Array.isArray(value.roots) || value.roots.length > 32) invalid()
       const keyFiles: string[] = []
@@ -91,6 +91,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
             contains(canonical, configuration.canonical) || contains(canonical, key.canonical) ||
             contains(canonical, room) || contains(room, canonical)) invalid()
       }
+      if (value.indexDir !== undefined && (typeof value.indexDir !== 'string' || !isAbsolute(value.indexDir))) invalid()
       const number = (name: string): number | undefined => {
         const n = value[name]
         if (n === undefined) return undefined
@@ -99,7 +100,8 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       }
       return await PrivateMediaCatalog.create({ identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
-        snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries') })
+        snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
+        indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') })
     } finally { key.data.fill(0); configuration.data.fill(0) }
   } catch { return invalid() } // no raw paths or configuration values in errors
 }

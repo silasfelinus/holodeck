@@ -84,6 +84,31 @@ reads run six at a time. The same checks still run on every entry (no
 symlinks or junctions, no hard links, size limits, names the share can't
 resolve are skipped and counted).
 
+### Saved indexes (library mode)
+
+Measured on Ferngrotto over Tailscale, 2026-12-18: Movies (Radarr) 15 s,
+Television (Sonarr, 126,000 episodes) 90 s, but the walked libraries took
+14 min (Photos), 26 min (Kind Robots art) and 33 min (Music). So the tool
+writes `indexDir` (`<out>\index`) into the config, which turns on library
+mode in the room service:
+
+- each library's index is saved there (`<library>.index`, signed with the ID
+  key, relative paths only) and loaded at startup, so a restart does not walk
+  anything again;
+- a stale index keeps being served while one refresh at a time runs in the
+  background: walked libraries once a day (`walkSnapshotMs`), Radarr/Sonarr
+  every 30 minutes (`snapshotMs`), and only when someone is browsing;
+- a refresh keeps the tags of unchanged audio files, so only new music is read;
+- a library with no index yet answers "still being indexed" instead of
+  hanging;
+- a saved index is ignored if it was altered or if the library layout changed
+  (for example a new separately granted folder inside it).
+
+Authorization is still checked on every request and every file is still
+verified on every read, so a stale listing can only name a file that then
+refuses to open. Without `indexDir` the catalog keeps its strict
+never-serve-expired cache.
+
 ### Mature audio (opt-in)
 
 Owner direction 2026-12-18: the mature audio stories in
