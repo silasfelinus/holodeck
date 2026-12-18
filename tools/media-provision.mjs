@@ -41,7 +41,7 @@ export const PERSONAL = [
   { id: 'personal-graphic-novels', label: 'Personal · Graphic novels', match: /^graphicnovels?$/, kinds: ['image'] },
   { id: 'personal-graphic-archive', label: 'Personal · Graphic archive', match: /^graphicarchives?$/, kinds: ['image'] },
   { id: 'personal-nhent', label: 'Personal · nhent', match: /^nhent(ai)?$/, kinds: ['image'], alsoAtShareRoot: true },
-  { id: 'personal-3d', label: 'Personal · 3D video', match: /^3d$/, kinds: ['video'], video: true },
+  { id: 'personal-3d', label: 'Personal · 3D video', match: /^(3d|vr)$/, kinds: ['video'], video: true },
   { id: 'personal-vids', label: 'Personal · Vids', match: /^vids?$/, kinds: ['video'], video: true },
   { id: 'personal-hentai', label: 'Personal · Hentai', match: /^hentai$/, kinds: ['video'], video: true },
   { id: 'personal-mega-hentai', label: 'Personal · Mega Hentai', match: /^megahentai$/, kinds: ['video'], video: true },

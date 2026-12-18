@@ -50,12 +50,13 @@ public static class HolodeckProcessEnvironment {
 
 $all = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'")
 if ($ProcessId) { $candidates = @($all | Where-Object { $_.ProcessId -eq $ProcessId }) }
-else { $candidates = @($all | Where-Object { $_.CommandLine -match 'main\.ts' -or $_.CommandLine -match 'room-service' }) }
+# Every node process is checked: under pm2 the command line names pm2, not the room service.
+else { $candidates = $all }
 
 $found = @()
 foreach ($process in $candidates) {
   try { $block = [HolodeckProcessEnvironment]::Read([int]$process.ProcessId) }
-  catch { Write-Host ("PID " + $process.ProcessId + ": " + $_.Exception.Message); continue }
+  catch { if ($ProcessId) { Write-Host ("PID " + $process.ProcessId + ": " + $_.Exception.Message) }; continue }
   $settings = [ordered]@{}
   foreach ($line in ($block -split "`0")) {
     if ($line -match '^(HOLODECK_[A-Z0-9_]+)=(.*)$') { $settings[$Matches[1]] = $Matches[2] }
@@ -68,7 +69,12 @@ if (-not $found.Count) {
   Write-Host 'No running room service found (a node process with HOLODECK_ROOT set).'
   Write-Host 'Node processes on this machine:'
   foreach ($process in $all) { Write-Host ("  PID " + $process.ProcessId + "  started " + $process.CreationDate + "  " + $process.CommandLine) }
-  Write-Host 'If one of these is the room service, rerun with -ProcessId <PID>.'
+  Write-Host 'None of them has room service settings, so the room service is not running.'
+  if (Get-Command pm2 -ErrorAction SilentlyContinue) { Write-Host 'pm2 apps:'; & pm2 ls --no-color | Out-Host }
+  $roomRoots = @(Get-ChildItem -Path 'D:\', $env:USERPROFILE -Directory -Depth 2 -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'holodeck' -and $_.FullName -notmatch 'holodeck-media|\\code\\' } | Select-Object -First 8)
+  foreach ($folder in $roomRoots) { Write-Host ('Possible room storage: ' + $folder.FullName) }
+  $certs = @(Get-ChildItem -Path 'D:\', $env:USERPROFILE -Include '*.pem', '*.crt', '*.key' -File -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'node_modules|\\\.git\\|AppData|holodeck-media' } | Select-Object -First 20)
+  foreach ($file in $certs) { Write-Host ('Possible TLS file: ' + $file.FullName) }
   $history = (Get-PSReadLineOption -ErrorAction SilentlyContinue).HistorySavePath
   if ($history -and (Test-Path $history)) {
     $lines = @(Select-String -Path $history -Pattern 'HOLODECK_(ROOT|ORIGINS|TLS|HOST|PORT)' | Select-Object -Last 12)
