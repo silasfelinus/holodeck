@@ -44,7 +44,7 @@ type Folder = { id: string; name: string; parentId: string | null; poster?: bool
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number; covers: Map<string, number> }
+  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number }
 type Root = RootConfig & { canonical: string; arrBase?: string }
@@ -194,6 +194,7 @@ export class PrivateMediaCatalog {
   async #arrCatalog(root: Root): Promise<Catalog> {
     const listed = await this.#listing(root)
     const folders = new Map<string, Folder>(), folderPaths = new Map<string, string>(), covers = new Map<string, number>()
+    let skipped = 0
     const folderFor = (path: string): string => {
       const id = this.#id(root, 'folder', path)
       if (!folders.has(id)) {
@@ -211,9 +212,9 @@ export class PrivateMediaCatalog {
       if (!contains(root.canonical, target) || this.#nestedBoundary(root, target)) continue
       const rel = relative(root.canonical, target).split(sep).join('/')
       const parts = rel.split('/')
-      if (!rel || parts.some(part => !part || deniedName(part)) || parts.length > this.#maxDepth + 1) continue
+      if (!rel || parts.some(part => !part || deniedName(part)) || parts.length > this.#maxDepth + 1) { skipped++; continue }
       const kind = formats[extname(rel).toLowerCase()]
-      if (!kind || !root.kinds.includes(kind) || file.size > bytesLimit[kind]) continue
+      if (!kind || !root.kinds.includes(kind) || file.size > bytesLimit[kind]) { skipped++; continue }
       const directory = parts.slice(0, -1).join('/')
       const folder = folderFor(directory)
       // A film's own folder and a series folder show that title's poster.
@@ -235,7 +236,7 @@ export class PrivateMediaCatalog {
     const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, 'arr', sortedFolders]))
     for (const row of items) digest.update(JSON.stringify([row.item, row.cover]))
     return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers,
-      folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size }
+      folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size, skipped }
   }
 
   /** Poster for an Arr-backed film/episode or film/series folder, proxied from Radarr/Sonarr. */
@@ -311,7 +312,14 @@ export class PrivateMediaCatalog {
       const folders = new Map<string, Folder>()
       const folderPaths = new Map<string, string>()
       const items: Indexed[] = []
-      let visited = 0
+      let visited = 0, skipped = 0
+      const verified = async (target: string) => {
+        try { await this.#verifyPath(root, target); return true }
+        catch (error) {
+          if (!(error instanceof MediaAccessError) && (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+          skipped++; return false
+        }
+      }
       const walk = async (directory: string, depth: number, parentId: string | null) => {
         await this.#verifyPath(root, directory)
         const folderPath = relative(root.canonical, directory).split(sep).join('/')
@@ -324,17 +332,23 @@ export class PrivateMediaCatalog {
           if (deniedName(entry.name) || entry.isSymbolicLink()) continue
           const target = join(directory, entry.name)
           if (this.#nestedBoundary(root, target)) continue
-          const info = await lstat(target)
+          // An entry the share cannot name back to itself (Samba 8.3 mangling of
+          // a trailing space or reserved character, or a vanished file) is
+          // skipped and counted, never followed; one bad name must not take
+          // the whole library offline.
+          let info
+          try { info = await lstat(target) } catch { skipped++; continue }
           if (info.isSymbolicLink()) continue
           if (info.isDirectory()) {
             if (depth >= this.#maxDepth) throw new Error('Media catalog exceeds nesting limit')
+            if (!await verified(target)) continue
             await walk(target, depth + 1, folderId)
             continue
           }
           const kind = formats[extname(entry.name).toLowerCase()]
           if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
               info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) continue
-          await this.#verifyPath(root, target)
+          if (!await verified(target)) continue
           const rel = relative(root.canonical, target).split(sep).join('/')
           items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
             folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath,
@@ -374,7 +388,7 @@ export class PrivateMediaCatalog {
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
       return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
-        folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1 }
+        folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1, skipped }
     })
   }
 
