@@ -411,3 +411,23 @@ Ollama jobs are never interrupted, and the next run carries on. CinemAI
 project mounts are held until they have a per-mount source. Not yet: resuming
 a half-finished individual item inside a window, and automatic scratch
 reclamation.
+
+
+## Pack ledger from one owner attestation (t-088)
+
+Ferngrotto has no machine-readable Fab purchase records (no Epic launcher
+install manifests, no licence sidecars in the downloads), so the ledger comes
+from one owner statement covering the whole vault instead of a prompt per pack:
+
+~~~powershell
+node .\tools\fab-ledger.mjs 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work\fab-entitlements.json' fab-standard-personal 'Your name'
+~~~
+
+Running it is the attestation that every pack under the Fab root came from
+your own Fab library under that license, for private household use. One entry
+per Fab pack with a single `Content/<mount>`. Epic's Unreal-Engine-only
+releases (Paragon, Infinity Blade, the Automotive samples) are written as
+`ueOnly: true` and blocked; packs with their own licence file (Synty POLYGON)
+are held. Add more with `--ue-only "Name*;Other*"` or `--own-terms "Name*"`.
+Packs without a single mount are listed as skipped. The ledger is never
+overwritten; write a new file to change it. AI use stays not authorized.
