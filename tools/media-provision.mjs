@@ -236,6 +236,11 @@ async function main() {
   }
   const { config, skipped } = await buildConfig(options, undefined, arr)
   config.snapshotMs = 30 * 60 * 1000
+  // Indexes are saved here so the room service starts with them and only
+  // refreshes in the background (walked libraries daily, Radarr/Sonarr half-hourly).
+  config.indexDir = join(out, 'index')
+  config.walkSnapshotMs = 24 * 60 * 60 * 1000
+  await mkdir(config.indexDir, { recursive: true })
   if (!config.roots.length) throw new Error('None of the Alexandria library folders are reachable under ' + options.share)
   for (const root of config.roots) if (inside(await realpath(root.root), out)) throw new Error('--out must not be inside ' + root.label)
   const configPath = join(out, 'media-config.json'), keyPath = join(out, 'media-id.key')
@@ -261,8 +266,9 @@ async function main() {
   if (adults.length) console.log('Separate adult genre libraries: ' + adults.map(root => root.label).join(', '))
   if (options.check) for (const root of config.roots.filter(root => root.enabled)) {
     const started = Date.now()
-    console.log('  ' + root.label.padEnd(28) + 'indexing… (large libraries over Tailscale can take minutes)')
+    console.log('  ' + root.label.padEnd(28) + 'indexing… (a saved index is reused; a first walk of a big library over Tailscale takes minutes)')
     try {
+      await catalog.prewarm(root.id)
       const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check:' + root.allowedUserIds[0], root.id, { kind, limit: 1 })).total]))
       console.log('  ' + root.label.padEnd(28) + counts.map(([kind, n]) => n + ' ' + kind).join(', ') + ' · indexed in ' + ((Date.now() - started) / 1000).toFixed(1) + 's')
     } catch (error) {
@@ -271,11 +277,12 @@ async function main() {
         '\n' + ' '.repeat(18) + 'run: node tools/media-provision.mjs --diagnose ' + root.root)
     }
   }
+  console.log('Indexes saved in ' + config.indexDir + '; the room service starts from them and refreshes in the background.')
   console.log('Set on the room service, then restart it:')
   console.log('  HOLODECK_MEDIA_CONFIG=' + configPath)
   console.log('  HOLODECK_MEDIA_ID_KEY_FILE=' + keyPath)
 }
 
 if (import.meta.url === new URL(process.argv[1] ?? '', 'file:').href || process.argv[1]?.endsWith('media-provision.mjs')) {
-  main().catch(error => { console.error('media-provision: ' + (error instanceof Error ? error.message : error)); process.exit(1) })
+  main().catch(error => { console.error('media-provision: ' + (error instanceof Error ? error.message : error)); process.exitCode = 1 })
 }

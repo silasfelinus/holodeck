@@ -56,3 +56,74 @@ export class MediaSnapshotCache<T extends Snapshot> {
     return flight.promise
   }
 }
+
+// Library mode: an operator-enabled persistent index for libraries too large
+// to rebuild on demand (tens of thousands of files over a network share).
+// A stale snapshot keeps being served while one refresh at a time runs in the
+// background, and snapshots survive restarts through the load/save hooks.
+// Authorization and per-read file verification are unchanged, so a stale
+// listing can only name a file that then fails closed when read.
+export class MediaIndexingError extends Error {
+  constructor() { super('Media library is still being indexed') }
+}
+type Stored<T> = { value: T; builtAt: number }
+type LibraryOptions<T> = {
+  now: () => number; waitMs: number; retryMs: number
+  load?: (id: string) => Promise<Stored<T> | undefined>
+  save?: (id: string, entry: Stored<T>) => Promise<void>
+}
+export class MediaLibraryIndex<T> {
+  #values = new Map<string, Stored<T>>()
+  #loads = new Map<string, Promise<void>>()
+  #flights = new Map<string, Promise<T>>()
+  #failed = new Map<string, { until: number; error: unknown }>()
+  #queue: Promise<unknown> = Promise.resolve()
+  #options: LibraryOptions<T>
+  constructor(options: LibraryOptions<T>) { this.#options = options }
+  /** The snapshot currently held, fresh or stale. */
+  peek(id: string) { return this.#values.get(id)?.value }
+  /** Mark stale: the next request refreshes in the background. */
+  invalidate(id: string) { const entry = this.#values.get(id); if (entry) entry.builtAt = -Infinity }
+  async get(id: string, build: () => Promise<T>, ttlMs: number, wait = false): Promise<T> {
+    let load = this.#loads.get(id)
+    if (!load) {
+      load = (async () => {
+        const stored = await this.#options.load?.(id).catch(() => undefined)
+        if (stored && !this.#values.has(id)) this.#values.set(id, stored)
+      })()
+      this.#loads.set(id, load)
+    }
+    await load
+    const now = this.#options.now()
+    const entry = this.#values.get(id)
+    if (entry && now - entry.builtAt < ttlMs) return entry.value
+    const failed = this.#failed.get(id)
+    if (failed && failed.until > now) { if (entry) return entry.value; throw failed.error }
+    const flight = this.#refresh(id, build)
+    flight.catch(() => {})
+    if (entry) return entry.value
+    if (wait) return flight
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([flight, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new MediaIndexingError()), this.#options.waitMs)
+      })])
+    } finally { clearTimeout(timer) }
+  }
+  #refresh(id: string, build: () => Promise<T>) {
+    const running = this.#flights.get(id)
+    if (running) return running
+    const flight = this.#queue.then(build).then(async value => {
+      const entry = { value, builtAt: this.#options.now() }
+      this.#values.set(id, entry); this.#failed.delete(id)
+      await this.#options.save?.(id, entry).catch(() => {})
+      return value
+    }, error => {
+      this.#failed.set(id, { until: this.#options.now() + this.#options.retryMs, error })
+      throw error
+    }).finally(() => { this.#flights.delete(id) })
+    this.#queue = flight.catch(() => {})
+    this.#flights.set(id, flight)
+    return flight
+  }
+}
