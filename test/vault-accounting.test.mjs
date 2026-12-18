@@ -66,3 +66,18 @@ test('zero-byte files mark a pack incomplete and malformed reports are refused',
   assert.match(pack.reasons.join(' '), /zero-byte/)
   assert.throws(() => accountVault({ schemaVersion: 2 }), /inventory report/)
 })
+
+test('a shared generic mount folder is not a version relation', t => {
+  const { fab, ue, work } = vault(t)
+  put(join(fab, 'Post Office-aa', 'Content', 'Fab', 'PostOffice', 'Desk.uasset'))
+  put(join(fab, 'Temple Ruins-bb', 'Content', 'Fab', 'Temple', 'Pillar.uasset'))
+  put(join(fab, 'Temple Ruins v2-cc', 'Content', 'Fab', 'Temple', 'Pillar.uasset'), 'newer bytes')
+  const packs = accountVault(scanVault(fab, ue, work, { limit: 0 }).report).packs
+  const state = pack => packs.find(p => p.pack === pack)
+  assert.equal(state('Post Office-aa').relatedTo, null)
+  const temples = [state('Temple Ruins-bb'), state('Temple Ruins v2-cc')]
+  assert.deepEqual(temples.map(p => p.state).sort(), ['needs-unreal', 'version-variant'])
+  const variant = temples.find(p => p.state === 'version-variant')
+  assert.match(variant.relatedTo, /^fab:Temple Ruins/)
+  assert.notEqual(variant.relatedTo, 'fab:' + variant.pack)
+})

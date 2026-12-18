@@ -38,7 +38,7 @@ type Folder = { id: string; name: string; parentId: string | null }
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number }
+  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number }
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
 type Root = RootConfig & { canonical: string }
 const formats: Record<string, Kind> = {
@@ -184,7 +184,14 @@ export class PrivateMediaCatalog {
       const folders = new Map<string, Folder>()
       const folderPaths = new Map<string, string>()
       const items: Indexed[] = []
-      let visited = 0
+      let visited = 0, skipped = 0
+      const verified = async (target: string) => {
+        try { await this.#verifyPath(root, target); return true }
+        catch (error) {
+          if (!(error instanceof MediaAccessError) && (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+          skipped++; return false
+        }
+      }
       const walk = async (directory: string, depth: number, parentId: string | null) => {
         await this.#verifyPath(root, directory)
         const folderPath = relative(root.canonical, directory).split(sep).join('/')
@@ -197,17 +204,23 @@ export class PrivateMediaCatalog {
           if (deniedName(entry.name) || entry.isSymbolicLink()) continue
           const target = join(directory, entry.name)
           if (this.#nestedBoundary(root, target)) continue
-          const info = await lstat(target)
+          // An entry the share cannot name back to itself (Samba 8.3 mangling of
+          // a trailing space or reserved character, or a vanished file) is
+          // skipped and counted, never followed; one bad name must not take
+          // the whole library offline.
+          let info
+          try { info = await lstat(target) } catch { skipped++; continue }
           if (info.isSymbolicLink()) continue
           if (info.isDirectory()) {
             if (depth >= this.#maxDepth) throw new Error('Media catalog exceeds nesting limit')
+            if (!await verified(target)) continue
             await walk(target, depth + 1, folderId)
             continue
           }
           const kind = formats[extname(entry.name).toLowerCase()]
           if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
               info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) continue
-          await this.#verifyPath(root, target)
+          if (!await verified(target)) continue
           const rel = relative(root.canonical, target).split(sep).join('/')
           items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
             folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath,
@@ -247,7 +260,7 @@ export class PrivateMediaCatalog {
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
       return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])),
-        folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1 }
+        folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1, skipped }
     })
   }
 

@@ -187,7 +187,7 @@ prints one row per pack (Conductor t-087). Every pack gets a stable id and
 exactly one state: `incomplete` (Unreal sidecars without their package, or
 zero-byte files), `duplicate` (same Unreal mount and identical bytes as an
 earlier pack; Fab downloads are the canonical copy over CinemAI), and
-`version-variant` (same mount, different files), then `portable-ready`, `needs-unreal`,
+`version-variant` (same mount and at least half the same files, different bytes; a shared generic folder such as `Content/Fab` alone is not a match), then `portable-ready`, `needs-unreal`,
 `needs-blender`, `archive-only`, `textures-only` or `empty`. The state is
 rights-neutral: license stays `unreviewed` until the entitlement ledger
 (t-088) decides it. To re-account an existing inventory without rescanning:
