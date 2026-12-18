@@ -1099,6 +1099,55 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
   }
   console.log('PASS shared room disconnect clears private scene and restart reconnect restores latest revision')
+
+  // Quest 3 (owner note 2026-12-18): a second emulated headset with Touch Plus
+  // controllers joins the same room alongside the Quest 2 client.
+  const quest3Context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await quest3Context.route('**/*', route => {
+    if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
+    return route.abort()
+  })
+  await quest3Context.addInitScript({ content: bundle + `
+    ;(() => {
+      const device = new IWER.XRDevice(IWER.metaQuest3)
+      device.stereoEnabled = true
+      device.installRuntime({ forceInstall: true })
+      window.__holodeckTestDevice = device
+      const requestSession = navigator.xr.requestSession.bind(navigator.xr)
+      navigator.xr.requestSession = async (...args) => {
+        const session = await requestSession(...args)
+        if (args[0] === 'immersive-vr') window.__holodeckTestSession = session
+        return session
+      }
+    })()
+  ` })
+  const quest3Page = await quest3Context.newPage()
+  const quest3Errors = []
+  quest3Page.on('pageerror', error => quest3Errors.push(error.message))
+  await quest3Page.goto(origin, { waitUntil: 'load' })
+  await quest3Page.locator('.connection summary').click()
+  await quest3Page.locator('#room-endpoint').fill(roomOrigin)
+  await quest3Page.locator('#room-id').fill(ROOM)
+  await quest3Page.locator('#session-token').fill('mock.jwt.viewer')
+  await quest3Page.getByRole('button', { name: 'Join room', exact: true }).click()
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
+  assert.equal(await quest3Page.locator('#session-token').inputValue(), '')
+  await quest3Page.locator('.connection summary').click()
+  await quest3Page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
+  await quest3Page.locator('#enter').click()
+  await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
+  await quest3Page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2')
+  assert.deepEqual(await quest3Page.evaluate(() =>
+    Array.from(window.__holodeckTestSession.inputSources, source => source.profiles[0]).sort()),
+  ['meta-quest-touch-plus', 'meta-quest-touch-plus'])
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.remotePlayers) >= 2)
+  await quest3Page.evaluate(() => window.__holodeckTestSession.end())
+  await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
+  assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')
+  assert.deepEqual(quest3Errors, [])
+  await quest3Context.close()
+  console.log('PASS emulated Quest 3 joins beside Quest 2, renders immersive with Touch Plus hands and exits cleanly')
   assert.deepEqual(errors, [])
   assert.deepEqual(xrErrors, [])
   await context.close()
