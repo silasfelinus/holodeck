@@ -64,14 +64,26 @@ export function accountVault(report) {
   // Canonical copy: Fab downloads first (they are the acquired source), then path order.
   const ordered = [...packs.values()].sort((a, b) =>
     (a.root === 'fab' ? 0 : 1) - (b.root === 'fab' ? 0 : 1) || a.pack.localeCompare(b.pack))
+  // A shared mount folder name alone is not a relation: many Fab packs install
+  // under the same generic folder (Content/Fab/...). Packs are related only when
+  // at least half of the smaller pack's mount-relative files also exist in the other.
+  for (const entry of ordered)
+    entry.paths = new Set(entry.rows.filter(r => r.mount).map(r => (r.mount + '/' + r.inner).toLowerCase()))
   const byMount = new Map()
   for (const entry of ordered) {
     for (const mount of entry.mounts) {
-      const first = byMount.get(mount.toLowerCase())
-      if (!first) { byMount.set(mount.toLowerCase(), entry); continue }
-      if (entry.relatedTo) continue
-      entry.relatedTo = first.root + ':' + first.pack
-      entry.sameContent = entry.signature !== null && entry.signature === first.signature
+      const earlier = byMount.get(mount.toLowerCase()) ?? []
+      if (!entry.relatedTo) {
+        for (const first of earlier) {
+          let shared = 0
+          for (const path of entry.paths) if (first.paths.has(path)) shared++
+          if (shared * 2 < Math.min(entry.paths.size, first.paths.size)) continue
+          entry.relatedTo = first.root + ':' + first.pack
+          entry.sameContent = entry.signature !== null && entry.signature === first.signature
+          break
+        }
+      }
+      earlier.push(entry); byMount.set(mount.toLowerCase(), earlier)
     }
   }
   const result = ordered.map(entry => {
