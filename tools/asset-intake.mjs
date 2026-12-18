@@ -4,6 +4,7 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { inspectFile } from './inspect-glb.mjs'
+import { printAccounting, writeAccounting } from './vault-accounting.mjs'
 
 const formats = new Map(Object.entries({
   '.glb': 'portable-glb', '.gltf': 'portable-gltf', '.fbx': 'blender-candidate',
@@ -200,11 +201,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [mode, a, b, c, d] = process.argv.slice(2)
     if (mode === 'scan' && a && b && c && process.argv.length <= 7) {
       const { output, report } = scanVault(a, b, c, { limit: d === undefined ? 25 : Number(d) })
-      console.table(report.packs.map(p => ({ root: p.root, pack: p.pack, files: p.files,
-        MiB: Math.round(p.bytes / 1024 ** 2), GLB: p.formats['portable-glb'] ?? 0,
-        UE: p.formats['unreal-package'] ?? 0 })))
       console.log(JSON.stringify(report.counts, null, 2))
       console.log('Private inventory:', output)
+      const accounting = writeAccounting(report, dirname(output))
+      printAccounting(accounting.accounting)
+      console.log('Private accounting:', accounting.output)
     } else if (mode === 'stage-glb' && a && b && c && process.argv.length === 6) {
       console.log(JSON.stringify(stageReviewedGlb(a, b, c), null, 2))
     } else throw Error('Usage: node tools/asset-intake.mjs scan FAB CINEMAI WORKSPACE [GLB_LIMIT] | stage-glb INVENTORY REVIEW WORKSPACE')
