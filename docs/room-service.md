@@ -25,6 +25,21 @@ actual Ferngrotto root and headset reachability are deployment/playtest checks,
 not asserted by CI. Back up committed snapshots; stop with SIGINT/SIGTERM.
 Restart invalidates all tickets and sessions but preserves room versions.
 
+### Recovering a hand-started service (Windows)
+
+If the service was started by hand and the command is lost, read the settings
+back from the running process and write a start script from them:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\room-service-settings.ps1 -Out D:\holodeck-media
+```
+
+It prints the process, its listening address and its `HOLODECK_*` settings,
+then writes `start-room-service.cmd` and a pm2 file (`holodeck-room.config.cjs`)
+to that folder, adding the media settings when `media-config.json` and
+`media-id.key` are there. It stops and starts nothing; it prints the
+switch-over command. Not covered by CI (Windows only).
+
 ## Protocol v1
 
 - GET /health returns only readiness and protocol version.
