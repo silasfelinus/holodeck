@@ -120,9 +120,26 @@ library. It exists only when you name who may hear it:
 ```
 
 The tool finds it at `\\<host>\personal\silas\literotica` (next to the `pc`
-share; override with `--personal-share`). Only that folder is configured.
-Every other personal folder (videos, the graphic archive and novels) and
-`kindrobots/private` stay out.
+share; override with `--personal-share`).
+
+### Personal libraries (opt-in)
+
+Owner direction 2026-12-18: the owner's own adult folders under
+`personal/silas` are supported, each as its own library, only for the users
+named with:
+
+```
+--personal-users silasfelinus
+```
+
+Image libraries: graphic novels, graphic archive, nhent. Video libraries, from
+the personal video folder: 3D, vids, hentai, Mega Hentai, arthouse, iPhone,
+parody. Folder names are matched loosely (case, spaces, plurals); the tool
+prints the folder each library resolved to, any it did not find, and any other
+folder in the personal video folder that it left alone. Without the flag
+nothing personal is configured, and nobody listed only in `--users` can see
+these. `kindrobots/private` is not configured. 3D files play as flat
+side-by-side video for now.
 
 ### Adult genre libraries
 
@@ -131,9 +148,7 @@ Owner direction 2026-12-18: `movies/sensual`, `movies/animation_mature`,
 Each becomes its own library (**Movies · Sensual**, **Movies · Mature
 animation**, **Movies · Cinemax**, **Movies · B-movies**), granted only to the
 listed adults. Those folders are left out of **Movies**, so a child account
-added to Movies later never sees them. Personal folders (`personal/…`, the
-graphic archive and novels, `kindrobots/private`) are never configured by this
-tool.
+added to Movies later never sees them.
 
 Then set `HOLODECK_MEDIA_CONFIG` and `HOLODECK_MEDIA_ID_KEY_FILE` to the two
 printed paths on the room service and restart it. TLS must already be

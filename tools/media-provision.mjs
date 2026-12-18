@@ -9,7 +9,7 @@
 //   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --share \\192.168.7.172\pc --only movies,tv,pictures
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { loadMediaCatalog } from '../apps/room-service/media-config.ts'
@@ -19,7 +19,7 @@ import { loadMediaCatalog } from '../apps/room-service/media-config.ts'
 // Owner direction 2026-12-18: the mature genre folders inside movies/ are
 // adult art films, not pornography. Each is its own library granted only to
 // the listed adults, so a future child account added to Movies never sees
-// them. Personal folders (pornography) are never configured here.
+// them. Personal folders are separate opt-in libraries (--personal-users).
 export const ALEXANDRIA_LIBRARIES = [
   { id: 'movies', label: 'Movies', folder: ['movies'], kinds: ['video'], arr: 'radarr',
     adult: [['sensual', 'Sensual'], ['animation_mature', 'Mature animation'], ['cinemax', 'Cinemax'], ['b-movie', 'B-movies']] },
@@ -32,8 +32,43 @@ export const ALEXANDRIA_LIBRARIES = [
 
 // Owner direction 2026-12-18: mature audio stories in personal/silas/literotica
 // are supported, but as their own library that exists only when the operator
-// names who may hear it (--literotica-users). Nothing else under personal/ is
-// ever configured: the video, graphic archive and novels folders stay out.
+// names who may hear it (--literotica-users).
+// Owner direction 2026-12-18 (later the same day): the owner's own adult
+// folders under personal/silas are supported too, each as its own library
+// that exists only for the users named with --personal-users. Folder names are
+// matched loosely (case, spaces, plurals) because they are typed by hand.
+export const PERSONAL = [
+  { id: 'personal-graphic-novels', label: 'Personal · Graphic novels', match: /^graphicnovels?$/, kinds: ['image'] },
+  { id: 'personal-graphic-archive', label: 'Personal · Graphic archive', match: /^graphicarchives?$/, kinds: ['image'] },
+  { id: 'personal-nhent', label: 'Personal · nhent', match: /^nhent(ai)?$/, kinds: ['image'], alsoAtShareRoot: true },
+  { id: 'personal-3d', label: 'Personal · 3D video', match: /^3d$/, kinds: ['video'], video: true },
+  { id: 'personal-vids', label: 'Personal · Vids', match: /^vids?$/, kinds: ['video'], video: true },
+  { id: 'personal-hentai', label: 'Personal · Hentai', match: /^hentai$/, kinds: ['video'], video: true },
+  { id: 'personal-mega-hentai', label: 'Personal · Mega Hentai', match: /^megahentai$/, kinds: ['video'], video: true },
+  { id: 'personal-arthouse', label: 'Personal · Arthouse', match: /^arthouse$/, kinds: ['video'], video: true },
+  { id: 'personal-iphone', label: 'Personal · iPhone', match: /^iphone/, kinds: ['video'], video: true },
+  { id: 'personal-parody', label: 'Personal · Parody', match: /^parod(y|ies)$/, kinds: ['video'], video: true },
+]
+const loose = name => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+const folders = async path => (await readdir(path, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => entry.name)
+
+/** Resolve the PERSONAL list against what is really under <personal share>\silas. */
+export async function personalLibraries(base, list = folders) {
+  const silas = join(base, 'silas')
+  const top = await list(silas), shareTop = await list(base)
+  const videoName = top.find(name => /^videos?$/.test(loose(name)))
+  const videoDir = videoName && join(silas, videoName)
+  const inVideo = videoDir ? await list(videoDir) : []
+  const found = [], missing = [], used = new Set()
+  for (const library of PERSONAL) {
+    const pick = (names, parent) => { const name = names.find(row => library.match.test(loose(row))); return name && join(parent, name) }
+    const root = library.video ? (videoDir && pick(inVideo, videoDir)) : pick(top, silas) ?? (library.alsoAtShareRoot ? pick(shareTop, base) : undefined)
+    if (root) { found.push({ ...library, root }); used.add(root) } else missing.push(library.label)
+  }
+  const other = inVideo.filter(name => !used.has(join(videoDir, name)))
+  return { found, missing, other }
+}
+
 export const LITEROTICA = { id: 'literotica', label: 'Mature audio', folder: ['silas', 'literotica'], kinds: ['audio'] }
 
 /** \\host\pc → \\host\personal (or //host/pc → //host/personal). */
@@ -48,17 +83,17 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
-    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
   }
   if (!options.out || !isAbsolute(options.out)) throw new Error('--out must be an absolute directory outside every media folder')
   const users = String(options.users ?? '').split(',').map(x => x.trim()).filter(Boolean)
   if (!users.length || users.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--users must list Kind Robots user IDs or usernames, e.g. 1,superkate')
   options.users = [...new Set(users)]
-  if (options['literotica-users'] !== undefined) {
-    const listeners = String(options['literotica-users']).split(',').map(x => x.trim()).filter(Boolean)
-    if (!listeners.length || listeners.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--literotica-users must list Kind Robots user IDs or usernames')
-    options['literotica-users'] = [...new Set(listeners)]
+  for (const flag of ['literotica-users', 'personal-users']) if (options[flag] !== undefined) {
+    const listeners = String(options[flag]).split(',').map(x => x.trim()).filter(Boolean)
+    if (!listeners.length || listeners.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--' + flag + ' must list Kind Robots user IDs or usernames')
+    options[flag] = [...new Set(listeners)]
   }
   const known = ALEXANDRIA_LIBRARIES.map(l => l.id)
   options.only = options.only ? String(options.only).split(',').map(x => x.trim()).filter(Boolean) : known
@@ -71,7 +106,7 @@ function inside(parent, child) {
   return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep))
 }
 
-export async function buildConfig(options, exists = async path => (await stat(path).catch(() => null))?.isDirectory() ?? false, arr = {}) {
+export async function buildConfig(options, exists = async path => (await stat(path).catch(() => null))?.isDirectory() ?? false, arr = {}, list = folders) {
   const roots = [], skipped = []
   for (const library of ALEXANDRIA_LIBRARIES.filter(l => options.only.includes(l.id))) {
     const root = join(options.share, ...library.folder)
@@ -93,7 +128,16 @@ export async function buildConfig(options, exists = async path => (await stat(pa
       allowedUserIds: options['literotica-users'], classification: 'reviewed-general', kinds: LITEROTICA.kinds })
     else skipped.push(LITEROTICA.label)
   }
-  return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped }
+  let personalOther = []
+  if (options['personal-users']) {
+    const base = options['personal-share'] ?? personalShare(options.share)
+    const personal = base ? await personalLibraries(base, list) : { found: [], missing: PERSONAL.map(row => row.label), other: [] }
+    for (const library of personal.found) roots.push({ id: library.id, label: library.label, root: library.root, enabled: true,
+      allowedUserIds: options['personal-users'], classification: 'reviewed-general', kinds: library.kinds })
+    skipped.push(...personal.missing)
+    personalOther = personal.other
+  }
+  return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped, personalOther }
 }
 
 /** Resolve usernames to Kind Robots user IDs via the public directory (exact match only). */
@@ -226,6 +270,10 @@ async function main() {
     options['literotica-users'] = await resolveUsers(options['literotica-users'], options['kr-origin'])
     console.log('Mature audio only for Kind Robots user IDs ' + options['literotica-users'].join(', '))
   }
+  if (options['personal-users']) {
+    options['personal-users'] = await resolveUsers(options['personal-users'], options['kr-origin'])
+    console.log('Personal libraries only for Kind Robots user IDs ' + options['personal-users'].join(', '))
+  }
   await mkdir(options.out, { recursive: true })
   const out = await realpath(options.out)
   const arr = {}
@@ -234,7 +282,10 @@ async function main() {
     if (found.url) { arr[service] = found; console.log('Using ' + service + (found.version ? ' ' + found.version : '') + ' at ' + found.url + ' for the library index') }
     else console.log('Not using ' + service + ': ' + found.reason + '; that library falls back to walking the share (slow over Tailscale)')
   }
-  const { config, skipped } = await buildConfig(options, undefined, arr)
+  const { config, skipped, personalOther } = await buildConfig(options, undefined, arr)
+  const personal = config.roots.filter(root => root.id.startsWith('personal-'))
+  if (personal.length) console.log('Personal libraries: ' + personal.map(root => root.label.replace('Personal · ', '') + ' (' + root.root + ')').join(', '))
+  if (personalOther.length) console.log('Other folders in the personal video folder, not configured: ' + personalOther.join(', '))
   config.snapshotMs = 30 * 60 * 1000
   // Indexes are saved here so the room service starts with them and only
   // refreshes in the background (walked libraries daily, Radarr/Sonarr half-hourly).

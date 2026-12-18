@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, readFile, readdir, writeFile, stat } from 'node:fs/
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr } from '../tools/media-provision.mjs'
+import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr, personalLibraries } from '../tools/media-provision.mjs'
 
 const run = promisify(execFile)
 const tool = fileURLToPath(new URL('../tools/media-provision.mjs', import.meta.url))
@@ -137,4 +137,26 @@ test('mature audio exists only when its listeners are named, and indexes as one 
     assert.deepEqual(config.roots.map(r => [r.id, r.allowedUserIds]), [['pictures', [1]], ['literotica', [2]]])
     assert.ok(!JSON.stringify(config).includes(join('silas', 'video')), 'other personal folders are never configured')
   } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('personal libraries exist only for named users and match hand-typed folder names', async () => {
+  const tree = { [join('/p', 'silas')]: ['Graphic Novels', 'graphic archive', 'video', 'literotica', 'documents'], [join('/p')]: ['silas', 'nhent'],
+    [join('/p', 'silas', 'video')]: ['3D', 'vids', 'hentai', 'Mega Hentai', 'arthouse', 'iphone )0(', 'parody', 'vr'] }
+  const list = async path => tree[path] ?? []
+  const personal = await personalLibraries('/p', list)
+  assert.deepEqual(personal.found.map(row => [row.id, row.root, row.kinds[0]]), [
+    ['personal-graphic-novels', join('/p', 'silas', 'Graphic Novels'), 'image'], ['personal-graphic-archive', join('/p', 'silas', 'graphic archive'), 'image'],
+    ['personal-nhent', join('/p', 'nhent'), 'image'], ['personal-3d', join('/p', 'silas', 'video', '3D'), 'video'],
+    ['personal-vids', join('/p', 'silas', 'video', 'vids'), 'video'], ['personal-hentai', join('/p', 'silas', 'video', 'hentai'), 'video'],
+    ['personal-mega-hentai', join('/p', 'silas', 'video', 'Mega Hentai'), 'video'], ['personal-arthouse', join('/p', 'silas', 'video', 'arthouse'), 'video'],
+    ['personal-iphone', join('/p', 'silas', 'video', 'iphone )0('), 'video'], ['personal-parody', join('/p', 'silas', 'video', 'parody'), 'video']])
+  assert.deepEqual([personal.missing, personal.other], [[], ['vr']])
+  const args = ['--out', '/srv/media', '--users', '7,8', '--share', '/x/pc', '--personal-share', '/p', '--only', 'music']
+  const without = await buildConfig(parseArgs(args), async () => true, {}, list)
+  assert.deepEqual(without.config.roots.map(r => r.id), ['music'], 'nothing personal without --personal-users')
+  const named = await buildConfig(parseArgs([...args, '--personal-users', '7']), async () => true, {}, list)
+  const rows = named.config.roots.filter(r => r.id.startsWith('personal-'))
+  assert.equal(rows.length, 10)
+  assert.ok(rows.every(r => r.allowedUserIds.join() === '7' && r.enabled))
+  assert.ok(!named.config.roots.some(r => r.root.endsWith('vr') || r.root.endsWith('documents') || r.root === '/p' || r.root === join('/p', 'silas')))
 })
