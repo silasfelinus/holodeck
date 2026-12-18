@@ -12,12 +12,25 @@ import '@babylonjs/loaders/glTF/2.0'
 export const CATALOG_PROP_BASE = '/kr-mesh'
 const MAX_PROP_BYTES = 16 * 1024 * 1024
 const PROP_HEIGHT = 1.05
+const RUNTIME_TRIANGLE_BUDGET = 10_000
+
+function validFile(bytes: unknown, sha256: unknown) {
+  return (
+    Number.isSafeInteger(bytes) &&
+    (bytes as number) > 0 &&
+    (bytes as number) <= MAX_PROP_BYTES &&
+    typeof sha256 === 'string' &&
+    /^[a-f0-9]{64}$/.test(sha256)
+  )
+}
 
 export interface CatalogPropEntry {
   id: number
   title: string
   bytes: number
   sha256: string
+  url: string
+  runtimeTriangles: number | null
 }
 
 export function pickCatalogProp(value: unknown): CatalogPropEntry | null {
@@ -32,13 +45,36 @@ export function pickCatalogProp(value: unknown): CatalogPropEntry | null {
       typeof entry.title === 'string' &&
       entry.title.length > 0 &&
       entry.title.length <= 80 &&
-      Number.isSafeInteger(entry.bytes) &&
-      (entry.bytes as number) > 0 &&
-      (entry.bytes as number) <= MAX_PROP_BYTES &&
-      typeof entry.sha256 === 'string' &&
-      /^[a-f0-9]{64}$/.test(entry.sha256)
+      validFile(entry.bytes, entry.sha256)
     ) {
-      return entry as CatalogPropEntry
+      // Prefer the reviewed headset-budget version (<=10k triangles) when the
+      // catalog records one; otherwise the approved original.
+      const runtime = (raw as { runtime?: { bytes?: unknown; sha256?: unknown; triangles?: unknown } | null }).runtime
+      const base = CATALOG_PROP_BASE + '/' + entry.id
+      if (
+        runtime &&
+        validFile(runtime.bytes, runtime.sha256) &&
+        Number.isSafeInteger(runtime.triangles) &&
+        (runtime.triangles as number) > 0 &&
+        (runtime.triangles as number) <= RUNTIME_TRIANGLE_BUDGET
+      ) {
+        return {
+          id: entry.id as number,
+          title: entry.title,
+          bytes: runtime.bytes as number,
+          sha256: runtime.sha256 as string,
+          url: base + '/runtime',
+          runtimeTriangles: runtime.triangles as number,
+        }
+      }
+      return {
+        id: entry.id as number,
+        title: entry.title,
+        bytes: entry.bytes as number,
+        sha256: entry.sha256 as string,
+        url: base + '/model',
+        runtimeTriangles: null,
+      }
     }
   }
   return null
@@ -64,10 +100,7 @@ export async function placeCatalogProp(
     if (!list.ok) return null
     const entry = pickCatalogProp(await list.json())
     if (!entry) return null
-    const response = await fetcher(
-      CATALOG_PROP_BASE + '/' + entry.id + '/model',
-      { credentials: 'omit' },
-    )
+    const response = await fetcher(entry.url, { credentials: 'omit' })
     if (!response.ok) return null
     const bytes = await response.arrayBuffer()
     if (bytes.byteLength !== entry.bytes) return null
@@ -114,7 +147,9 @@ export async function placeCatalogProp(
         position.z - centre.z * scale,
       ),
     )
-    root.metadata = { catalogProp: { id: entry.id, title: entry.title, sha256: entry.sha256 } }
+    root.metadata = {
+      catalogProp: { id: entry.id, title: entry.title, sha256: entry.sha256, runtimeTriangles: entry.runtimeTriangles },
+    }
     return { entry, meshes: container.meshes }
   } catch {
     return null

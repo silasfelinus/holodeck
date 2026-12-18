@@ -86,3 +86,8 @@ room unchanged. The mesh is shape-only (Hunyuan mv-turbo) and 90k triangles,
 so it gets a flat tint and is over the 10k Quest prop budget: headset
 decimation and texture painting are tracked separately (t-084/t-085 notes).
 Shared rooms hide it with the other local-demo geometry.
+
+When the catalog lists a reviewed headset-budget version (`runtime`, at most
+10k triangles, made on Ferngrotto by Conductor's
+`ops/home-server/prepare_runtime_mesh.py` and recorded in Kind Robots), the
+room loads that from `/kr-mesh/:id/runtime` instead of the original.
