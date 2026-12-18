@@ -182,6 +182,20 @@ GPU work, AI ingestion or original-file modification. Output includes a
 pack table and the path of a private inventory JSON; don't commit it.
 Symlinks/junctions are skipped, and generated UE caches are excluded.
 
+Each scan also writes `vault-accounting-<id>.json` next to the inventory and
+prints one row per pack (Conductor t-087). Every pack gets a stable id and
+exactly one state: `incomplete` (Unreal sidecars without their package, or
+zero-byte files), `duplicate` (same Unreal mount and identical bytes as an
+earlier pack; Fab downloads are the canonical copy over CinemAI), and
+`version-variant` (same mount, different files), then `portable-ready`, `needs-unreal`,
+`needs-blender`, `archive-only`, `textures-only` or `empty`. The state is
+rights-neutral: license stays `unreviewed` until the entitlement ledger
+(t-088) decides it. To re-account an existing inventory without rescanning:
+
+```powershell
+node .\tools\vault-accounting.mjs 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work'
+```
+
 For a reviewed portable GLB batch, create a local review JSON with
 schemaVersion 1 and assets (1–25 entries). Each entry requires root (fab
 or cinemai), path (the exact relative path from the inventory), sha256
