@@ -1,0 +1,76 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { scanVault } from '../tools/asset-intake.mjs'
+import { runVault, MAX_ATTEMPTS } from '../tools/unreal-vault.mjs'
+
+function put(path, body = 'fixture') { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, body) }
+function fixture(t) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'unreal-vault-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const fab = join(root, 'fab'), ue = join(root, 'cinemai'), work = join(root, 'work'), priv = join(root, 'private')
+  for (const folder of [fab, ue, work, priv]) mkdirSync(folder)
+  for (const pack of ['Good-a1', 'Bad-b2', 'Unlicensed-c3']) put(join(fab, pack, 'Content', pack.split('-')[0], 'Prop.uasset'), pack)
+  put(join(ue, 'Content', 'Creatures', 'Dragon.uasset'))
+  put(join(fab, 'Walls-d4', 'walls.glb'), 'not inspected')
+  const { output } = scanVault(fab, ue, work, { limit: 0 })
+  const entry = pack => ({ sourcePath: join(fab, pack), mount: pack.split('-')[0], license: 'fab-standard-personal',
+    ueOnly: false, privateProjectUse: true, registryPilot: true,
+    entitlement: { kind: 'owner-reviewed-record', reference: 'synthetic fixture record ' + pack } })
+  const ledger = join(work, 'ledger.json')
+  writeFileSync(ledger, JSON.stringify({ schemaVersion: 1, packs: [entry('Good-a1'), entry('Bad-b2')] }))
+  return { fab, work, priv, inventory: output, ledger }
+}
+function fakes(calls) {
+  return {
+    inventory: (source, work) => { calls.inventory.push(source); const p = join(work, 'inv-' + calls.inventory.length + '.json'); writeFileSync(p, '{}'); return p },
+    windows: (source, work, editor, inv, ledger, priv, { offset }) => {
+      calls.windows.push([source, offset])
+      if (source.endsWith('Bad-b2')) return { status: 'stopped', nextOffset: offset, held: 0, windows: [{ status: 'stopped', reason: 'synthetic engine failure' }] }
+      return offset === 0
+        ? { status: 'window-limit', nextOffset: 200, held: 1, windows: [{ delivered: 199 }] }
+        : { status: 'end-of-pack', nextOffset: null, held: 0, windows: [{ delivered: 12 }] }
+    },
+    gpuBusy: () => null,
+  }
+}
+
+test('one command converts eligible packs, holds the rest and survives a failing pack', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const result = runVault(inventory, work, 'editor', ledger, priv, {}, fakes(calls))
+  const state = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  const by = pack => Object.values(state).find(r => r.pack === pack)
+  assert.equal(by('Good-a1').status, 'done')
+  assert.equal(by('Good-a1').delivered, 211)
+  assert.equal(by('Bad-b2').status, 'failed')
+  assert.match(by('Bad-b2').reason, /synthetic engine failure/)
+  assert.equal(by('Unlicensed-c3').status, 'held')
+  assert.equal(by('Unlicensed-c3').reason, 'held-license')
+  assert.match(by('Creatures').reason, /CinemAI/)
+  assert.equal(by('Walls-d4').status, 'not-unreal')
+  // Rerun: finished pack is skipped, the failed one resumes without a new inventory, then gives up.
+  for (let i = 1; i < MAX_ATTEMPTS; i++) runVault(inventory, work, 'editor', ledger, priv, {}, fakes(calls))
+  const after = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  assert.equal(Object.values(after).find(r => r.pack === 'Bad-b2').status, 'gave-up')
+  assert.equal(calls.inventory.filter(s => s.endsWith('Good-a1')).length, 1)
+  assert.equal(calls.inventory.filter(s => s.endsWith('Bad-b2')).length, 1)
+  assert.equal(calls.windows.filter(([s]) => s.endsWith('Good-a1')).length, 2)
+})
+
+test('a busy GPU or a spent time budget leaves packs pending for the next run', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const busy = runVault(inventory, work, 'editor', ledger, priv, {}, { ...fakes(calls), gpuBusy: () => 'GPU 97% busy' })
+  assert.match(busy.status, /^gpu-busy/)
+  assert.equal(busy.worked, 0)
+  assert.equal(calls.windows.length, 0)
+  let clock = 0
+  const late = runVault(inventory, work, 'editor', ledger, priv, { maxHours: 1, now: () => (clock += 4000 * 1000) }, fakes(calls))
+  assert.equal(late.status, 'time-limit')
+  const state = JSON.parse(readFileSync(late.statePath, 'utf8')).packs
+  assert.ok(Object.values(state).filter(r => r.status === 'pending').length >= 1)
+  assert.throws(() => runVault(inventory, work, 'editor', ledger, priv, { maxPacks: 0 }, fakes(calls)), /maxPacks/)
+})
