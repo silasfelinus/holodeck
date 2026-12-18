@@ -72,3 +72,17 @@ No external browser requests are allowed in that page. The pinned UMD bundle
 is test-only; it is not part of the application bundle or installed on the
 host. CI must produce a passing receipt before claiming this path verified.
 The WSS probe and emulation do not measure physical Quest performance.
+
+## First generated prop: the Mushroom Throne (2026-12-18)
+
+The Threshold now places the newest approved, public mesh from Kind Robots'
+3D catalog beside the central tableau (`apps/client/src/catalogProp.ts`).
+Today that is the Mushroom Throne (ArtJob 84083, roadmap t-085). The local dev
+server proxies only the two read-only catalog routes (`/kr-mesh` and
+`/kr-mesh/:id/model` → `kindrobots.org/api/art/meshes…`) with cookies and
+authorization stripped, so the GLB loads same-origin. The client checks byte
+length and sha256 against the catalog before loading; any failure leaves the
+room unchanged. The mesh is shape-only (Hunyuan mv-turbo) and 90k triangles,
+so it gets a flat tint and is over the 10k Quest prop budget: headset
+decimation and texture painting are tracked separately (t-084/t-085 notes).
+Shared rooms hide it with the other local-demo geometry.
