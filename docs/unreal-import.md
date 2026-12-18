@@ -357,3 +357,19 @@ The wrapper intentionally leaves exporter fingerprint inputs unchanged.
 No automatic deletion, new storage writes on cache hits, catalog approval,
 or partial-window reuse. A corrupt archive is a cache miss, not proof of
 successful delivery.
+
+
+## Bounded unattended pack windows
+
+After the local acquisition ledger and exact inventory exist, use
+`node tools/unreal-pack-windows.mjs SOURCE WORKSPACE EDITOR INVENTORY LEDGER PRIVATE_ROOT [OFFSET LIMIT MAX_WINDOWS]`.
+The defaults are offset 0, 25 candidates per window, and four windows per run
+(maximum eight). Each window uses the archive-first path, verifies the current
+inventory and entitlement bytes, and archives complete exports through the
+existing immutable private delivery. The report gives the next offset, held
+objects, verified archive paths and a stop reason. Start again at the reported
+offset after fixing a stopped window; starting at zero reuses exact matching
+archives. A held-only window is reported and skipped, not considered exported.
+No automatic scratch reclamation, account access, license inference, catalog
+approval or visual acceptance. Retained scratch budget failures stop safely.
+Individual interrupted items still need partial-item resume.
