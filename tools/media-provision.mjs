@@ -17,7 +17,11 @@ import { loadMediaCatalog } from '../apps/room-service/media-config.ts'
 // Owner direction 2026-12-16: selective general roots under Alexandria pc,
 // not broad pc/personal access. Kind Robots art is its own library.
 export const ALEXANDRIA_LIBRARIES = [
-  { id: 'movies', label: 'Movies', folder: ['movies'], kinds: ['video'] },
+  // Mature genre folders sit inside movies/. They are configured as disabled,
+  // restricted nested roots so the general Movies library can never list or
+  // stream them, until a verified maturity access contract exists.
+  { id: 'movies', label: 'Movies', folder: ['movies'], kinds: ['video'],
+    restricted: [['sensual'], ['animation_mature'], ['cinemax']] },
   { id: 'tv', label: 'Television', folder: ['tv'], kinds: ['video'] },
   { id: 'musicvideos', label: 'Music videos', folder: ['musicvideos'], kinds: ['video'] },
   { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image'] },
@@ -55,6 +59,12 @@ export async function buildConfig(options, exists = async path => (await stat(pa
     if (!(await exists(root))) { skipped.push(library.label); continue }
     roots.push({ id: library.id, label: library.label, root, enabled: true, allowedUserIds: options.users,
       classification: 'reviewed-general', kinds: library.kinds })
+    for (const folder of library.restricted ?? []) {
+      const nested = join(root, ...folder)
+      if (!(await exists(nested))) continue
+      roots.push({ id: library.id + '-' + folder.join('-').replace(/_/g, '-'), label: library.label + ' · ' + folder.join('/') + ' (restricted)',
+        root: nested, enabled: false, allowedUserIds: [], classification: 'restricted', kinds: library.kinds })
+    }
   }
   return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped }
 }
@@ -170,8 +180,10 @@ async function main() {
   const room = join(out, '.room-check')
   const catalog = await loadMediaCatalog({ configPath, keyPath, roomRoot: room, tlsEnabled: true, identity })
   if (!(catalog instanceof PrivateMediaCatalog)) throw new Error('Room service would not load this configuration')
-  console.log('Room service startup check passed for ' + config.roots.length + ' libraries.')
-  if (options.check) for (const root of config.roots) {
+  console.log('Room service startup check passed for ' + config.roots.filter(root => root.enabled).length + ' libraries.')
+  const fenced = config.roots.filter(root => !root.enabled)
+  if (fenced.length) console.log('Fenced off as restricted (never listed or streamed): ' + fenced.map(root => root.label).join(', '))
+  if (options.check) for (const root of config.roots.filter(root => root.enabled)) {
     const started = Date.now()
     console.log('  ' + root.label.padEnd(16) + 'indexing… (large libraries over Tailscale can take minutes)')
     try {
