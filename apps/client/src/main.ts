@@ -38,6 +38,7 @@ import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
+import { placeCatalogProp } from './catalogProp'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -173,6 +174,15 @@ async function start() {
   orb.material = glow
   demoMeshes.add(pedestal)
   demoMeshes.add(orb)
+  // First generated Kind Robots prop: the catalogued Mushroom Throne, set
+  // beside the tableau. Absent proxy or refused catalog = unchanged room.
+  void placeCatalogProp(scene, new Vector3(2.7, 0, 1.4)).then((prop) => {
+    if (!prop) return
+    for (const mesh of prop.meshes) {
+      demoMeshes.add(mesh)
+      mesh.setEnabled(!sharedMode)
+    }
+  })
 
   const heading = element('room-title')
   const legend = element('room-mode')
