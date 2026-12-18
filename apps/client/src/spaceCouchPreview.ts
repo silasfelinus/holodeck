@@ -1,20 +1,22 @@
-import { ArcRotateCamera, Color3, Color4, Engine, HemisphericLight, MeshBuilder,
+import { ArcRotateCamera, Color3, Color4, DynamicTexture, Engine, HemisphericLight, MeshBuilder,
   Scene, StandardMaterial, Vector3 } from '@babylonjs/core'
 import { buildSpaceCouch, presentVoyageFixture } from '../../../packages/scene-protocol/space-couch.ts'
-import './nexusPreview.css'
+import './spaceCouchPreview.css'
 
 // Isolated synthetic authoring preview; no account, source game or room connection.
 export function startSpaceCouchPreview() {
   const root = document.querySelector('main')!
-  root.className = 'nexus-authoring'
-  root.innerHTML = '<header><div><p class="nexus-kicker">HOLODECK / AUTHORING LAB</p><h1>Space Couch</h1></div><a href="./">Return to Holodeck</a></header>' +
-    '<p class="nexus-note">Procedural spacecraft preview. Synthetic presentation only, not a playable voyage.</p>' +
-    '<div class="nexus-controls"><button id="couch-overview">Overview</button><button id="couch-seat">Captain seat</button>' +
-    '<label>Mode <select id="couch-mode"><option value="classic">Classic Solo</option><option value="expedition">Expedition</option></select></label>' +
-    '<label>Fixture <select id="couch-cue"><option value="idle">Idle</option><option value="encounter">Encounter</option><option value="outfit">Outfit</option></select></label>' +
-    '<label><input type="checkbox" id="couch-motion"> Reduce motion</label></div>' +
-    '<div class="nexus-stage"><canvas id="couch-world" aria-label="Space Couch spacecraft preview"></canvas></div>' +
-    '<section class="nexus-info" aria-live="polite"><p id="couch-status">Starting renderer</p></section>'
+  root.className = 'couch-authoring'
+  root.innerHTML = `
+    <header><div><small>PRIVATE · SAMPLE VOYAGE</small><h1>Space Couch</h1></div><a href="./">← Holodeck</a></header>
+    <div class="flight-deck"><canvas id="couch-world" tabindex="0" aria-label="Space Couch spacecraft preview"></canvas></div>
+    <p id="couch-status" role="status">Starting renderer</p>
+    <div class="flight-controls">
+      <button id="couch-overview" aria-pressed="true">Overview</button><button id="couch-seat" aria-pressed="false">Captain seat</button>
+      <label>Mode <select id="couch-mode"><option value="classic">Classic Solo</option><option value="expedition">Expedition</option></select></label>
+      <label>Sample <select id="couch-cue"><option value="idle">Idle</option><option value="encounter">Encounter</option><option value="outfit">Outfit</option></select></label>
+      <label><input type="checkbox" id="couch-motion"> Reduce motion</label>
+    </div>`
   const canvas = document.querySelector<HTMLCanvasElement>('#couch-world')!
   const mode = document.querySelector<HTMLSelectElement>('#couch-mode')!
   const cue = document.querySelector<HTMLSelectElement>('#couch-cue')!
@@ -54,6 +56,14 @@ export function startSpaceCouchPreview() {
     mesh.material = mat
     stations.set(p.id, mat)
   }
+  const screenSurface = document.createElement('canvas')
+  screenSurface.width=1024; screenSurface.height=320
+  const screenTexture=new DynamicTexture('captain-console-receipt',screenSurface,scene,false)
+  const screenContext=screenSurface.getContext('2d')!
+  const display=stations.get('console-display')!
+  display.emissiveTexture=screenTexture
+  display.emissiveColor=Color3.Black()
+  display.disableLighting=true
   const stars = Array.from({ length: 100 }, (_, i) => {
     const angle = i * 2.3999632297
     const radius = 14 + i % 7
@@ -67,13 +77,28 @@ export function startSpaceCouchPreview() {
   stars.forEach(s => { s.material = starMat })
   const camera = new ArcRotateCamera('fixed-authoring-camera', -.85, .8, 15, new Vector3(0, .7, 0), scene)
   camera.minZ = .03
-  // No camera controls or automatic movement. View changes are explicit.
-  document.querySelector('#couch-overview')!.addEventListener('click', () => {
-    camera.setTarget(new Vector3(0, .7, 0)); camera.alpha = -.85; camera.beta = .8; camera.radius = 15
-  })
-  document.querySelector('#couch-seat')!.addEventListener('click', () => {
-    camera.setTarget(new Vector3(...layout.lookAt))
-    camera.setPosition(new Vector3(...layout.seatedEye))
+  // Fixed viewpoints; resizing adjusts framing without locomotion.
+  let view: 'overview'|'seat' = 'overview'
+  function frame() {
+    const aspect = engine.getAspectRatio(camera)
+    if (view === 'seat') {
+      camera.setTarget(new Vector3(...layout.lookAt))
+      camera.setPosition(new Vector3(...layout.seatedEye))
+      camera.fov=2*Math.atan(Math.max(.38,.86/aspect)/Vector3.Distance(camera.position,camera.target))
+    } else {
+      camera.setTarget(new Vector3(0,.7,0)); camera.alpha=-.85; camera.beta=.8; camera.radius=17
+      camera.fov=2*Math.atan(Math.max(5.2,6.4/aspect)/17)
+    }
+    canvas.dataset.couchView=view
+    root.querySelector('#couch-overview')!.setAttribute('aria-pressed',String(view==='overview'))
+    root.querySelector('#couch-seat')!.setAttribute('aria-pressed',String(view==='seat'))
+  }
+  root.querySelector('#couch-overview')!.addEventListener('click',()=>{ view='overview'; frame() })
+  root.querySelector('#couch-seat')!.addEventListener('click',()=>{ view='seat'; frame() })
+  canvas.addEventListener('keydown',e=>{
+    if(e.key==='Enter'||e.key==='Escape') {
+      view=e.key==='Enter'?'seat':'overview';frame();e.preventDefault()
+    }
   })
   motion.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   let presentation = presentVoyageFixture({ mode: 'classic', revision: 0, cue: 'idle', occupiedSeats: 1 }, motion.checked)
@@ -82,6 +107,22 @@ export function startSpaceCouchPreview() {
       cue: cue.value, occupiedSeats: mode.value === 'classic' ? 1 : 4 }, motion.checked)
     status.textContent = presentation.modeLabel + ' · synthetic ' + presentation.cue +
       ' · ' + presentation.occupiedSeats + ' fixture seats · no game connected'
+    const ctx=screenContext
+    ctx.fillStyle='#122036';ctx.fillRect(0,0,1024,320)
+    ctx.save()
+    ctx.translate(1024,0);ctx.scale(-1,1)
+    ctx.fillStyle='#7ce6ed';ctx.font='bold 32px sans-serif';ctx.fillText('SPACE COUCH   /   SAMPLE VOYAGE',40,54)
+    ctx.fillStyle='#ecf5f8';ctx.font='bold 66px sans-serif';ctx.fillText(presentation.modeLabel,40,134)
+    ctx.fillStyle='#f4c27b';ctx.font='bold 34px sans-serif';ctx.fillText(presentation.cue.toUpperCase(),40,200)
+    for(let i=0;i<4;i++){
+      ctx.fillStyle=i<presentation.occupiedSeats?'#7ce6ed':'#314b63'
+      ctx.fillRect(40+i*125,243,106,38)
+    }
+    ctx.restore();screenTexture.update()
+    canvas.dataset.couchMode=mode.value
+    canvas.dataset.couchCue=presentation.cue
+    canvas.dataset.couchSeats=String(presentation.occupiedSeats)
+    canvas.dataset.couchMotion=String(presentation.animateStars)
     for (const [id, mat] of stations) {
       if (id.startsWith('crew-cushion-')) {
         mat.emissiveColor = Number(id.split('-').at(-1)) < presentation.occupiedSeats
@@ -92,7 +133,7 @@ export function startSpaceCouchPreview() {
     }
   }
   for (const control of [mode, cue, motion]) control.addEventListener('change', update)
-  update()
+  update(); frame()
   engine.runRenderLoop(() => {
     if (presentation.animateStars) {
       const angle = Math.min(engine.getDeltaTime(), 50) * .000012
@@ -103,12 +144,17 @@ export function startSpaceCouchPreview() {
         star.position.z = x * sin + z * cos
       }
     }
+    if(presentation.animateCue) {
+      const active=stations.get(presentation.cue+'-station')
+      if(active)active.emissiveColor=active.diffuseColor.scale(.45+.15*Math.sin(performance.now()*.003))
+    }
     scene.render()
+    canvas.dataset.couchRendered='true'
   })
-  const resize = () => engine.resize()
-  window.addEventListener('resize', resize)
+  const resize=new ResizeObserver(()=>{engine.resize();frame()})
+  resize.observe(canvas)
   window.addEventListener('pagehide', () => {
-    window.removeEventListener('resize', resize)
+    resize.disconnect()
     engine.stopRenderLoop(); scene.dispose(); engine.dispose()
   }, { once: true })
 }

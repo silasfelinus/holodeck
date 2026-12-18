@@ -1,0 +1,26 @@
+.couch-authoring {
+  max-width: 1440px;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(220px,1fr) auto auto;
+  gap: 10px;
+  padding: clamp(10px,2vw,24px);
+  margin: auto;
+  background: radial-gradient(ellipse at top,#243653,#0c1428 70%);
+}
+.couch-authoring header { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.couch-authoring header small { color:#7ce6ed; letter-spacing:.12em; font-size:.7rem }
+.couch-authoring a { color:#b7e8f3 }
+.couch-authoring .flight-deck { position:relative; overflow:hidden; border:1px solid #5b9aa8; border-radius:14px }
+#couch-world { position:absolute; inset:0; width:100%; height:100% }
+.couch-authoring #couch-status { text-align:center; color:#b6dbe8 }
+.couch-authoring .flight-controls { display:flex; align-items:end; justify-content:center; flex-wrap:wrap; gap:8px }
+.couch-authoring label { display:grid; gap:4px; font-size:.84rem; color:#a6c8db }
+.couch-authoring label:has(input) { display:flex; align-items:center; min-height:40px }
+.couch-authoring button[aria-pressed=true] { color:#10202f; background:#83e5e4; font-weight:700 }
+.couch-authoring button, .couch-authoring select { min-height:42px }
+@media(max-width:680px) {
+  .couch-authoring .flight-controls { display:grid; grid-template-columns:1fr 1fr }
+  .couch-authoring label:has(input) { grid-column:span 2; min-height:24px }
+  .couch-authoring select { width:100% }
+}

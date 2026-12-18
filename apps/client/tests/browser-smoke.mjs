@@ -1,3 +1,4 @@
+import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -210,6 +211,7 @@ try {
   assert.deepEqual(previewErrors, [])
   await preview.close()
   await verifyTarot(context, origin)
+  await verifySpaceCouch(context, origin)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
