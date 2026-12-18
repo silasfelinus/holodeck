@@ -387,3 +387,27 @@ archives. A held-only window is reported and skipped, not considered exported.
 No automatic scratch reclamation, account access, license inference, catalog
 approval or visual acceptance. Retained scratch budget failures stop safely.
 Individual interrupted items still need partial-item resume.
+
+
+## Whole-vault unattended conversion (t-089)
+
+One rerunnable command walks every pack in the vault inventory:
+
+~~~powershell
+node .\tools\unreal-vault.mjs 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\fab-entitlements.json' 'Z:\kindrobots\unreal-private'
+~~~
+
+Optional trailing `MAX_PACKS MAX_HOURS` (defaults 50 and 8). For each Fab pack
+the accounting marks `needs-unreal`, the local entitlement ledger decides
+eligibility (`held` with the policy reason otherwise; nothing is inferred). An
+eligible pack gets its isolated registry inventory once, then the merged
+archive-first pack windows run to the end of the pack. Progress is kept in
+`unreal-vault-state.json` in the workspace, replaced atomically: finished packs
+are skipped, a stopped pack resumes at its recorded offset, and a pack that
+fails three runs is marked `gave-up` with its last reason, while every other
+pack continues. Before each pack and window the run checks `nvidia-smi`; at or
+above `HOLODECK_GPU_BUSY_PERCENT` (default 60) it stops cleanly so ComfyUI and
+Ollama jobs are never interrupted, and the next run carries on. CinemAI
+project mounts are held until they have a per-mount source. Not yet: resuming
+a half-finished individual item inside a window, and automatic scratch
+reclamation.
