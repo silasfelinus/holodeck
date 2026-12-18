@@ -26,6 +26,7 @@ import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { MediaBrowser } from './mediaBrowser'
 import { CinemaScreen } from './cinemaScreen'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
@@ -566,6 +567,12 @@ async function start() {
   }
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
+  const mediaBrowser = new MediaBrowser(sharedMedia)
+  let mediaBrowserAvailable = false
+  window.setInterval(() => {
+    const available = !!sharedMedia.catalogAccess()
+    if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
+  }, 500)
   const cinema = new CinemaScreen(scene, canvas)
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
