@@ -30,3 +30,17 @@ discards unsaved changes, so an editor must communicate that before invoking
 it. Reset and save are not automatically retried. No editor UI, catalog asset
 IDs, new storage or actual wardrobe meshes are added. Tests use synthetic
 receipts, conflict, uncertain write and session replacement.
+
+## Procedural remote body fallback
+
+The default remote player now has a small fixed-proportion, upright torso
+under the existing tracked head and hands, with its outfit color shared
+with the collar. It uses the already interpolated head pose, follows
+horizontal bearing independently of pitch/roll, and retains the previous
+bearing while looking nearly vertical. This is a stylized visual fallback,
+not a measured human body, full skeletal rig, IK, or wardrobe asset. It is
+non-pickable and non-colliding; no additional presence fields, identity or
+network traffic. Default colors return when authorized appearance disappears;
+meshes and owned materials are disposed when peers leave. Geometry has fixed
+low complexity. Real avatar fit and physical headset performance are not
+claimed. Pure tests verify position, yaw and vertical look handling.
