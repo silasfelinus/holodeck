@@ -15,10 +15,10 @@ const box = (x: number, z: number, w: number, d: number, h: number): Bounds =>
 // Fixture identifiers are not production cabinet names or launch targets.
 export function buildArcadeHall(roomId: string) {
   const cabinets: Cabinet[] = [
-    { id: 'fixture-orbit', label: 'Orbit', color: '#ff5ea8', x: -3.6, available: true },
-    { id: 'fixture-pixel', label: 'Pixel', color: '#38d9ea', x: -1.2, available: true },
-    { id: 'fixture-comet', label: 'Comet', color: '#ffcf62', x: 1.2, available: false },
-    { id: 'fixture-prism', label: 'Prism', color: '#ae86ff', x: 3.6, available: true },
+    { id: 'fixture-orbit', label: 'Orbit', color: '#ff5ea8', x: 3.6, available: true },
+    { id: 'fixture-pixel', label: 'Pixel', color: '#38d9ea', x: 1.2, available: true },
+    { id: 'fixture-comet', label: 'Comet', color: '#ffcf62', x: -1.2, available: false },
+    { id: 'fixture-prism', label: 'Prism', color: '#ae86ff', x: -3.6, available: true },
   ]
   const stations = cabinets.map(c => ({
     ...c, bounds: box(c.x, 2.9, 1.2, .9, 2.25),
@@ -38,10 +38,10 @@ export function buildArcadeHall(roomId: string) {
     navigation: [{ min: [-5,0,-4], max: [5,3,4] }],
     obstacles: [...stations.map(s => s.bounds), bench, mirror],
     fallback: pose(0,-3),
-    anchors: [anchor('travel',0,-3), anchor('workstation',-1.2,1.7),
-      anchor('social-seat',-3.5,-1.8), anchor('exhibit',-3.6,1.7),
-      anchor('settings-exit',1.5,-3), anchor('large-screen',1.2,1.7),
-      anchor('avatar-mirror',4,-2), anchor('tablet',3.6,1.7)],
+    anchors: [anchor('travel',0,-3), anchor('workstation',1.2,1.7),
+      anchor('social-seat',-3.5,-1.8), anchor('exhibit',3.6,1.7),
+      anchor('settings-exit',1.5,-3), anchor('large-screen',-1.2,1.7),
+      anchor('avatar-mirror',4,-2), anchor('tablet',-3.6,1.7)],
   })
   return { manifestation, stations, bench, mirror }
 }

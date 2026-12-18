@@ -13,6 +13,7 @@ import { createRoomService } from '../../room-service/service.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
+import { verifyArcade } from './arcade-preview.mjs'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'holodeck-smoke-'))
@@ -184,6 +185,7 @@ try {
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
+  await verifyArcade(context, origin)
   const preview = await context.newPage()
   const previewErrors = []
   preview.on('pageerror', error => previewErrors.push(error.message))
