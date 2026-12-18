@@ -146,3 +146,14 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
   .media-browser__grid { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 }
 .media-browser[hidden], .media-now[hidden], .media-browser__interval[hidden], .media-now button[hidden] { display: none; }
+/* Music and spoken audio: a numbered track list spanning the grid. */
+.media-tracks { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: grid; gap: .2rem; }
+.media-track { width: 100%; display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; padding: .55rem .8rem; border: 0; border-radius: .45rem; background: #ffffff0d; color: #f7ecd6; text-align: left; cursor: pointer; font: inherit; }
+.media-track:hover, .media-track:focus-visible { background: #f2c46b26; outline: 1px solid #ffd98a88; }
+.media-track__number { color: #bda985; font-variant-numeric: tabular-nums; text-align: right; }
+.media-track__title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-track__detail { font-size: .75rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
+.media-track__resume { font-size: .7rem; color: #ff7ab6; text-transform: uppercase; letter-spacing: .06em; }
+.media-tile--audio .media-tile__art { aspect-ratio: 1; }
+/* While the browser is open (music keeps it open), the now-playing strip floats above it. */
+.media-browser:not([hidden]) ~ .media-now { position: fixed; z-index: 51; bottom: calc(clamp(.5rem, 3vw, 2rem) + .9rem); }

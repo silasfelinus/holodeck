@@ -111,3 +111,28 @@ test('Radarr and Sonarr are found from their own config.xml and their key stays 
       ['movies-animation-mature', 'radarr', join('/share', 'movies')], ['movies-cinemax', 'radarr', join('/share', 'movies')], ['movies-b-movie', 'radarr', join('/share', 'movies')]])
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
+
+test('mature audio exists only when its listeners are named, and indexes as one of them', async () => {
+  const present = async () => true
+  const plain = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/srv/x/pc', '--only', 'music']), present)
+  assert.deepEqual(plain.config.roots.map(r => r.id), ['music'], 'no flag, no library, even when the folder exists')
+  const named = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7,8', '--share', '/srv/x/pc', '--only', 'music', '--literotica-users', '7']), present)
+  const lit = named.config.roots.find(r => r.id === 'literotica')
+  assert.deepEqual([lit.root, lit.allowedUserIds, lit.kinds, lit.classification], [join('/srv/x/personal', 'silas', 'literotica'), ['7'], ['audio'], 'reviewed-general'])
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-media-literotica-'))
+  try {
+    const share = join(scratch, 'pc'), out = join(scratch, 'operator'), stories = join(scratch, 'personal', 'silas', 'literotica', 'Series')
+    await mkdir(join(share, 'pictures'), { recursive: true })
+    await mkdir(stories, { recursive: true })
+    await mkdir(join(scratch, 'personal', 'silas', 'video'), { recursive: true })
+    await writeFile(join(share, 'pictures', 'a.png'), png)
+    await writeFile(join(stories, '01 Night.mp3'), Buffer.concat([Buffer.from('ID3'), Buffer.alloc(32)]))
+    await writeFile(join(scratch, 'personal', 'silas', 'video', 'never.mp4'), Buffer.alloc(32))
+    const result = await run(process.execPath, [tool, '--out', out, '--users', '1', '--literotica-users', '2', '--share', share])
+    assert.match(result.stdout, /Mature audio only for Kind Robots user IDs 2/)
+    assert.match(result.stdout, /Mature audio\s+1 audio/)
+    const config = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
+    assert.deepEqual(config.roots.map(r => [r.id, r.allowedUserIds]), [['pictures', [1]], ['literotica', [2]]])
+    assert.ok(!JSON.stringify(config).includes(join('silas', 'video')), 'other personal folders are never configured')
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})

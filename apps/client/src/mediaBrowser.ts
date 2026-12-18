@@ -3,7 +3,7 @@
 // hands it to SharedMediaPanel's private viewing, which owns playback grants,
 // renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
-import { displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
+import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 
 type Kind = 'image' | 'video' | 'audio'
@@ -11,7 +11,8 @@ type Kind = 'image' | 'video' | 'audio'
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
 type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video }
+type Music = { title?: string; artist?: string; album?: string }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music }
 type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
 type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
@@ -27,6 +28,13 @@ const MAX_FILMS = 4000
 
 function text(value: unknown, max = 200) { return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined }
 function whole(value: unknown, max: number) { return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max ? value as number : undefined }
+
+function cleanMusic(raw: unknown): Music | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const row = raw as Record<string, unknown>
+  const music: Music = { title: text(row.title), artist: text(row.artist), album: text(row.album) }
+  return Object.values(music).some(value => value !== undefined) ? music : undefined
+}
 
 /** Keep only the metadata fields the browser shows, type-checked. */
 function cleanVideo(raw: unknown): Video | undefined {
@@ -68,6 +76,7 @@ export class MediaBrowser {
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
   private names = new Map<string, string>()
   private videos = new Map<string, Video>()
+  private music = new Map<string, Music>()
   private thumbs = new Map<string, string>()
   private thumbQueue: Job[] = []
   private thumbActive = 0
@@ -142,10 +151,10 @@ export class MediaBrowser {
       if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
       this.libraries = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
         row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
-        row.kinds.some(kind => kind === 'image' || kind === 'video'))
+        row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio'))
         .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
           layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
-      if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television or photo libraries are shared with you yet.'); return }
+      if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
       const recent = this.recent.list()
       if (recent.length) { this.view = { recent: true }; this.render() }
       else await this.openLibrary(this.libraries[0]!)
@@ -227,8 +236,10 @@ export class MediaBrowser {
   }
 
   private accept(row: Item, into: Item[]) {
-    if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video')) {
-      const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: row.bytes, video: row.kind === 'video' ? cleanVideo(row.video) : undefined }
+    if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video' || row.kind === 'audio')) {
+      const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: row.bytes,
+        video: row.kind === 'video' ? cleanVideo(row.video) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined }
+      if (item.metadata) this.music.set(row.id, item.metadata)
       into.push(item); this.names.set(row.id, row.name)
       if (item.video) this.videos.set(row.id, item.video)
     }
@@ -254,9 +265,12 @@ export class MediaBrowser {
     const { library, folders, items } = view
     for (const folder of folders) this.grid.append(this.folderTile(library, view.trail, folder))
     const images = items.filter(item => item.kind === 'image').map(item => item.id)
-    for (const item of items) this.grid.append(item.kind === 'video' ? this.videoTile(library.id, item) : this.imageTile(library.id, item, images))
+    const tracks = items.filter(item => item.kind === 'audio')
+    for (const item of items) if (item.kind !== 'audio') this.grid.append(item.kind === 'video' ? this.videoTile(library.id, item) : this.imageTile(library.id, item, images))
+    if (tracks.length) this.grid.append(this.trackList(library.id, tracks))
     const parts = [folders.length && folders.length + (folders.length === 1 ? ' folder' : ' folders'),
       items.filter(i => i.kind === 'video').length && items.filter(i => i.kind === 'video').length + ' videos',
+      tracks.length && tracks.length + (tracks.length === 1 ? ' track' : ' tracks'),
       images.length && images.length + ' photos'].filter(Boolean)
     if (!parts.length) this.renderEmpty(view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.')
     else this.say(parts.join(' · ') + (images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
@@ -367,27 +381,62 @@ export class MediaBrowser {
     return img
   }
 
+  /** Album or story folder: one numbered row per track; a row plays from there through the rest. */
+  private trackList(library: string, tracks: Item[]) {
+    const list = node('ol', 'media-tracks')
+    const ids = tracks.map(track => track.id)
+    tracks.forEach((track, index) => {
+      const row = node('li')
+      const button = node('button', 'media-track')
+      button.type = 'button'
+      const title = audioTitle(track.name, track.metadata)
+      button.append(node('span', 'media-track__number', String(index + 1)), node('span', 'media-track__title', title.title))
+      if (title.detail) button.append(node('span', 'media-track__detail', title.detail))
+      const entry = this.recent.get(library, track.id)
+      if (resumePoint(entry) > 0) button.append(node('span', 'media-track__resume', 'resume'))
+      button.title = 'Play ' + title.title
+      button.addEventListener('click', () => void this.play(library, 'audio', track.id, track.name, ids))
+      row.append(button)
+      list.append(row)
+    })
+    return list
+  }
+
   private recentTile(row: RecentEntry) {
+    if (row.kind === 'audio') {
+      const tile = node('button', 'media-tile media-tile--audio')
+      tile.type = 'button'
+      tile.style.setProperty('--hue', String(posterHue(row.itemId)))
+      const title = audioTitle(row.name, this.music.get(row.itemId))
+      const art = node('span', 'media-tile__art')
+      art.append(node('span', 'media-tile__marquee', '♪ ' + title.title))
+      tile.append(art, node('span', 'media-tile__title', title.title))
+      tile.addEventListener('click', () => void this.play(row.libraryId, 'audio', row.itemId, row.name, [row.itemId]))
+      return tile
+    }
     if (row.kind === 'video') return this.videoTile(row.libraryId, { id: row.itemId, name: row.name }, row)
     return this.imageTile(row.libraryId, { id: row.itemId, name: row.name, bytes: 0 }, [row.itemId])
   }
 
-  private async play(library: string, kind: 'image' | 'video', item: string, name: string, siblings: string[]) {
-    if (!this.panel.canBrowse()) { this.say('Leave the shared room session first, then choose again.'); return }
+  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[]) {
+    if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
+    if (this.panel.privateNow()) this.panel.closePrivate()
     const entry = this.recent.get(library, item)
-    this.say(kind === 'video' ? 'Starting ' + displayTitle(name, 'video').title + '…' : 'Opening photo…')
+    this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
-    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, kind === 'video' ? resumePoint(entry) : 0)
-    if (!opened) { this.say('Could not open that one. It may need conversion or your access changed.'); return }
-    if (kind === 'video') this.panel.activate('play')
+    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, kind !== 'image' ? resumePoint(entry) : 0)
+    if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
+    if (kind !== 'image') this.panel.activate('play')
     this.renderNow()
-    this.close()
+    // Music keeps the browser open so you can keep choosing; pictures go to the screen.
+    if (kind !== 'audio') this.close()
   }
 
   private transport(action: 'previous' | 'next' | 'toggle') {
     const now = this.panel.privateNow()
     if (!now) return
     if (now.kind === 'image') this.panel.activate(action === 'previous' ? 'slide-previous' : action === 'next' ? 'slide-next' : 'slide-auto')
+    else if (now.kind === 'audio' && action !== 'toggle') void this.panel.stepTrack(action === 'previous' ? -1 : 1)
     else {
       const video = document.getElementById('shared-media-video') as HTMLVideoElement
       if (action === 'toggle') this.panel.activate(video.paused ? 'play' : 'pause')
@@ -401,7 +450,8 @@ export class MediaBrowser {
     this.now.hidden = !now
     if (!now) return
     const name = this.names.get(now.item) ?? this.recent.get(now.library, now.item)?.name ?? ''
-    const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : displayTitle(name, now.kind)) : { title: now.kind === 'image' ? 'Photo' : 'Video', detail: '' }
+    const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : now.kind === 'audio' ? audioTitle(name, this.music.get(now.item)) : displayTitle(name, now.kind))
+      : { title: now.kind === 'image' ? 'Photo' : now.kind === 'audio' ? 'Audio' : 'Video', detail: '' }
     this.nowTitle.textContent = title.title
     const video = document.getElementById('shared-media-video') as HTMLVideoElement
     if (now.kind === 'image') {
@@ -415,11 +465,17 @@ export class MediaBrowser {
       const clock = (s: number) => !Number.isFinite(s) ? '--:--' : Math.floor(s / 3600) > 0
         ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0')
         : Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
-      this.nowDetail.textContent = clock(video.currentTime) + ' / ' + clock(video.duration) + (title.detail ? ' · ' + title.detail : '')
+      this.nowDetail.textContent = clock(video.currentTime) + ' / ' + clock(video.duration) + (title.detail ? ' · ' + title.detail : '') +
+        (now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'
       this.interval.hidden = true
-      this.prev.textContent = '⟲ 15s'; this.next.textContent = '15s ⟳'
-      this.prev.disabled = this.next.disabled = false
+      if (now.kind === 'audio') {
+        this.prev.textContent = '⏮ Prev'; this.next.textContent = 'Next ⏭'
+        this.prev.disabled = now.index < 1; this.next.disabled = now.index >= now.count - 1
+      } else {
+        this.prev.textContent = '⟲ 15s'; this.next.textContent = '15s ⟳'
+        this.prev.disabled = this.next.disabled = false
+      }
     }
   }
 
@@ -488,6 +544,6 @@ export class MediaBrowser {
 
   private clearThumbs() {
     for (const url of this.thumbs.values()) URL.revokeObjectURL(url)
-    this.thumbs.clear(); this.names.clear(); this.videos.clear()
+    this.thumbs.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
   }
 }

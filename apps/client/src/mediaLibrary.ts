@@ -6,7 +6,7 @@
 export type MediaKind = 'image' | 'video' | 'audio'
 export type DisplayTitle = { title: string; detail: string }
 export type RecentEntry = {
-  libraryId: string; itemId: string; kind: 'image' | 'video'; name: string
+  libraryId: string; itemId: string; kind: 'image' | 'video' | 'audio'; name: string
   at: number; seconds: number; duration: number
 }
 
@@ -68,7 +68,7 @@ function valid(row: unknown): row is RecentEntry {
   if (!row || typeof row !== 'object') return false
   const r = row as Record<string, unknown>
   return typeof r.libraryId === 'string' && slug.test(r.libraryId) && typeof r.itemId === 'string' && opaque.test(r.itemId) &&
-    (r.kind === 'image' || r.kind === 'video') && typeof r.name === 'string' && r.name.length <= 300 &&
+    (r.kind === 'image' || r.kind === 'video' || r.kind === 'audio') && typeof r.name === 'string' && r.name.length <= 300 &&
     typeof r.at === 'number' && typeof r.seconds === 'number' && typeof r.duration === 'number'
 }
 
@@ -118,4 +118,11 @@ export function videoTitle(name: string, video?: Video) {
   }
   const detail = [video.year, video.runtimeMinutes ? video.runtimeMinutes + ' min' : undefined].filter(Boolean).join(' · ')
   return { title: video.title ?? fallback.title, detail: detail || fallback.detail }
+}
+
+/** Title and detail line for an audio file, preferring its own tags. */
+export function audioTitle(name: string, metadata?: { title?: string; artist?: string; album?: string }) {
+  const stem = name.replace(/\.[a-z0-9]{2,5}$/i, '')
+  const plain = stem.replace(/^\d{1,3}[\s._-]+(?=\S)/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || stem
+  return { title: metadata?.title || plain, detail: [metadata?.artist, metadata?.album].filter(Boolean).join(' · ') }
 }

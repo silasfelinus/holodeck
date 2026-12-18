@@ -30,18 +30,36 @@ export const ALEXANDRIA_LIBRARIES = [
   { id: 'music', label: 'Music', folder: ['music'], kinds: ['audio'] },
 ]
 
+// Owner direction 2026-12-18: mature audio stories in personal/silas/literotica
+// are supported, but as their own library that exists only when the operator
+// names who may hear it (--literotica-users). Nothing else under personal/ is
+// ever configured: the video, graphic archive and novels folders stay out.
+export const LITEROTICA = { id: 'literotica', label: 'Mature audio', folder: ['silas', 'literotica'], kinds: ['audio'] }
+
+/** \\host\pc → \\host\personal (or //host/pc → //host/personal). */
+export function personalShare(share) {
+  const trimmed = share.replace(/[\\/]+$/, '')
+  const cut = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'))
+  return cut > 1 ? trimmed.slice(0, cut + 1) + 'personal' : undefined
+}
+
 export function parseArgs(argv) {
   const options = { share: '\\\\192.168.7.172\\pc', only: undefined, out: undefined, users: undefined, check: true, 'kr-origin': 'https://kindrobots.org' }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
-    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
   }
   if (!options.out || !isAbsolute(options.out)) throw new Error('--out must be an absolute directory outside every media folder')
   const users = String(options.users ?? '').split(',').map(x => x.trim()).filter(Boolean)
   if (!users.length || users.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--users must list Kind Robots user IDs or usernames, e.g. 1,superkate')
   options.users = [...new Set(users)]
+  if (options['literotica-users'] !== undefined) {
+    const listeners = String(options['literotica-users']).split(',').map(x => x.trim()).filter(Boolean)
+    if (!listeners.length || listeners.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--literotica-users must list Kind Robots user IDs or usernames')
+    options['literotica-users'] = [...new Set(listeners)]
+  }
   const known = ALEXANDRIA_LIBRARIES.map(l => l.id)
   options.only = options.only ? String(options.only).split(',').map(x => x.trim()).filter(Boolean) : known
   if (options.only.some(id => !known.includes(id))) throw new Error('--only accepts ' + known.join(', '))
@@ -67,6 +85,13 @@ export async function buildConfig(options, exists = async path => (await stat(pa
       roots.push({ id: library.id + '-' + folder.replace(/_/g, '-'), label: library.label + ' · ' + label,
         root: nested, enabled: true, allowedUserIds: options.adults ?? options.users, classification: 'reviewed-general', kinds: library.kinds, ...source })
     }
+  }
+  if (options['literotica-users']) {
+    const base = options['personal-share'] ?? personalShare(options.share)
+    const root = base && join(base, ...LITEROTICA.folder)
+    if (root && await exists(root)) roots.push({ id: LITEROTICA.id, label: LITEROTICA.label, root, enabled: true,
+      allowedUserIds: options['literotica-users'], classification: 'reviewed-general', kinds: LITEROTICA.kinds })
+    else skipped.push(LITEROTICA.label)
   }
   return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped }
 }
@@ -197,6 +222,10 @@ async function main() {
   const options = parseArgs(argv)
   options.users = await resolveUsers(options.users, options['kr-origin'])
   console.log('Access for Kind Robots user IDs ' + options.users.join(', '))
+  if (options['literotica-users']) {
+    options['literotica-users'] = await resolveUsers(options['literotica-users'], options['kr-origin'])
+    console.log('Mature audio only for Kind Robots user IDs ' + options['literotica-users'].join(', '))
+  }
   await mkdir(options.out, { recursive: true })
   const out = await realpath(options.out)
   const arr = {}
@@ -222,8 +251,8 @@ async function main() {
   if (skipped.length) console.log('Not found, skipped: ' + skipped.join(', '))
   // Validate with the room service's own startup loader, then count what each
   // library actually holds using an operator-local identity (no network).
-  const actor = options.users[0]
-  const identity = { identify: async bearer => bearer === 'operator-check' ? { id: actor, admin: true } : null, authorize: async () => false }
+  // Counts run as a user the library is actually granted to.
+  const identity = { identify: async bearer => /^operator-check:\d+$/.test(bearer) ? { id: Number(bearer.slice(15)), admin: true } : null, authorize: async () => false }
   const room = join(out, '.room-check')
   const catalog = await loadMediaCatalog({ configPath, keyPath, roomRoot: room, tlsEnabled: true, identity })
   if (!(catalog instanceof PrivateMediaCatalog)) throw new Error('Room service would not load this configuration')
@@ -234,7 +263,7 @@ async function main() {
     const started = Date.now()
     console.log('  ' + root.label.padEnd(28) + 'indexing… (large libraries over Tailscale can take minutes)')
     try {
-      const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check', root.id, { kind, limit: 1 })).total]))
+      const counts = await Promise.all(root.kinds.map(async kind => [kind, (await catalog.browse('operator-check:' + root.allowedUserIds[0], root.id, { kind, limit: 1 })).total]))
       console.log('  ' + root.label.padEnd(28) + counts.map(([kind, n]) => n + ' ' + kind).join(', ') + ' · indexed in ' + ((Date.now() - started) / 1000).toFixed(1) + 's')
     } catch (error) {
       const detail = error instanceof Error ? [error.name, error.code, error.message].filter(Boolean).join(' ') : String(error)

@@ -14,6 +14,11 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
 - Without Radarr/Sonarr, films and episodes are designed poster tiles with titles cleaned from file names
   (`The.Matrix.1999.1080p…` → *The Matrix · 1999*; `Show.S03E10.Blink…` →
   *Blink · Show · S3 · E10*).
+- Music and spoken audio show as a numbered track list. A track plays
+  privately and carries on through the rest of the folder (album or story
+  series). The browser stays open so you can keep choosing; the in-room screen
+  stays off. Tags (title, artist, album) are used when the file has them.
+  MP3, M4A/M4B, AAC, FLAC, Ogg/Opus and WAV are indexed.
 - Photos show real thumbnails. The browser reads each photo (16 MiB or less)
   through bounded, authorized range requests and shrinks it locally. Thumbnails
   are kept in memory for the session only.
@@ -70,6 +75,30 @@ each read. A path Radarr reports outside the library folder is ignored. Posters
 come through the room service, behind the same per-user authorization, at
 `/media/libraries/<id>/(items|folders)/<opaque id>/poster`.
 
+### Libraries without an *arr index (music, photos, music videos)
+
+There is no Lidarr, so Music (and Photos, Music videos, Kind Robots art) are
+indexed by walking the share. Each directory listing and stat over SMB is a
+network round trip, so the walk keeps 24 of them in flight at once, and tag
+reads run six at a time. The same checks still run on every entry (no
+symlinks or junctions, no hard links, size limits, names the share can't
+resolve are skipped and counted).
+
+### Mature audio (opt-in)
+
+Owner direction 2026-12-18: the mature audio stories in
+`personal/silas/literotica` are supported as their own **Mature audio**
+library. It exists only when you name who may hear it:
+
+```
+--literotica-users silasfelinus
+```
+
+The tool finds it at `\\<host>\personal\silas\literotica` (next to the `pc`
+share; override with `--personal-share`). Only that folder is configured.
+Every other personal folder (videos, the graphic archive and novels) and
+`kindrobots/private` stay out.
+
 ### Adult genre libraries
 
 Owner direction 2026-12-18: `movies/sensual`, `movies/animation_mature`,
@@ -88,6 +117,7 @@ every library. The tool refuses otherwise.
 
 ## Known limits
 
+- Comics (Kapowarr) and books (`pc/books`) are not in the browser yet.
 - Playback is direct only. MP4 (H.264/AAC) and WebM play in Chrome and on
   Quest. Many MKV files use codecs the headset browser cannot decode. Those
   show "needs conversion". Full-length authorized transcoding is t-029's
