@@ -11,7 +11,12 @@ export class XrArtCollectionPicker {
   private index = 0
   private selected = 0
   private status = 'Find authorized artwork collections.'
-  constructor(private load: LoadCollections, private changed: () => void) {}
+  private readonly load: LoadCollections
+  private readonly changed: () => void
+  constructor(load: LoadCollections, changed: () => void) {
+    this.load = load
+    this.changed = changed
+  }
   get available() { return this.revision > 0 }
   get snapshot() {
     return {
