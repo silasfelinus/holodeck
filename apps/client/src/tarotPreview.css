@@ -1,0 +1,33 @@
+.reading-room {
+  color: #f7e6cf;
+  background: radial-gradient(ellipse at top, #452443, #1d142b 68%);
+  max-width: 1440px;
+  height: 100dvh;
+  margin: auto;
+  padding: clamp(12px, 2.5vw, 28px);
+  display: grid;
+  grid-template-rows: auto minmax(220px, 1fr) auto auto;
+  gap: clamp(8px, 1.6vh, 16px);
+  --gold: #ffcf83;
+}
+.reading-room header { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+.reading-room h1 { font: 500 clamp(1.6rem, 4vw, 2.4rem) Georgia, serif }
+.reading-room small { color: var(--gold); font-size: .72rem; letter-spacing: .16em }
+.reading-room a { color: #f3d4b6; text-underline-offset: 4px }
+.reading-room .table { position: relative; overflow: hidden; border: 1px solid #9a6a52; border-radius: 24px 24px 8px 8px }
+#tarot-world { position: absolute; inset: 0; height: 100%; width: 100%; cursor: pointer }
+#tarot-status { font: 1.16rem Georgia, serif; text-align: center; color: #ffe4b5; min-height: 1.3em }
+.reading-room .actions, .reading-room .options { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px }
+.reading-room button { min-height: 45px; background: #37223d; border-color: #936380; border-radius: 14px; flex: 1 1 auto; max-width: 185px }
+.reading-room button:enabled:hover { border-color: var(--gold) }
+.reading-room #tarot-reveal { color: #301f35; background: var(--gold); font-weight: bold }
+.reading-room .options { margin-top: 8px; color: #ddc6dc; align-items: center; font-size: .88rem }
+.reading-room label { display: inline-flex; align-items: center; padding: 5px; gap: 4px; accent-color: var(--gold) }
+@media (max-width: 700px) {
+  .reading-room .actions { display: grid; grid-template-columns: 1fr 1.25fr 1fr }
+  .reading-room button { padding-inline: 6px; max-width: none }
+  .reading-room #tarot-back { grid-column: span 2 }
+  .reading-room .hint-keys { display: none }
+  .reading-room .options { margin-top: 3px }
+  .reading-room small { letter-spacing: .08em }
+}

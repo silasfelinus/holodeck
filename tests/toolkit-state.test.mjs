@@ -119,6 +119,11 @@ test('shared media host page supports private catalog cycling and authoritative 
   assert.equal(tabletActionAt('media-cinema', 300, 230), 'cinema-toggle')
   assert.equal(tabletActionAt('media-cinema', 100, 310), 'cinema-fit')
   assert.equal(tabletActionAt('media-cinema', 500, 310), 'cinema-zoom')
+  assert.equal(tabletActionAt('media-cinema', 500, 450), 'media-slideshow')
+  assert.equal(tabletActionAt('media-slideshow', 100, 230), 'slide-previous')
+  assert.equal(tabletActionAt('media-slideshow', 500, 230), 'slide-next')
+  assert.equal(tabletActionAt('media-slideshow', 100, 310), 'slide-auto')
+  assert.equal(tabletActionAt('media-slideshow', 500, 310), 'slide-interval')
   for (const [x, y, action] of [
     [100, 225, 'host-library'], [500, 225, 'host-kind'],
     [100, 285, 'host-previous'], [500, 285, 'host-next'],

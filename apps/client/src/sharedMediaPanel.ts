@@ -32,6 +32,12 @@ export class SharedMediaPanel {
   private invitation?: string
   private state?: SharedMediaState
   private privateKind?: 'image' | 'video'
+  private slideItems: string[] = []
+  private slideLibrary = ''
+  private slideIndex = 0
+  private slideTimer?: number
+  private slideRunning = false
+  private slideSeconds = 10
   private browsePending = false
   private accepted = false
   private pending = false
@@ -66,6 +72,11 @@ export class SharedMediaPanel {
   private more = el<HTMLButtonElement>('more')
   private create = el<HTMLButtonElement>('create')
   private view = el<HTMLButtonElement>('private-view')
+  private slidePrevious = el<HTMLButtonElement>('slide-previous')
+  private slideNext = el<HTMLButtonElement>('slide-next')
+  private slideAuto = el<HTMLButtonElement>('slide-auto')
+  private slideInterval = el<HTMLButtonElement>('slide-interval')
+  private slideStatus = el('slide-status')
   private join = el<HTMLButtonElement>('join')
   private leave = el<HTMLButtonElement>('leave')
   private play = el<HTMLButtonElement>('play')
@@ -118,6 +129,18 @@ export class SharedMediaPanel {
       this.controls()
     })
     this.view.addEventListener('click', () => { if (!this.view.disabled) void this.openPrivate() })
+    this.slidePrevious.addEventListener('click', () => { if (!this.slidePrevious.disabled) void this.stepSlide(-1) })
+    this.slideNext.addEventListener('click', () => { if (!this.slideNext.disabled) void this.stepSlide(1) })
+    this.slideAuto.addEventListener('click', () => {
+      if (this.slideAuto.disabled) return
+      this.slideRunning = !this.slideRunning; this.scheduleSlide(); this.controls()
+    })
+    this.slideInterval.addEventListener('click', () => {
+      if (this.slideInterval.disabled) return
+      const intervals = [5, 10, 20, 30, 60]
+      this.slideSeconds = intervals[(intervals.indexOf(this.slideSeconds) + 1) % intervals.length]!
+      this.scheduleSlide(); this.controls()
+    })
     this.join.addEventListener('click', () => {
       if (this.join.disabled || !this.invitation) return
       this.accepted = true; this.pending = true
@@ -182,13 +205,13 @@ export class SharedMediaPanel {
     })
     this.video.addEventListener('timeupdate', () => { if (this.privateKind === 'video' && document.activeElement !== this.position) this.position.value = String(Math.round(this.video.currentTime * 10) / 10) })
     this.video.addEventListener('loadedmetadata', () => this.controls())
-    this.image.addEventListener('load', () => this.controls())
+    this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide() })
     this.controls()
   }
   cinemaFrame(): CinemaFrame | undefined {
     if (!this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
     if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
-      return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
+      return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
   }
@@ -223,6 +246,10 @@ export class SharedMediaPanel {
       'host-previous': items, 'host-next': items,
       'host-create': browsing && !this.create.disabled,
       'private-view': browsing && !this.view.disabled,
+      slideshow: this.privateKind === 'image', slideRunning: this.slideRunning, slideSeconds: this.slideSeconds,
+      slideStatus: this.slideStatus.textContent ?? '',
+      'slide-previous': !this.slidePrevious.disabled, 'slide-next': !this.slideNext.disabled,
+      'slide-auto': !this.slideAuto.disabled, 'slide-interval': !this.slideInterval.disabled,
       'host-more': browsing && !this.more.disabled,
       'host-back': seekable, 'host-forward': seekable,
     }
@@ -245,6 +272,10 @@ export class SharedMediaPanel {
     else if (action === 'host-next') cycle(this.items, 1)
     else if (action === 'host-create') this.create.click()
     else if (action === 'private-view') this.view.click()
+    else if (action === 'slide-previous') this.slidePrevious.click()
+    else if (action === 'slide-next') this.slideNext.click()
+    else if (action === 'slide-auto') this.slideAuto.click()
+    else if (action === 'slide-interval') this.slideInterval.click()
     else if (action === 'host-more') this.more.click()
     else if (action === 'host-refresh') this.refreshTargets.click()
     else if (action === 'host-target-next') cycle(this.target, 1)
@@ -340,6 +371,8 @@ export class SharedMediaPanel {
   private clearMedia() {
     this.epoch++
     window.clearTimeout(this.renew)
+    window.clearTimeout(this.slideTimer)
+    this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
     this.video.hidden = this.image.hidden = true
@@ -502,12 +535,23 @@ export class SharedMediaPanel {
     this.fit.textContent = 'Fit: ' + this.cinemaFit
     this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
+    const slides = this.privateKind === 'image' && this.slideItems.length > 1 && !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
+    this.slidePrevious.disabled = this.slideNext.disabled = this.slideAuto.disabled = this.slideInterval.disabled = !slides
+    this.slideAuto.textContent = this.slideRunning ? 'Pause slideshow' : 'Start slideshow'
+    this.slideInterval.textContent = 'Interval: ' + this.slideSeconds + 's'
+    this.slideStatus.textContent = this.privateKind === 'image' ? 'Photo ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length + ' · loaded results' : 'Private photo slideshow'
   }
   private async openPrivate() {
     const auth = this.auth
     const library = this.libraries.value, item = this.items.value, kind = this.kind.value
     if (!auth || !this.self || this.view.disabled || !slug.test(library) || !opaque.test(item) ||
         (kind !== 'image' && kind !== 'video')) return
+    if (kind === 'image') {
+      this.slideLibrary = library
+      this.slideItems = [...new Set(Array.from(this.items.options).filter(option => opaque.test(option.value)).map(option => option.value))]
+      this.slideIndex = this.slideItems.indexOf(item)
+      if (this.slideIndex < 0) { this.slideItems = [item]; this.slideIndex = 0 }
+    }
     const epoch = ++this.epoch
     this.privateKind = kind; this.pending = true
     this.title.textContent = 'Private ' + kind
@@ -528,6 +572,41 @@ export class SharedMediaPanel {
       this.message('Private viewing · no room invitation or autoplay')
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable') }
   }
+  private scheduleSlide() {
+    window.clearTimeout(this.slideTimer)
+    if (this.slideRunning && this.privateKind === 'image' && this.playback && !this.pending &&
+        this.slideItems.length > 1 && this.image.complete && this.image.naturalWidth > 0) {
+      const epoch = this.epoch
+      this.slideTimer = window.setTimeout(() => { if (epoch === this.epoch) void this.stepSlide(1) }, this.slideSeconds * 1000)
+    }
+  }
+  private async stepSlide(direction: -1 | 1) {
+    const auth = this.auth
+    if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
+    const epoch = ++this.epoch
+    window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
+    const previous = this.playback
+    this.playback = undefined; this.pending = true
+    this.image.hidden = true; this.image.removeAttribute('src')
+    this.slideIndex = (this.slideIndex + direction + this.slideItems.length) % this.slideItems.length
+    this.controls()
+    const playback = new MediaPlayback(auth.origin, () => auth.bearer)
+    try {
+      await previous.close()
+      if (epoch !== this.epoch) return
+      const grant = await playback.open(this.slideLibrary, this.slideItems[this.slideIndex]!)
+      if (epoch !== this.epoch || this.privateKind !== 'image') { await playback.close().catch(() => {}); return }
+      if (!grant.mime.startsWith('image/')) {
+        await playback.close().catch(() => {})
+        if (epoch === this.epoch) this.mediaFailure('Unsupported photo')
+        return
+      }
+      this.playback = playback; this.pending = false
+      this.image.hidden = false; this.image.src = grant.url
+      this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
+      this.message('Private photo · no room invitation')
+    } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
+  }
   private async open(sessionId: string, kind: SharedMediaState['kind']) {
     const auth = this.auth
     const peerId = this.self
@@ -538,7 +617,7 @@ export class SharedMediaPanel {
       const grant = await playback.openShared(sessionId, peerId)
       if (epoch !== this.epoch || !this.state) { await playback.close().catch(() => {}); return }
       if (!grant.mime.startsWith(kind + '/') || (kind !== 'image' && !this.video.canPlayType(grant.mime))) {
-        await playback.close().catch(() => {}); this.mediaFailure('Unsupported media codec'); return
+        await playback.close().catch(() => {}); if (epoch === this.epoch) this.mediaFailure('Unsupported media codec'); return
       }
       this.playback = playback
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }

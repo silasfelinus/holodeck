@@ -24,7 +24,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'artwork'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -57,12 +57,14 @@ export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
   'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
-  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'private-view'
+  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'private-view' |
+  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
   volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
   cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number
+  slideshow: boolean; slideRunning: boolean; slideSeconds: number; slideStatus: string
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -241,7 +243,16 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'cinema-zoom'
     if (inside(32, 360, 344, 65)) return 'host-back'
     if (inside(392, 360, 344, 65)) return 'host-forward'
-    if (inside(32, 435, 704, 42)) return 'media'
+    if (inside(32, 435, 344, 42)) return 'media'
+    if (inside(392, 435, 344, 42)) return 'media-slideshow'
+    return null
+  }
+  if (page === 'media-slideshow') {
+    if (inside(32, 200, 344, 65)) return 'slide-previous'
+    if (inside(392, 200, 344, 65)) return 'slide-next'
+    if (inside(32, 280, 344, 65)) return 'slide-auto'
+    if (inside(392, 280, 344, 65)) return 'slide-interval'
+    if (inside(32, 435, 704, 42)) return 'media-cinema'
     return null
   }
   if (page === 'media-mix') {

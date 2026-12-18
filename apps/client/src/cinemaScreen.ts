@@ -3,7 +3,7 @@ import type { Scene } from '@babylonjs/core'
 import type { Pose } from '../../../packages/scene-protocol/index'
 import { cinemaImageRect, cinemaScreenPose } from './cinemaLayout'
 import type { CinemaFit } from './cinemaLayout'
-export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number }
+export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number }
 const WIDTH=1024, HEIGHT=576
 export class CinemaScreen {
   private mesh: ReturnType<typeof MeshBuilder.CreatePlane>
@@ -11,6 +11,7 @@ export class CinemaScreen {
   private texture: DynamicTexture
   private last=-Infinity
   private source?: CinemaFrame['source']
+  private revision?: number
   private fit?: CinemaFit
   private zoom?: number
   private time=-1
@@ -32,7 +33,7 @@ export class CinemaScreen {
       const ctx=this.texture.getContext()
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()
     }
-    this.source=undefined;this.fit=undefined;this.zoom=undefined;this.time=-1;this.last=-Infinity
+    this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
   }
@@ -43,7 +44,7 @@ export class CinemaScreen {
     this.mesh.position.copyFromFloats(placement.position[0],placement.position[1],-placement.position[2])
     const [x,y,z,w]=placement.rotation
     this.mesh.rotationQuaternion=new Quaternion(-x,-y,z,w)
-    const changed=frame.source!==this.source||frame.fit!==this.fit||frame.zoom!==this.zoom
+    const changed=frame.source!==this.source||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom
     const source=frame.source
     const video=source instanceof HTMLVideoElement
     const time=video?source.currentTime:-1
@@ -55,7 +56,7 @@ export class CinemaScreen {
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT)
       ctx.drawImage(frame.source,rect.x,rect.y,rect.width,rect.height)
       this.texture.update()
-      this.source=frame.source;this.fit=frame.fit;this.zoom=frame.zoom;this.time=time;this.last=now
+      this.source=frame.source;this.revision=frame.revision;this.fit=frame.fit;this.zoom=frame.zoom;this.time=time;this.last=now
       this.mesh.setEnabled(true)
       this.canvas.dataset.cinemaVisible='true';this.canvas.dataset.cinemaFit=frame.fit
     } catch {this.clear()}

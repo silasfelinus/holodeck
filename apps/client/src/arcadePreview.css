@@ -1,0 +1,22 @@
+.arcade-authoring {
+  height:100dvh; max-width:1440px; margin:auto; padding:clamp(10px,2vw,24px);
+  display:grid; grid-template-rows:auto minmax(220px,1fr) auto auto; gap:8px;
+  background:radial-gradient(ellipse at top,#30224c,#100d24 70%);
+}
+.arcade-authoring header { display:flex; align-items:center; justify-content:space-between }
+.arcade-authoring header small { color:#f8a6e4; letter-spacing:.12em; font-size:.7rem }
+.arcade-authoring a { color:#e7b6ee }
+.arcade-authoring .arcade-stage { position:relative; overflow:hidden; border:1px solid #9e71c4; border-radius:14px }
+#arcade-world { position:absolute; inset:0; width:100%; height:100% }
+.arcade-authoring #arcade-status { text-align:center; color:#dec9f4 }
+.arcade-authoring .arcade-controls, .arcade-authoring .walk-controls, .arcade-authoring .arcade-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:7px }
+.arcade-authoring button { min-height:42px; background:#32254b; border-color:#9e71c4 }
+.arcade-authoring button[aria-pressed=true] { background:#efb5eb; color:#23152e; font-weight:bold }
+.arcade-authoring .arcade-options { margin-top:6px; color:#d9bddf; font-size:.85rem }
+.arcade-authoring label { display:inline-flex; align-items:center; gap:3px }
+.arcade-authoring [hidden] { display:none!important }
+@media(max-width:680px) {
+  .arcade-authoring .arcade-controls { display:grid; grid-template-columns:repeat(3,1fr) }
+  .arcade-authoring .arcade-controls button { padding-inline:5px }
+  .arcade-authoring .walk-controls button { flex:1 1 25%; padding:5px }
+}
