@@ -380,3 +380,16 @@ test('tablet labels only the current selected character and never a different ca
   assert.equal(characterCandidateLabel('npc', 'npc'), 'npc')
   assert.equal(characterCandidateLabel('', '', state), 'Join a private room')
 })
+
+
+test('XR artwork actions are distinct and never overlap the private Art Sorter', () => {
+  assert.equal(tabletActionAt('comfort', 100, 430, false, false, true), 'artwork')
+  assert.equal(tabletActionAt('comfort', 100, 430, false, true, true), 'art-sorter')
+  assert.equal(tabletActionAt('comfort', 500, 430, false, true, true), 'artwork')
+  assert.equal(tabletActionAt('comfort', 380, 430, false, true, true), null)
+  for (const [x, y, action] of [
+    [100, 240, 'art-refresh'], [100, 305, 'art-previous'], [500, 305, 'art-next'],
+    [100, 385, 'art-select'], [500, 385, 'art-clear'], [100, 455, 'comfort'],
+    [380, 305, null], [100, 280, null],
+  ]) assert.equal(tabletActionAt('artwork', x, y), action)
+})

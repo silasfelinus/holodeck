@@ -1,3 +1,5 @@
+import { parseArtCollectionChoices } from './artCollectionState'
+import type { ArtCollectionChoice } from './artCollectionState'
 import { parseManifestation } from '../../../packages/scene-protocol/manifestation'
 import type { Manifestation } from '../../../packages/scene-protocol/manifestation'
 import { parseSnapshot, roomIdentifier } from '../../../packages/scene-protocol/index'
@@ -65,7 +67,7 @@ export class RoomConnection {
     private readonly voiceError: (code: string) => void = () => {},
     private readonly walkState: (active: boolean) => void = () => {}) {}
 
-  private async manifestationRequest(path: 'manifestation-list' | 'manifestation-preview', body: object): Promise<unknown> {
+  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections', body: object, signal?: AbortSignal): Promise<unknown> {
     const credentials = this.credentials
     const socket = this.socket
     const generation = this.generation
@@ -74,17 +76,22 @@ export class RoomConnection {
     const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + path, {
       method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
       body: JSON.stringify(body), credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
     })
-    if (!response.ok) throw new Error('Manifestation request refused')
+    if (!response.ok) throw new Error('Room read refused')
     const data = await response.json()
-    if (generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
+    if (signal?.aborted || generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
       this.revision !== revision || data?.roomRevision !== revision) throw new Error('Room changed')
     return data
   }
 
+  async listArtCollections(signal?: AbortSignal): Promise<ArtCollectionChoice[]> {
+    const data = await this.roomReadRequest('art-collections', { baseRoomRevision: this.revision }, signal) as { items?: unknown }
+    return parseArtCollectionChoices(data.items)
+  }
+
   async listManifestations(): Promise<ManifestationChoice[]> {
-    const data = await this.manifestationRequest('manifestation-list', {}) as { items?: unknown }
+    const data = await this.roomReadRequest('manifestation-list', {}) as { items?: unknown }
     if (!Array.isArray(data.items) || data.items.length > 64) throw new Error('Invalid manifestation list')
     const identifier = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(v)
     const rev = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
@@ -99,7 +106,7 @@ export class RoomConnection {
 
   async previewManifestation(choice: ManifestationChoice): Promise<Manifestation> {
     const room = this.credentials?.room
-    const data = await this.manifestationRequest('manifestation-preview',
+    const data = await this.roomReadRequest('manifestation-preview',
       { baseRoomRevision: this.revision, id: choice.id, revision: choice.revision }) as { manifestation?: unknown }
     const m = parseManifestation(data.manifestation)
     if (m.roomId !== room || m.id !== choice.id || m.revision !== choice.revision ||

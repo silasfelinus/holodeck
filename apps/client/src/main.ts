@@ -22,6 +22,7 @@ import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
 import { ManifestationPanel } from './manifestationPanel'
+import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
@@ -446,8 +447,11 @@ async function start() {
     }
   }
   let manifestationPanel: ManifestationPanel | undefined
+  let artCollections: ArtCollectionPanel | undefined
   function renderShared(snapshot: Snapshot | null) {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
+    artCollections?.setRoom(snapshot?.revision ?? 0)
+    toolkit.setArtRoom(snapshot?.revision ?? 0)
     const previous = current
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
@@ -597,6 +601,9 @@ async function start() {
       toolkit.refreshCharacters()
     })
   manifestationPanel = new ManifestationPanel(connection)
+  artCollections = new ArtCollectionPanel(connection)
+  toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
+  window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
     if (!sorterAvailable()) return

@@ -96,6 +96,7 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async playerAppearance(bearer) {
       return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : viewerSkin,
         hair: '#654321', outfit: '#347b81', gloves: '#263746' }
@@ -365,6 +366,14 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')
   await joinRoom(page, 'mock.jwt.owner')
+  await page.locator('#tool-art-collections summary').click()
+  await page.locator('#tool-art-refresh').click()
+  await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
+  await page.locator('#tool-art-choice').selectOption('12')
+  assert.match(await page.locator('#tool-art-status').textContent(), /Public sketches/)
+  await page.locator('#tool-art-collections summary').click()
+  await page.waitForFunction(() => document.querySelector('#tool-art-choice')?.options.length === 1)
+  assert.equal(await page.locator('#tool-art-choice').inputValue(), '')
   await page.locator('#manifestation-panel summary').click()
   await page.locator('#manifestation-refresh').click()
   await page.locator('#manifestation-choice option[value="storybook-cottage"]').waitFor({ state: 'attached' })
