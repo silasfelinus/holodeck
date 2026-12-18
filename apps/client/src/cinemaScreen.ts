@@ -20,8 +20,12 @@ export class CinemaScreen {
     this.mesh=MeshBuilder.CreatePlane('private-cinema-screen',{width:4,height:2.25},scene)
     this.mesh.isPickable=false
     this.surface=new StandardMaterial('private-cinema-surface',scene)
+    // Babylon adds emissiveColor to the emissive texture: keep the base black
+    // so the frame shows its own colours rather than saturating to white.
     this.surface.disableLighting=true
-    this.surface.emissiveColor=Color3.White()
+    this.surface.emissiveColor=Color3.Black()
+    this.surface.diffuseColor=Color3.Black()
+    this.surface.specularColor=Color3.Black()
     this.surface.backFaceCulling=false
     this.texture=new DynamicTexture('private-cinema-frame',{width:WIDTH,height:HEIGHT},scene,false)
     this.surface.emissiveTexture=this.texture

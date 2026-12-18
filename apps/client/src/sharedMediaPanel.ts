@@ -32,6 +32,11 @@ export class SharedMediaPanel {
   private invitation?: string
   private state?: SharedMediaState
   private privateKind?: 'image' | 'video'
+  private privateLibrary = ''
+  private privateItem = ''
+  private resumeAt = 0
+  private lastProgress = 0
+  private progressListener?: (library: string, item: string, seconds: number, duration: number) => void
   private slideItems: string[] = []
   private slideLibrary = ''
   private slideIndex = 0
@@ -203,8 +208,24 @@ export class SharedMediaPanel {
       const node = this.kindNow() === 'image' ? this.image : this.video
       if (!this.fullscreen.disabled) void node.requestFullscreen().catch(() => { this.cinemaStatus.textContent = 'Fullscreen unavailable' })
     })
-    this.video.addEventListener('timeupdate', () => { if (this.privateKind === 'video' && document.activeElement !== this.position) this.position.value = String(Math.round(this.video.currentTime * 10) / 10) })
-    this.video.addEventListener('loadedmetadata', () => this.controls())
+    this.video.addEventListener('timeupdate', () => {
+      if (this.privateKind !== 'video') return
+      if (document.activeElement !== this.position) this.position.value = String(Math.round(this.video.currentTime * 10) / 10)
+      const now = performance.now()
+      if (this.progressListener && now - this.lastProgress > 5000) {
+        this.lastProgress = now
+        this.progressListener(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+      }
+    })
+    this.video.addEventListener('pause', () => {
+      if (this.privateKind === 'video') this.progressListener?.(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+    })
+    this.video.addEventListener('loadedmetadata', () => {
+      if (this.privateKind === 'video' && this.resumeAt > 0 && Number.isFinite(this.video.duration) && this.resumeAt < this.video.duration - 5)
+        this.video.currentTime = this.resumeAt
+      this.resumeAt = 0
+      this.controls()
+    })
     this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide() })
     this.controls()
   }
@@ -372,7 +393,9 @@ export class SharedMediaPanel {
     this.epoch++
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
+    if (this.privateKind === 'video' && this.video.currentTime > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
     this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
+    this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
     this.video.hidden = this.image.hidden = true
@@ -542,35 +565,70 @@ export class SharedMediaPanel {
     this.slideStatus.textContent = this.privateKind === 'image' ? 'Photo ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length + ' · loaded results' : 'Private photo slideshow'
   }
   private async openPrivate() {
-    const auth = this.auth
     const library = this.libraries.value, item = this.items.value, kind = this.kind.value
-    if (!auth || !this.self || this.view.disabled || !slug.test(library) || !opaque.test(item) ||
-        (kind !== 'image' && kind !== 'video')) return
+    if (this.view.disabled || (kind !== 'image' && kind !== 'video')) return
+    const siblings = kind === 'image' ? Array.from(this.items.options).map(option => option.value) : [item]
+    await this.openPrivateWith(library, kind, item, siblings)
+  }
+  /** True when the library browser may start private viewing. */
+  canBrowse() { return !!this.auth && !!this.self && !this.state && !this.pending }
+  /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
+  catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
+  /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
+  async openFromBrowser(library: string, kind: 'image' | 'video', item: string, siblings: string[], resumeAt = 0) {
+    if (!this.canBrowse()) return false
+    if (this.privateKind) this.clearMedia()
+    this.resumeAt = kind === 'video' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
+    const opened = await this.openPrivateWith(library, kind, item, siblings)
+    if (opened) {
+      this.cinema.checked = true
+      if (kind === 'video') { this.mute.checked = false; this.video.muted = false; this.updateMix(this.speechActive) }
+      if (kind === 'image' && this.slideItems.length > 1) { this.slideRunning = true; this.scheduleSlide() }
+      this.controls()
+    }
+    return opened
+  }
+  /** Close any private viewing started here or from the browser. */
+  closePrivate() { if (this.privateKind) { const invite = this.invitation; this.clearMedia(); this.invitation = invite; this.controls() } }
+  /** Private playback position reports for resume, at most every few seconds. */
+  onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
+  /** Current private viewing, for the browser's now-playing strip. */
+  privateNow(): { kind: 'image' | 'video'; library: string; item: string; index: number; count: number; running: boolean; seconds: number } | undefined {
+    if (!this.privateKind || !this.privateLibrary) return
+    return { kind: this.privateKind, library: this.privateLibrary,
+      item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
+      index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.slideRunning, seconds: this.slideSeconds }
+  }
+  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[]) {
+    const auth = this.auth
+    if (!auth || !this.self || this.state || this.pending || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
       this.slideLibrary = library
-      this.slideItems = [...new Set(Array.from(this.items.options).filter(option => opaque.test(option.value)).map(option => option.value))]
+      this.slideItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 500)
       this.slideIndex = this.slideItems.indexOf(item)
       if (this.slideIndex < 0) { this.slideItems = [item]; this.slideIndex = 0 }
     }
     const epoch = ++this.epoch
     this.privateKind = kind; this.pending = true
+    this.privateLibrary = library; this.privateItem = item
     this.title.textContent = 'Private ' + kind
     this.message('Authorizing private viewing…'); this.controls()
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
       const grant = await playback.open(library, item)
-      if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return }
+      if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return false }
       if (!grant.mime.startsWith(kind + '/') || (kind === 'video' && !this.video.canPlayType(grant.mime))) {
         await playback.close().catch(() => {})
-        if (epoch === this.epoch) this.mediaFailure('Unsupported private media codec')
-        return
+        if (epoch === this.epoch) this.mediaFailure(kind === 'video' ? 'This video format needs conversion before it can play here' : 'Unsupported private media codec')
+        return false
       }
       this.playback = playback; this.pending = false
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
       else { this.video.hidden = false; this.video.src = grant.url }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private viewing · no room invitation or autoplay')
-    } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable') }
+      return true
+    } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }
   }
   private scheduleSlide() {
     window.clearTimeout(this.slideTimer)

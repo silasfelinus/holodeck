@@ -14,7 +14,10 @@
           <h1 id="room-title">Threshold room</h1>
           <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
         </div>
-        <span class="status" id="status" role="status">Starting local renderer</span>
+        <div class="header-actions">
+          <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
+          <span class="status" id="status" role="status">Starting local renderer</span>
+        </div>
       </header>
       <details class="connection"><summary>Join private room</summary>
         <form id="join-room" autocomplete="off">
@@ -47,6 +50,25 @@
       </details>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
+          <header class="media-browser__top">
+            <p class="media-browser__brand">HOLODECK <span>MEDIA</span></p>
+            <nav id="media-browser-crumbs" class="media-browser__crumbs" aria-label="Folder path"></nav>
+            <input id="media-browser-search" class="media-browser__search" type="search" maxlength="120" placeholder="Search this library" aria-label="Search this library" />
+            <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Close media library">✕</button>
+          </header>
+          <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
+          <div id="media-browser-grid" class="media-browser__grid" role="list"></div>
+          <p id="media-browser-status" class="media-browser__status" role="status"></p>
+        </section>
+        <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
+          <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
+          <button id="media-browser-prev" type="button">◀ Prev</button>
+          <button id="media-browser-toggle" type="button">Pause</button>
+          <button id="media-browser-next" type="button">Next ▶</button>
+          <button id="media-browser-interval" type="button">Interval</button>
+          <button id="media-browser-stop" type="button">Stop</button>
+        </section>
         <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
           <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
           <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option value="sprint">Splatter Sprint · unranked</option><option disabled>Beat Breaker · in development</option></select></label>

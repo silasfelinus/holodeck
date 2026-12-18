@@ -728,6 +728,69 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS two-client decoded video, private photo slideshow and grant isolation')
+
+  // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
+  // one-click play onto the in-room screen, slideshow and Recent.
+  const shots = process.env.HOLODECK_SCREENSHOT_DIR
+  await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Recent|Video|Photos')
+  await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
+  if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
+  await xrPage.locator('.media-tile--video').first().click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser')?.hidden === true &&
+    document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
+    document.querySelector('#shared-media-video')?.currentTime > 0.3)
+  assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'motion')
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.muted), false)
+  if (shots) { await xrPage.waitForTimeout(1500); await xrPage.screenshot({ path: join(shots, 'holodeck-media-cinema.png') }) }
+  const browserVideoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
+    document.querySelector('#media-browser-now')?.hidden === true)
+  await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status === 403, browserVideoUrl)
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Photos' }).click()
+  await xrPage.waitForFunction(() => {
+    const thumbs = [...document.querySelectorAll('.media-tile--photo .media-tile__thumb')]
+    return thumbs.length === 2 && thumbs.every(img => img.complete && img.naturalWidth > 0)
+  })
+  if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-photos.png') })
+  await xrPage.locator('.media-tile--photo').first().click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
+    /^Photo 1 of 2 · slideshow every 10s$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''))
+  await xrPage.locator('#media-browser-next').click()
+  await xrPage.waitForFunction(() => /^Photo 2 of 2/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&
+    document.querySelector('#shared-media-image')?.complete)
+  await xrPage.locator('#media-browser-toggle').click()
+  await xrPage.waitForFunction(() => /paused$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''))
+  // The in-room screen must show the photo's own colour, not a blank panel.
+  const shownColor = await xrPage.locator('#media-browser-now-title').textContent()
+  const screenPng = (await xrPage.locator('#world').screenshot()).toString('base64')
+  const centre = await xrPage.evaluate(async png => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode()
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0)
+    // Sample a band across the upper middle of the stage where the screen hangs.
+    const counts = { red: 0, blue: 0, white: 0 }
+    for (let x = Math.floor(img.width * 0.3); x < img.width * 0.7; x += 4) for (let y = Math.floor(img.height * 0.12); y < img.height * 0.45; y += 4) {
+      const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+      if (r > 180 && g < 80 && b < 80) counts.red++
+      else if (b > 180 && r < 80 && g < 80) counts.blue++
+      else if (r > 230 && g > 230 && b > 230) counts.white++
+    }
+    return counts
+  }, screenPng)
+  assert.ok(centre[shownColor] > 50 && centre[shownColor] > centre.white, 'In-room screen shows the ' + shownColor + ' photo: ' + JSON.stringify(centre))
+  if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-slideshow.png') })
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
+  await xrPage.waitForFunction(() => document.querySelectorAll('#media-browser-grid .media-tile').length === 2)
+  await xrPage.locator('#media-browser-close').click()
+  assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
+  console.log('PASS Holodeck Media browser plays films and photo slideshows privately on the in-room screen, with Recent')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {
