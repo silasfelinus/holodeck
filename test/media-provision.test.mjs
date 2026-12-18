@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, readFile, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, buildConfig } from '../tools/media-provision.mjs'
+import { parseArgs, buildConfig, resolveUsers, diagnose } from '../tools/media-provision.mjs'
 
 const run = promisify(execFile)
 const tool = fileURLToPath(new URL('../tools/media-provision.mjs', import.meta.url))
@@ -15,10 +15,10 @@ const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 test('arguments require an absolute output and explicit users', () => {
   assert.throws(() => parseArgs(['--users', '1']), /--out/)
   assert.throws(() => parseArgs(['--out', '/srv/media']), /--users/)
-  assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1,x']), /--users/)
+  assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1,bad name']), /--users/)
   assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1', '--only', 'personal']), /--only/)
   const options = parseArgs(['--out', '/srv/media', '--users', '2,1,2', '--only', 'movies,pictures'])
-  assert.deepEqual(options.users, [2, 1])
+  assert.deepEqual(options.users, ['2', '1'])
   assert.deepEqual(options.only, ['movies', 'pictures'])
 })
 
@@ -52,5 +52,30 @@ test('provisions config and key once, validates with the room service loader and
     assert.deepEqual(await readFile(join(out, 'media-id.key')), key, 'key is never rotated silently')
     await assert.rejects(run(process.execPath, [tool, '--out', join(share, 'pictures', 'cfg'), '--users', '1', '--share', share]), /must not be inside Photos/)
     assert.equal((await stat(join(share, 'pictures', 'b.png'))).size, png.length)
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('usernames resolve by exact directory match; IDs pass through', async () => {
+  const request = async url => ({ ok: true, json: async () => ({ data: url.toLowerCase().includes('superkate')
+    ? [{ id: 1279, username: 'superkate' }, { id: 5, username: 'superkate2' }] : [{ id: 9, username: 'someoneelse' }] }) })
+  assert.deepEqual(await resolveUsers(['1', 'superkate', 'SuperKate'], 'https://kr.test', request), [1, 1279])
+  await assert.rejects(resolveUsers(['nobody'], 'https://kr.test', request), /numeric ID/)
+})
+
+test('diagnose walks a folder with catalog rules and names what stops indexing', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-media-diagnose-'))
+  try {
+    await mkdir(join(scratch, 'Film (2001)'), { recursive: true })
+    await writeFile(join(scratch, 'Film (2001)', 'Film.mp4'), 'x')
+    await writeFile(join(scratch, 'Film (2001)', 'Film.nfo'), 'x')
+    await writeFile(join(scratch, '.hidden.mp4'), 'x')
+    let deep = scratch
+    for (let i = 0; i < 4; i++) { deep = join(deep, 'd' + i); await mkdir(deep) }
+    const ok = await diagnose(scratch, { log: () => {} })
+    assert.equal(ok.counts.video, 1); assert.equal(ok.counts.other, 1); assert.equal(ok.counts.hidden, 1)
+    assert.equal(ok.problems.length, 0)
+    const tooDeep = await diagnose(scratch, { maxDepth: 2, log: () => {} })
+    assert.equal(tooDeep.stopped, 'nesting limit')
+    assert.match(tooDeep.problems[0], /nested deeper than 2 folders/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
