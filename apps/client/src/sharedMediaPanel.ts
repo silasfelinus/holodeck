@@ -35,6 +35,11 @@ export class SharedMediaPanel {
   private privateLibrary = ''
   private privateItem = ''
   private resumeAt = 0
+  // Private audio (music, spoken stories) plays through the same media element
+  // as private video, with a track queue over the folder it was opened from.
+  private privateAudio = false
+  private trackItems: string[] = []
+  private trackIndex = 0
   private lastProgress = 0
   private progressListener?: (library: string, item: string, seconds: number, duration: number) => void
   private slideItems: string[] = []
@@ -199,6 +204,7 @@ export class SharedMediaPanel {
     this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
+      if (this.privateAudio && this.trackIndex < this.trackItems.length - 1) { void this.stepTrack(1); return }
       this.message('End of media')
     })
     this.cinema.addEventListener('change', () => this.controls())
@@ -394,6 +400,7 @@ export class SharedMediaPanel {
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
     if (this.privateKind === 'video' && this.video.currentTime > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+    this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
     this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
@@ -575,14 +582,21 @@ export class SharedMediaPanel {
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
   /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
-  async openFromBrowser(library: string, kind: 'image' | 'video', item: string, siblings: string[], resumeAt = 0) {
+  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0) {
     if (!this.canBrowse()) return false
     if (this.privateKind) this.clearMedia()
-    this.resumeAt = kind === 'video' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
-    const opened = await this.openPrivateWith(library, kind, item, siblings)
+    this.resumeAt = kind !== 'image' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
+    const audio = kind === 'audio'
+    if (audio) {
+      this.trackItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 2000)
+      this.trackIndex = Math.max(0, this.trackItems.indexOf(item))
+      if (!this.trackItems.includes(item)) this.trackItems = [item]
+    }
+    const opened = await this.openPrivateWith(library, audio ? 'video' : kind, item, siblings, audio)
     if (opened) {
-      this.cinema.checked = true
-      if (kind === 'video') { this.mute.checked = false; this.video.muted = false; this.updateMix(this.speechActive) }
+      // Audio has no picture, so the in-room screen stays off.
+      this.cinema.checked = !audio
+      if (kind !== 'image') { this.mute.checked = false; this.video.muted = false; this.updateMix(this.speechActive) }
       if (kind === 'image' && this.slideItems.length > 1) { this.slideRunning = true; this.scheduleSlide() }
       this.controls()
     }
@@ -593,13 +607,25 @@ export class SharedMediaPanel {
   /** Private playback position reports for resume, at most every few seconds. */
   onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
   /** Current private viewing, for the browser's now-playing strip. */
-  privateNow(): { kind: 'image' | 'video'; library: string; item: string; index: number; count: number; running: boolean; seconds: number } | undefined {
+  privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number } | undefined {
     if (!this.privateKind || !this.privateLibrary) return
+    if (this.privateAudio) return { kind: 'audio', library: this.privateLibrary, item: this.privateItem,
+      index: this.trackIndex, count: Math.max(1, this.trackItems.length), running: !this.video.paused, seconds: 0 }
     return { kind: this.privateKind, library: this.privateLibrary,
       item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
       index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.slideRunning, seconds: this.slideSeconds }
   }
-  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[]) {
+  /** Previous or next track of a private audio queue. */
+  async stepTrack(direction: -1 | 1) {
+    if (!this.privateAudio || this.pending) return false
+    const index = this.trackIndex + direction
+    const items = this.trackItems, library = this.privateLibrary
+    if (index < 0 || index >= items.length) return false
+    const opened = await this.openFromBrowser(library, 'audio', items[index]!, items)
+    if (opened) this.activate('play')
+    return opened
+  }
+  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false) {
     const auth = this.auth
     if (!auth || !this.self || this.state || this.pending || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
@@ -609,17 +635,17 @@ export class SharedMediaPanel {
       if (this.slideIndex < 0) { this.slideItems = [item]; this.slideIndex = 0 }
     }
     const epoch = ++this.epoch
-    this.privateKind = kind; this.pending = true
+    this.privateKind = kind; this.pending = true; this.privateAudio = audio
     this.privateLibrary = library; this.privateItem = item
-    this.title.textContent = 'Private ' + kind
+    this.title.textContent = 'Private ' + (audio ? 'audio' : kind)
     this.message('Authorizing private viewing…'); this.controls()
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
       const grant = await playback.open(library, item)
       if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return false }
-      if (!grant.mime.startsWith(kind + '/') || (kind === 'video' && !this.video.canPlayType(grant.mime))) {
+      if (!grant.mime.startsWith((audio ? 'audio' : kind) + '/') || (kind === 'video' && !this.video.canPlayType(grant.mime))) {
         await playback.close().catch(() => {})
-        if (epoch === this.epoch) this.mediaFailure(kind === 'video' ? 'This video format needs conversion before it can play here' : 'Unsupported private media codec')
+        if (epoch === this.epoch) this.mediaFailure(audio ? 'This audio format cannot play in this browser' : kind === 'video' ? 'This video format needs conversion before it can play here' : 'Unsupported private media codec')
         return false
       }
       this.playback = playback; this.pending = false

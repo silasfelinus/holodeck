@@ -6,7 +6,7 @@
 export type MediaKind = 'image' | 'video' | 'audio'
 export type DisplayTitle = { title: string; detail: string }
 export type RecentEntry = {
-  libraryId: string; itemId: string; kind: 'image' | 'video'; name: string
+  libraryId: string; itemId: string; kind: 'image' | 'video' | 'audio'; name: string
   at: number; seconds: number; duration: number
 }
 
@@ -68,7 +68,7 @@ function valid(row: unknown): row is RecentEntry {
   if (!row || typeof row !== 'object') return false
   const r = row as Record<string, unknown>
   return typeof r.libraryId === 'string' && slug.test(r.libraryId) && typeof r.itemId === 'string' && opaque.test(r.itemId) &&
-    (r.kind === 'image' || r.kind === 'video') && typeof r.name === 'string' && r.name.length <= 300 &&
+    (r.kind === 'image' || r.kind === 'video' || r.kind === 'audio') && typeof r.name === 'string' && r.name.length <= 300 &&
     typeof r.at === 'number' && typeof r.seconds === 'number' && typeof r.duration === 'number'
 }
 
@@ -103,4 +103,26 @@ export class RecentMedia {
   private save(rows: RecentEntry[]) {
     try { this.store?.setItem(this.key(), JSON.stringify(rows.slice(0, LIMIT))) } catch { /* storage full or blocked */ }
   }
+}
+
+/** Radarr/Sonarr metadata the room service attaches to Arr-indexed videos. */
+export type Video = { title?: string; year?: number; show?: string; season?: number; episode?: number; runtimeMinutes?: number }
+
+/** Title and detail line for a video, preferring Radarr/Sonarr metadata. */
+export function videoTitle(name: string, video?: Video) {
+  const fallback = displayTitle(name, 'video')
+  if (!video?.title && !video?.show) return fallback
+  if (video.episode !== undefined) {
+    const code = 'S' + String(video.season ?? 0).padStart(2, '0') + 'E' + String(video.episode).padStart(2, '0')
+    return { title: video.title ?? fallback.title, detail: [video.show, code].filter(Boolean).join(' · ') }
+  }
+  const detail = [video.year, video.runtimeMinutes ? video.runtimeMinutes + ' min' : undefined].filter(Boolean).join(' · ')
+  return { title: video.title ?? fallback.title, detail: detail || fallback.detail }
+}
+
+/** Title and detail line for an audio file, preferring its own tags. */
+export function audioTitle(name: string, metadata?: { title?: string; artist?: string; album?: string }) {
+  const stem = name.replace(/\.[a-z0-9]{2,5}$/i, '')
+  const plain = stem.replace(/^\d{1,3}[\s._-]+(?=\S)/, '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim() || stem
+  return { title: metadata?.title || plain, detail: [metadata?.artist, metadata?.album].filter(Boolean).join(' · ') }
 }

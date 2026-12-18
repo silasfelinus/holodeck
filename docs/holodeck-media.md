@@ -7,9 +7,18 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
 
 - Library tabs (one per provisioned library) plus **Recent**; folder tiles
   and a breadcrumb trail; library search.
-- Films and episodes are poster tiles. Titles are cleaned from file names
+- Movies and Television use **Radarr and Sonarr's own index** when the
+  provisioning tool finds them (see below): real titles, years, runtimes,
+  episode names and posters, and no slow walk of the share. Inside a movie
+  genre the films are shown directly, not one folder per film.
+- Without Radarr/Sonarr, films and episodes are designed poster tiles with titles cleaned from file names
   (`The.Matrix.1999.1080p…` → *The Matrix · 1999*; `Show.S03E10.Blink…` →
   *Blink · Show · S3 · E10*).
+- Music and spoken audio show as a numbered track list. A track plays
+  privately and carries on through the rest of the folder (album or story
+  series). The browser stays open so you can keep choosing; the in-room screen
+  stays off. Tags (title, artist, album) are used when the file has them.
+  MP3, M4A/M4B, AAC, FLAC, Ogg/Opus and WAV are indexed.
 - Photos show real thumbnails. The browser reads each photo (16 MiB or less)
   through bounded, authorized range requests and shrinks it locally. Thumbnails
   are kept in memory for the session only.
@@ -35,7 +44,7 @@ room-service host (Node 24):
 node tools/media-provision.mjs --out D:\holodeck-media --users <your KR user id>,<Kate's KR user id>
 ```
 
-By default it looks under `\\192.168.7.172\pc` for `movies`, `tv`,
+Over Tailscale pass `--share \\100.89.251.10\pc`. By default it looks under `\\192.168.7.172\pc` for `movies`, `tv`,
 `musicvideos`, `pictures`, `kindrobots\images` and `music` (owner direction
 2026-12-16: selective general roots, not all of `pc` or `personal`). Folders
 it cannot find are skipped and listed. Use `--share` for another base and
@@ -48,6 +57,59 @@ it cannot find are skipped and listed. Use `--share` for another base and
 3. loads the catalog with the room service's own startup loader and prints
    how many videos/photos each library holds and how long indexing took.
 
+### Radarr and Sonarr index
+
+Walking 13,000 films over SMB one directory at a time is what made the first
+run hang. When Radarr and Sonarr run on Alexandria, the tool reads each one's
+`config.xml` from the `appdata` share next to `--share` (folders `radarr`,
+`binhex-radarr` or `Radarr`; the same for Sonarr), checks
+`/api/v3/system/status`, and writes the API key to `radarr.key` / `sonarr.key`
+in the output folder. The key is never written into `media-config.json`.
+Override with `--appdata`, `--radarr <url>`, `--sonarr <url>`,
+`--radarr-key-file` and `--sonarr-key-file`. If one is not found, that library
+falls back to walking the share and the tool says so.
+
+With an Arr index the room service lists files from Radarr/Sonarr (refreshed
+every 30 minutes), but still opens every file on the share and checks it on
+each read. A path Radarr reports outside the library folder is ignored. Posters
+come through the room service, behind the same per-user authorization, at
+`/media/libraries/<id>/(items|folders)/<opaque id>/poster`.
+
+### Libraries without an *arr index (music, photos, music videos)
+
+There is no Lidarr, so Music (and Photos, Music videos, Kind Robots art) are
+indexed by walking the share. Each directory listing and stat over SMB is a
+network round trip, so the walk keeps 24 of them in flight at once, and tag
+reads run six at a time. The same checks still run on every entry (no
+symlinks or junctions, no hard links, size limits, names the share can't
+resolve are skipped and counted).
+
+### Mature audio (opt-in)
+
+Owner direction 2026-12-18: the mature audio stories in
+`personal/silas/literotica` are supported as their own **Mature audio**
+library. It exists only when you name who may hear it:
+
+```
+--literotica-users silasfelinus
+```
+
+The tool finds it at `\\<host>\personal\silas\literotica` (next to the `pc`
+share; override with `--personal-share`). Only that folder is configured.
+Every other personal folder (videos, the graphic archive and novels) and
+`kindrobots/private` stay out.
+
+### Adult genre libraries
+
+Owner direction 2026-12-18: `movies/sensual`, `movies/animation_mature`,
+`movies/cinemax` and `movies/b-movie` are mature art films, not pornography.
+Each becomes its own library (**Movies · Sensual**, **Movies · Mature
+animation**, **Movies · Cinemax**, **Movies · B-movies**), granted only to the
+listed adults. Those folders are left out of **Movies**, so a child account
+added to Movies later never sees them. Personal folders (`personal/…`, the
+graphic archive and novels, `kindrobots/private`) are never configured by this
+tool.
+
 Then set `HOLODECK_MEDIA_CONFIG` and `HOLODECK_MEDIA_ID_KEY_FILE` to the two
 printed paths on the room service and restart it. TLS must already be
 configured (media is refused without it). The output folder must be outside
@@ -55,12 +117,12 @@ every library. The tool refuses otherwise.
 
 ## Known limits
 
+- Comics (Kapowarr) and books (`pc/books`) are not in the browser yet.
 - Playback is direct only. MP4 (H.264/AAC) and WebM play in Chrome and on
   Quest. Many MKV files use codecs the headset browser cannot decode. Those
   show "needs conversion". Full-length authorized transcoding is t-029's
   remaining fallback work; the existing converter is for short clips.
-- Video tiles are designed posters, not frames from the film. Server-side
-  poster frames would need ffmpeg on the room-service host.
+- Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
 - Embedded/external subtitles are not wired yet.
 - The browser is a page overlay: use it from a desktop or the Quest browser
   before entering VR. In immersive mode, the creator tablet's media controls

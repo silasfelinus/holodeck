@@ -734,7 +734,8 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Recent|Video|Photos')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Recent|Music|Video|Photos')
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
   await xrPage.locator('.media-tile--video').first().click()
@@ -785,12 +786,21 @@ try {
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-slideshow.png') })
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  // Audio plays privately with the browser left open and the screen off.
   await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Music' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
+  await xrPage.locator('.media-track').first().click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.2 &&
+    document.querySelector('#media-browser')?.hidden === false && document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'silence')
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
-  await xrPage.waitForFunction(() => document.querySelectorAll('#media-browser-grid .media-tile').length === 2)
+  await xrPage.waitForFunction(() => document.querySelectorAll('#media-browser-grid .media-tile').length === 3)
   await xrPage.locator('#media-browser-close').click()
   assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
-  console.log('PASS Holodeck Media browser plays films and photo slideshows privately on the in-room screen, with Recent')
+  console.log('PASS Holodeck Media browser plays films, photo slideshows and music privately, with Recent')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {

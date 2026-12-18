@@ -2,7 +2,7 @@
 // are returned. Provisioned roots and access policy come from trusted config.
 import { createHmac } from 'node:crypto'
 import { lstat, realpath, opendir, open } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants, type Dirent } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
 import { MediaSnapshotCache, MediaRevisionError } from './snapshot.ts'
 import { readMp3Metadata } from './mp3-metadata.ts'
@@ -13,6 +13,8 @@ import type { MusicMetadata } from './mp3-metadata.ts'
 import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
+import { arrPoster, arrUrl, listArr } from './arr.ts'
+import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -31,18 +33,26 @@ type RootConfig = {
   // contract is available. Only explicitly reviewed general media is eligible.
   classification: 'reviewed-general' | 'restricted'
   kinds: Kind[]
+  // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
+  // the share folder the service's library maps to (e.g. ...\pc\movies);
+  // this root may be that folder or a folder inside it.
+  arr?: { service: ArrService; url: string; key: string; base: string }
 }
-type Library = { id: string; label: string; kinds: Kind[] }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata }
-type Folder = { id: string; name: string; parentId: string | null }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata }
+type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number }
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number }
-type Root = RootConfig & { canonical: string }
+  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
+// dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number }
+type Root = RootConfig & { canonical: string; arrBase?: string }
+// Concurrent share operations while indexing (directory listings and stats; tag reads).
+const SCAN_IO = 24
+const TAG_IO = 6
 const formats: Record<string, Kind> = {
-  '.mp3': 'audio', '.m4a': 'audio', '.aac': 'audio', '.flac': 'audio',
+  '.mp3': 'audio', '.m4a': 'audio', '.m4b': 'audio', '.aac': 'audio', '.flac': 'audio',
   '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio',
   '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video',
   '.jpg': 'image', '.jpeg': 'image', '.png': 'image', '.webp': 'image',
@@ -69,7 +79,8 @@ function boundedInteger(value: number, min: number, max: number) {
   return value
 }
 function publicRoot(root: Root): Library {
-  return { id: root.id, label: root.label, kinds: [...root.kinds] }
+  return { id: root.id, label: root.label, kinds: [...root.kinds],
+    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr }
 }
 
 export class PrivateMediaCatalog {
@@ -79,6 +90,11 @@ export class PrivateMediaCatalog {
   #maxEntries: number
   #maxDepth: number
   #cache: MediaSnapshotCache<Catalog>
+  #fetch: typeof fetch = fetch
+  // Arr listings are API calls, not disk walks: index them in their own
+  // cache so a long Sonarr refresh never blocks browsing another library.
+  #arrCache?: MediaSnapshotCache<Catalog>
+  #posters = new Map<string, { data: Buffer; mime: string }>()
 
   private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number,
     cache: MediaSnapshotCache<Catalog>) {
@@ -101,6 +117,7 @@ export class PrivateMediaCatalog {
     snapshotMs?: number
     maxCachedEntries?: number
     now?: () => number
+    fetch?: typeof fetch
   }) {
     if (!Buffer.isBuffer(options.idKey) || options.idKey.length < 32 ||
       !Array.isArray(options.roots) || options.roots.length > 32) throw new Error('Invalid private media configuration')
@@ -120,15 +137,128 @@ export class PrivateMediaCatalog {
       const info = await lstat(value.root)
       if (!info.isDirectory() || info.isSymbolicLink() || relative(value.root, canonical) !== '' ||
           roots.some(r => relative(r.canonical, canonical) === '')) throw new Error('Invalid or duplicate media root')
-      roots.push({ ...value, canonical, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
+      let arrBase: string | undefined
+      if (value.arr !== undefined) {
+        const arr = value.arr
+        if (!arr || (arr.service !== 'radarr' && arr.service !== 'sonarr') || typeof arr.key !== 'string' ||
+            !/^[A-Za-z0-9]{16,64}$/.test(arr.key) || typeof arr.base !== 'string' || !isAbsolute(arr.base) ||
+            !value.kinds.every(kind => kind === 'video')) throw new Error('Invalid media library source')
+        arrUrl(arr.url)
+        arrBase = await realpath(arr.base)
+        if (relative(arr.base, arrBase) !== '' || !contains(arrBase, canonical)) throw new Error('Invalid media library source')
+      }
+      roots.push({ ...value, canonical, arrBase, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
     }
     const maxEntries = boundedInteger(options.maxEntries ?? 100_000, 1, 250_000)
-    return new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
+    const catalog = new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
       boundedInteger(options.maxDepth ?? 24, 1, 48), new MediaSnapshotCache<Catalog>({
-        ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 300_000),
+        ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
         maxEntries: boundedInteger(options.maxCachedEntries ?? Math.max(250_000, maxEntries + 1), maxEntries + 1, 500_000),
         now: options.now ?? Date.now,
       }))
+    if (options.fetch) catalog.#fetch = options.fetch
+    catalog.#now = options.now ?? Date.now
+    catalog.#listingTtl = Math.max(1_000, boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000) - 1_000)
+    catalog.#arrCache = new MediaSnapshotCache<Catalog>({ ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
+      maxEntries: 500_000, now: options.now ?? Date.now })
+    return catalog
+  }
+
+  /** Build enabled indexes in the background so the first browse is fast. */
+  async prewarm() {
+    for (const root of this.#roots) {
+      if (!root.enabled || root.classification !== 'reviewed-general') continue
+      try { await this.#scan(root) } catch { /* reported on the next authorized browse */ }
+    }
+  }
+
+  #invalidate(root: Root) { (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id) }
+
+  // One Radarr/Sonarr listing serves every library mapped onto it (Movies and
+  // its separately granted genre libraries), refreshed with the snapshot TTL.
+  #listings = new Map<string, { until: number; files: ReturnType<typeof listArr> }>()
+  #listingTtl = 60_000
+  #now: () => number = Date.now
+  #listing(root: Root) {
+    const source = this.#source(root)
+    const key = source.service + ' ' + arrUrl(source.url) + ' ' + source.folder
+    const cached = this.#listings.get(key)
+    if (cached && cached.until > this.#now()) return cached.files
+    const files = listArr(source, this.#fetch)
+    this.#listings.set(key, { until: this.#now() + this.#listingTtl, files })
+    files.catch(() => { if (this.#listings.get(key)?.files === files) this.#listings.delete(key) })
+    return files
+  }
+
+  #source(root: Root): ArrSource {
+    return { service: root.arr!.service, url: root.arr!.url, key: root.arr!.key, folder: basename(root.arrBase!) }
+  }
+
+  async #arrCatalog(root: Root): Promise<Catalog> {
+    const listed = await this.#listing(root)
+    const folders = new Map<string, Folder>(), folderPaths = new Map<string, string>(), covers = new Map<string, number>()
+    let skipped = 0
+    const folderFor = (path: string): string => {
+      const id = this.#id(root, 'folder', path)
+      if (!folders.has(id)) {
+        const at = path.lastIndexOf('/')
+        const parentId = path === '' ? null : folderFor(at < 0 ? '' : path.slice(0, at))
+        folders.set(id, { id, name: path ? path.slice(at + 1) : root.label, parentId })
+        folderPaths.set(id, path)
+      }
+      return id
+    }
+    folderFor('')
+    const items: Indexed[] = []
+    for (const file of listed) {
+      const target = join(root.arrBase!, ...file.segments)
+      if (!contains(root.canonical, target) || this.#nestedBoundary(root, target)) continue
+      const rel = relative(root.canonical, target).split(sep).join('/')
+      const parts = rel.split('/')
+      if (!rel || parts.some(part => !part || deniedName(part)) || parts.length > this.#maxDepth + 1) { skipped++; continue }
+      const kind = formats[extname(rel).toLowerCase()]
+      if (!kind || !root.kinds.includes(kind) || file.size > bytesLimit[kind]) { skipped++; continue }
+      const directory = parts.slice(0, -1).join('/')
+      const folder = folderFor(directory)
+      // A film's own folder and a series folder show that title's poster.
+      if (directory) covers.set(folder, file.coverId)
+      if (file.seriesSegments) {
+        const series = join(root.arrBase!, ...file.seriesSegments)
+        if (contains(root.canonical, series)) {
+          const seriesPath = relative(root.canonical, series).split(sep).join('/')
+          if (seriesPath) covers.set(folderFor(seriesPath), file.coverId)
+        }
+      }
+      items.push({ item: { id: this.#id(root, 'item', rel), kind, name: parts[parts.length - 1]!, folder, bytes: file.size, video: file.video },
+        relativePath: rel, directory, dev: -1, ino: -1, mtimeMs: -1, cover: file.coverId })
+      if (items.length + folders.size > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
+    }
+    items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
+    for (const [id] of covers) { const folder = folders.get(id); if (folder) folder.poster = true }
+    const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
+    const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, 'arr', sortedFolders]))
+    for (const row of items) digest.update(JSON.stringify([row.item, row.cover]))
+    return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers,
+      folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size, skipped }
+  }
+
+  /** Poster for an Arr-backed film/episode or film/series folder, proxied from Radarr/Sonarr. */
+  async poster(bearer: string, libraryId: string, id: string) {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(id) || !root.arr) forbidden()
+    const catalog = await this.#scan(root)
+    const cover = catalog.byId.get(id)?.cover ?? catalog.covers.get(id)
+    if (cover === undefined) forbidden()
+    const key = root.id + ':' + cover
+    let image = this.#posters.get(key)
+    if (!image) {
+      image = await arrPoster(this.#source(root), cover, this.#fetch)
+      if (!image) forbidden()
+      if (this.#posters.size >= 600) this.#posters.delete(this.#posters.keys().next().value!)
+      this.#posters.set(key, image)
+    }
+    await this.#root(bearer, libraryId)
+    return image
   }
 
   #id(root: Root, type: 'item' | 'folder', relativePath: string) {
@@ -179,7 +309,8 @@ export class PrivateMediaCatalog {
 
   async #scan(root: Root): Promise<Catalog> {
     try { await this.#verifyPath(root, root.canonical) }
-    catch { this.#cache.invalidate(root.id); forbidden() }
+    catch { this.#invalidate(root); forbidden() }
+    if (root.arr) return this.#arrCache!.get(root.id, () => this.#arrCatalog(root))
     return this.#cache.get(root.id, async () => {
       const folders = new Map<string, Folder>()
       const folderPaths = new Map<string, string>()
@@ -192,74 +323,107 @@ export class PrivateMediaCatalog {
           skipped++; return false
         }
       }
-      const walk = async (directory: string, depth: number, parentId: string | null) => {
-        await this.#verifyPath(root, directory)
+      // Over SMB every directory listing and stat is a network round trip, so
+      // the walk keeps SCAN_IO of them in flight instead of one at a time.
+      // Every check below still runs for every entry; only the order changes.
+      let failed: unknown, active = 0
+      const waiting: (() => void)[] = []
+      const io = async <T>(task: () => Promise<T>): Promise<T> => {
+        if (failed) throw failed
+        if (active < SCAN_IO) active++
+        else await new Promise<void>(resolve => waiting.push(resolve))
+        try { if (failed) throw failed; return await task() }
+        finally { const next = waiting.shift(); if (next) next(); else active-- }
+      }
+      const fail = (error: unknown) => { failed ??= error; throw error }
+      const visit = async (directory: string, entry: Dirent, depth: number, folderId: string) => {
+        if (++visited > this.#maxEntries) fail(new Error('Media catalog exceeds indexing limit'))
+        if (deniedName(entry.name) || entry.isSymbolicLink()) return
+        const target = join(directory, entry.name)
+        if (this.#nestedBoundary(root, target)) return
+        // An entry the share cannot name back to itself (Samba 8.3 mangling of
+        // a trailing space or reserved character, or a vanished file) is
+        // skipped and counted, never followed; one bad name must not take
+        // the whole library offline.
+        let info
+        try { info = await io(() => lstat(target)) } catch (error) { if (failed) throw failed; skipped++; return }
+        if (info.isSymbolicLink()) return
+        if (info.isDirectory()) {
+          if (depth >= this.#maxDepth) fail(new Error('Media catalog exceeds nesting limit'))
+          if (!await io(() => verified(target))) return
+          await walk(target, depth + 1, folderId)
+          return
+        }
+        const kind = formats[extname(entry.name).toLowerCase()]
+        if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
+            info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) return
+        if (!await io(() => verified(target))) return
+        const rel = relative(root.canonical, target).split(sep).join('/')
+        items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
+          folder: folderId, bytes: info.size }, relativePath: rel, directory: relative(root.canonical, directory).split(sep).join('/'),
+          dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
+      }
+      const walk = async (directory: string, depth: number, parentId: string | null): Promise<void> => {
         const folderPath = relative(root.canonical, directory).split(sep).join('/')
         const folderId = this.#id(root, 'folder', folderPath)
         folders.set(folderId, { id: folderId, name: folderPath ? basename(directory) : root.label, parentId })
         folderPaths.set(folderId, folderPath)
-        const listing = await opendir(directory)
-        for await (const entry of listing) {
-          if (++visited > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
-          if (deniedName(entry.name) || entry.isSymbolicLink()) continue
-          const target = join(directory, entry.name)
-          if (this.#nestedBoundary(root, target)) continue
-          // An entry the share cannot name back to itself (Samba 8.3 mangling of
-          // a trailing space or reserved character, or a vanished file) is
-          // skipped and counted, never followed; one bad name must not take
-          // the whole library offline.
-          let info
-          try { info = await lstat(target) } catch { skipped++; continue }
-          if (info.isSymbolicLink()) continue
-          if (info.isDirectory()) {
-            if (depth >= this.#maxDepth) throw new Error('Media catalog exceeds nesting limit')
-            if (!await verified(target)) continue
-            await walk(target, depth + 1, folderId)
-            continue
+        const entries = await io(async () => {
+          await this.#verifyPath(root, directory)
+          const rows: Dirent[] = []
+          for await (const entry of await opendir(directory)) {
+            rows.push(entry)
+            if (visited + rows.length > this.#maxEntries) fail(new Error('Media catalog exceeds indexing limit'))
           }
-          const kind = formats[extname(entry.name).toLowerCase()]
-          if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
-              info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) continue
-          if (!await verified(target)) continue
-          const rel = relative(root.canonical, target).split(sep).join('/')
-          items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
-            folder: folderId, bytes: info.size }, relativePath: rel, directory: folderPath,
-            dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
-        }
+          return rows
+        })
+        const results = await Promise.allSettled(entries.map(entry => visit(directory, entry, depth, folderId)))
+        const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult | undefined
+        if (rejected) fail(failed ?? rejected.reason)
       }
-      await walk(root.canonical, 0, null)
+      try { await walk(root.canonical, 0, null) }
+      catch (error) { throw failed ?? error }
       // Deterministic ordering across restarts; no raw relative paths in output.
       items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
-      // Optional tag indexing has an independent I/O ceiling. Missing tags
-      // are not errors and never turn a filename into claimed metadata.
-      let tagBudget = 64 * 1024 ** 2, tagFiles = 0
-      for (const row of items) {
-        if (tagFiles >= 16000 || tagBudget < 138) break
-        const extension = extname(row.relativePath).toLowerCase()
-        if (row.item.kind !== 'audio' || !['.mp3', '.flac', '.ogg', '.opus', '.m4a'].includes(extension)) continue
-        tagFiles++
-        const target = join(root.canonical, ...row.relativePath.split('/'))
-        const same = (stat: Awaited<ReturnType<typeof lstat>>) => stat.isFile() && stat.nlink === 1 &&
-          stat.dev === row.dev && stat.ino === row.ino && stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
-        await this.#verifyPath(root, target)
-        if (!same(await lstat(target))) forbidden()
-        const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-        try {
-          if (!same(await handle.stat())) forbidden()
-          const readTags = extension === '.flac' ? readFlacMetadata : extension === '.mp3' ? readMp3Metadata : extension === '.m4a' ? readM4aMetadata : readOggMetadata
-          const result = await readTags(handle, row.item.bytes, tagBudget)
-          tagBudget -= result.used
-          if (!same(await handle.stat())) forbidden()
-          await this.#verifyPath(root, target)
-          if (!same(await lstat(target))) forbidden()
-          if (result.metadata) row.item.metadata = result.metadata
-        } finally { await handle.close() }
+      // Optional tag indexing has an independent I/O ceiling (reserved per
+      // file, so concurrent readers never exceed it). Missing tags are not
+      // errors and never turn a filename into claimed metadata.
+      let tagBudget = 64 * 1024 ** 2, tagFiles = 0, next = 0
+      const tagged = items.filter(row => row.item.kind === 'audio' && ['.mp3', '.flac', '.ogg', '.opus', '.m4a', '.m4b'].includes(extname(row.relativePath).toLowerCase()))
+      const tagWorker = async () => {
+        while (next < tagged.length && tagFiles < 16000 && tagBudget >= 138) {
+          const row = tagged[next++]!
+          tagFiles++
+          const reserve = Math.min(tagBudget, 4 * 1024 ** 2)
+          tagBudget -= reserve
+          let used = 0
+          try {
+            const extension = extname(row.relativePath).toLowerCase()
+            const target = join(root.canonical, ...row.relativePath.split('/'))
+            const same = (stat: Awaited<ReturnType<typeof lstat>>) => stat.isFile() && stat.nlink === 1 &&
+              stat.dev === row.dev && stat.ino === row.ino && stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+            await this.#verifyPath(root, target)
+            if (!same(await lstat(target))) forbidden()
+            const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+            try {
+              if (!same(await handle.stat())) forbidden()
+              const readTags = extension === '.flac' ? readFlacMetadata : extension === '.mp3' ? readMp3Metadata : extension === '.m4a' || extension === '.m4b' ? readM4aMetadata : readOggMetadata
+              const result = await readTags(handle, row.item.bytes, reserve)
+              used = result.used
+              if (!same(await handle.stat())) forbidden()
+              await this.#verifyPath(root, target)
+              if (!same(await lstat(target))) forbidden()
+              if (result.metadata) row.item.metadata = result.metadata
+            } finally { await handle.close() }
+          } finally { tagBudget += reserve - Math.min(reserve, used) }
+        }
       }
+      await Promise.all(Array.from({ length: TAG_IO }, tagWorker))
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
-      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])),
+      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
         folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1, skipped }
     })
   }
@@ -381,13 +545,16 @@ export class PrivateMediaCatalog {
     const row = catalog.byId.get(itemId)
     if (!row) forbidden()
     const target = join(root.canonical, ...row.relativePath.split('/'))
-    const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) =>
-      stat.isFile() && stat.nlink === 1 && stat.dev === row.dev && stat.ino === row.ino &&
-      stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+    const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
+      // Listed by Radarr/Sonarr: bind to the first verified on-disk identity.
+      if (row.ino === -1) { row.dev = stat.dev; row.ino = stat.ino; row.mtimeMs = stat.mtimeMs; return true }
+      return stat.dev === row.dev && stat.ino === row.ino && stat.mtimeMs === row.mtimeMs
+    }
     try {
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-    } catch { this.#cache.invalidate(root.id); forbidden() }
+    } catch { this.#invalidate(root); forbidden() }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!same(await handle.stat())) forbidden()
@@ -416,7 +583,7 @@ export class PrivateMediaCatalog {
       ])).digest('hex')
       return { data, mime, size: row.item.bytes, version, ...selection }
     } catch (error) {
-      if (error instanceof MediaAccessError) this.#cache.invalidate(root.id)
+      if (error instanceof MediaAccessError) this.#invalidate(root)
       throw error
     } finally { await handle.close() }
   }

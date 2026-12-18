@@ -52,6 +52,7 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     case '.mp3': return ascii(0, 3) === 'ID3' || (b.length >= 2 && b[0] === 255 && (b[1]! & 0xe0) === 0xe0) ? 'audio/mpeg' : undefined
     case '.aac': return b.length >= 2 && b[0] === 255 && (b[1]! & 0xf6) === 0xf0 ? 'audio/aac' : undefined
     case '.m4a': return iso && ['M4A ', 'isom', 'mp42', 'mp41'].includes(brand) ? 'audio/mp4' : undefined
+    case '.m4b': return iso && ['M4B ', 'M4A ', 'isom', 'mp42'].includes(brand) ? 'audio/mp4' : undefined
     case '.mp4': return iso && ['isom', 'iso2', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V '].includes(brand) ? 'video/mp4' : undefined
     case '.mov': return iso && brand === 'qt  ' ? 'video/quicktime' : undefined
     case '.webm': return ebml && b.includes(Buffer.from('webm')) ? 'video/webm' : undefined

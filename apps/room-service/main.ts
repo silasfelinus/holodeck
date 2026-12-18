@@ -22,6 +22,8 @@ const service = createRoomService({
 })
 await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLODECK_HOST || '127.0.0.1')
 console.log('Holodeck room service listening')
+// Build media indexes in the background so the first browse is quick.
+if (media) void media.prewarm()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => { await service.close(); process.exit(0) })
 }

@@ -124,6 +124,11 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-tile--photo .media-tile__art { aspect-ratio: 1; background: #120f18; }
 .media-tile__thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .media-tile__thumb:not([src]) { visibility: hidden; }
+.media-tile__poster { position: absolute; inset: 0; z-index: 0; }
+.media-tile__art:has(.media-tile__poster[src]) .media-tile__marquee { display: none; }
+.media-tile--folder.has-poster .media-tile__art { aspect-ratio: 2 / 3; }
+.media-tile--folder.has-poster .media-tile__art::before { display: none; }
+.media-tile--video .media-tile__art::before, .media-tile--video .media-tile__art::after { z-index: 1; }
 .media-tile__title { font-size: .82rem; font-weight: 700; color: #f7ecd6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tile__detail { margin-top: -.2rem; font-size: .72rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tile__progress { position: absolute; left: .4rem; right: .4rem; top: calc(100% - 3.1rem); height: .22rem; border-radius: 999px; background: #ffffff33; overflow: hidden; }
@@ -141,3 +146,14 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
   .media-browser__grid { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }
 }
 .media-browser[hidden], .media-now[hidden], .media-browser__interval[hidden], .media-now button[hidden] { display: none; }
+/* Music and spoken audio: a numbered track list spanning the grid. */
+.media-tracks { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: grid; gap: .2rem; }
+.media-track { width: 100%; display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; padding: .55rem .8rem; border: 0; border-radius: .45rem; background: #ffffff0d; color: #f7ecd6; text-align: left; cursor: pointer; font: inherit; }
+.media-track:hover, .media-track:focus-visible { background: #f2c46b26; outline: 1px solid #ffd98a88; }
+.media-track__number { color: #bda985; font-variant-numeric: tabular-nums; text-align: right; }
+.media-track__title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-track__detail { font-size: .75rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
+.media-track__resume { font-size: .7rem; color: #ff7ab6; text-transform: uppercase; letter-spacing: .06em; }
+.media-tile--audio .media-tile__art { aspect-ratio: 1; }
+/* While the browser is open (music keeps it open), the now-playing strip floats above it. */
+.media-browser:not([hidden]) ~ .media-now { position: fixed; z-index: 51; bottom: calc(clamp(.5rem, 3vw, 2rem) + .9rem); }
