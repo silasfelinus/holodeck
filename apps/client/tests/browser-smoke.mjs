@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 import { HUB_SPAWN } from '../src/launchHubLayout.ts'
-import { CUBE_STAGE, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
+import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1390,10 +1390,18 @@ try {
         controller.updateButtonValue('trigger', 0)
       }, { head, height: board[1] })
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'running')
-      // Four metres west of the pad is back inside the hall.
-      await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x -= 4 })
-      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
-      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'paused')
+      // Step back west through the doorway into the hall, measured from where the head is now.
+      head = await pose()
+      await xrPage.evaluate(dx => { window.__holodeckTestDevice.position.x += dx }, (CUBE_WING.minX - 1.5) - head.x)
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'paused', undefined, { timeout: 10000 })
+      } catch (error) {
+        console.error('Cube World walk-out diagnostic', { head, after: await pose(), target: CUBE_WING.minX - 1.5,
+          zone: await world.getAttribute('data-zone'), cube: await world.getAttribute('data-cube-room'),
+          device: await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return [p.x, p.y, p.z] }) })
+        throw error
+      }
       assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
       assert.equal(await world.getAttribute('data-room-revision'), revision)
       await xrPage.evaluate(({ x, y, z }) => { window.__holodeckTestDevice.position.set(x, y, z) }, home)
