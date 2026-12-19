@@ -240,6 +240,12 @@ every library. The tool refuses otherwise.
   track or 3D model, **Up** goes to the parent folder, five rows a page, and
   **Stop** ends private playback or removes the model. The Media tab's Cinema
   and Slideshow pages still hold subtitles, fit, zoom and the interval.
+- In VR your hands are bright jointed gloves whose fingers follow the
+  trigger (index) and grip (other fingers). A help card appears in front of
+  you for 20 seconds on entering VR, with the controls, the room, whether each
+  controller is ready to teleport, and the build; click the left thumbstick
+  to show or hide it. The page footer shows the same build (the Holodeck
+  commit), in amber when the server was started before the last pull.
 - On Quest 2 and Quest 3 controllers, left **X** plays or pauses and left
   **Y** skips ahead (next photo, next track, or 15 s in a film) for private
   playback. Right B stays hold-to-talk; grip, trigger and thumbstick are

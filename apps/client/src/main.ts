@@ -41,6 +41,9 @@ import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
 import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
+import { loadBuild } from './buildStamp'
+import type { BuildInfo } from './buildStamp'
+import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
@@ -87,6 +90,13 @@ async function start() {
     stencil: true,
   })
   const scene = new Scene(engine)
+  let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
+  void loadBuild().then(info => {
+    build = info
+    const stamp = document.getElementById('build-stamp')
+    if (stamp) { stamp.textContent = info.note; stamp.dataset.stale = String(info.stale) }
+    canvas.dataset.build = info.sha
+  })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
 
@@ -918,6 +928,8 @@ async function start() {
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
     const tablet = toolkit.attach(scene, xr)
+    attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
     const micIndicator = createXRVoiceIndicator(scene, xr.baseExperience.camera, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
