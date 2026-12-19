@@ -2,7 +2,7 @@
 // Bring Holodeck up on a private Tailscale host, and create its first room.
 //
 //   node tools/holodeck-up.mjs --media D:\holodeck-media
-//   node tools/holodeck-up.mjs room --media D:\holodeck-media
+//   (optional, older setups) node tools/holodeck-up.mjs room --media D:\holodeck-media
 //
 // "up" needs no credentials. It gets this machine's own Tailscale HTTPS
 // certificate, installs dependencies if missing, and runs the room service
@@ -11,8 +11,10 @@
 // refused without TLS, and playback cookies are same-site, so both must share
 // one trusted HTTPS host.
 //
-// "room" asks for your Kind Robots session token (hidden, never stored) and
-// creates one private room for the accounts in the media config.
+// That is the whole setup: the first admin "Sign in with Kind Robots" in the
+// client makes a room if there is none. "room" is the older way, kept for
+// setups without that sign-in: it asks for your Kind Robots session token
+// (hidden, never stored) and creates one private room for the media accounts.
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -79,9 +81,11 @@ export function roomDraft(roomId, locationId, ownerId, viewers) {
 
 function run(command, args, options = {}) {
   // Windows resolves npm, pm2 and tailscale through the shell (.cmd shims).
+  // One command line, so Node does not warn about arguments passed beside shell: true.
   const windows = process.platform === 'win32'
-  const quoted = windows ? args.map(arg => /[\s"]/.test(arg) ? '"' + arg.replace(/"/g, '\\"') + '"' : arg) : args
-  const result = spawnSync(command, quoted, { encoding: 'utf8', shell: windows, ...options })
+  const result = windows
+    ? spawnSync([command, ...args.map(arg => /[\s"]/.test(arg) ? '"' + arg.replace(/"/g, '\\"') + '"' : arg)].join(' '), { encoding: 'utf8', shell: true, ...options })
+    : spawnSync(command, args, { encoding: 'utf8', ...options })
   return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
 }
 
@@ -130,7 +134,9 @@ async function up(options) {
     await new Promise(done => setTimeout(done, 2000))
     healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
   }
-  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ name, room, client }, null, 2) + '\n')
+  // Keep a room made earlier: rerunning "up" after a pull must not forget it.
+  const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
     console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
@@ -141,7 +147,8 @@ async function up(options) {
   }
   console.log('Room service: ' + room + '  (healthy; indexing media in the background)')
   console.log('Client:       ' + client)
-  console.log('Next, create the room: node tools/holodeck-up.mjs room --media ' + options.media)
+  console.log('Open the client, expand "Join a room" and press "Sign in with Kind Robots".')
+  console.log('Your rooms are listed there; the first admin sign-in makes one if you have none.')
 }
 
 export function sessionToken(text) {

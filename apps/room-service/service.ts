@@ -1,5 +1,5 @@
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -52,6 +52,8 @@ type Options = {
   videoStreamer?: StreamConverter
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
+  // Who may watch the room an admin gets on first sign-in (from the media config).
+  defaultRoomViewers?: readonly number[]
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
@@ -64,6 +66,12 @@ function exact(value: unknown, keys: string[]): Record<string, any> {
     fail('invalid', 'Invalid command')
   }
   return value as Record<string, any>
+}
+/** An empty lit room for the media screen, owned by the admin who signed in. */
+export function defaultRoomDraft(roomId: string, locationId: number, ownerId: number, viewers: readonly number[]) {
+  return { schemaVersion: 1, roomId, locationId, name: 'Holodeck Media', access: { ownerId, editors: [], viewers: [...viewers] },
+    scene: { spawn: { position: [0, 1.65, 4], rotation: [0, 0, 0, 1] }, environment: { background: '#1a1424', ambient: 0.7 },
+      lights: [{ id: 'lamp', position: [0, 3, 1], color: '#ffe9c4', intensity: 1 }], objects: [] } }
 }
 function respond(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
@@ -655,6 +663,34 @@ export function createRoomService(options: Options) {
         exact(await readBody(req), [])
         const session = { bearer, actor, roomId: '', until: Date.now() + ticketMs }
         respond(res, 200, { rooms: await store(session).listRooms(actor.id) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+      } finally { requests-- }
+      return
+    }
+    // First sign-in: an admin with no room of their own gets one, so nobody
+    // runs a separate setup command or pastes a token to create it.
+    if (url === '/rooms/ensure') {
+      if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
+      requests++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        if (!actor.admin) fail('forbidden', 'Admin creation required')
+        exact(await readBody(req), [])
+        const session = { bearer, actor, roomId: '', until: Date.now() + sessionMs }
+        const result = await serialize('ensure:' + actor.id, async () => {
+          const owned = (await store(session).listRooms(actor.id)).find(room => room.role === 'owner')
+          if (owned) return { status: 200, room: owned }
+          const locationId = await options.identity.defaultLocation?.(bearer)
+          if (!locationId) return fail('not-found', 'No Kind Robots location to anchor a room to')
+          const roomId = randomUUID()
+          session.roomId = roomId
+          const viewers = [...new Set(options.defaultRoomViewers ?? [])].filter(id => Number.isSafeInteger(id) && id > 0 && id !== actor.id)
+          const created = await serialize(roomId, () => store(session).create(defaultRoomDraft(roomId, locationId, actor.id, viewers), actor.id))
+          return { status: 201, room: { roomId: created.roomId, name: created.name, role: 'owner' as const } }
+        })
+        respond(res, result.status, { room: result.room })
       } catch (error) {
         if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
       } finally { requests-- }
