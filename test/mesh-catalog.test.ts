@@ -40,3 +40,15 @@ test('adapter uses fixed public runtime route and checks digest and media type',
   assert.equal(await adapter.authorize('token', {...ref, id: meshReference(item).id}), false)
   assert.ok(requests.every(url => url === 'https://kindrobots.example/api/art/meshes/42/runtime'))
 })
+
+import { editMeshTransform } from '../packages/scene-protocol/mesh-catalog.ts'
+test('tablet prop transform stays normalized and bounded', () => {
+  const transform = {position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 1, 1]} as const
+  const scaled = editMeshTransform({position: [...transform.position], rotation: [...transform.rotation], scale: [...transform.scale]}, 'scale-up')
+  assert.deepEqual(scaled.scale, [1.25, 1.25, 1.25])
+  const rotated = editMeshTransform(scaled, 'rotate-right')
+  assert.ok(Math.abs(Math.hypot(...rotated.rotation) - 1) < 0.00001)
+  assert.deepEqual(rotated.position, [1, 2, 3])
+  assert.equal(tabletActionAt('objects', 300, 450, false, false, false, true, true), 'asset-transform')
+  assert.equal(tabletActionAt('asset-transform', 500, 250), 'rotate-right')
+})

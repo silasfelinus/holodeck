@@ -1,5 +1,5 @@
 import { parseMeshChoices, MAX_MESH_BYTES } from '../../../packages/scene-protocol/mesh-catalog'
-import type { MeshChoice } from '../../../packages/scene-protocol/mesh-catalog'
+import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { parseArtCollectionChoices } from './artCollectionState'
 import type { ArtCollectionChoice } from './artCollectionState'
 import { parseManifestation } from '../../../packages/scene-protocol/manifestation'
@@ -97,6 +97,9 @@ export class RoomConnection {
     if (typeof data.objectId !== 'string' || !/^prop-[0-9a-f-]{36}$/.test(data.objectId)) throw Error('Invalid placement receipt')
     return data.objectId as string
   }
+  async transformMesh(objectId: string, action: MeshTransformAction) {
+    await this.meshRequest('mesh-transform', { objectId, action })
+  }
   async readRoomMesh(objectId: string, revision: number) {
     const response = await this.meshRequest('mesh-model', { objectId }, revision)
     const size = Number(response.headers.get('content-length'))
@@ -105,7 +108,7 @@ export class RoomConnection {
     if (bytes.byteLength !== size || this.revision !== revision) throw Error('Mesh changed')
     return bytes
   }
-  private async meshRequest(path: 'mesh-model' | 'mesh-place', body: object, revision = this.revision) {
+  private async meshRequest(path: 'mesh-model' | 'mesh-place' | 'mesh-transform', body: object, revision = this.revision) {
     const credentials = this.credentials, generation = this.generation, socket = this.socket
     if (!credentials || !revision || revision !== this.revision || socket?.readyState !== WebSocket.OPEN) throw Error('Room disconnected')
     const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + path, {

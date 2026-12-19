@@ -1,4 +1,4 @@
-import { meshReference, parseMeshReference } from '../../packages/scene-protocol/mesh-catalog.ts'
+import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer as httpServer } from 'node:http'
@@ -697,7 +697,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-model|character-identity)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -778,6 +778,27 @@ export function createRoomService(options: Options) {
           await distribute(roomId)
         })
         respond(res, 200, { objectId })
+        return
+      }
+      if (match![2] === 'mesh-transform') {
+        const cmd = exact(body, ['baseRoomRevision', 'objectId', 'action'])
+        const action = cmd.action
+        if (!isMeshTransformAction(action)) return fail('invalid', 'Unknown mesh transform')
+        await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          const object = current.scene.objects.find(o => o.id === cmd.objectId)
+          if (!object?.asset || !parseMeshReference(object.asset) || object.interaction !== 'move')
+            return fail('not-found', 'Movable catalog mesh unavailable')
+          const objects = current.scene.objects.map(o => o.id === object.id ? { ...o, transform: editMeshTransform(o.transform, action) } : o)
+          await db.commit(roomId, { baseRevision: current.revision, name: current.name, access: current.access,
+            scene: { ...current.scene, objects } }, actor.id)
+          leases.invalidate(roomId)
+          await distribute(roomId)
+        })
+        respond(res, 200, { objectId: cmd.objectId })
         return
       }
       if (match![2] === 'mesh-model') {

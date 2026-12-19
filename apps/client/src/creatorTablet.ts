@@ -1,4 +1,5 @@
-import type { MeshChoice } from '../../../packages/scene-protocol/mesh-catalog'
+import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
+import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
@@ -35,17 +36,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
-  let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string> } | undefined
+  let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
   let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
   let meshItems: MeshChoice[] = []
   let meshStatus = 'Approved runtime meshes'
   let meshAbort: AbortController | undefined
-  function setMeshRoom(revision: number) {
+  let roomMeshes = new Set<string>()
+  const hasSelectedMesh = () => roomMeshes.has(state.selectedObject)
+  function setMeshRoom(revision: number, ids: readonly string[] = []) {
+    roomMeshes = new Set(ids)
     if (revision === meshRoom) return
     meshRoom = revision
     meshAbort?.abort()
     meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
-    if (!revision) { if (state.page === 'assets') state.page = 'objects'; updateXR(); return }
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform') state.page = 'objects'; updateXR(); return }
     void refreshMeshes()
   }
   async function refreshMeshes() {
@@ -63,6 +67,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
       if (state.page === 'assets') state.page = 'objects'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
+  }
+  async function transformSelectedMesh(action: MeshTransformAction) {
+    const id = state.selectedObject
+    if (!meshAuthorized || !meshControls || !hasSelectedMesh() || meshBusy) return
+    meshBusy = true; meshStatus = 'Saving transform'; updateXR()
+    try { await meshControls.transform(id, action); selectObject(id) }
+    catch { meshStatus = 'Transform refused; select again' }
+    finally { meshBusy = false; updateXR() }
   }
   async function placeMesh() {
     const item = meshItems[meshIndex], revision = meshRoom
@@ -303,6 +315,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 64)
         if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 64)
+      } else if (state.page === 'asset-transform') {
+        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+        context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
+        button('Rotate left', 32, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Rotate right', 392, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('← Objects', 32, 435, 704, 42)
       } else if (state.page === 'assets') {
         const item = meshItems[meshIndex]
         context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
@@ -556,9 +576,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Next', 392, 275, 344, 68)
         button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)
         button('Clear', 392, 356, 344, 68)
+        if (meshAuthorized && hasSelectedMesh()) button('Transform asset', 32, 435, 704, 42)
+        else {
         button(controls?.walking ? 'Walk: on' : 'Walk: off', 32, 435, 224, 42, !!controls?.walking, !characterActionEnabled('character-walk', controls))
         button('Follow me', 272, 435, 224, 42, false, !characterActionEnabled('character-follow', controls))
         button('Stop', 512, 435, 224, 42, false, !characterActionEnabled('character-stop', controls))
+        }
       }
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
@@ -699,8 +722,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized) : null
-        if (action === 'assets') {
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
+        if (action === 'asset-transform') {
+          if (meshAuthorized && hasSelectedMesh()) state.page = action
+        } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
+        else if (action === 'assets') {
           if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
         } else if (action === 'asset-refresh') void refreshMeshes()
         else if (action === 'asset-prev' || action === 'asset-next') {

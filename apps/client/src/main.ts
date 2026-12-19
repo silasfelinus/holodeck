@@ -465,8 +465,9 @@ async function start() {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     artCollections?.setRoom(snapshot?.revision ?? 0)
     toolkit.setArtRoom(snapshot?.revision ?? 0)
-    toolkit.setMeshRoom(snapshot?.revision ?? 0)
+    toolkit.setMeshRoom(snapshot?.revision ?? 0, snapshot?.scene.objects.filter(o => o.asset && parseMeshReference(o.asset)).map(o => o.id) ?? [])
     const previous = current
+    const priorMeshSelection = previous?.scene.objects.some(o => o.id === selectedId && o.asset && parseMeshReference(o.asset)) ? selectedId : ''
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
     current = snapshot
@@ -564,6 +565,7 @@ async function start() {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
     objectSelect.disabled = objectSelect.options.length === 1
+    if (priorMeshSelection) selectObject(priorMeshSelection)
     if (first) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
@@ -638,7 +640,7 @@ async function start() {
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
-  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice) })
+  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
   window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {

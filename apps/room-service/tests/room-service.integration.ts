@@ -903,6 +903,10 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
       const snapshot = await until(() => revision(viewer, 2), 'placed mesh snapshot')
       assert.equal(snapshot.scene.objects[0].asset.id, 'mesh-77-' + runtimeSha)
       assert.equal(snapshot.scene.objects[0].interaction, 'move')
+      assert.equal((await run.post(roomPath + 'mesh-transform', 2, {baseRoomRevision: 2, objectId, action: 'scale-up'})).status, 403)
+      assert.equal((await run.post(roomPath + 'mesh-transform', 1, {baseRoomRevision: 2, objectId, action: 'scale-up'})).status, 200)
+      const resized = await until(() => revision(viewer, 3), 'resized mesh snapshot')
+      assert.deepEqual(resized.scene.objects[0].transform.scale, [1.25, 1.25, 1.25])
     } finally { viewer.ws.close() }
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
