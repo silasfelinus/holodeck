@@ -576,7 +576,8 @@ async function start() {
     const available = !!sharedMedia.catalogAccess()
     if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
   }, 500)
-  const cinema = new CinemaScreen(scene, canvas)
+  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
+  cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   const voice = new VoicePanel(command => connection.sendVoice(command))

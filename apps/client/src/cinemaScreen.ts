@@ -3,6 +3,8 @@ import type { Scene } from '@babylonjs/core'
 import type { Pose } from '../../../packages/scene-protocol/index'
 import { captionLines, cinemaImageRect, cinemaScreenPose } from './cinemaLayout'
 import type { CinemaFit } from './cinemaLayout'
+import { MediaStation } from './mediaStation'
+import type { StationStyle } from './mediaStationLayout'
 export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string }
 const WIDTH=1024, HEIGHT=576
 const CAPTION_FONT=34, CAPTION_LINE=42, CAPTION_WIDTH=WIDTH-120
@@ -33,7 +35,9 @@ export class CinemaScreen {
   private caption?: string
   private time=-1
   private room?: string
-  constructor(scene: Scene, private readonly canvas: HTMLCanvasElement) {
+  readonly station: MediaStation
+  constructor(scene: Scene, private readonly canvas: HTMLCanvasElement, style: StationStyle) {
+    this.station=new MediaStation(scene,style)
     this.mesh=MeshBuilder.CreatePlane('private-cinema-screen',{width:4,height:2.25},scene)
     this.mesh.isPickable=false
     this.surface=new StandardMaterial('private-cinema-surface',scene)
@@ -60,6 +64,9 @@ export class CinemaScreen {
   }
   update(frame: CinemaFrame | undefined,spawn: Pose | undefined,room: string | undefined,now: number) {
     if(room!==this.room){this.clear();this.room=room}
+    // The station stands in every joined room, screen on or off.
+    if(spawn&&room){this.station.place(cinemaScreenPose(spawn));this.canvas.dataset.mediaStation=this.station.style;this.canvas.dataset.mediaStationParts=String(this.station.partCount)}
+    else {this.station.hide();delete this.canvas.dataset.mediaStation}
     if(!frame||!spawn||!room){this.clear();return}
     const placement=cinemaScreenPose(spawn)
     this.mesh.position.copyFromFloats(placement.position[0],placement.position[1],-placement.position[2])
@@ -84,5 +91,5 @@ export class CinemaScreen {
       this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'
     } catch {this.clear()}
   }
-  dispose(){this.clear();this.mesh.dispose();this.surface.dispose(false,false);this.texture.dispose()}
+  dispose(){this.clear();this.station.dispose();this.mesh.dispose();this.surface.dispose(false,false);this.texture.dispose()}
 }

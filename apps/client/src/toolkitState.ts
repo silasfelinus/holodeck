@@ -108,7 +108,7 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
+export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
@@ -132,7 +132,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 200, 344, 85)) return 'vivid'
     if (inside(32, 305, 344, 85)) return 'cinema'
     if (inside(392, 305, 344, 85)) return 'monochrome'
-    if (inside(32, 400, 704, 42)) return 'equipment-style'
+    if (inside(32, 400, 344, 42)) return 'equipment-style'
+    if (inside(392, 400, 344, 42)) return 'station-style'
     return null
   }
   if (page === 'music') {

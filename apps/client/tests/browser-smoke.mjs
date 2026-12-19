@@ -670,6 +670,16 @@ try {
   assert.equal(await page.locator('#shared-media-cinema').isChecked(), false)
   await page.locator('#shared-media-cinema').check()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
+  // The styled media station stands around the screen; switching it is local.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.mediaStation === 'kind-robots-nexus' &&
+    Number(document.querySelector('#world')?.dataset.mediaStationParts) >= 3)
+  await page.locator('#tool-station').selectOption('cyberpunk-operations')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.mediaStation === 'cyberpunk-operations' &&
+    Number(document.querySelector('#world')?.dataset.mediaStationParts) >= 3)
+  await page.locator('#tool-station').selectOption('plain')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.mediaStationParts === '0')
+  await page.locator('#tool-station').selectOption('kind-robots-nexus')
+  assert.equal(await page.evaluate(() => localStorage.getItem('holodeck.media-station')), 'kind-robots-nexus')
   assert.equal(await xrPage.locator('#shared-media-cinema').isChecked(), false)
   await page.locator('#shared-media-cinema-fit').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaFit === 'cover')
