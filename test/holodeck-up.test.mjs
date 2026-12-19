@@ -75,3 +75,29 @@ test('a pasted session token is found inside quotes and paste markers', async ()
   assert.equal(sessionToken('undefined'), null)
   assert.equal(sessionToken(''), null)
 })
+
+test('--desktop switches the virtual PC desktop on for the tailnet origin only', async () => {
+  const { findFfmpeg } = await import('../tools/holodeck-up.mjs')
+  assert.equal(parseUp(['--media', join('/srv', 'm')]).desktop, undefined)
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--desktop', 'on']).desktop, 'on')
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--desktop', 'public']), /on or off/)
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--ffmpeg', 'ffmpeg']), /full path/)
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-desktop-'))
+  try {
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+      rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c', publicHosts: ['holodeck.example.org'] }
+    const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps[0].env }
+    const off = await load('off.cjs', {})
+    assert.deepEqual(Object.keys(off).filter(key => key.startsWith('HOLODECK_DESKTOP')), [])
+    const on = await load('on.cjs', { desktopFfmpeg: 'C:\\ffmpeg\\bin\\ffmpeg.exe' })
+    assert.deepEqual([on.HOLODECK_DESKTOP, on.HOLODECK_DESKTOP_FFMPEG, on.HOLODECK_DESKTOP_ORIGINS], ['1', 'C:\\ffmpeg\\bin\\ffmpeg.exe', 'https://pc.tail1.ts.net:5173'])
+    // The public name still reaches rooms and media, never the desktop.
+    assert.equal(on.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.example.org')
+    const present = join(scratch, 'ffmpeg.exe')
+    await writeFile(present, '')
+    assert.equal(findFfmpeg(present), present)
+    assert.throws(() => findFfmpeg(join(scratch, 'missing.exe')), /No FFmpeg/)
+    assert.equal(findFfmpeg(undefined, () => ({ ok: true, out: 'INFO: skipped\r\n' + present + '\r\n' + join(scratch, 'other.exe') + '\r\n' })), present)
+    assert.throws(() => findFfmpeg(undefined, () => ({ ok: false, out: 'INFO: Could not find files' })), /needs FFmpeg/)
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})

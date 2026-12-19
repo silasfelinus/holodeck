@@ -4,6 +4,8 @@ import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
 import { loadMediaCatalog } from './media-config.ts'
 import { localAudioConverter } from './audio-fallback.ts'
 import { localStreamConverter } from './video-stream.ts'
+import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
+import { fixedDesktopInput, windowsDesktopInput } from './desktop-input.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -24,6 +26,18 @@ async function defaultRoomViewers(path: string | undefined): Promise<number[]> {
       .filter((id: unknown): id is number => Number.isSafeInteger(id) && (id as number) > 0))]
   } catch { return [] }
 }
+// Virtual PC desktop (t-096): off unless the operator switches it on
+// (tools/holodeck-up.mjs --desktop on). Captures this Windows machine.
+function desktopHost() {
+  if (process.env.HOLODECK_DESKTOP !== '1') return undefined
+  const binary = process.env.HOLODECK_DESKTOP_FFMPEG
+  const mode = process.env.HOLODECK_DESKTOP_CAPTURE || 'auto'
+  const synthetic = mode === 'test' || mode === 'test-vp8'
+  if (!binary) throw new Error('The virtual desktop needs HOLODECK_DESKTOP_FFMPEG')
+  if (!synthetic && (!tls || process.platform !== 'win32')) throw new Error('The virtual desktop needs TLS and a Windows host')
+  return { source: ffmpegDesktopSource(binary, { mode, quality: desktopQuality(process.env) }),
+    input: synthetic ? fixedDesktopInput() : windowsDesktopInput() }
+}
 const service = createRoomService({
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
@@ -33,6 +47,8 @@ const service = createRoomService({
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).
   videoStreamer: media && process.env.HOLODECK_VIDEO_FFMPEG ? localStreamConverter(process.env.HOLODECK_VIDEO_FFMPEG) : undefined,
   defaultRoomViewers: await defaultRoomViewers(process.env.HOLODECK_MEDIA_CONFIG),
+  desktop: desktopHost(),
+  desktopOrigins: (process.env.HOLODECK_DESKTOP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
 await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLODECK_HOST || '127.0.0.1')
