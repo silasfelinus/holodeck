@@ -912,82 +912,118 @@ try {
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
   await xrPage.locator('#reset').click()
-  const juke = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
-  const jukeClick = async (spot, verify) => {
-    await xrPage.locator('[data-turn="-1"]').click()
-    await xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.[name], spot)
-    await xrPage.waitForTimeout(400)
-    const [x, y] = (await juke())[spot].split(',').map(Number)
-    if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
-    await xrPage.locator('#world').click({ position: { x, y } })
-    if (verify) await verify()
-    await xrPage.locator('[data-turn="1"]').click()
-    await xrPage.waitForTimeout(400)
+  const jukePoint = async (spot, turn) => {
+    // Cabinet hit coordinates are sampled on the render loop, at most every
+    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+    await xrPage.evaluate(spot => {
+      const canvas = document.querySelector('#world')
+      const probe = window.__jukeProbe
+      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
+      probe.observer?.disconnect()
+      probe.before = projection()
+      probe.recent = []
+      probe.observer = new MutationObserver(() => {
+        probe.recent.push(projection())
+        if (probe.recent.length > 8) probe.recent.shift()
+      })
+      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+    }, spot)
+    await xrPage.locator(`[data-turn="${turn}"]`).click()
+    // An offscreen target is allowed on the return-to-hall turn.
+    await xrPage.waitForFunction(turn => {
+      const { before, recent } = window.__jukeProbe
+      const current = recent.at(-1)
+      return recent.length >= 2 && current !== before &&
+        current === recent.at(-2) && (turn === 1 || !!current)
+    }, turn)
   }
+  const jukeClick = async (spot, action, verify) => {
+    const responses = []
+    const noteResponse = response => {
+      const route = new URL(response.url()).pathname
+      if (route.includes('/media/') && /\/(items|stream|playback|private|revoke)$/.test(route))
+        responses.push({ route: route.split('/').at(-1), status: response.status() })
+    }
+    xrPage.on('response', noteResponse)
+    await xrPage.evaluate(() => {
+      const probe = window.__jukeProbe = { events: [], listeners: [] }
+      const media = document.querySelector('#shared-media-video')
+      const on = (target, event, cb) => {
+        target?.addEventListener(event, cb, true)
+        if (target) probe.listeners.push([target, event, cb])
+      }
+      const note = entry => { if (probe.events.length < 32) probe.events.push(entry) }
+      for (const type of ['play', 'playing', 'pause', 'ended', 'error', 'loadedmetadata'])
+        on(media, type, () => note([type, media.currentTime, media.error?.code ?? null]))
+      for (const type of ['pointerdown', 'pointerup', 'click'])
+        on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
+    })
+    try {
+      await jukePoint(spot, -1)
+      await xrPage.locator('#world').scrollIntoViewIfNeeded()
+      const target = await xrPage.evaluate(spot => {
+        const canvas = document.querySelector('#world')
+        const c = canvas.getBoundingClientRect()
+        const [x, y] = JSON.parse(canvas.dataset.jukebox)[spot].split(',').map(Number)
+        const clientX = c.left + x, clientY = c.top + y
+        const hit = document.elementFromPoint(clientX, clientY)
+        const point = { clientX, clientY, x, y, tag: hit?.tagName, id: hit?.id, onCanvas: hit === canvas }
+        window.__jukeProbe.point = point
+        return point
+      }, spot)
+      assert.equal(target.onCanvas, true, 'Projected cabinet action must hit the room canvas')
+      if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+      await xrPage.mouse.click(target.clientX, target.clientY)
+      await verify()
+      await jukePoint(spot, 1)
+    } catch (cause) {
+      const state = await xrPage.evaluate(() => {
+        const canvas = document.querySelector('#world')
+        const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
+        const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
+        const media = document.querySelector('#shared-media-video')
+        const { before, recent, point, events } = window.__jukeProbe
+        return {
+          before, recent, point, events, juke, wall: wall && { docked: wall.docked, library: wall.library },
+          browserStatus: document.querySelector('#media-browser-status')?.textContent,
+          playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+          media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
+            ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
+        }
+      })
+      throw new Error('In-world Jukebox ' + action + ' failed: ' + JSON.stringify({ ...state, responses }), { cause })
+    } finally {
+      xrPage.off('response', noteResponse)
+      await xrPage.evaluate(() => {
+        const { observer, listeners } = window.__jukeProbe
+        observer?.disconnect()
+        for (const [target, event, cb] of listeners) target.removeEventListener(event, cb, true)
+        delete window.__jukeProbe
+      })
+    }
+  }
+  const jukeboxStopped = () => xrPage.waitForFunction(() =>
+    JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
+    document.querySelector('#media-browser-now')?.hidden === true &&
+    document.querySelector('#shared-media-video')?.paused === true)
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
-  await jukeClick('browse')
-  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Music' && w.tiles[0] === 'silence' && w.tile0 })
+  await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
+    const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
+    return wall?.library === 'Music' && wall.tiles[0] === 'silence'
+  }))
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
   await wallClick('tile0')
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
-    document.querySelector('#media-browser-now')?.hidden === true)
+  await jukeClick('stop', 'Stop selected song', jukeboxStopped)
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
-  // On a CI miss, distinguish a covered/stale projected target from a
-  // rejected catalog grant or an audio element that never started.
-  const shuffleRequests = []
-  const trackShuffleRequest = response => {
-    const route = new URL(response.url()).pathname
-    if (route.includes('/media/') && /\/(items|stream|playback|revoke)$/.test(route))
-      shuffleRequests.push({ route: route.split('/').at(-1), status: response.status() })
-  }
-  xrPage.on('response', trackShuffleRequest)
-  await xrPage.evaluate(() => {
-    const events = []
-    window.__jukeProbe = events
-    const media = document.querySelector('#shared-media-video')
-    for (const type of ['play', 'playing', 'pause', 'ended', 'error', 'loadedmetadata'])
-      media?.addEventListener(type, () => {
-        if (events.length < 24) events.push([type, media.currentTime, media.error?.code ?? null])
-      })
-    document.addEventListener('pointerdown', e => {
-      if (events.length < 24) events.push(['pointer', e.clientX, e.clientY, e.target?.id, e.target?.className])
-    })
-  })
-  try {
-    await jukeClick('shuffleButton', () => xrPage.waitForFunction(() => {
-      const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-      return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
-        document.querySelector('#shared-media-video')?.currentTime > 0.1
-    }))
-  } catch (cause) {
-    const state = await xrPage.evaluate(() => {
-      const canvas = document.querySelector('#world')
-      const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
-      const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
-      const box = canvas?.getBoundingClientRect()
-      const coords = juke?.shuffleButton?.split(',').map(Number)
-      const target = coords?.length === 2 && box
-        ? document.elementFromPoint(box.left + coords[0], box.top + coords[1]) : null
-      const media = document.querySelector('#shared-media-video')
-      return {
-        juke, wall: wall && { docked: wall.docked, library: wall.library },
-        target: target && { tag: target.tagName, id: target.id, className: target.className },
-        browserStatus: document.querySelector('#media-browser-status')?.textContent,
-        playbackStatus: document.querySelector('#shared-media-status')?.textContent,
-        media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
-          ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
-        events: window.__jukeProbe,
-      }
-    })
-    throw new Error('In-world Shuffle did not start: ' + JSON.stringify({ ...state, requests: shuffleRequests }), { cause })
-  } finally {
-    xrPage.off('response', trackShuffleRequest)
-  }
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+  await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
+    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+    return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
+      document.querySelector('#shared-media-video')?.currentTime > 0.1
+  }))
+  await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
