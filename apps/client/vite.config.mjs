@@ -1,5 +1,32 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
+import { fileURLToPath } from 'node:url'
+
+// Which Holodeck commit this page is running. The dev server (the private
+// deployment runs Vite under pm2) answers /holodeck-build.json from the
+// checkout at request time, so a pull shows up without guessing; the value
+// baked in at start says what the server itself started from.
+function commit() {
+  try {
+    const [sha, date] = execFileSync('git', ['log', '-1', '--format=%h %cI'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8', timeout: 3000 }).trim().split(' ')
+    return { sha: /^[0-9a-f]{7,40}$/.test(sha ?? '') ? sha : 'unknown', date: date ?? '' }
+  } catch { return { sha: 'unknown', date: '' } }
+}
+const started = commit()
+/** @returns {import('vite').Plugin} */
+function buildStamp() {
+  return {
+    name: 'holodeck-build-stamp',
+    configureServer(server) {
+      server.middlewares.use('/holodeck-build.json', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify({ started, checkout: commit() }))
+      })
+    },
+  }
+}
 
 // Dev only: the room reads Kind Robots' public, credential-free 3D catalog
 // (approved meshes) through this proxy so the GLB loads same-origin.
@@ -13,6 +40,8 @@ const secure = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
   ? { https: { key: readFileSync(HOLODECK_TLS_KEY), cert: readFileSync(HOLODECK_TLS_CERT) } } : {}
 
 export default defineConfig({
+  define: { __HOLODECK_COMMIT__: JSON.stringify(started) },
+  plugins: [buildStamp()],
   server: {
     ...secure,
     ...(HOLODECK_CLIENT_HOST ? { allowedHosts: [HOLODECK_CLIENT_HOST] } : {}),

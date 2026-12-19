@@ -179,3 +179,6 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-tile--audio .media-tile__art { aspect-ratio: 1; }
 /* While the browser is open (music keeps it open), the now-playing strip floats above it. */
 .media-browser:not([hidden]) ~ .media-now { position: fixed; z-index: 51; bottom: calc(clamp(.5rem, 3vw, 2rem) + .9rem); }
+
+#build-stamp { opacity: 0.75; }
+#build-stamp[data-stale="true"] { color: #ffb347; opacity: 1; }
