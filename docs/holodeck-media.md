@@ -75,6 +75,32 @@ it cannot find are skipped and listed. Use `--share` for another base and
 3. loads the catalog with the room service's own startup loader and prints
    how many videos/photos each library holds and how long indexing took.
 
+### Your own folders (any format, any folder)
+
+Owner direction 2026-12-18: the media server plays any common format from any
+folder you grant, not only the libraries above. Add one with `--folder`, as
+many times as you like (up to 16):
+
+```
+node tools/media-provision.mjs --out D:\holodeck-media --users <ids> --folder "Unreal exports=\\192.168.7.172\pc\unreal\exports" --folder "D:\Scans"
+```
+
+- `Label=path` names the library; a bare path is named after its last folder.
+- Each custom folder is its own library and lists **every kind** the catalog
+  plays: photos, videos, audio and 3D models, in any folder layout. It gets
+  the same checks as every library (no links, hidden files or paths outside it).
+- `--folder` grants it to `--users`. `--private-folder "Label=path"` grants it
+  only to `--personal-users` and shows as *Private · Label*.
+- A plain rerun keeps the custom folders (and their IDs, so Recent and resume
+  survive) that the last run wrote. Naming any `--folder` replaces the list;
+  `--clear-folders` drops them all.
+- A folder inside another library becomes its own library, and its files move
+  out of the parent library's listing.
+
+The walked **Photos** and **Kind Robots art** libraries list videos and 3D
+models as well as photos (phone photo folders hold clips). The first run after
+this change re-indexes those two libraries once.
+
 ### Radarr and Sonarr index
 
 Walking 13,000 films over SMB one directory at a time is what made the first
