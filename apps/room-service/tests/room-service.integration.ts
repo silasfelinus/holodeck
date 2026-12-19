@@ -341,6 +341,52 @@ test('movable objects have exclusive leases, collision and durable revision auth
   }
 })
 
+test('room sky is an owner-only, validated environment change that every member receives', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-sky-'))
+  let run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    const viewer = await run.connect(await run.ticket(3))
+    for (const peer of [owner, editor, viewer]) await until(() => revision(peer, 1), 'joined')
+    const sky = { version: 1, preset: 'tunnel', seed: 7, reactive: true, intensity: 0.4, follow: { music: true, video: false } }
+    editor.send({ type: 'sky', baseRevision: 1, sky })
+    await until(() => editor.messages.find(m => m.scope === 'sky' && m.code === 'forbidden'), 'editor cannot set the room sky')
+    viewer.send({ type: 'sky', baseRevision: 1, sky })
+    await until(() => viewer.messages.find(m => m.scope === 'sky' && m.code === 'forbidden'), 'viewer cannot set the room sky')
+    owner.send({ type: 'sky', baseRevision: 1, sky: { ...sky, preset: 'lava' } })
+    await until(() => owner.messages.find(m => m.scope === 'sky' && m.code === 'invalid'), 'unknown preset refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky: { version: 2 } })
+    await until(() => owner.messages.filter(m => m.scope === 'sky' && m.code === 'invalid').length >= 2, 'unknown version refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky, extra: true })
+    await until(() => owner.messages.filter(m => m.scope === 'sky' && m.code === 'invalid').length >= 3, 'extra fields refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky })
+    const changed = await until(() => revision(viewer, 2), 'viewer receives the new sky')
+    assert.deepEqual(changed.scene.environment, { background: '#123456', ambient: 0.5, sky })
+    assert.deepEqual(changed.scene.objects, [])
+    assert.equal(changed.authoredBy, 1)
+    await until(() => revision(editor, 2), 'editor receives the new sky')
+    owner.send({ type: 'sky', baseRevision: 1, sky: { ...sky, preset: 'day' } })
+    await until(() => owner.messages.find(m => m.scope === 'sky' && m.code === 'conflict'), 'stale revision refused')
+    // The sky survives a restart, and an ordinary commit keeps it.
+    await run.service.close()
+    run = await launch(root)
+    const back = await run.connect(await run.ticket(2))
+    const kept = await until(() => revision(back, 2), 'sky is durable')
+    assert.equal(kept.scene.environment.sky.preset, 'tunnel')
+    back.send({ type: 'commit', edit: edit(kept, 'Renamed') })
+    const renamed = await until(() => revision(back, 3), 'later commit')
+    assert.deepEqual(renamed.scene.environment.sky, sky)
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('character step uses authorized lease, bounded swept movement and replicated revision', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-character-step-'))
   const run = await launch(root)

@@ -13,6 +13,7 @@ import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { characterStep } from '../../packages/scene-protocol/character-navigation.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
+import { parseSky } from '../../packages/scene-protocol/sky.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import { parsePlayerAppearance, parseAvatarAccount, parseAvatarUpdate } from '../../packages/scene-protocol/player-appearance.ts'
 import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
@@ -926,6 +927,7 @@ export function createRoomService(options: Options) {
       let chatCommand = false
       let sharedMediaCommand = false
       let privateVoiceCommand = false
+      let skyCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -980,6 +982,7 @@ export function createRoomService(options: Options) {
           chatCommand = message?.type === 'chat-send'
           sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
           privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
+          skyCommand = message?.type === 'sky'
           if (privateVoiceCommand) {
             let command: VoiceCommand
             try { command = parseVoiceCommand(message) } catch { return fail('invalid', 'Invalid voice command') }
@@ -1021,6 +1024,20 @@ export function createRoomService(options: Options) {
             await db.restore(session.roomId, cmd.revision, cmd.baseRevision, session.actor.id)
             leases.invalidate(session.roomId)
             await distribute(session.roomId)
+          } else if (message?.type === 'sky') {
+            // The room's default sky (t-105): one allowlisted environment field, owner only.
+            // Only the look is stored; each client derives motion and pulses for itself.
+            const cmd = exact(message, ['type', 'baseRevision', 'sky'])
+            if (roomRole(current.access, session.actor.id) !== 'owner') fail('forbidden', 'Only the room owner sets the sky')
+            if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
+            let sky: ReturnType<typeof parseSky>
+            try { sky = parseSky(cmd.sky) } catch { return fail('invalid', 'Invalid sky') }
+            if (!sky) fail('invalid', 'Unsupported sky version')
+            await db.commit(session.roomId, { baseRevision: current.revision, name: current.name, access: current.access,
+              scene: { ...current.scene, environment: { background: current.scene.environment.background,
+                ambient: current.scene.environment.ambient, sky } } }, session.actor.id)
+            leases.invalidate(session.roomId)
+            await distribute(session.roomId)
           } else if (message?.type === 'hold') {
             const cmd = exact(message, ['type', 'objectId', 'baseRevision'])
             const role = roomRole(current.access, session.actor.id)
@@ -1052,7 +1069,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : skyCommand ? { scope: 'sky' } : {}) })
       } finally { peer.busy = false }
     })
   })

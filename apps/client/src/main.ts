@@ -49,6 +49,8 @@ import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
+import { createRoomSky } from './roomSky'
+import { createSkyPanel } from './skyPanel'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -106,6 +108,8 @@ async function start() {
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
+  // Living sky (t-105). The clear colour above stays as the fallback behind it.
+  const roomSky = createRoomSky(scene, canvas)
 
   const camera = new UniversalCamera(
     'desktop',
@@ -421,6 +425,7 @@ async function start() {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     artCollections?.setRoom(snapshot?.revision ?? 0)
     toolkit.setArtRoom(snapshot?.revision ?? 0)
+    roomSky.setRoom(snapshot)
     const previous = current
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
@@ -550,6 +555,8 @@ async function start() {
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   toolkit.connectLibrary(mediaBrowser)
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec))
+  toolkit.connectSky(skyPanel)
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
@@ -588,6 +595,7 @@ async function start() {
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
+  connection.skyStatus = message => skyPanel.status(message)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -937,6 +945,7 @@ async function start() {
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
     hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
+    roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -970,6 +979,7 @@ async function start() {
     cinema.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    roomSky.dispose()
     engine.dispose()
   }, { once: true })
 

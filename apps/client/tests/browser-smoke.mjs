@@ -290,6 +290,13 @@ try {
   assert.match(await page.locator('#status').textContent(), /Local scene/)
   await page.waitForFunction(() => /desktop is available|desktop remains available/.test(document.querySelector('#xr-status')?.textContent ?? ''))
   assert.equal(await page.locator('#enter').isDisabled(), true)
+  // Living sky (t-105): the shader compiles in this browser and the one-press off restores the flat colour.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyReady === 'true' &&
+    document.querySelector('#world')?.dataset.sky === 'day', undefined, { timeout: 20000 })
+  await page.locator('#sky-enabled').evaluate(button => button.click())
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'off')
+  await page.locator('#sky-enabled').evaluate(button => button.click())
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'day')
   const canvas = page.locator('#world')
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')

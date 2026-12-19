@@ -12,6 +12,7 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
+import type { SkySpec } from '../../../packages/scene-protocol/sky'
 import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
 import { AvatarAccountClient } from './avatarAccountClient'
 import { AvatarDraft } from './avatarDraft'
@@ -368,6 +369,27 @@ export class RoomConnection {
       this.stopCharacterWalk('Walk interrupted; select the character again')
   }
 
+  /** What became of a request to change the room's sky, in words for the person who asked. */
+  skyStatus: (message: string) => void = () => {}
+  private skyTimer?: number
+  /** Ask the room service to make `sky` the room's default sky. The service refuses anyone but the room owner. */
+  requestSky(sky: SkySpec) {
+    const ws = this.socket
+    window.clearTimeout(this.skyTimer)
+    if (this.pending || !this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) {
+      this.skyStatus('Room busy or not connected; try again')
+      return false
+    }
+    const revision = this.revision
+    ws.send(JSON.stringify({ type: 'sky', baseRevision: revision, sky }))
+    this.skyStatus('Saving the room sky…')
+    // A room service from before this command answers with an unscoped error; do not wait forever.
+    this.skyTimer = window.setTimeout(() => {
+      if (this.revision === revision) this.skyStatus('Room sky not saved. The room service may need a restart.')
+    }, 6000)
+    return true
+  }
+
   requestMove(objectId: string, position: Vec3, command: 'move' | 'character-step' = 'move') {
     if (this.walk) return false
     return this.beginMove(objectId, position, command)
@@ -411,6 +433,7 @@ export class RoomConnection {
     this.voice(null)
     this.stopCharacterWalk('Walk cancelled by disconnect')
     this.finishMove('Move cancelled by disconnect')
+    window.clearTimeout(this.skyTimer)
     this.generation++
     this.credentials = undefined
     this.abort?.abort()
@@ -507,6 +530,12 @@ export class RoomConnection {
           if (data.type === 'error') {
             if (data.scope === 'voice') { this.voiceError(String(data.code)); return }
             if (data.scope === 'media') { this.mediaError(String(data.code)); return }
+            if (data.scope === 'sky') {
+              window.clearTimeout(this.skyTimer)
+              this.skyStatus(data.code === 'forbidden' ? 'Only the room owner can set the room sky'
+                : data.code === 'conflict' ? 'The room changed; try again' : 'Room sky not saved; try again')
+              return
+            }
             if (data.scope === 'chat') {
               this.finishChat(data.code === 'conflict' ? 'Chat rate limit; try again shortly' : 'Chat rejected; try again')
               return
