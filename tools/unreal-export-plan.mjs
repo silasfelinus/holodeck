@@ -19,6 +19,17 @@ const stockDependencies = new Set([
   '/Engine/Functions/Engine_MaterialFunctions02/Utility/MakeFloat2',
   '/Engine/Functions/Engine_MaterialFunctions02/WorldPositionOffset/ObjectPivotPoint',
 ])
+// Stock engine material functions are node graphs: they shape a material but
+// carry no Epic artwork into an exported model, so the whole class is accepted
+// (Ferngrotto vault survey 2026-12-18: FlattenNormal, WorldAlignedBlend,
+// Blend_Lighten and similar held every mesh in real packs). Engine textures,
+// engine materials and meshes, /Script modules beyond the audited one, plugins
+// and missing /Game paths stay blocked.
+const engineFunction = /^\/Engine\/Functions\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_-]+)+$/
+const engineBlendFunctions = new Set([
+  '/Engine/EngineMaterials/BlendFunc_DefBase',
+  '/Engine/EngineMaterials/BlendFunc_DefBlend',
+])
 function check(condition, message) {
   if (!condition) throw Error(message)
 }
@@ -69,7 +80,7 @@ export function planStaticMeshExports(bytes, review, selected) {
         break
       }
       visited.add(path)
-      if (stockDependencies.has(path) && typeof report.engine === 'string' &&
+      if ((stockDependencies.has(path) || engineFunction.test(path) || engineBlendFunctions.has(path)) && typeof report.engine === 'string' &&
           /^5\.7\.\d+(?:-|$)/.test(report.engine)) {
         engineReferences.add(path)
         continue

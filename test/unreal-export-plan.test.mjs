@@ -103,6 +103,17 @@ test('audited UE 5.7 stock dependencies are recorded, not a wildcard exemption',
   for (const dep of ['/Script/Unknown', '/Engine/Unknown', '/Plugin/Foo', '/Game/Kobo_ForestVillage/Missing']) {
     assert.equal(plan('5.7.4', [dep]).status, 'blocked')
   }
+  // Stock material functions are accepted as a class; engine textures and materials are not.
+  for (const dep of ['/Engine/Functions/Engine_MaterialFunctions01/Texturing/FlattenNormal',
+    '/Engine/Functions/Engine_MaterialFunctions03/Blends/Blend_Lighten', '/Engine/EngineMaterials/BlendFunc_DefBase']) {
+    const entry = plan('5.7.4', [dep])
+    assert.equal(entry.status, 'eligible-for-export-review')
+    assert.ok(entry.engineReferences.includes(dep))
+  }
+  for (const dep of ['/Engine/EngineMaterials/WorldGridMaterial', '/Engine/EngineMaterials/T_Default_MacroVariation',
+    '/Engine/Functions/../EngineMaterials/Grid_N', '/Engine/Functions']) {
+    assert.equal(plan('5.7.4', [dep]).status, 'blocked')
+  }
   assert.equal(plan('5.6.0').status, 'blocked')
   assert.equal(plan(undefined).status, 'blocked')
 })

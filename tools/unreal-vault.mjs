@@ -182,7 +182,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.log(JSON.stringify(counts, null, 2))
       console.table(packs.filter(r => r.inventory).map(r => ({ status: r.status, pack: r.pack.slice(0, 50),
-        exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0 })))
+        exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0,
+        reason: r.status === 'failed' || r.status === 'gave-up' ? String(r.reason ?? '').slice(0, 160) : '' })))
       console.table([...reasons].sort((a, b) => b[1].objects - a[1].objects).slice(0, 40)
         .map(([reason, n]) => ({ objects: n.objects, packs: n.packs, reason })))
       process.exit(0)
