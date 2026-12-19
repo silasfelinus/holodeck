@@ -1,5 +1,7 @@
 # First light: local client prototype
 
+The Threshold room described here was replaced on 2026-12-19 by the [Kind Robots launch hub](launch-hub.md).
+
 The Threshold room is a deliberately small procedural WebGL scene, not generated
 art, a Kind Robots Location, or a connected multiplayer room. The same Babylon
 scene is presented by a desktop UniversalCamera or an immersive WebXR session
