@@ -39,6 +39,7 @@ export class CubeRoom {
   private state: PracticeState = newPractice(SEED, 'standing')
   private drawn = ''
   private lastShot = -Infinity
+  private lastToggle = -Infinity
 
   constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement) {
     const yaw = CUBE_STAGE.yaw
@@ -126,10 +127,13 @@ export class CubeRoom {
   /** A shot or a press: the scoreboard starts and pauses; while running, anything else in the room is a shot. */
   pick(info: PickingInfo | null | undefined) {
     const mesh = info?.hit ? info.pickedMesh : null
-    if (mesh === this.board) { this.toggle(); return true }
-    if (this.state.phase !== 'running') return mesh === this.target
     const now = performance.now()
     // A controller trigger can arrive as both a pointer pick and an XR select.
+    if (mesh === this.board) {
+      if (now - this.lastToggle > 800) { this.lastToggle = now; this.toggle() }
+      return true
+    }
+    if (this.state.phase !== 'running') return mesh === this.target
     if (now - this.lastShot < 90) return true
     this.lastShot = now
     this.state = practiceShot(this.state, mesh === this.target ? this.state.target.id : null)
