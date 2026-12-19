@@ -67,6 +67,13 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       res.end(image.data)
       return
     }
+    const subtitles = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/subtitles(?:\/([0-9a-f]{64}))?$/.exec(url.pathname)
+    if (subtitles && !url.search) {
+      json(res, 200, subtitles[3]
+        ? await catalog.readSubtitles(bearer, subtitles[1]!, subtitles[2]!, subtitles[3])
+        : await catalog.subtitleTracks(bearer, subtitles[1]!, subtitles[2]!))
+      return
+    }
     const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
     if (!content || url.search) { json(res, 404, { error: 'not-found' }); return }
     const result = await catalog.readRange(bearer, content[1]!, content[2]!, req.headers.range)

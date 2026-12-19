@@ -9,3 +9,17 @@ export function cinemaImageRect(w: number,h: number,W: number,H: number,fit: Cin
   const scale=(fit==='contain'?Math.min:Math.max)(W/w,H/h)*zoom
   return {x:(W-w*scale)/2,y:(H-h*scale)/2,width:w*scale,height:h*scale}
 }
+
+/** Wrap caption text to `max` width; keeps the last `limit` lines. */
+export function captionLines(text: string, measure: (line: string) => number, max: number, limit = 4) {
+  const lines: string[] = []
+  for (const paragraph of text.split('\n')) {
+    let line = ''
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? line + ' ' + word : word
+      if (line && measure(next) > max) { lines.push(line); line = word } else line = next
+    }
+    if (line) lines.push(line)
+  }
+  return lines.slice(-limit)
+}

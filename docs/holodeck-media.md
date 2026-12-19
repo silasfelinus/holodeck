@@ -163,9 +163,39 @@ every library. The tool refuses otherwise.
   show "needs conversion". Full-length authorized transcoding is t-029's
   remaining fallback work; the existing converter is for short clips.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
-- Embedded/external subtitles are not wired yet.
+- Subtitles are sidecar files only (see below). Subtitles embedded inside an
+  MKV are not read yet.
 - The browser is a page overlay: use it from a desktop or the Quest browser
   before entering VR. In immersive mode, the creator tablet's media controls
   drive the same slideshow and playback.
 - A library over 250,000 files and folders reports "could not be indexed".
   Split it with `--only` or narrower folders.
+
+## Subtitles
+
+A video's sidecar subtitle files show up as a **CC** button in the
+now-playing strip, **Subtitles** in the shared media panel and on the tablet's
+Cinema page. Subtitles start off; each press steps through the video's tracks
+and back to off. The language you pick carries on to the next video you open
+in the same visit.
+
+- Files sit beside the video with the same name: `Movie.srt`, `Movie.en.srt`,
+  `Movie.eng.forced.srt`, `Movie.English.SDH.vtt`. SRT and WebVTT, up to 2 MiB,
+  UTF-8, UTF-16 or Windows-1252.
+- The room service finds them at request time in the video's own folder,
+  under the same rules as media files: no links, hidden files, hard links or
+  paths outside the library, and the viewer's library access is checked
+  before and after each read. Track IDs are opaque; file names never leave
+  the service.
+- The service parses each file into plain-text cues (at most 3 lines and 320
+  characters each). Styling tags and ASS overrides are stripped, so nothing
+  in a subtitle file is ever interpreted as markup.
+- The in-room screen draws the caption onto its own frame in a dark band
+  (34 px text on the 576 px screen). Desktop and fullscreen playback show the
+  same cues as an escaped native text track.
+- Shared room sessions: each member loads subtitles with their own library
+  access and chooses them independently.
+
+Routes, bearer-authorized like the rest of the catalog:
+`GET /media/libraries/<id>/items/<opaque id>/subtitles` lists tracks and
+`GET /media/libraries/<id>/items/<opaque id>/subtitles/<track id>` returns cues.
