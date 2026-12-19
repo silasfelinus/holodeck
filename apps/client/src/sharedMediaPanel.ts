@@ -113,6 +113,7 @@ export class SharedMediaPanel {
   private spatialEpoch = 0
   private listener: Pose | null = null
   private speaker: Vec3 | null = null
+  private jukebox: Vec3 | null = null
   private lastSpatialSample = -Infinity
   private attenuation = 1
   private pan = 0
@@ -363,9 +364,11 @@ export class SharedMediaPanel {
       this.search.click()
     } else this.searchDraft = editMediaSearch(this.searchDraft, key)
   }
-  updateSpatial(listener: Pose | null, spawn: Pose | null) {
+  /** Private music comes from the jukebox when the room has one; everything else from the screen. */
+  updateSpatial(listener: Pose | null, spawn: Pose | null, jukebox: Vec3 | null = null) {
     this.listener = listener
-    this.speaker = spawn ? roomSpeakerPosition(spawn) : null
+    this.jukebox = jukebox
+    this.speaker = this.privateAudio && jukebox ? jukebox : spawn ? roomSpeakerPosition(spawn) : null
   }
   private async toggleSpatial(resume = false) {
     const epoch = ++this.spatialEpoch
@@ -395,7 +398,7 @@ export class SharedMediaPanel {
     } else if (Math.abs(this.video.volume - result.gain) > 0.001) this.video.volume = result.gain
     const spatialMessage = this.spatialGraph.pending ? 'Starting spatial audio…' :
       this.spatialGraph.attached && !this.spatialGraph.running ? 'Audio suspended · Enable playback to resume' :
-      this.spatial.checked ? 'Spatial speaker · near room entrance' :
+      this.spatial.checked ? (this.privateAudio && this.jukebox ? 'Playing from the jukebox' : 'Spatial speaker · near room entrance') :
       !this.spatialGraph.supported ? 'Spatial audio unavailable · stereo mix' : 'Stereo room mix'
     if (this.spatialStatus.textContent !== spatialMessage) this.spatialStatus.textContent = spatialMessage
     const message = this.ducked ? 'Voice active · room audio reduced' : 'Local room volume only'
@@ -716,6 +719,8 @@ export class SharedMediaPanel {
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
       else { this.video.hidden = false; this.video.src = grant.url; if (!audio) void this.subtitles.load(library, item) }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
+      // Music sounds from the jukebox. If the browser will not start the audio graph it stays plain stereo.
+      if (audio && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
       this.message('Private viewing · no room invitation or autoplay')
       return true
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }

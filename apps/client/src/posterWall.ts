@@ -35,6 +35,18 @@ function wrap(ctx: Ctx, text: string, width: number, limit: number) {
   return lines.map(row => fit(ctx, row, width))
 }
 
+/** Where a point of a mesh (local metres) falls on the page, in CSS pixels; '' when out of view. */
+export function pagePoint(scene: Scene, canvas: HTMLCanvasElement, world: Matrix, local: Vector3) {
+  const camera = scene.activeCamera
+  if (!camera) return ''
+  const engine = scene.getEngine()
+  const at = Vector3.Project(Vector3.TransformCoordinates(local, world), Matrix.Identity(), scene.getTransformMatrix(),
+    camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()))
+  const ratio = canvas.clientWidth / engine.getRenderWidth()
+  const x = Math.round(at.x * ratio), y = Math.round(at.y * ratio)
+  return at.z > 0 && at.z < 1 && x >= 0 && y >= 0 && x < canvas.clientWidth && y < canvas.clientHeight ? x + ',' + y : ''
+}
+
 export class PosterWall {
   private mesh: ReturnType<typeof MeshBuilder.CreatePlane>
   private texture: DynamicTexture
@@ -112,17 +124,9 @@ export class PosterWall {
   // For the browser smoke and for support: what the wall shows, and where its
   // first tile and its next-library arrow fall on the page in CSS pixels.
   private report(state: WallState) {
-    const camera = this.scene.activeCamera
-    const engine = this.scene.getEngine()
     const world = this.mesh.computeWorldMatrix(true)
-    const point = (rect: Rect) => {
-      if (!camera) return ''
-      const local = new Vector3((rect.x + rect.width / 2) / WALL.width * WALL.metres[0] - WALL.metres[0] / 2, WALL.metres[1] / 2 - (rect.y + rect.height / 2) / WALL.height * WALL.metres[1], 0)
-      const at = Vector3.Project(Vector3.TransformCoordinates(local, world), Matrix.Identity(), this.scene.getTransformMatrix(),
-        camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight()))
-      const ratio = this.canvas.clientWidth / engine.getRenderWidth()
-      return at.z > 0 && at.z < 1 ? Math.round(at.x * ratio) + ',' + Math.round(at.y * ratio) : ''
-    }
+    const point = (rect: Rect) => pagePoint(this.scene, this.canvas, world,
+      new Vector3((rect.x + rect.width / 2) / WALL.width * WALL.metres[0] - WALL.metres[0] / 2, WALL.metres[1] / 2 - (rect.y + rect.height / 2) / WALL.height * WALL.metres[1], 0))
     this.canvas.dataset.posterWall = JSON.stringify({ library: state.library, path: state.path, tiles: state.rows.map(row => row.label),
       art: state.rows.filter(row => this.art.get(row) instanceof HTMLImageElement).length, docked: !!this.docked, playing: state.playing,
       tile0: point(wallTileRect(0)), next: point(WALL_BUTTONS['lib-library-next']), stop: point(WALL_BUTTONS['lib-stop']) })

@@ -886,6 +886,33 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
+  // The jukebox stands to the left of the entrance: turn to it, open music on
+  // the wall from its display, play a track from the wall, stop it at the jukebox.
+  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
+  await xrPage.locator('#reset').click()
+  const juke = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
+  const jukeClick = async spot => {
+    await xrPage.locator('[data-turn="-1"]').click()
+    await xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.[name], spot)
+    await xrPage.waitForTimeout(400)
+    const [x, y] = (await juke())[spot].split(',').map(Number)
+    if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+    await xrPage.locator('#world').click({ position: { x, y } })
+    await xrPage.locator('[data-turn="1"]').click()
+    await xrPage.waitForTimeout(400)
+  }
+  await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
+  await jukeClick('browse')
+  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Music' && w.tiles[0] === 'silence' && w.tile0 })
+  await wallClick('tile0')
+  await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+    return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
+  assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
+  await jukeClick('stop')
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
+    document.querySelector('#media-browser-now')?.hidden === true)
+  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
+  console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
   await xrPage.locator('#media-browser-open').click()
