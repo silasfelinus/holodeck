@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanVault } from '../tools/asset-intake.mjs'
-import { runVault, MAX_ATTEMPTS } from '../tools/unreal-vault.mjs'
+import { runVault, MAX_ATTEMPTS, defaultGpuBusy } from '../tools/unreal-vault.mjs'
 
 function put(path, body = 'fixture') { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, body) }
 function fixture(t) {
@@ -135,4 +135,17 @@ test('inventory staging copies are reclaimed and a full scratch budget stops cle
   const after = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
   assert.equal(Object.values(after).find(r => r.pack === 'Good-a1').status, 'done')
   assert.equal(calls.inventory.filter(s => s.endsWith('Good-a1')).length, 1)
+})
+
+test('the GPU counts as busy only when every sample in the window is busy', () => {
+  const feed = values => { const pauses = []; return [{ samples: values.length, pauseMs: 10, read: () => values.shift(), pause: ms => pauses.push(ms) }, pauses] }
+  const [spike] = feed([100, 100, 12])
+  assert.equal(defaultGpuBusy(60, spike), null)
+  const [steady, pauses] = feed([99, 100, 98])
+  assert.match(defaultGpuBusy(60, steady), /^GPU 98% busy for /)
+  assert.equal(pauses.length, 2)
+  const [idle, none] = feed([5, 100, 100])
+  assert.equal(defaultGpuBusy(60, idle), null)
+  assert.equal(none.length, 0)
+  assert.equal(defaultGpuBusy(60, { samples: 2, read: () => null, pause: () => {} }), 'nvidia-smi unavailable')
 })

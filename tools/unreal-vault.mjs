@@ -87,12 +87,26 @@ function defaultInventory(source, workspace, editor) {
 
 // Default GPU check: busy when another workload holds the card. A missing
 // nvidia-smi means the check cannot run, which is reported, not ignored.
-export function defaultGpuBusy(threshold = Number(process.env.HOLODECK_GPU_BUSY_PERCENT ?? 60)) {
+// One reading is not a job: the converter's own shader work, or a gap between
+// two ComfyUI steps, can show a single high or low sample. The GPU counts as
+// busy only when every sample across the window is at or above the threshold.
+export function defaultGpuBusy(threshold = Number(process.env.HOLODECK_GPU_BUSY_PERCENT ?? 60),
+  { samples = 7, pauseMs = 10000, read = readGpuPercent, pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
+  let used = null
+  for (let i = 0; i < samples; i++) {
+    if (i) pause(pauseMs)
+    used = read()
+    if (used === null) return 'nvidia-smi unavailable'
+    if (used < threshold) return null
+  }
+  return 'GPU ' + used + '% busy for ' + Math.round((samples - 1) * pauseMs / 1000) + 's (threshold ' + threshold + '%)'
+}
+function readGpuPercent() {
   const result = spawnSync('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
     { encoding: 'utf8', shell: false, timeout: 15000 })
-  if (result.status !== 0) return 'nvidia-smi unavailable'
+  if (result.status !== 0) return null
   const used = Math.max(...result.stdout.trim().split(/\s+/).map(Number))
-  return Number.isFinite(used) && used >= threshold ? 'GPU ' + used + '% busy (threshold ' + threshold + '%)' : null
+  return Number.isFinite(used) ? used : null
 }
 
 export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot,
