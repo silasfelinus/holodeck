@@ -69,6 +69,7 @@ export class MediaBrowser {
   private next = document.getElementById('media-browser-next') as HTMLButtonElement
   private toggle = document.getElementById('media-browser-toggle') as HTMLButtonElement
   private interval = document.getElementById('media-browser-interval') as HTMLButtonElement
+  private captions = document.getElementById('media-browser-captions') as HTMLButtonElement
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
   private libraries: Library[] = []
   private view?: View
@@ -94,6 +95,7 @@ export class MediaBrowser {
     this.next.addEventListener('click', () => this.transport('next'))
     this.toggle.addEventListener('click', () => this.transport('toggle'))
     this.interval.addEventListener('click', () => this.panel.activate('slide-interval'))
+    this.captions.addEventListener('click', () => { this.panel.activate('subtitles'); this.renderNow() })
     this.stop.addEventListener('click', () => { this.panel.closePrivate(); this.renderNow() })
     if ('IntersectionObserver' in window) this.observer = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
@@ -457,6 +459,10 @@ export class MediaBrowser {
       : { title: now.kind === 'image' ? 'Photo' : now.kind === 'audio' ? 'Audio' : 'Video', detail: '' }
     this.nowTitle.textContent = title.title
     const video = document.getElementById('shared-media-video') as HTMLVideoElement
+    const controls = this.panel.snapshot()
+    this.captions.hidden = now.kind !== 'video' || !controls.subtitles
+    this.captions.textContent = 'CC: ' + controls.subtitleLabel
+    this.captions.setAttribute('aria-pressed', String(controls.subtitleLabel !== 'Off'))
     if (now.kind === 'image') {
       this.nowDetail.textContent = (now.count > 1 ? 'Photo ' + (now.index + 1) + ' of ' + now.count + ' · ' : '') +
         (now.running ? 'slideshow every ' + now.seconds + 's' : 'paused')

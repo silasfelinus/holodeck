@@ -1,10 +1,26 @@
 import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Quaternion } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import type { Pose } from '../../../packages/scene-protocol/index'
-import { cinemaImageRect, cinemaScreenPose } from './cinemaLayout'
+import { captionLines, cinemaImageRect, cinemaScreenPose } from './cinemaLayout'
 import type { CinemaFit } from './cinemaLayout'
-export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number }
+export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string }
 const WIDTH=1024, HEIGHT=576
+const CAPTION_FONT=34, CAPTION_LINE=42, CAPTION_WIDTH=WIDTH-120
+// Captions are plain canvas text: legible from the couch on Quest 2 (34 px on
+// a 576 px frame) and never parsed as markup.
+function drawCaption(ctx: CanvasRenderingContext2D, text: string) {
+  ctx.font='600 '+CAPTION_FONT+'px sans-serif'
+  const lines=captionLines(text,line=>ctx.measureText(line).width,CAPTION_WIDTH)
+  if(!lines.length)return
+  const width=Math.min(WIDTH-40,Math.max(...lines.map(line=>ctx.measureText(line).width))+40)
+  const height=lines.length*CAPTION_LINE+20
+  const top=HEIGHT-24-height
+  ctx.fillStyle='rgba(0,0,0,0.72)'
+  ctx.fillRect((WIDTH-width)/2,top,width,height)
+  ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='top'
+  lines.forEach((line,i)=>ctx.fillText(line,WIDTH/2,top+10+i*CAPTION_LINE,WIDTH-60))
+  ctx.textAlign='start';ctx.textBaseline='alphabetic'
+}
 export class CinemaScreen {
   private mesh: ReturnType<typeof MeshBuilder.CreatePlane>
   private surface: StandardMaterial
@@ -14,6 +30,7 @@ export class CinemaScreen {
   private revision?: number
   private fit?: CinemaFit
   private zoom?: number
+  private caption?: string
   private time=-1
   private room?: string
   constructor(scene: Scene, private readonly canvas: HTMLCanvasElement) {
@@ -37,7 +54,7 @@ export class CinemaScreen {
       const ctx=this.texture.getContext()
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()
     }
-    this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.time=-1;this.last=-Infinity
+    this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
   }
@@ -48,7 +65,7 @@ export class CinemaScreen {
     this.mesh.position.copyFromFloats(placement.position[0],placement.position[1],-placement.position[2])
     const [x,y,z,w]=placement.rotation
     this.mesh.rotationQuaternion=new Quaternion(-x,-y,z,w)
-    const changed=frame.source!==this.source||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom
+    const changed=frame.source!==this.source||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom||(frame.caption??'')!==(this.caption??'')
     const source=frame.source
     const video=source instanceof HTMLVideoElement
     const time=video?source.currentTime:-1
@@ -59,10 +76,12 @@ export class CinemaScreen {
       const ctx=this.texture.getContext()
       ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT)
       ctx.drawImage(frame.source,rect.x,rect.y,rect.width,rect.height)
+      if(frame.caption)drawCaption(ctx as unknown as CanvasRenderingContext2D,frame.caption)
       this.texture.update()
-      this.source=frame.source;this.revision=frame.revision;this.fit=frame.fit;this.zoom=frame.zoom;this.time=time;this.last=now
+      this.source=frame.source;this.revision=frame.revision;this.fit=frame.fit;this.zoom=frame.zoom;this.caption=frame.caption;this.time=time;this.last=now
       this.mesh.setEnabled(true)
       this.canvas.dataset.cinemaVisible='true';this.canvas.dataset.cinemaFit=frame.fit
+      this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'
     } catch {this.clear()}
   }
   dispose(){this.clear();this.mesh.dispose();this.surface.dispose(false,false);this.texture.dispose()}

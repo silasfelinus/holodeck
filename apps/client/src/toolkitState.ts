@@ -57,13 +57,13 @@ export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
   'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
-  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'private-view' |
+  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'subtitles' | 'private-view' |
   'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
   volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
-  cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number
+  cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number; subtitleLabel: string
   slideshow: boolean; slideRunning: boolean; slideSeconds: number; slideStatus: string
 }
 export type MediaTabletControls = {
@@ -238,7 +238,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     return null
   }
   if (page === 'media-cinema') {
-    if (inside(32, 200, 704, 65)) return 'cinema-toggle'
+    if (inside(32, 200, 344, 65)) return 'cinema-toggle'
+    if (inside(392, 200, 344, 65)) return 'subtitles'
     if (inside(32, 280, 344, 65)) return 'cinema-fit'
     if (inside(392, 280, 344, 65)) return 'cinema-zoom'
     if (inside(32, 360, 344, 65)) return 'host-back'
