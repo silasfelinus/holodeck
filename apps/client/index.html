@@ -206,6 +206,16 @@
             <button id="shared-media-transfer" type="button" disabled>Transfer host</button>
           </div>
         </details>
+        <details id="desktop-panel" class="desktop-panel" hidden><summary>PC desktop</summary>
+          <p id="desktop-status" class="hint" role="status">Join a private room</p>
+          <div class="media-picker">
+            <button id="desktop-toggle" type="button">Start desktop</button>
+            <button id="desktop-monitor" type="button" disabled>One screen</button>
+            <button id="desktop-share" type="button" disabled>Show to the room</button>
+            <button id="desktop-guests" type="button" disabled>Guests can control: off</button>
+          </div>
+          <p class="hint">Private to you unless you show it to the room. Guests only watch unless you let them control. Stopping, leaving the room or signing out ends it.</p>
+        </details>
         <details class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>

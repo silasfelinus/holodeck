@@ -1,6 +1,8 @@
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
+import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import {
   Color3,
   DynamicTexture,
@@ -11,7 +13,7 @@ import {
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
-import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import type { DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -37,6 +39,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let library: LibraryTabletControls | undefined
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
+  // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
+  let desktop: DesktopTabletControls | undefined
+  let softLayer: SoftLayer = 'letters'
+  let armed = new Set<SoftModifier>()
+  const desktopSignature = () => JSON.stringify([desktop?.snapshot() ?? null, softLayer, [...armed]])
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Media station style: a local, per-browser choice (no room or account change).
@@ -161,6 +168,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let lastLibraryState = ''
     let lastSkyState = ''
     let libraryCheck = 0
+    let lastDesktopState = ''
+    let desktopCheck = 0
+    function drawDesktopKeys() {
+      const controls = desktop?.snapshot()
+      lastDesktopState = desktopSignature()
+      context.fillStyle = '#102438'
+      context.fillRect(0, 0, 768, 512)
+      for (const { rect, label, key } of desktopKeyboard(softLayer)) {
+        const live = !!controls?.control || key.kind === 'back' || key.kind === 'layer'
+        context.fillStyle = !live ? '#293843' : key.kind === 'modifier' && armed.has(key.code) ? '#23796f' : '#28566a'
+        context.fillRect(rect.x, rect.y, rect.width, rect.height)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold ' + (label.length > 2 ? 22 : 30) + 'px sans-serif'
+        const width = Math.min(rect.width - 8, context.measureText(label).width)
+        context.fillText(label, rect.x + (rect.width - width) / 2, rect.y + rect.height / 2 + 10, rect.width - 8)
+      }
+      context.fillStyle = '#a6c5d8'
+      context.font = '22px sans-serif'
+      context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
+      context.fillText('Shift, Ctrl and Alt apply to the next key · squeeze grip to stow', 32, 496, 704)
+      texture.update()
+    }
 
     function draw() {
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
@@ -189,15 +218,39 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         texture.update()
         return
       }
+      if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
       context.fillStyle = '#65e6cf'
       context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK / CREATOR', 32, 58, 510)
+      context.fillText('HOLODECK / CREATOR', 32, 58, 330)
+      button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop')
       button('Notes', 560, 18, 176, 54)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
       TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && state.page === 'sky')))
-      if (state.page === 'library') {
+      if (state.page === 'desktop') {
+        const controls = desktop?.snapshot()
+        lastDesktopState = desktopSignature()
+        const owner = !!controls?.available && controls.canHost && (controls.connected || !controls.sharing)
+        const live = !!controls?.control
+        context.fillStyle = '#a6c5d8'
+        context.font = '24px sans-serif'
+        context.fillText(controls?.status ?? 'Join a private room', 32, 186, 704)
+        const at = (action: DesktopTabletAction, label: string, active = false, disabled = false) => {
+          const rect = DESKTOP_TABLET_BUTTONS[action]
+          button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+        }
+        at('desk-toggle', controls?.running || controls?.connected ? 'Stop desktop' : 'Start desktop', !!controls?.running, !owner)
+        at('desk-monitor', monitorLabel(controls?.monitor ?? 0, controls?.monitors ?? 0), false, !owner || !controls?.running || (controls?.monitors ?? 0) < 2)
+        at('desk-share', controls?.sharing ? 'Shown to the room' : 'Show to the room', !!controls?.sharing, !owner || !controls?.running)
+        at('desk-guests', 'Guests control: ' + (controls?.guestControl ? 'on' : 'off'), !!controls?.guestControl, !owner || !controls?.sharing)
+        at('desk-keys', 'Keyboard', false, !live)
+        at('desk-scroll-up', 'Scroll ▲', false, !live)
+        at('desk-scroll-down', 'Scroll ▼', false, !live)
+        at('desk-right-click', 'Right click', false, !live)
+        at('desk-escape', 'Esc', false, !live)
+        at('desk-enter', 'Enter', false, !live)
+      } else if (state.page === 'library') {
         const lib = library?.tabletSnapshot()
         lastLibraryState = JSON.stringify(lib ?? null)
         button('◀', 32, 158, 150, 50, false, !lib?.available || !lib.libraries)
@@ -593,6 +646,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if (state.page === 'sky' && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+      if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
+        desktopCheck = performance.now()
+        if (lastDesktopState !== desktopSignature()) draw()
+      }
       // The library listing can be long; compare it a few times a second, not every frame.
       if ((state.page === 'library' || state.page === 'library-player') && performance.now() - libraryCheck > 250) {
         libraryCheck = performance.now()
@@ -643,6 +700,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      /** Whether this controller is the hand holding the tablet right now. */
+      holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       select(controller: WebXRInputSource, ray: Ray) {
         if (!holder || !root.isEnabled() || controller === holder) return false
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
@@ -655,6 +714,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (action === 'tablet') state.chooseTool('tablet')
           else if (action === 'previous') state.pageClipboard(-1)
           else if (action === 'next') state.pageClipboard(1)
+          sync()
+          return true
+        }
+        if (state.page === 'desktop-keys') {
+          // The keyboard covers the whole tablet face, header included.
+          const key = desktopKeyAt(softLayer, x, y)
+          if (key?.kind === 'back') { state.page = 'desktop'; armed = new Set() }
+          else if (key?.kind === 'layer') softLayer = softLayer === 'letters' ? 'symbols' : 'letters'
+          else if (key && desktop?.snapshot().control) {
+            const result = softKeyCommands(key, armed, desktop.pointer())
+            armed = result.armed
+            for (const command of result.commands) desktop.send(command)
+            void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          }
           sync()
           return true
         }
@@ -697,9 +770,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (wardrobe) { state.page = action; wardrobe.open() }
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
+        } else if (isDesktopTabletAction(action)) {
+          const controls = desktop?.snapshot()
+          if (action === 'desk-toggle' || action === 'desk-monitor' || action === 'desk-share' || action === 'desk-guests') desktop?.activate(action)
+          else if (controls?.control && desktop) {
+            if (action === 'desk-keys') state.page = 'desktop-keys'
+            else {
+              const key = action === 'desk-scroll-up' ? { kind: 'wheel', dy: 1 } as const : action === 'desk-scroll-down' ? { kind: 'wheel', dy: -1 } as const
+                : action === 'desk-right-click' ? { kind: 'right-click' } as const : { kind: 'key', code: action === 'desk-escape' ? 'Escape' : 'Enter' } as const
+              for (const command of softKeyCommands(key, new Set(), desktop.pointer()).commands) desktop.send(command)
+            }
+          }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -751,6 +835,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
+    connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
+    refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },

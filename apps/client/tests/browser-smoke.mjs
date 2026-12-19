@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
 import { createRoomService } from '../../room-service/service.ts'
 import { localStreamConverter } from '../../room-service/video-stream.ts'
+import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -155,8 +156,18 @@ try {
       classification: 'reviewed-general', kinds: ['image'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
+  // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
+  // decodes) and an input stand-in that records what would reach the PC.
+  const desktopInput = []
+  const desktopHost = () => ({
+    source: ffmpegDesktopSource(execFileSync('which', ['ffmpeg']).toString().trim(), { mode: 'test-vp8', quality: { fps: 15, height: 360, kbps: 600 }, log() {} }),
+    input: { async layout() { return { virtual: { x: 0, y: 0, width: 640, height: 360 }, monitors: [{ x: 0, y: 0, width: 640, height: 360, primary: true }] } },
+      ready: () => true, move: (x, y) => desktopInput.push(['move', x, y]), button: (b, d) => desktopInput.push(['button', b, d]),
+      wheel: (dx, dy) => desktopInput.push(['wheel', dx, dy]), key: (vk, e, d) => desktopInput.push(['key', vk, d]),
+      text: t => desktopInput.push(['text', t]), releaseAll() {}, close() {} },
+  })
   const startRoomService = async (port = 0) => {
-    roomService = createRoomService({ root: roomRoot, origins: [origin],
+    roomService = createRoomService({ root: roomRoot, origins: [origin], desktop: desktopHost(), desktopOrigins: [origin],
       identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM],
       videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
@@ -923,6 +934,40 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
+  // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
+  // and drives the pointer and keyboard; the viewer sees it only while it is shared.
+  const desk = client => client.locator('#world').evaluate(canvas => ({ state: JSON.parse(canvas.dataset.desktopState ?? 'null'), picture: JSON.parse(canvas.dataset.desktop ?? 'null') }))
+  await page.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && s.canHost && !s.running })
+  await xrPage.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && !s.canHost })
+  assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), true, 'a viewer sees no desktop controls while nothing is shared')
+  assert.equal((await desk(page)).picture, null, 'nothing is shown before the admin starts it')
+  const openPanels = await page.evaluate(() => [...document.querySelectorAll('.stage > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.className }))
+  await page.locator('#reset').click()
+  await page.locator('#desktop-toggle').evaluate(button => button.click())
+  await page.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 3 && d.width === 640 && d.height === 360 && d.control && d.centre })
+  assert.equal((await desk(xrPage)).picture, null, 'private until shown to the room')
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, 'desktop.png') }) }
+  const [deskX, deskY] = (await desk(page)).picture.centre.split(',').map(Number)
+  desktopInput.length = 0
+  await page.locator('#world').click({ position: { x: deskX, y: deskY } })
+  await page.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null')?.focused === true)
+  await page.keyboard.press('KeyA')
+  await page.waitForTimeout(300)
+  const clicks = desktopInput.filter(row => row[0] === 'button')
+  assert.deepEqual(clicks, [['button', 0, true], ['button', 0, false]], 'one left click reached the PC: ' + JSON.stringify(desktopInput))
+  const landed = desktopInput.filter(row => row[0] === 'move').at(-1)
+  assert.ok(landed && Math.abs(landed[1] - 32768) < 3000 && Math.abs(landed[2] - 32768) < 3000, 'the click landed mid-screen: ' + JSON.stringify(landed))
+  assert.deepEqual(desktopInput.filter(row => row[0] === 'key'), [['key', 65, true], ['key', 65, false]])
+  await page.locator('#desktop-share').evaluate(button => button.click())
+  await xrPage.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 2 && d.width === 640 && d.control === false })
+  assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), false)
+  assert.equal(await xrPage.locator('#desktop-toggle').evaluate(button => button.hidden), true, 'a viewer gets no start, stop or share buttons')
+  await page.locator('#desktop-toggle').evaluate(button => button.click())
+  for (const client of [page, xrPage]) await client.waitForFunction(() => !document.querySelector('#world')?.dataset.desktop &&
+    JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
+  assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
+  await page.evaluate(names => { for (const panel of document.querySelectorAll('.stage > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
+  console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
@@ -945,16 +990,26 @@ try {
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
-    document.querySelector('#media-browser-now')?.hidden === true)
-  await jukeClick('shuffleButton')
-  await xrPage.waitForFunction(() => {
-    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && /track [12] of 2/.test(j.detail)
-  })
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+  // The two fixture tracks are two seconds each, so a press can land while the
+  // player is between tracks or still closing the last session, when the
+  // jukebox ignores it. Press only a button the display shows as usable, and
+  // press again if a press was dropped, as a person would.
+  const jukePress = async (spot, usable, done) => {
+    for (let press = 1; ; press++) {
+      await xrPage.waitForFunction(usable)
+      await jukeClick(spot)
+      try { await xrPage.waitForFunction(done, undefined, { timeout: press < 4 ? 6000 : 30000 }); return }
+      catch (error) { if (press >= 4) throw error }
+    }
+  }
+  const read = "JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')"
+  const nowHidden = "document.querySelector('#media-browser-now')?.hidden === true"
+  const stoppable = read + '?.playing === true || ' + nowHidden
+  const stopped = read + '?.playing === false && ' + nowHidden
+  await jukePress('stop', stoppable, stopped)
+  await jukePress('shuffleButton', read + '?.shuffle === true',
+    '(() => { const j = ' + read + '; return !!j?.playing && /track [12] of 2/.test(j.detail) })()')
+  await jukePress('stop', stoppable, stopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the

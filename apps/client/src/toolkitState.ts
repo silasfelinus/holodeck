@@ -1,5 +1,8 @@
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
+import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
+import type { DesktopTabletAction, DesktopTabletState } from './desktopLayout.ts'
+import type { DesktopCommand } from '../../../packages/scene-protocol/desktop.ts'
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet' | 'clipboard'
@@ -26,7 +29,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -147,13 +150,24 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
+// Virtual PC desktop on the tablet: start, share and type. Start, monitor,
+// share and guest control go to `activate`; everything typed goes to `send`.
+export type DesktopTabletControls = {
+  snapshot(): DesktopTabletState
+  activate(action: 'desk-toggle' | 'desk-monitor' | 'desk-share' | 'desk-guests'): void
+  send(command: DesktopCommand): void
+  pointer(): { x: number; y: number }
+}
+export type TabletAction = DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
+  if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
+  if (page === 'desktop') return desktopTabletActionAt(x, y)
+  if (page === 'desktop-keys') return null
   if (page === 'library') {
     if (inside(32, 158, 150, 50)) return 'lib-library-prev'
     if (inside(586, 158, 150, 50)) return 'lib-library-next'

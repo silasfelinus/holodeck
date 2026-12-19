@@ -56,11 +56,14 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .shared-media-panel[open] { width: min(30rem, 100%); }
 .chat-panel { top: .9rem; right: .9rem; max-height: calc(100% - 5.5rem); }
 .chat-panel[open] { width: min(24rem, 100%); }
+.desktop-panel { bottom: 3.6rem; left: 50%; transform: translateX(-50%); max-height: calc(100% - 5.5rem); z-index: 3; }
+.desktop-panel[open] { width: min(30rem, 100%); }
 .arrange { bottom: .9rem; left: .9rem; }
 .arrange[open] { right: 9rem; }
 @media (max-width: 760px) {
   .shared-media-panel { top: 4.4rem; left: .9rem; transform: none; }
   .chat-panel { top: 7.9rem; right: auto; left: .9rem; }
+  .desktop-panel { left: .9rem; transform: none; }
   .stage > details[open] { z-index: 4; top: .9rem; }
 }
 
