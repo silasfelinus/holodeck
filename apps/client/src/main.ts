@@ -28,6 +28,8 @@ import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
+import { Jukebox } from './jukebox'
+import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
@@ -579,6 +581,7 @@ async function start() {
     if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
+  const jukebox = new Jukebox(scene, canvas, mediaBrowser)
   const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
@@ -752,7 +755,7 @@ async function start() {
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || posterWall.pick(info.pickInfo)) return
+    if (cubeArena.active || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   joinForm.addEventListener('submit', event => {
@@ -854,6 +857,7 @@ async function start() {
     const cinemaFrame = sharedMedia.cinemaFrame()
     cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
+    jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -863,7 +867,7 @@ async function start() {
         left: null, right: null,
       }
       voice.updateListener(pose.head)
-      sharedMedia.updateSpatial(pose.head, current.scene.spawn)
+      sharedMedia.updateSpatial(pose.head, current.scene.spawn, jukeboxSpeaker(current.scene.spawn))
       sharedMedia.updateMix(voice.speechActive())
       connection.sendPose(pose)
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
@@ -886,6 +890,7 @@ async function start() {
     cubeArena.dispose()
     cinema.dispose()
     posterWall.dispose()
+    jukebox.dispose()
     engine.dispose()
   }, { once: true })
 

@@ -228,6 +228,12 @@ every library. The tool refuses otherwise.
   on the screen the wall moves to the right of it, turned toward the
   entrance, and returns when playback stops. It opens things exactly as the
   browser does, so who may see what is unchanged.
+- Every joined room also has a **jukebox**, to the left of the entrance.
+  Its display shows the track playing and has previous, play/pause, next and
+  stop; **Browse music** opens your music library on the poster wall. Music
+  you start privately sounds from the jukebox, louder as you walk up to it,
+  when the browser allows the audio graph to start; otherwise it stays plain
+  stereo. "Spatial room speaker" under Watch together turns that off.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,

@@ -414,6 +414,27 @@ export class MediaBrowser {
     else if (typeof action === 'number') this.tabletRows()[pager.page * size + action]?.open()
   }
 
+  /** The in-room jukebox: what music is playing and its transport. */
+  jukeboxSnapshot() {
+    const available = !this.launcher.disabled
+    if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
+    const now = this.panel.privateNow()
+    const playing = now?.kind === 'audio'
+    return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
+      title: playing ? this.nowTitle.textContent ?? '' : '', detail: playing ? this.nowDetail.textContent ?? '' : '' }
+  }
+
+  jukeboxActivate(action: 'previous' | 'toggle' | 'next' | 'stop' | 'browse') {
+    if (this.launcher.disabled) return
+    const playing = this.panel.privateNow()?.kind === 'audio'
+    if (action === 'browse' || (action === 'toggle' && !playing)) {
+      const music = this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ?? this.libraries.find(row => row.kinds.includes('audio'))
+      if (music) void this.openLibrary(music)
+    } else if (!playing) return
+    else if (action === 'stop') { this.panel.closePrivate(); this.renderNow() }
+    else this.transport(action)
+  }
+
   /** Controller shortcuts for whatever is playing privately (X: play/pause, Y: next). */
   quickAction(action: 'toggle' | 'next') {
     if (!this.panel.privateNow()) return false
