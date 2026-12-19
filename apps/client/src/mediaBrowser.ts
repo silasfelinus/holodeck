@@ -5,8 +5,10 @@
 import type { SharedMediaPanel } from './sharedMediaPanel'
 import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
+import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
+import type { ModelViewer } from './modelViewer'
 
-type Kind = 'image' | 'video' | 'audio'
+type Kind = 'image' | 'video' | 'audio' | 'model'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
 type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
@@ -83,6 +85,7 @@ export class MediaBrowser {
   private thumbActive = 0
   private observer?: IntersectionObserver
   private ticker?: number
+  private models?: ModelViewer
 
   constructor(panel: SharedMediaPanel) {
     this.panel = panel
@@ -96,7 +99,10 @@ export class MediaBrowser {
     this.toggle.addEventListener('click', () => this.transport('toggle'))
     this.interval.addEventListener('click', () => this.panel.activate('slide-interval'))
     this.captions.addEventListener('click', () => { this.panel.activate('subtitles'); this.renderNow() })
-    this.stop.addEventListener('click', () => { this.panel.closePrivate(); this.renderNow() })
+    this.stop.addEventListener('click', () => {
+      if (this.panel.privateNow()) this.panel.closePrivate(); else this.models?.close()
+      this.renderNow()
+    })
     if ('IntersectionObserver' in window) this.observer = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
         const img = entry.target as HTMLImageElement
@@ -108,13 +114,16 @@ export class MediaBrowser {
     this.setAvailable(false)
   }
 
+  /** The local 3D viewer that opens model items; without one they are listed but cannot open. */
+  setModelViewer(viewer: ModelViewer) { this.models = viewer }
+
   /** Enabled once a private room connection grants catalog access. */
   setAvailable(available: boolean) {
     this.launcher.disabled = !available
-    this.launcher.title = available ? 'Browse movies, television and photos' : 'Join a private room to browse media'
+    this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -154,7 +163,7 @@ export class MediaBrowser {
       if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
       this.libraries = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
         row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
-        row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio'))
+        row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'))
         .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
           layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
@@ -239,7 +248,7 @@ export class MediaBrowser {
   }
 
   private accept(row: Item, into: Item[]) {
-    if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video' || row.kind === 'audio')) {
+    if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video' || row.kind === 'audio' || row.kind === 'model')) {
       const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: row.bytes,
         video: row.kind === 'video' ? cleanVideo(row.video) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined }
       if (item.metadata) this.music.set(row.id, item.metadata)
@@ -271,12 +280,15 @@ export class MediaBrowser {
     for (const folder of folders) this.grid.append(this.folderTile(library, view.trail, folder))
     const images = items.filter(item => item.kind === 'image').map(item => item.id)
     const tracks = items.filter(item => item.kind === 'audio')
-    for (const item of items) if (item.kind !== 'audio') this.grid.append(item.kind === 'video' ? this.videoTile(library.id, item) : this.imageTile(library.id, item, images))
+    const models = items.filter(item => item.kind === 'model')
+    for (const item of items) if (item.kind !== 'audio') this.grid.append(item.kind === 'video' ? this.videoTile(library.id, item)
+      : item.kind === 'model' ? this.modelTile(library.id, item) : this.imageTile(library.id, item, images))
     if (tracks.length) this.grid.append(this.trackList(library.id, tracks))
     const parts = [folders.length && folders.length + (folders.length === 1 ? ' folder' : ' folders'),
       items.filter(i => i.kind === 'video').length && items.filter(i => i.kind === 'video').length + ' videos',
       tracks.length && tracks.length + (tracks.length === 1 ? ' track' : ' tracks'),
-      images.length && images.length + ' photos'].filter(Boolean)
+      images.length && images.length + ' photos',
+      models.length && models.length + (models.length === 1 ? ' 3D model' : ' 3D models')].filter(Boolean)
     if (!parts.length) this.renderEmpty(view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.')
     else this.say(parts.join(' · ') + (images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
   }
@@ -375,6 +387,33 @@ export class MediaBrowser {
     return tile
   }
 
+  private modelTile(library: string, item: Item) {
+    const tile = node('button', 'media-tile media-tile--video')
+    tile.type = 'button'
+    tile.style.setProperty('--hue', String(posterHue(item.id)))
+    const ext = modelExtension(item.name)
+    const stem = ext ? item.name.slice(0, -ext.length) : item.name
+    const title = stem.replace(/[._-]+/g, ' ').trim() || item.name
+    const art = node('span', 'media-tile__art')
+    art.append(node('span', 'media-tile__marquee', '3D · ' + title))
+    tile.append(art, node('span', 'media-tile__title', title),
+      node('span', 'media-tile__detail', (ext ?? '').slice(1).toUpperCase() + ' · ' + (item.bytes / 1024 / 1024).toFixed(item.bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'))
+    tile.title = 'Show ' + title + ' in the room'
+    tile.addEventListener('click', () => void this.showModel(library, item, title))
+    return tile
+  }
+
+  private async showModel(library: string, item: Item, title: string) {
+    const access = this.panel.catalogAccess()
+    if (!this.models || !access) { this.say('3D models open once you are in a private room.'); return }
+    if (item.bytes > MAX_MODEL_BYTES) { this.say(title + ' is too large to open here.'); return }
+    this.say('Loading ' + title + '…')
+    const shown = await this.models.open(access, { library, item: item.id, name: item.name, bytes: item.bytes })
+    if (!shown) { this.say('Could not open ' + title + '. It may need conversion (a .gltf with separate files, for example) or your access changed.'); return }
+    this.renderNow()
+    this.close()
+  }
+
   /** A lazily loaded Radarr/Sonarr poster, fetched through the room service with the bearer. */
   private poster(library: string, kind: 'items' | 'folders', id: string) {
     const img = node('img', 'media-tile__thumb media-tile__poster')
@@ -452,7 +491,16 @@ export class MediaBrowser {
 
   private renderNow() {
     const now = this.panel.privateNow()
-    this.now.hidden = !now
+    const model = this.models?.shown
+    this.now.hidden = !now && !model
+    if (!now && model) {
+      const ext = modelExtension(model.source.name)
+      this.nowTitle.textContent = (ext ? model.source.name.slice(0, -ext.length) : model.source.name).replace(/[._-]+/g, ' ').trim()
+      this.nowDetail.textContent = '3D · ' + model.triangles.toLocaleString() + ' triangles · ' + (model.scale === 1 ? 'real size' : 'fitted to view')
+      this.prev.hidden = this.next.hidden = this.toggle.hidden = this.interval.hidden = this.captions.hidden = true
+      return
+    }
+    this.prev.hidden = this.next.hidden = this.toggle.hidden = false
     if (!now) return
     const name = this.names.get(now.item) ?? this.recent.get(now.library, now.item)?.name ?? ''
     const title = name ? (now.kind === 'video' ? videoTitle(name, this.videos.get(now.item)) : now.kind === 'audio' ? audioTitle(name, this.music.get(now.item)) : displayTitle(name, now.kind))
@@ -474,7 +522,9 @@ export class MediaBrowser {
       const clock = (s: number) => !Number.isFinite(s) ? '--:--' : Math.floor(s / 3600) > 0
         ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0')
         : Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
-      this.nowDetail.textContent = clock(video.currentTime) + ' / ' + clock(video.duration) + (title.detail ? ' · ' + title.detail : '') +
+      const position = this.panel.privatePosition()
+      this.nowDetail.textContent = clock(position.seconds) + ' / ' + clock(position.duration) + (title.detail ? ' · ' + title.detail : '') +
+        (position.converted ? ' · converted' : '') +
         (now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'
       this.interval.hidden = true

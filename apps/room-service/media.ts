@@ -45,7 +45,7 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         json(res, 200, await catalog.folders(bearer, list[1]!, offset, limit, revision, url.searchParams.get('parentId') ?? undefined)); return
       }
       const kind = url.searchParams.get('kind')
-      if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video') throw new MediaAccessError()
+      if (kind !== null && kind !== 'image' && kind !== 'audio' && kind !== 'video' && kind !== 'model') throw new MediaAccessError()
       const recursive = url.searchParams.get('recursive')
       if (recursive !== null && recursive !== 'true' && recursive !== 'false') throw new MediaAccessError()
       const groupBy = url.searchParams.get('groupBy')

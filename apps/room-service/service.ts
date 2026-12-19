@@ -28,6 +28,7 @@ import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from 
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
+import type { StreamConverter } from './video-stream.ts'
 import { SharedMediaRooms } from './shared-media.ts'
 import { parseMediaCommand } from '../../packages/scene-protocol/media.ts'
 import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
@@ -47,6 +48,8 @@ type Options = {
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
   audioConverter?: AudioConverter
+  // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
+  videoStreamer?: StreamConverter
   cubeWorldRoomIds?: readonly string[]
   sprintNow?: () => number
 }
@@ -125,7 +128,7 @@ export function createRoomService(options: Options) {
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
   let avatarAccountRequests = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
@@ -506,16 +509,19 @@ export function createRoomService(options: Options) {
       return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
-        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible)$/.test(url))) {
+        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible|playback-converted|playback-converted-webm)$/.test(url))) {
       // Browser-native streams require the trusted HTTPS service. Plain
       // loopback remains usable for the bearer-authenticated metadata API.
       if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
       const control = req.method === 'POST'
-      if (control ? playbackControls >= 4 : mediaRequests >= 4) {
+      // A converted film is one long response for the whole viewing; the
+      // converter limits those itself, so they do not hold a media slot.
+      const converted = !control && /^\/media\/playback\/[0-9a-f]{32}\/stream\?/.test(url)
+      if (!converted && (control ? playbackControls >= 4 : mediaRequests >= 4)) {
         respond(res, 503, { error: 'busy' }); return
       }
       if (control) playbackControls++
-      else mediaRequests++
+      else if (!converted) mediaRequests++
       try {
         await playback.handle(req, res, origin, control ? bearerOf(req) : undefined)
       } catch (error) {
@@ -523,7 +529,7 @@ export function createRoomService(options: Options) {
         else if (!res.destroyed) res.destroy()
       } finally {
         if (control) playbackControls--
-        else mediaRequests--
+        else if (!converted) mediaRequests--
       }
       return
     }

@@ -28,6 +28,7 @@ import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { MediaBrowser } from './mediaBrowser'
 import { CinemaScreen } from './cinemaScreen'
+import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
@@ -568,6 +569,8 @@ async function start() {
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
   const mediaBrowser = new MediaBrowser(sharedMedia)
+  // Private 3D playback opens across the room from the Mushroom Throne.
+  mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(-2.7, 0, 1.4)))
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()

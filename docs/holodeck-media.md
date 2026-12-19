@@ -31,6 +31,23 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   your Kind Robots account ID: opaque item IDs and display names only, never
   paths or credentials.
 
+- **3D models** (GLB, glTF, OBJ, STL, FBX, up to 256 MiB) are the third
+  private playback type, next to slideshows and films (owner direction
+  2026-12-18: any common format in any folder you have been given). One click
+  loads the model into the room for you alone, across the room from the
+  Mushroom Throne. Anything between 0.2 m and 14 m keeps its real size in
+  meters; millimetre CAD files and tiny unit models are fitted to about 1.6 m.
+  The now-playing strip shows the triangle count, and Stop removes it. Bytes
+  come through the same authorized range reads as photo thumbnails; nothing is
+  shared with the room or kept. A .gltf whose buffers or textures are separate
+  files is listed but will not open; convert it to .glb. USD, Blender and
+  Unreal packages are not opened here; they go through the import lane
+  (docs/unreal-import.md).
+- Holodeck's private intake stores each staged asset as `<sha256>/model.glb`
+  beside one `source-<sha256>.json` receipt. The browser shows the original
+  file name from that receipt (for example *nexus-lounge*) in place of the
+  hash folder.
+
 Shared (room) sessions are unchanged; while one is active the browser asks you
 to leave it before starting private viewing.
 
@@ -45,7 +62,8 @@ node tools/media-provision.mjs --out D:\holodeck-media --users <your KR user id>
 ```
 
 Over Tailscale pass `--share \\100.89.251.10\pc`. By default it looks under `\\192.168.7.172\pc` for `movies`, `tv`,
-`musicvideos`, `pictures`, `kindrobots\images` and `music` (owner direction
+`musicvideos`, `pictures`, `kindrobots\images`, `kindrobots\3d-assets` (3D
+assets, which holds the house kit) and `music` (owner direction
 2026-12-16: selective general roots, not all of `pc` or `personal`). Folders
 it cannot find are skipped and listed. Use `--share` for another base and
 `--only movies,tv,pictures` to pick libraries. It:
@@ -158,10 +176,10 @@ every library. The tool refuses otherwise.
 ## Known limits
 
 - Comics (Kapowarr) and books (`pc/books`) are not in the browser yet.
-- Playback is direct only. MP4 (H.264/AAC) and WebM play in Chrome and on
-  Quest. Many MKV files use codecs the headset browser cannot decode. Those
-  show "needs conversion". Full-length authorized transcoding is t-029's
-  remaining fallback work; the existing converter is for short clips.
+- MP4 (H.264/AAC) and WebM play directly in Chrome and on Quest. Anything
+  else (most MKV, HEVC or 10-bit video, AC3/DTS audio) plays through the
+  conversion below when it is turned on, and shows "needs conversion" when it
+  is not.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
 - Subtitles are sidecar files only (see below). Subtitles embedded inside an
   MKV are not read yet.
@@ -199,3 +217,30 @@ in the same visit.
 Routes, bearer-authorized like the rest of the catalog:
 `GET /media/libraries/<id>/items/<opaque id>/subtitles` lists tracks and
 `GET /media/libraries/<id>/items/<opaque id>/subtitles/<track id>` returns cues.
+
+## Films the browser cannot play: local conversion
+
+Turn it on by giving the room service an absolute FFmpeg path, then restart it:
+
+```
+HOLODECK_VIDEO_FFMPEG=C:\ffmpeg\bin\ffmpeg.exe
+```
+
+When a film can't play directly, the browser asks the room service to convert
+it, privately, for that viewer only. The now-playing strip says "converted".
+
+- FFmpeg reads the film only through a one-use loopback address on the room
+  service, backed by the same verified, re-authorized range reads as direct
+  playback. It never gets a share path.
+- Chrome and the Quest browser get MP4: H.264 video is copied untouched and
+  only the audio is converted (cheap); other video is re-encoded to H.264 at up
+  to 720p with two encoder threads, which is above the 1024×576 in-room screen
+  and leaves room for the room service and ComfyUI. Audio becomes stereo AAC.
+- Browsers without H.264 (open-source Chromium, as in CI) get WebM instead:
+  VP8/VP9 video copied, anything else re-encoded to VP8 in real-time mode, Opus
+  audio.
+- Embedded subtitles are dropped; sidecar subtitles still show.
+- Seeking (±15 s, the seek box, resume points) starts a new stream at the film
+  position; the previous one stops. Starting takes a few seconds.
+- One converted film per viewer and at most two conversions at once on the
+  host. Stopping, leaving or losing access ends the stream.
