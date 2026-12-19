@@ -6,6 +6,9 @@ import type { SharedMediaPanel } from './sharedMediaPanel'
 import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
+import { shuffleTracks, timeLabel } from './mediaTransport'
+import type { TransportState } from './mediaTransport'
+import type { JukeboxAction } from './jukeboxLayout'
 import type { ModelViewer } from './modelViewer'
 import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
@@ -79,6 +82,10 @@ export class MediaBrowser {
   private toggle = document.getElementById('media-browser-toggle') as HTMLButtonElement
   private interval = document.getElementById('media-browser-interval') as HTMLButtonElement
   private captions = document.getElementById('media-browser-captions') as HTMLButtonElement
+  private scrub = document.getElementById('media-browser-scrub') as HTMLInputElement
+  private shuffle = document.getElementById('media-browser-shuffle') as HTMLButtonElement
+  private shuffling = false
+  private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
   private libraries: Library[] = []
   private view?: View
@@ -111,10 +118,9 @@ export class MediaBrowser {
     this.toggle.addEventListener('click', () => this.transport('toggle'))
     this.interval.addEventListener('click', () => this.panel.activate('slide-interval'))
     this.captions.addEventListener('click', () => { this.panel.activate('subtitles'); this.renderNow() })
-    this.stop.addEventListener('click', () => {
-      if (this.panel.privateNow()) this.panel.closePrivate(); else this.models?.close()
-      this.renderNow()
-    })
+    this.stop.addEventListener('click', () => this.stopPlaying())
+    this.scrub.addEventListener('change', () => this.seekFraction(this.scrub.valueAsNumber / 1000))
+    this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
     if ('IntersectionObserver' in window) this.observer = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
         const img = entry.target as HTMLImageElement
@@ -135,7 +141,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.playEpoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -383,6 +389,7 @@ export class MediaBrowser {
     const view = this.view
     const trail = view && 'library' in view ? view.trail : []
     const model = this.models?.shown
+    const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
     return {
       available,
@@ -392,6 +399,7 @@ export class MediaBrowser {
       rows: rows.slice(pager.page * size, (pager.page + 1) * size),
       page: pager.page, pages, up: trail.length > 1, libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
+      transport, shuffle: this.canShuffle(),
     }
   }
 
@@ -410,7 +418,11 @@ export class MediaBrowser {
       else void this.openFolder(view.library, view.trail.slice(0, -1))
     } else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
     else if (action === 'lib-page-next') pager.page++
-    else if (action === 'lib-stop') { if (this.panel.privateNow()) this.panel.closePrivate(); else this.models?.close(); this.renderNow() }
+    else if (action === 'lib-stop') this.stopPlaying()
+    else if (action === 'lib-previous') this.transport('previous')
+    else if (action === 'lib-toggle') this.transport('toggle')
+    else if (action === 'lib-next') this.transport('next')
+    else if (action === 'lib-shuffle') void this.shufflePlay()
     else if (typeof action === 'number') this.tabletRows()[pager.page * size + action]?.open()
   }
 
@@ -421,17 +433,19 @@ export class MediaBrowser {
     const now = this.panel.privateNow()
     const playing = now?.kind === 'audio'
     return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
+      shuffle: this.canShuffle(),
       title: playing ? this.nowTitle.textContent ?? '' : '', detail: playing ? this.nowDetail.textContent ?? '' : '' }
   }
 
-  jukeboxActivate(action: 'previous' | 'toggle' | 'next' | 'stop' | 'browse') {
+  jukeboxActivate(action: JukeboxAction) {
     if (this.launcher.disabled) return
+    if (action === 'shuffle') { void this.shufflePlay(); return }
     const playing = this.panel.privateNow()?.kind === 'audio'
     if (action === 'browse' || (action === 'toggle' && !playing)) {
       const music = this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ?? this.libraries.find(row => row.kinds.includes('audio'))
       if (music) void this.openLibrary(music)
     } else if (!playing) return
-    else if (action === 'stop') { this.panel.closePrivate(); this.renderNow() }
+    else if (action === 'stop') this.stopPlaying()
     else this.transport(action)
   }
 
@@ -611,13 +625,90 @@ export class MediaBrowser {
     return this.imageTile(row.libraryId, { id: row.itemId, name: row.name, bytes: 0 }, [row.itemId])
   }
 
-  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[]) {
+  private audioLibrary() {
+    const view = this.view
+    return view && 'library' in view && view.library.kinds.includes('audio') ? view.library
+      : this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ??
+        this.libraries.find(row => row.kinds.includes('audio'))
+  }
+
+  private canShuffle() { return !this.shuffling && this.panel.canBrowse() && !!this.audioLibrary() }
+
+  private async shufflePlay() {
+    const library = this.audioLibrary()
+    if (!library || !this.canShuffle()) return
+    const view = this.view
+    const relevant = view && 'library' in view && view.library.id === library.id ? view : undefined
+    const epoch = ++this.playEpoch
+    this.shuffling = true
+    this.renderNow()
+    try {
+      const params = new URLSearchParams({ kind: 'audio', limit: '1' })
+      const folder = relevant?.trail.at(-1)?.id
+      if (folder) { params.set('folderId', folder); params.set('recursive', 'true') }
+      if (relevant?.query) params.set('query', relevant.query)
+      const path = '/media/libraries/' + library.id + '/items?'
+      const first = await this.get(path + params)
+      if (epoch !== this.playEpoch) return
+      if (!Number.isSafeInteger(first.total) || first.total < 1 || !opaque.test(first.revision))
+        { this.say('No tracks to shuffle in this selection.'); return }
+      // Start anywhere in the complete authorized result, not just its first page.
+      // Then shuffle one bounded window for the consecutive tracks.
+      const pick = Math.floor(Math.random() * first.total)
+      const start = Math.floor(pick / PAGE) * PAGE
+      params.set('revision', first.revision)
+      params.set('limit', String(PAGE))
+      params.set('offset', String(start))
+      const result = await this.get(path + params)
+      if (epoch !== this.playEpoch || !this.panel.canBrowse()) return
+      const items: Item[] = []
+      const raw: Item[] = Array.isArray(result.items) ? result.items.slice(0, PAGE) : []
+      for (const item of raw) if (item?.kind === 'audio') this.accept(item, items)
+      const chosen = items.find(item => item.id === raw[pick - start]?.id)
+      if (!chosen) { this.say('No tracks to shuffle in this selection.'); return }
+      const queue = [chosen, ...shuffleTracks(items.filter(item => item.id !== chosen.id))]
+      await this.play(library.id, 'audio', chosen.id, chosen.name, queue.map(item => item.id), false)
+    } catch {
+      if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
+    } finally { this.shuffling = false; this.renderNow() }
+  }
+
+  private stopPlaying() {
+    this.playEpoch++
+    if (this.panel.privateNow()) this.panel.closePrivate()
+    else this.models?.close()
+    this.renderNow()
+  }
+
+  seekFraction(fraction: number) {
+    const state = this.transportState()
+    if (state?.duration && Number.isFinite(fraction) && fraction >= 0 && fraction <= 1)
+      this.panel.seekPrivate(fraction * state.duration)
+    this.renderNow()
+  }
+
+  private transportState(): TransportState | undefined {
+    const now = this.panel.privateNow()
+    if (!now) return
+    const position = this.panel.privatePosition()
+    const timed = now.kind !== 'image' && Number.isFinite(position.duration) && position.duration > 0
+    return { kind: now.kind, running: now.running,
+      previous: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? now.index > 0 : timed,
+      next: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? now.index < now.count - 1 : timed,
+      toggle: now.kind !== 'image' || now.count > 1,
+      position: timed && Number.isFinite(position.seconds) ? Math.floor(position.seconds) : 0,
+      duration: timed ? position.duration : 0 }
+  }
+
+  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true) {
+    const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     if (this.panel.privateNow()) this.panel.closePrivate()
     const entry = this.recent.get(library, item)
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
-    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, kind !== 'image' ? resumePoint(entry) : 0)
+    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0)
+    if (play !== this.playEpoch) return
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
     if (kind !== 'image') this.panel.activate('play')
     this.renderNow()
@@ -641,6 +732,13 @@ export class MediaBrowser {
   private renderNow() {
     const now = this.panel.privateNow()
     const model = this.models?.shown
+    const transport = this.transportState()
+    this.shuffle.disabled = !this.canShuffle()
+    this.scrub.hidden = !transport?.duration
+    this.scrub.disabled = this.scrub.hidden
+    if (transport?.duration && document.activeElement !== this.scrub)
+      this.scrub.value = String(1000 * transport.position / transport.duration)
+    this.scrub.setAttribute('aria-valuetext', transport?.duration ? timeLabel(transport.position) + ' of ' + timeLabel(transport.duration) : '')
     this.now.hidden = !now && !model
     if (!now && model) {
       const ext = modelExtension(model.source.name)
@@ -668,11 +766,8 @@ export class MediaBrowser {
       this.prev.textContent = '◀ Prev'; this.next.textContent = 'Next ▶'
       this.prev.disabled = this.next.disabled = now.count < 2
     } else {
-      const clock = (s: number) => !Number.isFinite(s) ? '--:--' : Math.floor(s / 3600) > 0
-        ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0')
-        : Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
       const position = this.panel.privatePosition()
-      this.nowDetail.textContent = clock(position.seconds) + ' / ' + clock(position.duration) + (title.detail ? ' · ' + title.detail : '') +
+      this.nowDetail.textContent = timeLabel(position.seconds) + ' / ' + timeLabel(position.duration) + (title.detail ? ' · ' + title.detail : '') +
         (position.converted ? ' · converted' : '') +
         (now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'

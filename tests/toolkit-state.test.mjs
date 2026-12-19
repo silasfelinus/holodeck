@@ -407,7 +407,12 @@ test('five tablet tabs keep their old hit points and add Library', () => {
 test('tablet library page: libraries, five rows, paging, up and stop', () => {
   assert.equal(tabletActionAt('library', 60, 180), 'lib-library-prev')
   assert.equal(tabletActionAt('library', 700, 180), 'lib-library-next')
-  assert.equal(tabletActionAt('library', 384, 180), null)
+  assert.equal(tabletActionAt('library', 384, 180), 'library-player')
+  assert.equal(tabletActionAt('library-player', 160, 352), 'lib-previous')
+  assert.equal(tabletActionAt('library-player', 380, 352), 'lib-toggle')
+  assert.equal(tabletActionAt('library-player', 630, 352), 'lib-next')
+  assert.equal(tabletActionAt('library-player', 380, 434), 'lib-shuffle')
+  assert.equal(tabletActionAt('library-player', 630, 434), 'lib-stop')
   assert.equal(tabletActionAt('library', 300, 260), 'lib-row-0')
   assert.equal(tabletActionAt('library', 300, 430), 'lib-row-4')
   assert.equal(tabletActionAt('library', 300, 284), null, 'gap between rows')
