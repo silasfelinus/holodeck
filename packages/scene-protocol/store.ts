@@ -257,6 +257,24 @@ export class SceneStore {
     await this.#checkReferences(snapshot, actor)
     return this.#publish(snapshot)
   }
+  // Rooms this actor belongs to, for the join picker: ID, name and role only.
+  // No catalog lookup, scene, ACL or history leaves; unreadable rooms are skipped.
+  async listRooms(actor: number, limit = 100): Promise<{ roomId: string; name: string; role: 'owner' | 'editor' | 'viewer' }[]> {
+    let names: string[]
+    try { names = await readdir(this.root) }
+    catch (error) { if (code(error) === 'ENOENT') return []; throw error }
+    const rooms: { roomId: string; name: string; role: 'owner' | 'editor' | 'viewer' }[] = []
+    for (const name of names.sort()) {
+      if (rooms.length >= limit) break
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name)) continue
+      try {
+        const current = await this.#latest(name)
+        const role = roomRole(current.access, actor)
+        if (role) rooms.push({ roomId: current.roomId, name: current.name, role })
+      } catch { /* corrupt or partial room: not offered */ }
+    }
+    return rooms
+  }
   async read(roomId: string, actor: number, revision?: number): Promise<Snapshot> {
     const current = await this.#latest(roomId)
     // Current ACL governs historical reads, so revocation applies to all versions.

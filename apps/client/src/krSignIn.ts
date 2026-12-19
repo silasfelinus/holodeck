@@ -1,0 +1,126 @@
+// Join a private room without copying credentials. "Sign in with Kind Robots"
+// opens kindrobots.org/holodeck/connect in a popup; that page answers this
+// window's hello with the signed-in admin's session (Kind Robots
+// utils/holodeckHandoff.ts checks this exact tailnet origin first). The
+// session stays in memory like a typed one: never stored, logged or put in a
+// URL. The room service address and last room are not secrets and are
+// remembered on this device; the room list comes from the room service.
+
+export const KR_ORIGIN = 'https://kindrobots.org'
+export const HELLO = 'kr-holodeck:hello'
+export const SESSION = 'kr-holodeck:session'
+export const DENIED = 'kr-holodeck:denied'
+const ENDPOINT_KEY = 'holodeck:room-endpoint'
+const ROOM_KEY = 'holodeck:room-id'
+const JWT = /^[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+export class SignInError extends Error {
+  readonly reason: 'blocked' | 'closed' | 'denied' | 'timeout'
+  constructor(reason: 'blocked' | 'closed' | 'denied' | 'timeout') { super(reason); this.reason = reason }
+}
+
+export function makeNonce(): string {
+  return [...crypto.getRandomValues(new Uint8Array(18))].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** The popup's answer for this nonce: a session, a denial, or nothing. */
+export function readAnswer(data: unknown, nonce: string): { token: string } | 'denied' | null {
+  const row = data as Record<string, unknown> | null
+  if (!row || typeof row !== 'object' || row.nonce !== nonce) return null
+  if (row.type === DENIED) return 'denied'
+  if (row.type !== SESSION || typeof row.token !== 'string' || row.token.length > 8192 || !JWT.test(row.token)) return null
+  return { token: row.token }
+}
+
+type Popup = Pick<Window, 'postMessage' | 'close'> & { closed: boolean }
+type Host = {
+  open: (url: string) => Popup | null
+  addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void
+  removeEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void
+}
+
+/** Must run from a click so the browser allows the popup. */
+export function requestKindRobotsSession(options: { host?: Host; origin?: string; timeoutMs?: number; intervalMs?: number } = {}): Promise<string> {
+  const origin = options.origin ?? KR_ORIGIN
+  const host: Host = options.host ?? {
+    open: url => window.open(url, 'kr-holodeck-sign-in', 'popup,width=480,height=640'),
+    addEventListener: (type, listener) => window.addEventListener(type, listener),
+    removeEventListener: (type, listener) => window.removeEventListener(type, listener),
+  }
+  const popup = host.open(origin + '/holodeck/connect')
+  if (!popup) return Promise.reject(new SignInError('blocked'))
+  const nonce = makeNonce()
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + (options.timeoutMs ?? 180_000)
+    const finish = (error: SignInError | null, token = '') => {
+      clearInterval(timer)
+      host.removeEventListener('message', listener)
+      if (error) reject(error)
+      else resolve(token)
+    }
+    const listener = (event: MessageEvent) => {
+      if (event.origin !== origin || event.source !== (popup as unknown)) return
+      const answer = readAnswer(event.data, nonce)
+      if (!answer) return
+      if (answer === 'denied') finish(new SignInError('denied'))
+      else { finish(null, answer.token); try { popup.close() } catch { /* already closing */ } }
+    }
+    // Hello repeats: the popup may still be loading or detouring through sign-in.
+    const timer = setInterval(() => {
+      if (popup.closed) return finish(new SignInError('closed'))
+      if (Date.now() > deadline) { try { popup.close() } catch { /* ignore */ } return finish(new SignInError('timeout')) }
+      try { popup.postMessage({ type: HELLO, nonce }, origin) } catch { /* cross-origin navigation in progress */ }
+    }, options.intervalMs ?? 400)
+    host.addEventListener('message', listener)
+  })
+}
+
+export type RoomChoice = { roomId: string; name: string; role: 'owner' | 'editor' | 'viewer' }
+
+export function parseRoomList(data: unknown): RoomChoice[] {
+  const rooms = (data as { rooms?: unknown } | null)?.rooms
+  if (!Array.isArray(rooms) || rooms.length > 100) throw new Error('Invalid room list')
+  return rooms.map(row => {
+    if (!row || typeof row.roomId !== 'string' || !UUID.test(row.roomId) || typeof row.name !== 'string' ||
+        !['owner', 'editor', 'viewer'].includes(row.role)) throw new Error('Invalid room list')
+    return { roomId: row.roomId, name: row.name.slice(0, 120), role: row.role }
+  })
+}
+
+export async function listRooms(endpoint: string, bearer: string, fetcher: typeof fetch = fetch): Promise<RoomChoice[]> {
+  const response = await fetcher(new URL('/rooms/list', endpoint).toString(), {
+    method: 'POST', body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!response.ok) throw new Error('Room list refused (' + response.status + ')')
+  return parseRoomList(await response.json())
+}
+
+/** Remembered room, else the only room, else the caller asks. */
+export function pickRoom(rooms: readonly RoomChoice[], remembered: string | null): RoomChoice | null {
+  return rooms.find(room => room.roomId === remembered) ?? (rooms.length === 1 ? rooms[0]! : null)
+}
+
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+function read(store: Store | undefined, key: string) { try { return store?.getItem(key) ?? null } catch { return null } }
+
+/** Room service address: remembered, else the deployment's, else this host on 8787 over HTTPS. */
+export function defaultEndpoint(store: Store | undefined, configured: string, page: { protocol: string; hostname: string }): string {
+  const remembered = read(store, ENDPOINT_KEY)
+  for (const value of [remembered, configured]) {
+    if (!value) continue
+    try { const url = new URL(value); if (url.origin === value && (url.protocol === 'https:' || url.hostname === '127.0.0.1' || url.hostname === 'localhost')) return value } catch { /* ignore */ }
+  }
+  return page.protocol === 'https:' ? 'https://' + page.hostname + ':8787' : ''
+}
+
+export function rememberedRoom(store: Store | undefined): string | null {
+  const value = read(store, ROOM_KEY)
+  return value && UUID.test(value) ? value : null
+}
+
+export function rememberJoin(store: Store | undefined, endpoint: string, roomId: string) {
+  try { store?.setItem(ENDPOINT_KEY, endpoint); if (UUID.test(roomId)) store?.setItem(ROOM_KEY, roomId) } catch { /* no storage */ }
+}

@@ -32,6 +32,7 @@ test('pm2 file binds both apps to the tailnet address on one HTTPS host', async 
       ['holodeck-room', '100.70.1.2', 'https://pc.tail1.ts.net:5173', 'D:\\holodeck-rooms', 'C:\\node\\node.exe'])
     assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
     assert.equal(client.env.HOLODECK_CLIENT_HOST, 'pc.tail1.ts.net')
+    assert.match(client.env.HOLODECK_ROOM_SERVICE, /^https:\/\/pc\.tail1\.ts\.net:\d+$/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
 

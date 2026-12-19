@@ -645,6 +645,21 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
+    // Join picker: the signed-in account's rooms, so nobody types a room UUID.
+    if (url === '/rooms/list') {
+      if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
+      requests++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        exact(await readBody(req), [])
+        const session = { bearer, actor, roomId: '', until: Date.now() + ticketMs }
+        respond(res, 200, { rooms: await store(session).listRooms(actor.id) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+      } finally { requests-- }
+      return
+    }
     const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|character-identity)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
