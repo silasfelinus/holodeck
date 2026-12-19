@@ -9,7 +9,7 @@ import { JUKEBOX_BUTTONS, JUKEBOX_COLORS, JUKEBOX_DISPLAY, JUKEBOX_PARTS, jukebo
 import type { JukeboxAction } from './jukeboxLayout'
 import { pagePoint } from './posterWall'
 
-export type JukeboxState = { available: boolean; music: boolean; playing: boolean; running: boolean; title: string; detail: string }
+export type JukeboxState = { available: boolean; music: boolean; playing: boolean; running: boolean; shuffle: boolean; title: string; detail: string }
 export type JukeboxControls = { jukeboxSnapshot(): JukeboxState; jukeboxActivate(action: JukeboxAction): void }
 type Ctx = CanvasRenderingContext2D
 
@@ -102,7 +102,7 @@ export class Jukebox {
       const rect = JUKEBOX_BUTTONS[action], [w, h] = JUKEBOX_DISPLAY.metres
       return pagePoint(this.scene, this.canvas, world, new Vector3((rect.x + rect.width / 2) / JUKEBOX_DISPLAY.width * w - w / 2, h / 2 - (rect.y + rect.height / 2) / JUKEBOX_DISPLAY.height * h, 0))
     }
-    this.canvas.dataset.jukebox = JSON.stringify({ ...state, browse: point('browse'), stop: point('stop') })
+    this.canvas.dataset.jukebox = JSON.stringify({ ...state, browse: point('browse'), stop: point('stop'), shuffleButton: point('shuffle') })
   }
 
   /** Act on a pick of the display. True when the pick was on the display at all. */
@@ -121,6 +121,7 @@ export class Jukebox {
   private enabled(action: JukeboxAction) {
     const state = this.state
     if (!state?.available || !state.music) return false
+    if (action === 'shuffle') return state.shuffle
     return action === 'browse' || action === 'toggle' || state.playing
   }
 
@@ -138,14 +139,14 @@ export class Jukebox {
     ctx.fillText(fit(ctx, title, width - 60), width / 2, 140)
     ctx.fillStyle = '#d8c7a6'; ctx.font = '500 36px system-ui, sans-serif'
     ctx.fillText(fit(ctx, state.playing ? state.detail : state.available && state.music ? 'Browse opens your music on the poster wall' : '', width - 60), width / 2, 220)
-    const labels: Record<JukeboxAction, string> = { previous: '⏮', toggle: state.playing && state.running ? '⏸' : '▶', next: '⏭', stop: '■', browse: 'Browse music' }
+    const labels: Record<JukeboxAction, string> = { previous: '⏮', toggle: state.playing && state.running ? '⏸' : '▶', next: '⏭', stop: '■', browse: 'Browse music', shuffle: 'Shuffle play' }
     for (const action of Object.keys(JUKEBOX_BUTTONS) as JukeboxAction[]) {
       const rect = JUKEBOX_BUTTONS[action], on = this.enabled(action), down = this.pressed?.action === action
       ctx.beginPath(); ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 30)
       ctx.fillStyle = down ? '#49e6d4' : on ? '#3a2b52' : '#1b1626'; ctx.fill()
       ctx.lineWidth = 4; ctx.strokeStyle = on ? '#49e6d4' : '#4a4058'; ctx.stroke()
       ctx.fillStyle = down ? '#06221f' : on ? '#eafffb' : '#6d627c'
-      ctx.font = action === 'browse' ? '700 52px system-ui, sans-serif' : '700 72px system-ui, sans-serif'
+      ctx.font = action === 'browse' || action === 'shuffle' ? '700 44px system-ui, sans-serif' : '700 72px system-ui, sans-serif'
       ctx.fillText(labels[action], rect.x + rect.width / 2, rect.y + rect.height / 2 + 4)
     }
     this.texture.update()

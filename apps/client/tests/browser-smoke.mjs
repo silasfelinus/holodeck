@@ -115,6 +115,7 @@ try {
   wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34)
   wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
   await writeFile(join(mediaRoot, 'silence.wav'), wave)
+  await writeFile(join(mediaRoot, 'zz-second-track.wav'), wave)
   // Generate a small moving video locally in CI; no downloaded/licensed media.
   const videoRoot = join(scratch, 'video')
   await mkdir(videoRoot)
@@ -795,6 +796,18 @@ try {
     document.querySelector('#shared-media-video')?.currentTime > 0.3)
   assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'motion')
   assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.muted), false)
+  // The desktop player commits a precise seek without resuming a paused clip.
+  await xrPage.locator('#media-browser-toggle').click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.paused)
+  await xrPage.locator('#media-browser-scrub').press('End')
+  await xrPage.waitForFunction(() => {
+    const v = document.querySelector('#shared-media-video')
+    return v?.paused && v.currentTime > 19.8
+  })
+  await xrPage.locator('#media-browser-scrub').press('Home')
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime < 0.2)
+  await xrPage.locator('#media-browser-toggle').click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.3)
   // Subtitles: off by default, one press shows the sidecar track on the
   // in-room screen and as an escaped native track, a second press turns it off.
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.hidden === false)
@@ -918,6 +931,13 @@ try {
   await jukeClick('stop')
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
     document.querySelector('#media-browser-now')?.hidden === true)
+  await jukeClick('shuffleButton')
+  await xrPage.waitForFunction(() => {
+    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+    return j?.playing && /track [12] of 2/.test(j.detail)
+  })
+  await jukeClick('stop')
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the

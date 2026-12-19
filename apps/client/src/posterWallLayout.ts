@@ -5,7 +5,7 @@ import { cinemaScreenPose } from './cinemaLayout.ts'
 
 export const WALL = { width: 1600, height: 1000, metres: [3.84, 2.4] as const, columns: 5, rows: 2 }
 export const WALL_TILES = WALL.columns * WALL.rows
-export type WallButton = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' | 'lib-stop'
+export type WallButton = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' | 'lib-stop' | 'lib-toggle' | 'lib-previous' | 'lib-next'
 export type WallAction = WallButton | number
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -15,12 +15,15 @@ export const WALL_BUTTONS: Record<WallButton, Rect> = {
   'lib-up': { x: 40, y: 890, width: 220, height: 88 },
   'lib-page-prev': { x: 280, y: 890, width: 220, height: 88 },
   'lib-page-next': { x: 520, y: 890, width: 220, height: 88 },
+  'lib-previous': { x: 40, y: 800, width: 200, height: 86 },
+  'lib-toggle': { x: 260, y: 800, width: 200, height: 86 },
+  'lib-next': { x: 480, y: 800, width: 200, height: 86 },
   'lib-stop': { x: 1340, y: 890, width: 220, height: 88 },
 }
 
 export function wallTileRect(index: number): Rect {
   const column = index % WALL.columns, row = Math.floor(index / WALL.columns)
-  return { x: 52 + column * 304, y: 136 + row * 372, width: 280, height: 356 }
+  return { x: 52 + column * 304, y: 136 + row * 329, width: 280, height: 317 }
 }
 
 /** The action at a texture point, or null in the margins and gaps. */
