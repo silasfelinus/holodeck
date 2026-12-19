@@ -182,3 +182,6 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 
 #build-stamp { opacity: 0.75; }
 #build-stamp[data-stale="true"] { color: #ffb347; opacity: 1; }
+.headset-join__body { display: flex; align-items: end; flex-wrap: wrap; gap: .7rem; padding: 0 1.2rem; }
+.headset-join__body label { display: grid; flex: 1 1 12rem; gap: .3rem; }
+.headset-join__body .hint { flex-basis: 100%; }

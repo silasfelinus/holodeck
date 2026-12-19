@@ -116,10 +116,10 @@ Owner direction 2026-12-19: typing a Kind Robots session token on the Quest
 keyboard locked the headset out of rooms. Instead:
 
 1. Join the room on your computer as usual.
-2. Open **Join a room** and press **Show a code for the headset**. A six-digit
+2. Open **Join on the headset** and press **Show a code for the headset**. A six-digit
    code appears, valid for two minutes and for one use.
-3. On the headset, open the same Holodeck page, type the code under **On the
-   headset** and press **Join with code**, then **Enter VR**.
+3. On the headset, open the same Holodeck page, open **Join on the headset**,
+   type the code and press **Join with code**, then **Enter VR**.
 
 The room service field fills itself with this host's room service
 (`https://<page host>:8787`), and the last room service and room ID are
