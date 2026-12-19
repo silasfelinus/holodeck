@@ -8,6 +8,7 @@ import { MediaPlayback } from './mediaPlayback'
 import type { MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
 import { MediaClock, correction } from './mediaClock'
+import { SubtitleTracks } from './subtitles'
 import { mediaPosition } from '../../../packages/scene-protocol/media'
 import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packages/scene-protocol/media'
 const slug = /^[a-z][a-z0-9-]{0,63}$/
@@ -71,6 +72,8 @@ export class SharedMediaPanel {
   private fit = el<HTMLButtonElement>('cinema-fit')
   private zoom = el<HTMLButtonElement>('cinema-zoom')
   private fullscreen = el<HTMLButtonElement>('cinema-fullscreen')
+  private subtitleButton = el<HTMLButtonElement>('subtitles')
+  private subtitles = new SubtitleTracks(this.video, path => this.get(path), () => this.controls())
   private cinemaStatus = el('cinema-status')
   private cinemaFit: 'contain' | 'cover' = 'contain'
   private cinemaZoom = 1
@@ -218,6 +221,7 @@ export class SharedMediaPanel {
     this.cinema.addEventListener('change', () => this.controls())
     this.fit.addEventListener('click', () => { this.cinemaFit = this.cinemaFit === 'contain' ? 'cover' : 'contain'; this.controls() })
     this.zoom.addEventListener('click', () => { this.cinemaZoom = this.cinemaZoom === 2 ? 1 : this.cinemaZoom + 0.5; this.controls() })
+    this.subtitleButton.addEventListener('click', () => { if (!this.subtitleButton.disabled) void this.subtitles.cycle() })
     this.fullscreen.addEventListener('click', () => {
       const node = this.kindNow() === 'image' ? this.image : this.video
       if (!this.fullscreen.disabled) void node.requestFullscreen().catch(() => { this.cinemaStatus.textContent = 'Fullscreen unavailable' })
@@ -248,7 +252,8 @@ export class SharedMediaPanel {
     if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
-      return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom }
+      return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom,
+        caption: this.subtitles.caption(this.video.currentTime) || undefined }
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
@@ -262,6 +267,7 @@ export class SharedMediaPanel {
       'room-duck': !this.duck.disabled,
       cinema: this.cinema.checked, cinemaFit: this.cinemaFit, cinemaZoom: this.cinemaZoom,
       'cinema-toggle': !this.cinema.disabled, 'cinema-fit': !this.fit.disabled, 'cinema-zoom': !this.zoom.disabled,
+      subtitles: !this.subtitleButton.disabled, subtitleLabel: this.subtitles.label,
       spatial: this.spatial.checked, spatialStatus: this.spatialStatus.textContent ?? '',
       'room-spatial': !this.spatial.disabled,
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
@@ -300,6 +306,7 @@ export class SharedMediaPanel {
     else if (action === 'cinema-toggle') this.cinema.click()
     else if (action === 'cinema-fit') this.fit.click()
     else if (action === 'cinema-zoom') this.zoom.click()
+    else if (action === 'subtitles') this.subtitleButton.click()
     else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
     else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
@@ -412,6 +419,7 @@ export class SharedMediaPanel {
     this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.sharedStep = false
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
+    this.subtitles.clear()
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
     this.video.hidden = this.image.hidden = true
@@ -583,6 +591,10 @@ export class SharedMediaPanel {
     this.fullscreen.disabled = !visual || !document.fullscreenEnabled
     this.fit.textContent = 'Fit: ' + this.cinemaFit
     this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
+    // Guarded: SubtitleTracks reports changes through controls() as it is set up.
+    const subtitles = this.subtitles
+    this.subtitleButton.disabled = !subtitles || !(this.kindNow() === 'video' && !this.privateAudio && !!this.playback && subtitles.available)
+    this.subtitleButton.textContent = 'Subtitles: ' + (subtitles?.label ?? 'Off')
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
     const photoLoaded = !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
@@ -672,7 +684,7 @@ export class SharedMediaPanel {
       }
       this.playback = playback; this.pending = false
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
-      else { this.video.hidden = false; this.video.src = grant.url }
+      else { this.video.hidden = false; this.video.src = grant.url; if (!audio) void this.subtitles.load(library, item) }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private viewing · no room invitation or autoplay')
       return true
@@ -750,7 +762,10 @@ export class SharedMediaPanel {
       }
       this.playback = playback
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
-      else { this.video.hidden = false; this.video.src = grant.url }
+      else {
+        this.video.hidden = false; this.video.src = grant.url
+        if (kind === 'video' && this.state) void this.subtitles.load(this.state.item.libraryId, this.state.item.itemId)
+      }
       this.controls()
       this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Joined shared media; sound is muted locally')

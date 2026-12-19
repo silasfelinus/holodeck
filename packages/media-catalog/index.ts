@@ -14,6 +14,8 @@ import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
+import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
+import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 
 export const defaultMediaLibraries = [
@@ -74,6 +76,12 @@ function deniedName(name: string) {
     /^(?:secrets?|credentials?|tokens?|keys?|config|configs|appdata|node_modules|system volume information|\$recycle\.bin)$/i.test(name)
 }
 function forbidden(): never { throw new MediaAccessError() }
+// A filesystem failure on a sidecar reads as denied; anything else (indexing,
+// access) keeps its own meaning.
+function fileDenied(error: unknown): never {
+  if (error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string') forbidden()
+  throw error
+}
 function boundedInteger(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
   return value
@@ -334,7 +342,7 @@ export class PrivateMediaCatalog {
     return image
   }
 
-  #id(root: Root, type: 'item' | 'folder', relativePath: string) {
+  #id(root: Root, type: 'item' | 'folder' | 'subtitle', relativePath: string) {
     return createHmac('sha256', this.#key)
       .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
   }
@@ -678,6 +686,75 @@ export class PrivateMediaCatalog {
       if (error instanceof MediaAccessError) this.#invalidate(root)
       throw error
     } finally { await handle.close() }
+  }
+
+  // Sidecar subtitles beside an authorized video (Movie.srt, Movie.en.srt,
+  // Movie.eng.forced.vtt). Found at request time in the video's own folder,
+  // under the same containment, link and hidden-name rules as media files.
+  async #sidecars(root: Root, itemId: string) {
+    if (!opaqueId(itemId)) forbidden()
+    const row = (await this.#scan(root)).byId.get(itemId)
+    if (!row || row.item.kind !== 'video') forbidden()
+    const parts = row.relativePath.split('/')
+    const videoName = parts.pop()!
+    const directory = join(root.canonical, ...parts)
+    await this.#verifyPath(root, directory)
+    const found: { track: SubtitleTrack; relativePath: string; target: string }[] = []
+    const dir = await opendir(directory)
+    try {
+      let seen = 0
+      for await (const entry of dir) {
+        if (++seen > 5000 || found.length >= MAX_SUBTITLE_TRACKS) break
+        if (!entry.isFile() || deniedName(entry.name)) continue
+        const label = sidecarLabel(videoName, entry.name)
+        if (!label) continue
+        const target = join(directory, entry.name)
+        const info = await lstat(target).catch(() => undefined)
+        if (!info?.isFile() || info.nlink !== 1 || info.size <= 0 || info.size > MAX_SUBTITLE_BYTES) continue
+        const relativePath = [...parts, entry.name].join('/')
+        found.push({ relativePath, target,
+          track: { id: this.#id(root, 'subtitle', relativePath), label: label.label, language: label.language, forced: label.forced } })
+      }
+    } finally { await dir.close().catch(() => {}) }
+    return found.sort((a, b) => Number(a.track.forced) - Number(b.track.forced) || a.track.label.localeCompare(b.track.label))
+  }
+
+  async subtitleTracks(bearer: string, libraryId: string, itemId: string): Promise<{ tracks: SubtitleTrack[] }> {
+    const root = await this.#root(bearer, libraryId)
+    let tracks: SubtitleTrack[]
+    try { tracks = (await this.#sidecars(root, itemId)).map(row => row.track) }
+    catch (error) { fileDenied(error) }
+    await this.#root(bearer, libraryId)
+    return { tracks }
+  }
+
+  async readSubtitles(bearer: string, libraryId: string, itemId: string, trackId: string): Promise<{ cues: SubtitleCue[] }> {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(trackId)) forbidden()
+    let data: Buffer
+    try {
+      const row = (await this.#sidecars(root, itemId)).find(candidate => candidate.track.id === trackId)
+      if (!row) forbidden()
+      await this.#verifyPath(root, row.target)
+      const before = await lstat(row.target)
+      if (!before.isFile() || before.nlink !== 1 || before.size <= 0 || before.size > MAX_SUBTITLE_BYTES) forbidden()
+      const handle = await open(row.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      try {
+        const opened = await handle.stat()
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) forbidden()
+        data = Buffer.alloc(opened.size)
+        let read = 0
+        while (read < data.length) {
+          const result = await handle.read(data, read, data.length - read, read)
+          if (!result.bytesRead) forbidden()
+          read += result.bytesRead
+        }
+      } finally { await handle.close() }
+      await this.#verifyPath(root, row.target)
+    } catch (error) { fileDenied(error) }
+    // Reauthorize before any cue text is released.
+    await this.#root(bearer, libraryId)
+    return { cues: parseSubtitles(data) }
   }
 
   async folders(bearer: string, libraryId: string, offset = 0, limit = 50, revision?: string,

@@ -120,6 +120,8 @@ try {
   execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
     'testsrc2=size=160x90:rate=12', '-t', '20', '-an', '-c:v', 'libvpx',
     '-b:v', '150k', join(videoRoot, 'motion.webm')])
+  // Sidecar subtitles beside the clip; only its plain-text cue may reach the screen.
+  await writeFile(join(videoRoot, 'motion.en.srt'), '1\n00:00:00,000 --> 00:00:30,000\n<b>Hello</b> Holodeck\n')
   const photoRoot = join(scratch, 'photos')
   await mkdir(photoRoot)
   for (const color of ['red', 'blue']) execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c='+color+':s=64x48', '-frames:v', '1', '-threads', '1', join(photoRoot, color+'.png')])
@@ -767,7 +769,21 @@ try {
     document.querySelector('#shared-media-video')?.currentTime > 0.3)
   assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'motion')
   assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.muted), false)
+  // Subtitles: off by default, one press shows the sidecar track on the
+  // in-room screen and as an escaped native track, a second press turns it off.
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.hidden === false)
+  assert.equal(await xrPage.locator('#media-browser-captions').textContent(), 'CC: Off')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-caption'), 'false')
+  await xrPage.locator('#media-browser-captions').click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.textContent === 'CC: English' &&
+    document.querySelector('#world')?.dataset.cinemaCaption === 'true' &&
+    [...document.querySelector('#shared-media-video').textTracks].some(t => t.mode === 'showing' && t.cues?.length === 1))
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => [...video.textTracks].find(t => t.mode === 'showing').cues[0].text), 'Hello Holodeck')
   if (shots) { await xrPage.waitForTimeout(1500); await xrPage.screenshot({ path: join(shots, 'holodeck-media-cinema.png') }) }
+  await xrPage.locator('#media-browser-captions').click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.textContent === 'CC: Off' &&
+    document.querySelector('#world')?.dataset.cinemaCaption === 'false' && document.querySelector('#shared-media-video track') === null)
+  console.log('PASS sidecar subtitles on the in-room screen and native track')
   const browserVideoUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&

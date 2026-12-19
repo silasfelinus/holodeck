@@ -231,7 +231,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
         context.fillText('Local cinema · authorized room media', 32, 185, 704)
-        button(controls?.cinema ? 'Hide cinema screen' : 'Show cinema screen', 32, 200, 704, 65, controls?.cinema, !controls?.['cinema-toggle'])
+        button(controls?.cinema ? 'Hide cinema screen' : 'Show cinema screen', 32, 200, 344, 65, controls?.cinema, !controls?.['cinema-toggle'])
+        button('Subtitles: ' + (controls?.subtitleLabel ?? 'Off'), 392, 200, 344, 65, (controls?.subtitleLabel ?? 'Off') !== 'Off', !controls?.subtitles)
         button('Fit: ' + (controls?.cinemaFit ?? 'contain'), 32, 280, 344, 65, false, !controls?.['cinema-fit'])
         button('Zoom: ' + (controls?.cinemaZoom ?? 1) + '×', 392, 280, 344, 65, false, !controls?.['cinema-zoom'])
         button('−15s', 32, 360, 344, 65, false, !controls?.['host-back'])
