@@ -1,3 +1,5 @@
+import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
+import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -92,6 +94,8 @@ try {
   const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
   const roomRoot = join(scratch, 'rooms')
   let viewerSkin = '#abcdef'
+  const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
+  let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -100,8 +104,18 @@ try {
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
+    async avatarAccount(bearer) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      return ownerAvatar
+    },
+    async saveAvatarAccount(bearer, update) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      if (update.baseRevision !== ownerAvatar.revision) throw new AvatarAccountError('conflict')
+      return ownerAvatar = { version: 1, revision: ownerAvatar.revision + 1, appearance: update.appearance ?? initialAvatar }
+    },
     async playerAppearance(bearer) {
-      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : viewerSkin,
+      if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
+      return { body: 'default', skin: viewerSkin,
         hair: '#654321', outfit: '#347b81', gloves: '#263746' }
     },
   }
@@ -234,6 +248,8 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -931,16 +947,26 @@ try {
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
-    document.querySelector('#media-browser-now')?.hidden === true)
-  await jukeClick('shuffleButton')
-  await xrPage.waitForFunction(() => {
-    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && /track [12] of 2/.test(j.detail)
-  })
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+  // The two fixture tracks are two seconds each, so a press can land while the
+  // player is between tracks or still closing the last session, when the
+  // jukebox ignores it. Press only a button the display shows as usable, and
+  // press again if a press was dropped, as a person would.
+  const jukePress = async (spot, usable, done) => {
+    for (let press = 1; ; press++) {
+      await xrPage.waitForFunction(usable)
+      await jukeClick(spot)
+      try { await xrPage.waitForFunction(done, undefined, { timeout: press < 4 ? 6000 : 30000 }); return }
+      catch (error) { if (press >= 4) throw error }
+    }
+  }
+  const read = "JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')"
+  const nowHidden = "document.querySelector('#media-browser-now')?.hidden === true"
+  const stoppable = read + '?.playing === true || ' + nowHidden
+  const stopped = read + '?.playing === false && ' + nowHidden
+  await jukePress('stop', stoppable, stopped)
+  await jukePress('shuffleButton', read + '?.shuffle === true',
+    '(() => { const j = ' + read + '; return !!j?.playing && /track [12] of 2/.test(j.detail) })()')
+  await jukePress('stop', stoppable, stopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
