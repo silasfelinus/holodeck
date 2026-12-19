@@ -1,3 +1,5 @@
+import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
+import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -90,6 +92,8 @@ try {
   const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
   const roomRoot = join(scratch, 'rooms')
   let viewerSkin = '#abcdef'
+  const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
+  let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -98,8 +102,18 @@ try {
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
+    async avatarAccount(bearer) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      return ownerAvatar
+    },
+    async saveAvatarAccount(bearer, update) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      if (update.baseRevision !== ownerAvatar.revision) throw new AvatarAccountError('conflict')
+      return ownerAvatar = { version: 1, revision: ownerAvatar.revision + 1, appearance: update.appearance ?? initialAvatar }
+    },
     async playerAppearance(bearer) {
-      return { body: 'default', skin: bearer === 'mock.jwt.owner' ? '#123456' : viewerSkin,
+      if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
+      return { body: 'default', skin: viewerSkin,
         hair: '#654321', outfit: '#347b81', gloves: '#263746' }
     },
   }
@@ -232,6 +246,8 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
