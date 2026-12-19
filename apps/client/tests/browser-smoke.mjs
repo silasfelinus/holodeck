@@ -829,21 +829,27 @@ try {
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-tile--video .media-tile__title')].some(t => /legacy/.test(t.textContent)))
+  const streamLog = []
+  const onResponse = response => { if (response.url().includes('/stream?')) streamLog.push(response.status() + ' ' + response.url().replace(/^.*\/media/, '') + ' ' + JSON.stringify(response.headers())) }
+  const onFailed = request => { if (request.url().includes('/stream?')) streamLog.push('failed ' + request.failure()?.errorText) }
+  xrPage.on('response', onResponse); xrPage.on('requestfailed', onFailed)
   await xrPage.locator('.media-tile--video', { hasText: 'legacy' }).click()
-  const mediaState = () => xrPage.evaluate(() => {
+  const mediaState = () => xrPage.evaluate(log => {
     const video = document.querySelector('#shared-media-video')
     return JSON.stringify({ status: document.querySelector('#shared-media-status')?.textContent,
       browser: document.querySelector('#media-browser-status')?.textContent,
       detail: document.querySelector('#media-browser-now-detail')?.textContent,
       cinema: document.querySelector('#world')?.dataset.cinemaVisible, src: video?.getAttribute('src'),
       canPlay: video?.canPlayType('video/x-matroska'), ready: video?.readyState, network: video?.networkState,
-      error: video?.error?.code, message: video?.error?.message, time: video?.currentTime, width: video?.videoWidth })
-  })
+      error: video?.error?.code, message: video?.error?.message, time: video?.currentTime, width: video?.videoWidth,
+      lastError: video?.dataset.lastError, log })
+  }, streamLog)
   try {
     await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
       document.querySelector('#shared-media-video')?.currentTime > 0.5 &&
       / · converted$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''), null, { timeout: 45000 })
   } catch (error) { throw new Error('Converted film did not start: ' + await mediaState(), { cause: error }) }
+  xrPage.off('response', onResponse); xrPage.off('requestfailed', onFailed)
   assert.match(await xrPage.locator('#media-browser-now-detail').textContent(), /^0:\d\d \/ 0:40/)
   await xrPage.locator('#media-browser-next').click()
   await xrPage.waitForFunction(() => /^0:(1[5-9]|2\d)/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&

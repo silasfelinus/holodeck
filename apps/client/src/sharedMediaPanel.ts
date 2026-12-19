@@ -209,6 +209,8 @@ export class SharedMediaPanel {
     this.video.addEventListener('canplay', () => { void this.align() })
     this.video.addEventListener('waiting', () => { if (this.state) this.message('Buffering; will rejoin the room timeline') })
     this.video.addEventListener('error', () => {
+      // Kept for diagnosis only: the media error code, never a URL.
+      this.video.dataset.lastError = String(this.video.error?.code ?? 0) + (this.converted ? ' converted' : ' direct')
       if (!this.playback) return
       if (this.privateKind === 'video' && !this.privateAudio && !this.converted && !this.convertTried) {
         const library = this.privateLibrary, item = this.privateItem, at = this.video.currentTime, previous = this.playback
