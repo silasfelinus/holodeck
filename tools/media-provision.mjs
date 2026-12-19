@@ -7,6 +7,7 @@
 //
 //   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2
 //   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --share \\192.168.7.172\pc --only movies,tv,pictures
+//   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --folder "Unreal exports=\\192.168.7.172\pc\unreal\exports"
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
@@ -25,8 +26,10 @@ export const ALEXANDRIA_LIBRARIES = [
     adult: [['sensual', 'Sensual'], ['animation_mature', 'Mature animation'], ['cinemax', 'Cinemax'], ['b-movie', 'B-movies']] },
   { id: 'tv', label: 'Television', folder: ['tv'], kinds: ['video'], arr: 'sonarr' },
   { id: 'musicvideos', label: 'Music videos', folder: ['musicvideos'], kinds: ['video'] },
-  { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image', 'model'] },
-  { id: 'artwork', label: 'Kind Robots art', folder: ['kindrobots', 'images'], kinds: ['image', 'model'] },
+  // Owner direction 2026-12-18: any common format in any folder. Phone photo
+  // folders hold clips too, so walked photo and art folders list videos.
+  { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image', 'video', 'model'] },
+  { id: 'artwork', label: 'Kind Robots art', folder: ['kindrobots', 'images'], kinds: ['image', 'video', 'model'] },
   // Owner direction 2026-12-18: 3D is the third private playback type, from
   // any folder. The house kit and other delivered assets live here.
   { id: 'models', label: '3D assets', folder: ['kindrobots', '3d-assets'], kinds: ['model', 'image'] },
@@ -72,6 +75,43 @@ export async function personalLibraries(base, list = folders) {
   return { found, missing, other }
 }
 
+// Owner direction 2026-12-18: the media server plays any common format from
+// any folder he grants. --folder adds one (for --users), --private-folder one
+// for --personal-users only. Each holds every kind the catalog can play.
+export const ALL_KINDS = ['image', 'video', 'audio', 'model']
+const MAX_CUSTOM_FOLDERS = 16
+
+/** "Label=path" or a bare path (labelled by its last folder). */
+export function parseFolder(text, flag = '--folder') {
+  const value = String(text ?? '').trim()
+  const eq = value.indexOf('=')
+  const path = (eq > 0 ? value.slice(eq + 1) : value).trim()
+  let label = eq > 0 ? value.slice(0, eq).trim() : ''
+  if (!path || !isAbsolute(path) && !/^\\\\[^\\]+\\[^\\]+/.test(path)) throw new Error(flag + ' needs an absolute folder, e.g. ' + flag + ' "Label=\\\\host\\share\\folder"')
+  if (!label) label = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  label = label.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 60).trim()
+  if (!label) throw new Error(flag + ' needs a label: ' + flag + ' "Label=' + path + '"')
+  return { label, path }
+}
+
+/** Stable catalog ID for a custom folder; the label may change without losing Recent. */
+export function folderId(path, taken) {
+  const slug = (path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'folder'
+  let id = 'folder-' + slug, n = 2
+  while (taken.has(id)) id = 'folder-' + slug + '-' + n++
+  taken.add(id)
+  return id
+}
+
+/** Custom folders an earlier run recorded, so a plain rerun keeps them. */
+export function previousFolders(config) {
+  const rows = []
+  for (const root of Array.isArray(config?.roots) ? config.roots : [])
+    if (typeof root?.id === 'string' && root.id.startsWith('folder-') && typeof root.root === 'string' && typeof root.label === 'string')
+      rows.push({ label: root.label.replace(/^Private · /, ''), path: root.root, private: root.label.startsWith('Private · '), id: root.id })
+  return rows
+}
+
 export const LITEROTICA = { id: 'literotica', label: 'Mature audio', folder: ['silas', 'literotica'], kinds: ['audio'] }
 
 /** \\host\pc → \\host\personal (or //host/pc → //host/personal). */
@@ -86,6 +126,11 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
+    if (flag === '--clear-folders') { options['clear-folders'] = true; continue }
+    if (flag === '--folder' || flag === '--private-folder') {
+      if (value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+      ;(options.folders ??= []).push({ ...parseFolder(value, flag), private: flag === '--private-folder' }); i++; continue
+    }
     if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
   }
@@ -98,6 +143,8 @@ export function parseArgs(argv) {
     if (!listeners.length || listeners.some(u => !/^\d+$/.test(u) && !/^[A-Za-z0-9_.-]{1,64}$/.test(u))) throw new Error('--' + flag + ' must list Kind Robots user IDs or usernames')
     options[flag] = [...new Set(listeners)]
   }
+  if ((options.folders?.length ?? 0) > MAX_CUSTOM_FOLDERS) throw new Error('At most ' + MAX_CUSTOM_FOLDERS + ' custom folders')
+  if (options.folders?.some(row => row.private) && !options['personal-users']) throw new Error('--private-folder needs --personal-users to say who may open it')
   const known = ALEXANDRIA_LIBRARIES.map(l => l.id)
   options.only = options.only ? String(options.only).split(',').map(x => x.trim()).filter(Boolean) : known
   if (options.only.some(id => !known.includes(id))) throw new Error('--only accepts ' + known.join(', '))
@@ -139,6 +186,15 @@ export async function buildConfig(options, exists = async path => (await stat(pa
       allowedUserIds: options['personal-users'], classification: 'reviewed-general', kinds: library.kinds })
     skipped.push(...personal.missing)
     personalOther = personal.other
+  }
+  const taken = new Set(roots.map(root => root.id))
+  for (const folder of options.folders ?? []) {
+    if (!(await exists(folder.path))) { skipped.push(folder.label + ' (' + folder.path + ')'); continue }
+    if (roots.some(root => root.root.replace(/[\\/]+$/, '').toLowerCase() === folder.path.replace(/[\\/]+$/, '').toLowerCase()))
+      throw new Error(folder.path + ' is already a library; pick a different folder')
+    const id = folder.id && /^folder-[a-z0-9-]{1,56}$/.test(folder.id) && !taken.has(folder.id) ? (taken.add(folder.id), folder.id) : folderId(folder.path, taken)
+    roots.push({ id, label: (folder.private ? 'Private · ' : '') + folder.label, root: folder.path, enabled: true,
+      allowedUserIds: folder.private ? options['personal-users'] : options.users, classification: 'reviewed-general', kinds: [...ALL_KINDS] })
   }
   return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped, personalOther }
 }
@@ -303,7 +359,21 @@ async function main() {
     if (found.url) { arr[service] = found; console.log('Using ' + service + (found.version ? ' ' + found.version : '') + ' at ' + found.url + ' for the library index') }
     else console.log('Not using ' + service + ': ' + found.reason + '; that library falls back to walking the share (slow over Tailscale)')
   }
+  // Custom folders carry over from the last run unless this run names its own
+  // (or --clear-folders), so a plain rerun never drops a granted folder.
+  const allPrior = previousFolders(earlier)
+  const priorFolders = allPrior.filter(row => !row.private || options['personal-users'])
+  if (!options.folders && !options['clear-folders'] && priorFolders.length < allPrior.length)
+    console.log('Not keeping private folders from the last run without --personal-users: ' + allPrior.filter(row => !priorFolders.includes(row)).map(row => row.label).join(', '))
+  if (!options.folders && !options['clear-folders'] && priorFolders.length) {
+    options.folders = priorFolders
+    console.log('Keeping custom folders from the last run: ' + priorFolders.map(row => row.label).join(', ') + ' (--clear-folders drops them)')
+  } else if (options.folders) {
+    for (const row of options.folders) row.id = priorFolders.find(prior => prior.path.toLowerCase() === row.path.toLowerCase())?.id
+  }
   const { config, skipped, personalOther } = await buildConfig(options, undefined, arr)
+  const custom = config.roots.filter(root => root.id.startsWith('folder-'))
+  if (custom.length) console.log('Custom folders (every image, video, audio and 3D format): ' + custom.map(root => root.label + ' (' + root.root + ')').join(', '))
   const personal = config.roots.filter(root => root.id.startsWith('personal-'))
   if (personal.length) console.log('Personal libraries: ' + personal.map(root => root.label.replace('Personal · ', '') + ' (' + root.root + ')').join(', '))
   if (personalOther.length) console.log('Other folders in the personal video folder, not configured: ' + personalOther.join(', '))

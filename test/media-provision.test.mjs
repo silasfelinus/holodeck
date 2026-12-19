@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, readFile, readdir, writeFile, stat } from 'node:fs/
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr, personalLibraries, previousArr } from '../tools/media-provision.mjs'
+import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr, personalLibraries, previousArr, parseFolder, folderId, previousFolders } from '../tools/media-provision.mjs'
 
 const run = promisify(execFile)
 const tool = fileURLToPath(new URL('../tools/media-provision.mjs', import.meta.url))
@@ -171,4 +171,49 @@ test('a rerun can reuse the Radarr/Sonarr recorded in the earlier config', () =>
   assert.equal(previousArr(config, 'sonarr'), undefined)
   assert.equal(previousArr({}, 'radarr'), undefined)
   assert.equal(previousArr(null, 'radarr'), undefined)
+})
+
+test('custom folders take "Label=path" or a bare path and play every kind', async () => {
+  assert.deepEqual(parseFolder('Unreal exports=/srv/share/unreal/exports'), { label: 'Unreal exports', path: '/srv/share/unreal/exports' })
+  assert.deepEqual(parseFolder('/srv/share/Holiday 2025/'), { label: 'Holiday 2025', path: '/srv/share/Holiday 2025/' })
+  assert.equal(parseFolder('Scans=\\\\host\\pc\\scans').path, '\\\\host\\pc\\scans')
+  assert.throws(() => parseFolder('Relative=pictures/old'), /absolute folder/)
+  assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1', '--folder']), /incomplete/)
+  assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1', '--private-folder', '/srv/x']), /--personal-users/)
+  const taken = new Set(['folder-scans'])
+  assert.equal(folderId('/a/Scans', taken), 'folder-scans-2')
+  assert.equal(folderId('/a/Ünreal Exports!', taken), 'folder-nreal-exports')
+  const options = parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share', '--only', 'pictures', '--personal-users', '1',
+    '--folder', 'Exports=/srv/exports', '--private-folder', 'Sketches=/srv/sketches', '--folder', '/srv/missing'])
+  const present = new Set([join('/share', 'pictures'), '/srv/exports', '/srv/sketches'])
+  const { config, skipped } = await buildConfig(options, async p => present.has(p), {}, async () => [])
+  const rows = config.roots.map(r => [r.id, r.label, r.kinds.join(','), r.allowedUserIds.join(',')])
+  assert.deepEqual(rows.slice(-2), [['folder-exports', 'Exports', 'image,video,audio,model', '7'], ['folder-sketches', 'Private · Sketches', 'image,video,audio,model', '1']])
+  assert.deepEqual(rows[0], ['pictures', 'Photos', 'image,video,model', '7'], 'phone photo folders list their clips too')
+  assert.ok(skipped.includes('missing (/srv/missing)'))
+  await assert.rejects(buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share', '--only', 'pictures', '--folder', '/share/pictures']), async p => present.has(p) || p === '/share/pictures'), /already a library/)
+  assert.deepEqual(previousFolders(config).map(r => [r.id, r.label, r.private]), [['folder-exports', 'Exports', false], ['folder-sketches', 'Sketches', true]])
+})
+
+test('a rerun keeps custom folders and their IDs; --clear-folders drops them', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-media-folders-'))
+  try {
+    const share = join(scratch, 'share'), out = join(scratch, 'operator'), mine = join(scratch, 'Unreal exports')
+    await mkdir(join(share, 'pictures'), { recursive: true })
+    await mkdir(join(mine, 'Throne'), { recursive: true })
+    await writeFile(join(share, 'pictures', 'a.png'), png)
+    await writeFile(join(mine, 'Throne', 'preview.png'), png)
+    await writeFile(join(mine, 'Throne', 'clip.mp4'), Buffer.concat([Buffer.from('00000018667479706d703432', 'hex'), Buffer.alloc(16)]))
+    await writeFile(join(mine, 'Throne', 'throne.glb'), Buffer.from('676c544602000000', 'hex'))
+    const first = await run(process.execPath, [tool, '--out', out, '--users', '1', '--share', share, '--only', 'pictures', '--folder', 'Unreal=' + mine])
+    assert.match(first.stdout, /Custom folders \(every image, video, audio and 3D format\): Unreal/)
+    assert.match(first.stdout, /Unreal\s+1 image, 1 video, 0 audio, 1 model/)
+    const again = await run(process.execPath, [tool, '--out', out, '--users', '1', '--share', share, '--only', 'pictures', '--no-check'])
+    assert.match(again.stdout, /Keeping custom folders from the last run: Unreal/)
+    const kept = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
+    assert.deepEqual(kept.roots.map(r => r.id), ['pictures', 'folder-unreal-exports'])
+    const cleared = await run(process.execPath, [tool, '--out', out, '--users', '1', '--share', share, '--only', 'pictures', '--no-check', '--clear-folders'])
+    assert.doesNotMatch(cleared.stdout, /Keeping custom folders/)
+    assert.deepEqual(JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8')).roots.map(r => r.id), ['pictures'])
+  } finally { await rm(scratch, { recursive: true, force: true }) }
 })
