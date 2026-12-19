@@ -82,3 +82,23 @@ searching. The draft is limited to 120 characters, cleared on disconnect and
 not transmitted as room state. Search is disabled while a shared session is
 active; active hosts retain the existing seek and transfer controls. Physical
 controller readability and targeting remain to be verified.
+
+## Shared photo slideshow (t-029)
+
+A host who starts a shared **photo** session from the panel also gets the
+slideshow controls (previous, next, start/pause, interval). The photos are the
+loaded results the host picked from, as in a private slideshow. Each step sends
+`{ type: 'media-control', action: 'show', item }` with the current revision:
+
+- only the current host may step, only to a photo in the same library, and the
+  room service reads the new photo with the host's own access first;
+- every member is then revalidated against the new photo before the new state
+  reaches them, and anyone who cannot see it leaves the session;
+- each member's playback grant is bound to the photo it was issued for, so a
+  step ends every grant for the previous photo; members load the new one with
+  a fresh grant;
+- members follow and cannot step; a transferred host has no photo list and so
+  cannot step either.
+
+Timing is the host's: the next photo goes out when the host's timer fires, so
+members change photos together within one network round trip.

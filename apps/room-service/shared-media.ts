@@ -41,10 +41,22 @@ export class SharedMediaRooms {
     session.invited.delete(peer)
     session.membership.delete(peer)
   }
+  // Shared slideshow step: a new photo from the same library, freshly
+  // authorized by the host (version from the host's own read).
+  show(session: Session, peer: string, command: Extract<MediaCommand, { action: 'show' }>, version: Version, now: number) {
+    const state = session.state
+    if (state.hostPeerId !== peer || !session.members.has(peer)) fail('forbidden', 'Only the media host controls playback')
+    if (command.revision !== state.revision) fail('conflict', 'Media revision changed')
+    if (state.kind !== 'image' || !version.mime.startsWith('image/')) fail('invalid', 'Only photo sessions change photos')
+    if (command.item.libraryId !== state.item.libraryId) fail('forbidden', 'Slideshow photos stay in one library')
+    session.state = { ...state, revision: state.revision + 1, at: now, position: 0, item: { ...command.item } }
+    session.version = version
+  }
   control(session: Session, peer: string, command: Extract<MediaCommand, { type: 'media-control' }>, now: number) {
     const state = session.state
     if (state.hostPeerId !== peer || !session.members.has(peer)) fail('forbidden', 'Only the media host controls playback')
     if (command.revision !== state.revision) fail('conflict', 'Media revision changed')
+    if (command.action === 'show') fail('invalid', 'Use show for photo changes')
     if (command.action === 'stop') return false
     if (command.action === 'transfer' && !session.members.has(command.peerId)) fail('forbidden', 'Target has not joined media')
     session.state = { ...state, revision: state.revision + 1, at: now,

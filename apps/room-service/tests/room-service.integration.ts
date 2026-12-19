@@ -464,6 +464,52 @@ test('shared media is room scoped, opt-in, revisioned and independently authoriz
 })
 
 
+test('shared slideshow: the host shows another photo and members follow', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-shared-slides-'))
+  const photos = join(root, 'photos'), other = join(root, 'other'), rooms = join(root, 'rooms')
+  await mkdir(photos); await mkdir(other); await mkdir(rooms)
+  const png = (tag: string) => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from(tag)])
+  await writeFile(join(photos, 'a.png'), png('first'))
+  await writeFile(join(photos, 'b.png'), png('second'))
+  await writeFile(join(other, 'c.png'), png('other'))
+  const adapter = kindRobotsAdapter('https://kr.example.test', mockFetch)
+  const media = await PrivateMediaCatalog.create({ identity: adapter, idKey: Buffer.alloc(32, 33),
+    roots: [{ id: 'photos', label: 'Photos', root: photos, enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['image'] },
+    { id: 'other', label: 'Other', root: other, enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['image'] }] })
+  const items = (await media.browse(identity(1), 'photos')).items
+  const first = items.find(i => i.name === 'a.png')!, second = items.find(i => i.name === 'b.png')!
+  const elsewhere = (await media.browse(identity(1), 'other')).items[0]!
+  const run = await launch(rooms, media)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    for (const peer of [owner, editor]) await until(() => revision(peer, 1), 'join')
+    owner.send({ type: 'media-create', item: { libraryId: 'photos', itemId: first.id } })
+    const created = await until(() => owner.messages.find(m => m.type === 'media-state'), 'photo session')
+    assert.equal(created.kind, 'image')
+    const sessionId = created.sessionId
+    await until(() => editor.messages.find(m => m.type === 'media-invite'), 'editor invited')
+    editor.send({ type: 'media-join', sessionId })
+    await until(() => editor.messages.find(m => m.type === 'media-state'), 'editor joined')
+    editor.send({ type: 'media-control', sessionId, revision: 1, action: 'show', item: { libraryId: 'photos', itemId: second.id } })
+    await until(() => editor.messages.find(m => m.scope === 'media' && m.code === 'forbidden'), 'guest cannot change photos')
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'show', item: { libraryId: 'other', itemId: elsewhere.id } })
+    await until(() => owner.messages.find(m => m.scope === 'media' && m.code === 'forbidden'), 'other library refused')
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'show', item: { libraryId: 'photos', itemId: 'f'.repeat(64) } })
+    await until(() => owner.messages.filter(m => m.scope === 'media' && m.code === 'forbidden').length >= 2, 'unknown photo refused')
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'show', item: { libraryId: 'photos', itemId: second.id } })
+    const shown = await until(() => editor.messages.find(m => m.type === 'media-state' && m.revision === 2), 'member follows')
+    assert.deepEqual(shown.item, { libraryId: 'photos', itemId: second.id })
+    owner.send({ type: 'media-control', sessionId, revision: 1, action: 'show', item: { libraryId: 'photos', itemId: first.id } })
+    await until(() => owner.messages.find(m => m.scope === 'media' && m.code === 'conflict'), 'stale step refused')
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
 test('voice signaling requires same-room explicit consent and removes departed peers', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-voice-'))
   const run = await launch(root)
