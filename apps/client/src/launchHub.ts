@@ -74,7 +74,8 @@ export class LaunchHub {
     this.floor.rotation.set(Math.PI / 2, layout.floor.yaw, 0)
     this.floor.position.set(HUB.center[0], 0, HUB.center[2])
     const floorMaterial = new StandardMaterial('hub-floor', scene)
-    floorMaterial.diffuseColor = Color3.FromHexString('#1d2a3d')
+    floorMaterial.diffuseColor = Color3.FromHexString('#b9a58b')
+    floorMaterial.emissiveColor = Color3.FromHexString('#33291e')
     floorMaterial.specularColor = new Color3(0.06, 0.06, 0.06)
     this.floor.material = floorMaterial
     this.floor.checkCollisions = true
@@ -105,7 +106,7 @@ export class LaunchHub {
       membrane.rotation.y = portal.yaw
       const glow = new StandardMaterial('hub-portal-' + d.id, scene)
       glow.disableLighting = true
-      glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.55 : 0.25)
+      glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.38 : 0.18)
       glow.diffuseColor = Color3.Black()
       membrane.material = glow
       membrane.isPickable = open

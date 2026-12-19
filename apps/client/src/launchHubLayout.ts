@@ -4,8 +4,6 @@
 // room. Pure data so the layout and the Quest 2 budget can be unit tested;
 // launchHub.ts turns it into merged meshes. Coordinates are Babylon world
 // metres (left-handed, +z ahead of the spawn), local scene only.
-import { nexusStyleKits } from '../../../packages/scene-protocol/style-kit.ts'
-
 type Vec3 = [number, number, number]
 
 export const HUB_DESTINATIONS = [
@@ -52,7 +50,7 @@ export const HUB_SPAWN = { position: [0, 1.65, -6] as Vec3, target: [0, 1.65, 2]
 /** Quest 2 floor (72 FPS): parts merge into one draw call per material. */
 export const HUB_BUDGET = { parts: 140, materials: 12 }
 
-export type HubMaterial = 'wall' | 'trim' | 'glow' | `accent-${HubDestinationId}`
+export type HubMaterial = 'wall' | 'trim' | 'glow' | 'leaf' | 'soil' | `accent-${HubDestinationId}`
 export type HubPart = {
   shape: 'box' | 'cylinder' | 'sphere' | 'torus'
   /** box: width/height/depth; cylinder: top diameter, height, bottom diameter; sphere: diameter x/y/z; torus: diameter, thickness, unused */
@@ -91,9 +89,8 @@ function along(yaw: number, radial: number, tangent: number, y: number): Vec3 {
 }
 
 export function hubLayout(): HubLayout {
-  const nexus = nexusStyleKits().find(kit => kit.id === 'kind-robots-nexus')!.palette
   const colors = {
-    wall: nexus.base, trim: nexus.trim, glow: nexus.accent,
+    wall: '#d6d8c1', trim: '#8d674a', glow: '#ffdca3', leaf: '#4f855a', soil: '#a67f61',
     ...Object.fromEntries(HUB_DESTINATIONS.map(d => ['accent-' + d.id, d.accent])),
   } as Record<HubMaterial, string>
   const { apothem: a, wallHeight: H, wallThickness: T, doorWidth: W, doorHeight: D } = HUB
@@ -123,7 +120,7 @@ export function hubLayout(): HubLayout {
     const accent = ('accent-' + destination.id) as HubMaterial
     // Door frame and a guide line on the floor from the core to the doorway.
     for (const s of [-1, 1]) {
-      parts.push({ shape: 'box', size: [0.18, D + 0.18, 0.42], position: along(yaw, a - 0.05, s * (W / 2 + 0.09), (D + 0.18) / 2), rotation: rot, material: accent, collision: false })
+      parts.push({ shape: 'box', size: [0.18, D + 0.18, 0.42], position: along(yaw, a - 0.05, s * (W / 2 + 0.09), (D + 0.18) / 2), rotation: rot, material: 'trim', collision: false })
     }
     parts.push({ shape: 'box', size: [W + 0.36, 0.18, 0.42], position: along(yaw, a - 0.05, 0, D + 0.09), rotation: rot, material: accent, collision: false })
     const lineStart = HUB.daisRadius + 0.1, lineEnd = a - 0.35
@@ -141,6 +138,26 @@ export function hubLayout(): HubLayout {
   parts.push({ shape: 'torus', size: [0.82, 0.06, 0], position: [HUB.center[0], 0.96, HUB.center[2]], material: 'glow', collision: false })
   parts.push({ shape: 'sphere', size: [0.6, 0.6, 0.6], position: [HUB.center[0], 1.35, HUB.center[2]], material: 'glow', collision: false })
   parts.push({ shape: 'torus', size: [2.3, 0.07, 0], position: [HUB.center[0], 2.45, HUB.center[2]], material: 'trim', collision: false })
+  // Living atrium: planter clusters sit beside (not in) the radial portal routes.
+  // The planters are solid; foliage is decorative and kept outside the walk lanes.
+  for (const side of [0, 2, 4, 6]) {
+    const yaw = sideYaw(side)
+    for (const tangent of [-2.7, 2.7]) {
+      const radial = 6.65
+      parts.push(
+        { shape: 'cylinder', size: [1.05, 0.52, 0.82], position: along(yaw, radial, tangent, 0.26), material: 'soil', collision: true },
+        { shape: 'cylinder', size: [0.11, 1.3, 0.18], position: along(yaw, radial, tangent, 1.07), material: 'trim', collision: false },
+        { shape: 'sphere', size: [1.28, 1.08, 1.28], position: along(yaw, radial, tangent, 1.8), material: 'leaf', collision: false },
+        { shape: 'sphere', size: [0.84, 0.78, 0.84], position: along(yaw, radial, tangent + 0.48, 1.44), material: 'leaf', collision: false },
+        { shape: 'sphere', size: [0.8, 0.84, 0.8], position: along(yaw, radial - 0.38, tangent - 0.35, 1.56), material: 'leaf', collision: false },
+      )
+    }
+  }
+  // High, open concentric canopy frames soften the silhouette without a roof
+  // over the arrival path or any additional dynamic lights.
+  for (const diameter of [10.8, 15.7]) {
+    parts.push({ shape: 'torus', size: [diameter, 0.14, 0], position: [HUB.center[0], 3.96, HUB.center[2]], material: 'trim', collision: false })
+  }
   // A trim band along the top of every wall.
   for (let side = 0; side < HUB.sides; side++) {
     const yaw = sideYaw(side)
