@@ -29,7 +29,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -71,6 +71,16 @@ export type LibraryTabletState = {
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
   return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|row-[0-4])$/.test(action)
+}
+// The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
+export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save'
+export type SkyTabletState = {
+  label: string; following: boolean; inRoom: boolean; enabled: boolean
+  reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
+}
+export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
+export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
+  return typeof action === 'string' && /^sky-(previous|next|room|toggle|reduced|save)$/.test(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -148,7 +158,7 @@ export type DesktopTabletControls = {
   send(command: DesktopCommand): void
   pointer(): { x: number; y: number }
 }
-export type TabletAction = DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
+export type TabletAction = DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
@@ -194,7 +204,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 305, 344, 85)) return 'monochrome'
     if (inside(32, 400, 344, 42)) return 'equipment-style'
     if (inside(392, 400, 344, 42)) return 'station-style'
-    if (inside(32, 452, 704, 38)) return 'avatar-wardrobe'
+    if (inside(32, 452, 344, 38)) return 'avatar-wardrobe'
+    if (inside(392, 452, 344, 38)) return 'sky'
     return null
   }
   if (page === 'avatar-wardrobe') {
@@ -206,6 +217,16 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(322, 348, 196, 48)) return 'avatar-load'
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
+    return null
+  }
+  if (page === 'sky') {
+    if (inside(32, 170, 110, 60)) return 'sky-previous'
+    if (inside(626, 170, 110, 60)) return 'sky-next'
+    if (inside(32, 244, 344, 60)) return 'sky-room'
+    if (inside(392, 244, 344, 60)) return 'sky-toggle'
+    if (inside(32, 318, 344, 60)) return 'sky-reduced'
+    if (inside(32, 452, 224, 48)) return 'looks'
+    if (inside(272, 452, 464, 48)) return 'sky-save'
     return null
   }
   if (page === 'music') {
