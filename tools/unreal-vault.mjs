@@ -4,11 +4,12 @@
 // isolated registry inventory, then the merged archive-first pack windows
 // until the end of the pack. Durable per-pack state; one failed pack never
 // stops the others; the GPU is never taken from a busy ComfyUI/Ollama job.
-// No rights inference, catalog approval, scratch deletion or source changes.
+// Scratch it made itself is reclaimed (inventory copies; verified archived batches).
+// No rights inference, catalog approval or source changes.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountVault } from './vault-accounting.mjs'
 import { classifyPackLicense } from './fab-pack-policy.mjs'
@@ -52,6 +53,25 @@ export function planPack(inventoryPath, ledger, source) {
   const heldReasons = [...reasons].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20)
     .map(([reason, objects]) => ({ reason: reason.slice(0, 300), objects }))
   return { exportable, held, heldReasons }
+}
+
+// The inventory tool leaves a full package copy beside its report. Only the
+// report is needed afterwards (each export window stages its own copy), so the
+// report is kept under vault-inventories/ and that one tool-made folder is
+// removed. Nothing else in the workspace is ever deleted here.
+export function keepInventoryOnly(work, packId, inventoryPath) {
+  const folder = dirname(inventoryPath)
+  if (dirname(folder) !== work || !/^unreal-inventory-[A-Za-z0-9]+$/.test(basename(folder)) ||
+      basename(inventoryPath) !== 'inventory.json') return inventoryPath
+  const stat = lstatSync(folder)
+  if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(folder) !== folder) return inventoryPath
+  const keep = join(work, 'vault-inventories')
+  mkdirSync(keep, { recursive: true })
+  const kept = join(keep, packId + '-inventory.json')
+  if (!existsSync(kept)) copyFileSync(inventoryPath, kept)
+  if (!readFileSync(kept).equals(readFileSync(inventoryPath))) return inventoryPath
+  rmSync(folder, { recursive: true, force: false })
+  return kept
 }
 
 // Default inventory step: the existing isolated commandlet scanner.
@@ -110,6 +130,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     // Forgive attempts lost to an unreachable delivery folder in earlier runs.
     if (['failed', 'gave-up'].includes(record.status) && /^ENOENT\b.*lstat/.test(record.reason ?? '') &&
         String(record.reason).includes(privateRoot)) { record.status = 'pending'; record.attempts = 0 }
+    if (['failed', 'gave-up'].includes(record.status) && /scratch budget exceeded/i.test(record.reason ?? '')) { record.status = 'pending'; record.attempts = 0 }
     if (record.status === 'done' || record.status === 'gave-up') continue
     // Only canonical Fab packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
@@ -124,6 +145,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     // A pack already inventoried is re-planned without the engine, so a policy
     // change unblocks it on the next run and a still-blocked pack costs nothing.
     if (record.inventory && existsSync(record.inventory)) {
+      record.inventory = keepInventoryOnly(work, pack.id, record.inventory)
       Object.assign(record, plan(record.inventory, ledger, source))
       if (record.exportable === 0) {
         record.status = 'blocked-dependencies'
@@ -141,7 +163,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     record.status = 'running'; record.attempts++; record.reason = null; save()
     try {
       if (!record.inventory || !existsSync(record.inventory)) {
-        record.inventory = inventory(source, work, editor)
+        record.inventory = keepInventoryOnly(work, pack.id, inventory(source, work, editor))
         Object.assign(record, plan(record.inventory, ledger, source))
         save()
         if (record.exportable === 0) {
@@ -152,7 +174,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
       }
       for (;;) {
         const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
-          { offset: record.nextOffset, limit: 25, maxWindows: 8 })
+          { offset: record.nextOffset, limit: 25, maxWindows: 8, reclaim: true })
         record.delivered = (record.delivered ?? 0) + result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
         if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
         record.nextOffset = result.nextOffset
@@ -165,6 +187,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
       record.status = record.nextOffset === null ? 'done' : 'pending'
     } catch (error) {
       record.reason = String(error.message).slice(0, 500)
+      if (/scratch budget exceeded|Not enough space/i.test(record.reason)) { record.attempts--; record.status = 'pending'; stop = 'scratch-budget: ' + record.reason; save(); continue }
       if (!reachable()) { record.attempts--; record.status = 'pending'; stop = 'private-root-unreachable'; save(); continue }
       record.status = record.attempts >= MAX_ATTEMPTS ? 'gave-up' : 'failed'
     }
@@ -174,7 +197,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
   const counts = {}
   for (const record of Object.values(state.packs)) counts[record.status] = (counts[record.status] ?? 0) + 1
   return { schemaVersion: 1, status: stop ?? 'all-eligible-packs-visited', worked, counts,
-    statePath: join(work, STATE), catalogApproved: false, reclaimed: false }
+    statePath: join(work, STATE), catalogApproved: false }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
