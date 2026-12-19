@@ -25,8 +25,11 @@ export const ALEXANDRIA_LIBRARIES = [
     adult: [['sensual', 'Sensual'], ['animation_mature', 'Mature animation'], ['cinemax', 'Cinemax'], ['b-movie', 'B-movies']] },
   { id: 'tv', label: 'Television', folder: ['tv'], kinds: ['video'], arr: 'sonarr' },
   { id: 'musicvideos', label: 'Music videos', folder: ['musicvideos'], kinds: ['video'] },
-  { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image'] },
-  { id: 'artwork', label: 'Kind Robots art', folder: ['kindrobots', 'images'], kinds: ['image'] },
+  { id: 'pictures', label: 'Photos', folder: ['pictures'], kinds: ['image', 'model'] },
+  { id: 'artwork', label: 'Kind Robots art', folder: ['kindrobots', 'images'], kinds: ['image', 'model'] },
+  // Owner direction 2026-12-18: 3D is the third private playback type, from
+  // any folder. The house kit and other delivered assets live here.
+  { id: 'models', label: '3D assets', folder: ['kindrobots', '3d-assets'], kinds: ['model', 'image'] },
   { id: 'music', label: 'Music', folder: ['music'], kinds: ['audio'] },
 ]
 

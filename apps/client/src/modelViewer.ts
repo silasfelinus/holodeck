@@ -1,0 +1,83 @@
+// Private 3D playback: one model from the authorized media catalog shown in
+// the local scene for this viewer only. Bytes come through the same bounded,
+// bearer-authorized range reads as photo thumbnails; nothing is shared with
+// the room and nothing is kept after close.
+import { Vector3 } from '@babylonjs/core'
+import type { AbstractMesh, AssetContainer, Scene } from '@babylonjs/core'
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
+import '@babylonjs/loaders/glTF/2.0'
+import { modelExtension, modelScale, readModelBytes } from './modelFormat'
+import type { ModelAccess, ModelSource } from './modelFormat'
+
+// The less common loaders are fetched only when a model of that kind is opened.
+async function registerLoader(ext: string) {
+  if (ext === '.obj') await import('@babylonjs/loaders/OBJ')
+  else if (ext === '.stl') await import('@babylonjs/loaders/STL')
+  else if (ext === '.fbx') await import('@babylonjs/loaders/FBX')
+}
+
+export class ModelViewer {
+  private scene: Scene
+  private anchor: Vector3
+  private container?: AssetContainer
+  private epoch = 0
+  shown?: { source: ModelSource; triangles: number; meshes: number; scale: number }
+
+  constructor(scene: Scene, anchor: Vector3) {
+    this.scene = scene
+    this.anchor = anchor.clone()
+  }
+
+  /** Load and show one model in place of any previous one. False when it cannot be read or parsed here. */
+  async open(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch) {
+    const epoch = ++this.epoch
+    this.close(false)
+    const ext = modelExtension(source.name)
+    if (!ext) return false
+    try {
+      await registerLoader(ext)
+      const bytes = await readModelBytes(access, source, fetcher)
+      if (!bytes || epoch !== this.epoch || this.scene.isDisposed) return false
+      const container = await LoadAssetContainerAsync(bytes, this.scene, { pluginExtension: ext, name: 'media-model' + ext })
+      if (epoch !== this.epoch || this.scene.isDisposed) { container.dispose(); return false }
+      const roots = container.meshes.filter(mesh => !mesh.parent)
+      if (!roots.length) { container.dispose(); return false }
+      container.addAllToScene()
+      for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false }
+      const { min, max } = this.bounds(roots)
+      const scale = modelScale(max.subtract(min))
+      if (scale === undefined) { container.dispose(); return false }
+      const centre = min.add(max).scale(0.5)
+      for (const root of roots) {
+        root.scaling.scaleInPlace(scale)
+        root.position.addInPlace(new Vector3(this.anchor.x - centre.x * scale, this.anchor.y - min.y * scale, this.anchor.z - centre.z * scale))
+      }
+      const triangles = container.meshes.reduce((sum, mesh) => sum + Math.floor((mesh.getTotalIndices() || mesh.getTotalVertices()) / 3), 0)
+      this.container = container
+      this.shown = { source, triangles, meshes: container.meshes.length, scale }
+      return true
+    } catch {
+      if (epoch === this.epoch) this.close(false)
+      return false
+    }
+  }
+
+  close(advance = true) {
+    if (advance) this.epoch++
+    this.container?.dispose()
+    this.container = undefined
+    this.shown = undefined
+  }
+
+  private bounds(roots: AbstractMesh[]) {
+    let min = new Vector3(Infinity, Infinity, Infinity)
+    let max = new Vector3(-Infinity, -Infinity, -Infinity)
+    for (const root of roots) {
+      root.computeWorldMatrix(true)
+      const box = root.getHierarchyBoundingVectors(true)
+      min = Vector3.Minimize(min, box.min)
+      max = Vector3.Maximize(max, box.max)
+    }
+    return { min, max }
+  }
+}
