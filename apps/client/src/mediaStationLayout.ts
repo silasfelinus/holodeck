@@ -75,8 +75,10 @@ export function stationLayout(style: StationStyle, centreHeight: number): Statio
     colors.glow = '#ffcf7a'
   } else if (style === 'kind-robots-nexus') {
     const pillarH = h + SCREEN_H / 2 + 0.2
+    // A cinema lounge with a dark screen, warm timber, soft lamps and plant green.
+    Object.assign(colors, { base: '#262e31', trim: '#ad8968', accent: '#638c66', glow: '#ffd6a0' })
     parts = [
-      bezel(0.3, 0.3, 0.12, 'trim'),
+      bezel(0.3, 0.3, 0.12, 'base'),
       // Glowing membrane rim, a seedpod pedestal and two ribbed pillars with leaf fins.
       { shape: 'box', size: [SCREEN_W + 0.42, 0.06, 0.08], position: [0, SCREEN_H / 2 + 0.17, -0.01], material: 'glow' },
       { shape: 'box', size: [SCREEN_W + 0.42, 0.06, 0.08], position: [0, bottom - 0.17, -0.01], material: 'glow' },
@@ -85,9 +87,11 @@ export function stationLayout(style: StationStyle, centreHeight: number): Statio
       ...[-1, 1].flatMap(side => [
         { shape: 'cylinder', size: [0.36, pillarH, 0.5], position: [side * 2.6, floor + pillarH / 2, 0.15], material: 'trim' } as StationPart,
         { shape: 'sphere', size: [0.42, 0.42, 0.42], position: [side * 2.6, floor + pillarH, 0.15], material: 'glow' } as StationPart,
-        { shape: 'sphere', size: [0.5, 1.6, 0.12], position: [side * 2.95, floor + pillarH * 0.6, 0.35], rotation: [0, 0, side * -0.35], material: 'accent' } as StationPart,
+        { shape: 'cylinder', size: [0.74, 0.48, 0.55], position: [side * 3.1, floor + 0.24, 0.3], material: 'trim' } as StationPart,
+        { shape: 'sphere', size: [0.88, 1.28, 0.76], position: [side * 3.1, floor + 1.03, 0.3], material: 'accent' } as StationPart,
+        { shape: 'sphere', size: [0.57, 0.72, 0.5], position: [side * 3.48, floor + 0.85, 0.27], material: 'accent' } as StationPart,
       ]),
-      { shape: 'cylinder', size: [2.8, 0.015, 2.8], position: [0, floor + 0.008, -2.2], material: 'glow' },
+      { shape: 'cylinder', size: [2.8, 0.015, 2.8], position: [0, floor + 0.008, -2.2], material: 'trim' },
       { shape: 'cylinder', size: [2.6, 0.02, 2.6], position: [0, floor + 0.012, -2.2], material: 'base' },
     ]
   } else if (style === 'cyberpunk-operations') {
