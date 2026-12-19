@@ -19,6 +19,11 @@ type Music = { title?: string; artist?: string; album?: string }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music }
 type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
+// The tablet and the in-room poster wall each page through the same rows.
+type Pager = { page: number; view?: View }
+type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
+export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined> }
+export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
 type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
 
 const slug = /^[a-z][a-z0-9-]{0,63}$/
@@ -89,10 +94,10 @@ export class MediaBrowser {
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
-  private tabletPage = 0
-  private tabletView?: View
+  private tabletPager: Pager = { page: 0 }
+  private wallPager: Pager = { page: 0 }
   private tabletTried = false
-  private rowsCache?: { view: View; rows: (LibraryRow & { open: () => void })[] }
+  private rowsCache?: { view: View; rows: SurfaceRow[] }
 
   constructor(panel: SharedMediaPanel) {
     this.panel = panel
@@ -307,7 +312,7 @@ export class MediaBrowser {
 
   // The creator tablet drives this same browser in VR: one row per folder,
   // photo, film, track or 3D model, opened through the same paths as a tile.
-  private tabletRows(): (LibraryRow & { open: () => void })[] {
+  private tabletRows(): SurfaceRow[] {
     const view = this.view
     if (!view) return []
     if (this.rowsCache?.view === view) return this.rowsCache.rows
@@ -316,42 +321,65 @@ export class MediaBrowser {
     return rows
   }
 
-  private buildTabletRows(view: View): (LibraryRow & { open: () => void })[] {
+  private cachedArt(key: string, load: () => Promise<string | undefined>) {
+    return async () => this.thumbs.get(key) ?? await load()
+  }
+
+  private buildTabletRows(view: View): SurfaceRow[] {
+    const posters = (library: string) => !!this.libraries.find(row => row.id === library)?.posters
     if ('recent' in view) return this.recent.list().map(row => {
       const kind = row.kind as LibraryRow['kind']
       const title = kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
-      return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind,
+      return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind, hue: posterHue(row.itemId),
+        art: kind === 'video' && posters(row.libraryId) ? this.cachedArt('poster:' + row.itemId, () => this.posterImage(row.libraryId, 'items', row.itemId)) : undefined,
         open: () => void this.play(row.libraryId, row.kind as 'image' | 'video' | 'audio', row.itemId, row.name, [row.itemId]) }
     })
     const { library, trail, folders, items } = view
     const images = items.filter(item => item.kind === 'image').map(item => item.id)
     const tracks = items.filter(item => item.kind === 'audio').map(item => item.id)
-    const rows: (LibraryRow & { open: () => void })[] = folders.map(folder => ({
-      label: displayTitle(folder.name, 'video').title, detail: 'folder', kind: 'folder' as const,
+    const rows: SurfaceRow[] = folders.map(folder => ({
+      label: displayTitle(folder.name, 'video').title, detail: 'folder', kind: 'folder' as const, hue: posterHue(folder.id),
+      art: library.posters && folder.poster ? this.cachedArt('poster:' + folder.id, () => this.posterImage(library.id, 'folders', folder.id)) : undefined,
       open: () => void this.openFolder(library, [...trail, { id: folder.id, name: folder.name }]),
     }))
     for (const item of [...items.filter(i => i.kind !== 'audio'), ...items.filter(i => i.kind === 'audio')]) {
       if (item.kind === 'model') {
         const ext = modelExtension(item.name)
         const label = (ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name
-        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', open: () => void this.showModel(library.id, item, label) })
+        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', hue: posterHue(item.id), open: () => void this.showModel(library.id, item, label) })
       } else {
         const title = item.kind === 'video' ? videoTitle(item.name, item.video) : item.kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
         const resume = item.kind !== 'image' && resumePoint(this.recent.get(library.id, item.id)) > 0
         rows.push({ label: title.title, detail: (item.kind === 'video' ? 'film' : item.kind === 'audio' ? 'track' : 'photo') + (resume ? ' · resume' : ''),
-          kind: item.kind, open: () => void this.play(library.id, item.kind as 'image' | 'video' | 'audio', item.id, item.name, item.kind === 'image' ? images : item.kind === 'audio' ? tracks : [item.id]) })
+          kind: item.kind, hue: posterHue(item.id),
+          art: item.kind === 'image' ? this.cachedArt(item.id, () => this.thumbnail(library.id, item))
+            : item.kind === 'video' && library.posters ? this.cachedArt('poster:' + item.id, () => this.posterImage(library.id, 'items', item.id)) : undefined,
+          open: () => void this.play(library.id, item.kind as 'image' | 'video' | 'audio', item.id, item.name, item.kind === 'image' ? images : item.kind === 'audio' ? tracks : [item.id]) })
       }
     }
     return rows
   }
 
   tabletSnapshot(): LibraryTabletState {
+    const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
+    return { ...state, rows: state.rows.map(({ label, detail, kind }) => ({ label, detail, kind })) }
+  }
+
+  tabletActivate(action: LibraryTabletAction) {
+    this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, action.startsWith('lib-row-') ? Number(action.slice(8)) : action as PagerAction)
+  }
+
+  /** The in-room poster wall: the same browser, `size` tiles a page, with poster art. */
+  wallSnapshot(size: number): WallState { return this.surfaceSnapshot(this.wallPager, size) }
+  wallActivate(action: PagerAction, size: number) { this.surfaceActivate(this.wallPager, size, action) }
+
+  private surfaceSnapshot(pager: Pager, size: number): WallState {
     const available = !this.launcher.disabled
     if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    if (this.view !== this.tabletView) { this.tabletView = this.view; this.tabletPage = 0 }
+    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0 }
     const rows = available ? this.tabletRows() : []
-    const pages = Math.max(1, Math.ceil(rows.length / LIBRARY_ROWS))
-    this.tabletPage = Math.min(this.tabletPage, pages - 1)
+    const pages = Math.max(1, Math.ceil(rows.length / size))
+    pager.page = Math.min(pager.page, pages - 1)
     const view = this.view
     const trail = view && 'library' in view ? view.trail : []
     const model = this.models?.shown
@@ -359,15 +387,15 @@ export class MediaBrowser {
     return {
       available,
       library: !available ? 'Join a private room' : !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
-      path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (this.tabletPage + 1) + ' of ' + pages : ''),
+      path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
       status: this.status.textContent ?? '',
-      rows: rows.slice(this.tabletPage * LIBRARY_ROWS, (this.tabletPage + 1) * LIBRARY_ROWS).map(({ label, detail, kind }) => ({ label, detail, kind })),
-      page: this.tabletPage, pages, up: trail.length > 1, libraries: this.libraries.length,
+      rows: rows.slice(pager.page * size, (pager.page + 1) * size),
+      page: pager.page, pages, up: trail.length > 1, libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
     }
   }
 
-  tabletActivate(action: LibraryTabletAction) {
+  private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
     if (this.launcher.disabled) return
     const view = this.view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
@@ -380,13 +408,10 @@ export class MediaBrowser {
       if (!view || !('library' in view) || view.trail.length < 2) return
       if (view.trail.some(crumb => !crumb.id)) void this.openLibrary(view.library)
       else void this.openFolder(view.library, view.trail.slice(0, -1))
-    } else if (action === 'lib-page-prev') this.tabletPage = Math.max(0, this.tabletPage - 1)
-    else if (action === 'lib-page-next') this.tabletPage++
+    } else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
+    else if (action === 'lib-page-next') pager.page++
     else if (action === 'lib-stop') { if (this.panel.privateNow()) this.panel.closePrivate(); else this.models?.close(); this.renderNow() }
-    else {
-      const row = this.tabletRows()[this.tabletPage * LIBRARY_ROWS + Number(action.slice(8))]
-      row?.open()
-    }
+    else if (typeof action === 'number') this.tabletRows()[pager.page * size + action]?.open()
   }
 
   /** Controller shortcuts for whatever is playing privately (X: play/pause, Y: next). */

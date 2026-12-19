@@ -27,6 +27,7 @@ import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { MediaBrowser } from './mediaBrowser'
+import { PosterWall } from './posterWall'
 import { CinemaScreen } from './cinemaScreen'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
@@ -577,6 +578,7 @@ async function start() {
     const available = !!sharedMedia.catalogAccess()
     if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
   }, 500)
+  const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
@@ -750,7 +752,8 @@ async function start() {
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
-    if (!immersive && !cubeArena.active) handlePlacementPick(info.pickInfo)
+    if (cubeArena.active || posterWall.pick(info.pickInfo)) return
+    if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
@@ -848,7 +851,9 @@ async function start() {
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
-    cinema.update(sharedMedia.cinemaFrame(), current?.scene.spawn, current?.roomId, performance.now())
+    const cinemaFrame = sharedMedia.cinemaFrame()
+    cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
+    posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -880,6 +885,7 @@ async function start() {
     connection.disconnect()
     cubeArena.dispose()
     cinema.dispose()
+    posterWall.dispose()
     engine.dispose()
   }, { once: true })
 

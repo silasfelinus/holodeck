@@ -221,6 +221,13 @@ every library. The tool refuses otherwise.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
 - Subtitles are sidecar files only (see below). Subtitles embedded inside an
   MKV are not read yet.
+- Every joined room has a **poster wall**: the same libraries on a 3.8 m
+  panel where the picture goes, ten posters a page. Point and pull the
+  trigger (or click on desktop) on a poster to open it, ◀ ▶ to change
+  library, **Up**, **Page** and **Stop** along the bottom. While something is
+  on the screen the wall moves to the right of it, turned toward the
+  entrance, and returns when playback stops. It opens things exactly as the
+  browser does, so who may see what is unchanged.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,
