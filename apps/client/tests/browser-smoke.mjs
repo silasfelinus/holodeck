@@ -106,7 +106,9 @@ try {
   const mediaRoot = join(scratch, 'media')
   await mkdir(mediaRoot)
   // Original synthetic silent PCM WAV, not a real library file.
-  const samples = 16000
+  // Leave enough playback time to make the path through sampled 3D controls
+  // observable even when a software-rendered frame takes longer on CI.
+  const samples = 48000
   const wave = Buffer.alloc(44 + samples * 2)
   wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4)
   wave.write('WAVEfmt ', 8); wave.writeUInt32LE(16, 16)
@@ -267,7 +269,7 @@ try {
         headers: { Authorization: 'Bearer mock.jwt.owner' } })
     }
   }, { roomOrigin, track })
-  assert.equal(nativeAudio.duration, 2)
+  assert.equal(nativeAudio.duration, 6)
   assert.equal(nativeAudio.seek, 1)
   assert.equal(await page.evaluate(() => window.isSecureContext), true)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
@@ -916,13 +918,14 @@ try {
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
   await xrPage.locator('#reset').click()
   const juke = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
-  const jukeClick = async spot => {
+  const jukeClick = async (spot, verify) => {
     await xrPage.locator('[data-turn="-1"]').click()
     await xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.[name], spot)
     await xrPage.waitForTimeout(400)
     const [x, y] = (await juke())[spot].split(',').map(Number)
     if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
     await xrPage.locator('#world').click({ position: { x, y } })
+    if (verify) await verify()
     await xrPage.locator('[data-turn="1"]').click()
     await xrPage.waitForTimeout(400)
   }
@@ -933,14 +936,15 @@ try {
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
-    document.querySelector('#media-browser-now')?.hidden === true)
-  await jukeClick('shuffleButton')
-  await xrPage.waitForFunction(() => {
+  await jukeClick('stop', () => xrPage.waitForFunction(() =>
+    JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
+    document.querySelector('#media-browser-now')?.hidden === true))
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
+  await jukeClick('shuffleButton', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && /track [12] of 2/.test(j.detail)
-  })
+    return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
+      document.querySelector('#shared-media-video')?.currentTime > 0.1
+  }))
   await jukeClick('stop')
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
