@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -18,10 +19,18 @@ const active = new Set([1, 2, 3, 4])
 const allowed = new Set([1, 2, 3, 4])
 const allowedCharacters = new Set([1, 2, 3, 4])
 const appearanceOverrides = new Map<number, string>()
+const runtimeBytes = Buffer.from('verified runtime fixture')
+const runtimeSha = createHash('sha256').update(runtimeBytes).digest('hex')
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
   assert.equal(init?.redirect, 'error')
+  if (url.pathname === '/api/art/meshes') return Response.json({ success: true, data: [
+    { id: 77, title: 'Fixture sculpture', runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 } },
+  ] })
+  if (url.pathname === '/api/art/meshes/77/runtime') return new Response(runtimeBytes, {
+    headers: { 'Content-Type': 'model/gltf-binary', ETag: '"' + runtimeSha + '"' },
+  })
   const bearer = new Headers(init?.headers).get('authorization')
   const actor = Number(bearer?.split('.').at(-1))
   if (!active.has(actor)) return Response.json({ success: false }, { status: 401 })
@@ -862,4 +871,38 @@ test('character identity resolves only an authorized object at the current room 
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('admin tablet mesh catalog persists a pinned prop; family can view but not place', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-mesh-'))
+  const run = await launch(root)
+  const roomPath = '/rooms/' + ROOM + '/'
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const body = {baseRoomRevision: 1}
+    const catalog = await run.post(roomPath + 'mesh-catalog', 1, body)
+    assert.equal(catalog.status, 200)
+    assert.deepEqual((await catalog.json()).items, [
+      { id: 77, title: 'Fixture sculpture', bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 },
+    ])
+    assert.equal((await run.post(roomPath + 'mesh-catalog', 2, body)).status, 403)
+    const choice = {...body, id: 77, sha256: runtimeSha}
+    assert.equal((await run.post(roomPath + 'mesh-place', 2, choice)).status, 403)
+    assert.equal((await run.post(roomPath + 'mesh-place', 1, {...choice, sha256: 'f'.repeat(64)})).status, 404)
+    const placed = await run.post(roomPath + 'mesh-place', 1, choice)
+    assert.equal(placed.status, 200)
+    const { objectId } = await placed.json()
+    assert.equal((await run.post(roomPath + 'mesh-place', 1, choice)).status, 409)
+    const model = await run.post(roomPath + 'mesh-model', 3, {baseRoomRevision: 2, objectId})
+    assert.equal(model.status, 200)
+    assert.deepEqual(Buffer.from(await model.arrayBuffer()), runtimeBytes)
+    assert.equal((await run.post(roomPath + 'mesh-model', 4, {baseRoomRevision: 2, objectId})).status, 403)
+    assert.equal((await run.post(roomPath + 'mesh-model', 3, {baseRoomRevision: 1, objectId})).status, 409)
+    const viewer = await run.connect(await run.ticket(3))
+    try {
+      const snapshot = await until(() => revision(viewer, 2), 'placed mesh snapshot')
+      assert.equal(snapshot.scene.objects[0].asset.id, 'mesh-77-' + runtimeSha)
+      assert.equal(snapshot.scene.objects[0].interaction, 'move')
+    } finally { viewer.ws.close() }
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
