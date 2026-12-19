@@ -43,11 +43,17 @@ import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
 import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
+import { loadBuild } from './buildStamp'
+import type { BuildInfo } from './buildStamp'
+import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
+import { LaunchHub } from './launchHub'
+import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES } from './launchHubLayout'
+import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
 function element<T extends HTMLElement>(id: string): T {
@@ -89,6 +95,13 @@ async function start() {
     stencil: true,
   })
   const scene = new Scene(engine)
+  let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
+  void loadBuild().then(info => {
+    build = info
+    const stamp = document.getElementById('build-stamp')
+    if (stamp) { stamp.textContent = info.note; stamp.dataset.stale = String(info.stale) }
+    canvas.dataset.build = info.sha
+  })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
 
@@ -124,65 +137,11 @@ async function start() {
   }
 
   const demoMeshes = new Set<import('@babylonjs/core').AbstractMesh>()
-  const floorMaterial = material('floor', '#26354b')
-  const stone = material('wall', '#33485f')
-  const brass = material('trim', '#a57b50')
-  const glow = material('portal', '#46bfbd', true)
-  const floor = MeshBuilder.CreateGround(
-    'walkable-floor',
-    { width: 14, height: 16 },
-    scene,
-  )
-  floor.material = floorMaterial
-  floor.checkCollisions = true
-
-  function box(
-    name: string,
-    width: number,
-    height: number,
-    depth: number,
-    position: Vector3,
-    surface: StandardMaterial,
-    collision = true,
-  ) {
-    const mesh = MeshBuilder.CreateBox(name, { width, height, depth }, scene)
-    mesh.position = position
-    mesh.material = surface
-    mesh.checkCollisions = collision
-    demoMeshes.add(mesh)
-    return mesh
-  }
-
-  box('back-wall', 14, 4, 0.3, new Vector3(0, 2, 8), stone)
-  box('front-wall', 14, 4, 0.3, new Vector3(0, 2, -8), stone)
-  box('left-wall', 0.3, 4, 16, new Vector3(-7, 2, 0), stone)
-  box('right-wall', 0.3, 4, 16, new Vector3(7, 2, 0), stone)
-  for (const side of [-1, 1]) {
-    for (const z of [-5, 0, 5]) {
-      box('column-' + side + '-' + z, 0.65, 3.8, 0.65,
-        new Vector3(side * 5.5, 1.9, z), brass)
-    }
-    box('portal-upright-' + side, 0.25, 3, 0.4,
-      new Vector3(side * 1.65, 1.5, 6), glow)
-  }
-  box('portal-lintel', 3.55, 0.25, 0.4, new Vector3(0, 3, 6), glow)
-  const pedestal = MeshBuilder.CreateCylinder(
-    'central-tableau',
-    { diameter: 2, height: 0.6, tessellation: 24 },
-    scene,
-  )
-  pedestal.position.set(0, 0.3, 1)
-  pedestal.material = brass
-  pedestal.checkCollisions = true
-  const orb = MeshBuilder.CreateSphere(
-    'scene-seed',
-    { diameter: 0.65, segments: 12 },
-    scene,
-  )
-  orb.position.set(0, 1.1, 1)
-  orb.material = glow
-  demoMeshes.add(pedestal)
-  demoMeshes.add(orb)
+  // Kind Robots launch hub (owner direction 2026-12-19): the local start room,
+  // replacing the First Light Threshold, with one doorway portal per room.
+  const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
+  const floor = hub.floor
+  for (const mesh of hub.meshes) demoMeshes.add(mesh)
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
   void placeCatalogProp(scene, new Vector3(2.7, 0, 1.4)).then((prop) => {
@@ -491,7 +450,7 @@ async function start() {
       if (sharedMode) exitImmersive?.()
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
-      heading.textContent = sharedMode ? 'Private room' : 'Threshold room'
+      heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
       scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
       ambient.intensity = 0.8
@@ -745,7 +704,7 @@ async function start() {
   const cubeArena = new CubeArena(engine, () => !immersive && (!sharedMode || (current !== null && cubeAuthorized)), active => {
     heldMove = 0
     camera.cameraDirection.set(0, 0, 0)
-    canvas.dataset.destination = active ? 'cube-world' : current ? 'shared-room' : 'threshold'
+    canvas.dataset.destination = active ? 'cube-world' : current ? 'shared-room' : 'launch-hub'
     joinForm.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button').forEach(node => {
       if (node !== leave) node.disabled = active
     })
@@ -753,11 +712,13 @@ async function start() {
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
-    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Threshold room')
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
     if (cubeArena.active || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
+    // A desktop click that only focuses the canvas from across the hall must not open a door.
+    if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -883,6 +844,43 @@ async function start() {
       if (scene.activeCamera === camera) camera.rotation.y += Number(button.dataset.turn) * Math.PI / 6
     })
   }
+  // Launch hub portals. Rooms that are not in VR yet leave VR first, as the
+  // Art Sorter launch does; nothing here changes room access or credentials.
+  const hubStatus = element('hub-status')
+  async function enterHubDestination(destination: HubDestination) {
+    if (sharedMode || cubeArena.active) return
+    canvas.dataset.hubDestination = destination.id
+    if (destination.mode === 'soon') return
+    if (destination.mode === 'room') {
+      // The media room's VR entry belongs to the room-access work; a listener
+      // that handles this event calls preventDefault() and takes over.
+      const handled = !window.dispatchEvent(new CustomEvent('holodeck:enter-room', {
+        cancelable: true, detail: { destination: destination.id },
+      }))
+      if (handled) return
+      if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
+        hubStatus.textContent = 'Could not leave VR to open the Media Room'
+        return
+      }
+      const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
+      if (drawer) drawer.open = true
+      hubStatus.textContent = 'Media Room: enter your room details under Join a room'
+      return
+    }
+    if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
+      hubStatus.textContent = 'Could not leave VR to open ' + destination.label
+      return
+    }
+    if (destination.mode === 'flat') {
+      document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
+      hubStatus.textContent = destination.label + ' opened; press Enter VR there to play in the headset'
+      return
+    }
+    const route = HUB_PREVIEW_ROUTES[destination.id]
+    if (!route) return
+    hubStatus.textContent = 'Opening ' + destination.label
+    window.location.assign('?preview=' + encodeURIComponent(route))
+  }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
@@ -923,6 +921,7 @@ async function start() {
     cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
+    hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -983,6 +982,8 @@ async function start() {
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
     const tablet = toolkit.attach(scene, xr)
+    attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
     const micIndicator = createXRVoiceIndicator(scene, xr.baseExperience.camera, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
@@ -1021,7 +1022,9 @@ async function start() {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || !current) return
+        if (tablet.select(controller, ray)) return
+        if (!sharedMode && hub.pickRay(ray)) return
+        if (!current) return
         handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)

@@ -374,7 +374,7 @@ try {
   await page.locator('#cube-mode').selectOption('practice')
   await page.locator('#cube-enter').click()
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
-  assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')
+  assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
   await page.locator('#tool-art-collections summary').click()
   await page.locator('#tool-art-refresh').click()
@@ -1192,6 +1192,9 @@ try {
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
     await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHands === '2')
+    // The help card appears on entry and the page knows which commit it runs.
+    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrHelp === 'shown')
+    assert.match(await xrPage.locator('#world').getAttribute('data-build') ?? '', /^([0-9a-f]{7,40}|unknown)$/)
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#79563e/#6c9a68')
     await xrPage.locator('#tool-equipment').selectOption('cyberpunk-operations')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-gloves'), '#21273e/#70caff')

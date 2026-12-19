@@ -1,0 +1,181 @@
+// Kind Robots launch hub: the local room every visitor starts in (owner
+// direction 2026-12-19, replacing the First Light Threshold). An octagonal hall
+// built from primitives, a central core, and one doorway portal per Holodeck
+// room. Pure data so the layout and the Quest 2 budget can be unit tested;
+// launchHub.ts turns it into merged meshes. Coordinates are Babylon world
+// metres (left-handed, +z ahead of the spawn), local scene only.
+import { nexusStyleKits } from '../../../packages/scene-protocol/style-kit.ts'
+
+type Vec3 = [number, number, number]
+
+export const HUB_DESTINATIONS = [
+  { id: 'media-room', label: 'Media Room', detail: 'Films, photos, music and 3D', accent: '#46bfbd', mode: 'room' },
+  { id: 'cube-world', label: 'Cube World', detail: 'Cubic Broadcasting Network games', accent: '#ff7a59', mode: 'flat' },
+  { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · desktop preview', accent: '#ffd23f', mode: 'preview' },
+  { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · desktop preview', accent: '#ff5fa2', mode: 'preview' },
+  { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · desktop preview', accent: '#9b6bff', mode: 'preview' },
+  { id: 'hub-styles', label: 'Hub Styles', detail: 'Nexus, Cottage, Cyberpunk · preview', accent: '#5fd35f', mode: 'preview' },
+  { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Coming soon', accent: '#7a8597', mode: 'soon' },
+] as const
+
+export type HubDestination = typeof HUB_DESTINATIONS[number]
+export type HubDestinationId = HubDestination['id']
+/** room: the private shared room; flat: a mode that opens on this page; preview: a separate desktop preview page; soon: not built. */
+export type HubMode = HubDestination['mode']
+
+/** Preview pages reached by navigation; the values are the client's own `?preview=` routes. */
+export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
+  arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot', 'hub-styles': 'nexus',
+}
+
+export const HUB = {
+  center: [0, 0, 0.5] as Vec3,
+  /** Centre to the inner face of each wall. */
+  apothem: 8.5,
+  sides: 8,
+  wallHeight: 4.2,
+  wallThickness: 0.3,
+  doorWidth: 2.2,
+  doorHeight: 2.9,
+  /** How close (metres from the doorway plane) a visitor walks before a portal opens. */
+  reach: 0.75,
+  daisRadius: 2.6,
+}
+/** Side index (0 = straight ahead of the spawn, clockwise from above) for each destination; side 4 is the wall behind the spawn. */
+export const HUB_SIDES: Record<HubDestinationId, number> = {
+  'media-room': 0, 'cube-world': 1, arcade: 2, 'space-couch': 3, tarot: 5, 'hub-styles': 6, 'kind-robots-world': 7,
+}
+/** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
+export const HUB_CLICK_REACH = 6
+/** Camera spawn, unchanged from the Threshold so desktop and XR resets behave the same. */
+export const HUB_SPAWN = { position: [0, 1.65, -6] as Vec3, target: [0, 1.65, 2] as Vec3 }
+/** Quest 2 floor (72 FPS): parts merge into one draw call per material. */
+export const HUB_BUDGET = { parts: 140, materials: 12 }
+
+export type HubMaterial = 'wall' | 'trim' | 'glow' | `accent-${HubDestinationId}`
+export type HubPart = {
+  shape: 'box' | 'cylinder' | 'sphere' | 'torus'
+  /** box: width/height/depth; cylinder: top diameter, height, bottom diameter; sphere: diameter x/y/z; torus: diameter, thickness, unused */
+  size: Vec3
+  position: Vec3
+  /** Euler radians. */
+  rotation?: Vec3
+  material: HubMaterial
+  collision: boolean
+}
+export type HubPortal = {
+  destination: HubDestination
+  /** Radians about +y; 0 faces straight ahead of the spawn. The portal's inward normal is -(sin yaw, 0, cos yaw). */
+  yaw: number
+  /** Centre of the doorway membrane. */
+  membrane: Vec3
+  membraneSize: [number, number]
+  sign: Vec3
+  signSize: [number, number]
+}
+export type HubLayout = {
+  colors: Record<HubMaterial, string>
+  parts: HubPart[]
+  portals: HubPortal[]
+  floor: { radius: number; tessellation: number; yaw: number }
+  title: { position: Vec3; size: [number, number] }
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000
+const sideYaw = (side: number) => side * (2 * Math.PI / HUB.sides)
+/** World point at `radial` metres out along a side's direction, `tangent` metres to its right, at height y. */
+function along(yaw: number, radial: number, tangent: number, y: number): Vec3 {
+  const [cx, , cz] = HUB.center
+  // Right of the outward direction (sin, cos) seen from above is (cos, -sin).
+  return [round(cx + Math.sin(yaw) * radial + Math.cos(yaw) * tangent), round(y), round(cz + Math.cos(yaw) * radial - Math.sin(yaw) * tangent)]
+}
+
+export function hubLayout(): HubLayout {
+  const nexus = nexusStyleKits().find(kit => kit.id === 'kind-robots-nexus')!.palette
+  const colors = {
+    wall: nexus.base, trim: nexus.trim, glow: nexus.accent,
+    ...Object.fromEntries(HUB_DESTINATIONS.map(d => ['accent-' + d.id, d.accent])),
+  } as Record<HubMaterial, string>
+  const { apothem: a, wallHeight: H, wallThickness: T, doorWidth: W, doorHeight: D } = HUB
+  const sideLength = 2 * a * Math.tan(Math.PI / HUB.sides)
+  const parts: HubPart[] = []
+  const portals: HubPortal[] = []
+  const bySide = new Map(HUB_DESTINATIONS.map(d => [HUB_SIDES[d.id], d] as const))
+  for (let side = 0; side < HUB.sides; side++) {
+    const yaw = sideYaw(side)
+    const rot: Vec3 = [0, round(yaw), 0]
+    const wallRadial = a + T / 2
+    const destination = bySide.get(side)
+    // Corner pillar at the vertex between this side and the next hides the mitre gap.
+    const vertexYaw = yaw + Math.PI / HUB.sides
+    parts.push({ shape: 'cylinder', size: [0.7, H + 0.2, 0.7], position: along(vertexYaw, a / Math.cos(Math.PI / HUB.sides) + 0.05, 0, (H + 0.2) / 2), material: 'trim', collision: true })
+    if (!destination) {
+      parts.push({ shape: 'box', size: [round(sideLength), H, T], position: along(yaw, wallRadial, 0, H / 2), rotation: rot, material: 'wall', collision: true })
+      // A low glowing band on the plain wall behind the spawn.
+      parts.push({ shape: 'box', size: [round(sideLength - 0.8), 0.08, 0.06], position: along(yaw, a - 0.03, 0, 1.1), rotation: rot, material: 'glow', collision: false })
+      continue
+    }
+    const segment = (sideLength - W) / 2
+    for (const s of [-1, 1]) {
+      parts.push({ shape: 'box', size: [round(segment), H, T], position: along(yaw, wallRadial, s * (W / 2 + segment / 2), H / 2), rotation: rot, material: 'wall', collision: true })
+    }
+    parts.push({ shape: 'box', size: [W, round(H - D), T], position: along(yaw, wallRadial, 0, D + (H - D) / 2), rotation: rot, material: 'wall', collision: true })
+    const accent = ('accent-' + destination.id) as HubMaterial
+    // Door frame and a guide line on the floor from the core to the doorway.
+    for (const s of [-1, 1]) {
+      parts.push({ shape: 'box', size: [0.18, D + 0.18, 0.42], position: along(yaw, a - 0.05, s * (W / 2 + 0.09), (D + 0.18) / 2), rotation: rot, material: accent, collision: false })
+    }
+    parts.push({ shape: 'box', size: [W + 0.36, 0.18, 0.42], position: along(yaw, a - 0.05, 0, D + 0.09), rotation: rot, material: accent, collision: false })
+    const lineStart = HUB.daisRadius + 0.1, lineEnd = a - 0.35
+    parts.push({ shape: 'box', size: [0.14, 0.02, round(lineEnd - lineStart)], position: along(yaw, (lineStart + lineEnd) / 2, 0, 0.012), rotation: rot, material: accent, collision: false })
+    portals.push({
+      destination, yaw: round(yaw),
+      membrane: along(yaw, wallRadial, 0, D / 2), membraneSize: [W, D],
+      sign: along(yaw, a - 0.02, 0, D + 0.18 + (H - D - 0.18) / 2), signSize: [2.6, 0.64],
+    })
+  }
+  // The central core: a low dais, a console pillar with the seed orb, and a halo ring.
+  parts.push({ shape: 'cylinder', size: [HUB.daisRadius * 2, 0.08, HUB.daisRadius * 2], position: [HUB.center[0], 0.04, HUB.center[2]], material: 'trim', collision: false })
+  parts.push({ shape: 'cylinder', size: [HUB.daisRadius * 2 - 0.5, 0.02, HUB.daisRadius * 2 - 0.5], position: [HUB.center[0], 0.09, HUB.center[2]], material: 'wall', collision: false })
+  parts.push({ shape: 'cylinder', size: [0.7, 0.95, 1], position: [HUB.center[0], 0.475, HUB.center[2]], material: 'wall', collision: true })
+  parts.push({ shape: 'torus', size: [0.82, 0.06, 0], position: [HUB.center[0], 0.96, HUB.center[2]], material: 'glow', collision: false })
+  parts.push({ shape: 'sphere', size: [0.6, 0.6, 0.6], position: [HUB.center[0], 1.35, HUB.center[2]], material: 'glow', collision: false })
+  parts.push({ shape: 'torus', size: [2.3, 0.07, 0], position: [HUB.center[0], 2.45, HUB.center[2]], material: 'trim', collision: false })
+  // A trim band along the top of every wall.
+  for (let side = 0; side < HUB.sides; side++) {
+    const yaw = sideYaw(side)
+    parts.push({ shape: 'box', size: [round(sideLength), 0.16, 0.5], position: along(yaw, a + 0.1, 0, H - 0.08), rotation: [0, round(yaw), 0], material: 'trim', collision: false })
+  }
+  return {
+    colors, parts, portals,
+    floor: { radius: round(a / Math.cos(Math.PI / HUB.sides)), tessellation: HUB.sides, yaw: round(Math.PI / HUB.sides) },
+    title: { position: [HUB.center[0], 3.3, HUB.center[2]], size: [3.8, 0.95] },
+  }
+}
+
+/** Orbiting markers on the halo ring, one per destination, at a given spin angle. */
+export function hubOrbit(angle: number): { destination: HubDestinationId; position: Vec3 }[] {
+  return HUB_DESTINATIONS.map((d, i) => {
+    const t = angle + i * (2 * Math.PI / HUB_DESTINATIONS.length)
+    return { destination: d.id, position: [round(HUB.center[0] + Math.sin(t) * 1.15), 2.45, round(HUB.center[2] + Math.cos(t) * 1.15)] }
+  })
+}
+
+/** The open portal a visitor at `position` is walking into, if any: inside the doorway width and height, within reach of its plane. */
+export function portalAt(position: Vec3, portals: HubPortal[], reach = HUB.reach): HubDestinationId | undefined {
+  const [cx, , cz] = HUB.center
+  const dx = position[0] - cx, dz = position[2] - cz
+  for (const portal of portals) {
+    if (portal.destination.mode === 'soon') continue
+    const radial = Math.sin(portal.yaw) * dx + Math.cos(portal.yaw) * dz
+    const tangent = Math.cos(portal.yaw) * dx - Math.sin(portal.yaw) * dz
+    if (Math.abs(tangent) > portal.membraneSize[0] / 2) continue
+    if (position[1] > portal.membraneSize[1] + 0.6) continue
+    if (radial >= HUB.apothem + HUB.wallThickness / 2 - reach - 0.32) return portal.destination.id
+  }
+  return undefined
+}
+
+export function hubDestination(id: string): HubDestination | undefined {
+  return HUB_DESTINATIONS.find(d => d.id === id)
+}
