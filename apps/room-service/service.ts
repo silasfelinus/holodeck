@@ -1,5 +1,5 @@
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -43,6 +43,7 @@ type Options = {
   identity: IdentityAdapter
   tls?: { key: Buffer; cert: Buffer }
   ticketMs?: number
+  headsetCodeMs?: number
   sessionMs?: number
   heartbeatMs?: number
   avatarRefreshMs?: number
@@ -113,6 +114,14 @@ export function createRoomService(options: Options) {
     throw new Error('Invalid time limits')
   }
   const tickets = new Map<string, Session>()
+  // Owner direction 2026-12-19: getting into a room from the headset must not
+  // need a session token typed on the Quest keyboard. A device that has
+  // already joined asks for a six-digit code; the headset trades it, once,
+  // within two minutes, for that same Kind Robots token, which it then uses
+  // exactly like a typed one. In memory only, never logged or written.
+  const headsetCodes = new Map<string, { bearer: string; roomId: string; until: number }>()
+  const headsetMs = options.headsetCodeMs ?? 120_000
+  let headsetFailures = { since: 0, count: 0 }
   const peers = new Set<Peer>()
   const voiceMembers = new Set<Peer>()
   const voiceRates = new Map<Peer, { since: number; count: number }>()
@@ -457,6 +466,22 @@ export function createRoomService(options: Options) {
   }
   function expireTickets() {
     for (const [token, s] of tickets) if (s.until <= Date.now()) tickets.delete(token)
+    for (const [code, entry] of headsetCodes) if (entry.until <= Date.now()) headsetCodes.delete(code)
+  }
+  async function redeemHeadsetCode(req: IncomingMessage, res: ServerResponse) {
+    const body = exact(await readBody(req), ['code'])
+    expireTickets()
+    const now = Date.now()
+    if (now - headsetFailures.since > headsetMs) headsetFailures = { since: now, count: 0 }
+    // Ten wrong guesses in a window void every open code: at most ten tries
+    // against a million codes, then the person asks for a new one.
+    if (headsetFailures.count >= 10) { headsetCodes.clear(); respond(res, 429, { error: 'busy' }); return }
+    const code = typeof body.code === 'string' && /^[0-9]{6}$/.test(body.code) ? body.code : ''
+    const entry = code ? headsetCodes.get(code) : undefined
+    if (!entry) { headsetFailures.count++; respond(res, 403, { error: 'forbidden' }); return }
+    headsetCodes.delete(code)
+    res.setHeader('Cache-Control', 'no-store')
+    respond(res, 200, { roomId: entry.roomId, bearer: entry.bearer, expiresAt: entry.until })
   }
   async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = req.url ?? ''
@@ -645,7 +670,12 @@ export function createRoomService(options: Options) {
     // Clients treat 404 as a definitive denial and discard their session.
     if (closing) { respond(res, 503, { error: 'busy' }); return }
     if (req.method !== 'POST') { respond(res, 404, { error: 'not-found' }); return }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|character-identity)$/.exec(url)
+    if (url === '/headset-code') {
+      try { await redeemHeadsetCode(req, res) }
+      catch (error) { if (!res.destroyed) respond(res, httpStatus(error), { error: publicCode(error) }) }
+      return
+    }
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|headset-code|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|character-identity)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -798,6 +828,19 @@ export function createRoomService(options: Options) {
       }
       exact(body, [])
       const current = await store(session).read(roomId, actor.id)
+      if (match![2] === 'headset-code') {
+        // The room read above already proved this account may enter the room.
+        expireTickets()
+        if (headsetCodes.size >= 8) { respond(res, 503, { error: 'busy' }); return }
+        let code = ''
+        for (let i = 0; i < 20 && (!code || headsetCodes.has(code)); i++) code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+        if (headsetCodes.has(code)) { respond(res, 503, { error: 'busy' }); return }
+        const until = Date.now() + headsetMs
+        headsetCodes.set(code, { bearer, roomId, until })
+        res.setHeader('Cache-Control', 'no-store')
+        respond(res, 200, { code, expiresAt: until })
+        return
+      }
       if (match![2] === 'cube-world') {
         if (!cubeWorldRooms.has(roomId)) fail('forbidden', 'Cube World destination not configured')
         respond(res, 200, { destination: 'cube-world', roomId, revision: current.revision })
@@ -1078,6 +1121,7 @@ export function createRoomService(options: Options) {
       clearInterval(heartbeat)
       clearInterval(presence)
       tickets.clear()
+      headsetCodes.clear()
       for (const peer of peers) { peer.session = undefined; peer.socket.terminate() }
       await new Promise<void>(resolve => wss.close(() => resolve()))
       await new Promise<void>(resolve => server.close(() => resolve()))

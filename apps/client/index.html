@@ -26,6 +26,12 @@
           <label>Kind Robots session token <input id="session-token" type="password" required autocomplete="off" /></label>
           <p class="hint">Only enter a token for your own trusted room service. Held in memory, never saved or put in a URL.</p>
           <button type="submit">Join room</button><button id="leave-room" type="button" disabled>Leave room</button>
+          <fieldset class="headset-join"><legend>On the headset</legend>
+            <label>Code from your other device <input id="headset-code" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="123 456" /></label>
+            <button id="headset-code-join" type="button">Join with code</button>
+            <button id="headset-code-make" type="button" disabled>Show a code for the headset</button>
+            <p id="headset-code-status" class="hint" role="status">Joined on your computer? Show a code there, then type it here on the headset. No token needed.</p>
+          </fieldset>
           <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
         </form>
       </details>
