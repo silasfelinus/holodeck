@@ -949,7 +949,9 @@ async function start() {
     hub.setMediaJoined(!!current)
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
-    const here = scene.activeCamera?.globalPosition
+    // The camera's own position: its derived world position reads as the
+    // origin, which is inside the Media Room, until a first frame has rendered.
+    const here = scene.activeCamera?.position
     const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
     hub.update(here, true, engine.getDeltaTime())

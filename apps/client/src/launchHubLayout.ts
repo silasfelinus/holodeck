@@ -195,7 +195,8 @@ export function portalAt(position: Vec3, portals: HubPortal[], reach = HUB.reach
     const tangent = Math.cos(portal.yaw) * dx - Math.sin(portal.yaw) * dz
     if (Math.abs(tangent) > portal.membraneSize[0] / 2) continue
     if (position[1] > portal.membraneSize[1] + 0.6) continue
-    if (radial >= HUB.apothem + HUB.wallThickness / 2 - reach - 0.32) return portal.destination.id
+    // From the approach inside the hall to just past the wall: not the room beyond it.
+    if (radial >= HUB.apothem + HUB.wallThickness / 2 - reach - 0.32 && radial <= HUB.apothem + HUB.wallThickness + 0.5) return portal.destination.id
   }
   return undefined
 }

@@ -59,6 +59,9 @@ test('the doorway between the hub and the Media Room is open and walkable', () =
   assert.ok(wing.floor.width >= MEDIA_WING.maxX - MEDIA_WING.minX && wing.floor.center[2] + wing.floor.depth / 2 >= MEDIA_WING.maxZ)
   // Walking through still reports the doorway, so the page can offer sign-in.
   assert.equal(portalAt([0, 1.65, HUB.center[2] + HUB.apothem - 0.5], hub.portals), 'media-room')
+  // Standing inside the Media Room, at its entrance or at the screen, is not walking into the doorway.
+  assert.equal(portalAt([0, 1.65, -4], hub.portals), undefined)
+  assert.equal(portalAt([0, 0, 0], hub.portals), undefined)
 })
 
 test('the wing is closed on every other side', () => {
