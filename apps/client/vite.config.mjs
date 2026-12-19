@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 
 // Dev only: the room reads Kind Robots' public, credential-free 3D catalog
@@ -5,8 +6,16 @@ import { defineConfig } from 'vite'
 // Only the read-only catalog routes (list, original, runtime version) are forwarded; cookies are stripped.
 const KR_ORIGIN = 'https://kindrobots.org'
 
+// Private deployment (tools/holodeck-up.mjs): serve over the host's own
+// trusted certificate and accept its tailnet name. Unset in local dev and CI.
+const { HOLODECK_TLS_KEY, HOLODECK_TLS_CERT, HOLODECK_CLIENT_HOST } = process.env
+const secure = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
+  ? { https: { key: readFileSync(HOLODECK_TLS_KEY), cert: readFileSync(HOLODECK_TLS_CERT) } } : {}
+
 export default defineConfig({
   server: {
+    ...secure,
+    ...(HOLODECK_CLIENT_HOST ? { allowedHosts: [HOLODECK_CLIENT_HOST] } : {}),
     proxy: {
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,

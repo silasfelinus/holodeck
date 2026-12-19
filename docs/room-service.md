@@ -25,6 +25,26 @@ actual Ferngrotto root and headset reachability are deployment/playtest checks,
 not asserted by CI. Back up committed snapshots; stop with SIGINT/SIGTERM.
 Restart invalidates all tickets and sessions but preserves room versions.
 
+### One-command private deployment (Tailscale)
+
+Media needs TLS, and playback cookies are same-site, so the client and the
+room service must share one trusted HTTPS host. On a machine signed in to
+Tailscale (MagicDNS and HTTPS Certificates enabled for the tailnet):
+
+```
+node tools/holodeck-up.mjs --media D:\holodeck-media
+node tools/holodeck-up.mjs room --media D:\holodeck-media
+```
+
+`up` gets the machine's own Tailscale certificate, installs dependencies if
+missing, writes a pm2 file and starts `holodeck-room` and `holodeck-client`
+on the machine's tailnet name, bound to its Tailscale address only. Rooms are
+stored in `holodeck-rooms` next to the media folder (local disk; move durable
+rooms to Alexandria with `--rooms`). `room` asks for your Kind Robots session
+token, hidden and never stored, and creates one private room for the accounts
+in the media config, then prints what to enter in the join form. Devices need
+to be on the tailnet to reach it. Not covered by CI.
+
 ### Recovering a hand-started service (Windows)
 
 If the service was started by hand and the command is lost, read the settings

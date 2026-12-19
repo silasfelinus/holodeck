@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+// Bring Holodeck up on a private Tailscale host, and create its first room.
+//
+//   node tools/holodeck-up.mjs --media D:\holodeck-media
+//   node tools/holodeck-up.mjs room --media D:\holodeck-media
+//
+// "up" needs no credentials. It gets this machine's own Tailscale HTTPS
+// certificate, installs dependencies if missing, and runs the room service
+// and the client under pm2, both on the machine's tailnet name and bound to
+// its Tailscale address only (never a public or LAN-wide listener). Media is
+// refused without TLS, and playback cookies are same-site, so both must share
+// one trusted HTTPS host.
+//
+// "room" asks for your Kind Robots session token (hidden, never stored) and
+// creates one private room for the accounts in the media config.
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const KR = 'https://kindrobots.org'
+
+export function parseUp(argv) {
+  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173 }
+  const rest = [...argv]
+  if (rest[0] === 'room' || rest[0] === 'up') options.command = rest.shift()
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i], value = rest[i + 1]
+    if (!['--media', '--rooms', '--port', '--client-port'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    options[flag.slice(2)] = flag.endsWith('port') ? Number(value) : value
+  }
+  if (!options.media || !isAbsolute(options.media)) throw new Error('--media must be the absolute folder media-provision wrote (e.g. D:\\holodeck-media)')
+  for (const name of ['port', 'client-port']) if (!Number.isSafeInteger(options[name]) || options[name] < 1024 || options[name] > 65535) throw new Error('--' + name + ' must be 1024-65535')
+  if (options.port === options['client-port']) throw new Error('The room service and client need different ports')
+  options.rooms ??= join(dirname(options.media), 'holodeck-rooms')
+  if (!isAbsolute(options.rooms)) throw new Error('--rooms must be an absolute folder')
+  return options
+}
+
+/** This machine's tailnet name and address, from `tailscale status --json`. */
+export function tailnetIdentity(status) {
+  const self = status?.Self
+  const name = typeof self?.DNSName === 'string' ? self.DNSName.replace(/\.$/, '').toLowerCase() : ''
+  const ip = Array.isArray(self?.TailscaleIPs) ? self.TailscaleIPs.find(value => /^\d+\.\d+\.\d+\.\d+$/.test(value)) : undefined
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/.test(name) || !ip) throw new Error('Tailscale is not signed in on this machine, or MagicDNS is off')
+  return { name, ip }
+}
+
+/** pm2 file for the room service and the client. Paths only, no secrets. */
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert }) {
+  const text = value => JSON.stringify(value)
+  const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
+  const apps = [
+    { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
+      env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: 'https://' + name + ':' + clientPort, HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
+        HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key') } },
+    { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['--host', ip, '--port', String(clientPort), '--strictPort'],
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name } },
+  ]
+  return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
+}
+
+/** First Kind Robots location a room may be anchored to. */
+export function pickLocation(rows) {
+  return (Array.isArray(rows) ? rows : []).find(row => row && Number.isSafeInteger(row.id) && row.id > 0 &&
+    row.dreamType === 'LOCATION' && row.isActive === true && row.isMature === false)
+}
+
+/** Room draft: an empty lit room for the media screen, owned by the creator. */
+export function roomDraft(roomId, locationId, ownerId, viewers) {
+  return { schemaVersion: 1, roomId, locationId, name: 'Holodeck Media', access: { ownerId, editors: [], viewers: viewers.filter(id => id !== ownerId) },
+    scene: { spawn: { position: [0, 1.65, 4], rotation: [0, 0, 0, 1] }, environment: { background: '#1a1424', ambient: 0.7 },
+      lights: [{ id: 'lamp', position: [0, 3, 1], color: '#ffe9c4', intensity: 1 }], objects: [] } }
+}
+
+function run(command, args, options = {}) {
+  // Windows resolves npm, pm2 and tailscale through the shell (.cmd shims).
+  const windows = process.platform === 'win32'
+  const quoted = windows ? args.map(arg => /[\s"]/.test(arg) ? '"' + arg.replace(/"/g, '\\"') + '"' : arg) : args
+  const result = spawnSync(command, quoted, { encoding: 'utf8', shell: windows, ...options })
+  return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
+}
+
+function tailscale(args) {
+  const first = run('tailscale', args)
+  const fallback = 'C:\\Program Files\\Tailscale\\tailscale.exe'
+  if (first.ok || process.platform !== 'win32' || !existsSync(fallback)) return first
+  const result = spawnSync(fallback, args, { encoding: 'utf8' })
+  return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
+}
+
+async function up(options) {
+  for (const file of ['media-config.json', 'media-id.key']) if (!existsSync(join(options.media, file)))
+    throw new Error(file + ' is not in ' + options.media + '; run tools/media-provision.mjs first')
+  const status = tailscale(['status', '--json'])
+  if (!status.ok) throw new Error('Could not run tailscale: ' + status.out.trim().split('\n')[0])
+  const { name, ip } = tailnetIdentity(JSON.parse(status.out))
+  console.log('This machine on the tailnet: ' + name + ' (' + ip + ')')
+
+  const tls = join(options.media, 'tls')
+  await mkdir(tls, { recursive: true })
+  const key = join(tls, 'holodeck.key'), cert = join(tls, 'holodeck.crt')
+  const issued = tailscale(['cert', '--cert-file', cert, '--key-file', key, name])
+  if (!issued.ok || !existsSync(key) || !existsSync(cert)) throw new Error('Tailscale would not issue a certificate for ' + name + ':\n' + issued.out.trim() +
+    '\nIf it says HTTPS is not enabled: Tailscale admin console > DNS > enable MagicDNS and HTTPS Certificates, then rerun.')
+  console.log('Trusted certificate ready for ' + name)
+
+  for (const [app, probe] of [['client', join('@babylonjs', 'loaders')], ['room-service', 'ws']]) {
+    if (existsSync(join(repo, 'apps', app, 'node_modules', probe))) continue
+    console.log('Installing ' + app + ' dependencies…')
+    const installed = run('npm', ['--prefix', join(repo, 'apps', app), 'ci', '--no-audit', '--no-fund'])
+    if (!installed.ok) throw new Error('npm ci failed for ' + app + ':\n' + installed.out.trim().split('\n').slice(-8).join('\n'))
+  }
+
+  await mkdir(options.rooms, { recursive: true })
+  const file = join(options.media, 'holodeck.config.cjs')
+  await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
+    rooms: options.rooms, media: options.media, key, cert }))
+  const started = run('pm2', ['startOrRestart', file, '--update-env'])
+  if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
+  run('pm2', ['save'])
+
+  const room = 'https://' + name + ':' + options.port, client = 'https://' + name + ':' + options['client-port']
+  let healthy = false
+  for (let attempt = 0; attempt < 30 && !healthy; attempt++) {
+    await new Promise(done => setTimeout(done, 2000))
+    healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
+  }
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ name, room, client }, null, 2) + '\n')
+  if (!healthy) {
+    console.log('The room service did not answer at ' + room + '. Last log lines:')
+    console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
+    console.log('If it says the media configuration is invalid, pm2 probably cannot see the Alexandria shares.\n' +
+      'Save the share login for every session of this Windows account, then rerun this tool:\n  cmdkey /add:<share host> /user:<share user> /pass')
+    process.exitCode = 1
+    return
+  }
+  console.log('Room service: ' + room + '  (healthy; indexing media in the background)')
+  console.log('Client:       ' + client)
+  console.log('Next, create the room: node tools/holodeck-up.mjs room --media ' + options.media)
+}
+
+function hidden(question) {
+  return new Promise((done, fail) => {
+    const input = process.stdin
+    if (!input.isTTY) { fail(new Error('Run this in a terminal so the token can be typed or pasted unseen')); return }
+    process.stdout.write(question)
+    let text = ''
+    input.setRawMode(true); input.resume(); input.setEncoding('utf8')
+    const onData = chunk => {
+      for (const char of chunk) {
+        if (char === '\r' || char === '\n') { input.setRawMode(false); input.pause(); input.off('data', onData); process.stdout.write('\n'); done(text); return }
+        if (char === '\u0003') { input.setRawMode(false); process.stdout.write('\n'); process.exit(130) }
+        if (char === '\u007f' || char === '\b') text = text.slice(0, -1)
+        else if (char >= ' ') text += char
+      }
+    }
+    input.on('data', onData)
+  })
+}
+
+async function room(options) {
+  const state = JSON.parse(await readFile(join(options.media, 'holodeck-up.json'), 'utf8').catch(() => { throw new Error('Run "up" first') }))
+  if (state.roomId) { console.log('Room already created.\n  Trusted room service: ' + state.room + '\n  Room UUID:            ' + state.roomId + '\n  Open:                 ' + state.client); return }
+  console.log('Your Kind Robots session token: sign in at kindrobots.org, open the browser console and run  copy(localStorage.token)')
+  const token = (await hidden('Paste the token (hidden), then Enter: ')).trim().replace(/^"+|"+$/g, '')
+  if (token.split('.').length !== 3) throw new Error('That does not look like a Kind Robots session token')
+  const kr = async path => {
+    const res = await fetch(KR + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) })
+    const body = res.ok ? await res.json().catch(() => null) : null
+    return body?.success === true ? body.data : null
+  }
+  const me = await kr('/api/users/me')
+  if (!Number.isSafeInteger(me?.id)) throw new Error('Kind Robots did not accept that token')
+  const location = pickLocation(await kr('/api/dreams?dreamType=LOCATION&take=50'))
+  if (!location) throw new Error('No active, non-mature Kind Robots location was found to anchor the room to')
+  const config = JSON.parse(await readFile(join(options.media, 'media-config.json'), 'utf8'))
+  const viewers = [...new Set(config.roots.flatMap(row => row.id === 'movies' || row.id === 'pictures' ? row.allowedUserIds : []))]
+  const roomId = randomUUID()
+  const res = await fetch(state.room + '/rooms', { method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { Authorization: 'Bearer ' + token, Origin: state.client, 'Content-Type': 'application/json' },
+    body: JSON.stringify(roomDraft(roomId, location.id, me.id, viewers)) })
+  const body = await res.json().catch(() => ({}))
+  if (res.status !== 201) throw new Error('The room service refused to create the room (' + res.status + ' ' + (body.error ?? '') + '). Creating a room needs a Kind Robots admin account.')
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...state, roomId }, null, 2) + '\n')
+  console.log('Room created at "' + (location.title ?? location.name ?? 'location ' + location.id) + '".')
+  console.log('Open ' + state.client + ' on a device on your tailnet, expand "Join private room" and enter:')
+  console.log('  Trusted room service: ' + state.room)
+  console.log('  Room UUID:            ' + roomId)
+  console.log('  Kind Robots session token: the same token')
+  console.log('Then press the Holodeck Media button.')
+}
+
+async function main() {
+  const options = parseUp(process.argv.slice(2))
+  await (options.command === 'room' ? room(options) : up(options))
+}
+
+if (process.argv[1]?.endsWith('holodeck-up.mjs')) main().catch(error => { console.error('holodeck-up: ' + (error instanceof Error ? error.message : error)); process.exitCode = 1 })
