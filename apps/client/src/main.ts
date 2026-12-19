@@ -1,3 +1,6 @@
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
+import type { AssetContainer } from '@babylonjs/core'
+import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -415,10 +418,52 @@ async function start() {
   }
   let manifestationPanel: ManifestationPanel | undefined
   let artCollections: ArtCollectionPanel | undefined
+  const placedMeshContainers: AssetContainer[] = []
+  async function loadSharedMesh(snapshot: Snapshot, obj: Snapshot['scene']['objects'][number], proxy: import('@babylonjs/core').AbstractMesh) {
+    const ref = obj.asset && parseMeshReference(obj.asset)
+    if (!ref) return
+    try {
+      const bytes = await connection.readRoomMesh(obj.id, snapshot.revision)
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+      if (current !== snapshot || digest !== ref.sha256) return
+      const container = await LoadAssetContainerAsync(bytes, scene, { pluginExtension: '.glb', name: 'room-mesh.glb' })
+      if (current !== snapshot || proxy.isDisposed()) { container.dispose(); return }
+      const roots = container.meshes.filter(m => !m.parent)
+      if (!roots.length) { container.dispose(); return }
+      // Normalize the source model around its centre and floor, then apply
+      // the room object's authoritative transform through the proxy.
+      container.addAllToScene()
+      let min = new Vector3(Infinity, Infinity, Infinity)
+      let max = new Vector3(-Infinity, -Infinity, -Infinity)
+      for (const root of roots) {
+        root.computeWorldMatrix(true)
+        const bounds = root.getHierarchyBoundingVectors(true)
+        min = Vector3.Minimize(min, bounds.min); max = Vector3.Maximize(max, bounds.max)
+      }
+      const size = max.subtract(min)
+      const largest = Math.max(size.x, size.y, size.z)
+      if (!Number.isFinite(largest) || largest <= 0) { container.dispose(); return }
+      const scale = 1 / largest
+      const centre = min.add(max).scale(0.5)
+      for (const root of roots) {
+        root.scaling.scaleInPlace(scale)
+        root.position.scaleInPlace(scale).subtractInPlace(new Vector3(centre.x, min.y, centre.z).scale(scale))
+        root.parent = proxy
+      }
+      for (const mesh of container.meshes) {
+        mesh.checkCollisions = false
+        mesh.isPickable = true
+        mesh.metadata = { roomObjectId: obj.id }
+      }
+      proxy.visibility = 0
+      placedMeshContainers.push(container)
+    } catch { /* Fail closed: keep the honest room proxy. */ }
+  }
   function renderShared(snapshot: Snapshot | null) {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     artCollections?.setRoom(snapshot?.revision ?? 0)
     toolkit.setArtRoom(snapshot?.revision ?? 0)
+    toolkit.setMeshRoom(snapshot?.revision ?? 0)
     const previous = current
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
@@ -438,6 +483,7 @@ async function start() {
     characterPreviews.length = 0
     canvas.dataset.characterPreviews = '0'
     canvas.dataset.characterMotion = '0'
+    for (const container of placedMeshContainers.splice(0)) container.dispose()
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -472,7 +518,7 @@ async function start() {
       lights.push(point)
     }
     for (const obj of data.objects) {
-      // Catalog delivery is not implemented yet; always use honest local proxies.
+      // Keep a pickable proxy until the exact authorized runtime mesh loads.
       const mesh = obj.kind === 'character'
         ? MeshBuilder.CreateCapsule('placeholder-' + obj.id, { height: 1.6, radius: 0.3 }, scene)
         : MeshBuilder.CreateBox('placeholder-' + obj.id, { size: 0.6 }, scene)
@@ -484,6 +530,7 @@ async function start() {
       mesh.material = mat
       meshes.push(mesh)
       sharedMaterials.push(mat)
+      if (obj.kind === 'prop' && obj.asset) void loadSharedMesh(snapshot, obj, mesh)
       if (obj.kind === 'character') {
         // Generic preview, not the character's real rig or an inferred identity.
         // The invisible authoritative capsule remains enabled, pickable and
@@ -518,7 +565,7 @@ async function start() {
     if (first) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
-    legend.textContent += ' / ' + meshes.length + ' placeholders'
+    legend.textContent += ' / ' + meshes.length + ' objects'
   }
   const sorter = document.querySelector<HTMLButtonElement>('#art-sorter')!
   let sorterCheck = 0
@@ -582,6 +629,7 @@ async function start() {
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
+  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice) })
   window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
@@ -684,7 +732,7 @@ async function start() {
   // Only the authoritative room server commits a destination.
   function handlePlacementPick(hit: import('@babylonjs/core').PickingInfo | null | undefined) {
     if (!current || !hit?.hit || !hit.pickedMesh) return
-    const obj = current.scene.objects.find(o => hit.pickedMesh?.name === 'placeholder-' + o.id &&
+    const obj = current.scene.objects.find(o => (hit.pickedMesh?.name === 'placeholder-' + o.id || hit.pickedMesh?.metadata?.roomObjectId === o.id) &&
       o.interaction === 'move')
     if (obj) {
       connection.stopCharacterWalk()

@@ -25,7 +25,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'assets'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -136,10 +136,10 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
+export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
@@ -161,6 +161,15 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 404, 224, 56)) return 'library'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
+    return null
+  }
+  if (page === 'objects' && assetsAvailable && inside(510, 155, 226, 50)) return 'assets'
+  if (page === 'assets') {
+    if (inside(32, 220, 704, 56)) return 'asset-refresh'
+    if (inside(32, 286, 344, 60)) return 'asset-prev'
+    if (inside(392, 286, 344, 60)) return 'asset-next'
+    if (inside(32, 356, 704, 60)) return 'asset-place'
+    if (inside(32, 435, 704, 42)) return 'objects'
     return null
   }
   if (page === 'artwork') {

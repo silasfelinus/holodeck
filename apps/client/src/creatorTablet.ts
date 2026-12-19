@@ -1,3 +1,4 @@
+import type { MeshChoice } from '../../../packages/scene-protocol/mesh-catalog'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import {
   Color3,
@@ -32,6 +33,47 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
+  let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string> } | undefined
+  let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
+  let meshItems: MeshChoice[] = []
+  let meshStatus = 'Approved runtime meshes'
+  let meshAbort: AbortController | undefined
+  function setMeshRoom(revision: number) {
+    if (revision === meshRoom) return
+    meshRoom = revision
+    meshAbort?.abort()
+    meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
+    if (!revision) { if (state.page === 'assets') state.page = 'objects'; updateXR(); return }
+    void refreshMeshes()
+  }
+  async function refreshMeshes() {
+    if (!meshRoom || !meshControls) return
+    meshAbort?.abort()
+    const request = new AbortController()
+    meshAbort = request; meshBusy = true; meshStatus = 'Loading approved assets'; updateXR()
+    try {
+      const items = await meshControls.list(request.signal)
+      if (request.signal.aborted) return
+      meshAuthorized = true; meshItems = items; meshIndex = 0
+      meshStatus = items.length ? 'Reviewed headset-ready models' : 'No approved runtime meshes yet'
+    } catch {
+      if (request.signal.aborted) return
+      meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
+      if (state.page === 'assets') state.page = 'objects'
+    } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
+  }
+  async function placeMesh() {
+    const item = meshItems[meshIndex], revision = meshRoom
+    if (!meshAuthorized || meshBusy || !item || !meshControls) return
+    meshBusy = true; meshStatus = 'Placing asset in shared room'; updateXR()
+    try {
+      const id = await meshControls.place(item)
+      if (meshRoom !== revision && meshRoom !== revision + 1) return
+      state.page = 'objects'
+      selectObject(id)
+    } catch { if (meshRoom === revision) meshStatus = 'Placement refused; refresh assets' }
+    finally { if (meshRoom === revision) meshBusy = false; updateXR() }
+  }
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Media station style: a local, per-browser choice (no room or account change).
@@ -257,6 +299,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 64)
         if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 64)
+      } else if (state.page === 'assets') {
+        const item = meshItems[meshIndex]
+        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+        context.fillText(meshStatus, 32, 177, 704)
+        context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
+        context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
+        button('Refresh assets', 32, 220, 704, 56, false, meshBusy)
+        button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+        button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+        button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
+        button('← Objects', 32, 435, 704, 42)
       } else if (state.page === 'artwork') {
         const art = artwork.snapshot
         context.fillStyle = '#a6c5d8'
@@ -470,7 +523,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
         const controls = characters?.snapshot()
-        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, 704)
+        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, meshAuthorized ? 465 : 704)
+        if (meshAuthorized) button('Assets', 510, 155, 226, 50)
         context.fillStyle = '#ffffff'
         context.font = 'bold 40px sans-serif'
         context.fillText(characterCandidateLabel(state.candidate, state.selectedObject, controls), 32, 248, 704)
@@ -621,8 +675,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available) : null
-        if (action === 'artwork') {
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized) : null
+        if (action === 'assets') {
+          if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
+        } else if (action === 'asset-refresh') void refreshMeshes()
+        else if (action === 'asset-prev' || action === 'asset-next') {
+          if (!meshBusy && meshItems.length) meshIndex = (meshIndex + meshItems.length + (action === 'asset-prev' ? -1 : 1)) % meshItems.length
+        } else if (action === 'asset-place') void placeMesh()
+        else if (action === 'artwork') {
           if (artwork.available) state.page = 'artwork'
         } else if (action === 'art-refresh') {
           void artwork.refresh()
@@ -689,6 +749,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
+    connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
+    setMeshRoom,
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },

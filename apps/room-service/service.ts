@@ -1,3 +1,4 @@
+import { meshReference, parseMeshReference } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer as httpServer } from 'node:http'
@@ -5,7 +6,7 @@ import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { SceneStore } from '../../packages/scene-protocol/store.ts'
-import { roomIdentifier, SceneError } from '../../packages/scene-protocol/index.ts'
+import { roomIdentifier, SceneError, parseRevision } from '../../packages/scene-protocol/index.ts'
 import { parseChatSend } from '../../packages/scene-protocol/chat.ts'
 import { parseVoiceCommand, MAX_VOICE_PEERS } from '../../packages/scene-protocol/voice.ts'
 import type { VoiceCommand } from '../../packages/scene-protocol/voice.ts'
@@ -696,7 +697,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|character-identity)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-model|character-identity)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -737,6 +738,64 @@ export function createRoomService(options: Options) {
         })
         // No biography, prompt, voice, media or account details leave this endpoint.
         respond(res, 200, { ...binding, name })
+        return
+      }
+      if (match![2] === 'mesh-catalog') {
+        const cmd = exact(body, ['baseRoomRevision'])
+        const check = async () => serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          return current.revision
+        })
+        const revision = await check()
+        if (!options.identity.meshCatalog) fail('unavailable', 'Mesh catalog unavailable')
+        const items = await options.identity.meshCatalog!(bearer)
+        await check()
+        respond(res, 200, { roomRevision: revision, items })
+        return
+      }
+      if (match![2] === 'mesh-place') {
+        const cmd = exact(body, ['baseRoomRevision', 'id', 'sha256'])
+        if (!actor.admin || !options.identity.meshCatalog) fail('forbidden', 'Admin catalog required')
+        const choices = await options.identity.meshCatalog!(bearer)
+        const choice = choices.find(item => item.id === cmd.id && item.sha256 === cmd.sha256)
+        if (!choice) return fail('not-found', 'Mesh unavailable')
+        const ref = meshReference(choice)
+        const objectId = 'prop-' + randomUUID()
+        await serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          const [x, y, z] = current.scene.spawn.position
+          await db.commit(roomId, { baseRevision: current.revision, name: current.name, access: current.access,
+            scene: { ...current.scene, objects: [...current.scene.objects, { id: objectId, kind: 'prop',
+              asset: ref, characterId: null, collision: false, interaction: 'move',
+              transform: { position: [x, Math.max(-1000, y - 1.5), Math.min(1000, z + 2)], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }] } }, actor.id)
+          leases.invalidate(roomId)
+          await distribute(roomId)
+        })
+        respond(res, 200, { objectId })
+        return
+      }
+      if (match![2] === 'mesh-model') {
+        const cmd = exact(body, ['baseRoomRevision', 'objectId'])
+        const find = async () => serialize(roomId, async () => {
+          const db = await refresh(session)
+          const current = await db.read(roomId, actor.id)
+          if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          const ref = current.scene.objects.find(o => o.id === cmd.objectId)?.asset
+          if (!ref || !parseMeshReference(ref)) return fail('not-found', 'Mesh unavailable')
+          return ref
+        })
+        const ref = await find()
+        if (!options.identity.meshBytes) fail('unavailable', 'Mesh unavailable')
+        const bytes = await options.identity.meshBytes!(ref)
+        await find()
+        res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.byteLength, 'Cache-Control': 'no-store' })
+        res.end(bytes)
         return
       }
       if (match![2] === 'art-collections') {
@@ -1013,7 +1072,11 @@ export function createRoomService(options: Options) {
             snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
           } else if (message?.type === 'commit') {
             const cmd = exact(message, ['type', 'edit'])
-            await db.commit(session.roomId, cmd.edit, session.actor.id)
+            const edit = parseRevision(cmd.edit)
+            if (!session.actor.admin && edit.scene.objects.some(o => o.asset && parseMeshReference(o.asset) &&
+                !current.scene.objects.some(old => old.id === o.id && old.asset?.id === o.asset?.id && old.asset?.revision === o.asset?.revision)))
+              fail('forbidden', 'Admin catalog placement required')
+            await db.commit(session.roomId, edit, session.actor.id)
             leases.invalidate(session.roomId)
             await distribute(session.roomId)
           } else if (message?.type === 'restore') {
