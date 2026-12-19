@@ -4,7 +4,7 @@ import { parseScene, parseSnapshot, SceneError } from '../packages/scene-protoco
 import { SKY_PRESETS, defaultSky, isSkyPreset, parseSky, skySeed } from '../packages/scene-protocol/sky.ts'
 import {
   DEFAULT_SKY_SETTINGS, HUB_SKY, SKY_FADE_MS, SKY_LABELS, SKY_SECTION_SECONDS, SKY_TIERS, SKY_TIME_WRAP, SILENT_DRIVE,
-  SkyFade, SkyQuality, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
+  SkyFade, SkyQuality, bestTier, isPsychedelic, nextSkyPreset, parseSkySettings, resolveSky, roomSkyFrom, skyFrame, startTier,
 } from '../apps/client/src/skyModel.ts'
 import { SKY_FRAGMENT } from '../apps/client/src/skyShader.ts'
 import { tabletActionAt, isSkyTabletAction } from '../apps/client/src/toolkitState.ts'
@@ -141,8 +141,8 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
 })
 
 test('sky detail steps down before the frame rate does, and does not bounce', () => {
-  assert.equal(startTier(false), 0)
-  assert.equal(startTier(true), 2)
+  assert.deepEqual([startTier(false), bestTier(false)], [1, 0], 'a desktop starts one step down and may climb to the top')
+  assert.deepEqual([startTier(true), bestTier(true)], [2, 2])
   for (const [index, tier] of SKY_TIERS.entries()) {
     assert.equal(tier.width, tier.height * 2, 'equirectangular')
     if (index) assert.ok(tier.width * tier.height / tier.every <= SKY_TIERS[index - 1]!.width * SKY_TIERS[index - 1]!.height / SKY_TIERS[index - 1]!.every, 'each step costs no more than the last')
@@ -171,6 +171,17 @@ test('sky detail steps down before the frame rate does, and does not bounce', ()
   assert.equal(quality.update(Number.NaN, 72, 14), false)
   quality.reset(0)
   assert.equal(quality.tier, 0)
+  // Far too slow (a software renderer, say): two steps at once after a second, without the settling pause.
+  const software = new SkyQuality(startTier(false), bestTier(false))
+  let changes = 0
+  for (let t = 0; t < 1100; t += 16) if (software.update(8, 60, 16)) changes++
+  assert.deepEqual([changes, software.tier], [1, 3])
+  for (let t = 0; t < 3000; t += 16) software.update(8, 60, 16)
+  assert.equal(software.tier, SKY_TIERS.length - 1)
+  // A smooth desktop climbs from its start to the best step.
+  const desktop = new SkyQuality(startTier(false), bestTier(false))
+  for (let t = 0; t < 25000; t += 16) desktop.update(60, 60, 16)
+  assert.equal(desktop.tier, 0)
 })
 
 test('one sky eases into the next instead of popping', () => {

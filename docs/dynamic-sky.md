@@ -58,10 +58,12 @@ clock, so the sky never travels over the network.
 The shader is drawn into a small equirectangular texture that a 2,304-triangle
 dome shows, so its cost is the texture size times how often it is redrawn, not
 the headset's resolution. There is no full-screen post-processing pass. A
-headset starts at 1024 × 512 redrawn every second frame; if the frame rate stays
-under 90% of the target (72 FPS in a headset) for a second and a half, the sky
-steps down a level (down to 512 × 256 every fourth frame), and it climbs back
-only after twenty smooth seconds, never above a step that already proved too
-heavy. Desktop starts at 2048 × 1024 every frame.
+headset starts at 1024 × 512 redrawn every second frame and never climbs above
+that; a desktop starts at 1024 × 512 every frame and may climb to 2048 × 1024.
+If the frame rate stays under 90% of the target (72 FPS in a headset) for a
+second and a half, the sky steps down a level; under 60% for a second, it drops
+two levels at once. The lightest level is 256 × 128 redrawn every sixth frame.
+It climbs back only after twenty smooth seconds, never above a step that has
+already proved too heavy. The sky starts drawing once the page has loaded.
 
 Not yet measured on a physical Quest 2 or Quest 3.

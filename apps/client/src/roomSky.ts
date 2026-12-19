@@ -9,7 +9,7 @@ import type { SkySpec } from '../../../packages/scene-protocol/sky'
 import type { Snapshot } from '../../../packages/scene-protocol/index'
 import { SkyDome } from './skyDome'
 import {
-  HUB_SKY, SILENT_DRIVE, SKY_LABELS, SKY_TIERS, SkyFade, SkyQuality, loadSkySettings, resolveSky, roomSkyFrom,
+  HUB_SKY, SILENT_DRIVE, SKY_LABELS, SKY_TIERS, SkyFade, SkyQuality, bestTier, loadSkySettings, resolveSky, roomSkyFrom,
   saveSkySettings, skyFrame, startTier,
 } from './skyModel'
 import type { ResolvedSky, SkyDrive, SkySettings } from './skyModel'
@@ -32,9 +32,11 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   let headset = false
   const dome = new SkyDome(scene)
   const fade = new SkyFade(resolved)
-  const quality = new SkyQuality(startTier(coarse))
+  const quality = new SkyQuality(startTier(coarse), bestTier(coarse))
   const tint: [number, number, number] = [...resolved.tint]
   const listeners = new Set<() => void>()
+  // The sky waits for the page to finish loading, so its first frames never hold up the load.
+  let loaded = document.readyState === 'complete'
   dome.setTier(quality.tier)
 
   function publish() {
@@ -46,12 +48,13 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   function refresh() {
     resolved = resolveSky(room, settings, motion?.matches ?? false)
     fade.target(resolved)
-    dome.setVisible(resolved.visible)
+    dome.setVisible(resolved.visible && loaded)
     publish()
     for (const listener of listeners) listener()
   }
   motion?.addEventListener?.('change', refresh)
-  dome.setVisible(resolved.visible)
+  if (!loaded) window.addEventListener('load', () => { loaded = true; refresh() }, { once: true })
+  dome.setVisible(resolved.visible && loaded)
   publish()
   canvas.dataset.skyReady = 'false'
 
@@ -82,14 +85,14 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
     update(deltaMs: number, fps: number, immersive: boolean) {
       if (immersive !== headset) {
         headset = immersive
-        quality.reset(startTier(immersive || coarse))
+        quality.reset(startTier(immersive || coarse), bestTier(immersive || coarse))
         dome.setTier(quality.tier)
         publish()
       } else if (resolved.visible && !document.hidden && quality.update(fps, immersive ? HEADSET_FPS : SCREEN_FPS, deltaMs)) {
         dome.setTier(quality.tier)
         publish()
       }
-      if (!resolved.visible) return
+      if (!resolved.visible || !loaded) return
       fade.advance(deltaMs)
       const ease = 1 - Math.exp(-Math.min(Math.max(deltaMs, 0), 250) / 600)
       for (let i = 0; i < 3; i++) tint[i] = tint[i]! + (fade.to.tint[i]! - tint[i]!) * ease

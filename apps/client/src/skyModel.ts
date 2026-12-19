@@ -186,28 +186,40 @@ export const SKY_TIERS = [
   { width: 1024, height: 512, every: 2, octaves: 4 },
   { width: 512, height: 256, every: 2, octaves: 3 },
   { width: 512, height: 256, every: 4, octaves: 2 },
+  { width: 256, height: 128, every: 6, octaves: 2 },
 ] as const
-/** A headset starts two steps down from a desktop screen. */
-export function startTier(headset: boolean) { return headset ? 2 : 0 }
+/**
+ * Where the sky starts: one step below the best on a desktop screen (it climbs
+ * after twenty smooth seconds), two steps lower in a headset.
+ */
+export function startTier(headset: boolean) { return headset ? 2 : 1 }
+/** The best step a device may climb to: a headset never goes above where it starts. */
+export function bestTier(headset: boolean) { return headset ? 2 : 0 }
 
 /**
  * Steps sky detail down before the frame rate goes: a second and a half under
- * 90% of the target drops one step. It climbs back only after twenty smooth
- * seconds, and never above a step that has already proved too heavy.
+ * 90% of the target drops one step, and a second under 60% drops two at once.
+ * It climbs back only after twenty smooth seconds, never above `best`, and
+ * never above a step that has already proved too heavy.
  */
 export class SkyQuality {
   tier: number
   private floor: number
   private slowMs = 0
+  private severeMs = 0
   private smoothMs = 0
   private sinceChangeMs = 0
   private climbedAtMs = -Infinity
   private clockMs = 0
-  constructor(start: number) { this.tier = this.floor = clamp(Math.round(start), 0, SKY_TIERS.length - 1) }
-  /** Start again from a new best step, for example when entering or leaving VR. */
-  reset(start: number) {
-    this.tier = this.floor = clamp(Math.round(start), 0, SKY_TIERS.length - 1)
-    this.slowMs = this.smoothMs = this.sinceChangeMs = 0
+  constructor(start: number, best = start) {
+    this.tier = clamp(Math.round(start), 0, SKY_TIERS.length - 1)
+    this.floor = clamp(Math.round(Math.min(best, start)), 0, SKY_TIERS.length - 1)
+  }
+  /** Start again, for example when entering or leaving VR. */
+  reset(start: number, best = start) {
+    this.tier = clamp(Math.round(start), 0, SKY_TIERS.length - 1)
+    this.floor = clamp(Math.round(Math.min(best, start)), 0, SKY_TIERS.length - 1)
+    this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
     this.climbedAtMs = -Infinity
   }
   /** Returns true when the step changed. */
@@ -216,21 +228,30 @@ export class SkyQuality {
     const dt = Math.min(deltaMs, 250)
     this.clockMs += dt
     this.sinceChangeMs += dt
+    const last = SKY_TIERS.length - 1
+    // Far too slow: do not wait out the settling time.
+    this.severeMs = fps < targetFps * 0.6 ? this.severeMs + dt : 0
+    if (this.severeMs >= 1000 && this.tier < last) {
+      if (this.clockMs - this.climbedAtMs < 15000) this.floor = this.tier + 1
+      this.tier = Math.min(last, this.tier + 2)
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
+      return true
+    }
     if (this.sinceChangeMs < 3000) return false
     if (fps < targetFps * 0.9) { this.slowMs += dt; this.smoothMs = 0 }
     else if (fps >= targetFps * 0.97) { this.smoothMs += dt; this.slowMs = Math.max(0, this.slowMs - dt) }
     else { this.slowMs = Math.max(0, this.slowMs - dt); this.smoothMs = 0 }
-    if (this.slowMs >= 1500 && this.tier < SKY_TIERS.length - 1) {
+    if (this.slowMs >= 1500 && this.tier < last) {
       // A step that failed straight after climbing to it is not tried again.
       if (this.clockMs - this.climbedAtMs < 15000) this.floor = this.tier + 1
       this.tier++
-      this.slowMs = this.smoothMs = this.sinceChangeMs = 0
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
       return true
     }
     if (this.smoothMs >= 20000 && this.tier > this.floor) {
       this.tier--
       this.climbedAtMs = this.clockMs
-      this.slowMs = this.smoothMs = this.sinceChangeMs = 0
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
       return true
     }
     return false
