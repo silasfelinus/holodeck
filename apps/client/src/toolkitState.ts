@@ -24,7 +24,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -53,6 +53,33 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
     action === 'playlist-next' || action === 'playlist-refresh' || action === 'playlist-load' ||
     action === 'playlist-replace' || action === 'playlist-name' || action === 'music-search-start'
 }
+// The Holodeck Media library on the tablet: the same folders, photos, films,
+// tracks and 3D models as the desktop browser, five rows at a time.
+export const LIBRARY_ROWS = 5
+export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
+  'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
+export type LibraryTabletState = {
+  available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
+  page: number; pages: number; up: boolean; libraries: number; playing: string
+}
+export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void }
+export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|row-[0-4])$/.test(action)
+}
+// Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
+// play/pause and next for private media. Right B stays hold-to-talk.
+export type QuickMediaAction = 'toggle' | 'next'
+export function quickMediaPresses(before: readonly boolean[], now: readonly boolean[]): QuickMediaAction[] {
+  const out: QuickMediaAction[] = []
+  if (now[0] && !before[0]) out.push('toggle')
+  if (now[1] && !before[1]) out.push('next')
+  return out
+}
+/** Tab bar: five tabs across the 768 px texture. */
+export const TABLET_TABS = [['comfort', 'Comfort'], ['objects', 'Objects'], ['media', 'Media'], ['library', 'Library'], ['looks', 'Looks']] as const
+export const TAB_X = (index: number) => 32 + index * 146
+export const TAB_WIDTH = 132
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
@@ -108,16 +135,23 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
+export type TabletAction = CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
-  if (inside(32, 85, 164, 64)) return 'comfort'
-  if (inside(212, 85, 164, 64)) return 'objects'
-  if (inside(392, 85, 164, 64)) return 'media'
-  if (inside(572, 85, 164, 64)) return 'looks'
+  for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
+  if (page === 'library') {
+    if (inside(32, 158, 150, 50)) return 'lib-library-prev'
+    if (inside(586, 158, 150, 50)) return 'lib-library-next'
+    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
+    if (inside(32, 456, 164, 44)) return 'lib-up'
+    if (inside(212, 456, 164, 44)) return 'lib-page-prev'
+    if (inside(392, 456, 164, 44)) return 'lib-page-next'
+    if (inside(572, 456, 164, 44)) return 'lib-stop'
+    return null
+  }
   if (page === 'artwork') {
     if (inside(32, 220, 704, 56)) return 'art-refresh'
     if (inside(32, 286, 344, 60)) return 'art-previous'
