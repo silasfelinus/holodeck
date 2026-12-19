@@ -40,6 +40,8 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
   const iso = b.length >= 12 && ascii(4, 8) === 'ftyp'
   const brand = ascii(8, 12)
   const ebml = prefix('1a45dfa3')
+  // Text model formats: printable text that does not open like markup.
+  const text = b.length > 0 && !/[^\t\n\r\x20-\x7e]/.test(ascii(0, b.length)) && !/^\s*</.test(ascii(0, b.length))
   switch (ext) {
     case '.png': return prefix('89504e470d0a1a0a') ? 'image/png' : undefined
     case '.jpg': case '.jpeg': return prefix('ffd8ff') ? 'image/jpeg' : undefined
@@ -57,6 +59,12 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     case '.mov': return iso && brand === 'qt  ' ? 'video/quicktime' : undefined
     case '.webm': return ebml && b.includes(Buffer.from('webm')) ? 'video/webm' : undefined
     case '.mkv': return ebml && b.includes(Buffer.from('matroska')) ? 'video/x-matroska' : undefined
+    case '.glb': return ascii(0, 4) === 'glTF' && b.length >= 8 && b.readUInt32LE(4) === 2 ? 'model/gltf-binary' : undefined
+    case '.gltf': return text && /^\s*\{/.test(ascii(0, b.length)) ? 'model/gltf+json' : undefined
+    case '.obj': return text ? 'model/obj' : undefined
+    // Binary STL has a free-form 80-byte header; reject only markup-like text.
+    case '.fbx': return ascii(0, 18) === 'Kaydara FBX Binary' || /^\s*; FBX/.test(ascii(0, b.length)) ? 'model/x-fbx' : undefined
+    case '.stl': return b.length >= 5 && !/^\s*</.test(ascii(0, b.length)) ? 'model/stl' : undefined
     default: return undefined
   }
 }

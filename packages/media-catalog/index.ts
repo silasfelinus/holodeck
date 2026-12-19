@@ -24,7 +24,7 @@ export const defaultMediaLibraries = [
   { id: 'personal', label: 'Personal media', alexandriaRoot: '/mnt/user/personal' },
 ] as const
 
-type Kind = 'audio' | 'video' | 'image'
+type Kind = 'audio' | 'video' | 'image' | 'model'
 type RootConfig = {
   id: string
   label: string
@@ -59,11 +59,14 @@ const formats: Record<string, Kind> = {
   '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video',
   '.jpg': 'image', '.jpeg': 'image', '.png': 'image', '.webp': 'image',
   '.avif': 'image', '.gif': 'image',
+  // 3D models the client's Babylon loaders read from bytes alone. A .gltf
+  // with external .bin or texture files is listed but may not load.
+  '.glb': 'model', '.gltf': 'model', '.obj': 'model', '.stl': 'model', '.fbx': 'model',
 }
 const bytesLimit: Record<Kind, number> = {
-  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2,
+  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, model: 256 * 1024 ** 2,
 }
-const kinds = new Set<Kind>(['audio', 'video', 'image'])
+const kinds = new Set<Kind>(['audio', 'video', 'image', 'model'])
 const safeId = (s: unknown): s is string => typeof s === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(s)
 const opaqueId = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
 const validUser = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
@@ -76,6 +79,20 @@ function deniedName(name: string) {
     /^(?:secrets?|credentials?|tokens?|keys?|config|configs|appdata|node_modules|system volume information|\$recycle\.bin)$/i.test(name)
 }
 function forbidden(): never { throw new MediaAccessError() }
+// Holodeck's private intake stores each staged asset as
+// <sha256>/model.<ext> beside one source-<sha256>.json receipt. Show the
+// asset's original file name from that receipt instead of a hash folder.
+const intakeFolder = /^[0-9a-f]{64}$/
+const intakeModel = /^model\.(?:glb|gltf|obj|stl|fbx)$/i
+const intakeReceipt = /^source-[0-9a-f]{64}\.json$/
+const MAX_INTAKE_RECEIPT = 64 * 1024
+export function intakeDisplayName(receipt: unknown, modelFile: string) {
+  const path = (receipt as { provenance?: { path?: unknown } } | null)?.provenance?.path
+  if (typeof path !== 'string' || path.length > 1024) return undefined
+  const name = path.split(/[\\/]/).pop() ?? ''
+  if (!name || name.length > 200 || deniedName(name) || extname(name).toLowerCase() !== extname(modelFile).toLowerCase()) return undefined
+  return name
+}
 // A filesystem failure on a sidecar reads as denied; anything else (indexing,
 // access) keeps its own meaning.
 function fileDenied(error: unknown): never {
@@ -424,7 +441,7 @@ export class PrivateMediaCatalog {
         finally { const next = waiting.shift(); if (next) next(); else active-- }
       }
       const fail = (error: unknown) => { failed ??= error; throw error }
-      const visit = async (directory: string, entry: Dirent, depth: number, folderId: string) => {
+      const visit = async (directory: string, entry: Dirent, depth: number, folderId: string, intakeName?: string) => {
         if (++visited > this.#maxEntries) fail(new Error('Media catalog exceeds indexing limit'))
         if (deniedName(entry.name) || entry.isSymbolicLink()) return
         const target = join(directory, entry.name)
@@ -447,7 +464,8 @@ export class PrivateMediaCatalog {
             info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) return
         if (!await io(() => verified(target))) return
         const rel = relative(root.canonical, target).split(sep).join('/')
-        items.push({ item: { id: this.#id(root, 'item', rel), kind, name: entry.name,
+        const name = kind === 'model' && intakeName && intakeModel.test(entry.name) ? intakeName : entry.name
+        items.push({ item: { id: this.#id(root, 'item', rel), kind, name,
           folder: folderId, bytes: info.size }, relativePath: rel, directory: relative(root.canonical, directory).split(sep).join('/'),
           dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
       }
@@ -465,7 +483,22 @@ export class PrivateMediaCatalog {
           }
           return rows
         })
-        const results = await Promise.allSettled(entries.map(entry => visit(directory, entry, depth, folderId)))
+        let intakeName: string | undefined
+        const models = entries.filter(entry => entry.isFile() && intakeModel.test(entry.name))
+        const receipts = entries.filter(entry => entry.isFile() && intakeReceipt.test(entry.name))
+        if (folderPath && intakeFolder.test(basename(directory)) && models.length === 1 && receipts.length === 1) {
+          try {
+            const receipt = join(directory, receipts[0]!.name)
+            intakeName = await io(async () => {
+              const info = await lstat(receipt)
+              if (!info.isFile() || info.nlink !== 1 || info.size > MAX_INTAKE_RECEIPT || !await verified(receipt)) return undefined
+              return intakeDisplayName(JSON.parse(await readFile(receipt, 'utf8')), models[0]!.name)
+            })
+          } catch { if (failed) throw failed }
+          const folder = folders.get(folderId)
+          if (intakeName && folder) folder.name = intakeName.slice(0, -extname(intakeName).length) || intakeName
+        }
+        const results = await Promise.allSettled(entries.map(entry => visit(directory, entry, depth, folderId, intakeName)))
         const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult | undefined
         if (rejected) fail(failed ?? rejected.reason)
       }

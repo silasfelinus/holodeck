@@ -31,6 +31,23 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   your Kind Robots account ID: opaque item IDs and display names only, never
   paths or credentials.
 
+- **3D models** (GLB, glTF, OBJ, STL, FBX, up to 256 MiB) are the third
+  private playback type, next to slideshows and films (owner direction
+  2026-12-18: any common format in any folder you have been given). One click
+  loads the model into the room for you alone, across the room from the
+  Mushroom Throne. Anything between 0.2 m and 14 m keeps its real size in
+  meters; millimetre CAD files and tiny unit models are fitted to about 1.6 m.
+  The now-playing strip shows the triangle count, and Stop removes it. Bytes
+  come through the same authorized range reads as photo thumbnails; nothing is
+  shared with the room or kept. A .gltf whose buffers or textures are separate
+  files is listed but will not open; convert it to .glb. USD, Blender and
+  Unreal packages are not opened here; they go through the import lane
+  (docs/unreal-import.md).
+- Holodeck's private intake stores each staged asset as `<sha256>/model.glb`
+  beside one `source-<sha256>.json` receipt. The browser shows the original
+  file name from that receipt (for example *nexus-lounge*) in place of the
+  hash folder.
+
 Shared (room) sessions are unchanged; while one is active the browser asks you
 to leave it before starting private viewing.
 
@@ -45,7 +62,8 @@ node tools/media-provision.mjs --out D:\holodeck-media --users <your KR user id>
 ```
 
 Over Tailscale pass `--share \\100.89.251.10\pc`. By default it looks under `\\192.168.7.172\pc` for `movies`, `tv`,
-`musicvideos`, `pictures`, `kindrobots\images` and `music` (owner direction
+`musicvideos`, `pictures`, `kindrobots\images`, `kindrobots\3d-assets` (3D
+assets, which holds the house kit) and `music` (owner direction
 2026-12-16: selective general roots, not all of `pc` or `personal`). Folders
 it cannot find are skipped and listed. Use `--share` for another base and
 `--only movies,tv,pictures` to pick libraries. It:

@@ -27,7 +27,7 @@ test('config lists only reachable Alexandria folders as reviewed general librari
   const { config, skipped } = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share']), async p => present.has(p))
   assert.deepEqual(config.roots.map(r => [r.id, r.label, r.kinds[0]]), [['movies', 'Movies', 'video'], ['artwork', 'Kind Robots art', 'image']])
   assert.ok(config.roots.every(r => r.enabled && r.classification === 'reviewed-general' && r.allowedUserIds.join() === '7'))
-  assert.deepEqual(skipped, ['Television', 'Music videos', 'Photos', 'Music'])
+  assert.deepEqual(skipped, ['Television', 'Music videos', 'Photos', '3D assets', 'Music'])
 })
 
 test('provisions config and key once, validates with the room service loader and counts items', async () => {
@@ -48,7 +48,7 @@ test('provisions config and key once, validates with the room service loader and
     assert.match(first.stdout, /Movies\s+1 video/, 'the sensual genre is its own library, not part of Movies')
     assert.match(first.stdout, /Separate adult genre libraries: Movies · Sensual/)
     assert.match(first.stdout, /Not using radarr: no radarr config found/)
-    assert.match(first.stdout, /Not found, skipped: Television, Music videos, Kind Robots art, Music/)
+    assert.match(first.stdout, /Not found, skipped: Television, Music videos, Kind Robots art, 3D assets, Music/)
     const key = await readFile(join(out, 'media-id.key'))
     assert.equal(key.length, 32)
     const config = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8'))
