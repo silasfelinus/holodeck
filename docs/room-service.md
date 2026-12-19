@@ -33,8 +33,9 @@ Tailscale (MagicDNS and HTTPS Certificates enabled for the tailnet):
 
 ```
 node tools/holodeck-up.mjs --media D:\holodeck-media
-node tools/holodeck-up.mjs room --media D:\holodeck-media
 ```
+
+That is the whole setup, and the same command after every pull.
 
 `up` gets the machine's own Tailscale certificate, installs dependencies if
 missing, writes a pm2 file and starts `holodeck-room` and `holodeck-client`
@@ -42,8 +43,11 @@ on the machine's tailnet name, bound to its Tailscale address only. Rooms are
 stored in `holodeck-rooms` next to the media folder (local disk; move durable
 rooms to Alexandria with `--rooms`). `room` asks for your Kind Robots session
 token, hidden and never stored, and creates one private room for the accounts
-in the media config, then prints what to enter in the join form. Devices need
-to be on the tailnet to reach it. Not covered by CI.
+in the media config, then prints what to enter in the join form. You no longer
+need it: the first admin **Sign in with Kind Robots** in the client makes the
+same room (POST /rooms/ensure) when that admin owns none. Rerunning `up` keeps
+a room made earlier. Devices need to be on the tailnet to reach it. Not covered
+by CI.
 
 ### Recovering a hand-started service (Windows)
 
@@ -69,6 +73,11 @@ switch-over command. Not covered by CI (Windows only).
 - POST /rooms/list with an empty JSON object, same bearer and Origin returns
   the caller's rooms for the join picker: room ID, name and role only, no
   scene, ACL, history or catalog lookup. Non-members get an empty list.
+- POST /rooms/ensure with an empty JSON object, same bearer and Origin. ADMIN
+  only. Returns the caller's first owned room (200), or creates "Holodeck
+  Media" anchored to their first active non-mature Kind Robots location, with
+  the Movies and Photos accounts as viewers (201). One room per admin, even
+  when two sign-ins race.
 - POST /rooms/:uuid/ticket with an empty JSON object, same bearer and Origin
   checks active ADMIN/FAMILY role, current room membership and reference
   access. Returns a random single-use ticket and expiration (60 seconds).

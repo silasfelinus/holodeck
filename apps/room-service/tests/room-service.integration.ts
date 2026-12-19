@@ -46,6 +46,10 @@ const mockFetch: typeof fetch = async (input, init) => {
       hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
   } })
   if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, name: 'Fixture character', isActive: true, isMature: false, personality: 'Private fixture' } })
+  if (url.pathname === '/api/dreams' && url.searchParams.get('dreamType') === 'LOCATION') return Response.json({ success: true, data: [
+    { id: 41, dreamType: 'LOCATION', isActive: true, isMature: true },
+    { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
+  ] })
   if (url.pathname === '/api/dreams/42' && allowed.has(actor)) return Response.json({
     success: true, data: { id: 42, dreamType: 'LOCATION', isActive: true, isMature: false },
   })
@@ -61,7 +65,7 @@ function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
 async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number) {
-  const service = createRoomService({ root, origins: [origin],
+  const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
     identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
@@ -97,6 +101,28 @@ async function until<T>(predicate: () => T | undefined, message: string): Promis
 }
 const revision = (peer: { messages: any[] }, rev: number) =>
   peer.messages.find(m => m.snapshot?.revision === rev)?.snapshot
+
+test('first admin sign-in makes one media room, then reuses it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-ensure-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms/ensure', 2)).status, 403, 'family accounts cannot create rooms')
+    assert.equal((await run.post('/rooms/ensure', 4)).status, 403)
+    assert.equal((await run.post('/rooms/ensure', 1, {}, 'https://foreign.test')).status, 403)
+    assert.equal((await run.post('/rooms/ensure', 1, { name: 'x' })).status, 400)
+    const [first, second] = await Promise.all([run.post('/rooms/ensure', 1), run.post('/rooms/ensure', 1)])
+    assert.deepEqual([first.status, second.status].sort(), [200, 201], 'concurrent sign-ins make one room')
+    const room = (await first.json()).room
+    assert.equal((await second.json()).room.roomId, room.roomId)
+    assert.deepEqual({ name: room.name, role: room.role }, { name: 'Holodeck Media', role: 'owner' })
+    assert.equal((await run.post('/rooms/ensure', 1)).status, 200)
+    assert.deepEqual((await (await run.post('/rooms/list', 1)).json()).rooms.map((r: any) => r.roomId), [room.roomId])
+    // Granted media viewers can see it; nobody else is added.
+    assert.deepEqual((await (await run.post('/rooms/list', 3)).json()).rooms.map((r: any) => r.role), ['viewer'])
+    assert.deepEqual((await (await run.post('/rooms/list', 2)).json()).rooms, [])
+    assert.equal((await run.post('/rooms/' + room.roomId + '/ticket', 1)).status, 200)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
 
 test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-service-'))

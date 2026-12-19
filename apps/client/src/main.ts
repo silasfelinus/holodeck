@@ -21,7 +21,7 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
-import { defaultEndpoint, listRooms, pickRoom, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
+import { defaultEndpoint, pickRoom, roomsForSignIn, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -773,7 +773,7 @@ async function start() {
       const bearer = await requestKindRobotsSession()
       const service = endpoint.value.trim()
       if (!service) { signInStatus.textContent = 'Enter the trusted room service address once; it is remembered.'; chooserBearer = bearer; return }
-      const rooms = await listRooms(service, bearer)
+      const rooms = await roomsForSignIn(service, bearer)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
       if (pick) {
         room.value = pick.roomId
@@ -783,7 +783,7 @@ async function start() {
         chooserBearer = bearer
         offerRooms(rooms)
         signInStatus.textContent = 'Signed in. Choose a room.'
-      } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here.'
+      } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
     } catch (error) {
       const reason = error instanceof SignInError ? error.reason : ''
       signInStatus.textContent = reason === 'blocked' ? 'The browser blocked the sign-in window. Allow popups for this page.'
@@ -796,7 +796,7 @@ async function start() {
   endpoint.addEventListener('change', () => {
     if (!chooserBearer || !endpoint.value.trim()) return
     const bearer = chooserBearer
-    void listRooms(endpoint.value.trim(), bearer).then(rooms => {
+    void roomsForSignIn(endpoint.value.trim(), bearer).then(rooms => {
       const pick = pickRoom(rooms, rememberedRoom(storage()))
       if (pick) { chooserBearer = ''; room.value = pick.roomId; joinRoom(endpoint.value.trim(), pick.roomId, bearer) }
       else offerRooms(rooms)

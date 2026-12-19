@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultEndpoint, listRooms, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
+import { defaultEndpoint, ensureRoom, listRooms, roomsForSignIn, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
   requestKindRobotsSession, SignInError } from '../apps/client/src/krSignIn.ts'
 
 const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
@@ -85,6 +85,20 @@ test('answers, room list and remembered join defaults', async () => {
   })
   assert.equal(listed[0]!.roomId, ROOM)
   await assert.rejects(listRooms('https://room.example.test', JWT, async () => new Response('{}', { status: 403 })))
+
+  // First admin sign-in with no room: one is made, and a later sign-in reuses the list.
+  const calls: string[] = []
+  const made = await roomsForSignIn('https://room.example.test:8787', JWT, async input => {
+    calls.push(String(input))
+    return String(input).endsWith('/rooms/list') ? Response.json({ rooms: [] })
+      : Response.json({ room: { roomId: ROOM, name: 'Holodeck Media', role: 'owner' } }, { status: 201 })
+  })
+  assert.deepEqual(calls, ['https://room.example.test:8787/rooms/list', 'https://room.example.test:8787/rooms/ensure'])
+  assert.deepEqual(made, [{ roomId: ROOM, name: 'Holodeck Media', role: 'owner' }])
+  assert.deepEqual(await roomsForSignIn('https://room.example.test', JWT, async input =>
+    String(input).endsWith('/rooms/list') ? Response.json({ rooms: [] }) : new Response('{}', { status: 403 })), [])
+  assert.equal(await ensureRoom('https://room.example.test', JWT, async () => new Response('{}', { status: 403 })), null)
+  await assert.rejects(ensureRoom('https://room.example.test', JWT, async () => new Response('{}', { status: 404 })))
 
   const map = new Map<string, string>()
   const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) }

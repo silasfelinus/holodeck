@@ -14,6 +14,16 @@ const identity = kindRobotsAdapter(process.env.HOLODECK_KR_ORIGIN || 'https://ki
 const media = await loadMediaCatalog({ configPath: process.env.HOLODECK_MEDIA_CONFIG,
   keyPath: process.env.HOLODECK_MEDIA_ID_KEY_FILE, roomRoot: HOLODECK_ROOT,
   tlsEnabled: Boolean(tls), identity })
+// Viewers of an admin's first room: the accounts granted Movies or Photos.
+async function defaultRoomViewers(path: string | undefined): Promise<number[]> {
+  if (!path) return []
+  try {
+    const config = JSON.parse(await readFile(path, 'utf8'))
+    return [...new Set((Array.isArray(config?.roots) ? config.roots : []).flatMap((row: any) =>
+      (row?.id === 'movies' || row?.id === 'pictures') && Array.isArray(row.allowedUserIds) ? row.allowedUserIds : [])
+      .filter((id: unknown): id is number => Number.isSafeInteger(id) && (id as number) > 0))]
+  } catch { return [] }
+}
 const service = createRoomService({
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
@@ -22,6 +32,7 @@ const service = createRoomService({
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).
   videoStreamer: media && process.env.HOLODECK_VIDEO_FFMPEG ? localStreamConverter(process.env.HOLODECK_VIDEO_FFMPEG) : undefined,
+  defaultRoomViewers: await defaultRoomViewers(process.env.HOLODECK_MEDIA_CONFIG),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
 await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLODECK_HOST || '127.0.0.1')

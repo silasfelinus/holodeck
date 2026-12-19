@@ -20,6 +20,8 @@ export interface IdentityAdapter {
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
   saveAvatarAccount?(bearer: string, update: AvatarUpdate): Promise<AvatarAccount>
+  /** First active, non-mature Kind Robots location a new room may be anchored to. */
+  defaultLocation?(bearer: string): Promise<number | null>
 }
 
 // Reuse the current Kind Robots human JWT, never a server/agent API key.
@@ -96,6 +98,13 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       const admin = user.isAdmin === true && user.roles.includes('ADMIN')
       if (!admin && !user.roles.includes('FAMILY')) return null
       return { id: user.id, admin }
+    },
+    async defaultLocation(bearer) {
+      if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
+      const rows = await get('/api/dreams?dreamType=LOCATION&take=50', bearer)
+      const row = (Array.isArray(rows) ? rows : []).find(row => row && Number.isSafeInteger(row.id) && row.id > 0 &&
+        row.dreamType === 'LOCATION' && row.isActive === true && row.isMature === false)
+      return row ? row.id : null
     },
     async playerAppearance(bearer) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null

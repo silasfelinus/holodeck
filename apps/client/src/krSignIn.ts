@@ -98,6 +98,27 @@ export async function listRooms(endpoint: string, bearer: string, fetcher: typeo
   return parseRoomList(await response.json())
 }
 
+/** An admin's own room, made on first sign-in. Null when this account may not create one. */
+export async function ensureRoom(endpoint: string, bearer: string, fetcher: typeof fetch = fetch): Promise<RoomChoice | null> {
+  const response = await fetcher(new URL('/rooms/ensure', endpoint).toString(), {
+    method: 'POST', body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (response.status === 403) return null
+  if (!response.ok) throw new Error('Room creation refused (' + response.status + ')')
+  const [room] = parseRoomList({ rooms: [(await response.json())?.room] })
+  return room ?? null
+}
+
+/** The account's rooms; an admin with none gets one made for them. */
+export async function roomsForSignIn(endpoint: string, bearer: string, fetcher: typeof fetch = fetch): Promise<RoomChoice[]> {
+  const rooms = await listRooms(endpoint, bearer, fetcher)
+  if (rooms.length) return rooms
+  const made = await ensureRoom(endpoint, bearer, fetcher)
+  return made ? [made] : []
+}
+
 /** Remembered room, else the only room, else the caller asks. */
 export function pickRoom(rooms: readonly RoomChoice[], remembered: string | null): RoomChoice | null {
   return rooms.find(room => room.roomId === remembered) ?? (rooms.length === 1 ? rooms[0]! : null)
