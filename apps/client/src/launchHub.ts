@@ -1,0 +1,188 @@
+// Builds the Kind Robots launch hub from launchHubLayout parts: primitives
+// merged into one mesh per material, plus one pickable doorway membrane and
+// one sign per portal. A portal opens when it is clicked, selected with a
+// controller trigger, or walked into. Local only; nothing is sent to a room.
+import {
+  AbstractMesh, Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3,
+} from '@babylonjs/core'
+import type { PickingInfo, Scene } from '@babylonjs/core'
+import { HUB, HUB_DESTINATIONS, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
+import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
+
+function partMesh(part: HubPart, scene: Scene) {
+  const [a, b, c] = part.size
+  const mesh = part.shape === 'box' ? MeshBuilder.CreateBox('hub-part', { width: a, height: b, depth: c }, scene)
+    : part.shape === 'cylinder' ? MeshBuilder.CreateCylinder('hub-part', { diameterTop: a, height: b, diameterBottom: c, tessellation: 24 }, scene)
+      : part.shape === 'torus' ? MeshBuilder.CreateTorus('hub-part', { diameter: a, thickness: b, tessellation: 32 }, scene)
+        : MeshBuilder.CreateSphere('hub-part', { diameterX: a, diameterY: b, diameterZ: c, segments: 12 }, scene)
+  mesh.position.copyFromFloats(...part.position)
+  if (part.rotation) mesh.rotation.copyFromFloats(...part.rotation)
+  return mesh
+}
+
+function signTexture(scene: Scene, name: string, title: string, detail: string, accent: string) {
+  const texture = new DynamicTexture(name, { width: 1024, height: 256 }, scene, true)
+  const ctx = texture.getContext() as CanvasRenderingContext2D
+  ctx.fillStyle = '#0b1424'
+  ctx.fillRect(0, 0, 1024, 256)
+  ctx.fillStyle = accent
+  ctx.fillRect(0, 0, 1024, 14)
+  ctx.fillRect(0, 242, 1024, 14)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#f4f7fb'
+  ctx.font = 'bold 92px sans-serif'
+  ctx.fillText(title, 512, 104, 980)
+  ctx.fillStyle = accent
+  ctx.font = '46px sans-serif'
+  ctx.fillText(detail, 512, 192, 980)
+  texture.update(true)
+  return texture
+}
+
+export class LaunchHub {
+  readonly floor: Mesh
+  readonly meshes: AbstractMesh[] = []
+  private readonly membranes = new Map<AbstractMesh, HubPortal>()
+  private readonly portals: HubPortal[]
+  private readonly orbit: TransformNode
+  private readonly orbiters: Mesh[] = []
+  private readonly reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  private spin = 0
+  private inside: HubDestinationId | undefined
+  private lastOpen = -Infinity
+
+  constructor(private readonly scene: Scene, private readonly onEnter: (destination: HubDestination) => void) {
+    const layout = hubLayout()
+    this.portals = layout.portals
+    const materials = new Map<HubMaterial, StandardMaterial>()
+    const surface = (name: HubMaterial) => {
+      let material = materials.get(name)
+      if (material) return material
+      material = new StandardMaterial('hub-' + name, scene)
+      const color = Color3.FromHexString(layout.colors[name])
+      material.specularColor = new Color3(0.08, 0.08, 0.08)
+      if (name === 'glow' || name.startsWith('accent-')) { material.disableLighting = true; material.emissiveColor = color; material.diffuseColor = Color3.Black() }
+      else { material.diffuseColor = color; material.emissiveColor = color.scale(0.18) }
+      materials.set(name, material)
+      return material
+    }
+
+    this.floor = MeshBuilder.CreateDisc('walkable-floor', {
+      radius: layout.floor.radius, tessellation: layout.floor.tessellation, sideOrientation: Mesh.DOUBLESIDE,
+    }, scene)
+    this.floor.rotation.set(Math.PI / 2, layout.floor.yaw, 0)
+    this.floor.position.set(HUB.center[0], 0, HUB.center[2])
+    const floorMaterial = new StandardMaterial('hub-floor', scene)
+    floorMaterial.diffuseColor = Color3.FromHexString('#1d2a3d')
+    floorMaterial.specularColor = new Color3(0.06, 0.06, 0.06)
+    this.floor.material = floorMaterial
+    this.floor.checkCollisions = true
+
+    // Static geometry: one merged mesh per material, collidable parts kept apart.
+    const groups = new Map<string, { material: HubMaterial; collision: boolean; meshes: Mesh[] }>()
+    for (const part of layout.parts) {
+      const key = part.material + (part.collision ? ':solid' : ':open')
+      const group = groups.get(key) ?? { material: part.material, collision: part.collision, meshes: [] }
+      group.meshes.push(partMesh(part, scene))
+      groups.set(key, group)
+    }
+    for (const [key, group] of groups) {
+      const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
+      if (!merged) { group.meshes.forEach(mesh => mesh.dispose()); continue }
+      merged.name = 'hub-' + key
+      merged.material = surface(group.material)
+      merged.isPickable = false
+      merged.checkCollisions = group.collision
+      this.meshes.push(merged)
+    }
+
+    for (const portal of layout.portals) {
+      const d = portal.destination
+      const open = d.mode !== 'soon'
+      const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)
+      membrane.position.copyFromFloats(...portal.membrane)
+      membrane.rotation.y = portal.yaw
+      const glow = new StandardMaterial('hub-portal-' + d.id, scene)
+      glow.disableLighting = true
+      glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.55 : 0.25)
+      glow.diffuseColor = Color3.Black()
+      membrane.material = glow
+      membrane.isPickable = open
+      membrane.checkCollisions = true
+      this.meshes.push(membrane)
+      if (open) this.membranes.set(membrane, portal)
+
+      const sign = MeshBuilder.CreatePlane('hub-sign-' + d.id, { width: portal.signSize[0], height: portal.signSize[1] }, scene)
+      sign.position.copyFromFloats(...portal.sign)
+      sign.rotation.y = portal.yaw
+      const signMaterial = new StandardMaterial('hub-sign-' + d.id, scene)
+      signMaterial.disableLighting = true
+      signMaterial.emissiveTexture = signTexture(scene, 'hub-sign-' + d.id, d.label, d.detail, d.accent)
+      signMaterial.diffuseColor = Color3.Black()
+      sign.material = signMaterial
+      sign.isPickable = false
+      this.meshes.push(sign)
+    }
+
+    const title = MeshBuilder.CreatePlane('hub-title', { width: layout.title.size[0], height: layout.title.size[1] }, scene)
+    title.position.copyFromFloats(...layout.title.position)
+    const titleMaterial = new StandardMaterial('hub-title', scene)
+    titleMaterial.disableLighting = true
+    titleMaterial.emissiveTexture = signTexture(scene, 'hub-title', 'KIND ROBOTS', 'Launch hub · pick a doorway', layout.colors.glow)
+    titleMaterial.diffuseColor = Color3.Black()
+    title.material = titleMaterial
+    title.isPickable = false
+    this.meshes.push(title)
+
+    // One small marker per room circles the halo ring.
+    this.orbit = new TransformNode('hub-orbit', scene)
+    for (const marker of hubOrbit(0)) {
+      const sphere = MeshBuilder.CreateSphere('hub-orbit-' + marker.destination, { diameter: 0.22, segments: 8 }, scene)
+      sphere.position.set(marker.position[0] - HUB.center[0], 0, marker.position[2] - HUB.center[2])
+      sphere.parent = this.orbit
+      sphere.material = surface(('accent-' + marker.destination) as HubMaterial)
+      sphere.isPickable = false
+      this.orbiters.push(sphere)
+      this.meshes.push(sphere)
+    }
+    this.orbit.position.set(HUB.center[0], hubOrbit(0)[0]!.position[1], HUB.center[2])
+    scene.getEngine().getRenderingCanvas()?.setAttribute('data-hub-portals', String(this.membranes.size))
+  }
+
+  get destinations() { return HUB_DESTINATIONS }
+
+  private open(portal: HubPortal | undefined) {
+    if (!portal) return false
+    const now = performance.now()
+    // A controller trigger can arrive as both a pointer pick and an XR select.
+    if (now - this.lastOpen < 800) return true
+    this.lastOpen = now
+    this.onEnter(portal.destination)
+    return true
+  }
+
+  /** Desktop click or XR pointer pick on a doorway, within `maxDistance` metres. */
+  pick(info: PickingInfo | null | undefined, maxDistance = Infinity) {
+    if (!info?.pickedMesh || info.distance > maxDistance) return false
+    return this.open(this.membranes.get(info.pickedMesh))
+  }
+
+  /** XR controller trigger along its pointer ray. */
+  pickRay(ray: Ray) {
+    const hit = this.scene.pickWithRay(ray, mesh => mesh.isEnabled() && this.membranes.has(mesh))
+    return this.open(hit?.pickedMesh ? this.membranes.get(hit.pickedMesh) : undefined)
+  }
+
+  /** Spin the halo markers and open a portal the visitor walks into. */
+  update(position: Vector3 | undefined, active: boolean, deltaMs: number) {
+    if (!this.reducedMotion) {
+      this.spin = (this.spin + Math.min(deltaMs, 100) * 0.00035) % (Math.PI * 2)
+      this.orbit.rotation.y = this.spin
+    }
+    if (!active || !position) { this.inside = undefined; return }
+    const id = portalAt([position.x, position.y, position.z], this.portals)
+    if (id && id !== this.inside) this.open(this.portals.find(p => p.destination.id === id))
+    this.inside = id
+  }
+}

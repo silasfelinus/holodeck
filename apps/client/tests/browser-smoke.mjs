@@ -374,7 +374,7 @@ try {
   await page.locator('#cube-mode').selectOption('practice')
   await page.locator('#cube-enter').click()
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
-  assert.equal(await page.locator('#world').getAttribute('data-destination'), 'threshold')
+  assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
   await page.locator('#tool-art-collections summary').click()
   await page.locator('#tool-art-refresh').click()
