@@ -10,6 +10,8 @@ import { parseVoiceCommand, parseVoiceEvent } from '../../../packages/scene-prot
 import type { VoiceCommand, VoiceEvent } from '../../../packages/scene-protocol/voice'
 import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/media'
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
+import { parseDesktopShare } from '../../../packages/scene-protocol/desktop'
+import type { DesktopShareNotice } from '../../../packages/scene-protocol/desktop'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
@@ -55,6 +57,15 @@ export class RoomConnection {
         this.generation === generation && this.revision > 0 && socket.readyState === WebSocket.OPEN }
   })
   readonly avatarDraft = new AvatarDraft(this.avatarAccount)
+  /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
+  onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
+  /** Ask the room service to keep this page told about the virtual PC desktop. */
+  watchDesktop() {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    ws.send(JSON.stringify({ type: 'desktop-watch' }))
+    return true
+  }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
     private readonly state: (status: ConnectionState) => void,
     private readonly presence: (frame: PresenceFrame | null) => void = () => {},
@@ -541,6 +552,12 @@ export class RoomConnection {
             return
           }
           if (data.type === 'released') return
+          if (data.type === 'desktop-share') {
+            const notice = parseDesktopShare(data)
+            if (!this.revision || notice.roomId !== credentials.room) throw new Error('Cross-room desktop notice')
+            this.onDesktopShare(notice)
+            return
+          }
           if (data.type === 'presence') {
             const frame = parsePresenceFrame(data)
             if (this.revision && frame.revision === this.revision) this.presence(frame)

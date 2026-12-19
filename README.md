@@ -1,6 +1,6 @@
 # Holodeck
 
-A private, greenfield shared XR world for Kind Robots, hosted on Ferngrotto. The same persistent scene is accessible on Meta Quest 2, Meta Quest 3 and ordinary screens. Quest 2 remains the performance floor (72 FPS budget). See [Quest 3 setup](docs/quest-3-setup.md) and [Holodeck Media](docs/holodeck-media.md) for the cinema and photo browser. Players can meet each other, talk with character-backed AI avatars, and eventually direct changes to the world through conversation.
+A private, greenfield shared XR world for Kind Robots, hosted on Ferngrotto. The same persistent scene is accessible on Meta Quest 2, Meta Quest 3 and ordinary screens. Quest 2 remains the performance floor (72 FPS budget). See [Quest 3 setup](docs/quest-3-setup.md) and [Holodeck Media](docs/holodeck-media.md) for the cinema and photo browser. The [virtual PC desktop](docs/virtual-desktop.md) puts the Ferngrotto desktop on the room's screen for a signed-in admin (off by default). Players can meet each other, talk with character-backed AI avatars, and eventually direct changes to the world through conversation.
 
 **Status:** desktop/WebXR prototype, private room service, shared interactions and human text chat. Local desktop rendering observed on Ferngrotto on 2026-12-14; shared-room and physical headset readiness remain unverified.
 
