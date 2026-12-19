@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft } from '../tools/holodeck-up.mjs'
+import { parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
 import { parseDraft } from '../packages/scene-protocol/index.ts'
 
 test('up arguments need an absolute media folder and distinct ports', () => {
@@ -34,6 +34,28 @@ test('pm2 file binds both apps to the tailnet address on one HTTPS host', async 
     assert.equal(client.env.HOLODECK_CLIENT_HOST, 'pc.tail1.ts.net')
     assert.match(client.env.HOLODECK_ROOM_SERVICE, /^https:\/\/pc\.tail1\.ts\.net:\d+$/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('a public name reaches rooms through the page, with its origin trusted', async () => {
+  assert.deepEqual(parseUp(['--media', '/m', '--public-host', 'Holodeck.KindRobots.org'])['public-host'], ['holodeck.kindrobots.org'])
+  assert.equal(parseUp(['--media', '/m'])['public-host'], undefined, 'unset keeps the saved names')
+  assert.deepEqual(publicHosts(['none']), [])
+  for (const bad of ['https://x.org', 'x.tail1.ts.net', 'localhost', 'a b.org']) assert.throws(() => publicHosts([bad]), /--public-host/)
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-'))
+  try {
+    const file = join(scratch, 'holodeck.config.cjs')
+    await writeFile(file, ecosystem({ node: 'node', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+      rooms: 'D:\\r', media: 'D:\\m', key: 'k', cert: 'c', publicHosts: ['holodeck.kindrobots.org'] }))
+    const [room, client] = createRequire(import.meta.url)(file).apps
+    assert.equal(room.env.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.kindrobots.org')
+    assert.equal(room.env.HOLODECK_HOST, '100.70.1.2', 'the room service stays on the tailnet address')
+    assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
+    assert.equal(client.env.HOLODECK_PUBLIC_HOSTS, 'holodeck.kindrobots.org')
+    assert.equal(client.env.HOLODECK_ROOM_PROXY, 'https://pc.tail1.ts.net:8787')
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+  const route = traefikRoute('pc.tail1.ts.net', '100.70.1.2', 5173)
+  assert.match(route, /serverName: pc\.tail1\.ts\.net/)
+  assert.match(route, /url: 'https:\/\/100\.70\.1\.2:5173'/)
 })
 
 test('room draft is accepted by the scene protocol and anchors to a usable location', () => {

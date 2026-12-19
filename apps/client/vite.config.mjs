@@ -35,9 +35,32 @@ const KR_ORIGIN = 'https://kindrobots.org'
 
 // Private deployment (tools/holodeck-up.mjs): serve over the host's own
 // trusted certificate and accept its tailnet name. Unset in local dev and CI.
-const { HOLODECK_TLS_KEY, HOLODECK_TLS_CERT, HOLODECK_CLIENT_HOST } = process.env
+const { HOLODECK_TLS_KEY, HOLODECK_TLS_CERT, HOLODECK_CLIENT_HOST, HOLODECK_PUBLIC_HOSTS, HOLODECK_ROOM_PROXY } = process.env
 const secure = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
   ? { https: { key: readFileSync(HOLODECK_TLS_KEY), cert: readFileSync(HOLODECK_TLS_CERT) } } : {}
+// Extra names a reverse proxy serves this page under (holodeck-up --public-host).
+const publicHosts = (HOLODECK_PUBLIC_HOSTS ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean)
+const allowedHosts = [HOLODECK_CLIENT_HOST, ...publicHosts].filter(Boolean)
+
+// Under a public name the page forwards room-service paths to the room service,
+// so a headset off the tailnet reaches rooms and media on the same origin.
+// Same-origin GETs carry no Origin header; add the page's own origin only when
+// the browser says the request is same-origin, so the room service's origin
+// check still refuses anything a foreign page sends.
+function roomProxy(target) {
+  const stamp = (request, incoming) => {
+    const host = String(incoming.headers.host ?? '').toLowerCase()
+    if (!incoming.headers.origin && incoming.headers['sec-fetch-site'] === 'same-origin' && publicHosts.includes(host))
+      request.setHeader('origin', 'https://' + host)
+  }
+  return {
+    target, changeOrigin: true, secure: true, ws: true,
+    configure: (proxy) => {
+      proxy.on('proxyReq', stamp)
+      proxy.on('proxyReqWs', stamp)
+    },
+  }
+}
 
 export default defineConfig({
   // Room service address written by tools/holodeck-up.mjs, so the join form
@@ -45,12 +68,14 @@ export default defineConfig({
   define: {
     __HOLODECK_ROOM_SERVICE__: JSON.stringify(process.env.HOLODECK_ROOM_SERVICE ?? ''),
     __HOLODECK_COMMIT__: JSON.stringify(started),
+    __HOLODECK_PUBLIC_HOSTS__: JSON.stringify(HOLODECK_ROOM_PROXY ? publicHosts : []),
   },
   plugins: [buildStamp()],
   server: {
     ...secure,
-    ...(HOLODECK_CLIENT_HOST ? { allowedHosts: [HOLODECK_CLIENT_HOST] } : {}),
+    ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
+      ...(HOLODECK_ROOM_PROXY && publicHosts.length ? { '^/(rooms|media|socket|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY) } : {}),
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,

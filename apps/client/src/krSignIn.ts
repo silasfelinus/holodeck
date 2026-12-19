@@ -127,8 +127,14 @@ export function pickRoom(rooms: readonly RoomChoice[], remembered: string | null
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 function read(store: Store | undefined, key: string) { try { return store?.getItem(key) ?? null } catch { return null } }
 
-/** Room service address: remembered, else the deployment's, else this host on 8787 over HTTPS. */
-export function defaultEndpoint(store: Store | undefined, configured: string, page: { protocol: string; hostname: string }): string {
+/**
+ * Room service address. Under a public name (reverse proxy) the page itself
+ * forwards to the room service, so it is this page's own origin. Otherwise:
+ * remembered, else the deployment's, else this host on 8787 over HTTPS.
+ */
+export function defaultEndpoint(store: Store | undefined, configured: string, page: { protocol: string; hostname: string; origin?: string },
+  sameOriginHosts: readonly string[] = []): string {
+  if (page.protocol === 'https:' && page.origin && sameOriginHosts.includes(page.hostname.toLowerCase())) return page.origin
   const remembered = read(store, ENDPOINT_KEY)
   for (const value of [remembered, configured]) {
     if (!value) continue

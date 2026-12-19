@@ -104,6 +104,11 @@ test('answers, room list and remembered join defaults', async () => {
   const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) }
   const page = { protocol: 'https:', hostname: 'box.tail.ts.net' }
   assert.equal(defaultEndpoint(store, '', page), 'https://box.tail.ts.net:8787')
+  // Opened under a public name, the page forwards to the room service itself.
+  const pub = { protocol: 'https:', hostname: 'holodeck.kindrobots.org', origin: 'https://holodeck.kindrobots.org' }
+  assert.equal(defaultEndpoint(store, 'https://box.tail.ts.net:8787', pub, ['holodeck.kindrobots.org']), 'https://holodeck.kindrobots.org')
+  assert.equal(defaultEndpoint(store, '', pub, []), 'https://holodeck.kindrobots.org:8787')
+  assert.equal(defaultEndpoint(store, '', { ...pub, protocol: 'http:' }, ['holodeck.kindrobots.org']), '')
   assert.equal(defaultEndpoint(store, 'https://box.tail.ts.net:9000', page), 'https://box.tail.ts.net:9000')
   assert.equal(defaultEndpoint(store, 'http://evil.example', { protocol: 'http:', hostname: 'x' }), '')
   rememberJoin(store, 'https://saved.tail.ts.net:8787', ROOM)
