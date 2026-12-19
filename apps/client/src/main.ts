@@ -44,6 +44,7 @@ import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
+import { defaultRoomEndpoint, displayCode, redeemHeadsetCode, rememberJoin, rememberedJoin } from './headsetJoin'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
@@ -719,23 +720,78 @@ async function start() {
     if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
-  joinForm.addEventListener('submit', event => {
-    event.preventDefault()
-    if (cubeArena.active) return
+  // Remember where the room is (never the token), and default to this host's
+  // room service, so the headset only needs a code.
+  const saved = rememberedJoin(window.localStorage)
+  if (!endpoint.value) endpoint.value = saved.endpoint || defaultRoomEndpoint(window.location)
+  if (!room.value) room.value = saved.room
+  const codeInput = element<HTMLInputElement>('headset-code')
+  const codeJoin = element<HTMLButtonElement>('headset-code-join')
+  const codeMake = element<HTMLButtonElement>('headset-code-make')
+  const codeStatus = element('headset-code-status')
+  function joinWith(origin: string, roomId: string, bearer: string) {
+    if (cubeArena.active) return false
     sharedMode = true
     cubeArena.updateAvailability()
     try {
-      connection.connect(endpoint.value.trim(), room.value.trim(), token.value.trim())
-      music.connect(endpoint.value.trim(), token.value.trim())
-      sharedMedia.configure(endpoint.value.trim(), token.value.trim())
-      token.value = ''
+      connection.connect(origin, roomId, bearer)
+      music.connect(origin, bearer)
+      sharedMedia.configure(origin, bearer)
+      rememberJoin(window.localStorage, origin, roomId)
+      return true
     } catch {
       sharedMode = false
       cubeArena.updateAvailability()
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
-      token.value = ''
+      return false
     }
+  }
+  joinForm.addEventListener('submit', event => {
+    event.preventDefault()
+    joinWith(endpoint.value.trim(), room.value.trim(), token.value.trim())
+    token.value = ''
+  })
+  codeJoin.addEventListener('click', async () => {
+    codeJoin.disabled = true
+    codeStatus.textContent = 'Checking the code…'
+    const result = await redeemHeadsetCode(endpoint.value.trim(), codeInput.value)
+    codeJoin.disabled = false
+    codeInput.value = ''
+    if ('error' in result) { codeStatus.textContent = result.error; return }
+    room.value = result.roomId
+    codeStatus.textContent = joinWith(result.origin, result.roomId, result.bearer) ? 'Joining the room…' : 'Could not join with that code.'
+  })
+  codeInput.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); codeJoin.click() } })
+  let codeTimer = 0
+  codeMake.addEventListener('click', async () => {
+    codeMake.disabled = true
+    const made = await connection.headsetCode()
+    window.clearInterval(codeTimer)
+    if (!made) { codeStatus.textContent = 'Could not make a code. Join the room here first.'; codeMake.disabled = !current; return }
+    const tick = () => {
+      const left = Math.round((made.expiresAt - Date.now()) / 1000)
+      if (left <= 0) { window.clearInterval(codeTimer); codeStatus.textContent = 'That code expired. Show a new one.'; codeMake.disabled = !current; return }
+      codeStatus.textContent = 'On the headset, type ' + displayCode(made.code) + ' (works once, ' + left + ' s left)'
+    }
+    tick()
+    codeTimer = window.setInterval(tick, 1000)
+    window.setTimeout(() => { codeMake.disabled = !current }, 3000)
+  })
+  window.setInterval(() => { if (!codeTimer || codeStatus.textContent?.startsWith('That code expired')) codeMake.disabled = !current }, 1000)
+  // The launch hub's Media Room doorway: from the headset, the way in is a
+  // code from your computer, so leave VR and open that drawer ready to type.
+  window.addEventListener('holodeck:enter-room', event => {
+    // On the desktop the token form under Join a room stays the way in.
+    if (current || cubeArena.active || !immersive) return
+    event.preventDefault()
+    void (async () => {
+      if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) return
+      const drawer = document.querySelector<HTMLDetailsElement>('details.headset-join')
+      if (drawer) drawer.open = true
+      codeStatus.textContent = 'Media Room: on your computer, join the room and press Show a code for the headset, then type the code here.'
+      codeInput.focus({ preventScroll: false })
+    })()
   })
   leave.addEventListener('click', () => {
     cubeAuthorized = false

@@ -109,3 +109,27 @@ rooms, synchronized revisions, viewer denial, stale conflicts, ACL and
 catalog revocation, restart, and restore. Existing browser smoke covers
 trusted HTTPS/WSS transport and emulated Quest. No physical host/API call,
 production auth, real asset catalog or device test is claimed.
+
+## Joining from the headset with a code
+
+Owner direction 2026-12-19: typing a Kind Robots session token on the Quest
+keyboard locked the headset out of rooms. Instead:
+
+1. Join the room on your computer as usual.
+2. Open **Join on the headset** and press **Show a code for the headset**. A six-digit
+   code appears, valid for two minutes and for one use.
+3. On the headset, open the same Holodeck page, open **Join on the headset**,
+   type the code and press **Join with code**, then **Enter VR**.
+
+In VR, the launch hub's Media Room doorway leaves VR and opens **Join on the
+headset** ready for the code. The room service field fills itself with this host's room service
+(`https://<page host>:8787`), and the last room service and room ID are
+remembered in that browser. The token never is.
+
+`POST /rooms/<id>/headset-code` (bearer, room access checked like a join)
+returns `{ code, expiresAt }`. `POST /headset-code` with `{ code }` (trusted
+origin, no bearer) returns `{ roomId, bearer, expiresAt }` once and forgets
+it; the headset then joins with that bearer exactly like a typed token. Codes
+live only in the room service's memory (at most eight at once), are never
+logged or written, and ten wrong tries within two minutes void every open
+code.

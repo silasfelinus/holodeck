@@ -218,6 +218,24 @@ export class RoomConnection {
     } catch { return null }
   }
 
+  /** A one-time code the headset can trade for this session's token (two minutes). */
+  async headsetCode(): Promise<{ code: string; expiresAt: number } | null> {
+    const credentials = this.credentials
+    if (!credentials || !this.revision) return null
+    try {
+      const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/headset-code', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+        body: '{}', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) return null
+      const body = await response.json()
+      return typeof body?.code === 'string' && /^[0-9]{6}$/.test(body.code) && Number.isSafeInteger(body.expiresAt)
+        ? { code: body.code, expiresAt: body.expiresAt } : null
+    } catch { return null }
+  }
+
   async authorizeCubeWorld(): Promise<boolean> {
     const credentials = this.credentials
     const socket = this.socket

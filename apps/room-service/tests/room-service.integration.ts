@@ -828,3 +828,38 @@ test('character identity resolves only an authorized object at the current room 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a joined device gets a one-time headset code; the headset trades it once for the same token', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-headset-code-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    // Only an account that may enter the room can ask, and only from a trusted origin.
+    assert.equal((await run.post('/rooms/' + ROOM + '/headset-code', 4)).status, 403)
+    assert.equal((await run.post('/rooms/' + ROOM + '/headset-code', 3, {}, 'https://foreign.test')).status, 403)
+    const made = await run.post('/rooms/' + ROOM + '/headset-code', 3)
+    assert.equal(made.status, 200)
+    const { code, expiresAt } = await made.json()
+    assert.match(code, /^[0-9]{6}$/)
+    assert.ok(expiresAt > Date.now() && expiresAt <= Date.now() + 120_000)
+    const redeem = (value: unknown, from = origin) => fetch(run.base + '/headset-code', { method: 'POST',
+      headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: value }) })
+    assert.equal((await redeem(code, 'https://foreign.test')).status, 403)
+    const traded = await redeem(code)
+    assert.equal(traded.status, 200)
+    assert.deepEqual(await traded.json(), { roomId: ROOM, bearer: identity(3), expiresAt })
+    assert.equal((await redeem(code)).status, 403, 'single use')
+    // The traded token joins like a typed one.
+    const peer = await run.connect(await run.ticket(3))
+    await until(() => revision(peer, 1), 'headset join')
+    peer.ws.close()
+    // Ten wrong tries in the window (the replay above was one) void every open code.
+    const second = (await (await run.post('/rooms/' + ROOM + '/headset-code', 3)).json()).code
+    for (let i = 0; i < 9; i++) {
+      const guess = String((Number(second) + 1 + i) % 1_000_000).padStart(6, '0')
+      assert.equal((await redeem(guess)).status, 403)
+    }
+    assert.equal((await redeem(second)).status, 429)
+    assert.equal((await redeem('12ab56')).status, 429)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
