@@ -66,6 +66,9 @@ switch-over command. Not covered by CI (Windows only).
 - POST /rooms with a valid human Kind Robots JWT in Authorization, exact
   allowed Origin, and a scene draft creates a room. ADMIN only. Owner must
   be the authenticated user.
+- POST /rooms/list with an empty JSON object, same bearer and Origin returns
+  the caller's rooms for the join picker: room ID, name and role only, no
+  scene, ACL, history or catalog lookup. Non-members get an empty list.
 - POST /rooms/:uuid/ticket with an empty JSON object, same bearer and Origin
   checks active ADMIN/FAMILY role, current room membership and reference
   access. Returns a random single-use ticket and expiration (60 seconds).

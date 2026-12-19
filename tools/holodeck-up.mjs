@@ -59,7 +59,7 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: 'https://' + name + ':' + clientPort, HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key') } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['--host', ip, '--port', String(clientPort), '--strictPort'],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name } },
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: 'https://' + name + ':' + port } },
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
 }
@@ -182,7 +182,7 @@ function hidden(question) {
 
 async function room(options) {
   const state = JSON.parse(await readFile(join(options.media, 'holodeck-up.json'), 'utf8').catch(() => { throw new Error('Run "up" first') }))
-  if (state.roomId) { console.log('Room already created.\n  Trusted room service: ' + state.room + '\n  Room UUID:            ' + state.roomId + '\n  Open:                 ' + state.client); return }
+  if (state.roomId) { console.log('Room already created. Open ' + state.client + ' and press "Sign in with Kind Robots".\n  Trusted room service: ' + state.room + '\n  Room UUID:            ' + state.roomId); return }
   console.log('Your Kind Robots session token: sign in at kindrobots.org, open the browser console and run  copy(localStorage.token)')
   let pasted = await hidden('Paste the token (hidden), then Enter: ')
   if (!pasted.trim()) pasted = await erased('Nothing arrived that way. Paste it here (it shows, then is wiped from the screen on Enter): ')
@@ -207,10 +207,8 @@ async function room(options) {
   if (res.status !== 201) throw new Error('The room service refused to create the room (' + res.status + ' ' + (body.error ?? '') + '). Creating a room needs a Kind Robots admin account.')
   await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...state, roomId }, null, 2) + '\n')
   console.log('Room created at "' + (location.title ?? location.name ?? 'location ' + location.id) + '".')
-  console.log('Open ' + state.client + ' on a device on your tailnet, expand "Join private room" and enter:')
-  console.log('  Trusted room service: ' + state.room)
-  console.log('  Room UUID:            ' + roomId)
-  console.log('  Kind Robots session token: the same token')
+  console.log('Open ' + state.client + ' on a device on your tailnet, expand "Join a room" and press')
+  console.log('"Sign in with Kind Robots" (admins). The room service and this room fill themselves in.')
   console.log('Then press the Holodeck Media button.')
 }
 
