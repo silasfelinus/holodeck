@@ -48,16 +48,18 @@ const allowedHosts = [HOLODECK_CLIENT_HOST, ...publicHosts].filter(Boolean)
 // the browser says the request is same-origin, so the room service's origin
 // check still refuses anything a foreign page sends.
 function roomProxy(target) {
-  const stamp = (request, incoming) => {
-    const host = String(incoming.headers.host ?? '').toLowerCase()
+  // On the incoming request, before the outgoing one is built: over an HTTPS
+  // target, proxyReq fires once headers may already be on the wire.
+  const stamp = (incoming) => {
+    // HTTP/2 (Traefik to an HTTPS backend) carries the name in :authority, not Host.
+    const host = String(incoming.headers.host ?? incoming.headers[':authority'] ?? '').toLowerCase().replace(/:443$/, '')
     if (!incoming.headers.origin && incoming.headers['sec-fetch-site'] === 'same-origin' && publicHosts.includes(host))
-      request.setHeader('origin', 'https://' + host)
+      incoming.headers.origin = 'https://' + host
   }
   return {
     target, changeOrigin: true, secure: true, ws: true,
     configure: (proxy) => {
-      proxy.on('proxyReq', stamp)
-      proxy.on('proxyReqWs', stamp)
+      proxy.on('start', stamp)
     },
   }
 }
