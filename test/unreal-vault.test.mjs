@@ -87,3 +87,16 @@ test('a busy GPU or a spent time budget leaves packs pending for the next run', 
   assert.ok(Object.values(state).filter(r => r.status === 'pending').length >= 1)
   assert.throws(() => runVault(inventory, work, 'editor', ledger, priv, { maxPacks: 0 }, fakes(calls)), /maxPacks/)
 })
+
+test('an unreachable delivery folder stops the run without using pack attempts', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  assert.throws(() => runVault(inventory, work, 'editor', ledger, join(priv, 'missing'), {}, fakes(calls)), /not reachable/)
+  assert.equal(calls.inventory.length, 0)
+  // Lost mid-run: the pack stays pending with no attempt counted.
+  const lost = { ...fakes(calls), windows: () => { rmSync(priv, { recursive: true }); throw Error('share went away') } }
+  const result = runVault(inventory, work, 'editor', ledger, priv, {}, lost)
+  assert.equal(result.status, 'private-root-unreachable')
+  const state = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  assert.ok(Object.values(state).every(r => r.status !== 'failed' && (r.attempts ?? 0) === 0))
+})

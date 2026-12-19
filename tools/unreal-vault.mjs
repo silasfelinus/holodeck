@@ -82,6 +82,12 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     Number.isFinite(maxHours) && maxHours > 0 && maxHours <= 72, 'Expected maxPacks 1–500 and maxHours 0–72')
   const work = realpathSync(resolve(workspace))
   check(lstatSync(work).isDirectory(), 'Expected workspace directory')
+  // The private root must be reachable before any pack is touched: an unreachable
+  // share (for example an elevated shell without the SMB sign-in) is an
+  // environment problem and must never use up a pack's attempts.
+  const reachable = () => { try { return lstatSync(privateRoot).isDirectory() } catch { return false } }
+  check(reachable(), 'Private delivery folder is not reachable from this shell: ' + privateRoot +
+    ' (if this is an administrator window, use an ordinary one; network sign-ins are per window type)')
   const report = JSON.parse(readFileSync(vaultInventory, 'utf8'))
   const accounting = accountVault(report)
   const roots = new Map(report.roots.map(r => [r.id, r.path]))
@@ -101,6 +107,9 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     state.packs[pack.id] = record
     record.accountingState = pack.state
     if (record.status === 'done' && !record.delivered) record.status = 'pending'
+    // Forgive attempts lost to an unreachable delivery folder in earlier runs.
+    if (['failed', 'gave-up'].includes(record.status) && /^ENOENT\b.*lstat/.test(record.reason ?? '') &&
+        String(record.reason).includes(privateRoot)) { record.status = 'pending'; record.attempts = 0 }
     if (record.status === 'done' || record.status === 'gave-up') continue
     // Only canonical Fab packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
@@ -156,6 +165,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
       record.status = record.nextOffset === null ? 'done' : 'pending'
     } catch (error) {
       record.reason = String(error.message).slice(0, 500)
+      if (!reachable()) { record.attempts--; record.status = 'pending'; stop = 'private-root-unreachable'; save(); continue }
       record.status = record.attempts >= MAX_ATTEMPTS ? 'gave-up' : 'failed'
     }
     save()
