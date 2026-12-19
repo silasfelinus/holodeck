@@ -1,6 +1,8 @@
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import type { AssetContainer } from '@babylonjs/core'
 import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
+import { AvatarWardrobe } from './avatarWardrobe'
+import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -597,6 +599,7 @@ async function start() {
   toolkit.connectLibrary(mediaBrowser)
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
+    wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state === 'connected') void refreshSorter()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
@@ -626,6 +629,12 @@ async function start() {
       followCharacter.disabled = active || characterWalk.disabled
       toolkit.refreshCharacters()
     })
+  const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
+    try { return window.localStorage } catch { return undefined }
+  })
+  wireAvatarWardrobe(wardrobe)
+  toolkit.connectWardrobe(wardrobe)
+  wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -1185,3 +1194,4 @@ void start().catch(() => {
   status.textContent = 'Renderer unavailable'
   xrStatus.textContent = 'WebGL initialization failed. Try a WebGL-capable browser.'
 })
+

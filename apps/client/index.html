@@ -14,6 +14,7 @@
           <h1 id="room-title">Kind Robots launch hub</h1>
         </div>
         <div class="header-actions">
+          <button id="wardrobe-open" class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
           <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
         </div>
@@ -260,6 +261,37 @@
         </details>
       </footer>
     </main>
+    <dialog id="wardrobe-dialog" class="wardrobe" aria-labelledby="wardrobe-title">
+      <header class="wardrobe__header">
+        <div><p class="eyebrow">PERSONAL WARDROBE</p><h2 id="wardrobe-title">Make it yours</h2></div>
+        <button id="wardrobe-close" type="button" aria-label="Close avatar wardrobe">×</button>
+      </header>
+      <div class="wardrobe__body">
+        <div class="wardrobe__portrait">
+          <canvas id="wardrobe-preview" width="360" height="360" role="img" aria-label="Illustrated preview of your avatar's colors"></canvas>
+          <strong id="wardrobe-scope"></strong>
+        </div>
+        <div class="wardrobe__options">
+          <h3>Start with a look</h3>
+          <div id="wardrobe-presets" class="wardrobe__presets" aria-label="Avatar presets"></div>
+          <h3>Make it your own</h3>
+          <div class="wardrobe__colors">
+            <label>Skin <input id="wardrobe-skin" type="color" /></label>
+            <label>Hair <input id="wardrobe-hair" type="color" /></label>
+            <label>Outfit <input id="wardrobe-outfit" type="color" /></label>
+            <label>Gloves <input id="wardrobe-gloves" type="color" /></label>
+          </div>
+        </div>
+      </div>
+      <footer class="wardrobe__footer">
+        <p id="wardrobe-status" role="status"></p>
+        <div>
+          <button id="wardrobe-load" type="button">Reload</button>
+          <button id="wardrobe-cancel" type="button">Undo edits</button>
+          <button id="wardrobe-save" type="button">Save look</button>
+        </div>
+      </footer>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

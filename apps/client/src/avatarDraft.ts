@@ -32,6 +32,10 @@ export class AvatarDraft {
     return { status: this.status, appearance: this.appearance ? { ...this.appearance } : null,
       dirty, canSave: editing && dirty, canCancel: editing && dirty }
   }
+  /** Use the committed palette, never unsaved edits, for local equipment. */
+  savedGloveColor() {
+    return this.account && this.account.revision > 0 ? this.account.appearance.gloves : undefined
+  }
   clear() {
     this.generation++
     this.account = this.appearance = null
