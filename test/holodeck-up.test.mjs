@@ -44,3 +44,11 @@ test('room draft is accepted by the scene protocol and anchors to a usable locat
   assert.deepEqual(draft.access, { ownerId: 1, editors: [], viewers: [1279] })
   assert.equal(parseDraft(draft).locationId, 9)
 })
+
+test('a pasted session token is found inside quotes and paste markers', async () => {
+  const { sessionToken } = await import('../tools/holodeck-up.mjs')
+  const jwt = 'eyJhbGciOiJI.eyJpZCI6MTIzfQ.c2lnbmF0dXJl_-9'
+  assert.equal(sessionToken('[200~"' + jwt + '"[201~'), jwt)
+  assert.equal(sessionToken('undefined'), null)
+  assert.equal(sessionToken(''), null)
+})

@@ -143,6 +143,10 @@ async function up(options) {
   console.log('Next, create the room: node tools/holodeck-up.mjs room --media ' + options.media)
 }
 
+export function sessionToken(text) {
+  return /[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/.exec(String(text))?.[0] ?? null
+}
+
 function hidden(question) {
   return new Promise((done, fail) => {
     const input = process.stdin
@@ -166,8 +170,9 @@ async function room(options) {
   const state = JSON.parse(await readFile(join(options.media, 'holodeck-up.json'), 'utf8').catch(() => { throw new Error('Run "up" first') }))
   if (state.roomId) { console.log('Room already created.\n  Trusted room service: ' + state.room + '\n  Room UUID:            ' + state.roomId + '\n  Open:                 ' + state.client); return }
   console.log('Your Kind Robots session token: sign in at kindrobots.org, open the browser console and run  copy(localStorage.token)')
-  const token = (await hidden('Paste the token (hidden), then Enter: ')).trim().replace(/^"+|"+$/g, '')
-  if (token.split('.').length !== 3) throw new Error('That does not look like a Kind Robots session token')
+  const pasted = await hidden('Paste the token (hidden), then Enter: ')
+  const token = sessionToken(pasted)
+  if (!token) throw new Error(pasted.trim() ? 'That does not look like a Kind Robots session token (' + pasted.trim().length + ' characters arrived; a token is a few hundred). If the browser console printed null for  localStorage.token  the page is not signed in.' : 'Nothing arrived. Paste with right-click or Ctrl+Shift+V in this terminal, then press Enter.')
   const kr = async path => {
     const res = await fetch(KR + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) })
     const body = res.ok ? await res.json().catch(() => null) : null
