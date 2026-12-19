@@ -935,11 +935,57 @@ try {
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
     document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
-  await jukeClick('shuffleButton', () => xrPage.waitForFunction(() => {
-    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
-      document.querySelector('#shared-media-video')?.currentTime > 0.1
-  }))
+  // On a CI miss, distinguish a covered/stale projected target from a
+  // rejected catalog grant or an audio element that never started.
+  const shuffleRequests = []
+  const trackShuffleRequest = response => {
+    const route = new URL(response.url()).pathname
+    if (route.includes('/media/') && /\/(items|stream|playback|revoke)$/.test(route))
+      shuffleRequests.push({ route: route.split('/').at(-1), status: response.status() })
+  }
+  xrPage.on('response', trackShuffleRequest)
+  await xrPage.evaluate(() => {
+    const events = []
+    window.__jukeProbe = events
+    const media = document.querySelector('#shared-media-video')
+    for (const type of ['play', 'playing', 'pause', 'ended', 'error', 'loadedmetadata'])
+      media?.addEventListener(type, () => {
+        if (events.length < 24) events.push([type, media.currentTime, media.error?.code ?? null])
+      })
+    document.addEventListener('pointerdown', e => {
+      if (events.length < 24) events.push(['pointer', e.clientX, e.clientY, e.target?.id, e.target?.className])
+    })
+  })
+  try {
+    await jukeClick('shuffleButton', () => xrPage.waitForFunction(() => {
+      const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+      return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
+        document.querySelector('#shared-media-video')?.currentTime > 0.1
+    }))
+  } catch (cause) {
+    const state = await xrPage.evaluate(() => {
+      const canvas = document.querySelector('#world')
+      const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
+      const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
+      const box = canvas?.getBoundingClientRect()
+      const coords = juke?.shuffleButton?.split(',').map(Number)
+      const target = coords?.length === 2 && box
+        ? document.elementFromPoint(box.left + coords[0], box.top + coords[1]) : null
+      const media = document.querySelector('#shared-media-video')
+      return {
+        juke, wall: wall && { docked: wall.docked, library: wall.library },
+        target: target && { tag: target.tagName, id: target.id, className: target.className },
+        browserStatus: document.querySelector('#media-browser-status')?.textContent,
+        playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+        media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
+          ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
+        events: window.__jukeProbe,
+      }
+    })
+    throw new Error('In-world Shuffle did not start: ' + JSON.stringify({ ...state, requests: shuffleRequests }), { cause })
+  } finally {
+    xrPage.off('response', trackShuffleRequest)
+  }
   await jukeClick('stop')
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
