@@ -6,8 +6,8 @@ import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packag
 
 import { MAX_FALLBACK_SOURCE, MAX_FALLBACK_OUTPUT } from './audio-fallback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
-import { STREAM_SOURCE_MIMES } from './video-stream.ts'
-import type { SourceProbe, StreamConverter } from './video-stream.ts'
+import { STREAM_MIME, STREAM_SOURCE_MIMES } from './video-stream.ts'
+import type { SourceProbe, StreamConverter, StreamFormat } from './video-stream.ts'
 
 const COOKIE = 'holodeck_media'
 const TTL = 5 * 60_000
@@ -22,7 +22,7 @@ type Grant = {
   until: number; scope?: SharedPlaybackScope
   converted?: Buffer; sourceSize?: number; sourceMime?: string
   // Full-length compatibility stream (private only): probed once, streamed per start time.
-  stream?: SourceProbe; streaming?: AbortController
+  stream?: SourceProbe; format?: StreamFormat; streaming?: AbortController
 }
 const deny = (): never => { throw new MediaAccessError() }
 const hash = (value: string) => createHash('sha256').update(value).digest()
@@ -139,13 +139,13 @@ export class PlaybackSessions {
     const abort = () => controller.abort()
     res.once('close', abort)
     let output
-    try { output = await this.#streamer.stream(grant.size, this.#reader(grant), start, grant.stream, controller.signal) }
+    try { output = await this.#streamer.stream(grant.size, this.#reader(grant), start, grant.stream, controller.signal, grant.format) }
     catch (error) {
       res.off('close', abort)
       if (error instanceof Error && error.message === 'busy') { json(res, 503, { error: 'busy' }); return }
       throw error
     }
-    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'private, no-store',
+    res.writeHead(200, { 'Content-Type': STREAM_MIME[grant.format ?? 'mp4'], 'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none', 'Content-Security-Policy': "default-src 'none'; sandbox" })
     if (req.method === 'HEAD') { controller.abort(); res.end(); return }
     let checking = false
@@ -171,7 +171,7 @@ export class PlaybackSessions {
     try {
       if (this.#closed) deny()
       const url = req.url ?? ''
-      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(playback|playback-compatible|playback-converted)$/.exec(url)
+      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(playback|playback-compatible|playback-converted|playback-converted-webm)$/.exec(url)
       const shared = /^\/media\/shared\/([0-9a-f]{32})\/([0-9a-f]{32})\/playback$/.exec(url)
       if ((issue || shared) && req.method === 'POST') {
         if (!bearer) return deny()
@@ -189,7 +189,8 @@ export class PlaybackSessions {
           json(res, 503, { error: 'busy' }); return
         }
         const convertible = !!this.#streamer && !scope && STREAM_SOURCE_MIMES.has(item.mime)
-        if (issue?.[3] === 'playback-converted') {
+        if (issue?.[3] === 'playback-converted' || issue?.[3] === 'playback-converted-webm') {
+          const format: StreamFormat = issue![3] === 'playback-converted-webm' ? 'webm' : 'mp4'
           if (!convertible || !this.#streamer) deny()
           // One converted film per viewer, a few in all; probing is serialized.
           if ([...this.#grants.values()].filter(g => g.stream).length >= 4 ||
@@ -212,10 +213,10 @@ export class PlaybackSessions {
           const id = randomBytes(16).toString('hex')
           const secret = randomBytes(32).toString('base64url')
           const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin, libraryId, itemId,
-            version: item.version, size: item.size, mime: item.mime, stream: probe, until: this.#now() + TTL }
+            version: item.version, size: item.size, mime: item.mime, stream: probe, format, until: this.#now() + TTL }
           this.#grants.set(id, grant)
-          json(res, 201, { path: base(id), expiresAt: grant.until, mime: 'video/mp4', converted: true,
-            duration: Math.round(probe.duration * 1000) / 1000, copied: probe.copyVideo },
+          json(res, 201, { path: base(id), expiresAt: grant.until, mime: STREAM_MIME[format], converted: true,
+            duration: Math.round(probe.duration * 1000) / 1000, copied: format === 'mp4' ? probe.copyVideo : !!probe.vpx },
             { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
           return
         }

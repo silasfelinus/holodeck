@@ -214,11 +214,14 @@ it, privately, for that viewer only. The now-playing strip says "converted".
 - FFmpeg reads the film only through a one-use loopback address on the room
   service, backed by the same verified, re-authorized range reads as direct
   playback. It never gets a share path.
-- H.264 video is copied untouched and only the audio is converted (cheap).
-  Other video is re-encoded to H.264 at up to 720p with two encoder threads,
-  which is above the 1024×576 in-room screen and leaves room for the room
-  service and ComfyUI. Audio becomes stereo AAC. Embedded subtitles are dropped;
-  sidecar subtitles still show.
+- Chrome and the Quest browser get MP4: H.264 video is copied untouched and
+  only the audio is converted (cheap); other video is re-encoded to H.264 at up
+  to 720p with two encoder threads, which is above the 1024×576 in-room screen
+  and leaves room for the room service and ComfyUI. Audio becomes stereo AAC.
+- Browsers without H.264 (open-source Chromium, as in CI) get WebM instead:
+  VP8/VP9 video copied, anything else re-encoded to VP8 in real-time mode, Opus
+  audio.
+- Embedded subtitles are dropped; sidecar subtitles still show.
 - Seeking (±15 s, the seek box, resume points) starts a new stream at the film
   position; the previous one stops. Starting takes a few seconds.
 - One converted film per viewer and at most two conversions at once on the

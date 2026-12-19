@@ -842,7 +842,7 @@ try {
       cinema: document.querySelector('#world')?.dataset.cinemaVisible, src: video?.getAttribute('src'),
       canPlay: video?.canPlayType('video/x-matroska'), ready: video?.readyState, network: video?.networkState,
       error: video?.error?.code, message: video?.error?.message, time: video?.currentTime, width: video?.videoWidth,
-      lastError: video?.dataset.lastError, log })
+      log })
   }, streamLog)
   try {
     await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&

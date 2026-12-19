@@ -39,11 +39,11 @@ export class MediaPlayback {
       fallbackAvailable: result.fallbackAvailable === true, convertible: result.convertible === true }
   }
   /** Full-length compatibility stream of a private film; `streamUrl(t)` starts it at t seconds. */
-  async openConverted(libraryId: string, itemId: string) {
+  async openConverted(libraryId: string, itemId: string, format: 'mp4' | 'webm' = 'mp4') {
     if (this.grant) throw new Error('Close the current media session first')
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(libraryId) || !/^[0-9a-f]{64}$/.test(itemId)) throw new Error('Invalid media selection')
-    const result = await this.post('/media/libraries/' + libraryId + '/items/' + itemId + '/playback-converted')
-    if (typeof result.path !== 'string' || !pathPattern.test(result.path) || result.mime !== 'video/mp4' || result.converted !== true ||
+    const result = await this.post('/media/libraries/' + libraryId + '/items/' + itemId + (format === 'webm' ? '/playback-converted-webm' : '/playback-converted'))
+    if (typeof result.path !== 'string' || !pathPattern.test(result.path) || result.mime !== (format === 'webm' ? 'video/webm' : 'video/mp4') || result.converted !== true ||
         typeof result.duration !== 'number' || !(result.duration > 0) || result.duration > 86400 ||
         !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid media session')
     this.grant = result

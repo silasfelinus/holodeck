@@ -17,9 +17,10 @@ const mkvHeader = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('..
 
 test('probe report: duration and whether H.264 video can be copied', () => {
   assert.deepEqual(parseProbe('  Duration: 01:42:07.52, start: 0.000000\n  Stream #0:0(eng): Video: h264 (High), yuv420p(tv, bt709, progressive), 1920x1080\n'),
-    { duration: 6127.52, copyVideo: true })
+    { duration: 6127.52, copyVideo: true, vpx: false })
   assert.deepEqual(parseProbe('  Duration: 00:22:01.00\n  Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv), 3840x2160\n'),
-    { duration: 1321, copyVideo: false })
+    { duration: 1321, copyVideo: false, vpx: false })
+  assert.equal(parseProbe('  Duration: 00:01:00.00\n  Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv)\n')?.vpx, true)
   assert.equal(parseProbe('  Duration: 00:22:01.00\n  Stream #0:0: Video: h264 (High 10), yuv420p10le(tv)\n')?.copyVideo, false)
   assert.equal(parseProbe('  Duration: N/A\n  Stream #0:0: Video: h264, yuv420p\n'), undefined)
   assert.equal(parseProbe('  Duration: 00:03:00.00\n  Stream #0:0: Audio: mp3\n'), undefined)
@@ -118,6 +119,27 @@ test('converted films are private, cookie-bound, one stream at a time and end wi
     assert.equal(revoke.status, 200)
     for (;;) { const chunk = await tail.read().catch(() => ({ done: true })); if (chunk.done) break }
     assert.equal((await open('0').response).status, 403)
+  } finally { await f.close() }
+})
+
+test('browsers without H.264 get a WebM stream of the same film', async () => {
+  const film = Buffer.concat([mkvHeader, Buffer.alloc(2000, 7)])
+  const formats: (string | undefined)[] = []
+  const fake: StreamConverter = {
+    async probe() { return { duration: 30, copyVideo: true, vpx: false } },
+    async stream(_size, _read, _start, _probe, _signal, format) { formats.push(format); return Readable.from([Buffer.from('webm')]) },
+  }
+  const f = await fixture(fake, { 'film.mkv': film })
+  try {
+    const issued = await f.post('/media/libraries/films/items/' + f.id('film.mkv') + '/playback-converted-webm')
+    assert.equal(issued.status, 201)
+    const grant = await issued.json()
+    assert.equal(grant.mime, 'video/webm'); assert.equal(grant.copied, false)
+    const cookie = issued.headers.get('set-cookie')!.split(';')[0]!
+    const response = await fetch(f.base + grant.path + '/stream?t=0', { headers: { Origin: f.origin, Cookie: cookie } })
+    assert.equal(response.headers.get('content-type'), 'video/webm')
+    assert.equal(await response.text(), 'webm')
+    assert.deepEqual(formats, ['webm'])
   } finally { await f.close() }
 })
 

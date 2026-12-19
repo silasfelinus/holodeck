@@ -491,7 +491,7 @@ export function createRoomService(options: Options) {
       return
     }
     if (playback && !closing && (url.startsWith('/media/playback/') || url.startsWith('/media/shared/') ||
-        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible|playback-converted)$/.test(url))) {
+        /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/(playback|playback-compatible|playback-converted|playback-converted-webm)$/.test(url))) {
       // Browser-native streams require the trusted HTTPS service. Plain
       // loopback remains usable for the bearer-authenticated metadata API.
       if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }

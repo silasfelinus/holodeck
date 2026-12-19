@@ -82,6 +82,26 @@ test('real FFmpeg converts and copies synthetic MKV films from any start time', 
     const audio = ffmpeg(['-f', 'mov', '-i', 'pipe:0', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], mp4)
     assert.ok(audio.length >= 2 * 8000 * 5)
   }
+  // Browsers without H.264 (open-source Chromium) get VP8/Opus WebM.
+  {
+    const read = async (start: number, end: number) => vp8.subarray(start, end + 1)
+    const probe = await converter.probe(vp8.length, read, AbortSignal.timeout(30000))
+    assert.equal(probe.vpx, true)
+    const mpeg4 = ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+      '-t', '12', '-c:v', 'mpeg4', '-q:v', '8', '-c:a', 'mp2', '-f', 'matroska', 'pipe:1'])
+    const readMpeg4 = async (start: number, end: number) => mpeg4.subarray(start, end + 1)
+    const legacy = await converter.probe(mpeg4.length, readMpeg4, AbortSignal.timeout(30000))
+    assert.deepEqual([legacy.copyVideo, legacy.vpx], [false, false])
+    const output = await converter.stream(mpeg4.length, readMpeg4, 6, legacy, AbortSignal.timeout(60000), 'webm')
+    const chunks: Buffer[] = []
+    for await (const chunk of output) chunks.push(chunk as Buffer)
+    const webm = Buffer.concat(chunks)
+    assert.equal(webm.subarray(0, 4).toString('hex'), '1a45dfa3')
+    assert.ok(webm.includes(Buffer.from('V_VP8')) && webm.includes(Buffer.from('A_OPUS')))
+    const frames = ffmpeg(['-f', 'webm', '-i', 'pipe:0', '-map', '0:v:0', '-vf', 'scale=16:8', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], webm)
+    const count = frames.length / (16 * 8)
+    assert.ok(count >= 120 && count <= 170, 'webm frames after seek: ' + count)
+  }
   // Starting past the end or with a corrupt source fails closed.
   await assert.rejects(converter.stream(vp8.length, async (s, e) => vp8.subarray(s, e + 1), 99, { duration: 12, copyVideo: false }, AbortSignal.timeout(5000)))
   const junk = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('....matroska....'), Buffer.alloc(4096, 3)])

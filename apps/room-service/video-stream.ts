@@ -2,8 +2,10 @@
 // decode (most MKV, HEVC/10-bit, AC3/DTS audio). FFmpeg reads the source only
 // through a one-use loopback URL backed by the catalog's verified range reads,
 // so every byte is still authorized and checked like direct playback. Output
-// is fragmented MP4 (H.264 + AAC stereo) streamed to the browser; seeking
-// starts a new stream at the requested time.
+// is fragmented MP4 (H.264 + AAC stereo) for browsers with H.264, such as
+// Chrome and the Quest browser, or live WebM (VP8 + Opus) for browsers
+// without it, streamed to the browser; seeking starts a new stream at the
+// requested time.
 //
 // Never accepts a path, URL, codec, filter or option from a client.
 import { spawn } from 'node:child_process'
@@ -19,10 +21,13 @@ export const STREAM_SOURCE_MIMES = new Set(['video/x-matroska', 'video/mp4', 'vi
 export const MAX_STREAM_SECONDS = 24 * 60 * 60
 /** Verified read of `start..end` (inclusive, at most one media chunk) of the source file. */
 export type SourceReader = (start: number, end: number) => Promise<Buffer>
-export type SourceProbe = { duration: number; copyVideo: boolean }
+export type StreamFormat = 'mp4' | 'webm'
+export const STREAM_MIME: Record<StreamFormat, string> = { mp4: 'video/mp4', webm: 'video/webm' }
+// copyVideo: H.264 8-bit 4:2:0, copied into MP4. vpx: VP8/VP9, copied into WebM.
+export type SourceProbe = { duration: number; copyVideo: boolean; vpx?: boolean }
 export type StreamConverter = {
   probe(size: number, read: SourceReader, signal: AbortSignal): Promise<SourceProbe>
-  stream(size: number, read: SourceReader, start: number, probe: SourceProbe, signal: AbortSignal): Promise<Readable>
+  stream(size: number, read: SourceReader, start: number, probe: SourceProbe, signal: AbortSignal, format?: StreamFormat): Promise<Readable>
 }
 
 /** One loopback HTTP endpoint for one FFmpeg process; closed with it. */
@@ -78,7 +83,7 @@ export function parseProbe(report: string): SourceProbe | undefined {
   if (!video) return undefined
   // H.264 8-bit 4:2:0 already plays everywhere: copy it and only convert audio.
   const copyVideo = /^h264\b/.test(video) && /\byuv420p\b/.test(video)
-  return { duration, copyVideo }
+  return { duration, copyVideo, vpx: /^vp[89]\b/.test(video) }
 }
 
 export function localStreamConverter(binary: string, limits = { concurrent: 2 }): StreamConverter {
@@ -104,21 +109,26 @@ export function localStreamConverter(binary: string, limits = { concurrent: 2 })
         return probe
       } finally { source.close() }
     },
-    async stream(size, read, start, probe, signal) {
+    async stream(size, read, start, probe, signal, format = 'mp4') {
       if (running >= limits.concurrent) throw Error('busy')
       if (!Number.isFinite(start) || start < 0 || start >= probe.duration) throw Error('Invalid start')
       const source = await loopback(size, read, signal)
       running++
-      const video = probe.copyVideo ? ['-c:v', 'copy'] : [
-        // Two encoder threads so FFmpeg shares Ferngrotto's CPU with the room
-        // service and ComfyUI; 720p is above the in-room 1024x576 screen.
-        '-vf', "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-        '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '4M', '-bufsize', '8M',
-        '-g', '48', '-threads', '2']
+      // Two encoder threads so FFmpeg shares Ferngrotto's CPU with the room
+      // service and ComfyUI; 720p is above the in-room 1024x576 screen.
+      const scale = ['-vf', "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", '-pix_fmt', 'yuv420p']
+      const video = format === 'webm'
+        ? probe.vpx ? ['-c:v', 'copy'] : [...scale, '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8',
+          '-b:v', '2M', '-maxrate', '3M', '-bufsize', '6M', '-g', '48', '-threads', '2']
+        : probe.copyVideo ? ['-c:v', 'copy'] : [...scale, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
+          '-maxrate', '4M', '-bufsize', '8M', '-g', '48', '-threads', '2']
+      const container = format === 'webm'
+        ? ['-c:a', 'libopus', '-ac', '2', '-ar', '48000', '-b:a', '128k', '-live', '1', '-f', 'webm', 'pipe:1']
+        : ['-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '160k',
+          '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '2000000', '-f', 'mp4', 'pipe:1']
       const child = run([...common, '-loglevel', 'error', '-ss', String(Math.floor(start * 1000) / 1000), '-i', source.url,
         '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-        ...video, '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-b:a', '160k',
-        '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '2000000', '-f', 'mp4', 'pipe:1'])
+        ...video, ...container])
       let ended = false
       const stop = () => { if (!ended) { ended = true; running--; source.close() } ; child.kill('SIGKILL') }
       signal.addEventListener('abort', stop, { once: true })

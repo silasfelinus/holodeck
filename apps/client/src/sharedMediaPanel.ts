@@ -209,8 +209,6 @@ export class SharedMediaPanel {
     this.video.addEventListener('canplay', () => { void this.align() })
     this.video.addEventListener('waiting', () => { if (this.state) this.message('Buffering; will rejoin the room timeline') })
     this.video.addEventListener('error', () => {
-      // Kept for diagnosis only: the media error code, never a URL.
-      this.video.dataset.lastError = String(this.video.error?.code ?? 0) + (this.converted ? ' converted' : ' direct')
       if (!this.playback) return
       if (this.privateKind === 'video' && !this.privateAudio && !this.converted && !this.convertTried) {
         const library = this.privateLibrary, item = this.privateItem, at = this.video.currentTime, previous = this.playback
@@ -714,7 +712,9 @@ export class SharedMediaPanel {
     this.message('Converting for this headset… starting in a few seconds'); this.controls()
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
-      const stream = await playback.openConverted(library, item)
+      // H.264/AAC where the browser has it (Chrome, Quest); VP8/Opus otherwise.
+      const mp4 = this.video.canPlayType('video/mp4; codecs="avc1.4d401f, mp4a.40.2"') !== ''
+      const stream = await playback.openConverted(library, item, mp4 ? 'mp4' : 'webm')
       if (epoch !== this.epoch || this.privateKind !== 'video') { await playback.close().catch(() => {}); return false }
       this.playback = playback; this.pending = false
       this.converted = { duration: stream.duration, streamUrl: stream.streamUrl }
