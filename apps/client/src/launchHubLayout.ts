@@ -3,7 +3,8 @@
 // built from primitives, a central core, and one doorway portal per Holodeck
 // room. Pure data so the layout and the Quest 2 budget can be unit tested;
 // launchHub.ts turns it into merged meshes. Coordinates are Babylon world
-// metres (left-handed, +z ahead of the spawn), local scene only.
+// metres (left-handed, +z ahead of the spawn), local scene only. The rooms
+// that are built stand around it as one continuous space (spaceLayout.ts).
 type Vec3 = [number, number, number]
 
 export const HUB_DESTINATIONS = [
@@ -27,7 +28,12 @@ export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
 }
 
 export const HUB = {
-  center: [0, 0, 0.5] as Vec3,
+  /**
+   * The hall stands south of the world origin so that its north doorway opens
+   * straight into the Media Room wing, which is built around the origin where a
+   * joined room's screen already stands (spaceLayout.ts).
+   */
+  center: [0, 0, -14.8] as Vec3,
   /** Centre to the inner face of each wall. */
   apothem: 8.5,
   sides: 8,
@@ -45,8 +51,10 @@ export const HUB_SIDES: Record<HubDestinationId, number> = {
 }
 /** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
 export const HUB_CLICK_REACH = 6
-/** Camera spawn, unchanged from the Threshold so desktop and XR resets behave the same. */
-export const HUB_SPAWN = { position: [0, 1.65, -6] as Vec3, target: [0, 1.65, 2] as Vec3 }
+/** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */
+export const HUB_SPAWN = { position: [0, 1.65, HUB.center[2] - 6.5] as Vec3, target: [0, 1.65, HUB.center[2] + 1.5] as Vec3 }
+/** Doorways that stand open: the room behind them is part of the same space, so there is no membrane to click. */
+export const HUB_WALK_IN: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['media-room'])
 /** Quest 2 floor (72 FPS): parts merge into one draw call per material. */
 export const HUB_BUDGET = { parts: 140, materials: 12 }
 
@@ -203,7 +211,7 @@ export function hubDestination(id: string): HubDestination | undefined {
  */
 export function hubDoorNotice(destination: HubDestination, immersive: boolean): string | undefined {
   if (destination.mode === 'soon' || destination.mode === 'preview') return 'Not built yet. You are still in the hub.'
-  if (!immersive) return undefined
-  if (destination.mode === 'flat') return 'Not in the headset yet. It opens from the Holodeck page for now.'
-  return 'Sign in with Kind Robots on the Holodeck page first, then walk back in.'
+  // The Media Room doorway stands open; its own sign says when sign-in is needed.
+  if (!immersive || destination.mode === 'room') return undefined
+  return 'Not in the headset yet. It opens from the Holodeck page for now.'
 }

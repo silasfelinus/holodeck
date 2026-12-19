@@ -89,11 +89,11 @@ test('a doorway never closes the page or the VR session: unbuilt rooms say so', 
       assert.match(hubDoorNotice(door(id), immersive) ?? '', /Not built yet/, id)
     }
   }
-  // On the flat page the Media Room opens sign-in and Cube World opens in place.
+  // The Media Room doorway stands open; on the flat page Cube World opens in place.
   assert.equal(hubDoorNotice(door('media-room'), false), undefined)
+  assert.equal(hubDoorNotice(door('media-room'), true), undefined)
   assert.equal(hubDoorNotice(door('cube-world'), false), undefined)
-  // In the headset both stay in VR and say what to do instead.
-  assert.match(hubDoorNotice(door('media-room'), true) ?? '', /Sign in/)
+  // In the headset Cube World stays in VR and says so.
   assert.match(hubDoorNotice(door('cube-world'), true) ?? '', /Not in the headset yet/)
   // Every sign says up front which rooms are not built.
   for (const d of HUB_DESTINATIONS) {

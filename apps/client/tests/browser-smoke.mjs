@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
+import { HUB_SPAWN } from '../src/launchHubLayout.ts'
+import { MEDIA_WING } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -287,14 +289,17 @@ try {
   await canvas.click()
   await page.keyboard.down('w')
   try {
-    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -5.7)
+    await page.waitForFunction(z => Number(document.querySelector('#world')?.dataset.cameraZ) > z, HUB_SPAWN.position[2] + 0.3)
   } finally {
     await page.keyboard.up('w')
   }
   const moved = await canvas.screenshot()
   assert.notDeepEqual(moved, initial, 'Movement should change the rendered scene')
   await page.locator('#reset').click()
-  await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 6) < 0.08)
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
+  assert.equal(await canvas.getAttribute('data-zone'), 'hub')
+  // The Media Room's doorway stands open, so the hall has one membrane fewer than it has rooms.
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
@@ -514,6 +519,10 @@ try {
     console.error('Shared spawn reset diagnostic', await page.locator('#world').evaluate(node => ({ ...node.dataset })), await page.locator('#status').textContent(), errors)
     throw error
   }
+  // One continuous space: the joined room stands inside the Media Room wing
+  // and the hall is still there beside it.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -1313,6 +1322,25 @@ try {
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
       } finally { owner.terminate() }
+    }
+    if (cycle === 1) {
+      // One continuous space: step out of the Media Room into the hub and back.
+      // The room stays connected, the headset session stays open, and only the
+      // visitor's own steps move them.
+      const world = xrPage.locator('#world')
+      assert.equal(await world.getAttribute('data-zone'), 'media-room')
+      const revision = await world.getAttribute('data-room-revision')
+      // The emulator's tracking space is right-handed: +z there is south here.
+      const south = Number(await world.getAttribute('data-xr-pose-z')) - (MEDIA_WING.minZ - 2)
+      assert.ok(south > 0)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z += distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      assert.match(await xrPage.locator('#status').textContent(), /connected/)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z -= distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest walks from the Media Room into the hub and back without leaving VR or the room')
     }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())

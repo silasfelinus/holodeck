@@ -53,6 +53,9 @@ import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
+import { HUB_SPAWN } from './launchHubLayout'
+import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -107,10 +110,10 @@ async function start() {
 
   const camera = new UniversalCamera(
     'desktop',
-    new Vector3(0, 1.65, -6),
+    new Vector3(...HUB_SPAWN.position),
     scene,
   )
-  camera.setTarget(new Vector3(0, 1.65, 2))
+  camera.setTarget(new Vector3(...HUB_SPAWN.target))
   camera.speed = 0.22
   camera.minZ = 0.05
   camera.checkCollisions = true
@@ -124,9 +127,11 @@ async function start() {
 
   const ambient = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene)
   ambient.intensity = 0.8
-  const lamp = new PointLight('portal-light', new Vector3(0, 3, 4), scene)
+  const lamp = new PointLight('portal-light', new Vector3(...HUB_LAMP_SPOT), scene)
   lamp.diffuse = new Color3(0.2, 0.8, 0.75)
   lamp.intensity = 0.8
+  // The hall's lamp stays lit beside a joined room; keep its tint out of the Media Room.
+  lamp.range = 14
 
   function material(name: string, hex: string, glow = false) {
     const result = new StandardMaterial(name, scene)
@@ -136,21 +141,16 @@ async function start() {
     return result
   }
 
-  const demoMeshes = new Set<import('@babylonjs/core').AbstractMesh>()
   // Kind Robots launch hub (owner direction 2026-12-19): the local start room,
-  // replacing the First Light Threshold, with one doorway portal per room.
+  // replacing the First Light Threshold, with one doorway portal per room. The
+  // hall and the rooms that are built are one continuous space: it stays in
+  // place when a private room is joined, and that room's scene appears inside
+  // the Media Room wing.
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
-  const floor = hub.floor
-  for (const mesh of hub.meshes) demoMeshes.add(mesh)
+  const floors = hub.floors
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
-  void placeCatalogProp(scene, new Vector3(2.7, 0, 1.4)).then((prop) => {
-    if (!prop) return
-    for (const mesh of prop.meshes) {
-      demoMeshes.add(mesh)
-      mesh.setEnabled(!sharedMode)
-    }
-  })
+  void placeCatalogProp(scene, new Vector3(...HUB_THRONE_SPOT))
 
   const heading = element('room-title')
   const legend = element('room-mode')
@@ -369,8 +369,8 @@ async function start() {
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
     if (!pose) {
-      camera.position.set(0, 1.65, -6)
-      camera.setTarget(new Vector3(0, 1.65, 2))
+      camera.position.set(...HUB_SPAWN.position)
+      camera.setTarget(new Vector3(...HUB_SPAWN.target))
     } else {
       camera.position.copyFrom(position(pose.position))
       const matrix = Matrix.Identity()
@@ -413,6 +413,21 @@ async function start() {
       }
     }
   }
+  // Each room's look applies while the visitor stands inside it: a joined
+  // room's background and ambient light in the Media Room, the hall's elsewhere.
+  let zone: SpaceZone = 'hub'
+  canvas.dataset.zone = zone
+  function applyEnvironment() {
+    const environment = zone === 'media-room' ? current?.scene.environment : undefined
+    if (environment) {
+      const bg = Color3.FromHexString(environment.background)
+      scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
+      ambient.intensity = environment.ambient
+    } else {
+      scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
+      ambient.intensity = 0.8
+    }
+  }
   let manifestationPanel: ManifestationPanel | undefined
   let artCollections: ArtCollectionPanel | undefined
   function renderShared(snapshot: Snapshot | null) {
@@ -441,20 +456,17 @@ async function start() {
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
-    for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
-    lamp.setEnabled(!sharedMode)
     if (!snapshot) {
       toolkit.clearPrivateNotes()
       chatInput.disabled = chatSend.disabled = true
       chatStatus.textContent = 'Join a private room to chat'
-      if (sharedMode) exitImmersive?.()
+      // A room that drops, is left or is withheld empties the Media Room. The
+      // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
       heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
-      scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
-      ambient.intensity = 0.8
-      if (!sharedMode) spawn()
+      applyEnvironment()
       return
     }
     chatInput.disabled = false
@@ -462,9 +474,7 @@ async function start() {
     const data = snapshot.scene
     heading.textContent = snapshot.name
     legend.textContent = 'SHARED / REV ' + snapshot.revision
-    const bg = Color3.FromHexString(data.environment.background)
-    scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
-    ambient.intensity = data.environment.ambient
+    applyEnvironment()
     for (const light of data.lights) {
       const point = new PointLight('shared-light-' + light.id, position(light.position), scene)
       point.diffuse = Color3.FromHexString(light.color)
@@ -515,7 +525,9 @@ async function start() {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
     objectSelect.disabled = objectSelect.options.length === 1
-    if (first) spawn(data.spawn)
+    // Joining from the flat page starts at the room's entrance, inside the
+    // Media Room. In the headset nobody is moved: the room fills in around them.
+    if (first && !immersive) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' placeholders'
@@ -534,8 +546,8 @@ async function start() {
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
   const mediaBrowser = new MediaBrowser(sharedMedia)
-  // Private 3D playback opens across the room from the Mushroom Throne.
-  mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(-2.7, 0, 1.4)))
+  // Private 3D playback opens inside the Media Room, right of its entrance.
+  mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
@@ -693,7 +705,7 @@ async function start() {
       return
     }
     const chosen = current.scene.objects.find(o => o.id === selectedId)
-    if (chosen && hit.pickedMesh === floor && hit.pickedPoint) {
+    if (chosen && floors.includes(hit.pickedMesh as (typeof floors)[number]) && hit.pickedPoint) {
       const snap = (n: number) => Math.round(n * 4) / 4
       const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
       if (characterWalk.checked && !characterWalk.disabled) {
@@ -718,7 +730,7 @@ async function start() {
   scene.onPointerObservable.add(info => {
     if (cubeArena.active || (!immersive && (posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
-    if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
+    if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -872,16 +884,18 @@ async function start() {
     return true
   }
   function enterHubDestination(destination: HubDestination) {
-    if (sharedMode || cubeArena.active) return
+    if (cubeArena.active) return
     canvas.dataset.hubDestination = destination.id
     if (destination.mode === 'room') {
+      // The doorway stands open and the room is right there. Walking through
+      // only offers sign-in, on the flat page, when no room is joined yet.
+      if (sharedMode || immersive) return
       // The media room's VR entry belongs to the room-access work; a listener
       // that handles this event calls preventDefault() and takes over.
       const handled = !window.dispatchEvent(new CustomEvent('holodeck:enter-room', {
         cancelable: true, detail: { destination: destination.id },
       }))
       if (handled) return
-      if (showDoorNotice(destination)) return
       const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
       if (drawer) drawer.open = true
       hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
@@ -890,7 +904,8 @@ async function start() {
     if (showDoorNotice(destination)) return
     // Only Cube World on the flat page reaches here: it opens on this page.
     document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
-    hubStatus.textContent = destination.label + ' opened on this page'
+    hubStatus.textContent = cubeArena.active ? destination.label + ' opened on this page'
+      : destination.label + ' is not switched on for this private room'
   }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
@@ -929,10 +944,15 @@ async function start() {
       preview.head.rotation.y = preview.yaw
     }
     const cinemaFrame = sharedMedia.cinemaFrame()
-    cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
+    // The Media Room keeps its screen station, switched off, before a room is joined.
+    cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
+    hub.setMediaJoined(!!current)
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
-    hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
+    const here = scene.activeCamera?.globalPosition
+    const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
+    if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
+    hub.update(here, true, engine.getDeltaTime())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -982,7 +1002,7 @@ async function start() {
       return
     }
     const xr = await scene.createDefaultXRExperienceAsync({
-      floorMeshes: [floor],
+      floorMeshes: floors,
       disableDefaultUI: true,
       disableHandTracking: true,
       inputOptions: {
@@ -1038,9 +1058,10 @@ async function start() {
           const hit = scene.pickWithRay(ray)
           if (posterWall.pick(hit) || jukebox.pick(hit)) return
         }
-        if (!sharedMode && hub.pickRay(ray)) return
+        // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
+        if (zone === 'hub' && hub.pickRay(ray)) return
         if (!current) return
-        handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
+        handlePlacementPick(scene.pickWithRay(ray, mesh => floors.includes(mesh as (typeof floors)[number]) || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)
       session.addEventListener('end', () => {

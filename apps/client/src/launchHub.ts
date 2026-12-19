@@ -1,6 +1,7 @@
-// Builds the Kind Robots launch hub from launchHubLayout parts: primitives
-// merged into one mesh per material, plus one pickable doorway membrane and
-// one sign per portal. A portal answers when it is clicked, selected with a
+// Builds the Kind Robots launch hub from launchHubLayout parts, and the Media
+// Room wing beside it from spaceLayout parts: primitives merged into one mesh
+// per material, plus one sign per portal and one pickable doorway membrane for
+// each room that is not part of this space yet. A portal answers when it is clicked, selected with a
 // controller trigger, or walked into: it opens its room, or shows a notice in
 // the doorway when the room is not here yet. Local only; nothing is sent to a room.
 import {
@@ -8,7 +9,8 @@ import {
 } from '@babylonjs/core'
 import type { PickingInfo, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
-import { HUB, HUB_DESTINATIONS, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
+import { HUB, HUB_DESTINATIONS, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
+import { mediaWingLayout } from './spaceLayout'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
 function partMesh(part: HubPart, scene: Scene) {
@@ -44,7 +46,10 @@ function signTexture(scene: Scene, name: string, title: string, detail: string, 
 
 export class LaunchHub {
   readonly floor: Mesh
+  /** Every walkable floor in the space: the hall's and each built room's. */
+  readonly floors: Mesh[]
   readonly meshes: AbstractMesh[] = []
+  private readonly mediaSign: Mesh
   private readonly membranes = new Map<AbstractMesh, HubPortal>()
   private readonly portals: HubPortal[]
   private readonly orbit: TransformNode
@@ -85,10 +90,18 @@ export class LaunchHub {
     floorMaterial.specularColor = new Color3(0.06, 0.06, 0.06)
     this.floor.material = floorMaterial
     this.floor.checkCollisions = true
+    // The Media Room wing: its own floor, so placement picks and teleport work
+    // there, in the hall's floor material.
+    const wing = mediaWingLayout()
+    const wingFloor = MeshBuilder.CreateGround('walkable-floor-media-room', { width: wing.floor.width, height: wing.floor.depth }, scene)
+    wingFloor.position.copyFromFloats(...wing.floor.center)
+    wingFloor.material = floorMaterial
+    wingFloor.checkCollisions = true
+    this.floors = [this.floor, wingFloor]
 
     // Static geometry: one merged mesh per material, collidable parts kept apart.
     const groups = new Map<string, { material: HubMaterial; collision: boolean; meshes: Mesh[] }>()
-    for (const part of layout.parts) {
+    for (const part of [...layout.parts, ...wing.parts]) {
       const key = part.material + (part.collision ? ':solid' : ':open')
       const group = groups.get(key) ?? { material: part.material, collision: part.collision, meshes: [] }
       group.meshes.push(partMesh(part, scene))
@@ -108,6 +121,8 @@ export class LaunchHub {
       const d = portal.destination
       // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
       const open = d.mode === 'room' || d.mode === 'flat'
+      // A room that is part of this space has an open doorway: only its sign.
+      if (HUB_WALK_IN.has(d.id)) { this.addSign(portal); continue }
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)
       membrane.position.copyFromFloats(...portal.membrane)
       membrane.rotation.y = portal.yaw
@@ -121,17 +136,37 @@ export class LaunchHub {
       this.meshes.push(membrane)
       this.membranes.set(membrane, portal)
 
-      const sign = MeshBuilder.CreatePlane('hub-sign-' + d.id, { width: portal.signSize[0], height: portal.signSize[1] }, scene)
-      sign.position.copyFromFloats(...portal.sign)
-      sign.rotation.y = portal.yaw
-      const signMaterial = new StandardMaterial('hub-sign-' + d.id, scene)
-      signMaterial.disableLighting = true
-      signMaterial.emissiveTexture = signTexture(scene, 'hub-sign-' + d.id, d.label, d.detail, d.accent)
-      signMaterial.diffuseColor = Color3.Black()
-      sign.material = signMaterial
-      sign.isPickable = false
-      this.meshes.push(sign)
+      this.addSign(portal)
     }
+
+    // Shown where the picture goes until a private room is joined.
+    this.mediaSign = MeshBuilder.CreatePlane('media-room-sign', { width: wing.sign.size[0], height: wing.sign.size[1] }, scene)
+    this.mediaSign.position.copyFromFloats(...wing.sign.position)
+    const mediaSignMaterial = new StandardMaterial('media-room-sign', scene)
+    mediaSignMaterial.disableLighting = true
+    const mediaSignTexture = new DynamicTexture('media-room-sign', { width: 1024, height: 512 }, scene, true)
+    const ctx = mediaSignTexture.getContext() as CanvasRenderingContext2D
+    const accent = HUB_DESTINATIONS[0].accent
+    ctx.fillStyle = '#0b1424'
+    ctx.fillRect(0, 0, 1024, 512)
+    ctx.strokeStyle = accent
+    ctx.lineWidth = 14
+    ctx.strokeRect(7, 7, 1010, 498)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#f4f7fb'
+    ctx.font = 'bold 104px sans-serif'
+    ctx.fillText('MEDIA ROOM', 512, 130, 960)
+    ctx.fillStyle = accent
+    ctx.font = '50px sans-serif'
+    ;['Your films, photos, music and 3D are private.', 'Sign in with Kind Robots on the Holodeck page', 'and they open here. You can stay in the room.']
+      .forEach((line, i) => ctx.fillText(line, 512, 262 + i * 70, 960))
+    mediaSignTexture.update(true)
+    mediaSignMaterial.emissiveTexture = mediaSignTexture
+    mediaSignMaterial.diffuseColor = Color3.Black()
+    this.mediaSign.material = mediaSignMaterial
+    this.mediaSign.isPickable = false
+    this.meshes.push(this.mediaSign)
 
     const title = MeshBuilder.CreatePlane('hub-title', { width: layout.title.size[0], height: layout.title.size[1] }, scene)
     title.position.copyFromFloats(...layout.title.position)
@@ -199,6 +234,25 @@ export class LaunchHub {
   }
 
   get destinations() { return HUB_DESTINATIONS }
+
+  private addSign(portal: HubPortal) {
+    const d = portal.destination
+    const sign = MeshBuilder.CreatePlane('hub-sign-' + d.id, { width: portal.signSize[0], height: portal.signSize[1] }, this.scene)
+    sign.position.copyFromFloats(...portal.sign)
+    sign.rotation.y = portal.yaw
+    const signMaterial = new StandardMaterial('hub-sign-' + d.id, this.scene)
+    signMaterial.disableLighting = true
+    signMaterial.emissiveTexture = signTexture(this.scene, 'hub-sign-' + d.id, d.label, d.detail, d.accent)
+    signMaterial.diffuseColor = Color3.Black()
+    sign.material = signMaterial
+    sign.isPickable = false
+    this.meshes.push(sign)
+  }
+
+  /** The Media Room's sign-in sign stands only while no private room is joined. */
+  setMediaJoined(joined: boolean) {
+    if (this.mediaSign.isEnabled() === joined) this.mediaSign.setEnabled(!joined)
+  }
 
   private open(portal: HubPortal | undefined) {
     if (!portal) return false
