@@ -749,6 +749,7 @@ async function start() {
   const signIn = element<HTMLButtonElement>('kr-sign-in')
   const signInStatus = element('kr-sign-in-status')
   const roomChoice = element<HTMLSelectElement>('room-choice')
+  const joinOther = element<HTMLDetailsElement>('join-other')
   endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)
   room.value ||= rememberedRoom(storage()) ?? ''
   let chooserBearer = ''
@@ -772,7 +773,12 @@ async function start() {
     try {
       const bearer = await requestKindRobotsSession()
       const service = endpoint.value.trim()
-      if (!service) { signInStatus.textContent = 'Enter the trusted room service address once; it is remembered.'; chooserBearer = bearer; return }
+      if (!service) {
+        joinOther.open = true
+        signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
+        chooserBearer = bearer
+        return
+      }
       const rooms = await roomsForSignIn(service, bearer)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
       if (pick) {
@@ -864,7 +870,7 @@ async function start() {
       }
       const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
       if (drawer) drawer.open = true
-      hubStatus.textContent = 'Media Room: enter your room details under Join a room'
+      hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
       return
     }
     if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {

@@ -23,11 +23,15 @@
         <form id="join-room" autocomplete="off">
           <button id="kr-sign-in" type="button">Sign in with Kind Robots</button>
           <p class="hint" id="kr-sign-in-status" role="status">Uses your kindrobots.org sign-in (admins). Held in memory, never saved or put in a URL.</p>
-          <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
-          <label>Room <select id="room-choice" hidden aria-label="Your rooms"></select> <input id="room-id" required placeholder="Room ID" /></label>
-          <label>Or paste a Kind Robots session token <input id="session-token" type="password" autocomplete="off" /></label>
-          <p class="hint">Only enter a token for your own trusted room service. Held in memory, never saved or put in a URL.</p>
-          <button type="submit">Join room</button><button id="leave-room" type="button" disabled>Leave room</button>
+          <select id="room-choice" hidden aria-label="Your rooms"></select>
+          <details id="join-other"><summary>Other ways to join</summary>
+            <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
+            <label>Room ID <input id="room-id" required placeholder="Room ID" /></label>
+            <label>Kind Robots session token <input id="session-token" type="password" autocomplete="off" /></label>
+            <p class="hint">For accounts that can't use the sign-in above. Only enter a token for your own trusted room service. Held in memory, never saved or put in a URL.</p>
+            <button type="submit">Join room</button>
+          </details>
+          <button id="leave-room" type="button" disabled>Leave room</button>
           <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
         </form>
       </details>
