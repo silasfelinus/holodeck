@@ -14,6 +14,8 @@ import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
+import { documentFormats, inspectDocument } from './documents.ts'
+import type { DocumentInfo } from './documents.ts'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
@@ -24,7 +26,7 @@ export const defaultMediaLibraries = [
   { id: 'personal', label: 'Personal media', alexandriaRoot: '/mnt/user/personal' },
 ] as const
 
-type Kind = 'audio' | 'video' | 'image' | 'model'
+type Kind = 'audio' | 'video' | 'image' | 'model' | 'document'
 type RootConfig = {
   id: string
   label: string
@@ -41,14 +43,16 @@ type RootConfig = {
   arr?: { service: ArrService; url: string; key: string; base: string }
 }
 type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
+  document?: DocumentInfo }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean }
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
+  checked?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Concurrent share operations while indexing (directory listings and stats; tag reads).
 const SCAN_IO = 24
@@ -62,11 +66,16 @@ const formats: Record<string, Kind> = {
   // 3D models the client's Babylon loaders read from bytes alone. A .gltf
   // with external .bin or texture files is listed but may not load.
   '.glb': 'model', '.gltf': 'model', '.obj': 'model', '.stl': 'model', '.fbx': 'model',
+  // Books, comics and plain text. Listed only after their bytes prove the
+  // format (see documents.ts); never rendered or extracted by the catalog.
+  ...Object.fromEntries(Object.keys(documentFormats).map(extension => [extension, 'document' as const])),
 }
 const bytesLimit: Record<Kind, number> = {
-  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, model: 256 * 1024 ** 2,
+  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, model: 256 * 1024 ** 2, document: 2 * 1024 ** 3,
 }
-const kinds = new Set<Kind>(['audio', 'video', 'image', 'model'])
+const kinds = new Set<Kind>(['audio', 'video', 'image', 'model', 'document'])
+// Concurrent document signature checks while indexing.
+const DOCUMENT_IO = 6
 const safeId = (s: unknown): s is string => typeof s === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(s)
 const opaqueId = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
 const validUser = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
@@ -127,6 +136,9 @@ export class PrivateMediaCatalog {
   #arrIndex?: MediaLibraryIndex<Catalog>
   #walkTtl = 86_400_000
   #arrTtl = 60_000
+  // Document verdicts by file identity, so a refresh re-reads only new or
+  // changed documents (failures included) in either catalog mode.
+  #documents = new Map<string, DocumentInfo | null>()
 
   private constructor(identity: IdentityAdapter, key: Buffer, roots: Root[], maxEntries: number, maxDepth: number,
     cache: MediaSnapshotCache<Catalog>) {
@@ -552,6 +564,57 @@ export class PrivateMediaCatalog {
         }
       }
       await Promise.all(Array.from({ length: TAG_IO }, tagWorker))
+      // Documents are listed only once their own bytes prove the format and,
+      // for ZIP containers, every member is a plain safe file. Unchanged files
+      // keep last time's verdict in library mode. A file that fails is dropped
+      // and counted as skipped, never listed by name alone.
+      const verdictKey = (row: Indexed) => JSON.stringify([row.item.id, row.dev, row.ino, row.mtimeMs, row.item.bytes])
+      const unchecked = items.filter(row => {
+        if (row.item.kind !== 'document') return false
+        const before = previous?.byId.get(row.item.id)
+        const known = this.#documents.get(verdictKey(row))
+        if (known !== undefined) { if (known) { row.item.document = known; row.checked = true } return false }
+        if (!before?.checked || !before.item.document || before.dev !== row.dev || before.ino !== row.ino ||
+            before.mtimeMs !== row.mtimeMs || before.item.bytes !== row.item.bytes) return true
+        row.item.document = before.item.document
+        row.checked = true
+        return false
+      })
+      const remember = (row: Indexed, info: DocumentInfo | null) => {
+        if (this.#documents.size >= 200_000) this.#documents.delete(this.#documents.keys().next().value!)
+        this.#documents.set(verdictKey(row), info)
+      }
+      let nextDocument = 0
+      const documentWorker = async () => {
+        while (nextDocument < unchecked.length) {
+          const row = unchecked[nextDocument++]!
+          const target = join(root.canonical, ...row.relativePath.split('/'))
+          const same = (stat: Awaited<ReturnType<typeof lstat>>) => stat.isFile() && stat.nlink === 1 &&
+            stat.dev === row.dev && stat.ino === row.ino && stat.size === row.item.bytes && stat.mtimeMs === row.mtimeMs
+          try {
+            await this.#verifyPath(root, target)
+            if (!same(await lstat(target))) continue
+            const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+            try {
+              if (!same(await handle.stat())) continue
+              const info = await inspectDocument(handle, row.item.bytes, extname(row.relativePath))
+              if (!same(await handle.stat())) continue
+              await this.#verifyPath(root, target)
+              if (!same(await lstat(target))) continue
+              if (info) { row.item.document = info; row.checked = true }
+              remember(row, info ?? null)
+            } finally { await handle.close() }
+          } catch (error) {
+            if (!(error instanceof MediaAccessError) && typeof (error as NodeJS.ErrnoException)?.code !== 'string') throw error
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: DOCUMENT_IO }, documentWorker))
+      if (items.some(row => row.item.kind === 'document' && !row.checked)) {
+        const kept = items.filter(row => row.item.kind !== 'document' || row.checked)
+        skipped += items.length - kept.length
+        items.splice(0, items.length, ...kept)
+      }
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
