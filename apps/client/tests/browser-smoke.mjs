@@ -179,7 +179,8 @@ try {
   const savedLayout = buildNexusPortLayouts(ROOM)[0].manifestation
   await post('/rooms/' + ROOM + '/manifestation-publish', { baseRoomRevision: 1, manifestation: savedLayout })
   const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
-    await page.locator('.connection summary').click()
+    await page.locator('.connection > summary').click()
+    await page.evaluate(() => { document.querySelector('#join-other').open = true })
     await page.locator('#room-endpoint').fill(roomOrigin)
     await page.locator('#room-id').fill(ROOM)
     await page.locator('#session-token').fill(bearer)
@@ -191,7 +192,7 @@ try {
     assert.equal(await page.locator('#world').getAttribute('data-character-previews'), '1')
     if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter').waitFor({ state: 'visible' })
     else assert.equal(await page.locator('#art-sorter').isVisible(), false)
-    await page.locator('.connection summary').click()
+    await page.locator('.connection > summary').click()
   }
 
   browser = await chromium.launch({
@@ -1130,9 +1131,9 @@ try {
   console.log('PASS viewer cannot follow or walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
-  await xrPage.locator('.connection summary').click()
+  await xrPage.locator('.connection > summary').click()
   await xrPage.locator('#leave-room').click()
-  await xrPage.locator('.connection summary').click()
+  await xrPage.locator('.connection > summary').click()
   await joinRoom(xrPage, 'mock.jwt.owner', 2)
   assert.equal(await xrPage.locator('#chat-log li').count(), 0)
   const triggerAt = async (x, z) => {
@@ -1350,14 +1351,15 @@ try {
   const quest3Errors = []
   quest3Page.on('pageerror', error => quest3Errors.push(error.message))
   await quest3Page.goto(origin, { waitUntil: 'load' })
-  await quest3Page.locator('.connection summary').click()
+  await quest3Page.locator('.connection > summary').click()
+  await quest3Page.locator('#join-other > summary').click()
   await quest3Page.locator('#room-endpoint').fill(roomOrigin)
   await quest3Page.locator('#room-id').fill(ROOM)
   await quest3Page.locator('#session-token').fill('mock.jwt.viewer')
   await quest3Page.getByRole('button', { name: 'Join room', exact: true }).click()
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
   assert.equal(await quest3Page.locator('#session-token').inputValue(), '')
-  await quest3Page.locator('.connection summary').click()
+  await quest3Page.locator('.connection > summary').click()
   await quest3Page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   await quest3Page.locator('#enter').click()
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
