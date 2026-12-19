@@ -53,8 +53,12 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   encryption, an unusual compression method, a script, executable, macro
   document or nested archive, or more than 256 MiB in one entry or 4 GiB in
   all, is skipped and counted, never listed. CBZ items carry their page count.
-  Nothing is extracted, rendered or run while indexing, and these items are not
-  served yet: opening and reading them is Serendipity t-034 playback. Verdicts
+  Nothing is extracted, rendered or run while indexing. A granted reader gets
+  their bytes only through the bearer-authenticated `/content` range read, with
+  a type proven again from the file's first bytes (`application/pdf`,
+  `application/epub+zip`, `application/vnd.comicbook+zip`,
+  `application/vnd.comicbook-rar`, `text/plain` or `text/markdown`); the reader
+  renders them (Serendipity t-034). They never get a playback grant. Verdicts
   are kept by file identity, so a refresh re-reads only new or changed files.
 - Holodeck's private intake stores each staged asset as `<sha256>/model.glb`
   beside one `source-<sha256>.json` receipt. The browser shows the original

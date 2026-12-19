@@ -182,6 +182,8 @@ export class PlaybackSessions {
         const libraryId = scope?.libraryId ?? issue![1]!
         const itemId = scope?.itemId ?? issue![2]!
         const item = await this.#catalog.readRange(bearer, libraryId, itemId, 'bytes=0-0', actor.id)
+        // Documents and models are read through /content, never as a navigable stream.
+        if (!/^(?:audio|video|image)\//.test(item.mime)) deny()
         if (scope && (!scope.valid() || scope.version !== item.version)) deny()
         if (this.#closed || res.destroyed) return
         this.#prune()

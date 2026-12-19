@@ -207,3 +207,30 @@ test('compatible audio is explicit, bounded and remains scoped to the original p
     await rm(root, { recursive: true, force: true })
   }
 })
+test('documents never get a playback grant', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-playback-doc-'))
+  let server: ReturnType<typeof createServer> | undefined
+  try {
+    await writeFile(join(root, 'guide.pdf'), '%PDF-1.4\n')
+    const identity = { async identify(bearer: string) { return bearer === 'one' ? { id: 1, admin: true } : null }, async authorize() { return false } }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9),
+      roots: [{ id: 'books', label: 'Books', root, enabled: true, allowedUserIds: [1],
+        classification: 'reviewed-general', kinds: ['document'] }] })
+    await catalog.prewarm()
+    const id = (await catalog.browse('one', 'books')).items[0]!.id
+    assert.equal((await catalog.readRange('one', 'books', id)).mime, 'application/pdf')
+    const sessions = new PlaybackSessions(catalog, identity)
+    server = createServer((req, res) => { void sessions.handle(req, res, req.headers.origin ?? '', req.headers.authorization) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const issued = await fetch('http://127.0.0.1:' + address.port + '/media/libraries/books/items/' + id + '/playback',
+      { method: 'POST', headers: { Origin: 'https://client.example.test', Authorization: 'one' } })
+    assert.equal(issued.status, 403)
+    assert.equal(issued.headers.get('set-cookie'), null)
+    await issued.text()
+  } finally {
+    server?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
