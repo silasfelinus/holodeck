@@ -14,7 +14,7 @@ export class AvatarAccountClient {
   private active?: AbortController
   private readonly scope: () => AvatarScope | null
   private readonly request: typeof fetch
-  constructor(scope: () => AvatarScope | null, request: typeof fetch = fetch) {
+  constructor(scope: () => AvatarScope | null, request: typeof fetch = (...args) => fetch(...args)) {
     this.scope = scope; this.request = request
   }
   available() { return !!this.scope()?.current() }
