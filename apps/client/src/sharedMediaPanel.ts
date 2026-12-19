@@ -579,10 +579,11 @@ export class SharedMediaPanel {
       else if (action === 'pause') this.video.pause()
       else if (typeof position === 'number' && Number.isFinite(position) && this.converted) {
         // A converted stream cannot seek inside itself: start a new one there.
+        const wasPlaying = !this.video.paused
         this.streamOffset = Math.max(0, Math.min(this.converted.duration - 1, position))
         this.subtitles.offset(this.streamOffset)
         this.video.src = this.converted.streamUrl(this.streamOffset)
-        void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
+        if (wasPlaying) void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
       } else if (typeof position === 'number' && Number.isFinite(position) && Number.isFinite(this.video.duration)) this.video.currentTime = Math.max(0, Math.min(this.video.duration, position))
       return
     }
@@ -675,7 +676,14 @@ export class SharedMediaPanel {
       index: this.trackIndex, count: Math.max(1, this.trackItems.length), running: !this.video.paused, seconds: 0 }
     return { kind: this.privateKind, library: this.privateLibrary,
       item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
-      index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.slideRunning, seconds: this.slideSeconds }
+      index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.privateKind === 'image' ? this.slideRunning : !this.video.paused, seconds: this.slideSeconds }
+  }
+  /** Local scrubbing never issues a room media command. */
+  seekPrivate(position: number) {
+    const duration = this.mediaDuration()
+    if (this.privateKind === 'video' && this.playback && !this.pending &&
+        Number.isFinite(position) && Number.isFinite(duration) && duration > 0)
+      this.control('seek', Math.max(0, Math.min(duration, position)))
   }
   /** Previous or next track of a private audio queue. */
   async stepTrack(direction: -1 | 1) {

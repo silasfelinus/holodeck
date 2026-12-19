@@ -746,7 +746,7 @@ async function start() {
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && returnSign.pick(info.pickInfo)) return
-    if (cubeArena.active || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
+    if (cubeArena.active || (!immersive && (posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1073,6 +1073,10 @@ async function start() {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (tablet.select(controller, ray)) return
+        if (current) {
+          const hit = scene.pickWithRay(ray)
+          if (posterWall.pick(hit) || jukebox.pick(hit)) return
+        }
         if (!sharedMode && hub.pickRay(ray)) return
         if (current && returnSign.pickRay(ray)) return
         if (!current) return

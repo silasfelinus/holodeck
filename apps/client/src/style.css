@@ -129,6 +129,8 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-browser__crumb:not(:last-child)::after { content: '›'; margin-left: .45rem; color: #f2c46b88; }
 .media-browser__crumb.is-current { color: #fff; font-weight: 700; }
 .media-browser__search { width: min(16rem, 30vw); padding: .45rem .8rem; border-radius: 999px; border: 1px solid #f2c46b55; background: #00000066; color: #fff; }
+.media-browser__shuffle { padding: .45rem .75rem; border-radius: 999px; border: 1px solid #f2c46b66; background: #f2c46b20; color: #ffd98a; white-space: nowrap; cursor: pointer; }
+.media-browser__shuffle:disabled { display: none; }
 .media-browser__close { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 1px solid #f2c46b55; background: #00000066; color: #ffd98a; cursor: pointer; }
 .media-browser__rail { display: flex; flex-direction: column; gap: .35rem; padding: .9rem .6rem; border-right: 1px solid #f2c46b22; overflow: auto; }
 .media-browser__tab { text-align: left; padding: .6rem .75rem; border: 0; border-radius: .6rem; background: transparent; color: #cdbb98; font: 600 .95rem/1.1 Georgia, serif; cursor: pointer; }
@@ -162,6 +164,13 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-now__text { display: grid; min-width: 0; margin-right: .4rem; }
 .media-now__text strong { font: 700 .9rem/1.2 Georgia, serif; color: #ffd98a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16rem; }
 .media-now__text span { font-size: .72rem; color: #cdbb98; white-space: nowrap; }
+.media-now__scrub { width: clamp(5rem, 13vw, 13rem); flex-shrink: 0; accent-color: #f2c46b; }
+.media-now__scrub[hidden] { display: none; }
+@media (max-width: 600px) {
+  .media-now { width: max-content; flex-wrap: wrap; justify-content: center; border-radius: 1rem; }
+  .media-now__text { width: 100%; }
+  .media-now__scrub { width: 100%; }
+}
 .media-now button { padding: .35rem .65rem; border-radius: 999px; border: 1px solid #f2c46b44; background: #ffffff0d; color: #f7ecd6; font-size: .75rem; cursor: pointer; }
 .media-now button:disabled { opacity: .4; cursor: default; }
 @media (max-width: 640px) {

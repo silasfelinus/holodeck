@@ -64,6 +64,7 @@
             <p class="media-browser__brand">HOLODECK <span>MEDIA</span></p>
             <nav id="media-browser-crumbs" class="media-browser__crumbs" aria-label="Folder path"></nav>
             <input id="media-browser-search" class="media-browser__search" type="search" maxlength="120" placeholder="Search this library" aria-label="Search this library" />
+            <button id="media-browser-shuffle" class="media-browser__shuffle" type="button" disabled>Shuffle play</button>
             <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Close media library">✕</button>
           </header>
           <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
@@ -72,6 +73,7 @@
         </section>
         <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
           <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
+          <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
           <button id="media-browser-prev" type="button">◀ Prev</button>
           <button id="media-browser-toggle" type="button">Pause</button>
           <button id="media-browser-next" type="button">Next ▶</button>
