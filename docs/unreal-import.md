@@ -415,8 +415,12 @@ re-planned for free on later runs so a policy change unblocks it.
 `node .\tools\unreal-vault.mjs report 'D:\holodeck-work'` prints the per-pack
 table and the hold reasons added up across the vault. CinemAI
 project mounts are held until they have a per-mount source. Not yet: resuming
-a half-finished individual item inside a window, and automatic scratch
-reclamation.
+a half-finished individual item inside a window. The scheduler reclaims only
+scratch it made itself: after each inventory it keeps the report under
+`vault-inventories\` and removes that staged package copy, and each batch is
+removed by the archive tool's verified reclaim once its models and archive are
+in private storage. A full scratch budget stops the run as `scratch-budget`
+without costing the pack an attempt.
 
 
 ## Pack ledger from one owner attestation (t-088)

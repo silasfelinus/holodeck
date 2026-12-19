@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanVault } from '../tools/asset-intake.mjs'
@@ -99,4 +99,40 @@ test('an unreachable delivery folder stops the run without using pack attempts',
   assert.equal(result.status, 'private-root-unreachable')
   const state = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
   assert.ok(Object.values(state).every(r => r.status !== 'failed' && (r.attempts ?? 0) === 0))
+})
+
+test('inventory staging copies are reclaimed and a full scratch budget stops cleanly without costing attempts', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const base = fakes(calls)
+  const staged = []
+  const steps = { ...base,
+    inventory: (source) => {
+      calls.inventory.push(source)
+      const folder = join(work, 'unreal-inventory-abc' + calls.inventory.length)
+      put(join(folder, 'Content', 'Big.uasset'), 'x'.repeat(1000)); put(join(folder, 'inventory.json'), '{"n":' + calls.inventory.length + '}')
+      staged.push(folder)
+      return join(folder, 'inventory.json')
+    },
+    windows: (source, ...rest) => {
+      if (source.endsWith('Good-a1') && !calls.roomy) throw Error('Unreal scratch budget exceeded; retain receipts and reclaim completed workspaces before retrying')
+      return base.windows(source, ...rest)
+    } }
+  put(join(work, 'keep-me', 'note.txt'))
+  const result = runVault(inventory, work, 'editor', ledger, priv, {}, steps)
+  assert.match(result.status, /^scratch-budget: /)
+  const state = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  const good = Object.values(state).find(r => r.pack === 'Good-a1')
+  assert.equal(good.status, 'pending')
+  assert.equal(good.attempts, 0)
+  // Only the inventory report survives; the staged package copy is gone, other folders untouched.
+  assert.ok(staged.length > 0 && staged.every(folder => !existsSync(folder)))
+  assert.equal(readFileSync(good.inventory, 'utf8'), '{"n":' + (calls.inventory.indexOf(calls.inventory.find(s => s.endsWith('Good-a1'))) + 1) + '}')
+  assert.ok(good.inventory.startsWith(join(work, 'vault-inventories')))
+  assert.ok(existsSync(join(work, 'keep-me', 'note.txt')))
+  calls.roomy = true
+  runVault(inventory, work, 'editor', ledger, priv, {}, steps)
+  const after = JSON.parse(readFileSync(result.statePath, 'utf8')).packs
+  assert.equal(Object.values(after).find(r => r.pack === 'Good-a1').status, 'done')
+  assert.equal(calls.inventory.filter(s => s.endsWith('Good-a1')).length, 1)
 })

@@ -1,4 +1,5 @@
-// Bounded archive-first pack orchestration. No catalog approval or scratch deletion.
+// Bounded archive-first pack orchestration. No catalog approval. Scratch is removed
+// only on request, through the archive tool's verified reclaim of its own completed batch.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,7 +13,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 function check(ok, message) { if (!ok) throw Error(message) }
 
 export function runPackWindows(source, workspace, editor, inventory, ledger, privateRoot,
-  { offset = 0, limit = 25, maxWindows = 4 } = {},
+  { offset = 0, limit = 25, maxWindows = 4, reclaim = false } = {},
   { run = runArchiveFirst, archive = archiveBatch } = {}) {
   check(Number.isSafeInteger(offset) && offset >= 0 &&
     Number.isSafeInteger(limit) && limit >= 1 && limit <= 25 &&
@@ -49,7 +50,7 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
       'Incomplete window; retain receipts and retry this offset')
       const receipt = result.status === 'archived-batch-reused'
         ? { archive: result.archive, delivered: result.results.length }
-        : archive(source, workspace, result.folder, editor, ledger, privateRoot, { reclaim: false })
+        : archive(source, workspace, result.folder, editor, ledger, privateRoot, { reclaim: reclaim === true })
       verifyInputs()
       check(typeof receipt.archive === 'string' && receipt.delivered === plan.requests.length,
         'Archive receipt incomplete')
@@ -66,7 +67,7 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
   if (nextOffset === null) status = 'end-of-pack'
   return { schemaVersion: 1, status, nextOffset, inventorySha256: identity[0],
     windows, held: windows.reduce((n, row) => n + (row.held?.length ?? 0), 0),
-    catalogApproved: false, reclaimed: false }
+    catalogApproved: false, reclaimed: reclaim === true && windows.some(w => w.status === 'private-candidates-archived' && !w.reused) }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
