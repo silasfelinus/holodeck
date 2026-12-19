@@ -1,3 +1,4 @@
+import { scrubFraction, timeLabel, WALL_TIMELINE } from './mediaTransport'
 // The poster wall: Holodeck Media as an object in the room. It shows the same
 // libraries, folders and posters as the desktop browser on one large panel and
 // is used by pointing at it: a controller trigger in VR, a click on desktop.
@@ -9,10 +10,10 @@ import type { SurfaceRow, WallState } from './mediaBrowser'
 import { posterWallPose, WALL, WALL_BUTTONS, WALL_TILES, wallActionAt, wallTileRect } from './posterWallLayout'
 import type { Rect, WallAction, WallButton } from './posterWallLayout'
 
-export type PosterWallControls = { wallSnapshot(size: number): WallState; wallActivate(action: WallAction, size: number): void }
+export type PosterWallControls = { wallSnapshot(size: number): WallState; wallActivate(action: WallAction, size: number): void; seekFraction(fraction: number): void }
 type Ctx = CanvasRenderingContext2D
 const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '▤', video: '▶', audio: '♪', image: '◩', model: '◈' }
-const LABELS: Record<WallButton, string> = { 'lib-library-prev': '◀', 'lib-library-next': '▶', 'lib-up': '⬆ Up', 'lib-page-prev': '◀ Page', 'lib-page-next': 'Page ▶', 'lib-stop': '■ Stop' }
+const LABELS: Record<WallButton, string> = { 'lib-library-prev': '◀', 'lib-library-next': '▶', 'lib-up': '⬆ Up', 'lib-page-prev': '◀ Page', 'lib-page-next': 'Page ▶', 'lib-stop': '■ Stop', 'lib-toggle': 'Play', 'lib-previous': 'Previous', 'lib-next': 'Next' }
 
 function box(ctx: Ctx, rect: Rect, radius: number) {
   ctx.beginPath(); ctx.roundRect(rect.x, rect.y, rect.width, rect.height, radius)
@@ -103,7 +104,7 @@ export class PosterWall {
     }
     if (this.pressed && now > this.pressed.until) this.pressed = undefined
     const signature = JSON.stringify([state.available, state.library, state.path, state.status, state.playing, state.page, state.pages, state.up,
-      state.rows.map(row => [row.label, row.detail]), this.loaded, this.pressed?.action])
+      state.transport, state.rows.map(row => [row.label, row.detail]), this.loaded, this.pressed?.action])
     if (signature !== this.drawn) { this.drawn = signature; this.draw(state) }
     this.report(state)
   }
@@ -112,9 +113,17 @@ export class PosterWall {
   pick(info: PickingInfo | null): boolean {
     if (!info?.hit || info.pickedMesh !== this.mesh) return false
     const uv = info.getTextureCoordinates()
-    const action = uv ? wallActionAt(uv.x * WALL.width, (1 - uv.y) * WALL.height) : null
+    const x = uv ? uv.x * WALL.width : -1, y = uv ? (1 - uv.y) * WALL.height : -1
+    const fraction = scrubFraction(x, y, WALL_TIMELINE)
+    if (fraction !== undefined && this.state?.transport?.duration) {
+      this.controls.seekFraction(fraction); this.checked = -Infinity; return true
+    }
+    const action = wallActionAt(x, y)
     if (action === null || !this.state?.available) return true
     if (typeof action === 'number' && action >= this.state.rows.length) return true
+    if ((action === 'lib-toggle' && !this.state.transport?.toggle) ||
+        (action === 'lib-previous' && !this.state.transport?.previous) ||
+        (action === 'lib-next' && !this.state.transport?.next)) return true
     this.pressed = { action, until: performance.now() + 350 }
     this.controls.wallActivate(action, WALL_TILES)
     this.checked = -Infinity
@@ -129,6 +138,8 @@ export class PosterWall {
       new Vector3((rect.x + rect.width / 2) / WALL.width * WALL.metres[0] - WALL.metres[0] / 2, WALL.metres[1] / 2 - (rect.y + rect.height / 2) / WALL.height * WALL.metres[1], 0))
     this.canvas.dataset.posterWall = JSON.stringify({ library: state.library, path: state.path, tiles: state.rows.map(row => row.label),
       art: state.rows.filter(row => this.art.get(row) instanceof HTMLImageElement).length, docked: !!this.docked, playing: state.playing,
+      transport: state.transport, toggle: point(WALL_BUTTONS['lib-toggle']),
+      seek: point(WALL_TIMELINE),
       tile0: point(wallTileRect(0)), next: point(WALL_BUTTONS['lib-library-next']), stop: point(WALL_BUTTONS['lib-stop']) })
   }
 
@@ -140,7 +151,7 @@ export class PosterWall {
     ctx.fillStyle = back; ctx.fillRect(0, 0, width, height)
     ctx.textBaseline = 'middle'
 
-    const button = (action: WallButton, enabled: boolean) => {
+    const button = (action: WallButton, enabled: boolean, label = LABELS[action]) => {
       const rect = WALL_BUTTONS[action]
       const down = this.pressed?.action === action
       box(ctx, rect, 28)
@@ -148,7 +159,7 @@ export class PosterWall {
       ctx.lineWidth = 3; ctx.strokeStyle = enabled ? '#f2c46b' : '#4a4058'; ctx.stroke()
       ctx.fillStyle = down ? '#241204' : enabled ? '#ffe9b8' : '#6d627c'
       ctx.font = '700 40px system-ui, sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText(LABELS[action], rect.x + rect.width / 2, rect.y + rect.height / 2 + 2)
+      ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 2)
     }
     const many = state.available && state.libraries > 0
     button('lib-library-prev', many); button('lib-library-next', many)
@@ -194,6 +205,22 @@ export class PosterWall {
       ctx.fillText(fit(ctx, GLYPH[row.kind] + '  ' + row.detail, rect.width), rect.x, rect.y + rect.height - 16)
     })
 
+    const transport = state.transport
+    if (transport) {
+      button('lib-previous', transport.previous, transport.kind === 'video' ? '−15s' : 'Previous')
+      button('lib-toggle', transport.toggle, transport.running ? 'Pause' : 'Play')
+      button('lib-next', transport.next, transport.kind === 'video' ? '+15s' : 'Next')
+      if (transport.duration) {
+        const { x, y, width, height } = WALL_TIMELINE
+        const centre = y + height - 16
+        const progress = width * Math.min(1, transport.position / transport.duration)
+        ctx.fillStyle = '#3a2b52'; ctx.fillRect(x, centre - 6, width, 12)
+        ctx.fillStyle = '#ffcf7d'; ctx.fillRect(x, centre - 6, progress, 12)
+        ctx.beginPath(); ctx.arc(x + progress, centre, 12, 0, Math.PI * 2); ctx.fill()
+        ctx.font = '600 28px system-ui, sans-serif'; ctx.textAlign = 'left'
+        ctx.fillText(timeLabel(transport.position) + ' / ' + timeLabel(transport.duration), x, y + 14)
+      }
+    }
     button('lib-up', state.up); button('lib-page-prev', state.page > 0); button('lib-page-next', state.page < state.pages - 1); button('lib-stop', !!state.playing)
     ctx.textAlign = 'center'; ctx.fillStyle = state.playing ? '#ff9ac8' : '#bda985'; ctx.font = '600 30px system-ui, sans-serif'
     ctx.fillText(fit(ctx, state.playing ? 'Now: ' + state.playing : state.rows.length ? state.status : '', 560), 1040, 934)

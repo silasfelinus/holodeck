@@ -1,3 +1,4 @@
+import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import {
   Color3,
   DynamicTexture,
@@ -188,7 +189,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText('HOLODECK / CREATOR', 32, 58, 510)
       button('Notes', 560, 18, 176, 54)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player')))
       if (state.page === 'library') {
         const lib = library?.tabletSnapshot()
         lastLibraryState = JSON.stringify(lib ?? null)
@@ -197,10 +198,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#ffffff'
         context.font = 'bold 28px sans-serif'
         const heading = lib?.library ?? 'Join a private room'
-        context.fillText(heading, 384 - Math.min(380, context.measureText(heading).width) / 2, 193, 380)
+        button(lib?.playing ? 'Now playing ▸' : 'Playback · Shuffle', 196, 160, 376, 42, false, !lib?.available)
+        context.font = '21px sans-serif'
+        context.fillText(heading, 32, 231, 250)
         context.fillStyle = '#a6c5d8'
         context.font = '21px sans-serif'
-        context.fillText(lib?.playing ? '▶ ' + lib.playing : lib?.path || lib?.status || '', 32, 234, 704)
+        context.fillText(lib?.path || lib?.status || '', 294, 231, 442)
         const glyph = { folder: '▸', image: '▢', video: '▶', audio: '♪', model: '◆' } as const
         ;(lib?.rows ?? []).forEach((row, index) => {
           const y = 244 + index * 42
@@ -223,6 +226,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
         button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
         button('Stop', 572, 456, 164, 44, false, !lib?.playing)
+      } else if (state.page === 'library-player') {
+        const lib = library?.tabletSnapshot()
+        const playing = lib?.transport
+        lastLibraryState = JSON.stringify(lib ?? null)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 30px sans-serif'
+        context.fillText(lib?.playing || 'Nothing playing', 32, 213, 704)
+        if (playing?.duration) {
+          const { x, y, width, height } = TABLET_TIMELINE
+          const fill = Math.min(1, playing.position / playing.duration) * width
+          context.fillStyle = '#193949'; context.fillRect(x, y + height / 2 - 5, width, 10)
+          context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
+          context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
+          context.font = '22px sans-serif'
+          context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y - 2, width)
+        }
+        button(playing?.kind === 'video' ? '−15 seconds' : 'Previous', 32, 324, 224, 60, false, !playing?.previous)
+        button(playing?.running ? 'Pause' : 'Play', 272, 324, 224, 60, false, !playing?.toggle)
+        button(playing?.kind === 'video' ? '+15 seconds' : 'Next', 512, 324, 224, 60, false, !playing?.next)
+        button('← Library', 32, 404, 224, 56)
+        button('Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
+        button('Stop', 512, 404, 224, 56, false, !lib?.playing)
       } else if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
@@ -523,7 +548,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       // The library listing can be long; compare it a few times a second, not every frame.
-      if (state.page === 'library' && performance.now() - libraryCheck > 250) {
+      if ((state.page === 'library' || state.page === 'library-player') && performance.now() - libraryCheck > 250) {
         libraryCheck = performance.now()
         if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
       }
@@ -592,6 +617,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
+        if (state.page === 'library-player') {
+          const fraction = scrubFraction(x, y, TABLET_TIMELINE)
+          if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
+        }
         const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available) : null
         if (action === 'artwork') {
           if (artwork.available) state.page = 'artwork'
@@ -620,7 +649,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))

@@ -3,14 +3,15 @@
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 
 export const JUKEBOX_DISPLAY = { width: 800, height: 600, metres: [1, 0.75] as const, centre: 1.32 }
-export type JukeboxAction = 'previous' | 'toggle' | 'next' | 'stop' | 'browse'
+export type JukeboxAction = 'previous' | 'toggle' | 'next' | 'stop' | 'browse' | 'shuffle'
 export type JukeboxRect = { x: number; y: number; width: number; height: number }
 export const JUKEBOX_BUTTONS: Record<JukeboxAction, JukeboxRect> = {
   previous: { x: 24, y: 300, width: 176, height: 140 },
   toggle: { x: 216, y: 300, width: 176, height: 140 },
   next: { x: 408, y: 300, width: 176, height: 140 },
   stop: { x: 600, y: 300, width: 176, height: 140 },
-  browse: { x: 24, y: 460, width: 752, height: 116 },
+  browse: { x: 24, y: 460, width: 368, height: 116 },
+  shuffle: { x: 408, y: 460, width: 368, height: 116 },
 }
 export function jukeboxActionAt(x: number, y: number): JukeboxAction | null {
   for (const [action, rect] of Object.entries(JUKEBOX_BUTTONS)) {

@@ -1,3 +1,4 @@
+import type { TransportAction, TransportState } from './mediaTransport.ts'
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet' | 'clipboard'
@@ -24,7 +25,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork'
+export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -57,15 +58,15 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  TransportAction | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
-  page: number; pages: number; up: boolean; libraries: number; playing: string
+  page: number; pages: number; up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
 }
-export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void }
+export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|row-[0-4])$/.test(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -145,11 +146,21 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   if (page === 'library') {
     if (inside(32, 158, 150, 50)) return 'lib-library-prev'
     if (inside(586, 158, 150, 50)) return 'lib-library-next'
+    if (inside(196, 160, 376, 42)) return 'library-player'
     for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
     if (inside(32, 456, 164, 44)) return 'lib-up'
     if (inside(212, 456, 164, 44)) return 'lib-page-prev'
     if (inside(392, 456, 164, 44)) return 'lib-page-next'
     if (inside(572, 456, 164, 44)) return 'lib-stop'
+    return null
+  }
+  if (page === 'library-player') {
+    if (inside(32, 324, 224, 60)) return 'lib-previous'
+    if (inside(272, 324, 224, 60)) return 'lib-toggle'
+    if (inside(512, 324, 224, 60)) return 'lib-next'
+    if (inside(32, 404, 224, 56)) return 'library'
+    if (inside(272, 404, 224, 56)) return 'lib-shuffle'
+    if (inside(512, 404, 224, 56)) return 'lib-stop'
     return null
   }
   if (page === 'artwork') {
