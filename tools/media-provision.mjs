@@ -131,7 +131,7 @@ export function parseArgs(argv) {
       if (value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
       ;(options.folders ??= []).push({ ...parseFolder(value, flag), private: flag === '--private-folder' }); i++; continue
     }
-    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-users', '--personal-share', '--guest-browse'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
   }
   if (!options.out || !isAbsolute(options.out)) throw new Error('--out must be an absolute directory outside every media folder')
@@ -148,6 +148,8 @@ export function parseArgs(argv) {
   const known = ALEXANDRIA_LIBRARIES.map(l => l.id)
   options.only = options.only ? String(options.only).split(',').map(x => x.trim()).filter(Boolean) : known
   if (options.only.some(id => !known.includes(id))) throw new Error('--only accepts ' + known.join(', '))
+  options['guest-browse'] = options['guest-browse'] ? String(options['guest-browse']).split(',').map(x => x.trim()).filter(Boolean) : []
+  if (options['guest-browse'].some(id => !options.only.includes(id))) throw new Error('--guest-browse accepts only selected general library IDs')
   return options
 }
 
@@ -163,7 +165,8 @@ export async function buildConfig(options, exists = async path => (await stat(pa
     if (!(await exists(root))) { skipped.push(library.label); continue }
     const source = library.arr && arr[library.arr] ? { arr: { service: library.arr, url: arr[library.arr].url, keyFile: arr[library.arr].keyFile, base: root } } : {}
     roots.push({ id: library.id, label: library.label, root, enabled: true, allowedUserIds: options.users,
-      classification: 'reviewed-general', kinds: library.kinds, ...source })
+      classification: 'reviewed-general', kinds: library.kinds,
+      ...(options['guest-browse']?.includes(library.id) ? { publicBrowse: true } : {}), ...source })
     for (const [folder, label] of library.adult ?? []) {
       const nested = join(root, folder)
       if (!(await exists(nested))) continue

@@ -33,6 +33,8 @@ type RootConfig = {
   root: string
   enabled: boolean
   allowedUserIds: number[]
+  // Explicit operator opt-in for anonymous metadata and catalog posters only.
+  publicBrowse?: boolean
   // Unknown and mature sources cannot be enabled until a verified maturity
   // contract is available. Only explicitly reviewed general media is eligible.
   classification: 'reviewed-general' | 'restricted'
@@ -176,6 +178,8 @@ export class PrivateMediaCatalog {
           typeof value.root !== 'string' || !isAbsolute(value.root) ||
           typeof value.enabled !== 'boolean' ||
           !['reviewed-general', 'restricted'].includes(value.classification) ||
+          (value.publicBrowse !== undefined && typeof value.publicBrowse !== 'boolean') ||
+          (value.publicBrowse === true && value.classification !== 'reviewed-general') ||
           !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
           !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
         throw new Error('Invalid private media library')
@@ -353,8 +357,8 @@ export class PrivateMediaCatalog {
   }
 
   /** Poster for an Arr-backed film/episode or film/series folder, proxied from Radarr/Sonarr. */
-  async poster(bearer: string, libraryId: string, id: string) {
-    const root = await this.#root(bearer, libraryId)
+  async poster(bearer: string | null, libraryId: string, id: string) {
+    const root = await this.#browseRoot(bearer, libraryId)
     if (!opaqueId(id) || !root.arr) forbidden()
     const catalog = await this.#scan(root)
     const cover = catalog.byId.get(id)?.cover ?? catalog.covers.get(id)
@@ -367,7 +371,7 @@ export class PrivateMediaCatalog {
       if (this.#posters.size >= 600) this.#posters.delete(this.#posters.keys().next().value!)
       this.#posters.set(key, image)
     }
-    await this.#root(bearer, libraryId)
+    await this.#browseRoot(bearer, libraryId)
     return image
   }
 
@@ -384,7 +388,23 @@ export class PrivateMediaCatalog {
 
   #allowed(root: Root, actor: { id: number }) {
     return root.enabled && root.classification === 'reviewed-general' &&
-      root.allowedUserIds.includes(actor.id)
+      (root.publicBrowse === true || root.allowedUserIds.includes(actor.id))
+  }
+
+  #public(root: Root) {
+    return root.enabled && root.classification === 'reviewed-general' && root.publicBrowse === true
+  }
+
+  publicLibraries() {
+    return { actorId: null, libraries: this.#roots.filter(root => this.#public(root)).map(publicRoot) }
+  }
+
+  // This nullable credential is used ONLY by metadata and poster methods.
+  async #browseRoot(bearer: string | null, id: string) {
+    if (bearer !== null) return this.#root(bearer, id)
+    const root = this.#roots.find(row => row.id === id)
+    if (!root || !this.#public(root)) forbidden()
+    return root
   }
 
   async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {
@@ -636,9 +656,9 @@ export class PrivateMediaCatalog {
     return { id, name: artist ? value + ' · ' + artist : value }
   }
 
-  async musicGroups(bearer: string, libraryId: string, by: GroupBy,
+  async musicGroups(bearer: string | null, libraryId: string, by: GroupBy,
     offset = 0, limit = 50, revision?: string) {
-    const root = await this.#root(bearer, libraryId)
+    const root = await this.#browseRoot(bearer, libraryId)
     if (!root.kinds.includes('audio') || (by !== 'artist' && by !== 'album')) forbidden()
     boundedInteger(offset, 0, this.#maxEntries)
     boundedInteger(limit, 1, 100)
@@ -655,7 +675,7 @@ export class PrivateMediaCatalog {
     }
     const sorted = [...groups.values()].sort((a, b) =>
       a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id))
-    await this.#root(bearer, libraryId)
+    await this.#browseRoot(bearer, libraryId)
     return { revision: catalog.revision, groups: sorted.slice(offset, offset + limit),
       total: sorted.length, nextOffset: offset + limit < sorted.length ? offset + limit : null }
   }
@@ -691,11 +711,11 @@ export class PrivateMediaCatalog {
     return refs.filter(ref => allowed.has(ref.libraryId + ':' + ref.itemId))
   }
 
-  async browse(bearer: string, libraryId: string, options: {
+  async browse(bearer: string | null, libraryId: string, options: {
     offset?: number; limit?: number; kind?: Kind; folderId?: string;
     recursive?: boolean; query?: string; revision?: string; groupBy?: GroupBy; groupId?: string
   } = {}) {
-    const root = await this.#root(bearer, libraryId)
+    const root = await this.#browseRoot(bearer, libraryId)
     const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
     const limit = boundedInteger(options.limit ?? 50, 1, 100)
     if (options.kind !== undefined && !kinds.has(options.kind)) throw new Error('Invalid media kind')
@@ -705,7 +725,7 @@ export class PrivateMediaCatalog {
     if (options.query !== undefined && (typeof options.query !== 'string' || options.query.length > 120 || /[\x00-\x1f\x7f]/.test(options.query))) forbidden()
     const catalog = await this.#scan(root)
     // Revocation may occur while a slow directory scan is in progress.
-    await this.#root(bearer, libraryId)
+    await this.#browseRoot(bearer, libraryId)
     if (options.revision !== undefined && options.revision !== catalog.revision) throw new MediaRevisionError()
     if (options.groupBy !== undefined || options.groupId !== undefined) {
       if ((options.groupBy !== 'artist' && options.groupBy !== 'album') || !opaqueId(options.groupId) ||
@@ -853,13 +873,13 @@ export class PrivateMediaCatalog {
     return { cues: parseSubtitles(data) }
   }
 
-  async folders(bearer: string, libraryId: string, offset = 0, limit = 50, revision?: string,
+  async folders(bearer: string | null, libraryId: string, offset = 0, limit = 50, revision?: string,
     parentId?: string) {
-    const root = await this.#root(bearer, libraryId)
+    const root = await this.#browseRoot(bearer, libraryId)
     boundedInteger(offset, 0, this.#maxEntries)
     boundedInteger(limit, 1, 100)
     const catalog = await this.#scan(root)
-    await this.#root(bearer, libraryId)
+    await this.#browseRoot(bearer, libraryId)
     if (revision !== undefined && !opaqueId(revision)) forbidden()
     if (revision !== undefined && revision !== catalog.revision) throw new MediaRevisionError()
     if (parentId !== undefined && parentId !== 'root' && (!opaqueId(parentId) || !catalog.folderPaths.has(parentId))) forbidden()

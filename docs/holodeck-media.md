@@ -325,3 +325,25 @@ it, privately, for that viewer only. The now-playing strip says "converted".
   position; the previous one stops. Starting takes a few seconds.
 - One converted film per viewer and at most two conversions at once on the
   host. Stopping, leaving or losing access ends the stream.
+
+
+## Guest discovery and private playback
+
+The public hub may expose the room-service GET `/media/discover/libraries`
+route and its bounded `items`, `folders`, `groups` and catalog poster routes.
+No token is needed, but only roots explicitly marked `publicBrowse: true`
+are listed; existing configurations are private by default. Only mark roots
+whose filenames, metadata and cover art are suitable for public discovery.
+Provision selected reviewed libraries through `--guest-browse movies,tv,music`
+(after confirming their contents and nested private boundaries). Other roots,
+including personal, mature and private custom libraries, remain undiscoverable.
+
+Playback, photos as content, subtitles, downloads, grants and room controls
+continue to require the verified Kind Robots Family/Admin JWT. Shared opted-in
+roots allow these roles; other roots retain their existing explicit user ID
+allowlists. For Silas-only libraries configure only Silas's verified user ID
+in the personal/private allowlists; another admin must not be granted access.
+Before public ingress, verify those actual allowlists, the guest catalog,
+private nested roots, role revocation and direct stream/grant denials from
+outside Tailscale. Keep Alexandria and its raw network shares private.
+Do not proxy the raw media filesystem or media server administration.

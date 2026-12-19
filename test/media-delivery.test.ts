@@ -85,3 +85,43 @@ test('authenticated range delivery checks opaque IDs, signatures, replacement an
     await rm(root, { recursive: true, force: true })
   }
 })
+
+
+test('anonymous discovery HTTP routes deny direct content and unlisted libraries', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-discovery-'))
+  let server: ReturnType<typeof createServer> | undefined
+  try {
+    const png = Buffer.from('89504e470d0a1a0a', 'hex')
+    await writeFile(join(root, 'cover.png'), png)
+    const catalog = await PrivateMediaCatalog.create({
+      idKey: Buffer.alloc(32, 27),
+      identity: { async identify() { return null }, async authorize() { return false } },
+      roots: [{ id: 'art', root, label: 'Art', enabled: true, allowedUserIds: [1],
+        publicBrowse: true, classification: 'reviewed-general', kinds: ['image'] }],
+    })
+    server = createServer((req, res) => { void handleMediaRequest(catalog, req, res, null) })
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const base = 'http://127.0.0.1:' + address.port
+    const listings = await fetch(base + '/media/discover/libraries/art/items')
+    assert.equal(listings.status, 200)
+    const page = await listings.json()
+    assert.equal(page.items[0].name, 'cover.png')
+    const id = page.items[0].id
+    for (const path of [
+      '/media/discover/libraries/secret/items',
+      '/media/discover/libraries/art/items/' + id + '/content',
+      '/media/discover/libraries/art/items/' + id + '/subtitles',
+      '/media/discover/libraries/art/items/' + id + '/playback',
+      '/media/libraries/art/items/' + id + '/content',
+    ]) {
+      const result = await fetch(base + path)
+      assert.equal(result.status, 403)
+      await result.text()
+    }
+  } finally {
+    if (server) await new Promise<void>(resolve => server!.close(() => resolve()))
+    await rm(root, { recursive: true, force: true })
+  }
+})

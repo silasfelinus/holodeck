@@ -20,7 +20,7 @@ import {
 import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
-import { RoomConnection } from './roomConnection'
+import { RoomConnection, serviceOrigin } from './roomConnection'
 import { defaultEndpoint, pickRoom, roomsForSignIn, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
@@ -536,10 +536,18 @@ async function start() {
   const mediaBrowser = new MediaBrowser(sharedMedia)
   // Private 3D playback opens across the room from the Mushroom Throne.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(-2.7, 0, 1.4)))
-  let mediaBrowserAvailable = false
+  let mediaBrowserScope = ''
+  let mediaBrowserBearer: string | undefined
   window.setInterval(() => {
-    const available = !!sharedMedia.catalogAccess()
-    if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
+    const access = sharedMedia.catalogAccess()
+    let guestOrigin: string | undefined
+    if (!access) try { guestOrigin = serviceOrigin(endpoint.value.trim()) } catch { /* no configured service */ }
+    const scope = access ? 'account:' + access.origin : 'guest:' + (guestOrigin ?? '')
+    if (scope !== mediaBrowserScope || access?.bearer !== mediaBrowserBearer) {
+      mediaBrowserScope = scope
+      mediaBrowserBearer = access?.bearer
+      mediaBrowser.setAvailable(!!access, guestOrigin)
+    }
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)

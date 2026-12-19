@@ -285,3 +285,25 @@ test('M4A tags use the private catalog artist and album search', async () => {
     await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('guest discovery is opt-in and never grants media bytes or private metadata', async () => {
+  const f = await fixture()
+  try {
+    await writeFile(join(f.pc, 'movie.mp4'), Buffer.from('00000018667479706d703432000000006d703432', 'hex'))
+    const catalog = await PrivateMediaCatalog.create({ ...f.options, roots: f.options.roots.map(root =>
+      root.id === 'pc' ? { ...root, publicBrowse: true } : root) })
+    assert.deepEqual(catalog.publicLibraries().libraries.map(row => row.id), ['pc'])
+    const page = await catalog.browse(null, 'pc', { kind: 'video' })
+    assert.deepEqual(page.items.map(row => row.name), ['movie.mp4'])
+    assert.equal(JSON.stringify(await catalog.folders(null, 'pc')).includes('music'), false)
+    await assert.rejects(catalog.browse(null, 'music'), /Media unavailable/)
+    await assert.rejects(catalog.browse(null, 'personal'), /Media unavailable/)
+    await assert.rejects(catalog.readRange('', 'pc', page.items[0]!.id, 'bytes=0-0'), /Media unavailable/)
+    await assert.rejects(catalog.readRange('3', 'music', page.items[0]!.id, 'bytes=0-0'), /Media unavailable/)
+    assert.ok(await catalog.readRange('3', 'pc', page.items[0]!.id, 'bytes=0-0'))
+    const old = await PrivateMediaCatalog.create(f.options)
+    assert.deepEqual(old.publicLibraries().libraries, [])
+    await assert.rejects(old.browse(null, 'pc'), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})

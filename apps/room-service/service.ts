@@ -473,6 +473,16 @@ export function createRoomService(options: Options) {
       respond(res, closing ? 503 : 200, { ok: !closing, protocol: 1 })
       return
     }
+    // Guest discover routes contain only explicitly published metadata and posters.
+    if (req.method === 'GET' && url.startsWith('/media/discover/') && options.media && !closing) {
+      if (origin && !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
+      if (origin) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin') }
+      if (mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      mediaRequests++
+      try { await handleMediaRequest(options.media, req, res, null) }
+      finally { mediaRequests-- }
+      return
+    }
     if (!origin || !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')

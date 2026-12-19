@@ -67,6 +67,8 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
 
 export class MediaBrowser {
   private panel: SharedMediaPanel
+  private guestOrigin?: string
+  private accessEpoch = 0
   private root = document.getElementById('media-browser') as HTMLElement
   private launcher = document.getElementById('media-browser-open') as HTMLButtonElement
   private rail = document.getElementById('media-browser-rail') as HTMLElement
@@ -135,13 +137,30 @@ export class MediaBrowser {
   /** The local 3D viewer that opens model items; without one they are listed but cannot open. */
   setModelViewer(viewer: ModelViewer) { this.models = viewer }
 
-  /** Enabled once a private room connection grants catalog access. */
-  setAvailable(available: boolean) {
+  /** Switch between authorized playback and anonymous discovery; invalidate all previous catalog state. */
+  setAvailable(authorized: boolean, guestOrigin?: string) {
+    this.guestOrigin = authorized ? undefined : guestOrigin
+    const available = authorized || !!this.guestOrigin
     this.launcher.disabled = !available
-    this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
+    this.launcher.title = authorized ? 'Browse and play media' : available ? 'Browse shared media · sign in to play' : 'Media unavailable'
+    this.accessEpoch++; this.epoch++; this.playEpoch++
+    this.loading = undefined
+    this.tabletTried = false; this.rowsCache = undefined; this.models?.close()
+    this.close(); this.libraries = []; this.view = undefined
+    this.recent = new RecentMedia(undefined, 'none')
+    this.clearGrid(); this.clearThumbs(); this.rail.replaceChildren(); this.crumbs.replaceChildren()
+    this.nowTitle.textContent = ''; this.nowDetail.textContent = ''
+    this.say(this.guestOrigin ? 'Browse shared media · Family or Admin sign-in required to play' : '')
     window.clearInterval(this.ticker)
+    this.renderNow()
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.playEpoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+  }
+
+  private catalogRequest(path: string): { url: string; headers: Record<string, string> } {
+    const access = this.panel.catalogAccess()
+    if (access) return { url: access.origin + path, headers: { Authorization: 'Bearer ' + access.bearer } }
+    if (this.guestOrigin) return { url: this.guestOrigin + path.replace('/media/', '/media/discover/'), headers: {} }
+    throw Error('No session')
   }
 
   get visible() { return !this.root.hidden }
@@ -162,9 +181,8 @@ export class MediaBrowser {
   }
 
   private async get(path: string) {
-    const access = this.panel.catalogAccess()
-    if (!access) throw Error('No session')
-    const res = await fetch(access.origin + path, { headers: { Authorization: 'Bearer ' + access.bearer },
+    const { url, headers } = this.catalogRequest(path)
+    const res = await fetch(url, { headers,
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
     if (res.status === 409) throw Object.assign(Error('changed'), { changed: true })
     if (res.status === 503 && (await res.json().catch(() => ({}))).error === 'indexing') throw Object.assign(Error('indexing'), { indexing: true })
@@ -173,7 +191,8 @@ export class MediaBrowser {
   }
 
   private loadLibraries() {
-    this.loading ??= this.fetchLibraries().finally(() => { this.loading = undefined })
+    const generation = this.accessEpoch
+    this.loading ??= this.fetchLibraries().finally(() => { if (generation === this.accessEpoch) this.loading = undefined })
     return this.loading
   }
 
@@ -191,7 +210,7 @@ export class MediaBrowser {
           layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
       const recent = this.recent.list()
-      if (recent.length) { this.view = { recent: true }; this.render() }
+      if (!this.guestOrigin && recent.length) { this.view = { recent: true }; this.render() }
       else await this.openLibrary(this.libraries[0]!)
     } catch { if (epoch === this.epoch) this.renderEmpty('Media libraries are unavailable. Check the room service media setup.') }
   }
@@ -313,7 +332,7 @@ export class MediaBrowser {
       images.length && images.length + ' photos',
       models.length && models.length + (models.length === 1 ? ' 3D model' : ' 3D models')].filter(Boolean)
     if (!parts.length) this.renderEmpty(view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.')
-    else this.say(parts.join(' · ') + (images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
+    else this.say(parts.join(' · ') + (this.guestOrigin ? ' · sign in as Family or Admin to play' : images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
   }
 
   // The creator tablet drives this same browser in VR: one row per folder,
@@ -407,7 +426,8 @@ export class MediaBrowser {
     if (this.launcher.disabled) return
     const view = this.view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
-      const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
+      const tabs: (Library | 'recent')[] = this.guestOrigin ? [...this.libraries] : ['recent', ...this.libraries]
+      if (!tabs.length) return
       const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
       const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
       if (next === 'recent') { this.epoch++; this.view = { recent: true }; this.render() }
@@ -458,7 +478,7 @@ export class MediaBrowser {
 
   private renderRail() {
     const active = this.view && 'library' in this.view ? this.view.library.id : this.view ? 'recent' : ''
-    const tabs = [{ id: 'recent', label: 'Recent' }, ...this.libraries]
+    const tabs = this.guestOrigin ? this.libraries : [{ id: 'recent', label: 'Recent' }, ...this.libraries]
     this.rail.replaceChildren(...tabs.map(tab => {
       const button = node('button', 'media-browser__tab' + (tab.id === active ? ' is-active' : ''), tab.label)
       button.type = 'button'
@@ -568,7 +588,7 @@ export class MediaBrowser {
 
   private async showModel(library: string, item: Item, title: string) {
     const access = this.panel.catalogAccess()
-    if (!this.models || !access) { this.say('3D models open once you are in a private room.'); return }
+    if (!this.models || !access) { this.say('Sign in as Family or Admin to open media.'); return }
     if (item.bytes > MAX_MODEL_BYTES) { this.say(title + ' is too large to open here.'); return }
     this.say('Loading ' + title + '…')
     const shown = await this.models.open(access, { library, item: item.id, name: item.name, bytes: item.bytes })
@@ -701,6 +721,7 @@ export class MediaBrowser {
   }
 
   private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true) {
+    if (!this.panel.catalogAccess()) { this.say('Sign in as Family or Admin to play media.'); return }
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     if (this.panel.privateNow()) this.panel.closePrivate()
@@ -733,6 +754,7 @@ export class MediaBrowser {
     const now = this.panel.privateNow()
     const model = this.models?.shown
     const transport = this.transportState()
+    this.shuffle.hidden = !!this.guestOrigin
     this.shuffle.disabled = !this.canShuffle()
     this.scrub.hidden = !transport?.duration
     this.scrub.disabled = this.scrub.hidden
@@ -797,14 +819,16 @@ export class MediaBrowser {
   }
 
   private async posterImage(library: string, kind: 'items' | 'folders', id: string) {
-    const access = this.panel.catalogAccess()
-    if (!access) return
+    const generation = this.accessEpoch
     try {
-      const res = await fetch(access.origin + '/media/libraries/' + library + '/' + kind + '/' + id + '/poster', {
-        headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) })
+      const { url, headers } = this.catalogRequest('/media/libraries/' + library + '/' + kind + '/' + id + '/poster')
+      const res = await fetch(url, {
+        headers, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
       const type = res.headers.get('Content-Type') ?? ''
       if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return
-      return this.remember('poster:' + id, await res.blob())
+      const blob = await res.blob()
+      if (generation !== this.accessEpoch) return
+      return this.remember('poster:' + id, blob)
     } catch { return undefined }
   }
 
@@ -819,6 +843,7 @@ export class MediaBrowser {
   }
 
   private async thumbnail(library: string, item: Pick<Item, 'id' | 'bytes'>) {
+    const generation = this.accessEpoch
     const access = this.panel.catalogAccess()
     if (!access) return
     try {
@@ -840,7 +865,7 @@ export class MediaBrowser {
       canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
       bitmap.close()
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82))
-      if (!blob) return
+      if (!blob || generation !== this.accessEpoch) return
       return this.remember(item.id, blob)
     } catch { return undefined }
   }

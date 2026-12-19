@@ -69,7 +69,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       const roots = await Promise.all(value.roots.map(async raw => {
         const row = record(raw)
         const fields = ['id', 'label', 'root', 'enabled', 'allowedUserIds', 'classification', 'kinds']
-        keys(row, [...fields, 'arr'], fields)
+        keys(row, [...fields, 'arr', 'publicBrowse'], fields)
         if (row.arr === undefined) return row as unknown as Root
         // Radarr/Sonarr source: the API key lives in its own operator file,
         // never in the config, a browser, logs or room state.

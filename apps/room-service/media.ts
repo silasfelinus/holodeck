@@ -14,7 +14,7 @@ function number(value: string | null, fallback: number) {
   return Number(value)
 }
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
-    res: ServerResponse, bearer: string) {
+    res: ServerResponse, bearer: string | null) {
   try {
     const raw = req.url ?? ''
     if (!raw.startsWith('/media/') || raw.length > 1024) { json(res, 404, { error: 'not-found' }); return }
@@ -22,10 +22,13 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     // Match the raw pathname too; do not allow URL normalization to hide
     // dot segments or encoded path separators.
     if (url.pathname !== raw.split('?')[0] || url.hash) throw new MediaAccessError()
-    if (url.pathname === '/media/libraries' && !url.search) {
-      json(res, 200, await catalog.libraryView(bearer)); return
+    const publicBrowse = bearer === null
+    if (publicBrowse !== url.pathname.startsWith('/media/discover/')) throw new MediaAccessError()
+    const path = publicBrowse ? url.pathname.replace('/media/discover/', '/media/') : url.pathname
+    if (path === '/media/libraries' && !url.search) {
+      json(res, 200, publicBrowse ? catalog.publicLibraries() : await catalog.libraryView(bearer!)); return
     }
-    const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders|groups)$/.exec(url.pathname)
+    const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders|groups)$/.exec(path)
     if (list) {
       const accepted = list[2] === 'items' ? ['offset', 'limit', 'kind', 'folderId', 'recursive', 'query', 'revision', 'groupBy', 'groupId'] :
         list[2] === 'groups' ? ['offset', 'limit', 'revision', 'by'] : ['offset', 'limit', 'revision', 'parentId']
@@ -57,24 +60,26 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         query: url.searchParams.get('query') ?? undefined, revision }))
       return
     }
-    const poster = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:items|folders)\/([0-9a-f]{64})\/poster$/.exec(url.pathname)
+    const poster = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:items|folders)\/([0-9a-f]{64})\/poster$/.exec(path)
     if (poster && !url.search) {
       const image = await catalog.poster(bearer, poster[1]!, poster[2]!)
       if (res.destroyed) return
       res.writeHead(200, { 'Content-Type': image.mime, 'Content-Length': String(image.data.length),
-        'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': publicBrowse ? 'no-store' : 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox" })
       res.end(image.data)
       return
     }
-    const subtitles = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/subtitles(?:\/([0-9a-f]{64}))?$/.exec(url.pathname)
+    // No anonymous access to media bytes, titles in private roots, subtitles or grants.
+    if (bearer === null) throw new MediaAccessError()
+    const subtitles = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/subtitles(?:\/([0-9a-f]{64}))?$/.exec(path)
     if (subtitles && !url.search) {
       json(res, 200, subtitles[3]
         ? await catalog.readSubtitles(bearer, subtitles[1]!, subtitles[2]!, subtitles[3])
         : await catalog.subtitleTracks(bearer, subtitles[1]!, subtitles[2]!))
       return
     }
-    const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(url.pathname)
+    const content = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/content$/.exec(path)
     if (!content || url.search) { json(res, 404, { error: 'not-found' }); return }
     const result = await catalog.readRange(bearer, content[1]!, content[2]!, req.headers.range)
     if (res.destroyed) return
