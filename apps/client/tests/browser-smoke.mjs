@@ -135,7 +135,7 @@ try {
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
-    { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
+    { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2], publicBrowse: true,
       classification: 'reviewed-general', kinds: ['video'] },
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['image'] }] })
@@ -235,7 +235,21 @@ try {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(value => localStorage.setItem('holodeck:room-endpoint', value), roomOrigin)
   await page.goto(origin, { waitUntil: 'load' })
+  // Anonymous media browser: listed shared titles, no private catalog or playback.
+  await page.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
+  await page.locator('#media-browser-open').click()
+  await page.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Video')
+  await page.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
+  await page.locator('.media-tile--video').first().click()
+  await page.waitForFunction(() => document.querySelector('#media-browser-status')?.textContent?.includes('Sign in as Family or Admin'))
+  assert.equal(await page.locator('#media-browser-now').isVisible(), false)
+  assert.equal(await page.evaluate(async ({ origin, id }) =>
+    (await fetch(origin + '/media/discover/libraries/video/items/' + id + '/content')).status,
+    { origin: roomOrigin, id: clip }), 403)
+  await page.locator('#media-browser-close').click()
+  console.log('PASS anonymous shared catalog listing, private library omission and playback denial')
   const nativeAudio = await page.evaluate(async ({ roomOrigin, track }) => {
     const response = await fetch(roomOrigin + '/media/libraries/music/items/' + track + '/playback', {
       method: 'POST', credentials: 'include', headers: { Authorization: 'Bearer mock.jwt.owner' },
