@@ -88,3 +88,18 @@ test('orbit markers circle the halo ring', () => {
   assert.notDeepEqual(a[0]!.position, b[0]!.position)
   for (const marker of a) assert.ok(Math.abs(Math.hypot(marker.position[0] - HUB.center[0], marker.position[2] - HUB.center[2]) - 1.15) < 0.01)
 })
+
+test('atrium planter footprints preserve every radial doorway approach', () => {
+  const planters = layout.parts.filter(part => part.material === 'soil')
+  assert.equal(planters.length, 8)
+  for (const portal of layout.portals) {
+    for (const part of planters) {
+      const dx = part.position[0] - HUB.center[0], dz = part.position[2] - HUB.center[2]
+      const radial = dx * Math.sin(portal.yaw) + dz * Math.cos(portal.yaw)
+      const lateral = dx * Math.cos(portal.yaw) - dz * Math.sin(portal.yaw)
+      if (radial > HUB.daisRadius && radial < HUB.apothem) {
+        assert.ok(Math.abs(lateral) > HUB.doorWidth / 2 + part.size[0] / 2 + 0.32)
+      }
+    }
+  }
+})
