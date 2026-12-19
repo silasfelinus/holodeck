@@ -916,7 +916,10 @@ try {
     console.log('DEBUG jukebox', await xrPage.evaluate(() => JSON.stringify({ jukebox: document.querySelector('#world')?.dataset.jukebox,
       now: document.querySelector('#media-browser-now')?.hidden, nowText: document.querySelector('#media-browser-now')?.textContent,
       scrollY: window.scrollY, rect: document.querySelector('#world')?.getBoundingClientRect(), page: document.documentElement.scrollHeight,
-      active: document.activeElement?.id, help: document.querySelector('#headset-code-status')?.textContent })))
+      active: document.activeElement?.id, help: document.querySelector('#headset-code-status')?.textContent,
+      drawers: [...document.querySelectorAll('details')].filter(d => d.open).map(d => d.className || d.id),
+      at: (() => { const r = document.querySelector('#world').getBoundingClientRect(); const p = JSON.parse(document.querySelector('#world').dataset.jukebox).stop.split(',').map(Number); const e = document.elementFromPoint(r.left + p[0], r.top + p[1]); return e ? e.tagName + '#' + e.id + '.' + e.className : null })() })))
+    console.log('DEBUG shot ' + (await xrPage.screenshot({ type: 'jpeg', quality: 35 })).toString('base64'))
     throw error
   }
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
