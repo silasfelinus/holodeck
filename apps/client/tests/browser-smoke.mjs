@@ -531,6 +531,12 @@ try {
       device.stereoEnabled = true
       device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
+      window.__holodeckMicLabels = []
+      const fillText = CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+        if (String(text).startsWith('Mic muted ·')) window.__holodeckMicLabels.push(String(text))
+        return fillText.call(this, text, ...args)
+      }
       const requestSession = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
         const session = await requestSession(...args)
@@ -1069,6 +1075,15 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
   await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
+  assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
+    'A stowed tablet draws no mute popup')
+  await xrPage.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left
+    left.updateButtonValue('squeeze', 1)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    left.updateButtonValue('squeeze', 0)
+  })
+  await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold right B to talk'))
   await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
   await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'live')
@@ -1203,6 +1218,8 @@ try {
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.evaluate(async () => {
       const controller = window.__holodeckTestDevice.controllers.left
+      // Edge-on grip under a tilted wrist; the display needs to remain readable.
+      controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
       controller.updateButtonValue('squeeze', 1)
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
@@ -1227,6 +1244,33 @@ try {
         controller.updateButtonValue('squeeze', 0)
       })
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+    }
+    if (cycle === 1) {
+      // Rotate the holding wrist to edge-on. The panel is still viewer-facing.
+      // A grip well away from the panel does not take it; a near grip does.
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      const pass = async near => xrPage.evaluate(async near => {
+        const { left, right } = window.__holodeckTestDevice.controllers
+        left.quaternion.set(0, 0, 0, 1)
+        right.position.set(left.position.x + (near ? 0.04 : 1), left.position.y + 0.115, left.position.z - 0.13)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      }, near)
+      await pass(false)
+      assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-holder'), 'left')
+      await pass(true)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      await xrPage.evaluate(async () => {
+        const right = window.__holodeckTestDevice.controllers.right
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+      console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')

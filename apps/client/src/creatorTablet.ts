@@ -2,13 +2,16 @@ import {
   Color3,
   DynamicTexture,
   MeshBuilder,
+  Quaternion,
   StandardMaterial,
   TransformNode,
+  Vector3,
+  Matrix,
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
-import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls } from './toolkitState'
+import type { Hand, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -17,6 +20,7 @@ import { XrArtCollectionPicker } from './xrArtCollectionPicker'
 import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stationLabel } from './mediaStationLayout'
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
+import type { MicState } from './micState'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -147,6 +151,35 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.material = display
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
+    let heldHand: Hand | undefined
+    let mic: MicState | null = null
+    const gripRotation = Quaternion.Identity()
+    const desiredRotation = Quaternion.Identity()
+    const parentInverse = Quaternion.Identity()
+    const forward = Vector3.Zero()
+    const right = Vector3.Zero()
+    const up = Vector3.Zero()
+    const screenAxis = Vector3.Zero()
+    const planeNormal = new Vector3(0, 0, -1)
+    let facingChecked = false
+    const gripPoint = Vector3.Zero()
+    const tabletInverse = Matrix.Identity()
+    root.rotationQuaternion = Quaternion.Identity()
+
+    function drawMic(y: number) {
+      if (!mic) return
+      const labels: Record<MicState, string> = {
+        off: 'Mic off · Join voice on the room panel',
+        joining: 'Mic pending · Waiting for permission',
+        muted: 'Mic muted · Hold right B to talk',
+        live: 'Mic live · Release B to mute',
+        unavailable: 'Mic unavailable · Check microphone',
+      }
+      context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
+      if (state.equipped === 'clipboard') context.fillStyle = mic === 'live' ? '#962f28' : '#354559'
+      context.font = 'bold 21px sans-serif'
+      context.fillText(labels[mic], 32, y, 500)
+    }
     let lastMediaState = ''
     let drawnHosting = false
     let drawnSorter = false
@@ -169,6 +202,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = 'bold 37px sans-serif'
         context.fillText('PRIVATE / NOTES', 32, 58)
         button('Tablet', 560, 18, 176, 54)
+        drawMic(92)
         context.font = '30px sans-serif'
         const pages = state.clipboardPages
         const lines = pages[state.clipboardPage] ?? []
@@ -187,6 +221,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.font = 'bold 40px sans-serif'
       context.fillText('HOLODECK / CREATOR', 32, 58, 510)
       button('Notes', 560, 18, 176, 54)
+      drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
       TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab))
       if (state.page === 'library') {
@@ -459,7 +494,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
-      context.fillText('Squeeze grip to stow', 32, 496)
+      context.fillText('Same grip: stow · Other grip near tablet: pass', 32, 505, 704)
       texture.update()
     }
 
@@ -468,9 +503,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.parent = null
       holder = undefined
       canvas.dataset.xrTool = 'none'
+      delete canvas.dataset.xrTabletHolder
+      delete canvas.dataset.xrTabletFacing
+      facingChecked = false
     }
     function stow() {
       state.stow()
+      heldHand = undefined
       closeArtwork()
       hide()
     }
@@ -483,7 +522,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
-      if (!state.equipped) hide()
+      if (!state.equipped) { heldHand = undefined; hide() }
       draw()
     }
     sync()
@@ -495,7 +534,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
       const controller = xr.input.controllers.find(input =>
-        input.inputSource.handedness === state.hand &&
+        input.inputSource.handedness === (heldHand ?? state.hand) &&
         input.inputSource.targetRayMode === 'tracked-pointer' &&
         input.grip && input.inputSource.gripSpace,
       )
@@ -518,7 +557,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         root.parent = controller.grip
         root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       }
+      // Keep position attached to the actual controller but orient the display
+      // to the viewer, not the controller's often edge-on grip axis.
+      controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
+      root.computeWorldMatrix(true)
+      xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
+      if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
+        Vector3.CrossToRef(Vector3.UpReadOnly, forward, right)
+        right.normalize()
+        Vector3.CrossToRef(forward, right, up)
+        Quaternion.FromLookDirectionLHToRef(forward, up, desiredRotation)
+        gripRotation.conjugateToRef(parentInverse)
+        parentInverse.multiplyToRef(desiredRotation, root.rotationQuaternion!)
+        // Report the measured result on placement, not the tracked pose.
+        if (!facingChecked) {
+          root.computeWorldMatrix(true)
+          root.getDirectionToRef(planeNormal, screenAxis)
+          canvas.dataset.xrTabletFacing = Vector3.Dot(screenAxis.normalize(), forward) > 0.95 ? 'viewer' : 'tilted'
+          facingChecked = true
+        }
+      }
       root.setEnabled(true)
+      canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
@@ -532,22 +592,43 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
-      if (controller === holder || controller.inputSource.handedness === state.hand) stow()
+      if (controller === holder || controller.inputSource.handedness === (heldHand ?? state.hand)) stow()
     })
     const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
       if (value !== WebXRState.IN_XR) stow()
     })
     const sessionObserver = manager.onXRSessionInit.add(session => {
       const squeeze = (event: XRInputSourceEvent) => {
-        if (
-          xr.baseExperience.state !== WebXRState.IN_XR ||
-          event.inputSource.handedness !== state.hand ||
-          event.inputSource.targetRayMode !== 'tracked-pointer' ||
-          !event.inputSource.gripSpace
-        ) return
-        state.grip()
+        const source = event.inputSource
+        const hand = source.handedness
+        if (xr.baseExperience.state !== WebXRState.IN_XR ||
+            (hand !== 'left' && hand !== 'right') ||
+            source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
+        if (!state.equipped) {
+          if (hand !== state.hand) return
+          state.grip()
+        } else if (hand === (heldHand ?? state.hand)) {
+          stow()
+        } else {
+          const other = xr.input.controllers.find(input => input.inputSource === source)
+          if (!other?.grip || !holder || !root.isEnabled()) return
+          try {
+            if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
+          } catch { return }
+          other.grip.computeWorldMatrix(true)
+          root.computeWorldMatrix(true).invertToRef(tabletInverse)
+          Vector3.TransformCoordinatesToRef(other.grip.getAbsolutePosition(), tabletInverse, gripPoint)
+          // Near the face/edge of the physical shell, not a ray across the room.
+          // Local coordinates keep this aligned with the large comfort preset.
+          if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
+              Math.abs(gripPoint.z) > 0.09) return
+          heldHand = hand
+          facingChecked = false
+          holder = other
+          root.parent = other.grip
+        }
         sync()
-        void pulseToolkitFeedback(state.haptics, event.inputSource.gamepad)
+        void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
       session.addEventListener('squeezestart', squeeze)
       session.addEventListener('end', () => {
@@ -563,6 +644,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       updateXR = () => {}
       stow()
       delete canvas.dataset.xrGripOffset
+      delete canvas.dataset.xrMic
       root.dispose()
       texture.dispose()
       display.dispose()
@@ -572,6 +654,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      setMicStatus(state: MicState | null) {
+        if (mic === state) return
+        mic = state
+        canvas.dataset.xrMic = state ?? 'hidden'
+        if (root.isEnabled()) draw()
+      },
       select(controller: WebXRInputSource, ray: Ray) {
         if (!holder || !root.isEnabled() || controller === holder) return false
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)

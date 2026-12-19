@@ -35,7 +35,6 @@ import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
-import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
 import { advancePreviewMotion, planPreviewMotion } from './characterPreviewMotion'
 import type { PreviewMotion } from './characterPreviewMotion'
@@ -990,7 +989,6 @@ async function start() {
     const tablet = toolkit.attach(scene, xr)
     attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
       stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
-    const micIndicator = createXRVoiceIndicator(scene, xr.baseExperience.camera, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
       const voiceFrame = manager.onXRFrameObservable.add(() => {
@@ -999,7 +997,7 @@ async function start() {
           source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
         const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
-        micIndicator.update(immersive && !!current && session.visibilityState === 'visible', voice.microphoneState())
+        tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
       })
       // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
       let quickHeld: boolean[] = [false, false]
@@ -1042,7 +1040,7 @@ async function start() {
         session.removeEventListener('select', select)
         voice.updateXRVoice(false, null)
         connection.stopCharacterWalk()
-        micIndicator.update(false, 'off')
+        tablet.setMicStatus(null)
       }, { once: true })
     })
     xrPose = () => {
@@ -1088,7 +1086,7 @@ async function start() {
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
       voice.updateXRVoice(immersive, null)
-      if (!immersive) micIndicator.update(false, 'off')
+      if (!immersive) tablet.setMicStatus(null)
       cubeArena.updateAvailability()
       if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {
@@ -1100,7 +1098,7 @@ async function start() {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }

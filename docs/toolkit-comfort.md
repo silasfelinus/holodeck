@@ -36,6 +36,17 @@ finite presets, touch/flat controls and applied root coordinates in the Quest
 emulator. These are engineering comfort presets, not physical fit or reach
 certification, and not imported style-kit grip offsets.
 
+## Hand-off and microphone note
+
+The held screen faces the viewer while staying at the chosen grip position, so an
+angled wrist no longer makes it edge-on. Squeeze the preferred hand to summon;
+with the tablet out, bring the other controller to the screen and squeeze to
+take it. Squeeze again with the hand holding it to stow. The hand-off is temporary
+and does not change the preferred hand. Both tracked gloves use original rounded
+procedural geometry with the same grip/trigger finger motion and equipment colors.
+The private tablet header shows the mic state and push-to-talk hint; there is no
+separate head-locked mute banner. Voice permissions and flat controls are unchanged.
+
 ## Artwork collection discovery boundary
 
 The room service exposes authenticated POST /rooms/:roomId/art-collections
