@@ -749,7 +749,7 @@ async function start() {
   const signIn = element<HTMLButtonElement>('kr-sign-in')
   const signInStatus = element('kr-sign-in-status')
   const roomChoice = element<HTMLSelectElement>('room-choice')
-  endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location)
+  endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location, __HOLODECK_PUBLIC_HOSTS__)
   room.value ||= rememberedRoom(storage()) ?? ''
   let chooserBearer = ''
   function offerRooms(rooms: readonly RoomChoice[]) {

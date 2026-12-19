@@ -49,6 +49,30 @@ same room (POST /rooms/ensure) when that admin owns none. Rerunning `up` keeps
 a room made earlier. Devices need to be on the tailnet to reach it. Not covered
 by CI.
 
+### Through a reverse proxy (headsets off the tailnet)
+
+A headset without Tailscale can use a public name that your reverse proxy
+(Traefik on Alexandria) forwards to this machine:
+
+```
+node tools/holodeck-up.mjs --media D:\holodeck-media --public-host holodeck.kindrobots.org
+```
+
+The name is remembered, so later reruns need only `--media`; pass
+`--public-host none` to drop it. Under that name the client page forwards room,
+media and socket requests to the room service itself, so the proxy needs one
+route to the client port, and the room service stays bound to the tailnet
+address. The page's origin is added to the room service's trusted origins.
+Same-origin GETs carry no Origin header, so the client adds the page origin only
+when the browser marks a request same-origin (Sec-Fetch-Site); anything a
+foreign page sends is still refused. `up` prints the Traefik entries: HTTPS to
+this machine's tailnet address with `serverName` set to its tailnet name, so
+Traefik checks the real certificate. Kind Robots must also trust the name for
+Sign in with Kind Robots (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS).
+
+Everything behind the name still needs a Kind Robots admin or family sign-in,
+but it is reachable from wherever the proxy is reachable, not only the tailnet.
+
 ### Recovering a hand-started service (Windows)
 
 If the service was started by hand and the command is lost, read the settings

@@ -27,20 +27,35 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
 
 export function parseUp(argv) {
-  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173 }
+  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined }
   const rest = [...argv]
   if (rest[0] === 'room' || rest[0] === 'up') options.command = rest.shift()
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i], value = rest[i + 1]
-    if (!['--media', '--rooms', '--port', '--client-port'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--media', '--rooms', '--port', '--client-port', '--public-host'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (flag === '--public-host') { (options['public-host'] ??= []).push(value.trim().toLowerCase()); continue }
     options[flag.slice(2)] = flag.endsWith('port') ? Number(value) : value
   }
+  if (options['public-host']) options['public-host'] = publicHosts(options['public-host'])
   if (!options.media || !isAbsolute(options.media)) throw new Error('--media must be the absolute folder media-provision wrote (e.g. D:\\holodeck-media)')
   for (const name of ['port', 'client-port']) if (!Number.isSafeInteger(options[name]) || options[name] < 1024 || options[name] > 65535) throw new Error('--' + name + ' must be 1024-65535')
   if (options.port === options['client-port']) throw new Error('The room service and client need different ports')
   options.rooms ??= join(dirname(options.media), 'holodeck-rooms')
   if (!isAbsolute(options.rooms)) throw new Error('--rooms must be an absolute folder')
   return options
+}
+
+/**
+ * Extra HTTPS names a reverse proxy (Traefik) serves this client under, e.g.
+ * holodeck.kindrobots.org, so a headset needs no Tailscale. "none" clears them.
+ */
+export function publicHosts(values) {
+  if (values.length === 1 && values[0] === 'none') return []
+  const hosts = [...new Set(values)]
+  for (const host of hosts) if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || host.endsWith('.ts.net') || host.length > 253)
+    throw new Error('--public-host must be a plain host name like holodeck.kindrobots.org (or "none" to clear)')
+  if (hosts.length > 4) throw new Error('At most four --public-host names')
+  return hosts
 }
 
 /** This machine's tailnet name and address, from `tailscale status --json`. */
@@ -53,17 +68,29 @@ export function tailnetIdentity(status) {
 }
 
 /** pm2 file for the room service and the client. Paths only, no secrets. */
-export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert }) {
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [] }) {
   const text = value => JSON.stringify(value)
   const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
+  const origins = ['https://' + name + ':' + clientPort, ...publicHosts.map(host => 'https://' + host)]
+  // Through a public name, the client page forwards room and media requests
+  // to the room service itself, so the proxy needs one route, not two.
+  const publicEnv = publicHosts.length ? { HOLODECK_PUBLIC_HOSTS: publicHosts.join(','), HOLODECK_ROOM_PROXY: 'https://' + name + ':' + port } : {}
   const apps = [
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
-      env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: 'https://' + name + ':' + clientPort, HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
+      env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key') } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['--host', ip, '--port', String(clientPort), '--strictPort'],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: 'https://' + name + ':' + port } },
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: 'https://' + name + ':' + port, ...publicEnv } },
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
+}
+
+/** Traefik file-provider entries for the public names: HTTPS to this machine's tailnet address. */
+export function traefikRoute(name, ip, clientPort) {
+  return ['In Traefik\'s file config, point the Holodeck service here (verifies this machine\'s certificate by name):',
+    '  http:', '    serversTransports:', '      holodeck-tls:', '        serverName: ' + name,
+    '    services:', '      holodeck:', '        loadBalancer:', '          serversTransport: holodeck-tls',
+    '          servers:', "            - url: 'https://" + ip + ':' + clientPort + "'"].join('\n')
 }
 
 /** First Kind Robots location a room may be anchored to. */
@@ -121,9 +148,12 @@ async function up(options) {
   }
 
   await mkdir(options.rooms, { recursive: true })
+  // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
+  const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
+  const hosts = options['public-host'] ?? (Array.isArray(previous.publicHosts) ? publicHosts(previous.publicHosts) : [])
   const file = join(options.media, 'holodeck.config.cjs')
   await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
-    rooms: options.rooms, media: options.media, key, cert }))
+    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts }))
   const started = run('pm2', ['startOrRestart', file, '--update-env'])
   if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
   run('pm2', ['save'])
@@ -134,9 +164,7 @@ async function up(options) {
     await new Promise(done => setTimeout(done, 2000))
     healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
   }
-  // Keep a room made earlier: rerunning "up" after a pull must not forget it.
-  const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
-  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client }, null, 2) + '\n')
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
     console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
@@ -147,6 +175,8 @@ async function up(options) {
   }
   console.log('Room service: ' + room + '  (healthy; indexing media in the background)')
   console.log('Client:       ' + client)
+  for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
+  if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
   console.log('Open the client, expand "Join a room" and press "Sign in with Kind Robots".')
   console.log('Your rooms are listed there; the first admin sign-in makes one if you have none.')
 }
