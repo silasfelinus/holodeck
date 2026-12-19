@@ -12,14 +12,14 @@
         <div>
           <p class="eyebrow">HOLODECK / FIRST LIGHT</p>
           <h1 id="room-title">Threshold room</h1>
-          <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
         </div>
         <div class="header-actions">
           <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
         </div>
       </header>
-      <details class="connection"><summary>Join private room</summary>
+      <div class="drawers">
+      <details class="connection"><summary>Join a room</summary>
         <form id="join-room" autocomplete="off">
           <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
           <label>Room UUID <input id="room-id" required placeholder="Room ID" /></label>
@@ -48,6 +48,7 @@
         <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
         <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
       </details>
+      </div>
       <section class="stage" aria-label="Local prototype room">
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
@@ -96,7 +97,7 @@
           </div>
           <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, grip squeeze starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
         </section>
-        <details class="chat-panel"><summary>Private room chat</summary>
+        <details class="chat-panel"><summary>Chat &amp; voice</summary>
           <p class="hint">Live members only. No saved history.</p>
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
             <p class="hint">LAN voice shares network connection details with opted-in room peers. No recording. Hold to talk.</p>
@@ -120,7 +121,7 @@
           <p id="chat-status" class="hint" role="status">Join a private room to chat</p>
           <div class="chat-mutes"><select id="chat-muted" aria-label="Muted members" disabled><option value="">Muted members</option></select><button id="chat-unmute" type="button" disabled>Unmute</button></div>
         </details>
-        <details class="music-panel"><summary>Personal music</summary>
+        <details class="music-panel"><summary>Music</summary>
           <p id="music-status" class="hint" role="status">Join a private room to browse music</p>
           <div class="music-search">
             <select id="music-library" aria-label="Music library" disabled><option value="">Library</option></select>
@@ -158,7 +159,7 @@
           </div>
           <p id="music-playlist-status" class="hint" role="status">Private playlists</p>
         </details>
-        <details class="shared-media-panel"><summary>Shared media</summary>
+        <details class="shared-media-panel"><summary>Watch together</summary>
           <p id="shared-media-status" class="hint" role="status">Join a private room to share media</p>
           <div class="media-picker">
             <select id="shared-media-library" aria-label="Shared media library" disabled><option value="">Library</option></select>
@@ -196,6 +197,7 @@
             <button id="shared-media-transfer" type="button" disabled>Transfer host</button>
           </div>
         </details>
+        <details class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
@@ -207,11 +209,13 @@
           <button id="stop-character-walk" type="button" disabled>Stop walk / follow</button>
           <span id="move-status" role="status">Pick a movable object, then the floor; or use arrows.</span>
         </div>
+        </details>
         <div class="legend">
           <span id="room-mode">LOCAL DEMO</span><span id="fps">— fps</span>
         </div>
       </section>
       <footer>
+        <div class="dock">
         <div>
           <p id="xr-status" role="status">Checking immersive VR availability</p>
           <p class="hint">WASD / arrow keys to move · drag to look · reset returns to entrance</p>
@@ -223,6 +227,13 @@
           <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
           <label>Speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
         </div>
+        <div class="dock-actions">
+        <button id="cube-enter" type="button">Cube World</button>
+        <button id="reset" type="button" disabled>Reset position</button>
+        <button id="enter" type="button" disabled>Enter VR</button>
+        </div>
+        </div>
+        <details class="settings" data-drawer><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
           <label>Held tool <select id="tool-choice"><option value="tablet">Creator tablet</option><option value="clipboard">Private clipboard</option></select></label>
           <details id="tool-clipboard"><summary>Private notes</summary><label for="tool-notes">Session-only notes</label><textarea id="tool-notes" rows="3" autocomplete="off" spellcheck="false" maxlength="1200" placeholder="Notes to read in VR"></textarea><button id="tool-notes-clear" type="button" disabled>Clear notes</button><p class="hint">Local memory only. Cleared when leaving the room or reconnecting; not sent to other players.</p></details>
@@ -233,11 +244,10 @@
           <button id="tool-grip-placement" type="button">Grip placement: standard</button>
           <button id="tool-haptics" type="button" aria-pressed="false">Haptics: off</button>
           <label>Equipment colors <select id="tool-equipment" aria-label="Local equipment colors"></select></label>
+          <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
           <label>Local visual style <select id="tool-look"><option value="original">Original</option><option value="vivid">Vivid</option><option value="cinema">Cinema</option><option value="monochrome">Monochrome</option></select></label>
         </div>
-        <button id="cube-enter" type="button">Cube World</button>
-        <button id="reset" type="button" disabled>Reset position</button>
-        <button id="enter" type="button" disabled>Enter VR</button>
+        </details>
       </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -199,6 +199,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await context.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
   await verifyArcade(context, origin)
   const preview = await context.newPage()
@@ -518,6 +519,7 @@ try {
   assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
   const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await xrContext.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
   await xrContext.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
@@ -1258,6 +1260,7 @@ try {
   // Quest 3 (owner note 2026-12-18): a second emulated headset with Touch Plus
   // controllers joins the same room alongside the Quest 2 client.
   const quest3Context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await quest3Context.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
   await quest3Context.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
