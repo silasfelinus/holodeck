@@ -10,7 +10,7 @@ import {
 import type { PickingInfo, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
 import { HUB, HUB_DESTINATIONS, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
-import { mediaWingLayout } from './spaceLayout'
+import { spaceLayout } from './spaceLayout'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
 function partMesh(part: HubPart, scene: Scene) {
@@ -90,14 +90,18 @@ export class LaunchHub {
     floorMaterial.specularColor = new Color3(0.06, 0.06, 0.06)
     this.floor.material = floorMaterial
     this.floor.checkCollisions = true
-    // The Media Room wing: its own floor, so placement picks and teleport work
-    // there, in the hall's floor material.
-    const wing = mediaWingLayout()
-    const wingFloor = MeshBuilder.CreateGround('walkable-floor-media-room', { width: wing.floor.width, height: wing.floor.depth }, scene)
-    wingFloor.position.copyFromFloats(...wing.floor.center)
-    wingFloor.material = floorMaterial
-    wingFloor.checkCollisions = true
-    this.floors = [this.floor, wingFloor]
+    // Each built room's own floor, so placement picks and teleport work there,
+    // in the hall's floor material.
+    const wing = spaceLayout()
+    this.floors = [this.floor]
+    for (const spec of wing.floors) {
+      const wingFloor = MeshBuilder.CreateGround(spec.name, { width: spec.width, height: spec.depth }, scene)
+      wingFloor.position.copyFromFloats(...spec.center)
+      wingFloor.rotation.y = spec.yaw
+      wingFloor.material = floorMaterial
+      wingFloor.checkCollisions = true
+      this.floors.push(wingFloor)
+    }
 
     // Static geometry: one merged mesh per material, collidable parts kept apart.
     const groups = new Map<string, { material: HubMaterial; collision: boolean; meshes: Mesh[] }>()
@@ -140,8 +144,8 @@ export class LaunchHub {
     }
 
     // Shown where the picture goes until a private room is joined.
-    this.mediaSign = MeshBuilder.CreatePlane('media-room-sign', { width: wing.sign.size[0], height: wing.sign.size[1] }, scene)
-    this.mediaSign.position.copyFromFloats(...wing.sign.position)
+    this.mediaSign = MeshBuilder.CreatePlane('media-room-sign', { width: wing.mediaSign.size[0], height: wing.mediaSign.size[1] }, scene)
+    this.mediaSign.position.copyFromFloats(...wing.mediaSign.position)
     const mediaSignMaterial = new StandardMaterial('media-room-sign', scene)
     mediaSignMaterial.disableLighting = true
     const mediaSignTexture = new DynamicTexture('media-room-sign', { width: 1024, height: 512 }, scene, true)

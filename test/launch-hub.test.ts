@@ -9,6 +9,7 @@ const layout = hubLayout()
 test('one doorway per room, each on its own side, none behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
     ['media-room', 'cube-world', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world'])
+  assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
   assert.ok(!sides.includes(4), 'side 4 is the wall behind the spawn')
@@ -76,7 +77,8 @@ test('walking into any doorway is noticed, built or not', () => {
   // A desktop camera stops 0.32 m (its ellipsoid) before the membrane.
   const stop = HUB.apothem + HUB.wallThickness / 2 - 0.32
   assert.equal(portalAt(at(0, stop), layout.portals), 'media-room')
-  assert.equal(portalAt(at(2, stop), layout.portals), 'arcade')
+  assert.equal(portalAt(at(1, stop), layout.portals), 'arcade')
+  assert.equal(portalAt(at(2, stop), layout.portals), 'cube-world')
   assert.equal(portalAt(at(0, stop - 1.5), layout.portals), undefined, 'not from the middle of the room')
   assert.equal(portalAt(at(0, stop, HUB.doorWidth / 2 + 0.3), layout.portals), undefined, 'not beside the doorway')
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
@@ -89,12 +91,11 @@ test('a doorway never closes the page or the VR session: unbuilt rooms say so', 
       assert.match(hubDoorNotice(door(id), immersive) ?? '', /Not built yet/, id)
     }
   }
-  // The Media Room doorway stands open; on the flat page Cube World opens in place.
-  assert.equal(hubDoorNotice(door('media-room'), false), undefined)
-  assert.equal(hubDoorNotice(door('media-room'), true), undefined)
-  assert.equal(hubDoorNotice(door('cube-world'), false), undefined)
-  // In the headset Cube World stays in VR and says so.
-  assert.match(hubDoorNotice(door('cube-world'), true) ?? '', /Not in the headset yet/)
+  // The built rooms' doorways stand open, on the page and in the headset.
+  for (const immersive of [false, true]) {
+    assert.equal(hubDoorNotice(door('media-room'), immersive), undefined)
+    assert.equal(hubDoorNotice(door('cube-world'), immersive), undefined)
+  }
   // Every sign says up front which rooms are not built.
   for (const d of HUB_DESTINATIONS) {
     assert.equal(/not built yet/i.test(d.detail), d.mode === 'preview' || d.mode === 'soon', d.id)

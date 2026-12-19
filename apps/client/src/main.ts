@@ -52,8 +52,9 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
+import { CubeRoom } from './cubeRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
-import { HUB_SPAWN } from './launchHubLayout'
+import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
 import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -148,6 +149,8 @@ async function start() {
   // the Media Room wing.
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
   const floors = hub.floors
+  // Cube World's studio, in the wing east of the hall.
+  const cubeRoom = new CubeRoom(scene, canvas)
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
   void placeCatalogProp(scene, new Vector3(...HUB_THRONE_SPOT))
@@ -414,7 +417,8 @@ async function start() {
     }
   }
   // Each room's look applies while the visitor stands inside it: a joined
-  // room's background and ambient light in the Media Room, the hall's elsewhere.
+  // room's background and ambient light in the Media Room, the studio's in
+  // Cube World, the hall's elsewhere.
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
@@ -423,6 +427,10 @@ async function start() {
       const bg = Color3.FromHexString(environment.background)
       scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
       ambient.intensity = environment.ambient
+    } else if (zone === 'cube-world') {
+      // The Cubic Broadcasting Network studio's own violet.
+      scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
+      ambient.intensity = 1
     } else {
       scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
       ambient.intensity = 0.8
@@ -731,6 +739,7 @@ async function start() {
     if (cubeArena.active || (!immersive && (posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
+    if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -901,11 +910,9 @@ async function start() {
       hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
       return
     }
-    if (showDoorNotice(destination)) return
-    // Only Cube World on the flat page reaches here: it opens on this page.
-    document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
-    hubStatus.textContent = cubeArena.active ? destination.label + ' opened on this page'
-      : destination.label + ' is not switched on for this private room'
+    // Cube World's doorway stands open onto its studio: walking in is entering.
+    if (HUB_WALK_IN.has(destination.id)) return
+    showDoorNotice(destination)
   }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
@@ -955,6 +962,7 @@ async function start() {
     const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
     hub.update(here, true, engine.getDeltaTime())
+    cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -985,6 +993,7 @@ async function start() {
     window.removeEventListener('resize', resize)
     connection.disconnect()
     cubeArena.dispose()
+    cubeRoom.dispose()
     cinema.dispose()
     posterWall.dispose()
     jukebox.dispose()
@@ -1062,6 +1071,7 @@ async function start() {
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
+        if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
         if (!current) return
         handlePlacementPick(scene.pickWithRay(ray, mesh => floors.includes(mesh as (typeof floors)[number]) || meshes.includes(mesh)))
       }

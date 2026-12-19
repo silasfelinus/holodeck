@@ -6,22 +6,42 @@
 // The Media Room wing stands north of the hub, straight ahead of the spawn. A
 // joined private room keeps its own coordinates: the wing is built around the
 // place a default room's spawn, screen, jukebox and poster wall already
-// occupy, so nothing about a joined room moves. Pure data, unit tested;
+// occupy, so nothing about a joined room moves. The Cube World wing stands
+// east of the hub, to the right of the spawn. Pure data, unit tested;
 // launchHub.ts merges these parts with the hall's own.
 import { HUB } from './launchHubLayout.ts'
-import type { HubPart } from './launchHubLayout.ts'
+import type { HubMaterial, HubPart } from './launchHubLayout.ts'
 
 type Vec3 = [number, number, number]
 
-/** The outer face of the hub's north wall, which is the wing's inner south face. */
-const SOUTH = Math.round((HUB.center[2] + HUB.apothem + HUB.wallThickness) * 1000) / 1000
+const round = (n: number) => Math.round(n * 1000) / 1000
+/** Centre of the hall to the outer face of its walls. */
+const OUTER = HUB.apothem + HUB.wallThickness
 
-export const MEDIA_WING = {
-  /** Interior, Babylon world metres. */
-  minX: -6.5, maxX: 6.5, minZ: SOUTH, maxZ: Math.round((SOUTH + 7.6) * 1000) / 1000,
-  wallHeight: HUB.wallHeight,
-  wallThickness: HUB.wallThickness,
+/** A rectangular room outside one of the hall's sides: `half` metres either way along that wall, `depth` metres out. */
+type Wing = { side: number; half: number; depth: number; accent: HubMaterial }
+const MEDIA: Wing = { side: 0, half: 6.5, depth: 7.6, accent: 'accent-media-room' }
+const CUBE: Wing = { side: 2, half: 6, depth: 12.7, accent: 'accent-cube-world' }
+const wingYaw = (wing: Wing) => wing.side * (2 * Math.PI / HUB.sides)
+
+/** World point `radial` metres out from the hall's centre along a wing's direction, `tangent` metres to its right. */
+function place(wing: Wing, radial: number, tangent: number, y: number): Vec3 {
+  const yaw = wingYaw(wing)
+  return [round(HUB.center[0] + Math.sin(yaw) * radial + Math.cos(yaw) * tangent), round(y), round(HUB.center[2] + Math.cos(yaw) * radial - Math.sin(yaw) * tangent)]
 }
+
+export type WingBounds = { minX: number; maxX: number; minZ: number; maxZ: number; wallHeight: number; wallThickness: number }
+/** A wing's interior in Babylon world metres. Wings stand on the hall's north and east sides, so they are axis-aligned. */
+function bounds(wing: Wing): WingBounds {
+  const a = place(wing, OUTER, -wing.half, 0), b = place(wing, OUTER + wing.depth, wing.half, 0)
+  return {
+    minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[2], b[2]), maxZ: Math.max(a[2], b[2]),
+    wallHeight: HUB.wallHeight, wallThickness: HUB.wallThickness,
+  }
+}
+export const MEDIA_WING = bounds(MEDIA)
+export const CUBE_WING = bounds(CUBE)
+
 /**
  * Where a default room's spawn stands (room-service `defaultRoomDraft`:
  * protocol [0, 1.65, 4], facing the screen at the origin): two metres inside
@@ -29,58 +49,84 @@ export const MEDIA_WING = {
  */
 export const MEDIA_ENTRY_POSE = { position: [0, 1.65, 4] as Vec3, rotation: [0, 0, 0, 1] as [number, number, number, number] }
 /** Private 3D playback stands to the right of the entrance, clear of the docked poster wall. */
-export const MEDIA_MODEL_SPOT: Vec3 = [4.4, 0, Math.round((SOUTH + 1.7) * 1000) / 1000]
+export const MEDIA_MODEL_SPOT: Vec3 = [4.4, 0, round(MEDIA_WING.minZ + 1.7)]
 /** Hub furniture, placed from the hall's centre. */
 export const HUB_THRONE_SPOT: Vec3 = [HUB.center[0] + 2.7, 0, HUB.center[2] + 0.9]
 export const HUB_LAMP_SPOT: Vec3 = [HUB.center[0], 3, HUB.center[2] + 3.5]
+/**
+ * The Cube World stage: the player's pad, 2.5 m inside the doorway, facing
+ * away from the hall. Stage-local +z runs from the pad to the back wall.
+ */
+export const CUBE_STAGE = { pad: place(CUBE, OUTER + 2.5, 0, 0), yaw: round(wingYaw(CUBE)), depth: round(CUBE.depth - 2.5), halfWidth: CUBE.half }
+/** A stage-local point (x right, y up, z ahead of the pad) in world metres. */
+export function cubeStagePoint(local: Vec3): Vec3 {
+  const [x, , z] = place(CUBE, OUTER + 2.5 + local[2], local[0], 0)
+  return [x, round(local[1]), z]
+}
 
-export type SpaceZone = 'hub' | 'media-room'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world'
 
-/** Which room's rules apply at a position: the Media Room past the doorway, the hub everywhere else. */
+const within = (b: WingBounds, x: number, z: number) =>
+  x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
+
+/**
+ * Which room's rules apply at a position: a built room past its doorway, the
+ * hub everywhere else. The doorway itself, inside the hall's wall, is the hub.
+ */
 export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
-  const w = MEDIA_WING
-  return z > w.minZ && z <= w.maxZ + w.wallThickness && x >= w.minX - w.wallThickness && x <= w.maxX + w.wallThickness
-    ? 'media-room' : 'hub'
+  if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
+  if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
+  return 'hub'
 }
 
-export type WingLayout = {
+export type WingFloor = { name: string; center: Vec3; width: number; depth: number; yaw: number }
+export type SpaceLayout = {
+  /** Walls and trim of every built room, in the hall's materials. */
   parts: HubPart[]
-  /** One flat walkable floor that meets the hall's floor under the doorway. */
-  floor: { center: Vec3; width: number; depth: number }
-  /** The sign shown in place of the screen until a private room is joined. */
-  sign: { position: Vec3; size: [number, number] }
+  /** One flat walkable floor per room, meeting the hall's floor under the doorway. */
+  floors: WingFloor[]
+  /** The sign shown in place of the Media Room's screen until a private room is joined. */
+  mediaSign: { position: Vec3; size: [number, number] }
 }
 
-const round = (n: number) => Math.round(n * 1000) / 1000
-
-export function mediaWingLayout(): WingLayout {
-  const { minX, maxX, minZ, maxZ, wallHeight: H, wallThickness: T } = MEDIA_WING
+function wingParts(wing: Wing): HubPart[] {
+  const H = HUB.wallHeight, T = HUB.wallThickness
+  const rotation: Vec3 = [0, round(wingYaw(wing)), 0]
   const parts: HubPart[] = []
-  const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2
-  const width = maxX - minX, depth = maxZ - minZ
-  const wall = (size: Vec3, position: Vec3) => {
-    parts.push({ shape: 'box', size, position, material: 'wall', collision: true })
-    // The same trim band that tops the hall's walls.
-    parts.push({ shape: 'box', size: [size[0] + (size[0] > size[2] ? 0 : 0.2), 0.16, size[2] + (size[0] > size[2] ? 0.2 : 0)],
-      position: [position[0], round(H - 0.08), position[2]], material: 'trim', collision: false })
+  /** A wall `length` along the hall's side and `thick` along the way out, with the hall's trim band on top. */
+  const wall = (length: number, thick: number, radial: number, tangent: number) => {
+    parts.push({ shape: 'box', size: [round(length), H, round(thick)], position: place(wing, radial, tangent, H / 2), rotation, material: 'wall', collision: true })
+    parts.push({ shape: 'box', size: [round(length + (length > thick ? 0 : 0.2)), 0.16, round(thick + (length > thick ? 0.2 : 0))],
+      position: place(wing, radial, tangent, H - 0.08), rotation, material: 'trim', collision: false })
   }
-  // The hub's north wall, with its open doorway, is the middle of the south
-  // side; these two returns close the rest of it.
-  const hubHalf = (HUB.apothem + T) * Math.tan(Math.PI / HUB.sides)
+  // The hall's own wall, with its open doorway, is the middle of the near
+  // side; two returns close the rest of it.
+  const hubHalf = OUTER * Math.tan(Math.PI / HUB.sides)
   for (const side of [-1, 1]) {
-    const from = hubHalf - 0.15, to = maxX + T
-    wall([round(to - from), H, T], [round(midX + side * (from + to) / 2), H / 2, round(minZ - T / 2)])
+    const from = hubHalf - 0.15, to = wing.half + T
+    wall(to - from, T, OUTER - T / 2, side * (from + to) / 2)
   }
-  wall([T, H, round(depth + 2 * T)], [round(minX - T / 2), H / 2, round(midZ)])
-  wall([T, H, round(depth + 2 * T)], [round(maxX + T / 2), H / 2, round(midZ)])
-  wall([round(width + 2 * T), H, T], [round(midX), H / 2, round(maxZ + T / 2)])
-  // A lit threshold in the Media Room's colour, and a low band around the room.
-  parts.push({ shape: 'box', size: [HUB.doorWidth, 0.02, round(T + 0.5)], position: [HUB.center[0], 0.012, round(minZ - T / 2)], material: 'accent-media-room', collision: false })
-  parts.push({ shape: 'box', size: [round(width - 1), 0.08, 0.06], position: [round(midX), 1.1, round(maxZ - 0.03)], material: 'glow', collision: false })
+  for (const side of [-1, 1]) wall(T, wing.depth + 2 * T, OUTER + wing.depth / 2, side * (wing.half + T / 2))
+  wall(2 * wing.half + 2 * T, T, OUTER + wing.depth + T / 2, 0)
+  // A lit threshold in the room's colour.
+  parts.push({ shape: 'box', size: [HUB.doorWidth, 0.02, round(T + 0.5)], position: place(wing, OUTER - T / 2, 0, 0.012), rotation, material: wing.accent, collision: false })
+  return parts
+}
+
+function wingFloor(wing: Wing, name: string): WingFloor {
+  const T = HUB.wallThickness
+  // From the hall's floor edge, under the doorway, to the outside of the far wall.
+  return { name, center: place(wing, HUB.apothem + (wing.depth + 2 * T) / 2, 0, 0), width: round(2 * wing.half + 2 * T), depth: round(wing.depth + 2 * T), yaw: round(wingYaw(wing)) }
+}
+
+export function spaceLayout(): SpaceLayout {
+  const parts = [...wingParts(MEDIA), ...wingParts(CUBE)]
+  // A low glowing band along the Media Room's far wall, as on the hall's plain wall.
+  parts.push({ shape: 'box', size: [round(2 * MEDIA.half - 1), 0.08, 0.06], position: place(MEDIA, OUTER + MEDIA.depth - 0.03, 0, 1.1), material: 'glow', collision: false })
   return {
     parts,
-    floor: { center: [round(midX), 0, round(midZ)], width: round(width + 2 * T), depth: round(depth + 2 * T) },
-    sign: { position: [round(midX), MEDIA_ENTRY_POSE.position[1], -0.06], size: [3.4, 1.7] },
+    floors: [wingFloor(MEDIA, 'walkable-floor-media-room'), wingFloor(CUBE, 'walkable-floor-cube-world')],
+    mediaSign: { position: [0, MEDIA_ENTRY_POSE.position[1], -0.06], size: [3.4, 1.7] },
   }
 }

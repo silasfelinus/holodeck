@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 import { HUB_SPAWN } from '../src/launchHubLayout.ts'
-import { MEDIA_WING } from '../src/spaceLayout.ts'
+import { CUBE_STAGE, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1341,6 +1341,38 @@ try {
       await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z -= distance }, south)
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
       console.log('PASS emulated Quest walks from the Media Room into the hub and back without leaving VR or the room')
+      // Cube World is the room east of the hall: stand on its pad, point at the
+      // scoreboard and pull the trigger to start, then walk out and it pauses.
+      const home = await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return { x: p.x, y: p.y, z: p.z } })
+      const pose = async () => ({ x: Number(await world.getAttribute('data-xr-pose-x')), y: Number(await world.getAttribute('data-xr-pose-y')), z: Number(await world.getAttribute('data-xr-pose-z')) })
+      let head = await pose()
+      await xrPage.evaluate(({ dx, dz }) => { window.__holodeckTestDevice.position.x += dx; window.__holodeckTestDevice.position.z -= dz },
+        { dx: CUBE_STAGE.pad[0] - head.x, dz: CUBE_STAGE.pad[2] - head.z })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'cube-world')
+      assert.equal(await world.getAttribute('data-cube-room'), 'ready')
+      head = await pose()
+      const board = cubeStagePoint([0, 2.75, 9.25])
+      await xrPage.evaluate(async ({ head, height }) => {
+        const device = window.__holodeckTestDevice
+        const controller = device.controllers.right
+        // At the head, 2.75 m up, pointing east (+x in both the emulator and the scene).
+        controller.position.set(device.position.x, device.position.y + height - head.y, device.position.z)
+        controller.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 1)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 0)
+      }, { head, height: board[1] })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'running')
+      // Four metres west of the pad is back inside the hall.
+      await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x -= 4 })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'paused')
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      await xrPage.evaluate(({ x, y, z }) => { window.__holodeckTestDevice.position.set(x, y, z) }, home)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())

@@ -9,7 +9,7 @@ type Vec3 = [number, number, number]
 
 export const HUB_DESTINATIONS = [
   { id: 'media-room', label: 'Media Room', detail: 'Films, photos, music and 3D', accent: '#46bfbd', mode: 'room' },
-  { id: 'cube-world', label: 'Cube World', detail: 'Cubic Broadcasting Network games', accent: '#ff7a59', mode: 'flat' },
+  { id: 'cube-world', label: 'Cube World', detail: 'Target practice · walk in', accent: '#ff7a59', mode: 'flat' },
   { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
   { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · not built yet', accent: '#ff5fa2', mode: 'preview' },
   { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · not built yet', accent: '#9b6bff', mode: 'preview' },
@@ -47,14 +47,15 @@ export const HUB = {
 }
 /** Side index (0 = straight ahead of the spawn, clockwise from above) for each destination; side 4 is the wall behind the spawn. */
 export const HUB_SIDES: Record<HubDestinationId, number> = {
-  'media-room': 0, 'cube-world': 1, arcade: 2, 'space-couch': 3, tarot: 5, 'hub-styles': 6, 'kind-robots-world': 7,
+  // Built rooms open onto the hall's straight sides (north and east), where their wings fit square.
+  'media-room': 0, arcade: 1, 'cube-world': 2, 'space-couch': 3, tarot: 5, 'hub-styles': 6, 'kind-robots-world': 7,
 }
 /** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
 export const HUB_CLICK_REACH = 6
 /** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */
 export const HUB_SPAWN = { position: [0, 1.65, HUB.center[2] - 6.5] as Vec3, target: [0, 1.65, HUB.center[2] + 1.5] as Vec3 }
 /** Doorways that stand open: the room behind them is part of the same space, so there is no membrane to click. */
-export const HUB_WALK_IN: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['media-room'])
+export const HUB_WALK_IN: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['media-room', 'cube-world'])
 /** Quest 2 floor (72 FPS): parts merge into one draw call per material. */
 export const HUB_BUDGET = { parts: 140, materials: 12 }
 
@@ -210,9 +211,8 @@ export function hubDestination(id: string): HubDestination | undefined {
  * never closes the page or ends the VR session; a room that is not here yet
  * says so). Undefined when the doorway opens its room.
  */
-export function hubDoorNotice(destination: HubDestination, immersive: boolean): string | undefined {
+export function hubDoorNotice(destination: HubDestination, _immersive = false): string | undefined {
   if (destination.mode === 'soon' || destination.mode === 'preview') return 'Not built yet. You are still in the hub.'
-  // The Media Room doorway stands open; its own sign says when sign-in is needed.
-  if (!immersive || destination.mode === 'room') return undefined
-  return 'Not in the headset yet. It opens from the Holodeck page for now.'
+  // Built rooms have open doorways; their own signs say what they need.
+  return undefined
 }

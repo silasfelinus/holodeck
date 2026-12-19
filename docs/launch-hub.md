@@ -13,8 +13,10 @@ teleports you between rooms, and nothing closes the page or the VR session.
 - **Layout** (`spaceLayout.ts`, unit tested in `test/space-layout.test.ts`):
   the hall stands south of the world origin, centred at z -14.8. Its north
   doorway, straight ahead of the spawn, stands open with no membrane and leads
-  into the Media Room wing, a 13 m by 7.6 m room built around the origin. That
-  is where a default room's spawn (two metres inside the doorway), screen,
+  into the Media Room wing, a 13 m by 7.6 m room built around the origin. The
+  east doorway, to the right of the spawn, leads into the Cube World wing, a
+  12 m by 12.7 m studio. The Media Room's placement is chosen so that
+  a default room's spawn (two metres inside the doorway), screen,
   jukebox and poster wall already stand, so a joined room keeps its own
   coordinates and nothing about it moves. The wing's walls and floor merge
   into the hall's meshes and materials.
@@ -24,18 +26,27 @@ teleports you between rooms, and nothing closes the page or the VR session.
   joining while in the headset moves nobody. Leaving, losing or being refused a
   room empties the Media Room and leaves the visitor standing where they are,
   still in VR.
-- **Room rules by position** (`data-zone` on the canvas: `hub` or
-  `media-room`): the joined room's background and ambient light apply inside
-  the Media Room and the hall's everywhere else. Hub doorways answer clicks and
-  controller rays only from inside the hall.
+- **Room rules by position** (`data-zone` on the canvas: `hub`, `media-room`
+  or `cube-world`): the joined room's background and ambient light apply
+  inside the Media Room, the studio's violet in Cube World and the hall's
+  everywhere else. Hub doorways answer clicks and controller rays only from
+  inside the hall.
+- **Cube World room** (`cubeRoom.ts`): a stage, crowd and scoreboard in the
+  Cubic Broadcasting Network look. Point at the scoreboard and pull the
+  trigger, or click it, to start, pause or restart a sixty-second unranked
+  practice using the same rules as the flat Cube World page; while it runs, a
+  trigger is a shot. Walking out pauses it. It is local: nothing is sent to a
+  room, and it needs no sign-in (`data-cube-room` shows the phase). The flat
+  Cube World page, with Carnage, Splatter Sprint, server replay and room
+  rankings, still opens from the page's Cube World button.
 - **Before sign-in** the Media Room shows its screen station switched off and a
   sign saying that the private library opens after Sign in with Kind Robots on
   the Holodeck page. Walking through the doorway on the flat page opens the
   Join a room drawer. Sign-in itself is unchanged and still happens on the
   page, not in the headset.
-- **Not yet part of the space:** Cube World (still its own flat scene, opened
-  from the page), and rooms whose spawn is not the default one, which appear
-  at their own coordinates and may not line up with the wing's walls.
+- **Not yet part of the space:** Cube World's Carnage, Sprint and ranked modes
+  (flat page only), and rooms whose spawn is not the default one, which appear
+  at their own coordinates and may not line up with the Media Room's walls.
 
 - **Shape:** an octagonal hall about 17 m across, built from Babylon primitives
   (no generated meshes). The centre holds a low dais, a console with the glowing
@@ -45,7 +56,7 @@ teleports you between rooms, and nothing closes the page or the VR session.
 - **Doorways:** seven of the eight walls hold a doorway with a lit frame, a sign
   and a coloured guide line on the floor from the core. The wall behind the spawn
   stays plain. Destinations, clockwise from straight ahead:
-  Media Room, Cube World, Arcade Hall, Space Couch, (spawn wall), Tarot Room,
+  Media Room, Arcade Hall, Cube World, Space Couch, (spawn wall), Tarot Room,
   Hub Styles, Kind Robots World. The last five are not built; their signs say so.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
@@ -53,8 +64,7 @@ teleports you between rooms, and nothing closes the page or the VR session.
   - Media Room has no membrane: walk in. With no room joined, walking through
     on the flat page fires a cancelable `holodeck:enter-room` window event and,
     unhandled, opens the Join a room drawer.
-  - Cube World opens on this page from the flat page. In the headset it says it
-    is not in the headset yet.
+  - Cube World has no membrane either: walk into its studio.
   - Arcade Hall, Space Couch, Tarot Room, Hub Styles and Kind Robots World are
     not built: the doorway says so. On the flat page the status line also links
     the existing flat authoring preview (`?preview=arcade`, `space-couch`,
