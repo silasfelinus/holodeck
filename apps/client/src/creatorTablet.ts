@@ -1,3 +1,5 @@
+import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import {
   Color3,
@@ -32,6 +34,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
+  let wardrobe: AvatarWardrobe | undefined
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Media station style: a local, per-browser choice (no room or account change).
@@ -72,7 +75,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const visual = equipment.current
     equipmentSelect.value = visual.id
     canvas.dataset.equipmentStyle = visual.id
-    updateGloves(visual.palette)
+    const worn = wardrobe?.wornGloves()
+    updateGloves(worn ? { ...visual.palette, base: worn } : visual.palette)
     canvas.dataset.visualLook = look
     stationSelect.value = station
     canvas.dataset.stationStyle = station
@@ -283,8 +287,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
         button('Station: ' + stationLabel(station), 392, 400, 344, 42)
+        button('My avatar ▸', 32, 452, 704, 38, false, !wardrobe)
+      } else if (state.page === 'avatar-wardrobe') {
+        const view = wardrobe?.current()
+        context.fillStyle = '#d8eadc'
+        context.font = 'bold 27px sans-serif'
+        context.fillText(view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
+        if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
+        button('Next preset', 32, 393, 272, 52, false, !view?.ready)
+        ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
+          const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
+          button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
+          if (view?.appearance) {
+            context.fillStyle = view.appearance[channel]
+            context.fillRect(x + 153, y + 18, 25, 20)
+          }
+        })
         context.fillStyle = '#a6c5d8'
-        context.fillText('Local colors and media station · no room changes', 32, 471, 704)
+        context.font = '20px sans-serif'
+        context.fillText(view?.status || '', 322, 333, 410)
+        button('Reload', 322, 348, 196, 48, false, !view || view.busy)
+        button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
+        button(view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -647,6 +671,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
           }
+        } else if (action === 'avatar-wardrobe') {
+          if (wardrobe) { state.page = action; wardrobe.open() }
+        } else if (isAvatarAction(action)) {
+          wardrobe?.activate(action)
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
         } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
@@ -689,6 +717,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
+    connectWardrobe(value: AvatarWardrobe) {
+      wardrobe = value
+      let worn = value.wornGloves()
+      value.listen(() => {
+        const next = value.wornGloves()
+        if (next !== worn) { worn = next; sync() }
+        else if (state.page === 'avatar-wardrobe' && state.equipped === 'tablet') updateXR()
+      })
+    },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
