@@ -83,7 +83,9 @@ run hang. When Radarr and Sonarr run on Alexandria, the tool reads each one's
 `binhex-radarr` or `Radarr`; the same for Sonarr), checks
 `/api/v3/system/status`, and writes the API key to `radarr.key` / `sonarr.key`
 in the output folder. The key is never written into `media-config.json`.
-Override with `--appdata`, `--radarr <url>`, `--sonarr <url>`,
+A rerun with the same `--out` reuses the Radarr and Sonarr that the last
+run recorded in `media-config.json` when it cannot find them again, so a
+plain rerun never falls back to walking the share. Override with `--appdata`, `--radarr <url>`, `--sonarr <url>`,
 `--radarr-key-file` and `--sonarr-key-file`. If one is not found, that library
 falls back to walking the share and the tool says so.
 

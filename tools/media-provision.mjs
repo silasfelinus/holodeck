@@ -248,6 +248,15 @@ export async function detectArr(service, options, out, request = fetch, read = p
   } catch (error) { return { reason: service + ' at ' + url + ' unreachable (' + (error?.cause?.code ?? error?.name ?? 'error') + ')' } }
 }
 
+/** The Radarr/Sonarr URL and key file an earlier run of this tool recorded, if any. */
+export function previousArr(config, service) {
+  for (const root of Array.isArray(config?.roots) ? config.roots : []) {
+    const arr = root?.arr
+    if (arr?.service === service && typeof arr.url === 'string' && /^https?:\/\//.test(arr.url) && typeof arr.keyFile === 'string') return { url: arr.url, keyFile: arr.keyFile }
+  }
+  return undefined
+}
+
 async function writeExclusive(path, data) {
   const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
   try { await handle.writeFile(data); await handle.sync() } finally { await handle.close() }
@@ -280,8 +289,17 @@ async function main() {
   await mkdir(options.out, { recursive: true })
   const out = await realpath(options.out)
   const arr = {}
+  // A rerun reuses the Radarr/Sonarr this tool found last time, so a later
+  // run without --radarr/--sonarr flags never falls back to walking 13,000 films.
+  let earlier = {}
+  try { earlier = JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8')) } catch {}
   for (const service of ['radarr', 'sonarr']) {
-    const found = await detectArr(service, options, out)
+    let found = await detectArr(service, options, out)
+    const prior = previousArr(earlier, service)
+    if (!found.url && prior && !options[service] && !options[service + '-key-file']) {
+      const reused = await detectArr(service, { ...options, [service]: prior.url, [service + '-key-file']: prior.keyFile }, out)
+      if (reused.url) { found = reused; console.log('Reusing the ' + service + ' recorded by the last run') }
+    }
     if (found.url) { arr[service] = found; console.log('Using ' + service + (found.version ? ' ' + found.version : '') + ' at ' + found.url + ' for the library index') }
     else console.log('Not using ' + service + ': ' + found.reason + '; that library falls back to walking the share (slow over Tailscale)')
   }

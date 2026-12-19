@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, readFile, readdir, writeFile, stat } from 'node:fs/
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr, personalLibraries } from '../tools/media-provision.mjs'
+import { parseArgs, buildConfig, resolveUsers, diagnose, parseArrConfig, detectArr, personalLibraries, previousArr } from '../tools/media-provision.mjs'
 
 const run = promisify(execFile)
 const tool = fileURLToPath(new URL('../tools/media-provision.mjs', import.meta.url))
@@ -159,4 +159,16 @@ test('personal libraries exist only for named users and match hand-typed folder 
   assert.equal(rows.length, 10)
   assert.ok(rows.every(r => r.allowedUserIds.join() === '7' && r.enabled))
   assert.ok(!named.config.roots.some(r => r.root.endsWith('vr') || r.root.endsWith('documents') || r.root === '/p' || r.root === join('/p', 'silas')))
+})
+
+test('a rerun can reuse the Radarr/Sonarr recorded in the earlier config', () => {
+  const config = { roots: [
+    { id: 'pictures', kinds: ['image'] },
+    { id: 'movies', arr: { service: 'radarr', url: 'http://alexandria:7878', keyFile: 'D:/holodeck-media/radarr.key', base: '//alexandria/pc/movies' } },
+    { id: 'tv', arr: { service: 'sonarr', url: 'file:///etc/passwd', keyFile: 'x' } },
+  ] }
+  assert.deepEqual(previousArr(config, 'radarr'), { url: 'http://alexandria:7878', keyFile: 'D:/holodeck-media/radarr.key' })
+  assert.equal(previousArr(config, 'sonarr'), undefined)
+  assert.equal(previousArr({}, 'radarr'), undefined)
+  assert.equal(previousArr(null, 'radarr'), undefined)
 })
