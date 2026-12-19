@@ -63,6 +63,9 @@ export class SubtitleTracks {
   private url?: string
   private element?: HTMLTrackElement
   private base?: string
+  // Converted films restart their stream at each seek; the native track's cue
+  // times are shifted by that start so they line up with the element's clock.
+  private shift = 0
   // Session-only preference: the language last chosen, so the next episode follows.
   private language?: string
   private readonly video: HTMLVideoElement
@@ -120,9 +123,19 @@ export class SubtitleTracks {
     this.changed()
   }
 
+  /** Stream start time, in film seconds, of the video element's clock. */
+  offset(seconds: number) {
+    const shift = Number.isFinite(seconds) && seconds > 0 ? seconds : 0
+    if (shift === this.shift) return
+    this.shift = shift
+    const track = this.index >= 0 ? this.tracks[this.index] : undefined
+    if (this.element && track) { this.detach(); this.attach(track) }
+  }
   private attach(track: Track) {
     if (typeof URL.createObjectURL !== 'function') return
-    this.url = URL.createObjectURL(new Blob([webVtt(this.cues)], { type: 'text/vtt' }))
+    const cues = this.shift ? this.cues.filter(cue => cue.end > this.shift)
+      .map(cue => ({ start: Math.max(0, cue.start - this.shift), end: cue.end - this.shift, text: cue.text })) : this.cues
+    this.url = URL.createObjectURL(new Blob([webVtt(cues)], { type: 'text/vtt' }))
     const element = document.createElement('track')
     element.kind = 'subtitles'; element.label = track.label; element.default = true
     if (track.language) element.srclang = track.language
@@ -140,7 +153,7 @@ export class SubtitleTracks {
   clear() {
     this.epoch++
     this.detach()
-    this.tracks = []; this.cues = []; this.index = -1
+    this.tracks = []; this.cues = []; this.index = -1; this.shift = 0
     this.base = undefined
     this.changed()
   }

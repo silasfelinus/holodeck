@@ -3,6 +3,7 @@ import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
 import { loadMediaCatalog } from './media-config.ts'
 import { localAudioConverter } from './audio-fallback.ts'
+import { localStreamConverter } from './video-stream.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -18,6 +19,9 @@ const service = createRoomService({
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   identity, tls, media,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
+  // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
+  // the headset cannot play directly (MKV, HEVC, AC3/DTS).
+  videoStreamer: media && process.env.HOLODECK_VIDEO_FFMPEG ? localStreamConverter(process.env.HOLODECK_VIDEO_FFMPEG) : undefined,
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
 await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLODECK_HOST || '127.0.0.1')
