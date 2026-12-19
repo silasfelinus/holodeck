@@ -41,6 +41,19 @@ export const DEFAULT_SKY_SETTINGS: SkySettings = {
 export const SKY_SETTINGS_KEY = 'holodeck.sky'
 export const BEAT_OFFSET_LIMIT = 250
 
+export const STRENGTH_STEPS = [0, 0.25, 0.5, 0.75, 1] as const
+export function strengthLabel(value: number) {
+  return value <= 0 ? 'off' : value <= 0.25 ? 'low' : value <= 0.5 ? 'medium' : value <= 0.75 ? 'strong' : 'full'
+}
+/** One step weaker or stronger than `value`, on the tablet's five steps. */
+export function stepStrength(value: number, direction: 1 | -1) {
+  const steps = direction > 0 ? STRENGTH_STEPS.filter(s => s > value + 1e-6) : STRENGTH_STEPS.filter(s => s < value - 1e-6)
+  return direction > 0 ? steps[0] ?? 1 : steps.at(-1) ?? 0
+}
+export function stepOffset(value: number, direction: 1 | -1) {
+  return Math.max(-BEAT_OFFSET_LIMIT, Math.min(BEAT_OFFSET_LIMIT, Math.round(value / 10) * 10 + direction * 10))
+}
+
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
 /** Stored settings are untrusted text: anything unexpected falls back to the default. */
@@ -125,8 +138,10 @@ export type SkyDrive = {
   position: number
   /** 0 with no sound, easing to 1 while sound is followed. */
   active: number
+  /** 1 on a drop (the music suddenly much louder than the last few seconds), easing to 0. */
+  surge: number
 }
-export const SILENT_DRIVE: SkyDrive = { bass: 0, mid: 0, treble: 0, beat: 0, energy: 0, position: 0, active: 0 }
+export const SILENT_DRIVE: SkyDrive = { bass: 0, mid: 0, treble: 0, beat: 0, energy: 0, position: 0, active: 0, surge: 0 }
 
 export const SKY_TIME_WRAP = 4096
 /** Seconds of music between larger pattern changes while something plays. */
@@ -168,9 +183,10 @@ export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive
   const level = (value: number) => clamp(Number.isFinite(value) ? value : 0, 0, 1) * strength
   return {
     time, seed: sky.seed % 1000,
-    flow: level(drive.energy) * 1.2,
+    flow: level(drive.energy) * 1.2 + level(drive.surge) * 0.6,
     hue: (unit(sky.seed, 1) + strength * (unit(sky.seed, 100 + section) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1,
-    morph: strength * unit(sky.seed, 500 + section),
+    // Larger pattern changes come with each new section of the music and on a drop.
+    morph: clamp(strength * unit(sky.seed, 500 + section) + level(drive.surge) * 0.35, 0, 1),
     vivid: sky.reduced ? 0.55 : 0.8 + 0.2 * sky.intensity,
     pulse: [level(drive.bass), level(drive.mid), level(drive.treble), level(drive.beat)],
   }

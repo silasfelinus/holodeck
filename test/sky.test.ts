@@ -116,7 +116,7 @@ test('the sky drifts by itself and two clients reach the same sky from the same 
   assert.equal(a.morph, 0)
   assert.ok(a.time >= 0 && a.time < SKY_TIME_WRAP)
   // A second client: its own objects, the same room seed, clock and playback position.
-  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 2, active: 1 }
+  const drive = { bass: 0.8, mid: 0.4, treble: 0.6, beat: 1, energy: 0.7, position: 3 * SKY_SECTION_SECONDS + 2, active: 1, surge: 0 }
   const other = resolveSky({ background: '#1a1424', sky: { ...sky }, key: 'r' }, { ...DEFAULT_SKY_SETTINGS }, false)
   assert.deepEqual(skyFrame(resolved, 1_766_000_123.25, drive), skyFrame(other, 1_766_000_123.25, { ...drive }))
   // A different room seed gives a different sky.
@@ -219,4 +219,23 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(tabletActionAt('sky', 650, 100), 'looks', 'tabs still work')
   assert.equal(isSkyTabletAction('sky-toggle'), true)
   assert.equal(isSkyTabletAction('sky'), false)
+})
+
+test('the tablet Pulse with sound page and its steps', async () => {
+  const { stepStrength, stepOffset, strengthLabel } = await import('../apps/client/src/skyModel.ts')
+  assert.equal(tabletActionAt('sky', 500, 340), 'sky-pulse')
+  assert.equal(tabletActionAt('sky-pulse', 384, 200), 'sky-pulse-mode')
+  assert.equal(tabletActionAt('sky-pulse', 100, 270), 'sky-strength-down')
+  assert.equal(tabletActionAt('sky-pulse', 384, 270), null, 'the strength reading is not a button')
+  assert.equal(tabletActionAt('sky-pulse', 600, 270), 'sky-strength-up')
+  assert.equal(tabletActionAt('sky-pulse', 100, 340), 'sky-follow-music')
+  assert.equal(tabletActionAt('sky-pulse', 500, 340), 'sky-follow-video')
+  assert.equal(tabletActionAt('sky-pulse', 100, 410), 'sky-offset-down')
+  assert.equal(tabletActionAt('sky-pulse', 600, 410), 'sky-offset-up')
+  assert.equal(tabletActionAt('sky-pulse', 100, 470), 'sky')
+  for (const action of ['sky-pulse-mode', 'sky-strength-up', 'sky-follow-video', 'sky-offset-down']) assert.equal(isSkyTabletAction(action), true)
+  assert.equal(isSkyTabletAction('sky-pulse'), false, 'a page, not an action')
+  assert.deepEqual([stepStrength(0.6, 1), stepStrength(0.6, -1), stepStrength(1, 1), stepStrength(0, -1), stepStrength(0.25, -1)], [0.75, 0.5, 1, 0, 0])
+  assert.deepEqual([stepOffset(0, 1), stepOffset(-243, -1), stepOffset(250, 1)], [10, -250, 250])
+  assert.deepEqual([0, 0.2, 0.5, 0.6, 1].map(strengthLabel), ['off', 'low', 'medium', 'strong', 'full'])
 })

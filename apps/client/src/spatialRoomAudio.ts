@@ -2,6 +2,7 @@
 // an unrotated spawn looks along -Z. No pose or media data is transmitted.
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 import { directionalPan, proximityVolume } from './voiceProximity.ts'
+import { PULSE_FFT_SIZE, PULSE_MAX_DB, PULSE_MIN_DB, PULSE_SMOOTHING } from './soundPulse.ts'
 export function roomSpeakerPosition(spawn: Pose): Vec3 {
   const [x, y, z, w] = spawn.rotation
   return [spawn.position[0] - 4 * (2 * (x * z + w * y)),
@@ -21,6 +22,7 @@ export class SpatialRoomAudio {
   private source?: MediaElementAudioSourceNode
   private panner?: StereoPannerNode
   private gain?: GainNode
+  private analyserNode?: AnalyserNode
   private busy = false
   private readonly media: HTMLMediaElement
   constructor(media: HTMLMediaElement) { this.media = media }
@@ -66,8 +68,27 @@ export class SpatialRoomAudio {
     this.gain.gain.setValueAtTime(muted ? 0 : Math.max(0, Math.min(1, gain)), now)
     this.panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now)
   }
+  /**
+   * An analyser on this element's existing graph, for the sky's music pulse
+   * (t-105). It only listens: it is never connected to the speakers, so the
+   * element still has exactly one playback route.
+   */
+  analyser(): AnalyserNode | undefined {
+    if (!this.source || !this.context || this.context.state !== 'running') return undefined
+    if (!this.analyserNode) {
+      const analyser = this.context.createAnalyser()
+      analyser.fftSize = PULSE_FFT_SIZE
+      analyser.minDecibels = PULSE_MIN_DB
+      analyser.maxDecibels = PULSE_MAX_DB
+      analyser.smoothingTimeConstant = PULSE_SMOOTHING
+      this.source.connect(analyser)
+      this.analyserNode = analyser
+    }
+    return this.analyserNode
+  }
   dispose() {
     this.apply(0, 0, true)
+    this.analyserNode?.disconnect()
     this.source?.disconnect(); this.panner?.disconnect(); this.gain?.disconnect()
     if (this.context) void this.context.close().catch(() => {})
   }

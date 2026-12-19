@@ -29,7 +29,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -73,14 +73,19 @@ export function isLibraryTabletAction(action: unknown): action is LibraryTabletA
   return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|row-[0-4])$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
-export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save'
+export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
+  'sky-pulse-mode' | 'sky-strength-down' | 'sky-strength-up' | 'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
 export type SkyTabletState = {
   label: string; following: boolean; inRoom: boolean; enabled: boolean
   reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
+  /** This person's pulse setting, and whether the sky reacts to sound now. */
+  pulse: 'room' | 'on' | 'off'; reacting: boolean
+  strength: string; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
 }
 export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
-  return typeof action === 'string' && /^sky-(previous|next|room|toggle|reduced|save)$/.test(action)
+  return typeof action === 'string' &&
+    /^sky-(previous|next|room|toggle|reduced|save|pulse-mode|strength-down|strength-up|follow-music|follow-video|offset-down|offset-up)$/.test(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -225,8 +230,20 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 244, 344, 60)) return 'sky-room'
     if (inside(392, 244, 344, 60)) return 'sky-toggle'
     if (inside(32, 318, 344, 60)) return 'sky-reduced'
+    if (inside(392, 318, 344, 60)) return 'sky-pulse'
     if (inside(32, 452, 224, 48)) return 'looks'
     if (inside(272, 452, 464, 48)) return 'sky-save'
+    return null
+  }
+  if (page === 'sky-pulse') {
+    if (inside(32, 170, 704, 60)) return 'sky-pulse-mode'
+    if (inside(32, 244, 224, 60)) return 'sky-strength-down'
+    if (inside(512, 244, 224, 60)) return 'sky-strength-up'
+    if (inside(32, 318, 344, 60)) return 'sky-follow-music'
+    if (inside(392, 318, 344, 60)) return 'sky-follow-video'
+    if (inside(32, 392, 224, 48)) return 'sky-offset-down'
+    if (inside(512, 392, 224, 48)) return 'sky-offset-up'
+    if (inside(32, 452, 224, 48)) return 'sky'
     return null
   }
   if (page === 'music') {

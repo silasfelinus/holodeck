@@ -55,6 +55,7 @@ import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
+import { createSkyPulse } from './skyPulse'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -559,7 +560,12 @@ async function start() {
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   toolkit.connectLibrary(mediaBrowser)
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec))
+  // Music pulse (t-105): follows the music player and the shared media element, on this client only.
+  const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
+    music: document.querySelector<HTMLMediaElement>('#music-audio'),
+    video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
+    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station] })
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
   toolkit.connectSky(skyPanel)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
@@ -997,6 +1003,7 @@ async function start() {
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
     hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
+    skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     if (current) {
@@ -1033,6 +1040,7 @@ async function start() {
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    skyPulse.dispose()
     roomSky.dispose()
     engine.dispose()
   }, { once: true })
