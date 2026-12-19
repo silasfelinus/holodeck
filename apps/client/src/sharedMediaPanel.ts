@@ -36,6 +36,11 @@ export class SharedMediaPanel {
   private privateLibrary = ''
   private privateItem = ''
   private resumeAt = 0
+  // Converted film: the stream restarts at `streamOffset` on every seek, so the
+  // film's own time is offset + the element's time.
+  private converted?: { duration: number; streamUrl: (t: number) => string }
+  private streamOffset = 0
+  private convertTried = false
   // Private audio (music, spoken stories) plays through the same media element
   // as private video, with a track queue over the folder it was opened from.
   private privateAudio = false
@@ -203,7 +208,20 @@ export class SharedMediaPanel {
     this.video.addEventListener('loadedmetadata', () => { void this.align() })
     this.video.addEventListener('canplay', () => { void this.align() })
     this.video.addEventListener('waiting', () => { if (this.state) this.message('Buffering; will rejoin the room timeline') })
-    this.video.addEventListener('error', () => { if (this.playback) this.mediaFailure('Media unavailable or unsupported') })
+    this.video.addEventListener('error', () => {
+      if (!this.playback) return
+      if (this.privateKind === 'video' && !this.privateAudio && !this.converted && !this.convertTried) {
+        const library = this.privateLibrary, item = this.privateItem, at = this.video.currentTime, previous = this.playback
+        const epoch = ++this.epoch
+        this.playback = undefined; this.pending = true
+        window.clearTimeout(this.renew)
+        void previous.close().catch(() => {})
+        this.resumeAt = Math.max(this.resumeAt, at)
+        void this.openConvertedWith(epoch, library, item)
+        return
+      }
+      this.mediaFailure('Media unavailable or unsupported')
+    })
     this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
@@ -220,18 +238,18 @@ export class SharedMediaPanel {
     })
     this.video.addEventListener('timeupdate', () => {
       if (this.privateKind !== 'video') return
-      if (document.activeElement !== this.position) this.position.value = String(Math.round(this.video.currentTime * 10) / 10)
+      if (document.activeElement !== this.position) this.position.value = String(Math.round(this.mediaTime() * 10) / 10)
       const now = performance.now()
       if (this.progressListener && now - this.lastProgress > 5000) {
         this.lastProgress = now
-        this.progressListener(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+        this.progressListener(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
       }
     })
     this.video.addEventListener('pause', () => {
-      if (this.privateKind === 'video') this.progressListener?.(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+      if (this.privateKind === 'video') this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
     })
     this.video.addEventListener('loadedmetadata', () => {
-      if (this.privateKind === 'video' && this.resumeAt > 0 && Number.isFinite(this.video.duration) && this.resumeAt < this.video.duration - 5)
+      if (this.privateKind === 'video' && !this.converted && this.resumeAt > 0 && Number.isFinite(this.video.duration) && this.resumeAt < this.video.duration - 5)
         this.video.currentTime = this.resumeAt
       this.resumeAt = 0
       this.controls()
@@ -245,7 +263,7 @@ export class SharedMediaPanel {
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom,
-        caption: this.subtitles.caption(this.video.currentTime) || undefined }
+        caption: this.subtitles.caption(this.mediaTime()) || undefined }
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
@@ -316,7 +334,7 @@ export class SharedMediaPanel {
     else if (action === 'host-transfer') this.transfer.click()
     else if (action === 'host-back' || action === 'host-forward') {
       if (this.privateKind === 'video') {
-        this.control('seek', this.video.currentTime + (action === 'host-back' ? -15 : 15)); return
+        this.control('seek', this.mediaTime() + (action === 'host-back' ? -15 : 15)); return
       }
       const state = this.state
       const now = this.clock.now(performance.now())
@@ -406,7 +424,8 @@ export class SharedMediaPanel {
     this.epoch++
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
-    if (this.privateKind === 'video' && this.video.currentTime > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.video.currentTime, this.video.duration)
+    if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
+    this.converted = undefined; this.streamOffset = 0; this.convertTried = false
     this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
     this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
@@ -536,7 +555,13 @@ export class SharedMediaPanel {
     if (this.privateKind === 'video' && this.playback) {
       if (action === 'play') void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
       else if (action === 'pause') this.video.pause()
-      else if (typeof position === 'number' && Number.isFinite(position) && Number.isFinite(this.video.duration)) this.video.currentTime = Math.max(0, Math.min(this.video.duration, position))
+      else if (typeof position === 'number' && Number.isFinite(position) && this.converted) {
+        // A converted stream cannot seek inside itself: start a new one there.
+        this.streamOffset = Math.max(0, Math.min(this.converted.duration - 1, position))
+        this.subtitles.offset(this.streamOffset)
+        this.video.src = this.converted.streamUrl(this.streamOffset)
+        void this.video.play().catch(() => this.message('Press Enable playback to allow browser playback'))
+      } else if (typeof position === 'number' && Number.isFinite(position) && Number.isFinite(this.video.duration)) this.video.currentTime = Math.max(0, Math.min(this.video.duration, position))
       return
     }
     const state = this.state
@@ -655,11 +680,16 @@ export class SharedMediaPanel {
     try {
       const grant = await playback.open(library, item)
       if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return false }
+      if (kind === 'video' && !audio && grant.mime.startsWith('video/') && !this.video.canPlayType(grant.mime) && grant.convertible) {
+        await playback.close().catch(() => {})
+        return epoch === this.epoch && await this.openConvertedWith(epoch, library, item)
+      }
       if (!grant.mime.startsWith((audio ? 'audio' : kind) + '/') || (kind === 'video' && !this.video.canPlayType(grant.mime))) {
         await playback.close().catch(() => {})
         if (epoch === this.epoch) this.mediaFailure(audio ? 'This audio format cannot play in this browser' : kind === 'video' ? 'This video format needs conversion before it can play here' : 'Unsupported private media codec')
         return false
       }
+      this.convertTried = !grant.convertible
       this.playback = playback; this.pending = false
       if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
       else { this.video.hidden = false; this.video.src = grant.url; if (!audio) void this.subtitles.load(library, item) }
@@ -667,6 +697,36 @@ export class SharedMediaPanel {
       this.message('Private viewing · no room invitation or autoplay')
       return true
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }
+  }
+  /** The film's own position and length, also while a converted stream plays. */
+  private mediaTime() { return this.converted ? this.streamOffset + this.video.currentTime : this.video.currentTime }
+  private mediaDuration() { return this.converted ? this.converted.duration : this.video.duration }
+  /** Position of private viewing for the browser's now-playing strip. */
+  privatePosition() { return { seconds: this.mediaTime(), duration: this.mediaDuration(), converted: !!this.converted } }
+  // Films the browser cannot decode play through the room service's local
+  // conversion, when the operator has turned it on.
+  private async openConvertedWith(epoch: number, library: string, item: string) {
+    const auth = this.auth
+    if (!auth) return false
+    this.convertTried = true
+    this.message('Converting for this headset… starting in a few seconds'); this.controls()
+    const playback = new MediaPlayback(auth.origin, () => auth.bearer)
+    try {
+      const stream = await playback.openConverted(library, item)
+      if (epoch !== this.epoch || this.privateKind !== 'video') { await playback.close().catch(() => {}); return false }
+      this.playback = playback; this.pending = false
+      this.converted = { duration: stream.duration, streamUrl: stream.streamUrl }
+      this.streamOffset = this.resumeAt > 0 && this.resumeAt < stream.duration - 5 ? this.resumeAt : 0
+      this.resumeAt = 0
+      this.video.hidden = false; this.video.src = stream.streamUrl(this.streamOffset)
+      void this.subtitles.load(library, item).then(() => this.subtitles.offset(this.streamOffset))
+      this.controls(); this.scheduleRenew(epoch, playback, stream.expiresAt)
+      this.message('Private viewing · converted on the room service')
+      return true
+    } catch {
+      if (epoch === this.epoch) this.mediaFailure('This film needs conversion, and the room service could not convert it right now')
+      return false
+    }
   }
   private scheduleSlide() {
     window.clearTimeout(this.slideTimer)

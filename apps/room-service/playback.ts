@@ -6,6 +6,8 @@ import { MAX_MEDIA_CHUNK, MediaAccessError, MediaRangeError } from '../../packag
 
 import { MAX_FALLBACK_SOURCE, MAX_FALLBACK_OUTPUT } from './audio-fallback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
+import { STREAM_SOURCE_MIMES } from './video-stream.ts'
+import type { SourceProbe, StreamConverter } from './video-stream.ts'
 
 const COOKIE = 'holodeck_media'
 const TTL = 5 * 60_000
@@ -19,6 +21,8 @@ type Grant = {
   libraryId: string; itemId: string; version: string; size: number; mime: string
   until: number; scope?: SharedPlaybackScope
   converted?: Buffer; sourceSize?: number; sourceMime?: string
+  // Full-length compatibility stream (private only): probed once, streamed per start time.
+  stream?: SourceProbe; streaming?: AbortController
 }
 const deny = (): never => { throw new MediaAccessError() }
 const hash = (value: string) => createHash('sha256').update(value).digest()
@@ -69,16 +73,36 @@ export class PlaybackSessions {
   #shared?: SharedScopeResolver
   #converter?: AudioConverter
   #converting?: AbortController
-  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter) {
+  #streamer?: StreamConverter
+  #probing = 0
+  constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter,
+      streamer?: StreamConverter) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
     this.#shared = shared
     this.#converter = converter
+    this.#streamer = streamer
   }
-  close() { this.#closed = true; this.#converting?.abort(); this.#grants.clear() }
+  close() {
+    this.#closed = true; this.#converting?.abort()
+    for (const grant of this.#grants.values()) grant.streaming?.abort()
+    this.#grants.clear()
+  }
   #prune() {
-    for (const [id, grant] of this.#grants) if (grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) this.#grants.delete(id)
+    for (const [id, grant] of this.#grants) if (grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) {
+      grant.streaming?.abort(); this.#grants.delete(id)
+    }
+  }
+  // Verified source reads for FFmpeg, as the grant's own viewer, bound to the
+  // file version the grant was issued for.
+  #reader(grant: Pick<Grant, 'bearer' | 'libraryId' | 'itemId' | 'actorId' | 'version' | 'size' | 'mime'>) {
+    return async (start: number, end: number) => {
+      const result = await this.#catalog.readRange(grant.bearer, grant.libraryId, grant.itemId, 'bytes=' + start + '-' + end, grant.actorId)
+      if (result.version !== grant.version || result.size !== grant.size || result.mime !== grant.mime ||
+          result.start !== start || result.end !== end) deny()
+      return result.data
+    }
   }
   #current(grant: Grant) {
     if (this.#closed || this.#grants.get(grant.id) !== grant || grant.until <= this.#now() || (grant.scope && !grant.scope.valid())) deny()
@@ -102,11 +126,52 @@ export class PlaybackSessions {
     this.#current(grant)
     if (result.version !== grant.version || result.size !== (grant.sourceSize ?? grant.size) || result.mime !== (grant.sourceMime ?? grant.mime)) deny()
   }
+  // Converted film from `start` seconds. One stream per grant: a new start
+  // (a seek) ends the previous one. Authorization is rechecked before the
+  // first byte and every 30 seconds; every source byte is a verified read.
+  async #stream(grant: Grant, start: number, req: IncomingMessage, res: ServerResponse) {
+    if (!grant.stream || !this.#streamer || start >= grant.stream.duration) return deny()
+    await this.#check(grant)
+    if (res.destroyed) return
+    grant.streaming?.abort()
+    const controller = new AbortController()
+    grant.streaming = controller
+    const abort = () => controller.abort()
+    res.once('close', abort)
+    let output
+    try { output = await this.#streamer.stream(grant.size, this.#reader(grant), start, grant.stream, controller.signal) }
+    catch (error) {
+      res.off('close', abort)
+      if (error instanceof Error && error.message === 'busy') { json(res, 503, { error: 'busy' }); return }
+      throw error
+    }
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'none', 'Content-Security-Policy': "default-src 'none'; sandbox" })
+    if (req.method === 'HEAD') { controller.abort(); res.end(); return }
+    let checking = false
+    const recheck = setInterval(() => {
+      if (checking) return
+      checking = true
+      this.#check(grant).catch(abort).finally(() => { checking = false })
+    }, 30_000)
+    try {
+      for await (const chunk of output) {
+        if (controller.signal.aborted || res.destroyed) break
+        this.#current(grant)
+        if (!res.write(chunk)) await new Promise<void>(resolve => { res.once('drain', resolve); res.once('close', resolve) })
+      }
+    } catch { /* the client left, the grant ended or FFmpeg stopped */ }
+    finally {
+      clearInterval(recheck); res.off('close', abort); controller.abort()
+      if (grant.streaming === controller) grant.streaming = undefined
+      if (!res.destroyed) res.end()
+    }
+  }
   async handle(req: IncomingMessage, res: ServerResponse, origin: string, bearer: string | undefined) {
     try {
       if (this.#closed) deny()
       const url = req.url ?? ''
-      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(playback|playback-compatible)$/.exec(url)
+      const issue = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(playback|playback-compatible|playback-converted)$/.exec(url)
       const shared = /^\/media\/shared\/([0-9a-f]{32})\/([0-9a-f]{32})\/playback$/.exec(url)
       if ((issue || shared) && req.method === 'POST') {
         if (!bearer) return deny()
@@ -122,6 +187,37 @@ export class PlaybackSessions {
         this.#prune()
         if (this.#grants.size >= 128 || [...this.#grants.values()].filter(g => g.actorId === actor.id).length >= 8) {
           json(res, 503, { error: 'busy' }); return
+        }
+        const convertible = !!this.#streamer && !scope && STREAM_SOURCE_MIMES.has(item.mime)
+        if (issue?.[3] === 'playback-converted') {
+          if (!convertible || !this.#streamer) deny()
+          // One converted film per viewer, a few in all; probing is serialized.
+          if ([...this.#grants.values()].filter(g => g.stream).length >= 4 ||
+              [...this.#grants.values()].some(g => g.stream && g.actorId === actor.id) || this.#probing >= 1) {
+            json(res, 503, { error: 'busy' }); return
+          }
+          const controller = new AbortController()
+          const abort = () => controller.abort()
+          res.once('close', abort)
+          const timer = setTimeout(abort, 25_000)
+          this.#probing++
+          let probe: SourceProbe
+          try {
+            probe = await this.#streamer.probe(item.size, this.#reader({ bearer, libraryId, itemId, actorId: actor.id,
+              version: item.version, size: item.size, mime: item.mime }), controller.signal)
+          } catch { return deny() }
+          finally { this.#probing--; clearTimeout(timer); res.off('close', abort) }
+          if (this.#closed || res.destroyed) return
+          this.#prune()
+          const id = randomBytes(16).toString('hex')
+          const secret = randomBytes(32).toString('base64url')
+          const grant: Grant = { id, digest: hash(secret), actorId: actor.id, bearer, origin, libraryId, itemId,
+            version: item.version, size: item.size, mime: item.mime, stream: probe, until: this.#now() + TTL }
+          this.#grants.set(id, grant)
+          json(res, 201, { path: base(id), expiresAt: grant.until, mime: 'video/mp4', converted: true,
+            duration: Math.round(probe.duration * 1000) / 1000, copied: probe.copyVideo },
+            { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+          return
         }
         let converted: Buffer | undefined
         const compatible = issue?.[3] === 'playback-compatible'
@@ -169,8 +265,13 @@ export class PlaybackSessions {
           size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
           ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)
-        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible },
+        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible },
           { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+        return
+      }
+      const streamRoute = /^\/media\/playback\/([0-9a-f]{32})\/stream\?t=(\d{1,5}(?:\.\d{1,3})?)$/.exec(url)
+      if (streamRoute && (req.method === 'GET' || req.method === 'HEAD')) {
+        await this.#stream(this.#get(streamRoute[1]!, req, origin), Number(streamRoute[2]), req, res)
         return
       }
       const route = /^\/media\/playback\/([0-9a-f]{32})(?:\/(renew|revoke))?$/.exec(url)
@@ -180,6 +281,7 @@ export class PlaybackSessions {
         if (!bearer || (await this.#actor(bearer)).id !== grant.actorId) deny()
         this.#current(grant)
         if (route[2] === 'revoke') {
+          grant.streaming?.abort()
           this.#grants.delete(grant.id)
           json(res, 200, { revoked: true }, { 'Set-Cookie': cookie(grant.id, '', 0) })
           return
@@ -193,7 +295,7 @@ export class PlaybackSessions {
         json(res, 200, { expiresAt: grant.until }, { 'Set-Cookie': cookie(grant.id, secret, TTL / 1000) })
         return
       }
-      if (route[2] || !['GET', 'HEAD'].includes(req.method ?? '')) {
+      if (route[2] || !['GET', 'HEAD'].includes(req.method ?? '') || grant.stream) {
         json(res, 404, { error: 'not-found' }); return
       }
       await this.#check(grant)

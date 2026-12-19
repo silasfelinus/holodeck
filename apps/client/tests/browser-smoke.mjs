@@ -10,6 +10,7 @@ import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
 import { createRoomService } from '../../room-service/service.ts'
+import { localStreamConverter } from '../../room-service/video-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -120,6 +121,11 @@ try {
   execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
     'testsrc2=size=160x90:rate=12', '-t', '20', '-an', '-c:v', 'libvpx',
     '-b:v', '150k', join(videoRoot, 'motion.webm')])
+  // A film no browser decodes (MPEG-4 Part 2 video, MP2 audio in MKV): it must
+  // play through the room service's local conversion. Named to sort last.
+  execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '40', '-c:v', 'mpeg4', '-q:v', '8', '-g', '24',
+    '-c:a', 'mp2', '-f', 'matroska', join(videoRoot, 'zz-legacy.mkv')])
   // Sidecar subtitles beside the clip; only its plain-text cue may reach the screen.
   await writeFile(join(videoRoot, 'motion.en.srt'), '1\n00:00:00,000 --> 00:00:30,000\n<b>Hello</b> Holodeck\n')
   const photoRoot = join(scratch, 'photos')
@@ -136,7 +142,8 @@ try {
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM] })
+      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM],
+      videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
   }
   const roomAddress = await startRoomService()
@@ -817,6 +824,25 @@ try {
   await xrPage.locator('#media-browser-close').click()
   assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
   console.log('PASS Holodeck Media browser plays films, photo slideshows and music privately, with Recent')
+  // A film the browser cannot decode plays converted, and seeking restarts the
+  // stream at the film position.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-tile--video .media-tile__title')].some(t => /legacy/.test(t.textContent)))
+  await xrPage.locator('.media-tile--video', { hasText: 'legacy' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
+    document.querySelector('#shared-media-video')?.currentTime > 0.5 &&
+    / · converted$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''), null, { timeout: 45000 })
+  assert.match(await xrPage.locator('#media-browser-now-detail').textContent(), /^0:\d\d \/ 0:40/)
+  await xrPage.locator('#media-browser-next').click()
+  await xrPage.waitForFunction(() => /^0:(1[5-9]|2\d)/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&
+    document.querySelector('#shared-media-video')?.currentTime > 0.3, null, { timeout: 45000 })
+  const convertedUrl = await xrPage.locator('#shared-media-video').getAttribute('src')
+  assert.match(convertedUrl, /\/stream\?t=1\d/)
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+  await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store' })).status === 403, convertedUrl)
+  console.log('PASS unplayable MKV converted on the room service, with seeking and revocation')
   for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {

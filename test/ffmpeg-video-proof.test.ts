@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { localVideoConverter, MAX_VIDEO_FALLBACK_SOURCE } from '../apps/room-service/video-fallback.ts'
+import { localStreamConverter } from '../apps/room-service/video-stream.ts'
+import { MAX_MEDIA_CHUNK } from '../packages/media-catalog/delivery.ts'
 const binary = process.env.HOLODECK_TEST_FFMPEG
 function ffmpeg(args: string[], input?: Buffer) {
   const result = spawnSync(binary!, ['-nostdin', '-hide_banner', '-loglevel', 'error',
@@ -52,3 +54,36 @@ test('rejects malformed, unsupported, cancelled, oversize and too-long inputs', 
   await assert.rejects(convert(fixture(32,'webm'),'video/webm',AbortSignal.timeout(20000)))
 })
 test('requires an absolute operator-controlled binary',()=>assert.throws(()=>localVideoConverter('ffmpeg')))
+
+test('real FFmpeg converts and copies synthetic MKV films from any start time', { skip: !binary, timeout: 120000 }, async () => {
+  // VP8 + Vorbis in MKV must be re-encoded; H.264 in MKV is copied, with audio converted.
+  const vp8 = ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000',
+    '-t', '12', '-c:v', 'libvpx', '-b:v', '300k', '-c:a', 'libvorbis', '-f', 'matroska', 'pipe:1'])
+  const h264 = ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=550:sample_rate=48000',
+    '-t', '12', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '24', '-c:a', 'libopus', '-f', 'matroska', 'pipe:1'])
+  const converter = localStreamConverter(binary!)
+  for (const [source, copied] of [[vp8, false], [h264, true]] as const) {
+    let reads = 0
+    const read = async (start: number, end: number) => { reads++; assert.ok(end - start + 1 <= MAX_MEDIA_CHUNK); return source.subarray(start, end + 1) }
+    const probe = await converter.probe(source.length, read, AbortSignal.timeout(30000))
+    assert.ok(Math.abs(probe.duration - 12) < 0.5, 'duration ' + probe.duration)
+    assert.equal(probe.copyVideo, copied)
+    const output = await converter.stream(source.length, read, 6, probe, AbortSignal.timeout(60000))
+    const chunks: Buffer[] = []
+    for await (const chunk of output) chunks.push(chunk as Buffer)
+    const mp4 = Buffer.concat(chunks)
+    assert.equal(mp4.toString('ascii', 4, 8), 'ftyp')
+    assert.ok(mp4.includes(Buffer.from('avc1')) && mp4.includes(Buffer.from('mp4a')))
+    assert.ok(reads > 0)
+    // About six seconds remain after starting at 6 s.
+    const frames = ffmpeg(['-f', 'mov', '-i', 'pipe:0', '-map', '0:v:0', '-vf', 'scale=16:8', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], mp4)
+    const count = frames.length / (16 * 8)
+    assert.ok(count >= 120 && count <= 170, 'frames after seek: ' + count)
+    const audio = ffmpeg(['-f', 'mov', '-i', 'pipe:0', '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], mp4)
+    assert.ok(audio.length >= 2 * 8000 * 5)
+  }
+  // Starting past the end or with a corrupt source fails closed.
+  await assert.rejects(converter.stream(vp8.length, async (s, e) => vp8.subarray(s, e + 1), 99, { duration: 12, copyVideo: false }, AbortSignal.timeout(5000)))
+  const junk = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.from('....matroska....'), Buffer.alloc(4096, 3)])
+  await assert.rejects(converter.probe(junk.length, async (s, e) => junk.subarray(s, e + 1), AbortSignal.timeout(30000)))
+})

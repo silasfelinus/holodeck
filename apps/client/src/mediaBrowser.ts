@@ -474,7 +474,9 @@ export class MediaBrowser {
       const clock = (s: number) => !Number.isFinite(s) ? '--:--' : Math.floor(s / 3600) > 0
         ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0')
         : Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
-      this.nowDetail.textContent = clock(video.currentTime) + ' / ' + clock(video.duration) + (title.detail ? ' · ' + title.detail : '') +
+      const position = this.panel.privatePosition()
+      this.nowDetail.textContent = clock(position.seconds) + ' / ' + clock(position.duration) + (title.detail ? ' · ' + title.detail : '') +
+        (position.converted ? ' · converted' : '') +
         (now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'
       this.interval.hidden = true
