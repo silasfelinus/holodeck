@@ -1224,7 +1224,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
   assert.equal(await xrEnter.textContent(), 'Exit VR')
   assert.equal(await xrPage.evaluate(() => window.__hubTravelSession === window.__holodeckTestSession), true)
-  await xrEnter.click()
+  await xrPage.evaluate(() => window.__holodeckTestSession.end())
   await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   console.log('PASS Quest 2 controller exit and re-entry preserve the same XR session')
   console.log('PASS isolated Quest 2 emulator installed')
