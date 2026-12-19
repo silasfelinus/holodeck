@@ -1,11 +1,13 @@
 // Builds the Kind Robots launch hub from launchHubLayout parts: primitives
 // merged into one mesh per material, plus one pickable doorway membrane and
-// one sign per portal. A portal opens when it is clicked, selected with a
-// controller trigger, or walked into. Local only; nothing is sent to a room.
+// one sign per portal. A portal answers when it is clicked, selected with a
+// controller trigger, or walked into: it opens its room, or shows a notice in
+// the doorway when the room is not here yet. Local only; nothing is sent to a room.
 import {
   AbstractMesh, Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3,
 } from '@babylonjs/core'
 import type { PickingInfo, Scene } from '@babylonjs/core'
+import { captionLines } from './cinemaLayout'
 import { HUB, HUB_DESTINATIONS, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
@@ -51,6 +53,10 @@ export class LaunchHub {
   private spin = 0
   private inside: HubDestinationId | undefined
   private lastOpen = -Infinity
+  private readonly canvas: HTMLCanvasElement | null
+  private readonly notice: Mesh
+  private readonly noticeTexture: DynamicTexture
+  private noticeUntil = 0
 
   constructor(private readonly scene: Scene, private readonly onEnter: (destination: HubDestination) => void) {
     const layout = hubLayout()
@@ -100,7 +106,8 @@ export class LaunchHub {
 
     for (const portal of layout.portals) {
       const d = portal.destination
-      const open = d.mode !== 'soon'
+      // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
+      const open = d.mode === 'room' || d.mode === 'flat'
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)
       membrane.position.copyFromFloats(...portal.membrane)
       membrane.rotation.y = portal.yaw
@@ -109,10 +116,10 @@ export class LaunchHub {
       glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.38 : 0.18)
       glow.diffuseColor = Color3.Black()
       membrane.material = glow
-      membrane.isPickable = open
+      membrane.isPickable = true
       membrane.checkCollisions = true
       this.meshes.push(membrane)
-      if (open) this.membranes.set(membrane, portal)
+      this.membranes.set(membrane, portal)
 
       const sign = MeshBuilder.CreatePlane('hub-sign-' + d.id, { width: portal.signSize[0], height: portal.signSize[1] }, scene)
       sign.position.copyFromFloats(...portal.sign)
@@ -148,7 +155,47 @@ export class LaunchHub {
       this.meshes.push(sphere)
     }
     this.orbit.position.set(HUB.center[0], hubOrbit(0)[0]!.position[1], HUB.center[2])
-    scene.getEngine().getRenderingCanvas()?.setAttribute('data-hub-portals', String(this.membranes.size))
+    this.canvas = scene.getEngine().getRenderingCanvas()
+    this.canvas?.setAttribute('data-hub-portals', String(this.membranes.size))
+
+    // One reused panel that a doorway shows in place of opening.
+    this.notice = MeshBuilder.CreatePlane('hub-door-notice', { width: 1.6, height: 0.8 }, scene)
+    this.noticeTexture = new DynamicTexture('hub-door-notice', { width: 1024, height: 512 }, scene, true)
+    const noticeMaterial = new StandardMaterial('hub-door-notice', scene)
+    noticeMaterial.disableLighting = true
+    noticeMaterial.emissiveTexture = this.noticeTexture
+    noticeMaterial.diffuseColor = Color3.Black()
+    this.notice.material = noticeMaterial
+    this.notice.isPickable = false
+    this.notice.setEnabled(false)
+    this.meshes.push(this.notice)
+  }
+
+  /** Show a message in a doorway for a few seconds. The visitor stays where they are. */
+  showNotice(id: HubDestinationId, headline: string, detail: string) {
+    const portal = this.portals.find(p => p.destination.id === id)
+    if (!portal) return
+    const ctx = this.noticeTexture.getContext() as CanvasRenderingContext2D
+    ctx.fillStyle = '#0b1424'
+    ctx.fillRect(0, 0, 1024, 512)
+    ctx.strokeStyle = portal.destination.accent
+    ctx.lineWidth = 14
+    ctx.strokeRect(7, 7, 1010, 498)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#f4f7fb'
+    ctx.font = 'bold 96px sans-serif'
+    ctx.fillText(headline, 512, 130, 960)
+    ctx.fillStyle = portal.destination.accent
+    ctx.font = '54px sans-serif'
+    captionLines(detail, line => ctx.measureText(line).width, 940, 3).forEach((line, i) => ctx.fillText(line, 512, 270 + i * 72, 960))
+    this.noticeTexture.update(true)
+    // On the doorway itself, at eye height, facing the hall.
+    this.notice.position.set(portal.membrane[0] - Math.sin(portal.yaw) * 0.06, 1.55, portal.membrane[2] - Math.cos(portal.yaw) * 0.06)
+    this.notice.rotation.y = portal.yaw
+    this.notice.setEnabled(true)
+    this.noticeUntil = performance.now() + 7000
+    if (this.canvas) this.canvas.dataset.hubNotice = id
   }
 
   get destinations() { return HUB_DESTINATIONS }
@@ -180,6 +227,11 @@ export class LaunchHub {
     if (!this.reducedMotion) {
       this.spin = (this.spin + Math.min(deltaMs, 100) * 0.00035) % (Math.PI * 2)
       this.orbit.rotation.y = this.spin
+    }
+    if (this.noticeUntil && (!active || performance.now() > this.noticeUntil)) {
+      this.noticeUntil = 0
+      this.notice.setEnabled(false)
+      if (this.canvas) delete this.canvas.dataset.hubNotice
     }
     if (!active || !position) { this.inside = undefined; return }
     const id = portalAt([position.x, position.y, position.z], this.portals)

@@ -9,19 +9,19 @@ type Vec3 = [number, number, number]
 export const HUB_DESTINATIONS = [
   { id: 'media-room', label: 'Media Room', detail: 'Films, photos, music and 3D', accent: '#46bfbd', mode: 'room' },
   { id: 'cube-world', label: 'Cube World', detail: 'Cubic Broadcasting Network games', accent: '#ff7a59', mode: 'flat' },
-  { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · desktop preview', accent: '#ffd23f', mode: 'preview' },
-  { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · desktop preview', accent: '#ff5fa2', mode: 'preview' },
-  { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · desktop preview', accent: '#9b6bff', mode: 'preview' },
-  { id: 'hub-styles', label: 'Hub Styles', detail: 'Nexus, Cottage, Cyberpunk · preview', accent: '#5fd35f', mode: 'preview' },
-  { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Coming soon', accent: '#7a8597', mode: 'soon' },
+  { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
+  { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · not built yet', accent: '#ff5fa2', mode: 'preview' },
+  { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · not built yet', accent: '#9b6bff', mode: 'preview' },
+  { id: 'hub-styles', label: 'Hub Styles', detail: 'Room styles · not built yet', accent: '#5fd35f', mode: 'preview' },
+  { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
 ] as const
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: a separate desktop preview page; soon: not built. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built. */
 export type HubMode = HubDestination['mode']
 
-/** Preview pages reached by navigation; the values are the client's own `?preview=` routes. */
+/** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
 export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
   arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot', 'hub-styles': 'nexus',
 }
@@ -178,12 +178,11 @@ export function hubOrbit(angle: number): { destination: HubDestinationId; positi
   })
 }
 
-/** The open portal a visitor at `position` is walking into, if any: inside the doorway width and height, within reach of its plane. */
+/** The doorway a visitor at `position` is walking into, if any: inside the doorway width and height, within reach of its plane. */
 export function portalAt(position: Vec3, portals: HubPortal[], reach = HUB.reach): HubDestinationId | undefined {
   const [cx, , cz] = HUB.center
   const dx = position[0] - cx, dz = position[2] - cz
   for (const portal of portals) {
-    if (portal.destination.mode === 'soon') continue
     const radial = Math.sin(portal.yaw) * dx + Math.cos(portal.yaw) * dz
     const tangent = Math.cos(portal.yaw) * dx - Math.sin(portal.yaw) * dz
     if (Math.abs(tangent) > portal.membraneSize[0] / 2) continue
@@ -195,4 +194,16 @@ export function portalAt(position: Vec3, portals: HubPortal[], reach = HUB.reach
 
 export function hubDestination(id: string): HubDestination | undefined {
   return HUB_DESTINATIONS.find(d => d.id === id)
+}
+
+/**
+ * What a doorway says in place of opening (owner direction 2026-12-19: a door
+ * never closes the page or ends the VR session; a room that is not here yet
+ * says so). Undefined when the doorway opens its room.
+ */
+export function hubDoorNotice(destination: HubDestination, immersive: boolean): string | undefined {
+  if (destination.mode === 'soon' || destination.mode === 'preview') return 'Not built yet. You are still in the hub.'
+  if (!immersive) return undefined
+  if (destination.mode === 'flat') return 'Not in the headset yet. It opens from the Holodeck page for now.'
+  return 'Sign in with Kind Robots on the Holodeck page first, then walk back in.'
 }

@@ -52,7 +52,7 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
-import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES } from './launchHubLayout'
+import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -850,13 +850,30 @@ async function start() {
       if (scene.activeCamera === camera) camera.rotation.y += Number(button.dataset.turn) * Math.PI / 6
     })
   }
-  // Launch hub portals. Rooms that are not in VR yet leave VR first, as the
-  // Art Sorter launch does; nothing here changes room access or credentials.
+  // Launch hub portals. A doorway never closes this page or ends the VR session
+  // (owner direction 2026-12-19): a room that is not here yet says so in the
+  // doorway. Nothing here changes room access or credentials.
   const hubStatus = element('hub-status')
-  async function enterHubDestination(destination: HubDestination) {
+  function showDoorNotice(destination: HubDestination) {
+    const detail = hubDoorNotice(destination, immersive)
+    if (!detail) return false
+    hub.showNotice(destination.id, destination.label, detail)
+    hubStatus.replaceChildren(destination.label + ': ' + detail)
+    const route = HUB_PREVIEW_ROUTES[destination.id]
+    if (route && !immersive) {
+      // The flat authoring preview stays one deliberate click away, in its own tab.
+      const link = document.createElement('a')
+      link.href = '?preview=' + encodeURIComponent(route)
+      link.target = '_blank'
+      link.rel = 'noopener'
+      link.textContent = 'Open its flat preview in a new tab'
+      hubStatus.append(' ', link)
+    }
+    return true
+  }
+  function enterHubDestination(destination: HubDestination) {
     if (sharedMode || cubeArena.active) return
     canvas.dataset.hubDestination = destination.id
-    if (destination.mode === 'soon') return
     if (destination.mode === 'room') {
       // The media room's VR entry belongs to the room-access work; a listener
       // that handles this event calls preventDefault() and takes over.
@@ -864,28 +881,16 @@ async function start() {
         cancelable: true, detail: { destination: destination.id },
       }))
       if (handled) return
-      if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
-        hubStatus.textContent = 'Could not leave VR to open the Media Room'
-        return
-      }
+      if (showDoorNotice(destination)) return
       const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
       if (drawer) drawer.open = true
       hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
       return
     }
-    if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
-      hubStatus.textContent = 'Could not leave VR to open ' + destination.label
-      return
-    }
-    if (destination.mode === 'flat') {
-      document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
-      hubStatus.textContent = destination.label + ' opened; press Enter VR there to play in the headset'
-      return
-    }
-    const route = HUB_PREVIEW_ROUTES[destination.id]
-    if (!route) return
-    hubStatus.textContent = 'Opening ' + destination.label
-    window.location.assign('?preview=' + encodeURIComponent(route))
+    if (showDoorNotice(destination)) return
+    // Only Cube World on the flat page reaches here: it opens on this page.
+    document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
+    hubStatus.textContent = destination.label + ' opened on this page'
   }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0

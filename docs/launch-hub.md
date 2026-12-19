@@ -14,18 +14,22 @@ that room's authoritative scene.
   and a coloured guide line on the floor from the core. The wall behind the spawn
   stays plain. Destinations, clockwise from straight ahead:
   Media Room, Cube World, Arcade Hall, Space Couch, (spawn wall), Tarot Room,
-  Hub Styles, Kind Robots World (coming soon, does not open).
+  Hub Styles, Kind Robots World. The last five are not built; their signs say so.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).
   - Media Room fires a cancelable `holodeck:enter-room` window event so the room
-    access work can take VR entry over. Unhandled, it leaves VR if needed and
-    opens the Join a room drawer.
-  - Cube World leaves VR if needed and opens Cube World on this page; its own
-    Enter VR button takes it back into the headset.
-  - Arcade Hall, Space Couch, Tarot Room and Hub Styles leave VR if needed and
-    open their existing desktop previews (`?preview=arcade`, `space-couch`,
-    `tarot`, `nexus`). Those previews are still flat authoring pages.
+    access work can take VR entry over. Unhandled, on the flat page it opens
+    the Join a room drawer; in the headset it says to sign in on the page first.
+  - Cube World opens on this page from the flat page. In the headset it says it
+    is not in the headset yet.
+  - Arcade Hall, Space Couch, Tarot Room, Hub Styles and Kind Robots World are
+    not built: the doorway says so. On the flat page the status line also links
+    the existing flat authoring preview (`?preview=arcade`, `space-couch`,
+    `tarot`, `nexus`) in a new tab.
+- **A doorway never closes the page or ends the VR session** (owner direction
+  2026-12-19). A room that is not here yet shows a notice in its doorway for a
+  few seconds (`data-hub-notice` on the canvas) and the visitor stays in the hub.
 - **Unchanged:** the spawn pose and reset, the teleport floor mesh
   (`walkable-floor`, now the octagonal floor), the Mushroom Throne and private 3D
   viewer positions, and every shared-room behaviour.

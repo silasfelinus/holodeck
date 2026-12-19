@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, hubDestination, hubLayout, hubOrbit, portalAt,
+  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, hubDestination, hubDoorNotice, hubLayout, hubOrbit, portalAt,
 } from '../apps/client/src/launchHubLayout.ts'
 
 const layout = hubLayout()
@@ -14,7 +14,7 @@ test('one doorway per room, each on its own side, none behind the spawn', () => 
   assert.ok(!sides.includes(4), 'side 4 is the wall behind the spawn')
   assert.equal(HUB_SIDES['media-room'], 0, 'the Media Room is straight ahead of the spawn')
   assert.equal(layout.portals.length, HUB_DESTINATIONS.length)
-  // Preview doors navigate only to the client's own fixed preview routes.
+  // Flat previews are offered as links only to the client's own fixed preview routes.
   assert.deepEqual(Object.values(HUB_PREVIEW_ROUTES).sort(), ['arcade', 'nexus', 'space-couch', 'tarot'])
   for (const d of HUB_DESTINATIONS) assert.equal(d.mode === 'preview', d.id in HUB_PREVIEW_ROUTES, d.id)
   assert.equal(hubDestination('../etc'), undefined)
@@ -67,7 +67,7 @@ test('the spawn and the walk to the core are clear', () => {
   assert.equal(portalAt([0, 1.65, HUB.center[2]], layout.portals), undefined)
 })
 
-test('walking into a doorway opens it; the unbuilt room never opens', () => {
+test('walking into any doorway is noticed, built or not', () => {
   const [cx, , cz] = HUB.center
   const at = (side: number, radial: number, tangent = 0): [number, number, number] => {
     const yaw = side * Math.PI / 4
@@ -79,7 +79,26 @@ test('walking into a doorway opens it; the unbuilt room never opens', () => {
   assert.equal(portalAt(at(2, stop), layout.portals), 'arcade')
   assert.equal(portalAt(at(0, stop - 1.5), layout.portals), undefined, 'not from the middle of the room')
   assert.equal(portalAt(at(0, stop, HUB.doorWidth / 2 + 0.3), layout.portals), undefined, 'not beside the doorway')
-  assert.equal(portalAt(at(7, stop), layout.portals), undefined, 'Kind Robots World is coming soon')
+  assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
+})
+
+test('a doorway never closes the page or the VR session: unbuilt rooms say so', () => {
+  const door = (id: string) => hubDestination(id)!
+  for (const immersive of [false, true]) {
+    for (const id of ['arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world']) {
+      assert.match(hubDoorNotice(door(id), immersive) ?? '', /Not built yet/, id)
+    }
+  }
+  // On the flat page the Media Room opens sign-in and Cube World opens in place.
+  assert.equal(hubDoorNotice(door('media-room'), false), undefined)
+  assert.equal(hubDoorNotice(door('cube-world'), false), undefined)
+  // In the headset both stay in VR and say what to do instead.
+  assert.match(hubDoorNotice(door('media-room'), true) ?? '', /Sign in/)
+  assert.match(hubDoorNotice(door('cube-world'), true) ?? '', /Not in the headset yet/)
+  // Every sign says up front which rooms are not built.
+  for (const d of HUB_DESTINATIONS) {
+    assert.equal(/not built yet/i.test(d.detail), d.mode === 'preview' || d.mode === 'soon', d.id)
+  }
 })
 
 test('orbit markers circle the halo ring', () => {
