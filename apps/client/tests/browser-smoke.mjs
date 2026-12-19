@@ -909,8 +909,16 @@ try {
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
   await jukeClick('stop')
+  try {
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
     document.querySelector('#media-browser-now')?.hidden === true)
+  } catch (error) {
+    console.log('DEBUG jukebox', await xrPage.evaluate(() => JSON.stringify({ jukebox: document.querySelector('#world')?.dataset.jukebox,
+      now: document.querySelector('#media-browser-now')?.hidden, nowText: document.querySelector('#media-browser-now')?.textContent,
+      scrollY: window.scrollY, rect: document.querySelector('#world')?.getBoundingClientRect(), page: document.documentElement.scrollHeight,
+      active: document.activeElement?.id, help: document.querySelector('#headset-code-status')?.textContent })))
+    throw error
+  }
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
