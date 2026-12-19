@@ -78,7 +78,7 @@ export async function personalLibraries(base, list = folders) {
 // Owner direction 2026-12-18: the media server plays any common format from
 // any folder he grants. --folder adds one (for --users), --private-folder one
 // for --personal-users only. Each holds every kind the catalog can play.
-export const ALL_KINDS = ['image', 'video', 'audio', 'model']
+export const ALL_KINDS = ['image', 'video', 'audio', 'model', 'document']
 const MAX_CUSTOM_FOLDERS = 16
 
 /** "Label=path" or a bare path (labelled by its last folder). */

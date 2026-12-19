@@ -43,6 +43,19 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   files is listed but will not open; convert it to .glb. USD, Blender and
   Unreal packages are not opened here; they go through the import lane
   (docs/unreal-import.md).
+- **Books, comics and text** (PDF, EPUB, CBZ, CBR, TXT and Markdown, kind
+  `document`) are listed and searchable, for Holodeck and for Serendipity's
+  Media tab, which reads this same catalog (Conductor serendipity t-033). A
+  file is listed only after its own bytes prove the format: a `%PDF-` header,
+  an EPUB's leading `mimetype` entry, a RAR signature, valid UTF-8 text under
+  16 MiB, or a ZIP whose central directory (8 MiB, 10,000 entries at most) has
+  only plain relative members. A ZIP with a parent or absolute path, a link,
+  encryption, an unusual compression method, a script, executable, macro
+  document or nested archive, or more than 256 MiB in one entry or 4 GiB in
+  all, is skipped and counted, never listed. CBZ items carry their page count.
+  Nothing is extracted, rendered or run while indexing, and these items are not
+  served yet: opening and reading them is Serendipity t-034 playback. Verdicts
+  are kept by file identity, so a refresh re-reads only new or changed files.
 - Holodeck's private intake stores each staged asset as `<sha256>/model.glb`
   beside one `source-<sha256>.json` receipt. The browser shows the original
   file name from that receipt (for example *nexus-lounge*) in place of the
@@ -97,7 +110,7 @@ node tools/media-provision.mjs --out D:\holodeck-media --users <ids> --folder "U
 
 - `Label=path` names the library; a bare path is named after its last folder.
 - Each custom folder is its own library and lists **every kind** the catalog
-  plays: photos, videos, audio and 3D models, in any folder layout. It gets
+  plays: photos, videos, audio, 3D models and documents, in any folder layout. It gets
   the same checks as every library (no links, hidden files or paths outside it).
 - `--folder` grants it to `--users`. `--private-folder "Label=path"` grants it
   only to `--personal-users` and shows as *Private · Label*.

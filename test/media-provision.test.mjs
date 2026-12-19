@@ -188,7 +188,7 @@ test('custom folders take "Label=path" or a bare path and play every kind', asyn
   const present = new Set([join('/share', 'pictures'), '/srv/exports', '/srv/sketches'])
   const { config, skipped } = await buildConfig(options, async p => present.has(p), {}, async () => [])
   const rows = config.roots.map(r => [r.id, r.label, r.kinds.join(','), r.allowedUserIds.join(',')])
-  assert.deepEqual(rows.slice(-2), [['folder-exports', 'Exports', 'image,video,audio,model', '7'], ['folder-sketches', 'Private · Sketches', 'image,video,audio,model', '1']])
+  assert.deepEqual(rows.slice(-2), [['folder-exports', 'Exports', 'image,video,audio,model,document', '7'], ['folder-sketches', 'Private · Sketches', 'image,video,audio,model,document', '1']])
   assert.deepEqual(rows[0], ['pictures', 'Photos', 'image,video,model', '7'], 'phone photo folders list their clips too')
   assert.ok(skipped.includes('missing (/srv/missing)'))
   await assert.rejects(buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share', '--only', 'pictures', '--folder', '/share/pictures']), async p => present.has(p) || p === '/share/pictures'), /already a library/)
