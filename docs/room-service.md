@@ -121,7 +121,8 @@ keyboard locked the headset out of rooms. Instead:
 3. On the headset, open the same Holodeck page, open **Join on the headset**,
    type the code and press **Join with code**, then **Enter VR**.
 
-The room service field fills itself with this host's room service
+In VR, the launch hub's Media Room doorway leaves VR and opens **Join on the
+headset** ready for the code. The room service field fills itself with this host's room service
 (`https://<page host>:8787`), and the last room service and room ID are
 remembered in that browser. The token never is.
 

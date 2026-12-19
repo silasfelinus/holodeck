@@ -779,6 +779,20 @@ async function start() {
     window.setTimeout(() => { codeMake.disabled = !current }, 3000)
   })
   window.setInterval(() => { if (!codeTimer || codeStatus.textContent?.startsWith('That code expired')) codeMake.disabled = !current }, 1000)
+  // The launch hub's Media Room doorway: from the headset, the way in is a
+  // code from your computer, so leave VR and open that drawer ready to type.
+  window.addEventListener('holodeck:enter-room', event => {
+    // On the desktop the token form under Join a room stays the way in.
+    if (current || cubeArena.active || !immersive) return
+    event.preventDefault()
+    void (async () => {
+      if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) return
+      const drawer = document.querySelector<HTMLDetailsElement>('details.headset-join')
+      if (drawer) drawer.open = true
+      codeStatus.textContent = 'Media Room: on your computer, join the room and press Show a code for the headset, then type the code here.'
+      codeInput.focus({ preventScroll: false })
+    })()
+  })
   leave.addEventListener('click', () => {
     cubeAuthorized = false
     cubeArena.updateAvailability()
