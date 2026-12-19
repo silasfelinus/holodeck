@@ -48,6 +48,16 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   file name from that receipt (for example *nexus-lounge*) in place of the
   hash folder.
 
+**Media stations.** The in-room screen stands in a styled station built from
+simple shapes, one per Nexus Port style: *Organic display membrane* (Kind
+Robots Bio-Tech Nexus, the default), *Enchanted viewing window* (Storybook
+Cottage), *Wall-sized monitor* (Cyberpunk Operations), or *Plain screen*. Pick
+it under **Media station** in the toolkit, or **Station** on the tablet's Looks
+page. The choice is kept in this browser only and changes nothing for anyone
+else. Each station is at most 24 primitives merged into four or fewer meshes
+(one per material) for the Quest 2 72 FPS floor, and nothing in front of the
+screen rises into the view from the spawn point.
+
 Shared (room) sessions are unchanged; while one is active the browser asks you
 to leave it before starting private viewing.
 

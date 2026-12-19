@@ -268,6 +268,7 @@ test('equipment palette choice uses registered data, isolates mutable copies and
   assert.equal(choice.choices.length, 4)
   assert.throws(() => new EquipmentPaletteChoice([custom, custom]), /unique/)
   assert.equal(tabletActionAt('looks', 100, 415), 'equipment-style')
+  assert.equal(tabletActionAt('looks', 500, 415), 'station-style')
   assert.equal(tabletActionAt('looks', 100, 442), null)
   assert.equal(tabletActionAt('media', 100, 415), 'enable')
 })

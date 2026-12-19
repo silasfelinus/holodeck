@@ -14,6 +14,8 @@ import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
+import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stationLabel } from './mediaStationLayout'
+import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
 
 // The same state and comfort control are available in desktop and XR.
@@ -30,6 +32,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let music: MusicTabletControls | undefined
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
+  // Media station style: a local, per-browser choice (no room or account change).
+  const STATION_KEY = 'holodeck.media-station'
+  let station: StationStyle = DEFAULT_STATION
+  try { const saved = localStorage.getItem(STATION_KEY); if (isStationStyle(saved)) station = saved } catch {}
+  let applyStation: (style: StationStyle) => void = () => {}
+  const stationSelect = document.querySelector<HTMLSelectElement>('#tool-station')!
+  for (const style of STATION_STYLES) stationSelect.add(new Option(stationLabel(style), style))
+  function chooseStation(style: StationStyle) {
+    station = style
+    try { localStorage.setItem(STATION_KEY, style) } catch {}
+  }
   const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
   const tool = document.querySelector<HTMLSelectElement>('#tool-choice')!
@@ -59,6 +72,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     canvas.dataset.equipmentStyle = visual.id
     updateGloves(visual.palette)
     canvas.dataset.visualLook = look
+    stationSelect.value = station
+    canvas.dataset.stationStyle = station
+    applyStation(station)
     lookSelect.value = look
     applyLook(look)
     tool.value = state.preferredTool
@@ -81,6 +97,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     updateXR()
   }
   equipmentSelect.addEventListener('change', () => { equipment.select(equipmentSelect.value); sync() })
+  stationSelect.addEventListener('change', () => { if (isStationStyle(stationSelect.value)) chooseStation(stationSelect.value); sync() })
   lookSelect.addEventListener('change', () => {
     if (isLookId(lookSelect.value)) look = lookSelect.value
     sync()
@@ -204,9 +221,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(LOOKS.monochrome.label, 392, 305, 344, 85, look === 'monochrome')
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
-        button('Equipment: ' + equipment.current.label, 32, 400, 704, 42)
+        button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
+        button('Station: ' + stationLabel(station), 392, 400, 344, 42)
         context.fillStyle = '#a6c5d8'
-        context.fillText('Local equipment colors · no layout or wardrobe changes', 32, 471, 704)
+        context.fillText('Local colors and media station · no room changes', 32, 471, 704)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -563,6 +581,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
+        else if (action === 'station-style') chooseStation(nextStationStyle(station))
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -592,6 +611,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
+    /** The saved media station style now, and every later change. */
+    connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
     clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
     connectCharacters(controls: CharacterTabletControls) { characters = controls; updateXR() },
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
