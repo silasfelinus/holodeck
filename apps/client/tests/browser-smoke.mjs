@@ -859,6 +859,33 @@ try {
   await xrPage.locator('#media-browser-close').click()
   assert.equal(await page.locator('#shared-media-join').isDisabled(), true)
   console.log('PASS Holodeck Media browser plays films, photo slideshows and music privately, with Recent')
+  // The poster wall is the same library as an object in the room, used by pointing at it.
+  const wall = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.posterWall ?? 'null'))
+  const wallClick = async spot => {
+    const [x, y] = (await wall())[spot].split(',').map(Number)
+    assert.ok(Number.isFinite(x) && Number.isFinite(y), 'Poster wall ' + spot + ' is in view: ' + JSON.stringify(await wall()))
+    await xrPage.locator('#world').click({ position: { x, y } })
+  }
+  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Recent' && w.tiles.length === 3 && !w.docked })
+  if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-recent.png') }) }
+  for (let presses = 0; (await wall()).library !== 'Photos'; presses++) {
+    assert.ok(presses < 8, 'Poster wall reaches Photos: ' + JSON.stringify(await wall()))
+    const before = (await wall()).library
+    await wallClick('next')
+    await xrPage.waitForFunction(was => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.library !== was, before)
+  }
+  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.tiles.length === 2 && w.art === 2 })
+  if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-photos.png') }) }
+  await wallClick('tile0')
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
+    /^Photo 1 of 2/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&
+    JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === true)
+  if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-docked.png') }) }
+  // Docked beside the screen the wall can be out of a desktop view, so stop from the page.
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
+    JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
+  console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
   await xrPage.locator('#media-browser-open').click()
