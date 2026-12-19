@@ -8,6 +8,19 @@ only for your own trusted service. The client requests a room-scoped single-use
 ticket and connects to the authenticated WebSocket; no credentials in URLs,
 storage or logs. Kind Robots Admin launch integration is downstream t-006.
 
+Sign in with Kind Robots (owner request 2026-12-19): admins no longer paste a
+token, room service address or room UUID. The button opens
+kindrobots.org/holodeck/connect as a popup; it answers this window's
+nonce-bound postMessage hello with the browser's existing Kind Robots session,
+only for an admin, only to the opener, and only when this page's origin is an
+exact HTTPS origin on the configured tailnet suffix (Kind Robots
+utils/holodeckHandoff.ts). The session stays in memory as before. The room
+service address comes from tools/holodeck-up.mjs (HOLODECK_ROOM_SERVICE), else
+this host on 8787; `POST /rooms/list` returns the signed-in account's rooms
+(ID, name, role only) and the client joins the remembered or only room, or asks.
+Address and last room ID are remembered on the device; the session never is.
+Pasting a token still works for Family accounts.
+
 Desktop and WebXR use the same validated scene manifest. Reflect the protocol's
 right-handed Z axis and quaternion X/Y into Babylon's left-handed coordinate
 system. Full scene revisions replace local objects, lights and environment;

@@ -21,6 +21,8 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection } from './roomConnection'
+import { defaultEndpoint, listRooms, pickRoom, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
+import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
@@ -758,23 +760,86 @@ async function start() {
     if (cubeArena.active || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
-  joinForm.addEventListener('submit', event => {
-    event.preventDefault()
+  function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
     sharedMode = true
     cubeArena.updateAvailability()
     try {
-      connection.connect(endpoint.value.trim(), room.value.trim(), token.value.trim())
-      music.connect(endpoint.value.trim(), token.value.trim())
-      sharedMedia.configure(endpoint.value.trim(), token.value.trim())
-      token.value = ''
+      connection.connect(service, roomId, bearer)
+      music.connect(service, bearer)
+      sharedMedia.configure(service, bearer)
+      rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
       cubeArena.updateAvailability()
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
-      token.value = ''
     }
+  }
+  joinForm.addEventListener('submit', event => {
+    event.preventDefault()
+    const bearer = token.value.trim()
+    token.value = ''
+    joinRoom(endpoint.value.trim(), room.value.trim(), bearer)
+  })
+  // No pasted credentials: the room service address and last room are
+  // remembered here; the session comes from kindrobots.org on each visit.
+  function storage() { try { return window.localStorage } catch { return undefined } }
+  const signIn = element<HTMLButtonElement>('kr-sign-in')
+  const signInStatus = element('kr-sign-in-status')
+  const roomChoice = element<HTMLSelectElement>('room-choice')
+  endpoint.value ||= defaultEndpoint(storage(), __HOLODECK_ROOM_SERVICE__, location)
+  room.value ||= rememberedRoom(storage()) ?? ''
+  let chooserBearer = ''
+  function offerRooms(rooms: readonly RoomChoice[]) {
+    roomChoice.replaceChildren(new Option('Choose a room', ''), ...rooms.map(r => new Option(r.name + ' · ' + r.role, r.roomId)))
+    roomChoice.hidden = false
+  }
+  roomChoice.addEventListener('change', () => {
+    const chosen = roomChoice.value
+    if (!chosen || !chooserBearer) return
+    room.value = chosen
+    roomChoice.hidden = true
+    const bearer = chooserBearer
+    chooserBearer = ''
+    joinRoom(endpoint.value.trim(), chosen, bearer)
+  })
+  signIn.addEventListener('click', async () => {
+    if (cubeArena.active || signIn.disabled) return
+    signIn.disabled = true
+    signInStatus.textContent = 'Waiting for kindrobots.org…'
+    try {
+      const bearer = await requestKindRobotsSession()
+      const service = endpoint.value.trim()
+      if (!service) { signInStatus.textContent = 'Enter the trusted room service address once; it is remembered.'; chooserBearer = bearer; return }
+      const rooms = await listRooms(service, bearer)
+      const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
+      if (pick) {
+        room.value = pick.roomId
+        signInStatus.textContent = 'Signed in. Joining ' + pick.name + '…'
+        joinRoom(service, pick.roomId, bearer)
+      } else if (rooms.length) {
+        chooserBearer = bearer
+        offerRooms(rooms)
+        signInStatus.textContent = 'Signed in. Choose a room.'
+      } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here.'
+    } catch (error) {
+      const reason = error instanceof SignInError ? error.reason : ''
+      signInStatus.textContent = reason === 'blocked' ? 'The browser blocked the sign-in window. Allow popups for this page.'
+        : reason === 'denied' ? 'Kind Robots sign-in here is for admin accounts; paste a session token instead.'
+        : reason === 'closed' ? 'Sign-in window closed.'
+        : reason === 'timeout' ? 'Sign-in timed out.'
+        : 'Could not reach the room service. Check its address.'
+    } finally { signIn.disabled = false }
+  })
+  endpoint.addEventListener('change', () => {
+    if (!chooserBearer || !endpoint.value.trim()) return
+    const bearer = chooserBearer
+    void listRooms(endpoint.value.trim(), bearer).then(rooms => {
+      const pick = pickRoom(rooms, rememberedRoom(storage()))
+      if (pick) { chooserBearer = ''; room.value = pick.roomId; joinRoom(endpoint.value.trim(), pick.roomId, bearer) }
+      else offerRooms(rooms)
+    }, () => { signInStatus.textContent = 'Could not reach the room service. Check its address.' })
   })
   leave.addEventListener('click', () => {
     cubeAuthorized = false

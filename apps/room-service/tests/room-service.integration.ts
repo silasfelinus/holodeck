@@ -108,6 +108,15 @@ test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, re
     assert.equal((await run.post('/rooms', 1, draft())).status, 201)
     assert.equal((await run.post('/rooms/' + ROOM + '/ticket', 4)).status, 403)
     assert.equal((await run.post('/rooms', 1, draft(OTHER))).status, 201)
+    // Join picker: members see their rooms (ID, name, role only); others none.
+    const listed = await run.post('/rooms/list', 1)
+    assert.equal(listed.status, 200)
+    assert.deepEqual(await listed.json(), { rooms: [
+      { roomId: ROOM, name: 'Threshold', role: 'owner' }, { roomId: OTHER, name: 'Threshold', role: 'owner' }] })
+    assert.deepEqual((await (await run.post('/rooms/list', 3)).json()).rooms.map((r: any) => r.role), ['viewer', 'viewer'])
+    assert.equal((await run.post('/rooms/list', 4)).status, 403)
+    assert.equal((await run.post('/rooms/list', 1, {}, 'https://foreign.test')).status, 403)
+    assert.equal((await run.post('/rooms/list', 1, { roomId: ROOM })).status, 400)
     const destination = await run.post('/rooms/' + ROOM + '/cube-world', 3)
     assert.equal(destination.status, 200)
     assert.deepEqual(await destination.json(), { destination: 'cube-world', roomId: ROOM, revision: 1 })

@@ -13,6 +13,9 @@ const secure = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
   ? { https: { key: readFileSync(HOLODECK_TLS_KEY), cert: readFileSync(HOLODECK_TLS_CERT) } } : {}
 
 export default defineConfig({
+  // Room service address written by tools/holodeck-up.mjs, so the join form
+  // fills itself. Not a secret; empty in local dev and CI.
+  define: { __HOLODECK_ROOM_SERVICE__: JSON.stringify(process.env.HOLODECK_ROOM_SERVICE ?? '') },
   server: {
     ...secure,
     ...(HOLODECK_CLIENT_HOST ? { allowedHosts: [HOLODECK_CLIENT_HOST] } : {}),
