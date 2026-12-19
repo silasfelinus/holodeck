@@ -1,0 +1,39 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { handCurl } from '../apps/client/src/handPose.ts'
+import { helpLines } from '../apps/client/src/xrHelpLines.ts'
+import { describeBuild } from '../apps/client/src/buildStamp.ts'
+
+test('fingers rest slightly bent and curl with trigger and squeeze', () => {
+  const rest = handCurl(undefined)
+  assert.ok(rest.index > 0 && rest.index < 0.3 && rest.grip === rest.index)
+  const fist = handCurl([{ value: 1 }, { value: 1 }, undefined, { touched: true }])
+  assert.ok(fist.index > 1.2 && fist.grip > 1.2 && fist.thumb > 0.5)
+  const half = handCurl([{ value: 0.5 }, { pressed: true }])
+  assert.ok(half.index > rest.index && half.index < fist.index)
+  assert.equal(half.grip, fist.grip, 'a pressed squeeze with no value counts as full')
+  assert.equal(handCurl([{ value: Number.NaN }]).index, rest.index)
+  assert.equal(handCurl([{ value: 7 }]).index, fist.index, 'values are clamped')
+})
+
+test('help card names the controls, the room and what is running', () => {
+  const lines = helpLines({ build: 'build abc1234', stale: true, room: null, controllers: { left: true, right: false }, teleport: { left: true, right: false } })
+  const text = lines.map(l => l.text).join('\n')
+  assert.match(text, /Left grip: hold up the tablet/)
+  assert.match(text, /teleport/)
+  assert.match(text, /Looks > Station/)
+  assert.match(text, /Not in a room yet/)
+  assert.match(text, /controllers L yes R no · teleport L yes R no/)
+  assert.equal(lines.at(-1)?.tone, 'warn')
+  assert.match(helpLines({ build: 'b', stale: false, room: 'Holodeck Media', controllers: { left: true, right: true }, teleport: { left: true, right: true } }).map(l => l.text).join(' '), /Room: Holodeck Media/)
+})
+
+test('build stamp spots a server that has not restarted since the pull', () => {
+  const started = { sha: 'aaaaaaa', date: '2026-12-19T01:00:00Z' }
+  assert.deepEqual(describeBuild(started), { sha: 'aaaaaaa', date: started.date, stale: false, note: 'build aaaaaaa' })
+  assert.equal(describeBuild(started, { sha: 'aaaaaaa', date: started.date }).stale, false)
+  const moved = describeBuild(started, { sha: 'bbbbbbb', date: '2026-12-19T04:00:00Z' })
+  assert.equal(moved.stale, true)
+  assert.match(moved.note, /build bbbbbbb · server started on aaaaaaa, rerun holodeck-up/)
+  assert.equal(describeBuild(started, { sha: '<script>' }).sha, 'aaaaaaa', 'only a commit hash is shown')
+})
