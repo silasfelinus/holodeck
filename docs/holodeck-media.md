@@ -221,9 +221,16 @@ every library. The tool refuses otherwise.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
 - Subtitles are sidecar files only (see below). Subtitles embedded inside an
   MKV are not read yet.
-- The browser is a page overlay: use it from a desktop or the Quest browser
-  before entering VR. In immersive mode, the creator tablet's media controls
-  drive the same slideshow and playback.
+- The browser is a page overlay on desktop. In VR, the creator tablet's
+  **Library** tab is the same browser: ◀ ▶ switch between Recent and your
+  libraries, a row opens a folder, photo (slideshow over its folder), film,
+  track or 3D model, **Up** goes to the parent folder, five rows a page, and
+  **Stop** ends private playback or removes the model. The Media tab's Cinema
+  and Slideshow pages still hold subtitles, fit, zoom and the interval.
+- On Quest 2 and Quest 3 controllers, left **X** plays or pauses and left
+  **Y** skips ahead (next photo, next track, or 15 s in a film) for private
+  playback. Right B stays hold-to-talk; grip, trigger and thumbstick are
+  unchanged.
 - A library over 250,000 files and folders reports "could not be indexed".
   Split it with `--only` or narrower folders.
 

@@ -7,6 +7,8 @@ import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, res
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import type { ModelViewer } from './modelViewer'
+import { LIBRARY_ROWS } from './toolkitState'
+import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
 
 type Kind = 'image' | 'video' | 'audio' | 'model'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
@@ -86,6 +88,11 @@ export class MediaBrowser {
   private observer?: IntersectionObserver
   private ticker?: number
   private models?: ModelViewer
+  private loading?: Promise<void>
+  private tabletPage = 0
+  private tabletView?: View
+  private tabletTried = false
+  private rowsCache?: { view: View; rows: (LibraryRow & { open: () => void })[] }
 
   constructor(panel: SharedMediaPanel) {
     this.panel = panel
@@ -123,7 +130,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -154,7 +161,12 @@ export class MediaBrowser {
     return res.json()
   }
 
-  private async loadLibraries() {
+  private loadLibraries() {
+    this.loading ??= this.fetchLibraries().finally(() => { this.loading = undefined })
+    return this.loading
+  }
+
+  private async fetchLibraries() {
     const epoch = ++this.epoch
     this.say('Opening your libraries…')
     try {
@@ -291,6 +303,97 @@ export class MediaBrowser {
       models.length && models.length + (models.length === 1 ? ' 3D model' : ' 3D models')].filter(Boolean)
     if (!parts.length) this.renderEmpty(view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.')
     else this.say(parts.join(' · ') + (images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
+  }
+
+  // The creator tablet drives this same browser in VR: one row per folder,
+  // photo, film, track or 3D model, opened through the same paths as a tile.
+  private tabletRows(): (LibraryRow & { open: () => void })[] {
+    const view = this.view
+    if (!view) return []
+    if (this.rowsCache?.view === view) return this.rowsCache.rows
+    const rows = this.buildTabletRows(view)
+    this.rowsCache = { view, rows }
+    return rows
+  }
+
+  private buildTabletRows(view: View): (LibraryRow & { open: () => void })[] {
+    if ('recent' in view) return this.recent.list().map(row => {
+      const kind = row.kind as LibraryRow['kind']
+      const title = kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
+      return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind,
+        open: () => void this.play(row.libraryId, row.kind as 'image' | 'video' | 'audio', row.itemId, row.name, [row.itemId]) }
+    })
+    const { library, trail, folders, items } = view
+    const images = items.filter(item => item.kind === 'image').map(item => item.id)
+    const tracks = items.filter(item => item.kind === 'audio').map(item => item.id)
+    const rows: (LibraryRow & { open: () => void })[] = folders.map(folder => ({
+      label: displayTitle(folder.name, 'video').title, detail: 'folder', kind: 'folder' as const,
+      open: () => void this.openFolder(library, [...trail, { id: folder.id, name: folder.name }]),
+    }))
+    for (const item of [...items.filter(i => i.kind !== 'audio'), ...items.filter(i => i.kind === 'audio')]) {
+      if (item.kind === 'model') {
+        const ext = modelExtension(item.name)
+        const label = (ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name
+        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', open: () => void this.showModel(library.id, item, label) })
+      } else {
+        const title = item.kind === 'video' ? videoTitle(item.name, item.video) : item.kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
+        const resume = item.kind !== 'image' && resumePoint(this.recent.get(library.id, item.id)) > 0
+        rows.push({ label: title.title, detail: (item.kind === 'video' ? 'film' : item.kind === 'audio' ? 'track' : 'photo') + (resume ? ' · resume' : ''),
+          kind: item.kind, open: () => void this.play(library.id, item.kind as 'image' | 'video' | 'audio', item.id, item.name, item.kind === 'image' ? images : item.kind === 'audio' ? tracks : [item.id]) })
+      }
+    }
+    return rows
+  }
+
+  tabletSnapshot(): LibraryTabletState {
+    const available = !this.launcher.disabled
+    if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
+    if (this.view !== this.tabletView) { this.tabletView = this.view; this.tabletPage = 0 }
+    const rows = available ? this.tabletRows() : []
+    const pages = Math.max(1, Math.ceil(rows.length / LIBRARY_ROWS))
+    this.tabletPage = Math.min(this.tabletPage, pages - 1)
+    const view = this.view
+    const trail = view && 'library' in view ? view.trail : []
+    const model = this.models?.shown
+    const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
+    return {
+      available,
+      library: !available ? 'Join a private room' : !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
+      path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (this.tabletPage + 1) + ' of ' + pages : ''),
+      status: this.status.textContent ?? '',
+      rows: rows.slice(this.tabletPage * LIBRARY_ROWS, (this.tabletPage + 1) * LIBRARY_ROWS).map(({ label, detail, kind }) => ({ label, detail, kind })),
+      page: this.tabletPage, pages, up: trail.length > 1, libraries: this.libraries.length,
+      playing: playing || (model ? '3D · ' + model.source.name : ''),
+    }
+  }
+
+  tabletActivate(action: LibraryTabletAction) {
+    if (this.launcher.disabled) return
+    const view = this.view
+    if (action === 'lib-library-prev' || action === 'lib-library-next') {
+      const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
+      const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
+      const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
+      if (next === 'recent') { this.epoch++; this.view = { recent: true }; this.render() }
+      else if (next) void this.openLibrary(next)
+    } else if (action === 'lib-up') {
+      if (!view || !('library' in view) || view.trail.length < 2) return
+      if (view.trail.some(crumb => !crumb.id)) void this.openLibrary(view.library)
+      else void this.openFolder(view.library, view.trail.slice(0, -1))
+    } else if (action === 'lib-page-prev') this.tabletPage = Math.max(0, this.tabletPage - 1)
+    else if (action === 'lib-page-next') this.tabletPage++
+    else if (action === 'lib-stop') { if (this.panel.privateNow()) this.panel.closePrivate(); else this.models?.close(); this.renderNow() }
+    else {
+      const row = this.tabletRows()[this.tabletPage * LIBRARY_ROWS + Number(action.slice(8))]
+      row?.open()
+    }
+  }
+
+  /** Controller shortcuts for whatever is playing privately (X: play/pause, Y: next). */
+  quickAction(action: 'toggle' | 'next') {
+    if (!this.panel.privateNow()) return false
+    this.transport(action)
+    return true
   }
 
   private renderRail() {

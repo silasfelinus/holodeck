@@ -37,6 +37,7 @@ import type { PreviewMotion } from './characterPreviewMotion'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
+import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
 import { createLocalLooks } from './localLooks'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
@@ -580,6 +581,7 @@ async function start() {
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
+  toolkit.connectLibrary(mediaBrowser)
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     voice.setAvailable(state === 'connected')
@@ -916,6 +918,20 @@ async function start() {
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
         micIndicator.update(immersive && !!current && session.visibilityState === 'visible', voice.microphoneState())
       })
+      // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
+      let quickHeld: boolean[] = [false, false]
+      const mediaFrame = manager.onXRFrameObservable.add(() => {
+        const left = Array.from(session.inputSources).find(source =>
+          source.handedness === 'left' && source.targetRayMode === 'tracked-pointer' &&
+          source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
+        const pad = left?.gamepad?.mapping === 'xr-standard' ? left.gamepad : undefined
+        const held = [pad?.buttons[4]?.pressed === true, pad?.buttons[5]?.pressed === true]
+        const presses = quickMediaPresses(quickHeld, held)
+        quickHeld = held
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
+        for (const action of presses) if (mediaBrowser.quickAction(action))
+          void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
+      })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
         connection.stopCharacterWalk()
@@ -935,6 +951,7 @@ async function start() {
       session.addEventListener('select', select)
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
+        manager.onXRFrameObservable.remove(mediaFrame)
         session.removeEventListener('visibilitychange', resetVoice)
         session.removeEventListener('inputsourceschange', resetVoice)
         session.removeEventListener('select', select)
@@ -998,7 +1015,7 @@ async function start() {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · B: hold to talk after joining voice · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }

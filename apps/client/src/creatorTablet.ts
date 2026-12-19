@@ -7,8 +7,8 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction } from './toolkitState'
-import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -30,6 +30,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let characters: CharacterTabletControls | undefined
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
+  let library: LibraryTabletControls | undefined
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Media station style: a local, per-browser choice (no room or account change).
@@ -150,6 +151,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let drawnHosting = false
     let drawnSorter = false
     let lastMusicState = ''
+    let lastLibraryState = ''
+    let libraryCheck = 0
 
     function draw() {
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
@@ -184,11 +187,43 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.font = 'bold 40px sans-serif'
       context.fillText('HOLODECK / CREATOR', 32, 58, 510)
       button('Notes', 560, 18, 176, 54)
-      button('Comfort', 32, 85, 164, 64, state.page === 'comfort')
-      button('Objects', 212, 85, 164, 64, state.page === 'objects')
-      button('Media', 392, 85, 164, 64, state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow')
-      button('Looks', 572, 85, 164, 64, state.page === 'looks')
-      if (state.page === 'comfort') {
+      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab))
+      if (state.page === 'library') {
+        const lib = library?.tabletSnapshot()
+        lastLibraryState = JSON.stringify(lib ?? null)
+        button('◀', 32, 158, 150, 50, false, !lib?.available || !lib.libraries)
+        button('▶', 586, 158, 150, 50, false, !lib?.available || !lib.libraries)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        const heading = lib?.library ?? 'Join a private room'
+        context.fillText(heading, 384 - Math.min(380, context.measureText(heading).width) / 2, 193, 380)
+        context.fillStyle = '#a6c5d8'
+        context.font = '21px sans-serif'
+        context.fillText(lib?.playing ? '▶ ' + lib.playing : lib?.path || lib?.status || '', 32, 234, 704)
+        const glyph = { folder: '▸', image: '▢', video: '▶', audio: '♪', model: '◆' } as const
+        ;(lib?.rows ?? []).forEach((row, index) => {
+          const y = 244 + index * 42
+          context.fillStyle = row.kind === 'folder' ? '#24485b' : '#28566a'
+          context.fillRect(32, y, 704, 38)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 25px sans-serif'
+          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, 540)
+          context.fillStyle = '#a6c5d8'
+          context.font = '19px sans-serif'
+          context.fillText(row.detail, 726 - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
+        })
+        if (lib?.available && !lib.rows.length) {
+          context.fillStyle = '#a6c5d8'
+          context.font = '23px sans-serif'
+          context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
+        }
+        context.font = '25px sans-serif'
+        button('Up', 32, 456, 164, 44, false, !lib?.up)
+        button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
+        button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
+        button('Stop', 572, 456, 164, 44, false, !lib?.playing)
+      } else if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
         button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
@@ -487,6 +522,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+      // The library listing can be long; compare it a few times a second, not every frame.
+      if (state.page === 'library' && performance.now() - libraryCheck > 250) {
+        libraryCheck = performance.now()
+        if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
+      }
       if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
@@ -578,7 +618,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
           }
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (isLibraryTabletAction(action)) {
+          library?.tabletActivate(action)
+        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -618,6 +660,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
+    connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT } from '../apps/client/src/toolkitState.ts'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, isLibraryTabletAction, LIBRARY_ROWS, quickMediaPresses } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -393,4 +393,37 @@ test('XR artwork actions are distinct and never overlap the private Art Sorter',
     [100, 385, 'art-select'], [500, 385, 'art-clear'], [100, 455, 'comfort'],
     [380, 305, null], [100, 280, null],
   ]) assert.equal(tabletActionAt('artwork', x, y), action)
+})
+
+test('five tablet tabs keep their old hit points and add Library', () => {
+  assert.equal(tabletActionAt('media', 100, 100), 'comfort')
+  assert.equal(tabletActionAt('media', 300, 100), 'objects')
+  assert.equal(tabletActionAt('comfort', 450, 100), 'media')
+  assert.equal(tabletActionAt('comfort', 530, 100), 'library')
+  assert.equal(tabletActionAt('comfort', 650, 100), 'looks')
+  assert.equal(tabletActionAt('comfort', 755, 100), null, 'right margin stays blank')
+})
+
+test('tablet library page: libraries, five rows, paging, up and stop', () => {
+  assert.equal(tabletActionAt('library', 60, 180), 'lib-library-prev')
+  assert.equal(tabletActionAt('library', 700, 180), 'lib-library-next')
+  assert.equal(tabletActionAt('library', 384, 180), null)
+  assert.equal(tabletActionAt('library', 300, 260), 'lib-row-0')
+  assert.equal(tabletActionAt('library', 300, 430), 'lib-row-4')
+  assert.equal(tabletActionAt('library', 300, 284), null, 'gap between rows')
+  assert.equal(tabletActionAt('library', 100, 470), 'lib-up')
+  assert.equal(tabletActionAt('library', 300, 470), 'lib-page-prev')
+  assert.equal(tabletActionAt('library', 450, 470), 'lib-page-next')
+  assert.equal(tabletActionAt('library', 650, 470), 'lib-stop')
+  assert.equal(isLibraryTabletAction('lib-row-3'), true)
+  assert.equal(isLibraryTabletAction('lib-row-5'), false)
+  assert.equal(isLibraryTabletAction('play'), false)
+  assert.equal(LIBRARY_ROWS, 5)
+})
+
+test('left X and Y act once per press', () => {
+  assert.deepEqual(quickMediaPresses([false, false], [true, false]), ['toggle'])
+  assert.deepEqual(quickMediaPresses([true, false], [true, false]), [], 'holding does not repeat')
+  assert.deepEqual(quickMediaPresses([true, false], [false, true]), ['next'])
+  assert.deepEqual(quickMediaPresses([false, false], [true, true]), ['toggle', 'next'])
 })
