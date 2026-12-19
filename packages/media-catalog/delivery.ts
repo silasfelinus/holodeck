@@ -33,6 +33,12 @@ export function parseMediaRange(header: string | undefined, size: number) {
   return { start: left, end: Math.min(right ?? size - 1, size - 1, left + MAX_MEDIA_CHUNK - 1), partial: true }
 }
 
+function utf8Text(b: Buffer) {
+  if (!b.length || b.includes(0)) return false
+  try { new TextDecoder('utf-8', { fatal: true }).decode(b, { stream: true }); return true }
+  catch { return false }
+}
+
 export function mediaMime(ext: string, b: Buffer): string | undefined {
   const ascii = (start: number, end: number) => b.toString('ascii', start, end)
   const prefix = (hex: string) => b.subarray(0, hex.length / 2).toString('hex') === hex
@@ -65,6 +71,13 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     // Binary STL has a free-form 80-byte header; reject only markup-like text.
     case '.fbx': return ascii(0, 18) === 'Kaydara FBX Binary' || /^\s*; FBX/.test(ascii(0, b.length)) ? 'model/x-fbx' : undefined
     case '.stl': return b.length >= 5 && !/^\s*</.test(ascii(0, b.length)) ? 'model/stl' : undefined
+    // Documents (indexed only after documents.ts proved the whole container).
+    // Delivered as bytes for the reader to render; never playback grants.
+    case '.pdf': return /^(?:\xef\xbb\xbf)?\s*%PDF-\d\.\d/.test(b.toString('latin1')) ? 'application/pdf' : undefined
+    case '.epub': return prefix('504b0304') && ascii(30, 38) === 'mimetype' ? 'application/epub+zip' : undefined
+    case '.cbz': return prefix('504b0304') ? 'application/vnd.comicbook+zip' : undefined
+    case '.cbr': return prefix('526172211a07') ? 'application/vnd.comicbook-rar' : undefined
+    case '.txt': case '.md': return utf8Text(b) ? (ext === '.md' ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8') : undefined
     default: return undefined
   }
 }

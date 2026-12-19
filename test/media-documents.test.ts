@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { inspectDocument, safeMemberName } from '../packages/media-catalog/documents.ts'
+import { mediaMime } from '../packages/media-catalog/delivery.ts'
 
 type Entry = { name: string; data?: string | Buffer; mode?: number; flags?: number; method?: number }
 // Minimal stored ZIP writer for synthetic fixtures (CRCs are not checked by the catalog).
@@ -149,8 +150,15 @@ test('shared catalog lists verified books and comics per granted library and den
     assert.equal(JSON.stringify(page).includes(root), false, 'no host paths')
     assert.deepEqual((await catalog.browse('1', 'books', { query: 'issue' })).items.map(item => item.name), ['Issue 1.cbz', 'Issue 2.cbr'])
     assert.equal((await catalog.browse('1', 'books', { kind: 'image' })).total, 1)
-    // A listed document ID is not a byte capability: delivery is t-034 playback.
-    await assert.rejects(catalog.readRange('1', 'books', page.items[2]!.id), /Media unavailable/)
+    // Verified documents are delivered as bounded bytes to their granted reader only.
+    const pdf = await catalog.readRange('1', 'books', page.items[2]!.id)
+    assert.equal(pdf.mime, 'application/pdf')
+    assert.equal(pdf.data.toString(), '%PDF-1.4\n')
+    assert.equal((await catalog.readRange('1', 'books', page.items[0]!.id, 'bytes=0-3')).mime, 'application/vnd.comicbook+zip')
+    assert.equal((await catalog.readRange('1', 'books', page.items[1]!.id)).mime, 'application/vnd.comicbook-rar')
+    assert.equal((await catalog.readRange('1', 'books', page.items[3]!.id)).mime, 'application/epub+zip')
+    assert.equal((await catalog.readRange('1', 'books', page.items[4]!.id)).mime, 'text/markdown; charset=utf-8')
+    await assert.rejects(catalog.readRange('2', 'books', page.items[2]!.id), /Media unavailable/)
     // Restart reuses the saved verdicts; an edited file is checked again.
     await writeFile(join(books, 'Field Guide.pdf'), 'no longer a pdf')
     const later = new Date(Date.now() + 5000)
@@ -167,4 +175,18 @@ test('shared catalog lists verified books and comics per granted library and den
     live.delete(1)
     await assert.rejects(catalog.browse('1', 'books'), /Media unavailable/)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('document delivery types follow the bytes, not the name', () => {
+  assert.equal(mediaMime('.pdf', Buffer.from('%PDF-1.7\n')), 'application/pdf')
+  assert.equal(mediaMime('.pdf', Buffer.from('<html>%PDF-1.7')), undefined)
+  assert.equal(mediaMime('.cbz', Buffer.from('504b030414', 'hex')), 'application/vnd.comicbook+zip')
+  assert.equal(mediaMime('.cbz', Buffer.from('MZ')), undefined)
+  assert.equal(mediaMime('.cbr', Buffer.from('526172211a0700', 'hex')), 'application/vnd.comicbook-rar')
+  assert.equal(mediaMime('.epub', zip([{ name: 'mimetype', data: 'application/epub+zip' }])), 'application/epub+zip')
+  assert.equal(mediaMime('.epub', zip([{ name: 'other.txt', data: 'x' }])), undefined)
+  assert.equal(mediaMime('.txt', Buffer.from('Caf\u00e9 notes', 'utf8')), 'text/plain; charset=utf-8')
+  assert.equal(mediaMime('.md', Buffer.from('# Title')), 'text/markdown; charset=utf-8')
+  assert.equal(mediaMime('.txt', Buffer.from([0x61, 0, 0x62])), undefined)
+  assert.equal(mediaMime('.txt', Buffer.from([0xff, 0xfe, 0x41])), undefined)
 })
