@@ -217,3 +217,13 @@ test('a rerun keeps custom folders and their IDs; --clear-folders drops them', a
     assert.deepEqual(JSON.parse(await readFile(join(out, 'media-config.json'), 'utf8')).roots.map(r => r.id), ['pictures'])
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
+
+
+test('guest discovery provisioning is explicit and does not include nested mature or personal roots', async () => {
+  const options = parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share',
+    '--only', 'movies,music', '--guest-browse', 'movies,music'])
+  const { config } = await buildConfig(options, async () => true)
+  assert.deepEqual(config.roots.filter(root => root.publicBrowse).map(root => root.id), ['movies', 'music'])
+  assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '7',
+    '--guest-browse', 'personal-vids']), /--guest-browse/)
+})

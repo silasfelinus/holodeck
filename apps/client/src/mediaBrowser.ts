@@ -411,7 +411,7 @@ export class MediaBrowser {
     const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
     return {
-      available,
+      available, canPlay: !!this.panel.catalogAccess(),
       library: !available ? 'Join a private room' : !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
       path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
       status: this.status.textContent ?? '',
@@ -452,7 +452,7 @@ export class MediaBrowser {
     if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
     const now = this.panel.privateNow()
     const playing = now?.kind === 'audio'
-    return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
+    return { available, canPlay: !!this.panel.catalogAccess(), music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
       shuffle: this.canShuffle(),
       title: playing ? this.nowTitle.textContent ?? '' : '', detail: playing ? this.nowDetail.textContent ?? '' : '' }
   }

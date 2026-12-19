@@ -70,8 +70,13 @@ this machine's tailnet address with `serverName` set to its tailnet name, so
 Traefik checks the real certificate. Kind Robots must also trust the name for
 Sign in with Kind Robots (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS).
 
-Everything behind the name still needs a Kind Robots admin or family sign-in,
-but it is reachable from wherever the proxy is reachable, not only the tailnet.
+Guest discovery is limited to opt-in shared listings and catalog posters;
+playback, room commands and private data still require a verified Kind Robots
+Family/Admin identity and appropriate library ACLs. For the owner's requested
+`holodeck.acrocatranch.com` host, use that exact name as `--public-host` and
+ensure the deployed Kind Robots trusted-host list includes it. Verify the
+reverse proxy route and public DNS outside Tailscale only after the protected
+media authorization checks pass. See [guest discovery](holodeck-media.md#guest-discovery-and-private-playback).
 
 ### Recovering a hand-started service (Windows)
 

@@ -9,7 +9,7 @@ import { JUKEBOX_BUTTONS, JUKEBOX_COLORS, JUKEBOX_DISPLAY, JUKEBOX_PARTS, jukebo
 import type { JukeboxAction } from './jukeboxLayout'
 import { pagePoint } from './posterWall'
 
-export type JukeboxState = { available: boolean; music: boolean; playing: boolean; running: boolean; shuffle: boolean; title: string; detail: string }
+export type JukeboxState = { available: boolean; canPlay?: boolean; music: boolean; playing: boolean; running: boolean; shuffle: boolean; title: string; detail: string }
 export type JukeboxControls = { jukeboxSnapshot(): JukeboxState; jukeboxActivate(action: JukeboxAction): void }
 type Ctx = CanvasRenderingContext2D
 
@@ -121,6 +121,7 @@ export class Jukebox {
   private enabled(action: JukeboxAction) {
     const state = this.state
     if (!state?.available || !state.music) return false
+    if (state.canPlay === false) return action === 'browse'
     if (action === 'shuffle') return state.shuffle
     return action === 'browse' || action === 'toggle' || state.playing
   }
@@ -138,7 +139,7 @@ export class Jukebox {
     const title = !state.available ? 'Join a private room' : !state.music ? 'No music library' : state.playing ? state.title : 'Pick some music'
     ctx.fillText(fit(ctx, title, width - 60), width / 2, 140)
     ctx.fillStyle = '#d8c7a6'; ctx.font = '500 36px system-ui, sans-serif'
-    ctx.fillText(fit(ctx, state.playing ? state.detail : state.available && state.music ? 'Browse opens your music on the poster wall' : '', width - 60), width / 2, 220)
+    ctx.fillText(fit(ctx, state.playing ? state.detail : state.available && state.music ? state.canPlay === false ? 'Browse music · sign in to play' : 'Browse opens your music on the poster wall' : '', width - 60), width / 2, 220)
     const labels: Record<JukeboxAction, string> = { previous: '⏮', toggle: state.playing && state.running ? '⏸' : '▶', next: '⏭', stop: '■', browse: 'Browse music', shuffle: 'Shuffle play' }
     for (const action of Object.keys(JUKEBOX_BUTTONS) as JukeboxAction[]) {
       const rect = JUKEBOX_BUTTONS[action], on = this.enabled(action), down = this.pressed?.action === action

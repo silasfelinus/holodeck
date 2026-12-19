@@ -61,7 +61,7 @@ export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib
   TransportAction | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
-  available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
+  available: boolean; canPlay?: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }

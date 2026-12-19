@@ -561,7 +561,12 @@ async function start() {
     voice.setAvailable(state === 'connected')
     if (state === 'connected') void refreshSorter()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect() }
+    if (state === 'denied' || state === 'disconnected') {
+      music.disconnect(); sharedMedia.disconnect()
+      // Remove account listings and cached artwork immediately on disconnect.
+      mediaBrowser.setAvailable(false)
+      mediaBrowserScope = ''; mediaBrowserBearer = undefined
+    }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
