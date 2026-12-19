@@ -18,9 +18,13 @@ that room's authoritative scene.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).
-  - Media Room fires a cancelable `holodeck:enter-room` window event so the room
-    access work can take VR entry over. Unhandled, it leaves VR if needed and
-    opens the Join a room drawer.
+  - Media Room uses the private room you just left when returning from the same
+    tab, and obtains a fresh authorized room ticket. Without that same-tab
+    session, it opens the Join a room drawer for sign-in (leaving XR first).
+    In the private room, select the **Return to Hub** sign above the cinema with
+    an XR controller, or use the matching desktop header button. Returning and
+    re-entering with a valid session do not close the headset session. Reloading
+    the page or explicitly choosing **Leave room** discards the return session.
   - Cube World leaves VR if needed and opens Cube World on this page; its own
     Enter VR button takes it back into the headset.
   - Arcade Hall, Space Couch, Tarot Room and Hub Styles leave VR if needed and
@@ -28,7 +32,8 @@ that room's authoritative scene.
     `tarot`, `nexus`). Those previews are still flat authoring pages.
 - **Unchanged:** the spawn pose and reset, the teleport floor mesh
   (`walkable-floor`, now the octagonal floor), the Mushroom Throne and private 3D
-  viewer positions, and every shared-room behaviour.
+  viewer positions, and server-side room access and permissions.
 
-Not verified on a physical headset. The browser smoke covers the local scene,
-movement and reset, and the emulated Quest session; it does not open doorways.
+Physical headset alignment and comfort still require a playtest. The browser
+smoke exercises flat hub re-entry and emulated Quest controller travel via the
+in-room sign and the Media Room portal.

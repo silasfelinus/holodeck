@@ -52,7 +52,8 @@ import type { PlayerAppearance } from '../../../packages/scene-protocol/player-a
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
-import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES } from './launchHubLayout'
+import { ReturnToHubSign } from './returnToHub'
+import { HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES } from './launchHubLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -354,6 +355,10 @@ async function start() {
   })
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
+  let applyXRSpawn: (() => void) | undefined
+  let openingFromHub = false
+  let startingRoom = false
+  let roomAccess: { service: string; roomId: string; bearer: string } | undefined
   let heldMove = 0
   let resetPending = false
   let resetCount = 0
@@ -377,6 +382,7 @@ async function start() {
       rotation(pose.rotation).toRotationMatrix(matrix)
       camera.setTarget(camera.position.add(Vector3.TransformNormal(new Vector3(0, 0, 1), matrix)))
     }
+    if (immersive) applyXRSpawn?.()
   }
   let characterIdentityCheck = 0
   let characterLabel: { objectId: string; name: string } | undefined
@@ -447,7 +453,7 @@ async function start() {
       toolkit.clearPrivateNotes()
       chatInput.disabled = chatSend.disabled = true
       chatStatus.textContent = 'Join a private room to chat'
-      if (sharedMode) exitImmersive?.()
+      if (sharedMode && !openingFromHub) exitImmersive?.()
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
       heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
@@ -515,7 +521,11 @@ async function start() {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
     objectSelect.disabled = objectSelect.options.length === 1
-    if (first) spawn(data.spawn)
+    if (first) {
+      openingFromHub = false
+      hubStatus.textContent = ''
+      spawn(data.spawn)
+    }
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' placeholders'
@@ -542,6 +552,9 @@ async function start() {
     if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
+  const returnSign = new ReturnToHubSign(scene, returnToHub)
+  const hubButton = element<HTMLButtonElement>('return-to-hub')
+  const mediaDoorButton = element<HTMLButtonElement>('open-media-room')
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
   const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
@@ -564,6 +577,21 @@ async function start() {
     }
     status.textContent = labels[state]
     leave.disabled = !sharedMode
+    hubButton.hidden = !sharedMode
+    mediaDoorButton.hidden = sharedMode
+    canvas.dataset.destination = sharedMode ? 'shared-room' : 'launch-hub'
+    if (state === 'denied' && openingFromHub) {
+      roomAccess = undefined
+      returnToHub()
+      hubStatus.textContent = 'Media Room access changed. Sign in again to enter.'
+    } else if (state === 'denied') roomAccess = undefined
+    if (state === 'disconnected' && openingFromHub && !startingRoom) {
+      queueMicrotask(() => {
+        if (!openingFromHub) return
+        returnToHub()
+        hubStatus.textContent = 'Could not reopen the Media Room. Sign in to try again.'
+      })
+    }
     if (state !== 'connected') {
       cubeAuthorized = false
       cubeCheck++
@@ -710,20 +738,25 @@ async function start() {
     })
     if (active) { connection.stopCharacterWalk(); camera.detachControl() }
     else camera.attachControl(canvas, true)
+    hubButton.disabled = mediaDoorButton.disabled = active
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
+    if (!immersive && !cubeArena.active && returnSign.pick(info.pickInfo)) return
     if (cubeArena.active || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
-  function joinRoom(service: string, roomId: string, bearer: string) {
+  function joinRoom(service: string, roomId: string, bearer: string, fromHub = false) {
     if (cubeArena.active) return
     sharedMode = true
+    openingFromHub = fromHub
+    roomAccess = { service, roomId, bearer }
+    startingRoom = true
     cubeArena.updateAvailability()
     try {
       connection.connect(service, roomId, bearer)
@@ -732,10 +765,12 @@ async function start() {
       rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
+      openingFromHub = false
+      roomAccess = undefined
       cubeArena.updateAvailability()
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
-    }
+    } finally { startingRoom = false }
   }
   joinForm.addEventListener('submit', event => {
     event.preventDefault()
@@ -808,13 +843,16 @@ async function start() {
       else offerRooms(rooms)
     }, () => { signInStatus.textContent = 'Could not reach the room service. Check its address.' })
   })
-  leave.addEventListener('click', () => {
-    cubeAuthorized = false
-    cubeArena.updateAvailability()
+  function returnToHub(keepAccess = true) {
+    if (cubeArena.active || !sharedMode) return
+    if (!keepAccess || !current) roomAccess = undefined
     sharedMode = false
+    openingFromHub = false
     connection.disconnect()
-    cubeArena.updateAvailability()
-  })
+    hubStatus.textContent = roomAccess ? 'Back at the hub. The Media Room door rejoins your room.' : 'Back at the hub.'
+  }
+  leave.addEventListener('click', () => returnToHub(false))
+  hubButton.addEventListener('click', () => returnToHub())
   comfort.addEventListener('change', () => {
     camera.speed = comfort.value === 'gentle' ? 0.12 : 0.22
   })
@@ -853,17 +891,20 @@ async function start() {
   // Launch hub portals. Rooms that are not in VR yet leave VR first, as the
   // Art Sorter launch does; nothing here changes room access or credentials.
   const hubStatus = element('hub-status')
+  mediaDoorButton.addEventListener('click', () => { void enterHubDestination(HUB_DESTINATIONS[0]) })
   async function enterHubDestination(destination: HubDestination) {
     if (sharedMode || cubeArena.active) return
     canvas.dataset.hubDestination = destination.id
     if (destination.mode === 'soon') return
     if (destination.mode === 'room') {
-      // The media room's VR entry belongs to the room-access work; a listener
-      // that handles this event calls preventDefault() and takes over.
-      const handled = !window.dispatchEvent(new CustomEvent('holodeck:enter-room', {
-        cancelable: true, detail: { destination: destination.id },
-      }))
-      if (handled) return
+      // Returning from a room keeps only the same-tab credentials. Re-entry
+      // still obtains a fresh ticket from the room service with the same room ID.
+      if (roomAccess) {
+        const { service, roomId, bearer } = roomAccess
+        hubStatus.textContent = 'Opening the Media Room…'
+        joinRoom(service, roomId, bearer, true)
+        return
+      }
       if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
         hubStatus.textContent = 'Could not leave VR to open the Media Room'
         return
@@ -927,6 +968,7 @@ async function start() {
     cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
+    returnSign.update(cubeArena.active ? undefined : current?.scene.spawn)
     hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
     scene.render()
     if (current) {
@@ -954,6 +996,7 @@ async function start() {
   }, 1000)
   status.textContent = 'Local scene · not connected'
   window.addEventListener('pagehide', () => {
+    roomAccess = undefined
     window.clearInterval(counter)
     window.removeEventListener('resize', resize)
     connection.disconnect()
@@ -961,6 +1004,7 @@ async function start() {
     cinema.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    returnSign.dispose()
     engine.dispose()
   }, { once: true })
 
@@ -1030,6 +1074,7 @@ async function start() {
         ray.length = 20
         if (tablet.select(controller, ray)) return
         if (!sharedMode && hub.pickRay(ray)) return
+        if (current && returnSign.pickRay(ray)) return
         if (!current) return
         handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
       }
@@ -1065,6 +1110,7 @@ async function start() {
       }
       return result
     }
+    applyXRSpawn = () => xr.baseExperience.camera.setTransformationFromNonVRCamera(camera)
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }

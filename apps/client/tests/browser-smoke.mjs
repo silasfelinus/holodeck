@@ -377,6 +377,17 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
+  await page.locator('#return-to-hub').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.destination === 'launch-hub' &&
+    !document.querySelector('#world')?.dataset.roomRevision)
+  assert.equal(await page.locator('#room-title').textContent(), 'Kind Robots launch hub')
+  assert.equal(await page.locator('#return-to-hub').isVisible(), false)
+  assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }).includes('mock.jwt.owner')), false)
+  await page.locator('#open-media-room').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '1')
+  assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
+  assert.equal(await page.locator('#open-media-room').isVisible(), false)
+  console.log('PASS flat hub return and private room re-entry with a fresh ticket')
   await page.locator('#tool-art-collections summary').click()
   await page.locator('#tool-art-refresh').click()
   await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
@@ -1185,6 +1196,37 @@ try {
   assert.equal(await xrPage.locator('#world').getAttribute('data-equipment-style'), 'storybook-cottage')
   assert.equal(await page.locator('#world').getAttribute('data-equipment-style'), 'kind-robots-nexus')
   const xrEnter = xrPage.locator('#enter')
+  // Aim at the Return to Hub sign above the cinema, then at the Media Room
+  // door. A private room exit/re-entry must keep the same immersive session.
+  const selectForwardAt = async (y, z) => {
+    await xrPage.evaluate(async ({ y, z }) => {
+      const device = window.__holodeckTestDevice
+      const controller = device.controllers.right
+      const data = document.querySelector('#world').dataset
+      controller.position.set(device.position.x - Number(data.xrPoseX),
+        device.position.y + y - Number(data.xrPoseY), device.position.z - z + Number(data.xrPoseZ))
+      controller.quaternion.set(0, 0, 0, 1)
+      await new Promise(resolve => setTimeout(resolve, 250))
+      controller.updateButtonValue('trigger', 1)
+      await new Promise(resolve => setTimeout(resolve, 250))
+      controller.updateButtonValue('trigger', 0)
+    }, { y, z })
+  }
+  await xrEnter.click()
+  await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR' &&
+    Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
+  await xrPage.evaluate(() => { window.__hubTravelSession = window.__holodeckTestSession })
+  await selectForwardAt(3.13, -1)
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.destination === 'launch-hub' &&
+    !document.querySelector('#world')?.dataset.roomRevision)
+  await xrPage.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.xrPoseZ) + 6) < 1.5)
+  await selectForwardAt(1.5, 5)
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '2')
+  assert.equal(await xrEnter.textContent(), 'Exit VR')
+  assert.equal(await xrPage.evaluate(() => window.__hubTravelSession === window.__holodeckTestSession), true)
+  await xrEnter.click()
+  await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
+  console.log('PASS Quest 2 controller exit and re-entry preserve the same XR session')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   for (let cycle = 0; cycle < 2; cycle++) {
