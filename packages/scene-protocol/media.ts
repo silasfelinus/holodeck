@@ -19,6 +19,8 @@ export type MediaCommand =
   | { type: 'media-control'; sessionId: string; revision: number; action: 'play' | 'pause' | 'stop' }
   | { type: 'media-control'; sessionId: string; revision: number; action: 'seek'; position: number }
   | { type: 'media-control'; sessionId: string; revision: number; action: 'transfer'; peerId: string }
+  // Shared slideshow: the host shows another photo from the same library.
+  | { type: 'media-control'; sessionId: string; revision: number; action: 'show'; item: MediaSelection }
 
 function exact(value: unknown, fields: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -63,11 +65,13 @@ export function parseMediaCommand(value: unknown): MediaCommand {
     const fields = ['type', 'sessionId', 'revision', 'action']
     if (action === 'seek') fields.push('position')
     else if (action === 'transfer') fields.push('peerId')
+    else if (action === 'show') fields.push('item')
     else if (action !== 'play' && action !== 'pause' && action !== 'stop') fail('invalid', 'Invalid media action')
     const row = exact(value, fields)
     const base = { type, sessionId: match(row.sessionId, identifier), revision: integer(row.revision) } as const
     if (action === 'seek') return { ...base, action, position: position(row.position) }
     if (action === 'transfer') return { ...base, action, peerId: match(row.peerId, identifier) }
+    if (action === 'show') return { ...base, action, item: parseMediaSelection(row.item) }
     if (action === 'play' || action === 'pause' || action === 'stop') return { ...base, action }
   }
   return fail('invalid', 'Unknown media command')

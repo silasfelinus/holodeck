@@ -726,6 +726,29 @@ try {
   await xrPage.locator('#shared-media-slide-auto').click()
   await xrPage.locator('#shared-media-leave').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  // Shared slideshow: the host steps photos, the joined guest follows, and the
+  // guest's grant for the previous photo ends with the step.
+  await page.locator('#shared-media-library').selectOption('photos')
+  await page.locator('#shared-media-kind').selectOption('image')
+  await page.waitForFunction(() => document.querySelector('#shared-media-item')?.options.length === 3)
+  await page.locator('#shared-media-item').selectOption({ index: 1 })
+  await page.locator('#shared-media-create').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-join')?.disabled)
+  await xrPage.locator('#shared-media-join').click()
+  const photoShown = url => { const img = document.querySelector('#shared-media-image'); const src = img?.getAttribute('src')
+    return !!src && src !== url && !img.hidden && img.complete && img.naturalWidth > 0 }
+  await xrPage.waitForFunction(photoShown, null)
+  await page.waitForFunction(() => !document.querySelector('#shared-media-slide-next')?.disabled)
+  assert.equal(await xrPage.locator('#shared-media-slide-next').isDisabled(), true)
+  const guestFirst = await xrPage.locator('#shared-media-image').getAttribute('src')
+  await page.locator('#shared-media-slide-next').click()
+  await xrPage.waitForFunction(photoShown, guestFirst)
+  assert.equal(await xrPage.evaluate(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status, guestFirst), 403)
+  await page.waitForFunction(() => /^Shared photo 2 \/ 2/.test(document.querySelector('#shared-media-slide-status')?.textContent ?? '') &&
+    !document.querySelector('#shared-media-slide-next')?.disabled)
+  await page.locator('#shared-media-leave').click()
+  await xrPage.waitForFunction(() => !document.querySelector('#shared-media-image')?.hasAttribute('src'))
+  console.log('PASS shared photo slideshow follows the host and ends the previous grant')
   for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
   console.log('PASS two-client decoded video, private photo slideshow and grant isolation')
 

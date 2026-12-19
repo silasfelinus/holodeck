@@ -323,10 +323,15 @@ export function createRoomService(options: Options) {
     if (!media || media.state.sessionId !== sessionId || !media.members.has(peerId)) return
     const membership = media.membership.get(peerId)
     if (!membership) return
+    // A grant covers only the photo or video shown when it was issued: a
+    // slideshow step ends every grant for the previous photo.
+    const { libraryId, itemId } = media.state.item
+    const version = media.version.version
     const valid = () => !peer.closed && peer.session === session && session.until > Date.now() &&
       sharedMedia.get(session.roomId) === media && media.members.has(peerId) &&
       media.membership.get(peerId) === membership &&
-      media.state.sessionId === sessionId
+      media.state.sessionId === sessionId && media.state.item.libraryId === libraryId &&
+      media.state.item.itemId === itemId && media.version.version === version
     const authorize = async () => valid() && await mediaAuthorized(peer, media) && valid()
     if (!await authorize()) return
     return { ...media.state.item, version: media.version.version, valid, authorize }
@@ -430,6 +435,19 @@ export function createRoomService(options: Options) {
       const target = roomPeers(roomId).find(p => p.id === cmd.peerId)
       if (!target || !media.members.has(target.id) || !await mediaAuthorized(target, media, true))
         return fail('forbidden', 'Transfer requires an authorized opted-in editor')
+    }
+    if (cmd.action === 'show') {
+      if (media.state.kind !== 'image') return fail('invalid', 'Only photo sessions change photos')
+      let result
+      try { result = await options.media.readRange(session.bearer, cmd.item.libraryId, cmd.item.itemId,
+        'bytes=0-0', session.actor.id) }
+      catch { return fail('forbidden', 'Media unavailable') }
+      if (peer.closed || peer.session !== session || sharedMedia.get(roomId) !== media) return
+      sharedMedia.show(media, peer.id, cmd, { version: result.version, mime: result.mime, size: result.size }, Date.now())
+      // Revalidates every member against the new photo; anyone without access
+      // to it leaves the session rather than keeping the previous photo.
+      await mediaPublish(roomId, media)
+      return
     }
     if (!sharedMedia.control(media, peer.id, cmd, Date.now())) mediaEnd(roomId, media)
     else await mediaPublish(roomId, media)

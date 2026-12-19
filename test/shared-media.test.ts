@@ -54,3 +54,37 @@ test('transfer roster validates bounded identifiers, revision and exact fields',
   assert.throws(() => parseMediaEvent({ ...event, revision: 0 }))
   assert.throws(() => parseMediaEvent({ ...event, options: Array(128).fill(event.options[0]) }))
 })
+test('shared slideshow: only the host shows another photo from the same library', () => {
+  const roomId = '13d1ce24-2894-4fb7-a527-858a63c613fc'
+  const host = '1'.repeat(32), guest = '2'.repeat(32)
+  const sessionId = 'c'.repeat(32)
+  const next = { libraryId: 'photos', itemId: 'd'.repeat(64) }
+  assert.deepEqual(parseMediaCommand({ type: 'media-control', sessionId, revision: 2, action: 'show', item: next }),
+    { type: 'media-control', sessionId, revision: 2, action: 'show', item: next })
+  for (const bad of [
+    { type: 'media-control', sessionId, revision: 2, action: 'show' },
+    { type: 'media-control', sessionId, revision: 2, action: 'show', item: { ...next, path: '/x' } },
+    { type: 'media-control', sessionId, revision: 2, action: 'show', item: next, peerId: host },
+  ]) assert.throws(() => parseMediaCommand(bad))
+  const rooms = new SharedMediaRooms()
+  const photo = { version: 'b'.repeat(64), size: 20, mime: 'image/png' }
+  const session = rooms.create(roomId, host, { libraryId: 'photos', itemId: 'a'.repeat(64) }, photo, 1000)
+  rooms.join(session, guest)
+  const show = (peer: string, item: typeof next, revision = session.state.revision, version = { ...photo, version: 'e'.repeat(64) }) =>
+    rooms.show(session, peer, { type: 'media-control', sessionId: session.state.sessionId, revision, action: 'show', item }, version, 2000)
+  assert.throws(() => show(guest, next), /host/)
+  assert.throws(() => show(host, next, 9), /revision/)
+  assert.throws(() => show(host, { libraryId: 'music', itemId: next.itemId }), /one library/)
+  assert.throws(() => show(host, next, session.state.revision, { ...photo, mime: 'video/webm' }))
+  assert.throws(() => rooms.control(session, host, { type: 'media-control', sessionId: session.state.sessionId,
+    revision: session.state.revision, action: 'show', item: next }, 2000))
+  show(host, next)
+  assert.deepEqual(session.state.item, next)
+  assert.equal(session.state.revision, 2)
+  assert.equal(session.version.version, 'e'.repeat(64))
+  assert.deepEqual(parseSharedMediaState(session.state), session.state)
+  const video = rooms.create('23d1ce24-2894-4fb7-a527-858a63c613fc', host, { libraryId: 'films', itemId: 'a'.repeat(64) },
+    { ...photo, mime: 'video/webm' }, 1000)
+  assert.throws(() => rooms.show(video, host, { type: 'media-control', sessionId: video.state.sessionId, revision: 1,
+    action: 'show', item: { libraryId: 'films', itemId: next.itemId } }, photo, 2000), /photo sessions/)
+})
