@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -147,6 +148,19 @@ export function sessionToken(text) {
   return /[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/.exec(String(text))?.[0] ?? null
 }
 
+// Some SSH terminals deliver a paste only to an ordinary line prompt. The line is wiped once read.
+function erased(question) {
+  return new Promise(done => {
+    const reader = createInterface({ input: process.stdin, output: process.stdout })
+    reader.question(question, text => {
+      reader.close()
+      const rows = Math.ceil((question.length + text.length + 1) / (process.stdout.columns || 80)) + 1
+      process.stdout.write('\x1b[1A\x1b[2K'.repeat(rows) + '\r')
+      done(text)
+    })
+  })
+}
+
 function hidden(question) {
   return new Promise((done, fail) => {
     const input = process.stdin
@@ -170,9 +184,10 @@ async function room(options) {
   const state = JSON.parse(await readFile(join(options.media, 'holodeck-up.json'), 'utf8').catch(() => { throw new Error('Run "up" first') }))
   if (state.roomId) { console.log('Room already created.\n  Trusted room service: ' + state.room + '\n  Room UUID:            ' + state.roomId + '\n  Open:                 ' + state.client); return }
   console.log('Your Kind Robots session token: sign in at kindrobots.org, open the browser console and run  copy(localStorage.token)')
-  const pasted = await hidden('Paste the token (hidden), then Enter: ')
+  let pasted = await hidden('Paste the token (hidden), then Enter: ')
+  if (!pasted.trim()) pasted = await erased('Nothing arrived that way. Paste it here (it shows, then is wiped from the screen on Enter): ')
   const token = sessionToken(pasted)
-  if (!token) throw new Error(pasted.trim() ? 'That does not look like a Kind Robots session token (' + pasted.trim().length + ' characters arrived; a token is a few hundred). If the browser console printed null for  localStorage.token  the page is not signed in.' : 'Nothing arrived. Paste with right-click or Ctrl+Shift+V in this terminal, then press Enter.')
+  if (!token) throw new Error(pasted.trim() ? 'That does not look like a Kind Robots session token (' + pasted.trim().length + ' characters arrived; a token is a few hundred). If the browser console printed null for  localStorage.token  the page is not signed in.' : 'Nothing arrived either way.')
   const kr = async path => {
     const res = await fetch(KR + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) })
     const body = res.ok ? await res.json().catch(() => null) : null
