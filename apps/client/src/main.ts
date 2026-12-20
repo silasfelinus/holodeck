@@ -1,5 +1,6 @@
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
+import { CompanionFigures } from './companionFigures'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -636,7 +637,7 @@ async function start() {
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop() }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
     else music.setAvailable(state === 'connected')
@@ -666,7 +667,16 @@ async function start() {
     })
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
-  })
+  }, connection.companions)
+  // Serendipity (and Sabrina, for mature-allowed accounts) in their saved
+  // looks; the owner dresses them in the avatar maker.
+  const companionFigures = new CompanionFigures(scene)
+  const showCompanions = () => {
+    companionFigures.update(connection.companions.companions())
+    canvas.dataset.companions = companionFigures.present().join(',')
+  }
+  connection.companions.listen(showCompanions)
+  showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
