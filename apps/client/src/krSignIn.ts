@@ -203,3 +203,28 @@ export function forgetSession(store: (Store & Partial<Pick<Storage, 'removeItem'
 export function sessionRefused(error: unknown): boolean {
   return error instanceof Error && /\((401|403)\)$/.test(error.message)
 }
+
+// Google sign-in: Google only returns to kindrobots.org, and its pages cut a
+// popup's link to its opener, so this window goes to Kind Robots and comes
+// back with the session in the fragment (#kr-session=…&state=…). The state is
+// a fresh nonce kept in this tab only; a fragment without the matching state
+// is ignored.
+const STATE_KEY = 'holodeck:kr-return-state'
+type TabStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+export function googleSignInUrl(tab: TabStore | undefined, pageOrigin: string, origin = KR_ORIGIN): string {
+  const state = makeNonce()
+  try { tab?.setItem(STATE_KEY, state) } catch { /* no tab storage: the return is ignored */ }
+  return origin + '/holodeck/connect?' + new URLSearchParams({ return: pageOrigin, state, via: 'google' }).toString()
+}
+
+/** The session a Kind Robots redirect brought back, if its state is ours. Consumes the state. */
+export function readReturnedSession(hash: string, tab: TabStore | undefined): string | null {
+  if (!hash.startsWith('#') || !hash.includes('kr-session=')) return null
+  const params = new URLSearchParams(hash.slice(1))
+  let expected: string | null = null
+  try { expected = tab?.getItem(STATE_KEY) ?? null; tab?.removeItem(STATE_KEY) } catch { /* nothing kept */ }
+  const token = params.get('kr-session') ?? ''
+  if (!expected || params.get('state') !== expected || token.length > 8192 || !JWT.test(token)) return null
+  return token
+}

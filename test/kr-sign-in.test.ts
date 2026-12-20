@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultEndpoint, ensureRoom, forgetSession, LoginError, loginWithPassword, rememberSession, rememberedSession, sessionRefused, listRooms, roomsForSignIn, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
+import { defaultEndpoint, ensureRoom, googleSignInUrl, readReturnedSession, forgetSession, LoginError, loginWithPassword, rememberSession, rememberedSession, sessionRefused, listRooms, roomsForSignIn, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
   requestKindRobotsSession, SignInError } from '../apps/client/src/krSignIn.ts'
 
 const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
@@ -147,4 +147,22 @@ test('direct sign-in posts to the page login route and keeps only the session on
   assert.equal(sessionRefused(new Error('Room list refused (403)')), true)
   assert.equal(sessionRefused(new Error('Room list refused (503)')), false)
   assert.equal(sessionRefused(new TypeError('fetch failed')), false)
+})
+
+test('Google sign-in goes to Kind Robots and accepts only its own returned state', () => {
+  const tab = new Map<string, string>()
+  const store = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v), removeItem: (k: string) => void tab.delete(k) }
+  const url = new URL(googleSignInUrl(store, 'https://holodeck.kindrobots.org'))
+  assert.equal(url.origin + url.pathname, 'https://kindrobots.org/holodeck/connect')
+  assert.equal(url.searchParams.get('return'), 'https://holodeck.kindrobots.org')
+  assert.equal(url.searchParams.get('via'), 'google')
+  const state = url.searchParams.get('state')!
+  assert.match(state, /^[0-9a-f]{36}$/)
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=wrong', store), null, 'a foreign state is refused')
+  assert.equal(tab.size, 0, 'the state is used once')
+  googleSignInUrl(store, 'https://h.example')
+  const fresh = [...tab.values()][0]!
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=' + fresh, store), JWT)
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=' + fresh, store), null, 'no replay')
+  assert.equal(readReturnedSession('#other=1', store), null)
 })
