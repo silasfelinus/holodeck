@@ -100,6 +100,7 @@ export class MediaBrowser {
   private libraries: Library[] = []
   private view?: View
   private epoch = 0
+  private folderLoad?: AbortController
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
   private names = new Map<string, string>()
   private videos = new Map<string, Video>()
@@ -159,7 +160,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.advanceNavigation(); this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -179,11 +180,17 @@ export class MediaBrowser {
     this.launcher.setAttribute('aria-expanded', 'false')
   }
 
-  private async get(path: string) {
+  private advanceNavigation() {
+    this.folderLoad?.abort()
+    return ++this.epoch
+  }
+
+  private async get(path: string, signal?: AbortSignal) {
     const access = this.panel.catalogAccess()
     if (!access) throw Error('No session')
     const res = await fetch(access.origin + path, { headers: { Authorization: 'Bearer ' + access.bearer },
-      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
+      credentials: 'omit', cache: 'no-store', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) })
     if (res.status === 409) throw Object.assign(Error('changed'), { changed: true })
     if (res.status === 503 && (await res.json().catch(() => ({}))).error === 'indexing') throw Object.assign(Error('indexing'), { indexing: true })
     if (!res.ok) throw Error('Media unavailable')
@@ -196,7 +203,7 @@ export class MediaBrowser {
   }
 
   private async fetchLibraries() {
-    const epoch = ++this.epoch
+    const epoch = this.advanceNavigation()
     this.say('Opening your libraries…')
     try {
       const data = await this.get('/media/libraries')
@@ -215,7 +222,7 @@ export class MediaBrowser {
   }
 
   private async openLibrary(library: Library) {
-    const epoch = ++this.epoch
+    const epoch = this.advanceNavigation()
     this.view = { library, trail: [], folders: [], items: [], query: '' }
     this.search.value = ''
     this.render(); this.say('Loading ' + library.label + '…')
@@ -228,8 +235,11 @@ export class MediaBrowser {
     } catch (error) { if (epoch === this.epoch) this.failed(error) }
   }
 
-  private async openFolder(library: Library, trail: Crumb[], epoch = ++this.epoch) {
+  private async openFolder(library: Library, trail: Crumb[], epoch = this.advanceNavigation()) {
     const folder = trail[trail.length - 1]!
+    const controller = new AbortController()
+    this.folderLoad?.abort()
+    this.folderLoad = controller
     this.say('Loading ' + folder.name + '…')
     try {
       const folders: Folder[] = [], items: Item[] = []
@@ -237,33 +247,59 @@ export class MediaBrowser {
       const flat = library.layout === 'films' && trail.length > 1
       const limit = flat ? MAX_FILMS : MAX_ENTRIES
       let revision: string | undefined
-      for (let offset: number | null = 0; offset !== null && folders.length < MAX_ENTRIES;) {
-        const params = new URLSearchParams({ parentId: folder.id, offset: String(offset), limit: String(PAGE) })
+      let folderOffset: number | null = 0, itemOffset: number | null = 0
+      let first = true
+      const page = (kind: 'folders' | 'items', offset: number) => {
+        const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE) })
+        if (kind === 'folders') params.set('parentId', folder.id)
+        else { params.set('folderId', folder.id); params.set('recursive', String(flat)) }
         if (revision) params.set('revision', revision)
-        const data = await this.get('/media/libraries/' + library.id + '/folders?' + params)
-        if (epoch !== this.epoch) return
-        if (!opaque.test(data.revision)) throw Error('Invalid catalog')
-        revision = data.revision
-        for (const row of Array.isArray(data.folders) ? data.folders : [])
-          if (row && opaque.test(row.id) && typeof row.name === 'string' && !(flat && row.poster === true))
-            folders.push({ id: row.id, name: row.name, parentId: row.parentId ?? null, poster: row.poster === true })
-        offset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
+        return this.get('/media/libraries/' + library.id + '/' + kind + '?' + params, controller.signal)
       }
-      for (let offset: number | null = 0; offset !== null && items.length < limit;) {
-        const params = new URLSearchParams({ folderId: folder.id, recursive: String(flat), offset: String(offset), limit: String(PAGE) })
-        if (revision) params.set('revision', revision)
-        const data = await this.get('/media/libraries/' + library.id + '/items?' + params)
-        if (epoch !== this.epoch) return
-        revision = data.revision
-        for (const row of Array.isArray(data.items) ? data.items : []) this.accept(row, items)
-        offset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
+      const next = (data: { nextOffset?: number }, offset: number) =>
+        Number.isSafeInteger(data.nextOffset) && data.nextOffset! > offset ? data.nextOffset! : null
+      while (folderOffset !== null || itemOffset !== null) {
+        const [folderPage, itemPage] = await Promise.all([
+          folderOffset === null ? undefined : page('folders', folderOffset),
+          itemOffset === null ? undefined : page('items', itemOffset),
+        ])
+        if (epoch !== this.epoch || controller.signal.aborted) return
+        for (const data of [folderPage, itemPage]) if (data) {
+          if (!opaque.test(data.revision)) throw Error('Invalid catalog')
+          if (revision && revision !== data.revision) throw Object.assign(Error('changed'), { changed: true })
+          revision = data.revision
+        }
+        if (folderPage && folderOffset !== null) {
+          for (const row of Array.isArray(folderPage.folders) ? folderPage.folders : [])
+            if (row && opaque.test(row.id) && typeof row.name === 'string' && !(flat && row.poster === true))
+              folders.push({ id: row.id, name: row.name, parentId: row.parentId ?? null, poster: row.poster === true })
+          folderOffset = folders.length < MAX_ENTRIES ? next(folderPage, folderOffset) : null
+        }
+        if (itemPage && itemOffset !== null) {
+          for (const row of Array.isArray(itemPage.items) ? itemPage.items : []) this.accept(row, items)
+          itemOffset = items.length < limit ? next(itemPage, itemOffset) : null
+        }
+        // Display the first results immediately; batch the remaining bounded
+        // pages into a final update, avoiding repeated texture/DOM churn.
+        if (first || (folderOffset === null && itemOffset === null)) {
+          const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+          const order = (item: Item) => item.kind === 'video' ? videoTitle(item.name, item.video).title.replace(/^(the|a|an)\s+/i, '') : item.name
+          const orderedItems = [...items].sort((a, b) => order(a).localeCompare(order(b), undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name))
+          const previous = this.view, scroll = this.grid.scrollTop
+          this.view = { library, trail, folders: orderedFolders, items: orderedItems, query: '', revision }
+          if (!first) for (const pager of [this.tabletPager, this.wallPager]) if (pager.view === previous) pager.view = this.view
+          this.render()
+          if (!first) this.grid.scrollTop = scroll
+          if (folderOffset !== null || itemOffset !== null) this.say('Showing first results · loading more…')
+          first = false
+        }
       }
-      folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
-      const order = (item: Item) => item.kind === 'video' ? videoTitle(item.name, item.video).title.replace(/^(the|a|an)\s+/i, '') : item.name
-      items.sort((a, b) => order(a).localeCompare(order(b), undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name))
-      this.view = { library, trail, folders, items, query: '', revision }
-      this.render()
-    } catch (error) { if (epoch === this.epoch) this.failed(error) }
+    } catch (error) {
+      if (epoch === this.epoch && !controller.signal.aborted) this.failed(error)
+    } finally {
+      if (this.folderLoad === controller) this.folderLoad = undefined
+      controller.abort()
+    }
   }
 
   private async runSearch() {
@@ -272,7 +308,7 @@ export class MediaBrowser {
     const library = view && 'library' in view ? view.library : this.libraries[0]
     if (!library) return
     if (!query) { await this.openLibrary(library); return }
-    const epoch = ++this.epoch
+    const epoch = this.advanceNavigation()
     this.say('Searching ' + library.label + '…')
     try {
       const items: Item[] = []
@@ -389,7 +425,7 @@ export class MediaBrowser {
     const words: Record<string, string> = { video: 'video', audio: 'music', image: 'photos', model: '3D' }
     return [
       { label: 'Recent', detail: 'last opened', kind: 'folder', hue: posterHue('recent'),
-        open: () => { this.epoch++; this.view = { recent: true }; this.render() } },
+        open: () => { this.advanceNavigation(); this.view = { recent: true }; this.render() } },
       ...this.libraries.map(library => ({
         label: library.label, detail: library.kinds.map(kind => words[kind]).filter(Boolean).join(' · '),
         kind: 'folder' as const, hue: posterHue(library.id), open: () => void this.openLibrary(library),
@@ -445,7 +481,7 @@ export class MediaBrowser {
       const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
       const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
       const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
-      if (next === 'recent') { this.epoch++; this.view = { recent: true }; this.render() }
+      if (next === 'recent') { this.advanceNavigation(); this.view = { recent: true }; this.render() }
       else if (next) void this.openLibrary(next)
     } else if (action === 'lib-up') {
       if (shelves || !view) return
@@ -507,7 +543,7 @@ export class MediaBrowser {
       button.type = 'button'
       button.setAttribute('aria-pressed', String(tab.id === active))
       button.addEventListener('click', () => {
-        if (tab.id === 'recent') { this.epoch++; this.view = { recent: true }; this.search.value = ''; this.render() }
+        if (tab.id === 'recent') { this.advanceNavigation(); this.view = { recent: true }; this.search.value = ''; this.render() }
         else void this.openLibrary(tab as Library)
       })
       return button
