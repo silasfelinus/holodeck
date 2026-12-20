@@ -135,6 +135,9 @@ try {
   wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
   await writeFile(join(mediaRoot, 'silence.wav'), wave)
   await writeFile(join(mediaRoot, 'zz-second-track.wav'), wave)
+  const matureRoot = join(scratch, 'mature-audio')
+  await mkdir(matureRoot)
+  await writeFile(join(matureRoot, 'private-story-fixture.wav'), wave)
   // Generate a small moving video locally in CI; no downloaded/licensed media.
   const videoRoot = join(scratch, 'video')
   await mkdir(videoRoot)
@@ -153,6 +156,8 @@ try {
   for (const color of ['red', 'blue']) execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c='+color+':s=64x48', '-frames:v', '1', '-threads', '1', join(photoRoot, color+'.png')])
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['audio'] },
+    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
@@ -1108,11 +1113,42 @@ try {
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
   await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
+    return j?.playing && j.running && j.detail.includes('Shuffle') &&
       document.querySelector('#shared-media-video')?.currentTime > 0.1
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).click()
+  const shuffleButton = xrPage.locator('#media-browser-shuffle')
+  const sourceButton = xrPage.locator('#media-browser-shuffle-source')
+  const autoButton = xrPage.locator('#media-browser-shuffle-continue')
+  assert.equal(await sourceButton.getAttribute('aria-pressed'), 'false')
+  const playingTrack = (other = '') => xrPage.waitForFunction(other => {
+    const title = document.querySelector('#media-browser-now-title')?.textContent
+    const video = document.querySelector('#shared-media-video')
+    return title && title !== other && !video?.paused && video?.currentTime > .05 ? title : false
+  }, other, { polling: 50 }).then(handle => handle.jsonValue())
+  const finishTrack = () => xrPage.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .12 })
+  await shuffleButton.click()
+  const firstShuffle = await playingTrack()
+  assert.match(firstShuffle, /silence|second.track/i)
+  await shuffleButton.click()
+  const secondShuffle = await playingTrack(firstShuffle)
+  assert.match(secondShuffle, /silence|second.track/i)
+  await finishTrack()
+  const thirdShuffle = await playingTrack(secondShuffle)
+  await autoButton.click()
+  assert.equal(await autoButton.getAttribute('aria-pressed'), 'false')
+  await finishTrack()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), thirdShuffle)
+  await sourceButton.click()
+  await shuffleButton.click()
+  assert.match(await playingTrack(thirdShuffle), /private.story.fixture/i)
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.locator('#media-browser-close').click()
+  console.log('PASS index shuffle changes tracks, advances by default, can stop auto-next, and uses explicitly selected mature audio')
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.

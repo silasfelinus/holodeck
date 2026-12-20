@@ -62,15 +62,16 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  TransportAction | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  TransportAction | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
+  shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|row-[0-4])$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -192,6 +193,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 404, 224, 56)) return 'library'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
+    if (inside(32, 468, 344, 40)) return 'lib-shuffle-source'
+    if (inside(392, 468, 344, 40)) return 'lib-shuffle-continue'
     return null
   }
   if (page === 'artwork') {
