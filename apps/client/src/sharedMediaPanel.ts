@@ -641,6 +641,8 @@ export class SharedMediaPanel {
     await this.openPrivateWith(library, kind, item, siblings)
   }
   /** True when the library browser may start private viewing. */
+  /** The existing spatial graph's analyser, when that graph is attached (sky pulse, t-105). */
+  roomAnalyser() { return this.spatialGraph.analyser() }
   canBrowse() { return !!this.auth && !!this.self && !this.state && !this.pending }
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }

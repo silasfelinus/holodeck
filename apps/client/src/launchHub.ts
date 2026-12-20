@@ -49,6 +49,8 @@ export class LaunchHub {
   private readonly orbiters: Mesh[] = []
   private readonly reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   private spin = 0
+  /** Glowing trim and doorway accents, with their resting colour, for the music pulse (t-105). */
+  private readonly glowing: { material: StandardMaterial; base: Color3 }[] = []
   private inside: HubDestinationId | undefined
   private lastOpen = -Infinity
 
@@ -62,7 +64,10 @@ export class LaunchHub {
       material = new StandardMaterial('hub-' + name, scene)
       const color = Color3.FromHexString(layout.colors[name])
       material.specularColor = new Color3(0.08, 0.08, 0.08)
-      if (name === 'glow' || name.startsWith('accent-')) { material.disableLighting = true; material.emissiveColor = color; material.diffuseColor = Color3.Black() }
+      if (name === 'glow' || name.startsWith('accent-')) {
+        material.disableLighting = true; material.emissiveColor = color.clone(); material.diffuseColor = Color3.Black()
+        this.glowing.push({ material, base: color })
+      }
       else { material.diffuseColor = color; material.emissiveColor = color.scale(0.18) }
       materials.set(name, material)
       return material
@@ -152,6 +157,12 @@ export class LaunchHub {
   }
 
   get destinations() { return HUB_DESTINATIONS }
+
+  /** Brighten the glowing trim with the music, 0 (at rest) to 1. */
+  setPulse(level: number) {
+    const boost = 1 + 0.9 * Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0))
+    for (const { material, base } of this.glowing) base.scaleToRef(boost, material.emissiveColor)
+  }
 
   private open(portal: HubPortal | undefined) {
     if (!portal) return false
