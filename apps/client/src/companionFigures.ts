@@ -37,6 +37,7 @@ export class CompanionFigures {
     const palette: Record<Channel, string> = {
       skin: look.skin, hair: look.hair, outfit: look.outfit, gloves: look.gloves,
       accent: slug === 'sabrina' ? '#e8bf79' : '#49dbc8', white: '#f6eee5', dark: '#25222e', lip: slug === 'sabrina' ? '#a72e46' : '#a96567',
+      bottom: '#25222e', footwear: look.gloves, headwear: look.outfit,
     }
     const skeleton = new Skeleton('companion-rig-' + slug, 'companion-rig-' + slug, scene)
     const bones: Bone[] = []
@@ -47,7 +48,8 @@ export class CompanionFigures {
       bones.push(new Bone(joint.name, skeleton, parent, Matrix.Translation(local.x,local.y,local.z)))
     }
     const meshes: Mesh[] = [], materials: StandardMaterial[] = []
-    for (const [channel, geometry] of Object.entries(buildCompanionMesh(slug))) {
+    for (const [channel, geometry] of Object.entries(buildCompanionMesh(slug, look.pieces))) {
+      if (!geometry.positions.length) continue
       const material = new StandardMaterial('companion-' + slug + '-' + channel, scene)
       material.diffuseColor = Color3.FromHexString(palette[channel as Channel])
       material.specularColor = new Color3(.08,.08,.08)
@@ -90,7 +92,7 @@ export class CompanionFigures {
     card.diffuseTexture = label; card.emissiveColor = new Color3(1,1,1)
     card.disableLighting = true; card.backFaceCulling = false
     const plate = MeshBuilder.CreatePlane('companion-label-' + slug, { width: .9, height: .225 }, scene)
-    plate.parent = root; plate.position.set(0, 2.08, 0); plate.material = card
+    plate.parent = root; plate.position.set(0, look.pieces?.headwear === 'top-hat' ? 2.25 : 2.08, 0); plate.material = card
     plate.isPickable = false; plate.checkCollisions = false; plate.billboardMode = Mesh.BILLBOARDMODE_Y
     meshes.push(plate); materials.push(card)
     return { root, meshes, materials, label, key, skeleton, idle }
