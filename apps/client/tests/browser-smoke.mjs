@@ -1465,7 +1465,17 @@ try {
       console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
-    await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    try {
+      await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    } catch (error) {
+      const state = client => client.evaluate(() => {
+        const d = document.querySelector('#world')?.dataset ?? {}
+        return { remote: d.remotePlayers, revision: d.roomRevision, zone: d.zone, xr: [d.xrPoseX, d.xrPoseY, d.xrPoseZ], tool: d.xrTool,
+          holder: d.xrTabletHolder, status: document.querySelector('#status')?.textContent, enter: document.querySelector('#enter')?.textContent }
+      })
+      console.error('Presence diagnostic', cycle, { page: await state(page), xr: await state(xrPage), xrErrors })
+      throw error
+    }
     const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
     assert.ok(Number.isFinite(x))
     await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x += 0.35 })
