@@ -8,8 +8,9 @@
 // No rights inference, catalog approval or source changes.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { accountVault } from './vault-accounting.mjs'
 import { classifyPackLicense } from './fab-pack-policy.mjs'
@@ -144,7 +145,50 @@ function readGpuPercent() {
   return Number.isFinite(used) ? used : null
 }
 
-export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot,
+// One converter per workspace, including manual and background runs. An
+// ambiguous owner is never broken; a known dead local process can be reclaimed.
+const RUN_LOCK = 'unreal-vault-run.lock'
+function processAlive(pid) {
+  try { process.kill(pid, 0); return true }
+  catch (error) { if (error.code === 'ESRCH') return false; return true }
+}
+export function withVaultRunLock(workspace, run, isAlive = processAlive) {
+  const work = realpathSync(resolve(workspace))
+  const lock = join(work, RUN_LOCK)
+  const owner = join(lock, 'owner.json')
+  const recovery = join(lock, 'recovery')
+  try { mkdirSync(lock) } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    check(lstatSync(lock).isDirectory() && realpathSync(lock) === lock, 'Invalid vault run lock')
+    let previous
+    try { previous = JSON.parse(readFileSync(owner, 'utf8')) } catch { throw Error('Vault run lock ownership unknown') }
+    check(Number.isSafeInteger(previous.pid) && previous.pid > 0 && !isAlive(previous.pid), 'Vault converter already running')
+    try { mkdirSync(recovery) } catch { throw Error('Vault run lock recovery already in progress') }
+    try {
+      const current = JSON.parse(readFileSync(owner, 'utf8'))
+      check(current.pid === previous.pid && current.token === previous.token && !isAlive(current.pid), 'Vault lock owner changed')
+      unlinkSync(owner)
+    } finally { rmdirSync(recovery) }
+    rmdirSync(lock)
+    // Competing recovery/start attempts still have to acquire this directory.
+    mkdirSync(lock)
+  }
+  const token = randomUUID()
+  try {
+    writeFileSync(owner, JSON.stringify({ pid: process.pid, token }), { flag: 'wx' })
+    return run()
+  } finally {
+    if (existsSync(owner)) {
+      const current = JSON.parse(readFileSync(owner, 'utf8'))
+      if (current.token === token) { unlinkSync(owner); rmdirSync(lock) }
+    } else { rmdirSync(lock) }
+  }
+}
+export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot, options = {}, steps = {}) {
+  return withVaultRunLock(workspace, () => runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot, options, steps))
+}
+
+function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot,
   { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false } = {},
   { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack } = {}) {
   check(Number.isSafeInteger(maxPacks) && maxPacks >= 1 && maxPacks <= 500 &&
@@ -227,9 +271,11 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
         const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
           { offset: record.nextOffset, limit: 25, maxWindows: 8, reclaim: true })
         record.delivered = (record.delivered ?? 0) + result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
-        if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
+        // A stopped group may already have committed earlier windows. Persist
+        // their cursor and evidence before reporting the failure.
         record.nextOffset = result.nextOffset
         save()
+        if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
         if (result.status === 'end-of-pack') break
         if (now() >= deadline) { stop = 'time-limit'; break }
         const again = gpuBusy()
@@ -251,6 +297,36 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     statePath: join(work, STATE), catalogApproved: false }
 }
 
+// The local host process owns the configured paths. No new listener, queue,
+// or per-pack shell invocation is needed. PM2 can supervise this single process.
+export async function watchVault(args, options = {},
+  { run = runVault, sleep = delay, report = console.log, signal } = {}) {
+  const { pollMs = 60_000, maxPacks = 1, maxHours = 2 } = options
+  check(Number.isSafeInteger(pollMs) && pollMs >= 1000 && pollMs <= 60 * 60 * 1000, 'Invalid queue poll interval')
+  let prior = ''
+  while (!signal?.aborted) {
+    let result
+    try {
+      const work = realpathSync(resolve(args[1]))
+      const state = readState(work)
+      const queued = readdirSync(queueFolder(work)).filter(name => /^[a-f0-9]{16}\.json$/.test(name))
+      const pending = queued.some(name => !['done', 'gave-up', 'not-unreal'].includes(state.packs[name.slice(0, -5)]?.status))
+      result = pending ? run(...args, { maxPacks, maxHours, queuedOnly: true }) : { status: 'idle', worked: 0 }
+    } catch (error) {
+      // SMB unavailable, GPU busy and other transient prerequisites wait rather
+      // than turning a host outage into a restart loop or per-pack failure.
+      result = { status: 'waiting', reason: String(error.message).slice(0, 500), worked: 0 }
+    }
+    const summary = JSON.stringify({ status: result.status, reason: result.reason, counts: result.counts })
+    if (summary !== prior || result.worked) report(JSON.stringify(result))
+    prior = summary
+    if (!signal?.aborted) {
+      try { await sleep(pollMs, undefined, { signal }) }
+      catch (error) { if (!signal?.aborted) throw error }
+    }
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2)
@@ -260,6 +336,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     if (args[0] === 'queue' && args.length === 4) {
       console.log(JSON.stringify(queueVaultPack(args[1], args[2], args[3]), null, 2))
+      process.exit(0)
+    }
+    if (args[0] === 'watch' && (args.length === 6 || args.length === 8)) {
+      const controller = new AbortController()
+      process.once('SIGINT', () => controller.abort())
+      process.once('SIGTERM', () => controller.abort())
+      await watchVault(args.slice(1, 6), args.length === 8
+        ? { maxPacks: Number(args[6]), maxHours: Number(args[7]) } : {}, { signal: controller.signal })
       process.exit(0)
     }
     const queuedOnly = args[0] === 'queued'
@@ -283,10 +367,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(0)
     }
     check(args.length === 5 || args.length === 7,
-      'Usage: node tools/unreal-vault.mjs [queued] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE')
+      'Usage: node tools/unreal-vault.mjs [queued|watch] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE')
     const result = runVault(...args.slice(0, 5), args.length === 7
       ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly } : { queuedOnly })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) { console.error('Vault run rejected:', error.message); process.exitCode = 1 }
 }
+
 
