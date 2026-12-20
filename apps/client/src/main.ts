@@ -2,7 +2,8 @@ import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
 import { COMPANION_SPOTS } from './companionCast'
-import { Walkthrough } from './walkthrough'
+import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
+import type { WalkFault } from './walkthrough'
 import { wireWalkthroughPanel } from './walkthroughPanel'
 import type { WalkGo } from './walkthroughScript'
 import { previewTorso } from './playerBodyPreview'
@@ -92,10 +93,16 @@ export async function start(onFirstFrame: () => void) {
   })
   const scene = new Scene(engine)
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
+  // The stamp also says when the owner's walkthrough could not load, and why:
+  // in the headset a missing tablet button gives no reason by itself.
+  let walkFault: WalkFault | null = null
+  const showBuild = () => {
+    const stamp = document.getElementById('build-stamp')
+    if (stamp) { stamp.textContent = build.note + (walkFault ? ' · ' + WALK_FAULT_NOTE[walkFault] : ''); stamp.dataset.stale = String(build.stale) }
+  }
   void loadBuild().then(info => {
     build = info
-    const stamp = document.getElementById('build-stamp')
-    if (stamp) { stamp.textContent = info.note; stamp.dataset.stale = String(info.stale) }
+    showBuild()
     canvas.dataset.build = info.sha
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
@@ -699,7 +706,11 @@ export async function start(onFirstFrame: () => void) {
   })
   toolkit.connectWalkthrough(walk)
   wireWalkthroughPanel(walk)
-  walk.listen(() => { canvas.dataset.walkthrough = walk.view().status })
+  walk.listen(() => {
+    const view = walk.view()
+    canvas.dataset.walkthrough = view.status
+    if (view.fault !== walkFault) { walkFault = view.fault; showBuild() }
+  })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
