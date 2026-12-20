@@ -25,7 +25,7 @@ test('tablet asset page hit regions are admin-gated and leave object controls in
 
 import { kindRobotsAdapter } from '../packages/kr-adapter/index.ts'
 import { createHash } from 'node:crypto'
-test('adapter uses fixed public runtime route and checks digest and media type', async () => {
+test('adapter uses fixed authorized runtime route and checks digest and media type', async () => {
   const bytes = Buffer.from('example model bytes')
   const hash = createHash('sha256').update(bytes).digest('hex')
   const ref = {kind: 'asset' as const, ...meshReference({...item, sha256: hash})}
@@ -35,7 +35,7 @@ test('adapter uses fixed public runtime route and checks digest and media type',
     return new Response(bytes, {headers: {'content-type': 'model/gltf-binary', etag: '"' + hash + '"'}})
   })
   assert.equal(await adapter.authorize('token', ref), true)
-  assert.deepEqual(await adapter.meshBytes!(ref), bytes)
+  assert.deepEqual(await adapter.meshBytes!(ref, 'token'), bytes)
   assert.equal(await adapter.authorize('token', {...ref, id: 'unsafe'}), false)
   assert.equal(await adapter.authorize('token', {...ref, id: meshReference(item).id}), false)
   assert.ok(requests.every(url => url === 'https://kindrobots.example/api/art/meshes/42/runtime'))
@@ -53,3 +53,24 @@ test('tablet prop transform stays normalized and bounded', () => {
   assert.equal(tabletActionAt('asset-transform', 500, 250), 'rotate-right')
 })
 
+
+
+test('private imports are returned only by the authorized catalog and use the viewer bearer for bytes', async () => {
+  const bytes = Buffer.from('private runtime bytes')
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const choice = { ...item, bytes: bytes.length, sha256: hash, private: true as const }
+  const ref = { kind: 'asset' as const, ...meshReference(choice) }
+  const adapter = kindRobotsAdapter('https://kindrobots.example', async (input, init) => {
+    const token = new Headers(init?.headers).get('Authorization')
+    if (token !== 'Bearer admin') return new Response(null, { status: 403 })
+    if (String(input).endsWith('?scope=admin')) return Response.json({ success: true,
+      data: [{ id: choice.id, title: choice.title, private: true, runtime: choice }] })
+    return new Response(bytes, { headers: { 'content-type': 'model/gltf-binary', etag: '"' + hash + '"' } })
+  })
+  assert.deepEqual(await adapter.meshCatalog!('admin'), [choice])
+  await assert.rejects(adapter.meshCatalog!('guest'), /unavailable/)
+  assert.equal(await adapter.authorize('guest', ref), false)
+  assert.equal(await adapter.authorize('admin', ref), true)
+  await assert.rejects(adapter.meshBytes!(ref, 'guest'), /unavailable/)
+  assert.deepEqual(await adapter.meshBytes!(ref, 'admin'), bytes)
+})

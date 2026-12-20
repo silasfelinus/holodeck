@@ -889,6 +889,8 @@ export function createRoomService(options: Options) {
           const current = await db.read(roomId, actor.id)
           if (!session.actor.admin || roomRole(current.access, actor.id) === 'viewer') fail('forbidden', 'Admin editor required')
           if (current.revision !== cmd.baseRoomRevision) fail('conflict', 'Room revision changed')
+          if (choice.private && (current.access.ownerId !== actor.id || current.access.editors.length || current.access.viewers.length))
+            fail('forbidden', 'Private imported assets require an owner-only room')
           const [x, y, z] = current.scene.spawn.position
           await db.commit(roomId, { baseRevision: current.revision, name: current.name, access: current.access,
             scene: { ...current.scene, objects: [...current.scene.objects, { id: objectId, kind: 'prop',
@@ -933,7 +935,7 @@ export function createRoomService(options: Options) {
         })
         const ref = await find()
         if (!options.identity.meshBytes) fail('unavailable', 'Mesh unavailable')
-        const bytes = await options.identity.meshBytes!(ref)
+        const bytes = await options.identity.meshBytes!(ref, bearer)
         await find()
         res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': bytes.byteLength, 'Cache-Control': 'no-store' })
         res.end(bytes)
@@ -1476,4 +1478,5 @@ export function createRoomService(options: Options) {
     },
   }
 }
+
 

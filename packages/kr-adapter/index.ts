@@ -24,7 +24,7 @@ export interface IdentityAdapter {
   authorize(bearer: string, ref: Reference): Promise<boolean>
   characterName?(bearer: string, characterId: number): Promise<string | null>
   meshCatalog?(bearer: string): Promise<MeshChoice[]>
-  meshBytes?(ref: { id: string; revision: number }): Promise<Uint8Array>
+  meshBytes?(ref: { id: string; revision: number }, bearer: string): Promise<Uint8Array>
   artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
@@ -99,10 +99,11 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
-  async function runtimeResponse(ref: { id: string; revision: number }) {
+  async function runtimeResponse(ref: { id: string; revision: number }, bearer: string) {
     const mesh = parseMeshReference(ref)
     if (!mesh) throw Error('Invalid mesh reference')
     const response = await request(new URL('/api/art/meshes/' + mesh.id + '/runtime', origin), {
+      headers: { Authorization: 'Bearer ' + bearer },
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
     })
     if (!response.ok || response.headers.get('etag') !== '"' + mesh.sha256 + '"' ||
@@ -177,15 +178,16 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     try { return parse() } catch { throw new AvatarAccountError('invalid') }
   }
   return {
-    async meshCatalog() {
-      const response = await request(new URL('/api/art/meshes', origin), {
+    async meshCatalog(bearer) {
+      const response = await request(new URL('/api/art/meshes?scope=admin', origin), {
+        headers: { Authorization: 'Bearer ' + bearer },
         redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
       })
       if (!response.ok) throw Error('Mesh catalogue unavailable')
       return meshChoicesFromPublicCatalog(await response.json())
     },
-    async meshBytes(ref) {
-      const { response, mesh } = await runtimeResponse(ref)
+    async meshBytes(ref, bearer) {
+      const { response, mesh } = await runtimeResponse(ref, bearer)
       const reader = response.body?.getReader()
       if (!reader) throw Error('Mesh missing')
       const chunks: Uint8Array[] = []
@@ -264,7 +266,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     async authorize(bearer, ref) {
       if (ref.kind === 'asset') {
         try {
-          const { response } = await runtimeResponse(ref)
+          const { response } = await runtimeResponse(ref, bearer)
           await response.body?.cancel()
           return true
         } catch { return false }
@@ -278,4 +280,5 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     },
   }
 }
+
 

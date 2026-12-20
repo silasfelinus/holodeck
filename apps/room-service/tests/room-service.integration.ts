@@ -27,7 +27,14 @@ const mockFetch: typeof fetch = async (input, init) => {
   assert.equal(init?.redirect, 'error')
   if (url.pathname === '/api/art/meshes') return Response.json({ success: true, data: [
     { id: 77, title: 'Fixture sculpture', runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 } },
+    { id: 78, title: 'Private prop', private: true, runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 } },
   ] })
+  if (url.pathname === '/api/art/meshes/78/runtime') {
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    return actor === 1 ? new Response(runtimeBytes, {
+      headers: { 'Content-Type': 'model/gltf-binary', ETag: '"' + runtimeSha + '"' },
+    }) : new Response(null, { status: 403 })
+  }
   if (url.pathname === '/api/art/meshes/77/runtime') return new Response(runtimeBytes, {
     headers: { 'Content-Type': 'model/gltf-binary', ETag: '"' + runtimeSha + '"' },
   })
@@ -1062,7 +1069,9 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
     assert.equal(catalog.status, 200)
     assert.deepEqual((await catalog.json()).items, [
       { id: 77, title: 'Fixture sculpture', bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 },
+      { id: 78, title: 'Private prop', bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12, private: true },
     ])
+    assert.equal((await run.post(roomPath + 'mesh-place', 1, {...body, id: 78, sha256: runtimeSha})).status, 403)
     assert.equal((await run.post(roomPath + 'mesh-catalog', 2, body)).status, 403)
     const choice = {...body, id: 77, sha256: runtimeSha}
     assert.equal((await run.post(roomPath + 'mesh-place', 2, choice)).status, 403)
@@ -1086,6 +1095,21 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
       const resized = await until(() => revision(viewer, 3), 'resized mesh snapshot')
       assert.deepEqual(resized.scene.objects[0].transform.scale, [1.25, 1.25, 1.25])
     } finally { viewer.ws.close() }
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('private imported mesh places only in an owner-only room and denies a viewer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-private-import-'))
+  const run = await launch(root)
+  const roomPath = '/rooms/' + ROOM + '/'
+  try {
+    assert.equal((await run.post('/rooms', 1, { ...draft(), access: { ownerId: 1, editors: [], viewers: [] } })).status, 201)
+    const placed = await run.post(roomPath + 'mesh-place', 1, { baseRoomRevision: 1, id: 78, sha256: runtimeSha })
+    assert.equal(placed.status, 200)
+    const { objectId } = await placed.json()
+    const model = { baseRoomRevision: 2, objectId }
+    assert.equal((await run.post(roomPath + 'mesh-model', 1, model)).status, 200)
+    assert.equal((await run.post(roomPath + 'mesh-model', 3, model)).status, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -1215,4 +1239,5 @@ test('virtual desktop is absent unless the host switches it on', async () => {
     assert.equal(response.statusCode, 403)
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
+
 

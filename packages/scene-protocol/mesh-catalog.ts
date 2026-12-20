@@ -1,5 +1,5 @@
-// Only reviewed public headset-runtime meshes are eligible for room placement.
-export type MeshChoice = { id: number; title: string; bytes: number; sha256: string; triangles: number }
+// Reviewed headset-runtime meshes; private imports are restricted to owner-only rooms.
+export type MeshChoice = { id: number; title: string; bytes: number; sha256: string; triangles: number; private?: true }
 export const MAX_MESH_BYTES = 16 * 1024 * 1024
 export function parseMeshChoices(value: unknown): MeshChoice[] {
   if (!Array.isArray(value) || value.length > 48) throw Error('Invalid mesh catalogue')
@@ -11,8 +11,9 @@ export function parseMeshChoices(value: unknown): MeshChoice[] {
         !Number.isSafeInteger(row.bytes) || row.bytes < 1 || row.bytes > MAX_MESH_BYTES ||
         typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256) ||
         !Number.isSafeInteger(row.triangles) || row.triangles < 1 || row.triangles > 10000 ||
+        (row.private !== undefined && row.private !== true) ||
         items.some(item => item.id === row.id)) throw Error('Invalid mesh choice')
-    items.push({ id: row.id, title: row.title, bytes: row.bytes, sha256: row.sha256, triangles: row.triangles })
+    items.push({ id: row.id, title: row.title, bytes: row.bytes, sha256: row.sha256, triangles: row.triangles, ...(row.private === true ? { private: true as const } : {}) })
   }
   return items
 }
@@ -20,9 +21,9 @@ export function meshChoicesFromPublicCatalog(value: unknown): MeshChoice[] {
   const body = value as { success?: boolean; data?: unknown[] }
   if (!body || body.success !== true || !Array.isArray(body.data) || body.data.length > 48) throw Error('Invalid mesh catalogue')
   return parseMeshChoices(body.data.flatMap(raw => {
-    const row = raw as { id: number; title: string; runtime?: { bytes: number; sha256: string; triangles: number } }
+    const row = raw as { id: number; title: string; private?: boolean; runtime?: { bytes: number; sha256: string; triangles: number } }
     if (!row?.runtime || row.runtime.bytes > MAX_MESH_BYTES || row.runtime.triangles > 10000) return []
-    return [{ id: row.id, title: row.title, bytes: row.runtime.bytes, sha256: row.runtime.sha256, triangles: row.runtime.triangles }]
+    return [{ id: row.id, title: row.title, bytes: row.runtime.bytes, sha256: row.runtime.sha256, triangles: row.runtime.triangles, ...(row.private === true ? { private: true } : {}) }]
   }))
 }
 export function meshReference(choice: MeshChoice) {
@@ -49,4 +50,5 @@ export function editMeshTransform(transform: import('./index.ts').Transform, act
   const norm = Math.hypot(...q)
   return { ...transform, rotation: q.map(n => n / norm) as import('./index.ts').Quaternion }
 }
+
 

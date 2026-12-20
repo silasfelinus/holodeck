@@ -99,7 +99,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (meshRoom !== revision && meshRoom !== revision + 1) return
       state.page = 'objects'
       selectObject(id)
-    } catch { if (meshRoom === revision) meshStatus = 'Placement refused; refresh assets' }
+    } catch { if (meshRoom === revision) meshStatus = item.private ? 'Private imports require an owner-only room' : 'Placement refused; refresh assets' }
     finally { if (meshRoom === revision) meshBusy = false; updateXR() }
   }
   let wardrobe: AvatarWardrobe | undefined
@@ -543,7 +543,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       } else if (state.page === 'assets') {
         const item = meshItems[meshIndex]
         context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
-        context.fillText(meshStatus, 32, 177, 704)
+        context.fillText(item?.private && !meshBusy ? 'Private import · owner-only room' : meshStatus, 32, 177, 704)
         context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
         context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
         button('Refresh assets', 32, 220, 704, 56, false, meshBusy)
@@ -1224,5 +1224,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
   }
 }
+
 
 
