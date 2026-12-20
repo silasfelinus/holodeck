@@ -1,0 +1,283 @@
+// Pure sky logic (Conductor holodeck t-105): which sky to show, how it drifts,
+// how its detail steps down, and each person's own settings. No Babylon and no
+// DOM here, so node can test it; skyDome.ts draws what this decides.
+import { SKY_PRESETS, defaultSky, isSkyPreset } from '../../../packages/scene-protocol/sky.ts'
+import type { SkyFollow, SkyPreset, SkySpec } from '../../../packages/scene-protocol/sky.ts'
+
+export const SKY_LABELS: Record<SkyPreset, string> = {
+  day: 'Day with drifting clouds', sunset: 'Sunset', starfield: 'Starfield and two moons', aurora: 'Aurora',
+  kaleidoscope: 'Kaleidoscope', plasma: 'Liquid plasma', tunnel: 'Tunnel', bloom: 'Fractal bloom',
+}
+/** The psychedelic skies move and react the most; reduced effects slows them furthest. */
+export function isPsychedelic(preset: SkyPreset) { return SKY_PRESETS.indexOf(preset) >= 4 }
+export function nextSkyPreset(preset: SkyPreset, step = 1): SkyPreset {
+  const count = SKY_PRESETS.length
+  return SKY_PRESETS[((SKY_PRESETS.indexOf(preset) + step) % count + count) % count]!
+}
+
+/** The launch hub is a planted atrium under an open canopy: a daytime sky by default. */
+export const HUB_BACKGROUND = '#0b1321'
+export const HUB_SKY: SkySpec = { version: 1, preset: 'day', seed: 20261219, reactive: true, intensity: 0.6, follow: { music: true, video: false } }
+
+/** One person's own choices, kept in this browser only. Nothing here changes the room. */
+export type SkySettings = {
+  /** One-press off: the flat background colour, no pulses and no room effects. */
+  enabled: boolean
+  /** 'room' shows whatever the room (or the hub) is set to. */
+  preset: SkyPreset | 'room'
+  reactive: 'room' | 'on' | 'off'
+  /** null follows the room's default strength. */
+  intensity: number | null
+  /** null follows the room's choice of sounds. */
+  follow: SkyFollow | null
+  /** null follows the system's reduced-motion setting. */
+  reduced: boolean | null
+  /** Manual beat correction in milliseconds; positive makes pulses land later. */
+  beatOffsetMs: number
+}
+export const DEFAULT_SKY_SETTINGS: SkySettings = {
+  enabled: true, preset: 'room', reactive: 'room', intensity: null, follow: null, reduced: null, beatOffsetMs: 0,
+}
+export const SKY_SETTINGS_KEY = 'holodeck.sky'
+export const BEAT_OFFSET_LIMIT = 250
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+
+/** Stored settings are untrusted text: anything unexpected falls back to the default. */
+export function parseSkySettings(value: unknown): SkySettings {
+  const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  const follow = row.follow && typeof row.follow === 'object' ? row.follow as Record<string, unknown> : null
+  return {
+    enabled: typeof row.enabled === 'boolean' ? row.enabled : true,
+    preset: isSkyPreset(row.preset) ? row.preset : 'room',
+    reactive: row.reactive === 'on' || row.reactive === 'off' ? row.reactive : 'room',
+    intensity: typeof row.intensity === 'number' && Number.isFinite(row.intensity) ? clamp(row.intensity, 0, 1) : null,
+    follow: follow && typeof follow.music === 'boolean' && typeof follow.video === 'boolean' ? { music: follow.music, video: follow.video } : null,
+    reduced: typeof row.reduced === 'boolean' ? row.reduced : null,
+    beatOffsetMs: typeof row.beatOffsetMs === 'number' && Number.isFinite(row.beatOffsetMs)
+      ? Math.round(clamp(row.beatOffsetMs, -BEAT_OFFSET_LIMIT, BEAT_OFFSET_LIMIT)) : 0,
+  }
+}
+export function loadSkySettings(storage: Pick<Storage, 'getItem'> | undefined): SkySettings {
+  try { return parseSkySettings(JSON.parse(storage?.getItem(SKY_SETTINGS_KEY) ?? 'null')) } catch { return { ...DEFAULT_SKY_SETTINGS } }
+}
+export function saveSkySettings(storage: Pick<Storage, 'setItem'> | undefined, settings: SkySettings) {
+  try { storage?.setItem(SKY_SETTINGS_KEY, JSON.stringify(settings)) } catch { /* private mode: keep the choice for this visit */ }
+}
+
+export type ResolvedSky = {
+  /** false: draw nothing and leave the flat background colour. */
+  visible: boolean
+  preset: SkyPreset
+  seed: number
+  reactive: boolean
+  /** Strength of the reaction, 0..1; 0 whenever it is not reactive. */
+  intensity: number
+  follow: SkyFollow
+  reduced: boolean
+  /** The room's background colour, linear 0..1, tinting the horizon haze and the ground. */
+  tint: [number, number, number]
+}
+
+export function hexTint(background: string): [number, number, number] {
+  const hex = /^#[0-9a-fA-F]{6}$/.test(background) ? background : HUB_BACKGROUND
+  return [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
+}
+
+/**
+ * The sky one person sees: the room's saved sky (or a calm default picked from
+ * the room's background colour when none is saved), adjusted by their own settings.
+ */
+export function resolveSky(room: { background: string; sky?: SkySpec; key: string } | null, settings: SkySettings, systemReducedMotion: boolean): ResolvedSky {
+  const base = room ? room.sky ?? defaultSky(room.background, room.key) : HUB_SKY
+  const reduced = settings.reduced ?? systemReducedMotion
+  const reactive = settings.enabled && !reduced && (settings.reactive === 'room' ? base.reactive : settings.reactive === 'on')
+  return {
+    visible: settings.enabled,
+    preset: settings.preset === 'room' ? base.preset : settings.preset,
+    seed: base.seed,
+    reactive,
+    intensity: reactive ? clamp(settings.intensity ?? base.intensity, 0, 1) : 0,
+    follow: settings.follow ?? base.follow,
+    reduced,
+    tint: hexTint(room ? room.background : HUB_BACKGROUND),
+  }
+}
+
+/** What "make this the room's sky" saves: what this person is looking at now, as the room default. */
+export function roomSkyFrom(resolved: ResolvedSky, settings: SkySettings, current: SkySpec): SkySpec {
+  return {
+    version: 1, preset: resolved.preset, seed: current.seed,
+    reactive: settings.reactive === 'room' ? current.reactive : settings.reactive === 'on',
+    intensity: Math.round(clamp(settings.intensity ?? current.intensity, 0, 1) * 100) / 100,
+    follow: { ...(settings.follow ?? current.follow) },
+  }
+}
+
+/** What the sound is doing right now, each 0..1. All zero when nothing is playing or nothing is followed. */
+export type SkyDrive = {
+  bass: number; mid: number; treble: number
+  /** Beat envelope: 1 on the beat, easing to 0 before the next one. */
+  beat: number
+  /** Slow loudness of the last few seconds; rises into a loud section, falls in a quiet one. */
+  energy: number
+  /** Seconds into what is playing (the shared playback clock for shared media). */
+  position: number
+  /** 0 with no sound, easing to 1 while sound is followed. */
+  active: number
+}
+export const SILENT_DRIVE: SkyDrive = { bass: 0, mid: 0, treble: 0, beat: 0, energy: 0, position: 0, active: 0 }
+
+export const SKY_TIME_WRAP = 4096
+/** Seconds of music between larger pattern changes while something plays. */
+export const SKY_SECTION_SECONDS = 24
+
+function unit(seed: number, salt: number) {
+  let x = (seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0
+  return ((x ^ (x >>> 16)) >>> 0) / 0x100000000
+}
+
+export type SkyFrame = {
+  /** Drift time in seconds, already wrapped and slowed for reduced effects. */
+  time: number
+  seed: number
+  /** Extra forward push of the pattern while the music is loud. */
+  flow: number
+  /** Palette rotation, 0..1. */
+  hue: number
+  /** Pattern shape, 0..1: where a section change moves the pattern to. */
+  morph: number
+  /** Colour strength of the psychedelic skies, 0..1. */
+  vivid: number
+  pulse: [number, number, number, number]
+}
+
+/**
+ * Everything the shader needs for one frame, from nothing but the sky, a clock
+ * and the sound. Two clients with the same room seed, the same clock and the
+ * same playback position get the same frame: no sky state travels over the network.
+ */
+export function skyFrame(sky: ResolvedSky, clockSeconds: number, drive: SkyDrive = SILENT_DRIVE): SkyFrame {
+  const speed = sky.reduced ? (isPsychedelic(sky.preset) ? 0.2 : 0.5) : 1
+  const offset = sky.seed % SKY_TIME_WRAP
+  const time = ((((Number.isFinite(clockSeconds) ? clockSeconds : 0) * speed + offset) % SKY_TIME_WRAP) + SKY_TIME_WRAP) % SKY_TIME_WRAP
+  const strength = sky.reactive ? sky.intensity * clamp(drive.active, 0, 1) : 0
+  const section = Math.max(0, Math.floor((Number.isFinite(drive.position) ? drive.position : 0) / SKY_SECTION_SECONDS))
+  const level = (value: number) => clamp(Number.isFinite(value) ? value : 0, 0, 1) * strength
+  return {
+    time, seed: sky.seed % 1000,
+    flow: level(drive.energy) * 1.2,
+    hue: (unit(sky.seed, 1) + strength * (unit(sky.seed, 100 + section) * 0.35 + clamp(drive.treble, 0, 1) * 0.04)) % 1,
+    morph: strength * unit(sky.seed, 500 + section),
+    vivid: sky.reduced ? 0.55 : 0.8 + 0.2 * sky.intensity,
+    pulse: [level(drive.bass), level(drive.mid), level(drive.treble), level(drive.beat)],
+  }
+}
+
+/**
+ * Detail steps: the sky is drawn into a texture, so its cost is the texture
+ * size times how often it is redrawn, whatever the headset's resolution.
+ */
+export const SKY_TIERS = [
+  { width: 2048, height: 1024, every: 1, octaves: 5 },
+  { width: 1024, height: 512, every: 1, octaves: 5 },
+  { width: 1024, height: 512, every: 2, octaves: 4 },
+  { width: 512, height: 256, every: 2, octaves: 3 },
+  { width: 512, height: 256, every: 4, octaves: 2 },
+  { width: 256, height: 128, every: 6, octaves: 2 },
+] as const
+/**
+ * Where the sky starts: one step below the best on a desktop screen (it climbs
+ * after twenty smooth seconds), two steps lower in a headset.
+ */
+export function startTier(headset: boolean) { return headset ? 2 : 1 }
+/** The best step a device may climb to: a headset never goes above where it starts. */
+export function bestTier(headset: boolean) { return headset ? 2 : 0 }
+
+/**
+ * Steps sky detail down before the frame rate goes: a second and a half under
+ * 90% of the target drops one step, and a second under 60% drops two at once.
+ * It climbs back only after twenty smooth seconds, never above `best`, and
+ * never above a step that has already proved too heavy.
+ */
+export class SkyQuality {
+  tier: number
+  private floor: number
+  private slowMs = 0
+  private severeMs = 0
+  private smoothMs = 0
+  private sinceChangeMs = 0
+  private climbedAtMs = -Infinity
+  private clockMs = 0
+  constructor(start: number, best = start) {
+    this.tier = clamp(Math.round(start), 0, SKY_TIERS.length - 1)
+    this.floor = clamp(Math.round(Math.min(best, start)), 0, SKY_TIERS.length - 1)
+  }
+  /** Start again, for example when entering or leaving VR. */
+  reset(start: number, best = start) {
+    this.tier = clamp(Math.round(start), 0, SKY_TIERS.length - 1)
+    this.floor = clamp(Math.round(Math.min(best, start)), 0, SKY_TIERS.length - 1)
+    this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
+    this.climbedAtMs = -Infinity
+  }
+  /** Returns true when the step changed. */
+  update(fps: number, targetFps: number, deltaMs: number): boolean {
+    if (!Number.isFinite(fps) || !Number.isFinite(targetFps) || !Number.isFinite(deltaMs) || fps <= 0 || targetFps <= 0 || deltaMs <= 0) return false
+    const dt = Math.min(deltaMs, 250)
+    this.clockMs += dt
+    this.sinceChangeMs += dt
+    const last = SKY_TIERS.length - 1
+    // Far too slow: do not wait out the settling time.
+    this.severeMs = fps < targetFps * 0.6 ? this.severeMs + dt : 0
+    if (this.severeMs >= 1000 && this.tier < last) {
+      if (this.clockMs - this.climbedAtMs < 15000) this.floor = this.tier + 1
+      this.tier = Math.min(last, this.tier + 2)
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
+      return true
+    }
+    if (this.sinceChangeMs < 3000) return false
+    if (fps < targetFps * 0.9) { this.slowMs += dt; this.smoothMs = 0 }
+    else if (fps >= targetFps * 0.97) { this.smoothMs += dt; this.slowMs = Math.max(0, this.slowMs - dt) }
+    else { this.slowMs = Math.max(0, this.slowMs - dt); this.smoothMs = 0 }
+    if (this.slowMs >= 1500 && this.tier < last) {
+      // A step that failed straight after climbing to it is not tried again.
+      if (this.clockMs - this.climbedAtMs < 15000) this.floor = this.tier + 1
+      this.tier++
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
+      return true
+    }
+    if (this.smoothMs >= 20000 && this.tier > this.floor) {
+      this.tier--
+      this.climbedAtMs = this.clockMs
+      this.slowMs = this.severeMs = this.smoothMs = this.sinceChangeMs = 0
+      return true
+    }
+    return false
+  }
+}
+
+/** Eases one sky into the next over a few seconds instead of popping. */
+export const SKY_FADE_MS = 2500
+export class SkyFade {
+  from: ResolvedSky
+  to: ResolvedSky
+  private elapsed = SKY_FADE_MS
+  constructor(initial: ResolvedSky) { this.from = this.to = initial }
+  /** A different sky (preset or seed) cross-fades; the same sky with new settings applies at once. */
+  target(next: ResolvedSky) {
+    if (next.preset === this.to.preset && next.seed === this.to.seed) { this.to = next; if (!this.fading) this.from = next; return }
+    this.from = this.fading && this.blend < 0.5 ? this.from : this.to
+    this.to = next
+    this.elapsed = 0
+  }
+  advance(deltaMs: number) {
+    if (!this.fading) return
+    this.elapsed = Math.min(SKY_FADE_MS, this.elapsed + Math.max(0, Math.min(deltaMs, 250)))
+    if (!this.fading) this.from = this.to
+  }
+  get fading() { return this.elapsed < SKY_FADE_MS }
+  /** 0 = entirely the old sky, 1 = entirely the new one. */
+  get blend() { const t = this.elapsed / SKY_FADE_MS; return t * t * (3 - 2 * t) }
+}

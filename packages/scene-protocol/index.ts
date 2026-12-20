@@ -1,4 +1,6 @@
 // Engine-independent v1 wire contract. All incoming values are untrusted JSON.
+import { parseSky } from './sky.ts'
+import type { SkySpec } from './sky.ts'
 export const SCHEMA_VERSION = 1 as const
 export type Vec3 = [number, number, number]
 export type Quaternion = [number, number, number, number]
@@ -17,7 +19,8 @@ export type SceneObject = {
 export type RoomAccess = { ownerId: number; editors: number[]; viewers: number[] }
 export type Scene = {
   spawn: Pose
-  environment: { background: string; ambient: number }
+  /** `sky` is optional and additive (sky.ts); `background` stays the fallback. */
+  environment: { background: string; ambient: number; sky?: SkySpec }
   lights: { id: string; position: Vec3; color: string; intensity: number }[]
   objects: SceneObject[]
 }
@@ -129,7 +132,10 @@ function sceneObject(value: unknown): SceneObject {
 }
 export function parseScene(value: unknown): Scene {
   const s = object(value, ['spawn', 'environment', 'lights', 'objects'])
-  const env = object(s.environment, ['background', 'ambient'])
+  const withSky = !!s.environment && typeof s.environment === 'object' && Object.hasOwn(s.environment, 'sky')
+  const env = object(s.environment, withSky ? ['background', 'ambient', 'sky'] : ['background', 'ambient'])
+  // A sky from a newer contract parses to undefined and is dropped: the background colour stands in.
+  const sky = withSky ? parseSky(env.sky, invalid) : undefined
   const lights = array(s.lights, 16, value => {
     const l = object(value, ['id', 'position', 'color', 'intensity'])
     return { id: identifier(l.id), position: vec(l.position, -1000, 1000),
@@ -137,7 +143,7 @@ export function parseScene(value: unknown): Scene {
   })
   const objects = array(s.objects, 256, sceneObject)
   unique([...lights.map(l => l.id), ...objects.map(o => o.id)])
-  return { spawn: pose(s.spawn), environment: { background: color(env.background), ambient: number(env.ambient, 0, 2) }, lights, objects }
+  return { spawn: pose(s.spawn), environment: { background: color(env.background), ambient: number(env.ambient, 0, 2), ...(sky ? { sky } : {}) }, lights, objects }
 }
 export function parseAccess(value: unknown): RoomAccess {
   const a = object(value, ['ownerId', 'editors', 'viewers'])

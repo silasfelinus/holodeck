@@ -22,7 +22,7 @@ import {
 import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
-import { RoomConnection } from './roomConnection'
+import { RoomConnection, serviceOrigin } from './roomConnection'
 import { defaultEndpoint, pickRoom, roomsForSignIn, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
@@ -35,6 +35,10 @@ import { PosterWall } from './posterWall'
 import { Jukebox } from './jukebox'
 import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
+import { DesktopClient } from './desktopClient'
+import { DesktopScreen } from './desktopScreen'
+import type { DesktopPointerSource } from './desktopScreen'
+import { monitorLabel } from './desktopLayout'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
 import { createXRVoiceIndicator } from './xrVoiceIndicator'
@@ -49,6 +53,8 @@ import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
+import { createRoomSky } from './roomSky'
+import { createSkyPanel } from './skyPanel'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -110,6 +116,8 @@ async function start() {
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
+  // Living sky (t-105). The clear colour above stays as the fallback behind it.
+  const roomSky = createRoomSky(scene, canvas)
 
   const camera = new UniversalCamera(
     'desktop',
@@ -424,6 +432,9 @@ async function start() {
   let zone: SpaceZone = 'hub'
   canvas.dataset.zone = zone
   function applyEnvironment() {
+    // The joined room's sky shows inside the Media Room and eases to the hub's
+    // sky at the doorway (t-105); the flat colours below show when the sky is off.
+    roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -570,13 +581,59 @@ async function start() {
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   toolkit.connectLibrary(mediaBrowser)
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec))
+  toolkit.connectSky(skyPanel)
+  // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
+  const desktop = new DesktopClient()
+  const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
+    if (focused) camera.detachControl()
+    else if (!cubeArena.active) camera.attachControl(canvas, true)
+  })
+  toolkit.connectDesktop({
+    snapshot: () => desktop.snapshot(),
+    activate: action => {
+      const state = desktop.snapshot()
+      if (action === 'desk-toggle') { if (state.running || state.connected) desktop.stop(); else desktop.start() }
+      else if (action === 'desk-monitor') desktop.nextMonitor()
+      else if (action === 'desk-share') desktop.share(!state.sharing)
+      else if (action === 'desk-guests') desktop.guestControl(!state.guestControl)
+    },
+    send: command => { desktop.input(command) },
+    pointer: () => desktop.pointer,
+  })
+  const desktopPanel = element<HTMLDetailsElement>('desktop-panel')
+  const desktopStatus = element('desktop-status')
+  const desktopToggle = element<HTMLButtonElement>('desktop-toggle')
+  const desktopMonitor = element<HTMLButtonElement>('desktop-monitor')
+  const desktopShare = element<HTMLButtonElement>('desktop-share')
+  const desktopGuests = element<HTMLButtonElement>('desktop-guests')
+  desktop.onChange = () => {
+    const state = desktop.snapshot()
+    desktopPanel.hidden = !state.available || (!state.canHost && !state.sharing && !state.running)
+    desktopStatus.textContent = state.status + (state.control ? ' Click the picture to use it; click elsewhere to get your keyboard back.' : '')
+    const owner = state.canHost && (state.connected || !state.sharing)
+    desktopToggle.hidden = desktopMonitor.hidden = desktopShare.hidden = desktopGuests.hidden = !owner
+    desktopToggle.textContent = state.running || state.connected ? 'Stop desktop' : 'Start desktop'
+    desktopMonitor.textContent = monitorLabel(state.monitor, state.monitors)
+    desktopMonitor.disabled = !state.running || state.monitors < 2
+    desktopShare.textContent = state.sharing ? 'Stop showing to the room' : 'Show to the room'
+    desktopShare.disabled = !state.running
+    desktopGuests.textContent = state.guestControl ? 'Guests can control: on' : 'Guests can control: off'
+    desktopGuests.disabled = !state.sharing
+    canvas.dataset.desktopState = JSON.stringify({ available: state.available, canHost: state.canHost, running: state.running, sharing: state.sharing, control: state.control })
+    toolkit.refreshDesktop()
+  }
+  desktopToggle.addEventListener('click', () => { const state = desktop.snapshot(); if (state.running || state.connected) desktop.stop(); else desktop.start() })
+  desktopMonitor.addEventListener('click', () => desktop.nextMonitor())
+  desktopShare.addEventListener('click', () => desktop.share(!desktop.snapshot().sharing))
+  desktopGuests.addEventListener('click', () => desktop.guestControl(!desktop.snapshot().guestControl))
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state === 'connected') void refreshSorter()
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop() }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -608,6 +665,8 @@ async function start() {
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
+  connection.skyStatus = message => skyPanel.status(message)
+  connection.onDesktopShare = notice => desktop.setNotice(notice)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -745,7 +804,7 @@ async function start() {
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || (!immersive && (posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
@@ -759,6 +818,7 @@ async function start() {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       sharedMedia.configure(service, bearer)
+      desktop.configure(serviceOrigin(service), roomId, bearer)
       rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
@@ -963,7 +1023,9 @@ async function start() {
     // The Media Room keeps its screen station, switched off, before a room is joined.
     cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
     hub.setMediaJoined(!!current)
-    posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
+    // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
+    desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
+    posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
     // The camera's own position: its derived world position reads as the
     // origin, which is inside the Media Room, until a first frame has rendered.
@@ -972,6 +1034,7 @@ async function start() {
     if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
+    roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -1004,8 +1067,11 @@ async function start() {
     cubeArena.dispose()
     cubeRoom.dispose()
     cinema.dispose()
+    desktop.clear()
+    desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    roomSky.dispose()
     engine.dispose()
   }, { once: true })
 
@@ -1060,6 +1126,23 @@ async function start() {
         for (const action of presses) if (mediaBrowser.quickAction(action))
           void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
+      // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
+      // Trigger is the left button; A on the right controller is the right button.
+      const desktopRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const desktopFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktopScreen.xrPoint([]); return }
+        const sources: DesktopPointerSource[] = []
+        for (const side of ['right', 'left'] as const) {
+          const controller = xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
+          if (!controller || tablet.holding(controller)) continue
+          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          const ray = sources.length ? new Ray(Vector3.Zero(), Vector3.Forward(), 20) : desktopRay
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && pad?.buttons[4]?.pressed === true })
+        }
+        desktopScreen.xrPoint(sources)
+      })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
         connection.stopCharacterWalk()
@@ -1074,6 +1157,7 @@ async function start() {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (tablet.select(controller, ray)) return
+        if (desktopScreen.pick(scene.pickWithRay(ray))) return
         if (current) {
           const hit = scene.pickWithRay(ray)
           if (posterWall.pick(hit) || jukebox.pick(hit)) return
@@ -1088,6 +1172,8 @@ async function start() {
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
+        manager.onXRFrameObservable.remove(desktopFrame)
+        desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)
         session.removeEventListener('inputsourceschange', resetVoice)
         session.removeEventListener('select', select)
