@@ -1,3 +1,5 @@
+import { parseMeshChoices, MAX_MESH_BYTES } from '../../../packages/scene-protocol/mesh-catalog'
+import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { parseArtCollectionChoices } from './artCollectionState'
 import type { ArtCollectionChoice } from './artCollectionState'
 import { parseManifestation } from '../../../packages/scene-protocol/manifestation'
@@ -86,7 +88,7 @@ export class RoomConnection {
     private readonly voiceError: (code: string) => void = () => {},
     private readonly walkState: (active: boolean) => void = () => {}) {}
 
-  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections', body: object, signal?: AbortSignal): Promise<unknown> {
+  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections' | 'mesh-catalog', body: object, signal?: AbortSignal): Promise<unknown> {
     const credentials = this.credentials
     const socket = this.socket
     const generation = this.generation
@@ -102,6 +104,39 @@ export class RoomConnection {
     if (signal?.aborted || generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
       this.revision !== revision || data?.roomRevision !== revision) throw new Error('Room changed')
     return data
+  }
+
+  async listMeshes(signal?: AbortSignal): Promise<MeshChoice[]> {
+    const data = await this.roomReadRequest('mesh-catalog', { baseRoomRevision: this.revision }, signal) as { items?: unknown }
+    return parseMeshChoices(data.items)
+  }
+  async placeMesh(choice: MeshChoice) {
+    const result = await this.meshRequest('mesh-place', { id: choice.id, sha256: choice.sha256 })
+    const data = await result.json()
+    if (typeof data.objectId !== 'string' || !/^prop-[0-9a-f-]{36}$/.test(data.objectId)) throw Error('Invalid placement receipt')
+    return data.objectId as string
+  }
+  async transformMesh(objectId: string, action: MeshTransformAction) {
+    await this.meshRequest('mesh-transform', { objectId, action })
+  }
+  async readRoomMesh(objectId: string, revision: number) {
+    const response = await this.meshRequest('mesh-model', { objectId }, revision)
+    const size = Number(response.headers.get('content-length'))
+    if (!Number.isSafeInteger(size) || size < 1 || size > MAX_MESH_BYTES) throw Error('Invalid mesh size')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength !== size || this.revision !== revision) throw Error('Mesh changed')
+    return bytes
+  }
+  private async meshRequest(path: 'mesh-model' | 'mesh-place' | 'mesh-transform', body: object, revision = this.revision) {
+    const credentials = this.credentials, generation = this.generation, socket = this.socket
+    if (!credentials || !revision || revision !== this.revision || socket?.readyState !== WebSocket.OPEN) throw Error('Room disconnected')
+    const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + credentials.bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, baseRoomRevision: revision }), credentials: 'omit', redirect: 'error',
+      cache: 'no-store', signal: AbortSignal.timeout(20000),
+    })
+    if (!response.ok || generation !== this.generation || socket !== this.socket) throw Error('Mesh request refused')
+    return response
   }
 
   async listArtCollections(signal?: AbortSignal): Promise<ArtCollectionChoice[]> {
@@ -640,3 +675,4 @@ export class RoomConnection {
     }
   }
 }
+

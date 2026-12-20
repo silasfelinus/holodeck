@@ -1,3 +1,4 @@
+import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
@@ -31,7 +32,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse' | 'walkthrough'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -166,12 +167,12 @@ export type DesktopTabletControls = {
   send(command: DesktopCommand): void
   pointer(): { x: number; y: number }
 }
-export type TabletAction = DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | LookId | WalkAction
+export type TabletAction = MeshTransformAction | DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId | WalkAction
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 // `walk` is set only for the owner, once Kind Robots has opened the test
 // walkthrough to this account: its entry takes the place of the tablet's title.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen, assetsAvailable = false, selectedMesh = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
@@ -201,6 +202,24 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(512, 404, 224, 56)) return 'lib-stop'
     if (inside(32, 468, 344, 40)) return 'lib-shuffle-source'
     if (inside(392, 468, 344, 40)) return 'lib-shuffle-continue'
+    return null
+  }
+  if (page === 'objects' && assetsAvailable && inside(510, 155, 226, 50)) return 'assets'
+  if (page === 'objects' && assetsAvailable && selectedMesh && inside(32, 435, 704, 42)) return 'asset-transform'
+  if (page === 'asset-transform') {
+    if (inside(32, 220, 344, 72)) return 'rotate-left'
+    if (inside(392, 220, 344, 72)) return 'rotate-right'
+    if (inside(32, 315, 344, 72)) return 'scale-down'
+    if (inside(392, 315, 344, 72)) return 'scale-up'
+    if (inside(32, 435, 704, 42)) return 'objects'
+    return null
+  }
+  if (page === 'assets') {
+    if (inside(32, 220, 704, 56)) return 'asset-refresh'
+    if (inside(32, 286, 344, 60)) return 'asset-prev'
+    if (inside(392, 286, 344, 60)) return 'asset-next'
+    if (inside(32, 356, 704, 60)) return 'asset-place'
+    if (inside(32, 435, 704, 42)) return 'objects'
     return null
   }
   if (page === 'artwork') {
@@ -523,3 +542,5 @@ export class Toolkit {
     this.snapAngle = this.snapAngle === 15 ? 30 : this.snapAngle === 30 ? 45 : 15
   }
 }
+
+
