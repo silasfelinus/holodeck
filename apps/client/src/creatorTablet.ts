@@ -19,7 +19,9 @@ import {
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
-import { isSkyTabletAction } from './toolkitState'
+import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -111,6 +113,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const desktopSignature = () => JSON.stringify([desktop?.snapshot() ?? null, softLayer, [...armed]])
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
+  // Fit and walking: this headset's own mesh corrections and walking stick,
+  // read once and saved on every change (no room or account state).
+  let fitStorage: Storage | undefined
+  try { fitStorage = window.localStorage } catch {}
+  const fitStore = new FitStore(fitStorage)
+  let fit: XrFit = fitStore.load()
+  let fitTarget: FitTarget = 'hands'
+  let fitKept = true
+  let applyFit: (value: XrFit) => void = () => {}
+  function changeFit(next: XrFit) {
+    fit = next
+    fitKept = fitStore.save(fit)
+  }
   // Media station style: a local, per-browser choice (no room or account change).
   const STATION_KEY = 'holodeck.media-station'
   let station: StationStyle = DEFAULT_STATION
@@ -131,6 +146,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
   const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
+  const walkStick = document.querySelector<HTMLButtonElement>('#tool-walk')!
+  const walkSpeed = document.querySelector<HTMLButtonElement>('#tool-walk-speed')!
   let updateXR = () => {}
   let loadArtCollections: ((signal: AbortSignal) => Promise<ArtCollectionChoice[]>) | undefined
   const artwork = new XrArtCollectionPicker(
@@ -152,6 +169,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const worn = wardrobe?.wornGloves()
     updateGloves(worn ? { ...visual.palette, base: worn } : visual.palette)
     canvas.dataset.visualLook = look
+    canvas.dataset.xrFitHands = fitLabel(fit.hands)
+    canvas.dataset.xrFitTablet = fitLabel(fit.tablet)
+    canvas.dataset.xrWalk = fit.walk + '/' + fit.speed
+    walkStick.textContent = 'Walk stick: ' + fit.walk
+    walkSpeed.textContent = 'Walk speed: ' + fit.speed
+    walkSpeed.disabled = fit.walk === 'off'
+    applyFit(fit)
     stationSelect.value = station
     canvas.dataset.stationStyle = station
     applyStation(station)
@@ -200,6 +224,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   size.addEventListener('click', () => { state.cycleTabletSize(); sync() })
   placement.addEventListener('click', () => { state.cycleGripPlacement(); sync() })
   haptics.addEventListener('click', () => { state.toggleHaptics(); sync() })
+  walkStick.addEventListener('click', () => { changeFit({ ...fit, walk: nextWalkStick(fit.walk) }); sync() })
+  walkSpeed.addEventListener('click', () => { changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) }); sync() })
   sync()
 
   function attach(scene: Scene, xr: WebXRDefaultExperience) {
@@ -239,6 +265,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let facingChecked = false
     const gripPoint = Vector3.Zero()
     const tabletInverse = Matrix.Identity()
+    const tabletFit = Quaternion.Identity()
     root.rotationQuaternion = Quaternion.Identity()
 
     function drawMic(y: number) {
@@ -390,7 +417,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -476,8 +503,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Stop', 512, 404, 224, 56, false, !lib?.playing)
         if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
         button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
+      } else if (state.page === 'fit') {
+        button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
+        button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
+        button('Reset', 392, 158, 164, 46)
+        button('← Back', 566, 158, 170, 46)
+        const names = { pitch: 'Tilt', yaw: 'Turn', roll: 'Twist' } as const
+        FIT_AXES.forEach((axis, row) => {
+          const y = FIT_ROW_Y(row)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 28px sans-serif'
+          context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
+          FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
+        })
+        button(fit.walk === 'off' ? 'Walk stick: off' : 'Walk stick: ' + fit.walk, 32, 384, 344, 50, fit.walk !== 'off')
+        button('Walk speed: ' + fit.speed, 392, 384, 344, 50, false, fit.walk === 'off')
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
+          (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
       } else if (state.page === 'comfort') {
-        button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
+        button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
+        button('Fit and walking ▸', 392, 180, 344, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
         button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
         button('Hand: ' + state.hand, 32, 330, 344, 50)
@@ -822,6 +869,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
+      Quaternion.FromArrayToRef(fitQuaternion(fit.tablet), 0, tabletFit)
       root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
@@ -872,6 +920,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         Quaternion.FromLookDirectionLHToRef(forward, up, desiredRotation)
         gripRotation.conjugateToRef(parentInverse)
         parentInverse.multiplyToRef(desiredRotation, root.rotationQuaternion!)
+        // This headset's own correction, turned from the viewer-facing pose.
+        root.rotationQuaternion!.multiplyInPlace(tabletFit)
         // Report the measured result on placement, not the tracked pose.
         if (!facingChecked) {
           root.computeWorldMatrix(true)
@@ -1067,11 +1117,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
         else if (isSkyTabletAction(action)) sky?.activate(action)
+        else if (isFitTabletAction(action)) {
+          const turn = fitTurn(action)
+          if (turn) changeFit(turnFit(fit, fitTarget, turn.axis, turn.degrees))
+          else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
+          else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
+          else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
+          else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
+          // A turned tablet re-reports whether it still faces the viewer.
+          facingChecked = false
+        }
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -1088,7 +1148,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
-        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement') {
+        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
           void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
         }
         // Even a blank part of the tablet consumes the click; never place
@@ -1101,6 +1161,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
+    /** This headset's saved fit and walking choice now, and every later change. */
+    connectFit(apply: (value: XrFit) => void) { applyFit = apply; sync(); return fit },
+    fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
     clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },

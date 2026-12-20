@@ -5,6 +5,7 @@ import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Vector3, WebXRSt
 import type { Scene, WebXRDefaultExperience } from '@babylonjs/core'
 import { helpLines } from './xrHelpLines'
 import type { HelpStatus } from './xrHelpLines'
+import { teleportHand } from './xrFit'
 
 const W = 1024, H = 600
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
@@ -26,8 +27,11 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     const side = (hand: 'left' | 'right') => xr.input.controllers.find(c => c.inputSource.handedness === hand)
     const stick = (hand: 'left' | 'right') => !!side(hand)?.motionController?.getComponentOfType('thumbstick')
     const teleportOn = !!xr.teleportation?.attached
-    return { ...status(), controllers: { left: !!side('left'), right: !!side('right') },
-      teleport: { left: teleportOn && stick('left'), right: teleportOn && stick('right') } }
+    const base = status()
+    // With a walking stick chosen, only the other hand teleports.
+    const only = teleportHand(base.walk ?? 'off')
+    return { ...base, controllers: { left: !!side('left'), right: !!side('right') },
+      teleport: { left: teleportOn && stick('left') && only !== 'right', right: teleportOn && stick('right') && only !== 'left' } }
   }
   function draw() {
     const now = current()

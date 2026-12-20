@@ -25,9 +25,11 @@ import {
   StandardMaterial,
   UniversalCamera,
   Vector3,
+  WebXRFeatureName,
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
+import type { AbstractMesh } from '@babylonjs/core'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -59,6 +61,8 @@ import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
+import { slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
@@ -1251,6 +1255,11 @@ export async function start(onFirstFrame: () => void) {
       xrStatus.textContent = 'Immersive VR unavailable; desktop is available.'
       return
     }
+    // Thumbstick walking (owner direction 2026-12-20): the chosen stick walks
+    // and the other hand keeps teleport and snap turn, so the two never fight
+    // over one stick. With walking off, both sticks teleport as before.
+    let walking: Pick<XrFit, 'walk' | 'speed'> = toolkit.fit()
+    let teleportSide = teleportHand(walking.walk)
     const xr = await scene.createDefaultXRExperienceAsync({
       floorMeshes: floors,
       disableDefaultUI: true,
@@ -1259,12 +1268,55 @@ export async function start(onFirstFrame: () => void) {
         disableOnlineControllerRepository: true,
         doNotLoadControllerMeshes: true,
       },
+      ...(teleportSide ? { teleportationOptions: { forceHandedness: teleportSide } } : {}),
     })
+    canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
+    toolkit.connectFit(value => {
+      gloves.setFit(value.hands)
+      walking = value
+      const side = teleportHand(value.walk)
+      if (side === teleportSide) return
+      teleportSide = side
+      // Babylon fixes the teleporting hand when the feature is made. Changing
+      // it on the tablet updates that option and re-attaches the feature, so
+      // it takes hold of exactly the controllers it now accepts.
+      try {
+        const feature = xr.teleportation as unknown as { _options?: { forceHandedness?: XRHandedness }; attached?: boolean } | undefined
+        if (!feature?._options) return
+        feature._options.forceHandedness = side
+        if (feature.attached) {
+          const features = xr.baseExperience.featuresManager
+          features.detachFeature(WebXRFeatureName.TELEPORTATION)
+          features.attachFeature(WebXRFeatureName.TELEPORTATION)
+        }
+        canvas.dataset.xrTeleportHand = side ?? 'both'
+      } catch { /* the choice still applies the next time Holodeck opens */ }
+    })
     const tablet = toolkit.attach(scene, xr)
     attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
-      stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }))
+    const AHEAD = Vector3.Forward()
+    const heading = Vector3.Zero()
+    const walkRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1)
+    const isFloor = (mesh: AbstractMesh) => floors.includes(mesh as (typeof floors)[number])
+    const isSolid = (mesh: AbstractMesh) => mesh.checkCollisions && mesh.isEnabled() && !isFloor(mesh)
+    // A step is refused when a wall or solid object is within arm's reach of
+    // it at shin or chest height, or when it would leave the floor.
+    function walkBlocked(from: Vector3, dx: number, dz: number) {
+      const length = Math.hypot(dx, dz)
+      for (const height of [0.35, 1.1]) {
+        walkRay.origin.set(from.x, height, from.z)
+        walkRay.direction.set(dx / length, 0, dz / length)
+        walkRay.length = length + 0.3
+        if (scene.pickWithRay(walkRay, isSolid, true)?.hit) return true
+      }
+      walkRay.origin.set(from.x + dx, 1.1, from.z + dz)
+      walkRay.direction.set(0, -1, 0)
+      walkRay.length = 2
+      return !scene.pickWithRay(walkRay, isFloor, true)?.hit
+    }
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
       const voiceFrame = manager.onXRFrameObservable.add(() => {
@@ -1274,6 +1326,22 @@ export async function start(onFirstFrame: () => void) {
         const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
+      })
+      const walkFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off') return
+        const source = Array.from(session.inputSources).find(input =>
+          input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
+        const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
+        if (!pad || pad.axes.length < 4) return
+        const head = xr.baseExperience.camera
+        head.getDirectionToRef(AHEAD, heading)
+        const step = walkStep({ x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }, [heading.x, heading.z],
+          WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
+        if (!step.x && !step.z) return
+        // The same position write a teleport makes, a little every frame; height is the headset's own.
+        const move = slideStep(step, (dx, dz) => walkBlocked(head.position, dx, dz))
+        head.position.x += move.x
+        head.position.z += move.z
       })
       // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
       let quickHeld: boolean[] = [false, false]
@@ -1334,6 +1402,7 @@ export async function start(onFirstFrame: () => void) {
       session.addEventListener('select', select)
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
+        manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         desktopScreen.xrPoint([])
@@ -1407,7 +1476,8 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · ' +
+          (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
