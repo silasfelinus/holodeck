@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
+import { HUB_SPAWN } from '../src/launchHubLayout.ts'
+import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -323,14 +325,17 @@ try {
   await canvas.click()
   await page.keyboard.down('w')
   try {
-    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -5.7)
+    await page.waitForFunction(z => Number(document.querySelector('#world')?.dataset.cameraZ) > z, HUB_SPAWN.position[2] + 0.3)
   } finally {
     await page.keyboard.up('w')
   }
   const moved = await canvas.screenshot()
   assert.notDeepEqual(moved, initial, 'Movement should change the rendered scene')
   await page.locator('#reset').click()
-  await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 6) < 0.08)
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
+  assert.equal(await canvas.getAttribute('data-zone'), 'hub')
+  // The Media Room's and Cube World's doorways stand open, so the hall has two membranes fewer than it has rooms.
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
@@ -550,6 +555,10 @@ try {
     console.error('Shared spawn reset diagnostic', await page.locator('#world').evaluate(node => ({ ...node.dataset })), await page.locator('#status').textContent(), errors)
     throw error
   }
+  // One continuous space: the joined room stands inside the Media Room wing
+  // and the hall is still there beside it.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -585,6 +594,8 @@ try {
   const xrPage = await xrContext.newPage()
   const xrErrors = []
   xrPage.on('pageerror', error => xrErrors.push(error.message))
+  const xrConsoleErrors = []
+  xrPage.on('console', message => { if (message.type() === 'error') xrConsoleErrors.push(message.text().slice(0, 300)) })
   await xrPage.goto(origin, { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.deepEqual(await xrPage.evaluate(async () => ({
@@ -1081,8 +1092,17 @@ try {
   }))
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
   await wallClick('tile0')
-  await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
+  try {
+    // Polled on a timer, not on animation frames: the fixture track is two seconds long.
+    await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+      return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 }, undefined, { polling: 50 })
+  } catch (error) {
+    console.error('Jukebox play diagnostic', await xrPage.evaluate(() => ({ jukebox: document.querySelector('#world')?.dataset.jukebox,
+      wall: document.querySelector('#world')?.dataset.posterWall, zone: document.querySelector('#world')?.dataset.zone,
+      fps: document.querySelector('#fps')?.textContent, status: document.querySelector('#media-browser-status')?.textContent,
+      time: document.querySelector('#shared-media-video')?.currentTime, src: document.querySelector('#shared-media-video')?.getAttribute('src') })))
+    throw error
+  }
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
   await jukeClick('stop', 'Stop selected song', jukeboxStopped)
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
@@ -1447,7 +1467,17 @@ try {
       console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
-    await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    try {
+      await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    } catch (error) {
+      const state = client => client.evaluate(() => {
+        const d = document.querySelector('#world')?.dataset ?? {}
+        return { remote: d.remotePlayers, revision: d.roomRevision, zone: d.zone, xr: [d.xrPoseX, d.xrPoseY, d.xrPoseZ], tool: d.xrTool,
+          holder: d.xrTabletHolder, status: document.querySelector('#status')?.textContent, enter: document.querySelector('#enter')?.textContent }
+      })
+      console.error('Presence diagnostic', cycle, { page: await state(page), xr: await state(xrPage), xrErrors })
+      throw error
+    }
     const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
     assert.ok(Number.isFinite(x))
     await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x += 0.35 })
@@ -1511,6 +1541,75 @@ try {
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
       } finally { owner.terminate() }
+    }
+    if (cycle === 1) {
+      // One continuous space: step out of the Media Room into the hub and back.
+      // The room stays connected, the headset session stays open, and only the
+      // visitor's own steps move them.
+      const world = xrPage.locator('#world')
+      assert.equal(await world.getAttribute('data-zone'), 'media-room')
+      const revision = await world.getAttribute('data-room-revision')
+      // The emulator's tracking space is right-handed: +z there is south here.
+      const south = Number(await world.getAttribute('data-xr-pose-z')) - (MEDIA_WING.minZ - 2)
+      assert.ok(south > 0)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z += distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      assert.match(await xrPage.locator('#status').textContent(), /connected/)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z -= distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest walks from the Media Room into the hub and back without leaving VR or the room')
+      // Cube World is the room east of the hall: stand on its pad, point at the
+      // scoreboard and pull the trigger to start, then walk out and it pauses.
+      const home = await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return { x: p.x, y: p.y, z: p.z } })
+      const pose = async () => ({ x: Number(await world.getAttribute('data-xr-pose-x')), y: Number(await world.getAttribute('data-xr-pose-y')), z: Number(await world.getAttribute('data-xr-pose-z')) })
+      let head = await pose()
+      await xrPage.evaluate(({ dx, dz }) => { window.__holodeckTestDevice.position.x += dx; window.__holodeckTestDevice.position.z -= dz },
+        { dx: CUBE_STAGE.pad[0] - head.x, dz: CUBE_STAGE.pad[2] - head.z })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'cube-world')
+      assert.equal(await world.getAttribute('data-cube-room'), 'ready')
+      head = await pose()
+      const board = cubeStagePoint([0, 2.75, 9.25])
+      const facing = await xrPage.evaluate(() => { const q = window.__holodeckTestDevice.quaternion; return [q.x, q.y, q.z, q.w] })
+      await xrPage.evaluate(async ({ head, height }) => {
+        const device = window.__holodeckTestDevice
+        const controller = device.controllers.right
+        // Look at the scoreboard, as a person would: a pointer hit exactly level
+        // with the eyes and 90 degrees to the side projects to no screen point.
+        device.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
+        // At the head, 2.75 m up, pointing east (+x in both the emulator and the scene).
+        controller.position.set(device.position.x, device.position.y + height - head.y, device.position.z)
+        controller.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 1)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 0)
+      }, { head, height: board[1] })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'running')
+      // Step back west through the doorway into the hall, measured from where the head is now.
+      head = await pose()
+      await xrPage.evaluate(dx => { window.__holodeckTestDevice.position.x += dx }, (CUBE_WING.minX - 1.5) - head.x)
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'paused', undefined, { timeout: 10000 })
+      } catch (error) {
+        console.error('Cube World walk-out diagnostic', { head, after: await pose(), target: CUBE_WING.minX - 1.5,
+          zone: await world.getAttribute('data-zone'), cube: await world.getAttribute('data-cube-room'),
+          device: await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return [p.x, p.y, p.z] }),
+          destination: await world.getAttribute('data-destination'), frames: await world.getAttribute('data-xr-frames'),
+          shots: await world.getAttribute('data-cube-room-shots'), enter: await xrPage.locator('#enter').textContent(), xrErrors,
+          console: xrConsoleErrors.slice(-8) })
+        throw error
+      }
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      await xrPage.evaluate(({ home: { x, y, z }, facing }) => {
+        window.__holodeckTestDevice.position.set(x, y, z)
+        window.__holodeckTestDevice.quaternion.set(...facing)
+      }, { home, facing })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())

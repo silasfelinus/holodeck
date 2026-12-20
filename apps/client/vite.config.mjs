@@ -79,7 +79,7 @@ export default defineConfig({
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
         '^/(rooms|media|socket|desktop|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
-        '^/account/avatar$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/account/(avatar|companions)$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
       // Holodeck's own sign-in box: forwarded to Kind Robots' login, which
       // returns the account's session. Cookies go neither way, and the page's

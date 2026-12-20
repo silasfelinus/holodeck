@@ -18,6 +18,7 @@ import type { SkySpec } from '../../../packages/scene-protocol/sky'
 import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
 import { AvatarAccountClient } from './avatarAccountClient'
 import { AvatarDraft } from './avatarDraft'
+import { CompanionRoster } from './companionRoster'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -50,13 +51,16 @@ export class RoomConnection {
   // The avatar editor can share this private transport without receiving JWTs.
   // A room revision does not invalidate an account operation; a socket or
   // identity replacement does, including reconnect with the same token.
-  readonly avatarAccount = new AvatarAccountClient(() => {
+  private accountScope() {
     const credentials = this.credentials, socket = this.socket, generation = this.generation
     if (!credentials || !socket || !this.revision || socket.readyState !== WebSocket.OPEN) return null
     return { origin: credentials.origin, bearer: credentials.bearer,
       current: () => this.credentials === credentials && this.socket === socket &&
         this.generation === generation && this.revision > 0 && socket.readyState === WebSocket.OPEN }
-  })
+  }
+  readonly avatarAccount = new AvatarAccountClient(() => this.accountScope())
+  /** Serendipity and Sabrina's saved looks, over the same private transport. */
+  readonly companions = new CompanionRoster(() => this.accountScope())
   readonly avatarDraft = new AvatarDraft(this.avatarAccount)
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
   onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
@@ -438,6 +442,7 @@ export class RoomConnection {
   disconnect() {
     this.avatarDraft.clear()
     this.avatarAccount.invalidate()
+    this.companions.invalidate()
     this.finishChat('Chat disconnected')
     this.chat(null)
     this.media(null)
@@ -466,6 +471,7 @@ export class RoomConnection {
     if (generation !== this.generation || !this.credentials) return
     this.avatarDraft.clear()
     this.avatarAccount.invalidate()
+    this.companions.invalidate()
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)
     this.media(null)

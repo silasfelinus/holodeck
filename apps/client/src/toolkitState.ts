@@ -66,7 +66,7 @@ export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
-  page: number; pages: number; up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
+  page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
@@ -176,7 +176,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   if (page === 'library') {
     if (inside(32, 158, 150, 50)) return 'lib-library-prev'
     if (inside(586, 158, 150, 50)) return 'lib-library-next'
-    if (inside(196, 160, 376, 42)) return 'library-player'
+    if (inside(196, 160, 180, 42)) return 'library-player'
+    if (inside(392, 160, 180, 42)) return 'looks'
     for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
     if (inside(32, 456, 164, 44)) return 'lib-up'
     if (inside(212, 456, 164, 44)) return 'lib-page-prev'
@@ -222,6 +223,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(322, 348, 196, 48)) return 'avatar-load'
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
+    if (inside(32, 455, 272, 38)) return 'avatar-subject'
     return null
   }
   if (page === 'sky') {

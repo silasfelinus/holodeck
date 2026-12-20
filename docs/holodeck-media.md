@@ -255,7 +255,11 @@ every library. The tool refuses otherwise.
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,
   track or 3D model, **Up** goes to the parent folder, five rows a page, and
-  **Stop** ends private playback or removes the model. The Media tab's Cinema
+  **Stop** ends private playback or removes the model. At a library's top
+  folder (and on Recent) the button reads **All libraries** and lists Recent
+  and every library shared with you, with what each holds, so you can pick a
+  kind of media; the poster wall's **Up** does the same. **Style ▸** beside
+  **Playback** opens the Looks page: visual look, equipment and media station. The Media tab's Cinema
   and Slideshow pages still hold subtitles, fit, zoom and the interval.
 - In VR your hands are bright jointed gloves whose fingers follow the
   trigger (index) and grip (other fingers). A help card appears in front of

@@ -23,7 +23,8 @@ type Item = { id: string; kind: Kind; name: string; folder: string; bytes: numbe
 type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
 // The tablet and the in-room poster wall each page through the same rows.
-type Pager = { page: number; view?: View }
+// `shelves`: this surface shows the list of libraries (the top level above each library's root).
+type Pager = { page: number; view?: View; shelves?: boolean }
 type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
 export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined> }
 export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
@@ -366,6 +367,19 @@ export class MediaBrowser {
     return rows
   }
 
+  // The top level of a surface: Recent, then every library shared with you.
+  private shelfRows(): SurfaceRow[] {
+    const words: Record<string, string> = { video: 'video', audio: 'music', image: 'photos', model: '3D' }
+    return [
+      { label: 'Recent', detail: 'last opened', kind: 'folder', hue: posterHue('recent'),
+        open: () => { this.epoch++; this.view = { recent: true }; this.render() } },
+      ...this.libraries.map(library => ({
+        label: library.label, detail: library.kinds.map(kind => words[kind]).filter(Boolean).join(' · '),
+        kind: 'folder' as const, hue: posterHue(library.id), open: () => void this.openLibrary(library),
+      })),
+    ]
+  }
+
   tabletSnapshot(): LibraryTabletState {
     const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
     return { ...state, rows: state.rows.map(({ label, detail, kind }) => ({ label, detail, kind })) }
@@ -382,22 +396,23 @@ export class MediaBrowser {
   private surfaceSnapshot(pager: Pager, size: number): WallState {
     const available = !this.launcher.disabled
     if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0 }
-    const rows = available ? this.tabletRows() : []
+    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0; pager.shelves = false }
+    const shelves = pager.shelves || !this.view
+    const rows = !available ? [] : shelves ? this.shelfRows() : this.tabletRows()
     const pages = Math.max(1, Math.ceil(rows.length / size))
     pager.page = Math.min(pager.page, pages - 1)
     const view = this.view
-    const trail = view && 'library' in view ? view.trail : []
+    const trail = !shelves && view && 'library' in view ? view.trail : []
     const model = this.models?.shown
     const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
     return {
       available,
-      library: !available ? 'Join a private room' : !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
+      library: !available ? 'Join a private room' : shelves || !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
       path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
       status: this.status.textContent ?? '',
       rows: rows.slice(pager.page * size, (pager.page + 1) * size),
-      page: pager.page, pages, up: trail.length > 1, libraries: this.libraries.length,
+      page: pager.page, pages, up: !shelves && !!view, top: !shelves && !!view && trail.length < 2, libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
       transport, shuffle: this.canShuffle(),
     }
@@ -406,14 +421,18 @@ export class MediaBrowser {
   private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
     if (this.launcher.disabled) return
     const view = this.view
+    const shelves = pager.shelves || !view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
+      pager.shelves = false
       const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
       const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
       const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
       if (next === 'recent') { this.epoch++; this.view = { recent: true }; this.render() }
       else if (next) void this.openLibrary(next)
     } else if (action === 'lib-up') {
-      if (!view || !('library' in view) || view.trail.length < 2) return
+      if (shelves || !view) return
+      // Up from a library's top folder, or from Recent, shows the list of libraries.
+      if (!('library' in view) || view.trail.length < 2) { pager.shelves = true; pager.page = 0; return }
       if (view.trail.some(crumb => !crumb.id)) void this.openLibrary(view.library)
       else void this.openFolder(view.library, view.trail.slice(0, -1))
     } else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
@@ -423,7 +442,11 @@ export class MediaBrowser {
     else if (action === 'lib-toggle') this.transport('toggle')
     else if (action === 'lib-next') this.transport('next')
     else if (action === 'lib-shuffle') void this.shufflePlay()
-    else if (typeof action === 'number') this.tabletRows()[pager.page * size + action]?.open()
+    else if (typeof action === 'number') {
+      const row = (shelves ? this.shelfRows() : this.tabletRows())[pager.page * size + action]
+      if (shelves) pager.shelves = false
+      row?.open()
+    }
   }
 
   /** The in-room jukebox: what music is playing and its transport. */

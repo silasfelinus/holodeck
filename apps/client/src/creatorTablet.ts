@@ -293,7 +293,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#ffffff'
         context.font = 'bold 28px sans-serif'
         const heading = lib?.library ?? 'Join a private room'
-        button(lib?.playing ? 'Now playing ▸' : 'Playback · Shuffle', 196, 160, 376, 42, false, !lib?.available)
+        button(lib?.playing ? 'Now playing ▸' : 'Playback', 196, 160, 180, 42, false, !lib?.available)
+        button('Style ▸', 392, 160, 180, 42)
         context.font = '21px sans-serif'
         context.fillText(heading, 32, 231, 250)
         context.fillStyle = '#a6c5d8'
@@ -317,7 +318,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
         }
         context.font = '25px sans-serif'
-        button('Up', 32, 456, 164, 44, false, !lib?.up)
+        button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
         button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
         button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
         button('Stop', 572, 456, 164, 44, false, !lib?.playing)
@@ -384,7 +385,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const view = wardrobe?.current()
         context.fillStyle = '#d8eadc'
         context.font = 'bold 27px sans-serif'
-        context.fillText(view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
+        context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
+          : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
         if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
         button('Next preset', 32, 393, 272, 52, false, !view?.ready)
         ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
@@ -400,7 +402,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(view?.status || '', 322, 333, 410)
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
-        button(view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+        button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+        // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
+        if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
       } else if (state.page === 'sky') {
         const controls = sky?.snapshot()
         lastSkyState = JSON.stringify(controls ?? null)

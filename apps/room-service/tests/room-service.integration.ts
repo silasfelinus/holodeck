@@ -885,6 +885,60 @@ test('private avatar account route uses only authenticated account and upstream 
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('companion looks route passes Kind Robots visibility and owner-only CAS through unchanged', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-companions-'))
+  const look = (outfit: string) => ({ body: 'default', skin: '#b08560', hair: '#1d1a24', outfit, gloves: '#2f8f8c' })
+  const names = { serendipity: 'Serendipity', sabrina: 'Sabrina Casanova' } as Record<string, string>
+  const rows = new Map<string, { revision: number; appearance: ReturnType<typeof look> }>()
+  const row = (slug: string) => rows.get(slug) ?? { revision: 0, appearance: look('#6b3fa0') }
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!path.startsWith('/api/holodeck/companion-avatars')) return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    if (actor !== 1 && actor !== 2) return Response.json({ success: false }, { status: 403 })
+    // Actor 1: owner with mature allowed. Actor 2: family, all-ages only.
+    const slugs = actor === 1 ? ['serendipity', 'sabrina'] : ['serendipity']
+    const card = (slug: string) => ({ slug, name: names[slug], editable: actor === 1, version: 1, ...row(slug) })
+    if (init?.method === 'PUT') {
+      const slug = path.split('/').at(-1)!
+      if (!slugs.includes(slug)) return Response.json({ success: false }, { status: 404 })
+      if (actor !== 1) return Response.json({ success: false }, { status: 403 })
+      const update = JSON.parse(String(init.body))
+      if (update.baseRevision !== row(slug).revision) return Response.json({ success: false }, { status: 409 })
+      rows.set(slug, { revision: row(slug).revision + 1, appearance: update.appearance ?? look('#6b3fa0') })
+      return Response.json({ success: true, data: card(slug) })
+    }
+    return Response.json({ success: true, data: slugs.map(card) })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/companions', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const load = { action: 'load' }
+    assert.equal((await post(4, load)).status, 403)
+    assert.equal((await post(1, { ...load, slug: 'sabrina' })).status, 400)
+    const family = await (await post(2, load)).json()
+    assert.deepEqual(family.companions.map((c: { slug: string }) => c.slug), ['serendipity'])
+    assert.equal(family.companions[0].editable, false)
+    const owner = await (await post(1, load)).json()
+    assert.deepEqual(owner.companions.map((c: { slug: string }) => c.slug), ['serendipity', 'sabrina'])
+    const dress = { action: 'save', slug: 'sabrina', update: { baseRevision: 0, appearance: look('#6e1f2e') } }
+    assert.equal((await post(2, dress)).status, 403, 'Sabrina is not listed for this account')
+    assert.equal((await post(2, { ...dress, slug: 'serendipity' })).status, 403, 'only the owner dresses the sisters')
+    assert.equal((await post(1, { ...dress, slug: 'nobody' })).status, 400)
+    const saved = await post(1, dress)
+    assert.equal(saved.status, 200)
+    assert.equal((await saved.json()).appearance.outfit, '#6e1f2e')
+    assert.equal((await post(1, dress)).status, 409)
+    const after = await (await post(1, load)).json()
+    assert.equal(after.companions[1].revision, 1)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('art collection metadata is private to authorized room requests and revision scoped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
   const run = await launch(root)
