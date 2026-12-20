@@ -3,7 +3,7 @@
 // hands it to SharedMediaPanel's private viewing, which owns playback grants,
 // renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
-import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
+import { audioTitle, displayTitle, listedLibraries, MatureChoice, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import { timeLabel } from './mediaTransport'
@@ -16,7 +16,10 @@ import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './tool
 type Kind = 'image' | 'video' | 'audio' | 'model'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
-type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
+// `mature`: adult material. The room service lists it only for an account
+// allowed to see it; here it stays out of every directory until that person
+// turns mature on.
+type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean; mature?: boolean }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 const GENERAL_MUSIC = 'music'
 const MATURE_MUSIC = 'literotica'
@@ -29,7 +32,8 @@ type Crumb = { id: string; name: string }
 // `shelves`: this surface shows the list of libraries (the top level above each library's root).
 type Pager = { page: number; view?: View; shelves?: boolean }
 type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
-export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined> }
+// `stay`: pressing the row changes a setting and keeps the list of libraries open.
+export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined>; stay?: true }
 export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
 type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
 
@@ -97,7 +101,13 @@ export class MediaBrowser {
   private shuffleHistory: string[] = []
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
+  private matureButton = document.getElementById('media-browser-mature') as HTMLButtonElement
+  /** Every library the room service lists for this account. */
+  private granted: Library[] = []
+  /** The libraries the directories show: `granted`, less mature ones until they are turned on. */
   private libraries: Library[] = []
+  private showMature = false
+  private matureChoice = new MatureChoice(undefined, 'none')
   private view?: View
   private epoch = 0
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
@@ -133,6 +143,7 @@ export class MediaBrowser {
     this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
     this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
     this.shuffleContinue.addEventListener('click', () => this.toggleShuffleContinue())
+    this.matureButton.addEventListener('click', () => this.toggleMature())
     panel.onPrivateAudioEnd(() => {
       const now = panel.privateNow()
       if (!this.matchesShuffle(now) || now?.library !== this.audioLibrary()?.id || !this.continuousShuffle || !this.canShuffle()) return false
@@ -159,7 +170,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.granted = []; this.libraries = []; this.showMature = false; this.matureChoice = new MatureChoice(undefined, 'none'); this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs(); this.renderMature() }
   }
 
   get visible() { return !this.root.hidden }
@@ -201,14 +212,20 @@ export class MediaBrowser {
     try {
       const data = await this.get('/media/libraries')
       if (epoch !== this.epoch) return
-      if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
-      this.libraries = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
+      if (Number.isSafeInteger(data.actorId)) {
+        this.recent = new RecentMedia(window.localStorage, String(data.actorId))
+        this.matureChoice = new MatureChoice(window.localStorage, String(data.actorId))
+      }
+      this.granted = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
         row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
         row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'))
         .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
-          layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
+          layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true, mature: row.mature === true }))
+      this.showMature = this.matureAvailable() && this.matureChoice.get()
+      this.libraries = listedLibraries(this.granted, this.showMature)
+      this.renderMature()
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
-      const recent = this.recent.list()
+      const recent = this.recentRows()
       if (recent.length) { this.view = { recent: true }; this.render() }
       else await this.openLibrary(this.libraries[0]!)
     } catch { if (epoch === this.epoch) this.renderEmpty('Media libraries are unavailable. Check the room service media setup.') }
@@ -311,7 +328,7 @@ export class MediaBrowser {
     const view = this.view
     if (!view) return
     if ('recent' in view) {
-      const rows = this.recent.list()
+      const rows = this.recentRows()
       if (!rows.length) { this.renderEmpty('Nothing played yet. Pick a film or a photo album to begin.'); return }
       this.say(rows.length + ' recently opened')
       for (const row of rows) this.grid.append(this.recentTile(row))
@@ -351,7 +368,7 @@ export class MediaBrowser {
 
   private buildTabletRows(view: View): SurfaceRow[] {
     const posters = (library: string) => !!this.libraries.find(row => row.id === library)?.posters
-    if ('recent' in view) return this.recent.list().map(row => {
+    if ('recent' in view) return this.recentRows().map(row => {
       const kind = row.kind as LibraryRow['kind']
       const title = kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind, hue: posterHue(row.itemId),
@@ -390,6 +407,9 @@ export class MediaBrowser {
     return [
       { label: 'Recent', detail: 'last opened', kind: 'folder', hue: posterHue('recent'),
         open: () => { this.epoch++; this.view = { recent: true }; this.render() } },
+      // Only for an account the room service lists a mature library for.
+      ...(this.matureAvailable() ? [{ label: 'Mature libraries: ' + (this.showMature ? 'shown' : 'hidden'), detail: this.showMature ? 'press to hide' : 'press to show',
+        kind: 'folder' as const, hue: posterHue('mature'), stay: true as const, open: () => this.toggleMature() }] : []),
       ...this.libraries.map(library => ({
         label: library.label, detail: library.kinds.map(kind => words[kind]).filter(Boolean).join(' · '),
         kind: 'folder' as const, hue: posterHue(library.id), open: () => void this.openLibrary(library),
@@ -403,6 +423,15 @@ export class MediaBrowser {
   }
 
   tabletActivate(action: LibraryTabletAction) {
+    const remove = /^lib-remove-([0-4])$/.exec(action)
+    if (remove) {
+      // The right end of a row: off the Recent list there, an ordinary press anywhere else.
+      const index = Number(remove[1])
+      const entry = this.recentShown(this.tabletPager) ? this.recentRows()[this.tabletPager.page * LIBRARY_ROWS + index] : undefined
+      if (entry) this.forget(entry)
+      else if (!this.recentShown(this.tabletPager)) this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, index)
+      return
+    }
     this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, action.startsWith('lib-row-') ? Number(action.slice(8)) : action as PagerAction)
   }
 
@@ -433,6 +462,7 @@ export class MediaBrowser {
       playing: playing || (model ? '3D · ' + model.source.name : ''),
       transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
       shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
+      removable: available && this.recentShown(pager),
     }
   }
 
@@ -464,7 +494,7 @@ export class MediaBrowser {
     else if (action === 'lib-shuffle-continue') this.toggleShuffleContinue()
     else if (typeof action === 'number') {
       const row = (shelves ? this.shelfRows() : this.tabletRows())[pager.page * size + action]
-      if (shelves) pager.shelves = false
+      if (shelves && !row?.stay) pager.shelves = false
       row?.open()
     }
   }
@@ -652,7 +682,72 @@ export class MediaBrowser {
     return list
   }
 
+  /** Recently opened items from the libraries the directories show now. */
+  private recentRows() {
+    return this.recent.list().filter(row => this.libraries.some(library => library.id === row.libraryId))
+  }
+
+  /** Whether a surface is showing the Recent list itself (not the list of libraries). */
+  private recentShown(pager: Pager) {
+    return !pager.shelves && !!this.view && 'recent' in this.view
+  }
+
+  /** Take one item off Recent; it can be played again from its library. */
+  private forget(row: Pick<RecentEntry, 'libraryId' | 'itemId'>) {
+    if (!this.recent.remove(row.libraryId, row.itemId)) return
+    this.rowsCache = undefined
+    if (this.view && 'recent' in this.view) this.render()
+  }
+
+  private matureAvailable() { return this.granted.some(library => library.mature) }
+
+  private renderMature() {
+    this.matureButton.hidden = !this.matureAvailable()
+    this.matureButton.textContent = this.showMature ? 'Mature: shown' : 'Mature: hidden'
+    this.matureButton.setAttribute('aria-pressed', String(this.showMature))
+  }
+
+  // Mature libraries on or off for this person in this browser. Turning them
+  // off also stops anything playing from one and steps out of it.
+  private toggleMature() {
+    if (this.launcher.disabled || !this.matureAvailable()) return
+    this.showMature = !this.showMature
+    this.matureChoice.set(this.showMature)
+    this.libraries = listedLibraries(this.granted, this.showMature)
+    const listed = (id: string | undefined) => this.libraries.some(library => library.id === id)
+    if (!this.showMature) {
+      const now = this.panel.privateNow()
+      if (now && !listed(now.library)) this.stopPlaying()
+      const model = this.models?.shown
+      if (model && !listed(model.source.library)) this.models?.close()
+      if (this.matureShuffle) { this.matureShuffle = false; this.resetShuffle() }
+      const view = this.view
+      if (view && 'library' in view && !listed(view.library.id)) {
+        this.epoch++
+        this.view = { recent: true }
+        // A surface on the list of libraries stays there.
+        for (const pager of [this.tabletPager, this.wallPager]) if (pager.shelves) pager.view = this.view
+      }
+    }
+    this.rowsCache = undefined
+    this.renderMature()
+    this.render()
+    this.renderNow()
+  }
+
   private recentTile(row: RecentEntry) {
+    const cell = node('div', 'media-recent')
+    const tile = this.recentPlayTile(row)
+    const remove = node('button', 'media-recent__remove', '✕')
+    remove.type = 'button'
+    remove.title = 'Remove from Recent'
+    remove.setAttribute('aria-label', 'Remove ' + (tile.querySelector('.media-tile__title')?.textContent ?? 'this') + ' from Recent')
+    remove.addEventListener('click', () => this.forget(row))
+    cell.append(tile, remove)
+    return cell
+  }
+
+  private recentPlayTile(row: RecentEntry) {
     if (row.kind === 'audio') {
       const tile = node('button', 'media-tile media-tile--audio')
       tile.type = 'button'

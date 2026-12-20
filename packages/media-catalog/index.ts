@@ -37,12 +37,17 @@ type RootConfig = {
   // contract is available. Only explicitly reviewed general media is eligible.
   classification: 'reviewed-general' | 'restricted'
   kinds: Kind[]
+  // Adult material (owner direction 2026-12-20). A mature library is listed
+  // and served only to an allowed user whose Kind Robots account may be shown
+  // mature content, and clients keep it out of directories until that person
+  // turns mature on. Absent: see `matureLibrary`.
+  mature?: boolean
   // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
   // the share folder the service's library maps to (e.g. ...\pc\movies);
   // this root may be that folder or a folder inside it.
   arr?: { service: ArrService; url: string; key: string; base: string }
 }
-type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; mature?: true }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
   document?: DocumentInfo }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
@@ -112,10 +117,21 @@ function boundedInteger(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
   return value
 }
+// Libraries media-provision wrote before the flag existed: the mature audio
+// stories, the owner's personal folders and the adult film genres.
+const LEGACY_MATURE = /^(?:literotica|personal-[a-z0-9-]+|movies-(?:sensual|animation-mature|cinemax|b-movie))$/
+/** Whether a library holds adult material: its own flag, or a known mature library from an older config. */
+export function matureLibrary(root: { id: string; mature?: boolean }) {
+  return root.mature ?? LEGACY_MATURE.test(root.id)
+}
 function publicRoot(root: Root): Library {
   return { id: root.id, label: root.label, kinds: [...root.kinds],
-    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr }
+    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr,
+    ...(matureLibrary(root) ? { mature: true as const } : {}) }
 }
+// How long Kind Robots' answer on mature content is reused for one account.
+const MATURE_TTL = 60_000
+const MATURE_RETRY = 5_000
 
 export class PrivateMediaCatalog {
   #identity: IdentityAdapter
@@ -176,6 +192,7 @@ export class PrivateMediaCatalog {
           typeof value.root !== 'string' || !isAbsolute(value.root) ||
           typeof value.enabled !== 'boolean' ||
           !['reviewed-general', 'restricted'].includes(value.classification) ||
+          (value.mature !== undefined && typeof value.mature !== 'boolean') ||
           !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
           !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
         throw new Error('Invalid private media library')
@@ -376,15 +393,37 @@ export class PrivateMediaCatalog {
       .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
   }
 
+  // Each call checks the caller again; `mature` is Kind Robots' own decision
+  // for that account, asked only for someone granted a mature library.
   async #principal(bearer: string) {
     const actor = await this.#identity.identify(bearer)
     if (!actor || !validUser(actor.id)) forbidden()
-    return actor
+    const granted = this.#roots.some(root => this.#granted(root, actor) && matureLibrary(root))
+    return { ...actor, mature: granted && await this.#showsMature(bearer, actor.id) }
   }
 
-  #allowed(root: Root, actor: { id: number }) {
+  #matureAnswers = new Map<number, { value: boolean; until: number }>()
+  async #showsMature(bearer: string, actorId: number) {
+    const known = this.#matureAnswers.get(actorId)
+    if (known && known.until > this.#now()) return known.value
+    let value = false, settled = false
+    try {
+      // No answer, an error or an adapter that cannot ask all read as "no".
+      value = await this.#identity.showsMature?.(bearer) === true
+      settled = true
+    } catch { /* closed */ }
+    if (this.#matureAnswers.size > 1000) this.#matureAnswers.clear()
+    this.#matureAnswers.set(actorId, { value, until: this.#now() + (settled ? MATURE_TTL : MATURE_RETRY) })
+    return value
+  }
+
+  #granted(root: Root, actor: { id: number }) {
     return root.enabled && root.classification === 'reviewed-general' &&
       root.allowedUserIds.includes(actor.id)
+  }
+
+  #allowed(root: Root, actor: { id: number; mature: boolean }) {
+    return this.#granted(root, actor) && (actor.mature || !matureLibrary(root))
   }
 
   async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {

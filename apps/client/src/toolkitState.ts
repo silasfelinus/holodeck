@@ -67,16 +67,21 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  TransportAction | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  TransportAction | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4' |
+  'lib-remove-0' | 'lib-remove-1' | 'lib-remove-2' | 'lib-remove-3' | 'lib-remove-4'
+/** The right end of a library row: on the Recent list it takes that item off the list. */
+export const LIBRARY_REMOVE = { x: 676, width: 60 } as const
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
   shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
+  /** The rows are the Recent list, so each one can be taken off it. */
+  removable?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|row-[0-4]|remove-[0-4])$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -207,7 +212,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(586, 158, 150, 50)) return 'lib-library-next'
     if (inside(196, 160, 180, 42)) return 'library-player'
     if (inside(392, 160, 180, 42)) return 'looks'
-    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
+    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38))
+      return ((x >= LIBRARY_REMOVE.x ? 'lib-remove-' : 'lib-row-') + row) as LibraryTabletAction
     if (inside(32, 456, 164, 44)) return 'lib-up'
     if (inside(212, 456, 164, 44)) return 'lib-page-prev'
     if (inside(392, 456, 164, 44)) return 'lib-page-next'
