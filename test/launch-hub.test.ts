@@ -103,3 +103,33 @@ test('atrium planter footprints preserve every radial doorway approach', () => {
     }
   }
 })
+
+test('no two differently coloured box faces share a plane (no z-fighting flicker)', () => {
+  // Each box as min/max extents in its own yawed frame: u along the wall, y up, v radial.
+  const boxes = layout.parts.filter(p => p.shape === 'box').map(part => {
+    const yaw = part.rotation?.[1] ?? 0
+    const [x, y, z] = part.position
+    const u = Math.cos(yaw) * x - Math.sin(yaw) * z, v = Math.sin(yaw) * x + Math.cos(yaw) * z
+    const [w, h, d] = part.size
+    return { part, yaw, min: [u - w / 2, y - h / 2, v - d / 2], max: [u + w / 2, y + h / 2, v + d / 2] }
+  })
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.002
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!, b = boxes[j]!
+      if (a.part.material === b.part.material || !near(a.yaw, b.yaw)) continue
+      for (let axis = 0; axis < 3; axis++) {
+        const others = [0, 1, 2].filter(k => k !== axis)
+        // The two faces' rectangles must overlap with real area to fight.
+        const overlap = others.every(k => Math.min(a.max[k]!, b.max[k]!) - Math.max(a.min[k]!, b.min[k]!) > 0.002)
+        if (!overlap) continue
+        // Only faces pointing the same way fight; a max face meeting a min face is two boxes touching.
+        for (const [fa, fb] of [[a.min[axis]!, b.min[axis]!], [a.max[axis]!, b.max[axis]!]] as const) {
+          // Undersides resting on the floor are hidden by it.
+          if (axis === 1 && near(fa, 0)) continue
+          assert.ok(!near(fa, fb), `${a.part.material} and ${b.part.material} share a face plane at ${a.part.position} / ${b.part.position}`)
+        }
+      }
+    }
+  }
+})
