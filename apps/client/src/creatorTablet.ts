@@ -344,6 +344,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('← Library', 32, 404, 224, 56)
         button('Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
         button('Stop', 512, 404, 224, 56, false, !lib?.playing)
+        if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
+        button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
       } else if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
