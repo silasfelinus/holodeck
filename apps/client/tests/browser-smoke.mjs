@@ -594,6 +594,8 @@ try {
   const xrPage = await xrContext.newPage()
   const xrErrors = []
   xrPage.on('pageerror', error => xrErrors.push(error.message))
+  const xrConsoleErrors = []
+  xrPage.on('console', message => { if (message.type() === 'error') xrConsoleErrors.push(message.text().slice(0, 300)) })
   await xrPage.goto(origin, { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.deepEqual(await xrPage.evaluate(async () => ({
@@ -1590,7 +1592,10 @@ try {
       } catch (error) {
         console.error('Cube World walk-out diagnostic', { head, after: await pose(), target: CUBE_WING.minX - 1.5,
           zone: await world.getAttribute('data-zone'), cube: await world.getAttribute('data-cube-room'),
-          device: await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return [p.x, p.y, p.z] }) })
+          device: await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return [p.x, p.y, p.z] }),
+          destination: await world.getAttribute('data-destination'), frames: await world.getAttribute('data-xr-frames'),
+          shots: await world.getAttribute('data-cube-room-shots'), enter: await xrPage.locator('#enter').textContent(), xrErrors,
+          console: xrConsoleErrors.slice(-8) })
         throw error
       }
       assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
