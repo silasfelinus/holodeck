@@ -20,6 +20,27 @@ against the live Kind Robots site, or with the real PC desktop yet.**
 
 Both draw one shared state, so a run can move between them.
 
+## If the Walkthrough button does not show
+
+Open the flat page (the same address the headset uses) on a computer, sign in
+and join the room, then read the build stamp in the status bar.
+
+- `build <sha>` is older than the commit that added the walkthrough, or says
+  the checkout differs: run `git pull` and `node tools/holodeck-up.mjs --media
+  <folder>` again. That rebuilds the page and restarts the room service.
+- `walkthrough: not reachable at this address, rerun holodeck-up`: this address
+  does not reach a current room service. Before 2026-12-20 the public name
+  (`--public-host`) did not forward `/account/walkthrough`, so the button
+  showed on the tailnet name only.
+- `walkthrough: Kind Robots did not answer`: the room service is current, and
+  Kind Robots is not deployed with the walkthrough routes and tables yet, or
+  is down.
+- No note and no panel: Kind Robots answered that this account is not the
+  owner (an administrator's own sign-in).
+
+A failed load is tried again by itself three times (after 5, 15 and 45
+seconds), and again on the next connect.
+
 ## What a press does
 
 - **Works**, **Skip** and a **Problem** reason each append one answer to the

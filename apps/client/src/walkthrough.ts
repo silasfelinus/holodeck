@@ -15,10 +15,23 @@ export type WalkTransport = {
   stage(input: WalkStageInput): Promise<WalkStage | null>
   report(total: number): Promise<WalkReport>
 }
+/**
+ * Why the walkthrough could not load, for the page's build stamp: `route` is
+ * an address that does not reach a current room service (an old one, or a
+ * proxy that leaves the path out), `service` is a room service that could not
+ * get an answer from Kind Robots, `network` is no answer at all.
+ */
+export type WalkFault = 'route' | 'service' | 'network'
+export const WALK_FAULT_NOTE: Record<WalkFault, string> = {
+  route: 'walkthrough: not reachable at this address, rerun holodeck-up',
+  service: 'walkthrough: Kind Robots did not answer',
+  network: 'walkthrough: no answer from the room service',
+}
 /** `forbidden` means Kind Robots says this account is not the owner. */
 export class WalkTransportError extends Error {
   readonly code: 'forbidden' | 'unavailable'
-  constructor(code: WalkTransportError['code']) { super('Walkthrough ' + code); this.code = code }
+  readonly fault: WalkFault
+  constructor(code: WalkTransportError['code'], fault: WalkFault = 'network') { super('Walkthrough ' + code); this.code = code; this.fault = fault }
 }
 
 export type WalkScreen = 'step' | 'reasons' | 'results'
@@ -65,6 +78,8 @@ export type WalkView = {
   /** Kind Robots has answered that this account is the owner. */
   available: boolean
   status: 'off' | 'loading' | 'ready' | 'denied' | 'unavailable'
+  /** Set while `status` is `unavailable`: what stood in the way. */
+  fault: WalkFault | null
   screen: WalkScreen
   index: number
   total: number
@@ -90,6 +105,8 @@ export type WalkHost = {
 }
 
 const ARM_MS = 10000
+// A load that fails is tried again by itself: Kind Robots can be slow to wake.
+export const WALK_RETRY_MS = [5000, 15000, 45000] as const
 
 export class Walkthrough {
   private readonly transport: WalkTransport
@@ -111,6 +128,9 @@ export class Walkthrough {
   private armedAt = 0
   private sending = false
   private report: WalkReport | null = null
+  private fault: WalkFault | null = null
+  private retries = 0
+  private retry?: ReturnType<typeof setTimeout>
   private listeners = new Set<() => void>()
   constructor(transport: WalkTransport, host: WalkHost, steps: readonly WalkStep[] = WALK_STEPS) {
     if (!steps.length) throw Error('A walkthrough needs steps')
@@ -127,6 +147,8 @@ export class Walkthrough {
     this.answers.clear(); this.queue = []; this.flushing = false; this.message = ''
     this.loading = undefined; this.wantStage = this.sentStage = undefined; this.staging = false
     this.armedAt = 0; this.sending = false; this.report = null
+    this.fault = null; this.retries = 0
+    clearTimeout(this.retry); this.retry = undefined
     this.changed()
   }
   /** Ask Kind Robots for the saved answers. Safe to call on every connect. */
@@ -143,13 +165,25 @@ export class Walkthrough {
         if (answer.scriptVersion !== WALK_SCRIPT_VERSION || this.queue.some(q => q.stepId === answer.stepId)) continue
         this.answers.set(answer.stepId, { verdict: answer.verdict, choice: answer.choice, note: answer.note, saved: true })
       }
-      this.status = 'ready'
+      this.status = 'ready'; this.fault = null; this.retries = 0
       if (first) this.resume()
       this.changed()
       void this.flush()
     }, error => {
       if (generation !== this.generation) return
-      if (this.status !== 'ready') this.status = error instanceof WalkTransportError && error.code === 'forbidden' ? 'denied' : 'unavailable'
+      if (this.status !== 'ready') {
+        const denied = error instanceof WalkTransportError && error.code === 'forbidden'
+        this.status = denied ? 'denied' : 'unavailable'
+        this.fault = denied ? null : error instanceof WalkTransportError ? error.fault : 'network'
+        const wait = denied ? undefined : WALK_RETRY_MS[this.retries]
+        if (wait !== undefined) {
+          this.retries++
+          clearTimeout(this.retry)
+          this.retry = setTimeout(() => { if (generation === this.generation && this.status === 'unavailable') void this.refresh() }, wait)
+          // A page that is closing, or a test, is not kept alive for a retry.
+          ;(this.retry as { unref?: () => void }).unref?.()
+        }
+      }
       this.changed()
     }).finally(() => { if (generation === this.generation) this.loading = undefined })
     return this.loading
@@ -294,7 +328,7 @@ export class Walkthrough {
     const held = [...this.answers.entries()].filter(([id]) => this.steps.some(candidate => candidate.id === id))
     const count = (verdict: WalkVerdict) => held.filter(([, answer]) => answer.verdict === verdict).length
     return {
-      available: this.status === 'ready', status: this.status, screen: this.screen, index: this.index, total: this.steps.length,
+      available: this.status === 'ready', status: this.status, fault: this.status === 'unavailable' ? this.fault : null, screen: this.screen, index: this.index, total: this.steps.length,
       step, part: WALK_PARTS[step.part], answer: this.answers.get(step.id) ?? null, unsent: this.queue.length, message: this.message,
       counts: { pass: count('pass'), problem: count('problem'), skip: count('skip'), left: this.steps.length - held.length },
       problems: this.steps.flatMap(candidate => {

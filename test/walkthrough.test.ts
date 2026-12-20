@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Walkthrough, WalkTransportError, isWalkAction, walkActionAt, WALK_BUTTONS, WALK_ENTRY } from '../apps/client/src/walkthrough.ts'
+import { Walkthrough, WalkTransportError, isWalkAction, walkActionAt, WALK_BUTTONS, WALK_ENTRY, WALK_RETRY_MS } from '../apps/client/src/walkthrough.ts'
 import type { WalkTransport } from '../apps/client/src/walkthrough.ts'
 import { WalkthroughClient } from '../apps/client/src/walkthroughClient.ts'
 import { WALK_LINE, WALK_LINES, WALK_SCRIPT_VERSION, WALK_STEPS, wrapWalkText } from '../apps/client/src/walkthroughScript.ts'
@@ -10,6 +10,7 @@ import { parseWalkAnswerInput, parseWalkReport, parseWalkStageInput, parseWalkSt
 import type { WalkAnswer, WalkAnswerInput, WalkStageInput } from '../packages/scene-protocol/walkthrough.ts'
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
+const settleMicrotasks = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve() }
 const input = (over: Partial<WalkAnswerInput> = {}): WalkAnswerInput => ({ walkthrough: WALKTHROUGH_ID, scriptVersion: 1, stepId: 'room-joined',
   title: 'Signed in and in your room', verdict: 'pass', choice: null, note: null, device: 'xr', build: 'abc1234', ...over })
 
@@ -217,6 +218,53 @@ test('the transport talks only to the room service account route and maps a refu
   assert.deepEqual(calls.map(call => call.body.action), ['load', 'stage', 'report'])
   status = 403
   await assert.rejects(client.load(), (error: unknown) => error instanceof WalkTransportError && error.code === 'forbidden')
+  // A page server that does not forward the path, or an older room service, is told apart from Kind Robots not answering.
+  status = 404
+  await assert.rejects(client.load(), (error: unknown) => error instanceof WalkTransportError && error.code === 'unavailable' && error.fault === 'route')
+  status = 503
+  await assert.rejects(client.load(), (error: unknown) => error instanceof WalkTransportError && error.fault === 'service')
+  const page = new WalkthroughClient(() => ({ origin: 'https://room.test', bearer: 'a.b.1', current: () => true }),
+    async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }))
+  await assert.rejects(page.load(), (error: unknown) => error instanceof WalkTransportError && error.fault === 'route')
+})
+
+test('a load that fails says why and is tried again by itself', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let loads = 0, healthy = false
+  const transport: WalkTransport = { available: () => true,
+    load: async () => {
+      loads++
+      if (!healthy) throw new WalkTransportError('unavailable', 'route')
+      return { walkthrough: WALKTHROUGH_ID, version: 1, answers: [], stage: null }
+    },
+    answer: async () => { throw Error('no write') }, stage: async () => null, report: async () => { throw Error('no write') } }
+  const walk = new Walkthrough(transport, { build: () => 'abc', device: () => 'xr', go: () => {} })
+  await walk.refresh()
+  assert.deepEqual([walk.view().status, walk.view().fault, walk.view().available], ['unavailable', 'route', false])
+  t.mock.timers.tick(WALK_RETRY_MS[0])
+  await settleMicrotasks()
+  assert.equal(loads, 2, 'the first retry ran')
+  healthy = true
+  t.mock.timers.tick(WALK_RETRY_MS[1])
+  await settleMicrotasks()
+  assert.deepEqual([loads, walk.view().status, walk.view().fault], [3, 'ready', null])
+  t.mock.timers.tick(WALK_RETRY_MS[2] * 4)
+  await settleMicrotasks()
+  assert.equal(loads, 3, 'nothing is retried once it has loaded')
+
+  // Leaving the room cancels a waiting retry, and the tries are bounded.
+  healthy = false
+  walk.reset()
+  await walk.refresh()
+  walk.reset()
+  t.mock.timers.tick(WALK_RETRY_MS[2] * 4)
+  await settleMicrotasks()
+  assert.equal(loads, 4, 'no retry after a reset')
+  await walk.refresh()
+  for (const wait of WALK_RETRY_MS) { t.mock.timers.tick(wait); await settleMicrotasks() }
+  t.mock.timers.tick(WALK_RETRY_MS[2] * 4)
+  await settleMicrotasks()
+  assert.equal(loads, 5 + WALK_RETRY_MS.length, 'three retries, then it waits for the next connect or press')
 })
 
 test('the Kind Robots adapter uses four fixed walkthrough routes and distrusts a mismatched receipt', async () => {
