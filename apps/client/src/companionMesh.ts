@@ -23,7 +23,11 @@ export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white'
 export type Geometry = { positions: number[]; indices: number[]; joints: number[]; weights: number[] }
 type Ring = [x: number, y: number, z: number, rx: number, rz: number, joint: number, other?: number, blend?: number]
 export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Channel, Geometry> {
-  const result = Object.fromEntries(['skin', 'hair', 'outfit', 'gloves', 'accent', 'white', 'dark', 'lip'].map(c => [c, { positions: [], indices: [], joints: [], weights: [] }])) as Record<Channel, Geometry>
+  const empty = (): Geometry => ({ positions: [], indices: [], joints: [], weights: [] })
+  const result: Record<Channel, Geometry> = {
+    skin: empty(), hair: empty(), outfit: empty(), gloves: empty(),
+    accent: empty(), white: empty(), dark: empty(), lip: empty(),
+  }
   function tube(channel: Channel, rings: Ring[], segments = 12) {
     const g = result[channel], start = g.positions.length / 3
     for (const [x, y, z, rx, rz, joint, other = joint, blend = 0] of rings) {
