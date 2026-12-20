@@ -6,24 +6,10 @@
 // a placement ray. Quest 2 budget: 6 meshes and 5 materials per sister.
 import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
-import { COMPANION_DEFAULTS, COMPANION_NAMES, COMPANION_SLUGS } from '../../../packages/scene-protocol/companion-appearance.ts'
+import { COMPANION_NAMES } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
+import { COMPANION_SPOTS, companionCast } from './companionCast.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
-
-/** Babylon world metres, between the spawn and the hub dais, facing the spawn. */
-export const COMPANION_SPOTS: Record<CompanionSlug, [number, number, number]> = {
-  serendipity: [-1.3, 0, -3.4],
-  sabrina: [1.3, 0, -3.4],
-}
-
-/** Which sisters stand in the room, in which look. Null means signed out. */
-export function companionCast(list: readonly CompanionAccount[] | null): { slug: CompanionSlug; appearance: PlayerAppearance }[] {
-  if (!list) return [{ slug: 'serendipity', appearance: { ...COMPANION_DEFAULTS.serendipity } }]
-  return COMPANION_SLUGS.flatMap(slug => {
-    const found = list.find(c => c.slug === slug)
-    return found ? [{ slug, appearance: { ...found.appearance } }] : []
-  })
-}
 
 type Figure = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial[]; label: DynamicTexture; key: string }
 

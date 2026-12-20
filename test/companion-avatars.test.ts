@@ -3,7 +3,7 @@ import test from 'node:test'
 import { CompanionRoster } from '../apps/client/src/companionRoster.ts'
 import { AvatarDraft } from '../apps/client/src/avatarDraft.ts'
 import { AvatarWardrobe, COMPANION_PRESETS } from '../apps/client/src/avatarWardrobe.ts'
-import { companionCast } from '../apps/client/src/companionFigures.ts'
+import { companionCast } from '../apps/client/src/companionCast.ts'
 import { tabletActionAt } from '../apps/client/src/toolkitState.ts'
 import { COMPANION_DEFAULTS, parseCompanionList } from '../packages/scene-protocol/companion-appearance.ts'
 
