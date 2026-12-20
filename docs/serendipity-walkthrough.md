@@ -12,7 +12,7 @@ against the live Kind Robots site, or with the real PC desktop yet.**
 ## Where it is
 
 - **In the headset:** the tablet's title turns into a **Walkthrough** button
-  (with a count such as `Walkthrough · 3/26`) once Kind Robots has confirmed
+  (with a count such as `Walkthrough · 3/25`) once Kind Robots has confirmed
   the owner. It opens the step page: **Works**, **Problem**, **Skip**, back and
   forward arrows, a stage button and **Results**.
 - **On the flat page:** a **Serendipity test walkthrough** panel at the bottom
