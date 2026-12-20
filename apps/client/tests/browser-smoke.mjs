@@ -271,7 +271,24 @@ try {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.goto(origin, { waitUntil: 'load' })
+  let releaseRenderer
+  const rendererGate = new Promise(resolve => { releaseRenderer = resolve })
+  await page.route('**/assets/main-*.js', async route => {
+    await rendererGate
+    await route.continue()
+  })
+  try {
+    const rendererRequested = page.waitForRequest('**/assets/main-*.js')
+    await Promise.all([page.goto(origin, { waitUntil: 'domcontentloaded' }), rendererRequested])
+    await page.locator('#room-opening').waitFor({ state: 'visible' })
+    assert.match(await page.locator('#room-opening-status').innerText(), /Opening the 3D room/)
+    assert.equal(await page.locator('#world').getAttribute('data-rendered-frames'), null)
+    assert.equal(await page.locator('#wardrobe-open').isDisabled(), true)
+  } finally { releaseRenderer() }
+  await page.locator('#room-opening').waitFor({ state: 'hidden' })
+  assert.ok(Number(await page.locator('#world').getAttribute('data-rendered-frames')) >= 1)
+  assert.equal(await page.locator('#wardrobe-open').isEnabled(), true)
+  console.log('PASS launch doorway paints before renderer and clears after first frame')
   const nativeAudio = await page.evaluate(async ({ roomOrigin, track }) => {
     const response = await fetch(roomOrigin + '/media/libraries/music/items/' + track + '/playback', {
       method: 'POST', credentials: 'include', headers: { Authorization: 'Bearer mock.jwt.owner' },

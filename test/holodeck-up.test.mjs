@@ -24,13 +24,13 @@ test('pm2 file binds both apps to the tailnet address on one HTTPS host', async 
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-'))
   try {
     const file = join(scratch, 'holodeck.config.cjs')
-    await writeFile(file, ecosystem({ node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+    await writeFile(file, ecosystem({ node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
       rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c' }))
     const { apps } = createRequire(import.meta.url)(file)
     const [room, client] = apps
     assert.deepEqual([room.name, room.env.HOLODECK_HOST, room.env.HOLODECK_ORIGINS, room.env.HOLODECK_ROOT, room.interpreter],
       ['holodeck-room', '100.70.1.2', 'https://pc.tail1.ts.net:5173', 'D:\\holodeck-rooms', 'C:\\node\\node.exe'])
-    assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
+    assert.deepEqual(client.args, ['preview', '--host', '100.70.1.2', '--port', '5173', '--strictPort', '--outDir', 'built-client'])
     assert.equal(client.env.HOLODECK_CLIENT_HOST, 'pc.tail1.ts.net')
     assert.match(client.env.HOLODECK_ROOM_SERVICE, /^https:\/\/pc\.tail1\.ts\.net:\d+$/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
@@ -44,12 +44,12 @@ test('a public name reaches rooms through the page, with its origin trusted', as
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-'))
   try {
     const file = join(scratch, 'holodeck.config.cjs')
-    await writeFile(file, ecosystem({ node: 'node', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+    await writeFile(file, ecosystem({ node: 'node', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
       rooms: 'D:\\r', media: 'D:\\m', key: 'k', cert: 'c', publicHosts: ['holodeck.kindrobots.org'] }))
     const [room, client] = createRequire(import.meta.url)(file).apps
     assert.equal(room.env.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.kindrobots.org')
     assert.equal(room.env.HOLODECK_HOST, '100.70.1.2', 'the room service stays on the tailnet address')
-    assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
+    assert.deepEqual(client.args, ['preview', '--host', '100.70.1.2', '--port', '5173', '--strictPort', '--outDir', 'built-client'])
     assert.equal(client.env.HOLODECK_PUBLIC_HOSTS, 'holodeck.kindrobots.org')
     assert.equal(client.env.HOLODECK_ROOM_PROXY, 'https://pc.tail1.ts.net:8787')
   } finally { await rm(scratch, { recursive: true, force: true }) }
@@ -84,7 +84,7 @@ test('--desktop switches the virtual PC desktop on for the tailnet address and p
   assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--ffmpeg', 'ffmpeg']), /full path/)
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-desktop-'))
   try {
-    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
       rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c', publicHosts: ['holodeck.example.org'] }
     const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps[0].env }
     const off = await load('off.cjs', {})
