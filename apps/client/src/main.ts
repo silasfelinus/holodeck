@@ -52,6 +52,9 @@ import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
+import { createRoomSky } from './roomSky'
+import { createSkyPanel } from './skyPanel'
+import { createSkyPulse } from './skyPulse'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -109,6 +112,8 @@ async function start() {
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
+  // Living sky (t-105). The clear colour above stays as the fallback behind it.
+  const roomSky = createRoomSky(scene, canvas)
 
   const camera = new UniversalCamera(
     'desktop',
@@ -424,6 +429,7 @@ async function start() {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     artCollections?.setRoom(snapshot?.revision ?? 0)
     toolkit.setArtRoom(snapshot?.revision ?? 0)
+    roomSky.setRoom(snapshot)
     const previous = current
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
@@ -553,6 +559,13 @@ async function start() {
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   toolkit.connectLibrary(mediaBrowser)
+  // Music pulse (t-105): follows the music player and the shared media element, on this client only.
+  const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
+    music: document.querySelector<HTMLMediaElement>('#music-audio'),
+    video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
+    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station] })
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
+  toolkit.connectSky(skyPanel)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
   const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
@@ -635,6 +648,7 @@ async function start() {
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
+  connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
@@ -988,6 +1002,8 @@ async function start() {
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
     hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
+    skyPulse.update(engine.getDeltaTime())
+    roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -1023,6 +1039,8 @@ async function start() {
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    skyPulse.dispose()
+    roomSky.dispose()
     engine.dispose()
   }, { once: true })
 

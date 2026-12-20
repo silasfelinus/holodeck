@@ -16,7 +16,8 @@ import {
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
-import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls } from './toolkitState'
+import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import { isSkyTabletAction } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -41,6 +42,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
   let wardrobe: AvatarWardrobe | undefined
+  let sky: SkyTabletControls | undefined
   // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
   let desktop: DesktopTabletControls | undefined
   let softLayer: SoftLayer = 'letters'
@@ -197,6 +199,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let drawnSorter = false
     let lastMusicState = ''
     let lastLibraryState = ''
+    let lastSkyState = ''
     let libraryCheck = 0
     let lastDesktopState = ''
     let desktopCheck = 0
@@ -259,7 +262,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player')))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -375,7 +378,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
         button('Station: ' + stationLabel(station), 392, 400, 344, 42)
-        button('My avatar ▸', 32, 452, 704, 38, false, !wardrobe)
+        button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
+        button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
       } else if (state.page === 'avatar-wardrobe') {
         const view = wardrobe?.current()
         context.fillStyle = '#d8eadc'
@@ -397,6 +401,44 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
         button(view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+      } else if (state.page === 'sky') {
+        const controls = sky?.snapshot()
+        lastSkyState = JSON.stringify(controls ?? null)
+        const on = controls?.enabled === true
+        button('◀', 32, 170, 110, 60, false, !on)
+        button('▶', 626, 170, 110, 60, false, !on)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 32px sans-serif'
+        context.fillText(controls?.label ?? 'Sky unavailable', 162, 211, 444)
+        button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
+        button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
+        button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
+        button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
+        context.fillStyle = '#a6c5d8'
+        context.font = '24px sans-serif'
+        context.fillText(controls?.status ?? '', 32, 424, 704)
+        button('← Looks', 32, 452, 224, 48)
+        button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
+      } else if (state.page === 'sky-pulse') {
+        const controls = sky?.snapshot()
+        lastSkyState = JSON.stringify(controls ?? null)
+        const on = controls?.enabled === true
+        const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
+        button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
+        button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
+        button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
+        button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
+        button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
+        button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
+        button('Later', 512, 392, 224, 48, false, !controls?.reacting)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
+        context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText(controls?.listening ?? '', 272, 482, 464)
+        button('← Sky', 32, 452, 224, 48)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -684,6 +726,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+      if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
       if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
         desktopCheck = performance.now()
         if (lastDesktopState !== desktopSignature()) draw()
@@ -849,10 +892,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
+        else if (isSkyTabletAction(action)) sky?.activate(action)
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -899,6 +943,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
+    connectSky(controls: SkyTabletControls) { sky = controls; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },

@@ -42,11 +42,22 @@ export function analyzeBeat(samples: Float32Array, sampleRate: number): BeatAnal
   for (let i = 0; i < flux.length; i++) {
     const ms = Math.round(i * hop * 1000 / sampleRate)
     if (flux[i]! >= threshold && flux[i]! >= (flux[i - 1] ?? 0) &&
-        flux[i]! > (flux[i + 1] ?? 0) && ms - (onsetsMs.at(-1) ?? -180) >= 180) onsetsMs.push(ms)
+        flux[i]! > (flux[i + 1] ?? 0) && ms - (onsetsMs.at(-1) ?? -MIN_ONSET_GAP_MS) >= MIN_ONSET_GAP_MS) onsetsMs.push(ms)
   }
   const durationMs = Math.floor(samples.length * 1000 / sampleRate)
+  const { bpm, offsetMs, confidence } = estimateTempo(onsetsMs)
+  return { durationMs, onsetsMs, bpm, offsetMs, confidence }
+}
+/** Shortest gap between two onsets the analyser will report, in milliseconds. */
+export const MIN_ONSET_GAP_MS = 180
+export type TempoEstimate = { bpm: number | null; offsetMs: number | null; confidence: number; periodMs: number | null }
+/**
+ * Tempo from onset times (ms, ascending). Shared by the offline chart analyser
+ * above and the live music pulse (t-105), so there is one beat detector.
+ */
+export function estimateTempo(onsetsMs: readonly number[]): TempoEstimate {
   const gaps = onsetsMs.slice(1).map((ms, i) => ms - onsetsMs[i]!)
-  if (gaps.length < 4) return { durationMs, onsetsMs, bpm: null, offsetMs: null, confidence: 0 }
+  if (gaps.length < 4) return { bpm: null, offsetMs: null, confidence: 0, periodMs: null }
   // Score candidate pulse periods at 5ms resolution. Missing pulses may be
   // integer multiples; require direct support too, rather than inventing a grid.
   let bestPeriod = 0, bestScore = 0
@@ -62,11 +73,11 @@ export function analyzeBeat(samples: Float32Array, sampleRate: number): BeatAnal
     const score = (aligned + direct) / (2 * gaps.length)
     if (score > bestScore) { bestScore = score; bestPeriod = period }
   }
-  if (bestScore < 0.65) return { durationMs, onsetsMs, bpm: null, offsetMs: null, confidence: bestScore }
+  if (bestScore < 0.65) return { bpm: null, offsetMs: null, confidence: bestScore, periodMs: null }
   const directGaps = gaps.filter(gap => Math.abs(gap - bestPeriod) <= 25)
   const period = directGaps.reduce((a, b) => a + b, 0) / directGaps.length
   const bpm = Math.round(600000 / period) / 10
-  return { durationMs, onsetsMs, bpm, offsetMs: Math.round(onsetsMs[0]! % period), confidence: bestScore }
+  return { bpm, offsetMs: Math.round(onsetsMs[0]! % period), confidence: bestScore, periodMs: period }
 }
 export function buildBeatChart(
   analysis: BeatAnalysis, fingerprint: string, seed: number, difficulty: BeatDifficulty,

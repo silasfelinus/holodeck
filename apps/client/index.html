@@ -267,6 +267,18 @@
           <label>Media station <select id="tool-station" aria-label="Media station style"></select></label>
           <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
           <label>Local visual style <select id="tool-look"><option value="original">Original</option><option value="vivid">Vivid</option><option value="cinema">Cinema</option><option value="monochrome">Monochrome</option></select></label>
+          <fieldset id="sky-panel" class="sky-panel"><legend>Sky and music effects</legend>
+            <button id="sky-enabled" type="button" aria-pressed="true">Sky effects: on</button>
+            <label>Sky <select id="sky-preset" aria-label="Sky"></select></label>
+            <label>Reduced effects <select id="sky-reduced" aria-label="Reduced sky effects"><option value="auto">Follow system setting</option><option value="on">On</option><option value="off">Off</option></select></label>
+            <label>Pulse with sound <select id="sky-pulse" aria-label="Pulse with sound"><option value="room">Room setting</option><option value="on">On</option><option value="off">Off</option></select></label>
+            <label>Strength <select id="sky-strength" aria-label="Pulse strength"><option value="room">Room setting</option><option value="0">None</option><option value="0.25">Low</option><option value="0.5">Medium</option><option value="0.75">Strong</option><option value="1">Full</option></select></label>
+            <label>Follows <select id="sky-follow" aria-label="Sounds the sky follows"><option value="room">Room setting</option><option value="music">Music</option><option value="both">Music and films</option><option value="video">Films</option><option value="none">Nothing</option></select></label>
+            <label>Beat offset (ms) <input id="sky-offset" type="number" min="-250" max="250" step="10" value="0" aria-label="Beat offset in milliseconds, positive is later"></label>
+            <button id="sky-room-save" type="button" disabled>Make this the room's sky</button>
+            <p id="sky-status" role="status"></p>
+            <p class="sky-caution">The psychedelic skies move, change colour and pulse with sound (never more than three flashes a second). Turn sky effects off or choose reduced effects if that is uncomfortable.</p>
+          </fieldset>
         </div>
         </details>
       </footer>
