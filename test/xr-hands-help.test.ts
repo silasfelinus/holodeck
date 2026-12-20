@@ -20,6 +20,7 @@ test('help card names the controls, the room and what is running', () => {
   const lines = helpLines({ build: 'build abc1234', stale: true, room: null, controllers: { left: true, right: false }, teleport: { left: true, right: false } })
   const text = lines.map(l => l.text).join('\n')
   assert.match(text, /Left grip: hold up the tablet/)
+  assert.match(text, /other grip near it: pass/)
   assert.match(text, /teleport/)
   assert.match(text, /Looks > Station/)
   assert.match(text, /Not in a room yet/)

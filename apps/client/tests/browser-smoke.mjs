@@ -121,7 +121,9 @@ try {
   const mediaRoot = join(scratch, 'media')
   await mkdir(mediaRoot)
   // Original synthetic silent PCM WAV, not a real library file.
-  const samples = 16000
+  // Leave enough playback time to make the path through sampled 3D controls
+  // observable even when a software-rendered frame takes longer on CI.
+  const samples = 48000
   const wave = Buffer.alloc(44 + samples * 2)
   wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4)
   wave.write('WAVEfmt ', 8); wave.writeUInt32LE(16, 16)
@@ -294,7 +296,7 @@ try {
         headers: { Authorization: 'Bearer mock.jwt.owner' } })
     }
   }, { roomOrigin, track })
-  assert.equal(nativeAudio.duration, 2)
+  assert.equal(nativeAudio.duration, 6)
   assert.equal(nativeAudio.seek, 1)
   assert.equal(await page.evaluate(() => window.isSecureContext), true)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
@@ -566,6 +568,12 @@ try {
       device.stereoEnabled = true
       device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
+      window.__holodeckMicLabels = []
+      const fillText = CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+        if (String(text).startsWith('Mic muted ·')) window.__holodeckMicLabels.push(String(text))
+        return fillText.call(this, text, ...args)
+      }
       const requestSession = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
         const session = await requestSession(...args)
@@ -972,44 +980,118 @@ try {
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
   await xrPage.locator('#reset').click()
-  const juke = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
-  const jukeClick = async spot => {
-    await xrPage.locator('[data-turn="-1"]').click()
-    await xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.[name], spot)
-    await xrPage.waitForTimeout(400)
-    const [x, y] = (await juke())[spot].split(',').map(Number)
-    if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
-    await xrPage.locator('#world').click({ position: { x, y } })
-    await xrPage.locator('[data-turn="1"]').click()
-    await xrPage.waitForTimeout(400)
+  const jukePoint = async (spot, turn) => {
+    // Cabinet hit coordinates are sampled on the render loop, at most every
+    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+    await xrPage.evaluate(spot => {
+      const canvas = document.querySelector('#world')
+      const probe = window.__jukeProbe
+      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
+      probe.observer?.disconnect()
+      probe.before = projection()
+      probe.recent = []
+      probe.observer = new MutationObserver(() => {
+        probe.recent.push(projection())
+        if (probe.recent.length > 8) probe.recent.shift()
+      })
+      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+    }, spot)
+    await xrPage.locator(`[data-turn="${turn}"]`).click()
+    // An offscreen target is allowed on the return-to-hall turn.
+    await xrPage.waitForFunction(turn => {
+      const { before, recent } = window.__jukeProbe
+      const current = recent.at(-1)
+      return recent.length >= 2 && current !== before &&
+        current === recent.at(-2) && (turn === 1 || !!current)
+    }, turn)
   }
+  const jukeClick = async (spot, action, verify) => {
+    const responses = []
+    const noteResponse = response => {
+      const route = new URL(response.url()).pathname
+      if (route.includes('/media/') && /\/(items|stream|playback|private|revoke)$/.test(route))
+        responses.push({ route: route.split('/').at(-1), status: response.status() })
+    }
+    xrPage.on('response', noteResponse)
+    await xrPage.evaluate(() => {
+      const probe = window.__jukeProbe = { events: [], listeners: [] }
+      const media = document.querySelector('#shared-media-video')
+      const on = (target, event, cb) => {
+        target?.addEventListener(event, cb, true)
+        if (target) probe.listeners.push([target, event, cb])
+      }
+      const note = entry => { if (probe.events.length < 32) probe.events.push(entry) }
+      for (const type of ['play', 'playing', 'pause', 'ended', 'error', 'loadedmetadata'])
+        on(media, type, () => note([type, media.currentTime, media.error?.code ?? null]))
+      for (const type of ['pointerdown', 'pointerup', 'click'])
+        on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
+    })
+    try {
+      await jukePoint(spot, -1)
+      await xrPage.locator('#world').scrollIntoViewIfNeeded()
+      const target = await xrPage.evaluate(spot => {
+        const canvas = document.querySelector('#world')
+        const c = canvas.getBoundingClientRect()
+        const [x, y] = JSON.parse(canvas.dataset.jukebox)[spot].split(',').map(Number)
+        const clientX = c.left + x, clientY = c.top + y
+        const hit = document.elementFromPoint(clientX, clientY)
+        const point = { clientX, clientY, x, y, tag: hit?.tagName, id: hit?.id, onCanvas: hit === canvas }
+        window.__jukeProbe.point = point
+        return point
+      }, spot)
+      assert.equal(target.onCanvas, true, 'Projected cabinet action must hit the room canvas')
+      if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+      await xrPage.mouse.click(target.clientX, target.clientY)
+      await verify()
+      await jukePoint(spot, 1)
+    } catch (cause) {
+      const state = await xrPage.evaluate(() => {
+        const canvas = document.querySelector('#world')
+        const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
+        const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
+        const media = document.querySelector('#shared-media-video')
+        const { before, recent, point, events } = window.__jukeProbe
+        return {
+          before, recent, point, events, juke, wall: wall && { docked: wall.docked, library: wall.library },
+          browserStatus: document.querySelector('#media-browser-status')?.textContent,
+          playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+          media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
+            ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
+        }
+      })
+      throw new Error('In-world Jukebox ' + action + ' failed: ' + JSON.stringify({ ...state, responses }), { cause })
+    } finally {
+      xrPage.off('response', noteResponse)
+      await xrPage.evaluate(() => {
+        const { observer, listeners } = window.__jukeProbe
+        observer?.disconnect()
+        for (const [target, event, cb] of listeners) target.removeEventListener(event, cb, true)
+        delete window.__jukeProbe
+      })
+    }
+  }
+  const jukeboxStopped = () => xrPage.waitForFunction(() =>
+    JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
+    document.querySelector('#media-browser-now')?.hidden === true &&
+    document.querySelector('#shared-media-video')?.paused === true)
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
-  await jukeClick('browse')
-  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Music' && w.tiles[0] === 'silence' && w.tile0 })
+  await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
+    const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
+    return wall?.library === 'Music' && wall.tiles[0] === 'silence'
+  }))
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
   await wallClick('tile0')
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  // The two fixture tracks are two seconds each, so a press can land while the
-  // player is between tracks or still closing the last session, when the
-  // jukebox ignores it. Press only a button the display shows as usable, and
-  // press again if a press was dropped, as a person would.
-  const jukePress = async (spot, usable, done) => {
-    for (let press = 1; ; press++) {
-      await xrPage.waitForFunction(usable)
-      await jukeClick(spot)
-      try { await xrPage.waitForFunction(done, undefined, { timeout: press < 4 ? 6000 : 30000 }); return }
-      catch (error) { if (press >= 4) throw error }
-    }
-  }
-  const read = "JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')"
-  const nowHidden = "document.querySelector('#media-browser-now')?.hidden === true"
-  const stoppable = read + '?.playing === true || ' + nowHidden
-  const stopped = read + '?.playing === false && ' + nowHidden
-  await jukePress('stop', stoppable, stopped)
-  await jukePress('shuffleButton', read + '?.shuffle === true',
-    '(() => { const j = ' + read + '; return !!j?.playing && /track [12] of 2/.test(j.detail) })()')
-  await jukePress('stop', stoppable, stopped)
+  await jukeClick('stop', 'Stop selected song', jukeboxStopped)
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
+  await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
+    const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+    return j?.playing && j.running && /track [12] of 2/.test(j.detail) &&
+      document.querySelector('#shared-media-video')?.currentTime > 0.1
+  }))
+  await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
@@ -1167,6 +1249,15 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
   await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
+  assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
+    'A stowed tablet draws no mute popup')
+  await xrPage.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left
+    left.updateButtonValue('squeeze', 1)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    left.updateButtonValue('squeeze', 0)
+  })
+  await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold right B to talk'))
   await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
   await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'live')
@@ -1301,6 +1392,8 @@ try {
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.evaluate(async () => {
       const controller = window.__holodeckTestDevice.controllers.left
+      // Edge-on grip under a tilted wrist; the display needs to remain readable.
+      controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
       controller.updateButtonValue('squeeze', 1)
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
@@ -1325,6 +1418,33 @@ try {
         controller.updateButtonValue('squeeze', 0)
       })
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+    }
+    if (cycle === 1) {
+      // Rotate the holding wrist to edge-on. The panel is still viewer-facing.
+      // A grip well away from the panel does not take it; a near grip does.
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      const pass = async near => xrPage.evaluate(async near => {
+        const { left, right } = window.__holodeckTestDevice.controllers
+        left.quaternion.set(0, 0, 0, 1)
+        right.position.set(left.position.x + (near ? 0.04 : 1), left.position.y + 0.115, left.position.z - 0.13)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      }, near)
+      await pass(false)
+      assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-holder'), 'left')
+      await pass(true)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      await xrPage.evaluate(async () => {
+        const right = window.__holodeckTestDevice.controllers.right
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+      console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
