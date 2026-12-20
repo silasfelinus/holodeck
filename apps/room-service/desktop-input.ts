@@ -23,6 +23,7 @@ export interface DesktopInput {
   wheel(dx: number, dy: number): void
   key(vk: number, extended: boolean, down: boolean): void
   text(text: string): void
+  editableFocus?(): Promise<boolean>
   releaseAll(): void
   close(): void
 }
@@ -65,10 +66,12 @@ export function windowsDesktopInput(options: { powershell?: string; script?: str
   const script = options.script ?? fileURLToPath(new URL('./desktop-input.ps1', import.meta.url))
   const log = options.log ?? (line => console.warn('Holodeck desktop: ' + line))
   let helper: Helper | undefined, live = false, starting: Promise<void> | undefined
+  let focus: { finish(editable: boolean): void } | undefined
   let waiting: { resolve(line: string): void; reject(error: Error): void }[] = []
   function stop(reason?: string) {
     const old = helper
     helper = undefined; live = false; starting = undefined
+    focus?.finish(false); focus = undefined
     for (const item of waiting.splice(0)) item.reject(Error('Desktop input stopped'))
     if (old) { old.removeAllListeners(); old.stdin.on('error', () => {}); try { old.stdin.end() } catch { /* closed */ } ; setTimeout(() => old.kill('SIGKILL'), 500).unref() }
     if (reason) log('input helper stopped: ' + reason)
@@ -88,7 +91,9 @@ export function windowsDesktopInput(options: { powershell?: string; script?: str
           const line = buffered.slice(0, end).trim()
           buffered = buffered.slice(end + 1)
           if (!live) { if (line === 'ready') { live = true; clearTimeout(timer); resolve() } }
-          else waiting.shift()?.resolve(line)
+          else if (line === 'focus 0' || line === 'focus 1') {
+            focus?.finish(line === 'focus 1'); focus = undefined
+          } else waiting.shift()?.resolve(line)
         }
       })
       child.stderr.on('data', (data: Buffer) => { report = (report + data.toString('utf8')).slice(-400) })
@@ -127,6 +132,16 @@ export function windowsDesktopInput(options: { powershell?: string; script?: str
     wheel(dx, dy) { if (whole(dx, -10, 10) && whole(dy, -10, 10)) send('w ' + dx + ' ' + dy) },
     key(vk, extended, down) { if (whole(vk, 1, 254)) send('k ' + vk + ' ' + (extended ? 1 : 0) + ' ' + (down ? 1 : 0)) },
     text(text) { for (let i = 0; i < text.length && i < 64; i++) send('u ' + text.charCodeAt(i)) },
+    editableFocus() {
+      if (!live || focus) return Promise.resolve(false)
+      return new Promise<boolean>(resolve => {
+        // Keep the slot occupied until its reply arrives; never match a late reply
+        // to a newer click. A stalled UIA provider cannot block ordinary input.
+        const timer = setTimeout(() => resolve(false), 700)
+        focus = { finish(editable) { clearTimeout(timer); resolve(editable) } }
+        send('f')
+      })
+    },
     releaseAll() { send('r') },
     close() { stop() },
   }

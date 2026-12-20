@@ -1018,6 +1018,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         canvas.dataset.xrMic = state ?? 'hidden'
         if (root.isEnabled()) draw()
       },
+      openDesktopKeyboard() {
+        if (!desktop?.snapshot().control || state.equipped === 'clipboard' ||
+            (state.equipped === 'tablet' && state.page === 'desktop-keys')) return
+        state.equip('tablet')
+        state.page = 'desktop-keys'
+        armed.clear()
+        softLayer = 'letters'
+        sync()
+      },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       select(controller: WebXRInputSource, ray: Ray) {

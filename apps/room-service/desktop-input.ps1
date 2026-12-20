@@ -14,6 +14,7 @@
 #   w DX DY           scroll, in wheel notches
 #   k VK EXT DOWN     press or release one virtual key
 #   u UNIT            type one UTF-16 code unit
+#   f                 asynchronously report editable focus as one bit
 #   r                 release everything held
 $ErrorActionPreference = 'Stop'
 
@@ -163,6 +164,46 @@ function Layout {
   return ('{{"v":[{0},{1},{2},{3}],"m":[{4}]}}' -f $virtual.X, $virtual.Y, $virtual.Width, $virtual.Height, ($rows -join ','))
 }
 
+# Windows UI Automation yields control metadata, never the field name or value.
+# Some providers can stall. Keep this on one background worker, off the input loop.
+$focusAvailable = $false
+try {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $clientAssembly = [System.Windows.Automation.AutomationElement].Assembly.Location
+  $typesAssembly = [System.Windows.Automation.ControlType].Assembly.Location
+  Add-Type -ReferencedAssemblies @($clientAssembly, $typesAssembly) -TypeDefinition @'
+using System;
+using System.Threading;
+using System.Windows.Automation;
+public static class HolodeckEditFocus {
+  static int busy;
+  public static void Probe() {
+    if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) {
+      Console.Out.WriteLine("focus 0"); Console.Out.Flush(); return;
+    }
+    ThreadPool.QueueUserWorkItem(delegate {
+      bool editable = false;
+      try {
+        Thread.Sleep(110); // Let the remote app finish handling the click.
+        AutomationElement element = AutomationElement.FocusedElement;
+        if (element != null && element.Current.IsEnabled && !element.Current.IsPassword
+            && element.Current.ControlType == ControlType.Edit) {
+          object value;
+          editable = element.TryGetCurrentPattern(ValuePattern.Pattern, out value)
+            && !((ValuePattern)value).Current.IsReadOnly;
+        }
+      } catch { } finally {
+        Interlocked.Exchange(ref busy, 0);
+        Console.Out.WriteLine(editable ? "focus 1" : "focus 0");
+        Console.Out.Flush();
+      }
+    });
+  }
+}
+'@
+  $focusAvailable = $true
+} catch { }
+
 $out = [Console]::Out
 $out.WriteLine('ready')
 $out.Flush()
@@ -187,6 +228,12 @@ try {
         'w' { if ($part.Length -eq 3) { [HolodeckDesktopInput]::Wheel($n[0], $n[1]) } }
         'k' { if ($part.Length -eq 4) { [HolodeckDesktopInput]::Key($n[0], $n[1] -eq 1, $n[2] -eq 1) } }
         'u' { if ($part.Length -eq 2) { [HolodeckDesktopInput]::Unit($n[0]) } }
+        'f' {
+          if ($part.Length -eq 1) {
+            if ($focusAvailable) { [HolodeckEditFocus]::Probe() }
+            else { $out.WriteLine('focus 0'); $out.Flush() }
+          }
+        }
         'r' { [HolodeckDesktopInput]::Release() }
       }
     } catch { }

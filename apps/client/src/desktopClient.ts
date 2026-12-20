@@ -34,6 +34,16 @@ export class DesktopClient {
   private lastMoveAt = 0
   private moveTimer?: number
   private message = ''
+  private focusSerial = 0
+  private editFocus?: { request: number; deadline: number; opened: () => void }
+
+  cancelEditFocus() { this.editFocus = undefined }
+  requestEditFocus(opened: () => void) {
+    if (!this.control || !this.running || this.state?.role !== 'owner') return
+    this.focusSerial = this.focusSerial % 2147483647 + 1
+    const request = this.focusSerial
+    if (this.send({ type: 'edit-focus', request })) this.editFocus = { request, deadline: performance.now() + 1100, opened }
+  }
   /** Decoded pictures so far, for the page's own diagnostics. */
   pictures = 0
   /** Where the pointer last was, as fractions of the monitor. */
@@ -148,6 +158,7 @@ export class DesktopClient {
   }
 
   private close() {
+    this.cancelEditFocus()
     this.generation++
     window.clearTimeout(this.retry); this.retry = undefined
     window.clearTimeout(this.moveTimer); this.moveTimer = undefined
@@ -171,6 +182,7 @@ export class DesktopClient {
 
   private again(generation: number) {
     if (generation !== this.generation || !this.wanted || !this.credentials) return
+    this.cancelEditFocus()
     const socket = this.socket
     this.socket = undefined
     if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close() }
@@ -223,6 +235,14 @@ export class DesktopClient {
   private receive(text: string, generation: number) {
     let event
     try { event = parseDesktopEvent(JSON.parse(text)) } catch { this.again(generation); return }
+    if (event.type === 'desktop-edit-focus') {
+      const pending = this.editFocus
+      if (pending?.request === event.request) {
+        this.cancelEditFocus()
+        if (event.editable && this.control && this.running && this.state?.role === 'owner' && performance.now() <= pending.deadline) pending.opened()
+      }
+      return
+    }
     if (event.type === 'desktop-state') {
       const first = !this.state
       this.state = event
