@@ -20,7 +20,6 @@ import {
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
-import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -82,27 +81,7 @@ const enter = element<HTMLButtonElement>('enter')
 const reset = element<HTMLButtonElement>('reset')
 const fps = element('fps')
 
-async function start() {
-  if (new URLSearchParams(window.location.search).get('preview') === 'tarot') {
-    const { startTarotPreview } = await import('./tarotPreview')
-    startTarotPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'arcade') {
-    const { startArcadePreview } = await import('./arcadePreview')
-    startArcadePreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'space-couch') {
-    const { startSpaceCouchPreview } = await import('./spaceCouchPreview')
-    startSpaceCouchPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'nexus') {
-    const { startNexusPreview } = await import('./nexusPreview')
-    startNexusPreview()
-    return
-  }
+export async function start(onFirstFrame: () => void) {
   const engine = new Engine(canvas, true, {
     preserveDrawingBuffer: false,
     stencil: true,
@@ -1131,6 +1110,7 @@ async function start() {
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
+      if (renderedFrames === 1) onFirstFrame()
     }
   })
   const resize = () => engine.resize()
@@ -1345,8 +1325,3 @@ async function start() {
     xrStatus.textContent = 'VR initialization failed; desktop remains available.'
   }
 }
-
-void start().catch(() => {
-  status.textContent = 'Renderer unavailable'
-  xrStatus.textContent = 'WebGL initialization failed. Try a WebGL-capable browser.'
-})
