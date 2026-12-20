@@ -31,7 +31,7 @@ function buildStamp() {
 // Dev only: the room reads Kind Robots' public, credential-free 3D catalog
 // (approved meshes) through this proxy so the GLB loads same-origin.
 // Only the read-only catalog routes (list, original, runtime version) are forwarded; cookies are stripped.
-const KR_ORIGIN = 'https://kindrobots.org'
+const KR_ORIGIN = process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org'
 
 // Private deployment (tools/holodeck-up.mjs): serve over the host's own
 // trusted certificate and accept its tailnet name. Unset in local dev and CI.
@@ -81,6 +81,23 @@ export default defineConfig({
         '^/(rooms|media|socket|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         '^/account/avatar$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
+      // Holodeck's own sign-in box: forwarded to Kind Robots' login, which
+      // returns the account's session. Cookies go neither way, and the page's
+      // origin is not passed on, so Kind Robots sees an ordinary login.
+      '^/kr-login$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: () => '/api/auth/login',
+        configure: (proxy) => {
+          proxy.on('start', (incoming) => {
+            for (const name of ['cookie', 'authorization', 'origin', 'referer']) delete incoming.headers[name]
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,

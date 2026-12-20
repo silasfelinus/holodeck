@@ -44,7 +44,7 @@ stored in `holodeck-rooms` next to the media folder (local disk; move durable
 rooms to Alexandria with `--rooms`). `room` asks for your Kind Robots session
 token, hidden and never stored, and creates one private room for the accounts
 in the media config, then prints what to enter in the join form. You no longer
-need it: the first admin **Sign in with Kind Robots** in the client makes the
+need it: the first admin sign-in in the client makes the
 same room (POST /rooms/ensure) when that admin owns none. Rerunning `up` keeps
 a room made earlier. Devices need to be on the tailnet to reach it. Not covered
 by CI.
@@ -68,7 +68,8 @@ when the browser marks a request same-origin (Sec-Fetch-Site); anything a
 foreign page sends is still refused. `up` prints the Traefik entries: HTTPS to
 this machine's tailnet address with `serverName` set to its tailnet name, so
 Traefik checks the real certificate. Kind Robots must also trust the name for
-Sign in with Kind Robots (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS).
+the optional kindrobots.org popup sign-in (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS);
+the username and password box needs no Kind Robots change.
 
 Everything behind the name still needs a Kind Robots admin or family sign-in,
 but it is reachable from wherever the proxy is reachable, not only the tailnet.
