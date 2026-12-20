@@ -40,3 +40,14 @@ test('stands follow the room eye height but stay sane', () => {
   const odd = stationLayout('storybook-cottage', Number.NaN).parts
   assert.ok(Math.abs(Math.min(...odd.map(p => p.position[1] - p.size[1] / 2)) + 1.6) < 0.02)
 })
+
+test('the theater has no raised furniture in the center aisle in front of the screen', () => {
+  for (const style of STATION_STYLES) {
+    for (const eyeHeight of [1.25, 1.65, 2.4]) {
+      const raisedForeground = stationLayout(style, eyeHeight).parts.filter(part =>
+        Math.abs(part.position[0]) < 1.9 && part.position[2] < -0.7 &&
+        part.position[1] + part.size[1] / 2 > -eyeHeight + 0.06)
+      assert.deepEqual(raisedForeground, [], style + ' leaves the aisle clear')
+    }
+  }
+})
