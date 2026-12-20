@@ -78,7 +78,7 @@ export default defineConfig({
     ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
-        '^/(rooms|media|socket|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/(rooms|media|socket|desktop|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         '^/account/avatar$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
       // Holodeck's own sign-in box: forwarded to Kind Robots' login, which
