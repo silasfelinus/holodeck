@@ -1086,6 +1086,10 @@ export function createRoomService(options: Options) {
         const session = peer.session
         await serialize(session.roomId, async () => {
           if (peer.closed) return
+          // A socket session lasts five minutes, then the client reconnects with
+          // a fresh ticket. Close it like the heartbeat does, never answer with
+          // "forbidden", which the client must read as access withdrawn.
+          if (session.until <= Date.now()) { drop(peer); return }
           const db = await refresh(session)
           if (session.preview) {
             // Only explicit read-only resync is supported. No pose, chat,
