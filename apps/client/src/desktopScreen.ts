@@ -176,13 +176,18 @@ export class DesktopScreen {
    * PC's pointer; its trigger is the left button and `secondary` the right.
    * Returns true while a controller is on the picture.
    */
-  xrPoint(sources: readonly DesktopPointerSource[]): boolean {
+  xrPoint(sources: readonly DesktopPointerSource[], openKeyboard?: () => void): boolean {
     if (!this.shown || !this.client.control) { this.xrRelease(); return false }
     for (const source of sources) {
       const at = this.fraction(this.scene.pickWithRay(source.ray, mesh => mesh === this.mesh))
       if (!at) continue
       this.client.move(at.x, at.y)
-      if (source.trigger !== this.xrLeft) { this.xrLeft = source.trigger; this.client.input({ type: 'button', button: 'left', down: source.trigger, ...at }) }
+      if (source.trigger !== this.xrLeft) {
+        this.xrLeft = source.trigger
+        this.client.cancelEditFocus()
+        const sent = this.client.input({ type: 'button', button: 'left', down: source.trigger, ...at })
+        if (!source.trigger && sent && openKeyboard) this.client.requestEditFocus(openKeyboard)
+      }
       if (source.secondary !== this.xrRight) { this.xrRight = source.secondary; this.client.input({ type: 'button', button: 'right', down: source.secondary, ...at }) }
       return true
     }

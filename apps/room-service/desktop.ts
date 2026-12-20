@@ -47,6 +47,7 @@ export class DesktopHub {
   private guestControl = false
   private note: DesktopNote = ''
   private generation = 0
+  private lastFocus = -Infinity
 
   constructor(host: DesktopHost, shareChanged: (roomId: string, sharing: boolean) => void = () => {}) {
     this.host = host
@@ -115,6 +116,18 @@ export class DesktopHub {
     if (!entry || entry.conn !== conn) throw new DesktopRefusal('forbidden')
     if (isDesktopInput(command)) { this.input(entry, owner, command); return }
     if (!owner) throw new DesktopRefusal('forbidden')
+    if (command.type === 'edit-focus') {
+      const now = Date.now()
+      if (!this.running || !this.host.input.ready() || now - this.lastFocus < 240) return
+      this.lastFocus = now
+      const generation = this.generation, capture = this.capture
+      const reply = (editable: boolean) => {
+        if (this.owner === entry && this.running && this.generation === generation && this.capture === capture && this.host.input.ready())
+          conn.send({ type: 'desktop-edit-focus', request: command.request, editable })
+      }
+      void (this.host.input.editableFocus?.() ?? Promise.resolve(false)).then(reply, () => reply(false))
+      return
+    }
     if (command.type === 'start') {
       const monitor = this.layout?.monitors[command.monitor]
       if (!this.layout || !monitor) throw new DesktopRefusal('unavailable')

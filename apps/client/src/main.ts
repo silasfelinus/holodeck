@@ -1361,7 +1361,7 @@ export async function start(onFirstFrame: () => void) {
       // Trigger is the left button; A on the right controller is the right button.
       const desktopRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const desktopFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktopScreen.xrPoint([]); return }
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktop.cancelEditFocus(); desktopScreen.xrPoint([]); return }
         const sources: DesktopPointerSource[] = []
         for (const side of ['right', 'left'] as const) {
           const controller = xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
@@ -1372,7 +1372,10 @@ export async function start(onFirstFrame: () => void) {
           ray.length = 20
           sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && pad?.buttons[4]?.pressed === true })
         }
-        desktopScreen.xrPoint(sources)
+        desktopScreen.xrPoint(sources, () => {
+          if (immersive && !cubeArena.active && session.visibilityState === 'visible' && desktopScreen.showing)
+            tablet.openDesktopKeyboard()
+        })
       })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
