@@ -24,7 +24,7 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
-import { defaultEndpoint, forgetSession, LoginError, loginWithPassword, pickRoom, rememberSession, rememberedSession, roomsForSignIn, sessionRefused, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
+import { defaultEndpoint, forgetSession, googleSignInUrl, readReturnedSession, LoginError, loginWithPassword, pickRoom, rememberSession, rememberedSession, roomsForSignIn, sessionRefused, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -878,6 +878,7 @@ async function start() {
   const signOut = element<HTMLButtonElement>('kr-sign-out')
   function showSignedIn(signedIn: boolean) {
     username.hidden = password.hidden = loginSubmit.hidden = signedIn
+    element<HTMLButtonElement>('kr-google').hidden = signedIn
     for (const label of loginForm.querySelectorAll('label')) label.hidden = signedIn
     signOut.hidden = !signedIn
   }
@@ -953,6 +954,17 @@ async function start() {
         : 'Could not reach the room service. Check its address.'
     } finally { signIn.disabled = false }
   })
+  function tabStorage() { try { return window.sessionStorage } catch { return undefined } }
+  element<HTMLButtonElement>('kr-google').addEventListener('click', () => {
+    if (cubeArena.active) return
+    signInStatus.textContent = 'Opening Google sign-in…'
+    window.location.assign(googleSignInUrl(tabStorage(), location.origin))
+  })
+  // Back from Kind Robots with a session: take it out of the address bar at
+  // once, then sign in and remember it like the password box does.
+  const returned = location.hash.includes('kr-session=') ? readReturnedSession(location.hash, tabStorage()) : null
+  if (location.hash.includes('kr-session=')) history.replaceState(null, '', location.pathname + location.search)
+  if (returned) rememberSession(storage(), returned)
   // A device that signed in before goes straight back to its room.
   const saved = rememberedSession(storage())
   if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) }

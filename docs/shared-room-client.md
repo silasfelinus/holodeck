@@ -33,6 +33,16 @@ and the box asks again. "Sign out on this device" forgets it. The popup above
 stays under Other ways to join, and a session from it is remembered the same
 way. Pasting a token still works and is never stored.
 
+Sign in with Google (owner request 2026-12-20): Google only returns to
+kindrobots.org, and its pages cut a popup's link to its opener, so this button
+sends the whole tab to `kindrobots.org/holodeck/connect?return=<this
+origin>&state=<nonce>&via=google`. After Google, Kind Robots redirects back to
+this exact origin with `#kr-session=…&state=…`. The page strips the fragment
+at once, accepts the session only when the state matches the one kept in this
+tab, and remembers it like the password box. Kind Robots sends it only to an
+exact trusted origin (utils/holodeckHandoff.ts) and only for admin or family
+accounts.
+
 Desktop and WebXR use the same validated scene manifest. Reflect the protocol's
 right-handed Z axis and quaternion X/Y into Babylon's left-handed coordinate
 system. Full scene revisions replace local objects, lights and environment;

@@ -1499,7 +1499,17 @@ try {
       await xrPage.waitForFunction(() => document.querySelector('#move-object')?.value === 'npc')
       await xrPage.locator('#character-walk').evaluate(button => button.click())
       await triggerAt(4.75, -1)
-      await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Walk destination reached')
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Walk destination reached')
+      } catch (error) {
+        const d = await xrPage.evaluate(() => {
+          const w = document.querySelector('#world')?.dataset ?? {}
+          return { status: document.querySelector('#move-status')?.textContent, object: document.querySelector('#move-object')?.value,
+            revision: w.roomRevision, zone: w.zone, xr: [w.xrPoseX, w.xrPoseY, w.xrPoseZ] }
+        })
+        console.error('Walk diagnostic', d, { xrErrors })
+        throw error
+      }
       for (const client of [page, xrPage]) {
         await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '5')
       }
