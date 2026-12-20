@@ -996,8 +996,17 @@ try {
   await jukeClick('browse')
   await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Music' && w.tiles[0] === 'silence' && w.tile0 })
   await wallClick('tile0')
-  await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
+  try {
+    // Polled on a timer, not on animation frames: the fixture track is two seconds long.
+    await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+      return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 }, undefined, { polling: 50 })
+  } catch (error) {
+    console.error('Jukebox play diagnostic', await xrPage.evaluate(() => ({ jukebox: document.querySelector('#world')?.dataset.jukebox,
+      wall: document.querySelector('#world')?.dataset.posterWall, zone: document.querySelector('#world')?.dataset.zone,
+      fps: document.querySelector('#fps')?.textContent, status: document.querySelector('#media-browser-status')?.textContent,
+      time: document.querySelector('#shared-media-video')?.currentTime, src: document.querySelector('#shared-media-video')?.getAttribute('src') })))
+    throw error
+  }
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
   // The two fixture tracks are two seconds each, so a press can land while the
   // player is between tracks or still closing the last session, when the
