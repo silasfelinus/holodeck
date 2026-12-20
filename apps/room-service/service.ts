@@ -21,6 +21,7 @@ import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
 import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
+import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
@@ -581,6 +582,52 @@ export function createRoomService(options: Options) {
           if (saved.slug !== save.slug) fail('unavailable', 'Companion receipt mismatch')
           respond(res, 200, saved)
         } else return fail('invalid', 'Unknown companion action')
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
+    // The owner's Serendipity test walkthrough: saved answers, the step they
+    // are on, and (on their own press) the results issue. Kind Robots decides
+    // who the owner is and keeps the answers; this only relays validated data.
+    if (url === '/account/walkthrough' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        const identity = options.identity
+        if (!identity.walkthrough || !identity.saveWalkthroughAnswer || !identity.setWalkthroughStage || !identity.sendWalkthroughReport)
+          throw new AvatarAccountError('unavailable')
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, parseWalkState(await identity.walkthrough(bearer)))
+        } else if (body?.action === 'answer') {
+          const command = exact(body, ['action', 'answer'])
+          let answer: ReturnType<typeof parseWalkAnswerInput>
+          try { answer = parseWalkAnswerInput(command.answer) }
+          catch { return fail('invalid', 'Invalid walkthrough answer') }
+          respond(res, 200, parseWalkAnswer(await identity.saveWalkthroughAnswer(bearer, answer)))
+        } else if (body?.action === 'stage') {
+          const command = exact(body, ['action', 'stage'])
+          let stage: ReturnType<typeof parseWalkStageInput>
+          try { stage = parseWalkStageInput(command.stage) }
+          catch { return fail('invalid', 'Invalid walkthrough step') }
+          respond(res, 200, { stage: parseWalkStage(await identity.setWalkthroughStage(bearer, stage)) })
+        } else if (body?.action === 'report') {
+          const command = exact(body, ['action', 'total'])
+          let total: number
+          try { total = parseWalkTotal(command.total) }
+          catch { return fail('invalid', 'Invalid walkthrough total') }
+          respond(res, 200, parseWalkReport(await identity.sendWalkthroughReport(bearer, total)))
+        } else return fail('invalid', 'Unknown walkthrough action')
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })

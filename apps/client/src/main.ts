@@ -1,6 +1,9 @@
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { Walkthrough } from './walkthrough'
+import { wireWalkthroughPanel } from './walkthroughPanel'
+import type { WalkGo } from './walkthroughScript'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -637,7 +640,9 @@ async function start() {
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
+    // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
+    else if (state === 'denied' || state === 'disconnected') walk.reset()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
     else music.setAvailable(state === 'connected')
@@ -679,6 +684,35 @@ async function start() {
   showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
+  // The owner's Serendipity test walkthrough: a tablet page in the headset and
+  // a panel on the flat page, over one shared state. "Set the stage" opens
+  // the page a step works on, or stands the owner where the step happens.
+  let xrMove: ((to: Vector3) => void) | undefined
+  function walkGo(go: WalkGo) {
+    if (cubeArena.active) return
+    if (go.spot) {
+      const pose = go.spot === 'media-room' ? current?.scene.spawn ?? MEDIA_ENTRY_POSE : undefined
+      if (immersive) xrMove?.(pose ? position(pose.position) : new Vector3(...HUB_SPAWN.position))
+      else spawn(pose)
+    }
+    if (!go.open) return
+    if (immersive) { toolkit.showPage(go.open, go.subject); return }
+    if (go.open === 'avatar-wardrobe') {
+      element<HTMLButtonElement>('wardrobe-open').click()
+      if (go.subject) wardrobe.setSubject(go.subject)
+    } else if (go.open === 'library') {
+      const launcher = element<HTMLButtonElement>('media-browser-open')
+      if (!launcher.disabled && launcher.getAttribute('aria-expanded') !== 'true') launcher.click()
+    } else if (!desktopPanel.hidden) desktopPanel.open = true
+  }
+  const walk = new Walkthrough(connection.walkthrough, {
+    build: () => /^[A-Za-z0-9._-]{1,40}$/.test(build.sha) ? build.sha : 'unknown',
+    device: () => immersive ? 'xr' : 'desktop',
+    go: walkGo,
+  })
+  toolkit.connectWalkthrough(walk)
+  wireWalkthroughPanel(walk)
+  walk.listen(() => { canvas.dataset.walkthrough = walk.view().status })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
@@ -1284,6 +1318,13 @@ async function start() {
     }
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
+    }
+    // A walkthrough step may stand the owner somewhere, on their own press:
+    // the same position write the controller teleport makes, keeping their height.
+    xrMove = to => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return
+      xr.baseExperience.camera.position.x = to.x
+      xr.baseExperience.camera.position.z = to.z
     }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // Use the real browser UI, storage, room connection and account route.
 // The room service identity and account store are synthetic and disposable.
-export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvatar) {
+export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvatar, walk) {
   const first = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   const second = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   try {
@@ -40,10 +40,37 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await open(b, 'Kind Robots account')
     assert.equal(await b.getByLabel('Outfit', { exact: true }).inputValue(), '#af553f')
     await close(b)
+    // The owner's test walkthrough: one press saves the answer, moves on and
+    // tells Kind Robots the new step. Signed out again, the panel is gone.
+    await a.waitForFunction(() => document.querySelector('#walkthrough-panel')?.dataset.status === 'ready')
+    await a.locator('#walkthrough-panel > summary').click()
+    await a.getByRole('heading', { name: 'Signed in and in your room' }).waitFor()
+    await a.locator('#walkthrough-note').fill('Smoke note')
+    await a.getByRole('button', { name: 'Works', exact: true }).click()
+    await a.waitForFunction(() => {
+      const panel = document.querySelector('#walkthrough-panel')
+      return panel?.dataset.answered === '1' && panel.dataset.unsent === '0' && panel.dataset.step === 'serendipity-standing'
+    })
+    assert.deepEqual(walk.answers.map(answer => [answer.stepId, answer.verdict, answer.note, answer.device]), [['room-joined', 'pass', 'Smoke note', 'desktop']])
+    const until = async check => {
+      for (let tries = 0; tries < 100 && !check(); tries++) await new Promise(resolve => setTimeout(resolve, 50))
+      assert.ok(check(), 'the walkthrough step reached Kind Robots')
+    }
+    await until(() => walk.stages.length >= 2)
+    await a.locator('#walkthrough-reason').selectOption({ index: 1 })
+    await a.getByRole('button', { name: 'Problem', exact: true }).click()
+    await a.waitForFunction(() => document.querySelector('#walkthrough-panel')?.dataset.answered === '2' && document.querySelector('#walkthrough-panel')?.dataset.unsent === '0')
+    assert.deepEqual([walk.answers[1].verdict, walk.answers[1].choice], ['problem', 'No name card'])
+    await until(() => walk.stages.length >= 3)
+    await a.getByRole('button', { name: 'Results', exact: true }).click()
+    await a.getByText('1 work, 1 with a problem, 0 skipped', { exact: false }).waitFor()
+    assert.deepEqual(walk.stages.slice(0, 3), ['room-joined', 'serendipity-standing', 'sabrina-standing'])
+    await a.locator('#walkthrough-panel > summary').click()
     await a.locator('.connection > summary').click()
     await a.locator('#leave-room').click()
+    await a.waitForFunction(() => document.querySelector('#walkthrough-panel')?.hidden === true)
     await open(a, 'This browser only')
     assert.equal(await a.getByLabel('Outfit', { exact: true }).inputValue(), '#454b89')
-    console.log('PASS wardrobe browser save/reload, isolated guest profiles, authorized account save across profiles and guest recovery')
+    console.log('PASS wardrobe browser save/reload, isolated guest profiles, authorized account save across profiles, owner walkthrough answers and guest recovery')
   } finally { await Promise.all([first.close(), second.close()]) }
 }
