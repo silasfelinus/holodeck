@@ -29,7 +29,7 @@ a { color: var(--accent); }
 .drawers summary, .settings > summary { display: inline-flex; align-items: center; min-height: 2.9rem; padding: .5rem 1.2rem; }
 .drawers summary::before, .settings > summary::before, .stage > details > summary::before { content: '＋'; margin-right: .5rem; color: var(--accent); }
 details[open] > summary::before { content: '－'; }
-.connection form { display: flex; align-items: end; flex-wrap: wrap; gap: .7rem; padding: 0 1.2rem; }
+.connection form, .connection #kr-login { display: flex; align-items: end; flex-wrap: wrap; gap: .7rem; padding: 0 1.2rem; }
 .connection label { display: grid; flex: 1 1 12rem; gap: .3rem; }
 .connection .hint { flex-basis: 100%; }
 .connection #join-other { flex-basis: 100%; }

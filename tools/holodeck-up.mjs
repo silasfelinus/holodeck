@@ -12,7 +12,7 @@
 // refused without TLS, and playback cookies are same-site, so both must share
 // one trusted HTTPS host.
 //
-// That is the whole setup: the first admin "Sign in with Kind Robots" in the
+// That is the whole setup: the first admin sign-in in the
 // client makes a room if there is none. "room" is the older way, kept for
 // setups without that sign-in: it asks for your Kind Robots session token
 // (hidden, never stored) and creates one private room for the media accounts.
@@ -199,8 +199,8 @@ async function up(options) {
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
   console.log(desktopOn ? 'Virtual desktop: ON, from ' + client + ' only (not through a public name). Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')
-  console.log('Open the client, expand "Join a room" and press "Sign in with Kind Robots".')
-  console.log('Your rooms are listed there; the first admin sign-in makes one if you have none.')
+  console.log('Open the client, expand "Join a room" and sign in with your Kind Robots username and password.')
+  console.log('The device stays signed in and rejoins your room; the first admin sign-in makes one if you have none.')
 }
 
 export function sessionToken(text) {

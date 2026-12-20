@@ -5,6 +5,8 @@
 // session stays in memory like a typed one: never stored, logged or put in a
 // URL. The room service address and last room are not secrets and are
 // remembered on this device; the room list comes from the room service.
+// The direct username and password sign-in below keeps its session on the
+// device instead.
 
 export const KR_ORIGIN = 'https://kindrobots.org'
 export const HELLO = 'kr-holodeck:hello'
@@ -12,6 +14,7 @@ export const SESSION = 'kr-holodeck:session'
 export const DENIED = 'kr-holodeck:denied'
 const ENDPOINT_KEY = 'holodeck:room-endpoint'
 const ROOM_KEY = 'holodeck:room-id'
+const SESSION_KEY = 'holodeck:kr-session'
 const JWT = /^[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -150,4 +153,53 @@ export function rememberedRoom(store: Store | undefined): string | null {
 
 export function rememberJoin(store: Store | undefined, endpoint: string, roomId: string) {
   try { store?.setItem(ENDPOINT_KEY, endpoint); if (UUID.test(roomId)) store?.setItem(ROOM_KEY, roomId) } catch { /* no storage */ }
+}
+
+// Direct sign-in: the page posts the username and password to its own
+// /kr-login route, which the Holodeck server forwards to Kind Robots'
+// /api/auth/login with cookies stripped. Only the session it returns is kept,
+// on this device, so later visits sign in and rejoin by themselves. The
+// password is never stored. Access is whatever the account has: admins and
+// family accounts get the rooms and media shared with them.
+export class LoginError extends Error {
+  readonly reason: 'credentials' | 'busy' | 'unavailable'
+  constructor(reason: LoginError['reason']) { super(reason); this.reason = reason }
+}
+
+export async function loginWithPassword(username: string, password: string, fetcher: typeof fetch = fetch): Promise<string> {
+  const name = username.trim()
+  if (!name || !password || name.length > 200 || password.length > 1024) throw new LoginError('credentials')
+  let response: Response
+  try {
+    response = await fetcher('/kr-login', {
+      method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ username: name, password }), signal: AbortSignal.timeout(20_000),
+    })
+  } catch { throw new LoginError('unavailable') }
+  if (response.status === 401 || response.status === 403) throw new LoginError('credentials')
+  if (response.status === 429) throw new LoginError('busy')
+  const body = await response.json().catch(() => null) as { success?: unknown; data?: { token?: unknown } } | null
+  const token = body?.success === true ? body.data?.token : undefined
+  if (!response.ok || typeof token !== 'string' || token.length > 8192 || !JWT.test(token)) throw new LoginError('unavailable')
+  return token
+}
+
+export function rememberSession(store: Store | undefined, token: string) {
+  if (!JWT.test(token) || token.length > 8192) return
+  try { store?.setItem(SESSION_KEY, token) } catch { /* no storage: signed in for this visit only */ }
+}
+
+export function rememberedSession(store: Store | undefined): string | null {
+  const value = read(store, SESSION_KEY)
+  return value && value.length <= 8192 && JWT.test(value) ? value : null
+}
+
+export function forgetSession(store: (Store & Partial<Pick<Storage, 'removeItem'>>) | undefined) {
+  try { store?.removeItem ? store.removeItem(SESSION_KEY) : store?.setItem(SESSION_KEY, '') } catch { /* nothing kept */ }
+}
+
+/** True when the room service refused this session (expired or not allowed), not a network fault. */
+export function sessionRefused(error: unknown): boolean {
+  return error instanceof Error && /\((401|403)\)$/.test(error.message)
 }

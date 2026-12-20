@@ -89,6 +89,8 @@ export type HubLayout = {
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000
+/** Overlap (metres) where same-coloured wall blocks meet, so their shared edge never shows a seam. */
+const SEAM = 0.05
 const sideYaw = (side: number) => side * (2 * Math.PI / HUB.sides)
 /** World point at `radial` metres out along a side's direction, `tangent` metres to its right, at height y. */
 function along(yaw: number, radial: number, tangent: number, y: number): Vec3 {
@@ -125,13 +127,22 @@ export function hubLayout(): HubLayout {
     for (const s of [-1, 1]) {
       parts.push({ shape: 'box', size: [round(segment), H, T], position: along(yaw, wallRadial, s * (W / 2 + segment / 2), H / 2), rotation: rot, material: 'wall', collision: true })
     }
-    parts.push({ shape: 'box', size: [W, round(H - D), T], position: along(yaw, wallRadial, 0, D + (H - D) / 2), rotation: rot, material: 'wall', collision: true })
+    // The header runs a little into both wall segments so no seam shows where they meet.
+    parts.push({ shape: 'box', size: [W + 2 * SEAM, round(H - D), T], position: along(yaw, wallRadial, 0, D + (H - D) / 2), rotation: rot, material: 'wall', collision: true })
     const accent = ('accent-' + destination.id) as HubMaterial
     // Door frame and a guide line on the floor from the core to the doorway.
+    // No two differently coloured faces share a plane, or they flicker
+    // (z-fighting) as the visitor moves: the posts stand just inside the wall
+    // ends and stop under the lintel, and the lintel is a little proud of the
+    // posts and hangs just below the header.
+    const post = { width: 0.18, depth: 0.42, inset: 0.02 }
+    const lintel = { height: 0.18, drop: 0.03, proud: 0.03 }
+    const postHeight = D - lintel.drop
+    const frameRadial = a - 0.05
     for (const s of [-1, 1]) {
-      parts.push({ shape: 'box', size: [0.18, D + 0.18, 0.42], position: along(yaw, a - 0.05, s * (W / 2 + 0.09), (D + 0.18) / 2), rotation: rot, material: 'trim', collision: false })
+      parts.push({ shape: 'box', size: [post.width, round(postHeight), post.depth], position: along(yaw, frameRadial, s * (W / 2 - post.inset + post.width / 2), postHeight / 2), rotation: rot, material: 'trim', collision: false })
     }
-    parts.push({ shape: 'box', size: [W + 0.36, 0.18, 0.42], position: along(yaw, a - 0.05, 0, D + 0.09), rotation: rot, material: accent, collision: false })
+    parts.push({ shape: 'box', size: [round(W + 2 * (post.width - post.inset)), lintel.height, post.depth + lintel.proud], position: along(yaw, frameRadial - lintel.proud / 2, 0, postHeight + lintel.height / 2), rotation: rot, material: accent, collision: false })
     const lineStart = HUB.daisRadius + 0.1, lineEnd = a - 0.35
     parts.push({ shape: 'box', size: [0.14, 0.02, round(lineEnd - lineStart)], position: along(yaw, (lineStart + lineEnd) / 2, 0, 0.012), rotation: rot, material: accent, collision: false })
     portals.push({
@@ -170,7 +181,8 @@ export function hubLayout(): HubLayout {
   // A trim band along the top of every wall.
   for (let side = 0; side < HUB.sides; side++) {
     const yaw = sideYaw(side)
-    parts.push({ shape: 'box', size: [round(sideLength), 0.16, 0.5], position: along(yaw, a + 0.1, 0, H - 0.08), rotation: [0, round(yaw), 0], material: 'trim', collision: false })
+    // Its top sits 2 cm above the wall top, and its ends run past the wall ends, rather than flush.
+    parts.push({ shape: 'box', size: [round(sideLength + SEAM), 0.18, 0.5], position: along(yaw, a + 0.1, 0, H - 0.07), rotation: [0, round(yaw), 0], material: 'trim', collision: false })
   }
   return {
     colors, parts, portals,
