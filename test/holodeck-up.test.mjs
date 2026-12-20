@@ -76,7 +76,7 @@ test('a pasted session token is found inside quotes and paste markers', async ()
   assert.equal(sessionToken(''), null)
 })
 
-test('--desktop switches the virtual PC desktop on for the tailnet origin only', async () => {
+test('--desktop switches the virtual PC desktop on for the tailnet address and public names', async () => {
   const { findFfmpeg } = await import('../tools/holodeck-up.mjs')
   assert.equal(parseUp(['--media', join('/srv', 'm')]).desktop, undefined)
   assert.equal(parseUp(['--media', join('/srv', 'm'), '--desktop', 'on']).desktop, 'on')
@@ -90,8 +90,7 @@ test('--desktop switches the virtual PC desktop on for the tailnet origin only',
     const off = await load('off.cjs', {})
     assert.deepEqual(Object.keys(off).filter(key => key.startsWith('HOLODECK_DESKTOP')), [])
     const on = await load('on.cjs', { desktopFfmpeg: 'C:\\ffmpeg\\bin\\ffmpeg.exe' })
-    assert.deepEqual([on.HOLODECK_DESKTOP, on.HOLODECK_DESKTOP_FFMPEG, on.HOLODECK_DESKTOP_ORIGINS], ['1', 'C:\\ffmpeg\\bin\\ffmpeg.exe', 'https://pc.tail1.ts.net:5173'])
-    // The public name still reaches rooms and media, never the desktop.
+    assert.deepEqual([on.HOLODECK_DESKTOP, on.HOLODECK_DESKTOP_FFMPEG, on.HOLODECK_DESKTOP_ORIGINS], ['1', 'C:\\ffmpeg\\bin\\ffmpeg.exe', 'https://pc.tail1.ts.net:5173,https://holodeck.example.org'])
     assert.equal(on.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.example.org')
     const present = join(scratch, 'ffmpeg.exe')
     await writeFile(present, '')

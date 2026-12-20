@@ -78,8 +78,9 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
   // Through a public name, the client page forwards room and media requests
   // to the room service itself, so the proxy needs one route, not two.
   const publicEnv = publicHosts.length ? { HOLODECK_PUBLIC_HOSTS: publicHosts.join(','), HOLODECK_ROOM_PROXY: 'https://' + name + ':' + port } : {}
-  // Virtual PC desktop: only from this machine's tailnet address, never a public name.
-  const desktopEnv = desktopFfmpeg ? { HOLODECK_DESKTOP: '1', HOLODECK_DESKTOP_FFMPEG: desktopFfmpeg, HOLODECK_DESKTOP_ORIGINS: origins[0] } : {}
+  // Virtual PC desktop: from the tailnet address and any public name (owner
+  // decision 2026-12-19). Control still needs a fresh Kind Robots admin check.
+  const desktopEnv = desktopFfmpeg ? { HOLODECK_DESKTOP: '1', HOLODECK_DESKTOP_FFMPEG: desktopFfmpeg, HOLODECK_DESKTOP_ORIGINS: origins.join(',') } : {}
   const apps = [
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
@@ -198,7 +199,7 @@ async function up(options) {
   console.log('Client:       ' + client)
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
-  console.log(desktopOn ? 'Virtual desktop: ON, from ' + client + ' only (not through a public name). Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')
+  console.log(desktopOn ? 'Virtual desktop: ON, at ' + [client, ...hosts.map(host => 'https://' + host)].join(' and ') + ' for Kind Robots admins. Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')
   console.log('Open the client, expand "Join a room" and sign in with your Kind Robots username and password.')
   console.log('The device stays signed in and rejoins your room; the first admin sign-in makes one if you have none.')
 }

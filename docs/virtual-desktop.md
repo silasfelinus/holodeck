@@ -24,10 +24,10 @@ Windows desktop or a real headset yet.** See [What is untested](#what-is-unteste
    ```
 
    Add `--ffmpeg C:\path\to\ffmpeg.exe` if FFmpeg is not on PATH. The command
-   prints `Virtual desktop: ON, from https://<this-pc>.<tailnet>.ts.net:5173 only`.
-3. Open that tailnet address (not `holodeck.kindrobots.org`), sign in with Kind
-   Robots, join a private room, open **PC desktop** at the bottom of the page and
-   press **Start desktop**.
+   prints `Virtual desktop: ON, at` followed by the tailnet address and any
+   `--public-host` names such as `holodeck.kindrobots.org`.
+3. Open Holodeck at either address, sign in with Kind Robots, join a private
+   room, open **PC desktop** at the bottom of the page and press **Start desktop**.
 
 The choice is remembered: later runs of `holodeck-up` keep the desktop on until
 you run it with `--desktop off`, which is also the host-side stop. It restarts
@@ -69,7 +69,11 @@ steps through them.
 
 - **Owner.** One person at a time, and only a Kind Robots admin. Admin status is
   re-read from Kind Robots when the ticket is issued, when the desktop socket
-  joins, and on every room heartbeat.
+  joins, and on every room heartbeat. It comes from the account itself, so it is
+  the same whichever way the person signed in (the username and password box, a
+  remembered session on the device, or the kindrobots.org window). Family
+  accounts can watch a shared desktop but never start or control it unless the
+  owner turns on guest control.
 - **Private by default.** Only the owner receives the picture.
 - **Show to the room** is an explicit switch for the room the owner is in, for
   this session only. People in the room then see the picture. They cannot control
@@ -86,13 +90,15 @@ steps through them.
 
 ## Network and trust
 
-- The desktop is refused through any public name. Tickets and the desktop socket
-  only accept the browser origin listed in `HOLODECK_DESKTOP_ORIGINS`, which
-  `holodeck-up` sets to the PC's tailnet client address. Through
-  `holodeck.kindrobots.org` the panel stays hidden and the routes answer 403.
-- Opening it through the public name would put control of this PC behind the
-  Kind Robots sign-in on a public address. That is a decision for Silas, not a
-  default.
+- Tickets and the desktop socket only accept the browser origins listed in
+  `HOLODECK_DESKTOP_ORIGINS`. `holodeck-up` sets that to the PC's tailnet client
+  address and every `--public-host` name (Silas's decision, 2026-12-19), so the
+  desktop opens through `holodeck.kindrobots.org` too. Under a public name the
+  page forwards `/desktop` to the room service the same way it forwards rooms
+  and media, with no new port. Any other origin gets 403 and no panel.
+- Through a public name, control of this PC rests on the Kind Robots admin
+  sign-in. To keep it to the tailnet, set `HOLODECK_DESKTOP_ORIGINS` to the
+  tailnet address alone in the room service's environment.
 - The Kind Robots sign-in is sent as a header to get a single-use ticket; the
   socket then joins with that ticket. Nothing secret goes in a URL, in room state
   or in a log. Typed text and key presses are never logged.
