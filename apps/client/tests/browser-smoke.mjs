@@ -1571,9 +1571,13 @@ try {
       assert.equal(await world.getAttribute('data-cube-room'), 'ready')
       head = await pose()
       const board = cubeStagePoint([0, 2.75, 9.25])
+      const facing = await xrPage.evaluate(() => { const q = window.__holodeckTestDevice.quaternion; return [q.x, q.y, q.z, q.w] })
       await xrPage.evaluate(async ({ head, height }) => {
         const device = window.__holodeckTestDevice
         const controller = device.controllers.right
+        // Look at the scoreboard, as a person would: a pointer hit exactly level
+        // with the eyes and 90 degrees to the side projects to no screen point.
+        device.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
         // At the head, 2.75 m up, pointing east (+x in both the emulator and the scene).
         controller.position.set(device.position.x, device.position.y + height - head.y, device.position.z)
         controller.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
@@ -1600,7 +1604,10 @@ try {
       }
       assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
       assert.equal(await world.getAttribute('data-room-revision'), revision)
-      await xrPage.evaluate(({ x, y, z }) => { window.__holodeckTestDevice.position.set(x, y, z) }, home)
+      await xrPage.evaluate(({ home: { x, y, z }, facing }) => {
+        window.__holodeckTestDevice.position.set(x, y, z)
+        window.__holodeckTestDevice.quaternion.set(...facing)
+      }, { home, facing })
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
