@@ -20,6 +20,7 @@ import type { PlayerAppearance } from '../../packages/scene-protocol/player-appe
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
+import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
@@ -546,6 +547,40 @@ export function createRoomService(options: Options) {
           account = await options.identity.saveAvatarAccount!(bearer, update)
         } else return fail('invalid', 'Unknown avatar action')
         respond(res, 200, parseAvatarAccount(account))
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
+    // The sisters' shared looks (owner dresses them; Kind Robots decides who
+    // sees Sabrina). Same caller, limits and error mapping as /account/avatar.
+    if (url === '/account/companions' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          if (!options.identity.companionAvatars) fail('unavailable', 'Companion looks unavailable')
+          respond(res, 200, { companions: parseCompanionList(await options.identity.companionAvatars!(bearer)) })
+        } else if (body?.action === 'save') {
+          const command = exact(body, ['action', 'slug', 'update'])
+          let save: ReturnType<typeof parseCompanionSave>
+          try { save = parseCompanionSave({ slug: command.slug, update: command.update }) }
+          catch { return fail('invalid', 'Invalid companion update') }
+          if (!options.identity.saveCompanionAvatar) fail('unavailable', 'Companion looks unavailable')
+          const saved = parseCompanionAccount(await options.identity.saveCompanionAvatar!(bearer, save.slug, save.update))
+          if (saved.slug !== save.slug) fail('unavailable', 'Companion receipt mismatch')
+          respond(res, 200, saved)
+        } else return fail('invalid', 'Unknown companion action')
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })

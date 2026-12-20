@@ -3,6 +3,8 @@ import type { ArtCollectionChoice } from './art-collections.ts'
 import type { Reference } from '../scene-protocol/index.ts'
 import { parseAccountAppearance, parseAvatarAccount, parseAvatarUpdate } from '../scene-protocol/player-appearance.ts'
 import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-protocol/player-appearance.ts'
+import { parseCompanionAccount, parseCompanionList } from '../scene-protocol/companion-appearance.ts'
+import type { CompanionAccount, CompanionSlug } from '../scene-protocol/companion-appearance.ts'
 
 export type Principal = { id: number; admin: boolean }
 export class AvatarAccountError extends Error {
@@ -20,6 +22,10 @@ export interface IdentityAdapter {
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
   saveAvatarAccount?(bearer: string, update: AvatarUpdate): Promise<AvatarAccount>
+  /** The sisters' shared looks this account may see; Kind Robots leaves Sabrina out unless mature is allowed. */
+  companionAvatars?(bearer: string): Promise<CompanionAccount[]>
+  /** Owner-only: dress one sister. */
+  saveCompanionAvatar?(bearer: string, slug: CompanionSlug, update: AvatarUpdate): Promise<CompanionAccount>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -78,7 +84,45 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
+  // Companion looks reuse the account transport's error mapping. Only two
+  // fixed routes; the slug is checked against the fixed list first.
+  async function companions(bearer: string, slug?: CompanionSlug, update?: AvatarUpdate): Promise<unknown> {
+    if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
+      throw new AvatarAccountError('forbidden')
+    let validated: AvatarUpdate | undefined
+    if (update !== undefined) {
+      try { validated = parseAvatarUpdate(update) }
+      catch { throw new AvatarAccountError('invalid') }
+    }
+    try {
+      const path = validated && slug ? '/api/holodeck/companion-avatars/' + slug : '/api/holodeck/companion-avatars'
+      const response = await request(new URL(path, origin), {
+        method: validated ? 'PUT' : 'GET',
+        headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json',
+          ...(validated ? { 'Content-Type': 'application/json' } : {}) },
+        ...(validated ? { body: JSON.stringify(validated) } : {}),
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      })
+      if (response.status === 401 || response.status === 403 || response.status === 404) throw new AvatarAccountError('forbidden')
+      if (response.status === 409) throw new AvatarAccountError('conflict')
+      if (response.status === 400) throw new AvatarAccountError('invalid')
+      if (!response.ok) throw new AvatarAccountError('unavailable')
+      const body = await response.json()
+      if (body?.success !== true) throw new AvatarAccountError('unavailable')
+      if (!validated) return parseCompanionList(body.data)
+      const receipt = parseCompanionAccount(body.data)
+      if (receipt.slug !== slug || receipt.revision !== validated.baseRevision + 1 ||
+          (validated.appearance !== null && JSON.stringify(receipt.appearance) !== JSON.stringify(validated.appearance)))
+        throw new AvatarAccountError('unavailable')
+      return receipt
+    } catch (error) {
+      if (error instanceof AvatarAccountError) throw error
+      throw new AvatarAccountError('unavailable')
+    }
+  }
   return {
+    companionAvatars: bearer => companions(bearer) as Promise<CompanionAccount[]>,
+    saveCompanionAvatar: (bearer, slug, update) => companions(bearer, slug, update) as Promise<CompanionAccount>,
     async artCollections(bearer) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw Error('Artwork catalog unavailable')
       const response = await request(new URL(ART_COLLECTION_PATH, origin), {

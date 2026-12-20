@@ -222,6 +222,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(322, 348, 196, 48)) return 'avatar-load'
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
+    if (inside(32, 455, 272, 38)) return 'avatar-subject'
     return null
   }
   if (page === 'sky') {

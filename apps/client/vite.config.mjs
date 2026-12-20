@@ -79,7 +79,7 @@ export default defineConfig({
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
         '^/(rooms|media|socket|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
-        '^/account/avatar$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/account/(avatar|companions)$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
