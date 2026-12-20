@@ -44,8 +44,11 @@ export class WalkthroughClient implements WalkTransport {
       })
       if (!current()) throw new WalkTransportError('unavailable')
       if (response.status === 401 || response.status === 403) throw new WalkTransportError('forbidden')
-      if (!response.ok) throw new WalkTransportError('unavailable')
-      const json: unknown = await response.json()
+      // 404 and 405 come from something that is not a current room service: an
+      // older one, or a page proxy that does not forward this path.
+      if (!response.ok) throw new WalkTransportError('unavailable', response.status === 404 || response.status === 405 ? 'route' : 'service')
+      let json: unknown
+      try { json = await response.json() } catch { throw new WalkTransportError('unavailable', 'route') }
       if (!current()) throw new WalkTransportError('unavailable')
       return json
     } catch (error) {

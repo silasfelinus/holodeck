@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanVault } from '../tools/asset-intake.mjs'
-import { runVault, MAX_ATTEMPTS, defaultGpuBusy } from '../tools/unreal-vault.mjs'
+import { runVault, MAX_ATTEMPTS, defaultGpuBusy, listVaultPacks, queueVaultPack } from '../tools/unreal-vault.mjs'
 
 function put(path, body = 'fixture') { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, body) }
 function fixture(t) {
@@ -148,4 +148,32 @@ test('the GPU counts as busy only when every sample in the window is busy', () =
   assert.equal(defaultGpuBusy(60, idle), null)
   assert.equal(none.length, 0)
   assert.equal(defaultGpuBusy(60, { samples: 2, read: () => null, pause: () => {} }), 'nvidia-smi unavailable')
+})
+
+
+test('selected pack requests are durable and idempotent; queued runner ignores unselected packs', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const by = name => listVaultPacks(inventory, work).find(pack => pack.name === name)
+  const good = by('Good-a1')
+  assert.throws(() => queueVaultPack(inventory, work, '../source'), /Invalid pack ID/)
+  assert.throws(() => queueVaultPack(inventory, work, '0000000000000000'), /not an eligible/)
+  assert.throws(() => queueVaultPack(inventory, work, by('Walls-d4').id), /not an eligible/)
+  assert.equal(queueVaultPack(inventory, work, good.id).queued, true)
+  assert.equal(queueVaultPack(inventory, work, good.id).queued, true)
+  assert.equal(by('Good-a1').queued, true)
+  assert.equal(by('Bad-b2').queued, false)
+  const busy = runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, { ...fakes(calls), gpuBusy: () => 'busy' })
+  assert.match(busy.status, /^gpu-busy/)
+  assert.equal(by('Good-a1').status, 'pending')
+  const result = runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls))
+  assert.equal(result.worked, 1)
+  assert.equal(by('Good-a1').status, 'done')
+  assert.equal(by('Good-a1').delivered, 211)
+  assert.equal(calls.inventory.length, 1)
+  assert.equal(runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls)).worked, 0)
+  queueVaultPack(inventory, work, by('Unlicensed-c3').id)
+  runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls))
+  assert.equal(by('Unlicensed-c3').status, 'held')
+  assert.equal(calls.inventory.length, 1)
 })

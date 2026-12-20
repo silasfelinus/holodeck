@@ -8,7 +8,7 @@
 // No rights inference, catalog approval or source changes.
 import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { accountVault } from './vault-accounting.mjs'
@@ -34,6 +34,41 @@ function writeState(workspace, state) {
   const temp = join(workspace, '.' + STATE + '-' + randomUUID())
   writeFileSync(temp, JSON.stringify(state, null, 2) + '\n', { flag: 'wx' })
   renameSync(temp, path)
+}
+
+// The queue uses canonical inventory IDs, never client-supplied source paths.
+const QUEUE = 'unreal-vault-queue'
+function queueFolder(work) {
+  const folder = join(work, QUEUE)
+  mkdirSync(folder, { recursive: true })
+  check(lstatSync(folder).isDirectory() && realpathSync(folder) === folder, 'Invalid vault queue folder')
+  return folder
+}
+function accountingFor(inventory) {
+  return accountVault(JSON.parse(readFileSync(inventory, 'utf8')))
+}
+export function listVaultPacks(inventory, workspace) {
+  const work = realpathSync(resolve(workspace))
+  const folder = queueFolder(work)
+  const state = readState(work)
+  const queued = new Set(readdirSync(folder).filter(name => /^[a-f0-9]{16}\.json$/.test(name)).map(name => name.slice(0, -5)))
+  return accountingFor(inventory).packs.map(pack => {
+    const record = state.packs[pack.id]
+    return { id: pack.id, name: pack.pack, root: pack.root, accountingState: pack.state,
+      queued: queued.has(pack.id), status: record?.status ?? 'pending',
+      delivered: record?.delivered ?? 0, reason: record?.reason ?? null }
+  })
+}
+// A durable, idempotent request; enqueue does not bypass license or GPU gates.
+export function queueVaultPack(inventory, workspace, id, now = Date.now) {
+  check(typeof id === 'string' && /^[a-f0-9]{16}$/.test(id), 'Invalid pack ID')
+  const pack = listVaultPacks(inventory, workspace).find(pack => pack.id === id)
+  check(pack && pack.accountingState === 'needs-unreal' && pack.root === 'fab', 'Pack is not an eligible Unreal source')
+  const folder = queueFolder(realpathSync(resolve(workspace)))
+  try {
+    writeFileSync(join(folder, id + '.json'), JSON.stringify({ schemaVersion: 1, id, requestedAt: new Date(now()).toISOString() }) + '\n', { flag: 'wx' })
+  } catch (error) { if (error.code !== 'EEXIST') throw error }
+  return { ...pack, queued: true }
 }
 
 // Engine-free look at a whole pack: how many static meshes the current policy
@@ -110,7 +145,7 @@ function readGpuPercent() {
 }
 
 export function runVault(vaultInventory, workspace, editor, ledgerPath, privateRoot,
-  { maxPacks = 50, maxHours = 8, now = Date.now } = {},
+  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false } = {},
   { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack } = {}) {
   check(Number.isSafeInteger(maxPacks) && maxPacks >= 1 && maxPacks <= 500 &&
     Number.isFinite(maxHours) && maxHours > 0 && maxHours <= 72, 'Expected maxPacks 1–500 and maxHours 0–72')
@@ -124,6 +159,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
     ' (if this is an administrator window, use an ordinary one; network sign-ins are per window type)')
   const report = JSON.parse(readFileSync(vaultInventory, 'utf8'))
   const accounting = accountVault(report)
+  const selected = queuedOnly ? new Set(listVaultPacks(vaultInventory, work).filter(pack => pack.queued).map(pack => pack.id)) : null
   const roots = new Map(report.roots.map(r => [r.id, r.path]))
   const ledgerBytes = readFileSync(ledgerPath)
   const ledger = JSON.parse(ledgerBytes)
@@ -137,6 +173,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
   const save = () => { state.updatedAt = new Date(now()).toISOString(); writeState(work, state) }
 
   for (const pack of accounting.packs) {
+    if (selected && !selected.has(pack.id)) continue
     const record = state.packs[pack.id] ?? { pack: pack.pack, root: pack.root, status: 'pending', attempts: 0, nextOffset: 0 }
     state.packs[pack.id] = record
     record.accountingState = pack.state
@@ -217,6 +254,16 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2)
+    if (args[0] === 'list' && args.length === 3) {
+      console.log(JSON.stringify(listVaultPacks(args[1], args[2]), null, 2))
+      process.exit(0)
+    }
+    if (args[0] === 'queue' && args.length === 4) {
+      console.log(JSON.stringify(queueVaultPack(args[1], args[2], args[3]), null, 2))
+      process.exit(0)
+    }
+    const queuedOnly = args[0] === 'queued'
+    if (queuedOnly) args.shift()
     if (args[0] === 'report' && args.length === 2) {
       const packs = Object.values(readState(realpathSync(resolve(args[1]))).packs)
       const counts = {}, reasons = new Map()
@@ -236,9 +283,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(0)
     }
     check(args.length === 5 || args.length === 7,
-      'Usage: node tools/unreal-vault.mjs VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | report WORKSPACE')
+      'Usage: node tools/unreal-vault.mjs [queued] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE')
     const result = runVault(...args.slice(0, 5), args.length === 7
-      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]) } : {})
+      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly } : { queuedOnly })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) { console.error('Vault run rejected:', error.message); process.exitCode = 1 }
 }
+

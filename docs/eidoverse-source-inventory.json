@@ -1,0 +1,762 @@
+{
+  "repository": "https://github.com/anima-research/eidoverse-video",
+  "treeSha": "8b37f0fee406f545b06b6cbeb54d78b4f8ac18e5",
+  "credits": "https://github.com/anima-research/eidoverse-video/blob/main/CREDITS.md",
+  "codeLicense": "AGPL-3.0",
+  "localCatalogCommand": "python3 fetch_model.py --list-local",
+  "entries": [
+    {
+      "path": "eidoverse/assets/animations/cheer.vrma",
+      "sourceBlobSha": "3c9f7fe8ca9f8157eeceb2d83040c2802ca9819d",
+      "bytes": 1980240,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/climbLadder.vrma",
+      "sourceBlobSha": "9e7cd6d147408be3bb2c547d6031735339eca53a",
+      "bytes": 1937728,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/climbLedge.vrma",
+      "sourceBlobSha": "de86e17b67bc7f88bfa94a77dc3f94610348984b",
+      "bytes": 2001124,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/climbWallDown.vrma",
+      "sourceBlobSha": "093893c0ddaa3a39b786ae25490eb50f8560a73d",
+      "bytes": 1962704,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/climbWallUp.vrma",
+      "sourceBlobSha": "0b728be695834d188eaa292727dbbebc6926b3f9",
+      "bytes": 1962704,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/crazy.vrma",
+      "sourceBlobSha": "772e7111dee04d80adbbe8119cc80fa92c86de39",
+      "bytes": 2024892,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/dance.vrma",
+      "sourceBlobSha": "e4e9b460fad2b46f45395a245f6b7b65107d18e5",
+      "bytes": 2187752,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/fallIdle.vrma",
+      "sourceBlobSha": "2db3a52128222f3cf2885877275745eaca27ddfb",
+      "bytes": 1936084,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/fallLand.vrma",
+      "sourceBlobSha": "e8ae019d3a5f645053cc8ceead52b36ed6a7aec8",
+      "bytes": 1943584,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/fist.vrma",
+      "sourceBlobSha": "c625e40c878f8ee62fa091016cfd2e6a1e8bbfdc",
+      "bytes": 1972232,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/idle.vrma",
+      "sourceBlobSha": "536a797510bb32f3eb1c8f344dd214ac0acbe737",
+      "bytes": 2042700,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/jump.vrma",
+      "sourceBlobSha": "e4f71c129aa765de2ff1ad73f055c99f209d010b",
+      "bytes": 1960216,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/raise.vrma",
+      "sourceBlobSha": "79fc831a2ca62c1e3859b62904fcd1b21bd8d39f",
+      "bytes": 2005364,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/reach.vrma",
+      "sourceBlobSha": "11ed97eb7dc7225f19a08a51c4a23fdcb6a75dc1",
+      "bytes": 2004484,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/run.vrma",
+      "sourceBlobSha": "564c7328b3705a3cf98dab75a7ada3131ebff937",
+      "bytes": 1936564,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/salute.vrma",
+      "sourceBlobSha": "691a805d10118adde1e1859c4864987e4fdf144e",
+      "bytes": 1980764,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/sit_laying_on_ground.vrma",
+      "sourceBlobSha": "1d04b0a40aa824214163f10702be047a08ed2366",
+      "bytes": 1582408,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/sit_to_stand.vrma",
+      "sourceBlobSha": "3d283298326ac0562b5d1e2124f5ea0c1cfd1036",
+      "bytes": 1419432,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/sitting_nervous_arm_rub_chair.vrma",
+      "sourceBlobSha": "4d54190858ea2aedf02f5b6eb1f5c68af7098ceb",
+      "bytes": 2081848,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/sitting_normal_chair.vrma",
+      "sourceBlobSha": "55960d2e40f35b3de1fbff197153596f4bc727a1",
+      "bytes": 1516244,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/sitting_on_ground.vrma",
+      "sourceBlobSha": "a6d20e2320e3ad33256e2b21793decb46ebba4d1",
+      "bytes": 1594308,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/stairsDown.vrma",
+      "sourceBlobSha": "cd955d5285fefcbdebf2cf069e08359d3a70b1dc",
+      "bytes": 2293164,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/stairsRunDown.vrma",
+      "sourceBlobSha": "cc30d3eb41edc65e4475315521412df62a1709e5",
+      "bytes": 1930608,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/stairsRunUp.vrma",
+      "sourceBlobSha": "0d0021c25f663494a167791fbb94ae7c8023829d",
+      "bytes": 1934884,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/stairsUp.vrma",
+      "sourceBlobSha": "492ab38484d97aff5122256d76ccd388842f8867",
+      "bytes": 1950176,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/stand_to_sit.vrma",
+      "sourceBlobSha": "09e55f3cc985c2c32e0564149f01b5d0cade8263",
+      "bytes": 1418608,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/talk.vrma",
+      "sourceBlobSha": "c3b261848a805e8623e8d4006f7ce80b8e0c43e1",
+      "bytes": 2131780,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/turnLeft.vrma",
+      "sourceBlobSha": "f55aeb7a8c3cac457806f690c9af031c6952c3e5",
+      "bytes": 1941664,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/turnRight.vrma",
+      "sourceBlobSha": "9b285ef87ad8d9bf983d55cd1e9566d324fb12b5",
+      "bytes": 1943332,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/vault.vrma",
+      "sourceBlobSha": "5783fe2c95ce6876b2daaba33736d6bfdaafd111",
+      "bytes": 1992720,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/animations/walk.vrma",
+      "sourceBlobSha": "d7c63ef5a3004f43e67920898790a21e8eed99e6",
+      "bytes": 1942512,
+      "kind": "vrma",
+      "licenseNote": "Bundled with upstream; exact animation rights require verification",
+      "status": "review-before-import"
+    },
+    {
+      "path": "eidoverse/assets/models/apocalyptic_destroyed_rubble_debris_concrete_rebar_chunk.glb",
+      "sourceBlobSha": "a5cf83d9015e8e5b66b729e8e4551116dc328497",
+      "bytes": 7579452,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/apocalyptic_destroyed_rubble_debris_pile_building_collapse.glb",
+      "sourceBlobSha": "39d6dbe70ebe4c24404d3041e4a1da5f80ee7c36",
+      "bytes": 16595132,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/apocalyptic_destroyed_rubble_debris_pile_ruins.glb",
+      "sourceBlobSha": "012b4ec06046242c112202a4af4cda25e4f5773f",
+      "bytes": 24796616,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/apocalyptic_destroyed_rubble_debris_streetlight_lamp_light_street.glb",
+      "sourceBlobSha": "ab968df38a1b4c507c2843a430295298c7160325",
+      "bytes": 10615500,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/apocalyptic_scifi_cyberpunk_destroyed_rubble_debris_pile.glb",
+      "sourceBlobSha": "e372905cc95a759e79448106e6a2bdc46b4a1b81",
+      "bytes": 12594560,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/bagger_288_bucketwheel_excavator_mining_extraction.glb",
+      "sourceBlobSha": "17bf24f95790a21b398bd820bd7a643ce2dee6c3",
+      "bytes": 26475984,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/cactus_wren_bird_animated_desert_songbird_calling_hopping_walking.glb",
+      "sourceBlobSha": "4409730a3d863c26f946a3baaf1e87516eef6fe7",
+      "bytes": 12167256,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/computer_servers_rack_with_fans_on_back_row_of_four_4_columns.glb",
+      "sourceBlobSha": "0c919e395a99a5cd9472833485abbfb489657bc8",
+      "bytes": 93821508,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/computer_servers_rack_with_fans_on_back_single_column.glb",
+      "sourceBlobSha": "b06c022093602c9754b1953fa191822e6db93dcc",
+      "bytes": 56491092,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/corn_cob_low.glb",
+      "sourceBlobSha": "ab2606e4cd438712dbc54c396016e72bf350e5b7",
+      "bytes": 7956,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/crate_large_blue.glb",
+      "sourceBlobSha": "a7656d382483526a6164156cd616f65ac2c7b801",
+      "bytes": 7399928,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/crate_large_green.glb",
+      "sourceBlobSha": "ffa3ca2f374a5cd428143571dc24ec6687be2cbf",
+      "bytes": 7440940,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/crate_large_red.glb",
+      "sourceBlobSha": "3475f4c946b0d319411755755a4c13f137c8abc2",
+      "bytes": 7444404,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/crate_large_yellow.glb",
+      "sourceBlobSha": "25f5c0b1c0192ad2bee00fc19b97543c1e00dbbe",
+      "bytes": 7404344,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/crow_bird_animated_corvid_raven_black_cawing_flying_walking.glb",
+      "sourceBlobSha": "66a9bb5814c855a907c999db90999268d018d7bb",
+      "bytes": 2949752,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/cult_shoes_nike_sneakers_heavens_gate_creepy_footwear_cultism_dark_sad.glb",
+      "sourceBlobSha": "878ea31d1a15a73361ed83f4d89fcee2485e148e",
+      "bytes": 12499572,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/cyberpunk_scifi_apocalyptic_burnt_destroyed_damaged_car.glb",
+      "sourceBlobSha": "a2be3aca5b359ee1db36e8312c98b451171f6788",
+      "bytes": 16608348,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/cyborg_brain_cybernetic_implant_neuralink_cyberbrain_organ.glb",
+      "sourceBlobSha": "2635f6d8e1a04601c888f506a96c837911df060c",
+      "bytes": 49890344,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/cyborg_heart_cybernetic_implant_cyberheart_organ.glb",
+      "sourceBlobSha": "d1910529b26267bd2d2fcefb058aa2b6024ab8c5",
+      "bytes": 46520376,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/destroyed_apocalptic_burnt_derelict_damaged_car.glb",
+      "sourceBlobSha": "cdfac21ff9eef8e75e17a82163c69aadb71b8f99",
+      "bytes": 17212456,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/inanna_tech_cyber_scifi_sphere_orb.glb",
+      "sourceBlobSha": "906e9f499abcec331e0d854840aa7937742a59bc",
+      "bytes": 4596764,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/inanna_tech_cyber_scifi_sumerian_retrofuturist_vehicle_car_dark.glb",
+      "sourceBlobSha": "4db2db5d9a1fea568e6b9a9d575f5f30ad7689a2",
+      "bytes": 33047592,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/inanna_tech_cyber_scifi_sumerian_retrofuturist_vehicle_car_light.glb",
+      "sourceBlobSha": "d6c70d707cba1951ccb566f5547a1b782e87de34",
+      "bytes": 34564896,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/modern_sedan_car_blue_vehicle_generic.glb",
+      "sourceBlobSha": "d70ff8341ab0d30e9162645a57f0f0f09c1d96e2",
+      "bytes": 8505256,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/modern_sedan_car_green_vehicle_generic.glb",
+      "sourceBlobSha": "077bb39b06193c7ad9a864f78fbabccc1bae0f9f",
+      "bytes": 8314844,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/modern_sedan_car_grey_vehicle_generic.glb",
+      "sourceBlobSha": "d6b40e742b225117e1078b83f74a62f6c66830b3",
+      "bytes": 8527516,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/modern_sedan_car_red_vehicle_generic.glb",
+      "sourceBlobSha": "45b16d2e09794010821b10ab63ad6d70d6aad350",
+      "bytes": 7880464,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/oil_fluid_drilling_rig_excavator_mining_extraction_industrial_platform.glb",
+      "sourceBlobSha": "cda64163c30d8d6f43d0ac01a60d4e3ae157b8b2",
+      "bytes": 55052284,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/palm_date_tree_tropical_deseert_oasis_plant.glb",
+      "sourceBlobSha": "53a905e31f176cdf0676c1a3509187ebbf5acd06",
+      "bytes": 10412516,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/parking_meter_electronic_street_blade_runner_cyberpunk.glb",
+      "sourceBlobSha": "15fde9447ef3d13ceca96ec5f2eded0ed98247d6",
+      "bytes": 5539736,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scif_cyberpunk_crt_retro_computer_monitor_screen_keyboard_tower.glb",
+      "sourceBlobSha": "482ffe197f4803cc7fd6265641be5b1d0f810403",
+      "bytes": 40291124,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_art_deco_office_desk.glb",
+      "sourceBlobSha": "04b512f14b2f576d85f21ba9dc8c87e8adc0c8be",
+      "bytes": 15113400,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_barrels_group_of_four.glb",
+      "sourceBlobSha": "da261c5b8e8ffa1e1946dee811b6f64c58937e60",
+      "bytes": 10076704,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_barrels_single.glb",
+      "sourceBlobSha": "dc80e261da58806f4397200c8dccaa0c11be0177",
+      "bytes": 9674536,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_barrels_strapped_to_scifi_pallet.glb",
+      "sourceBlobSha": "5ca91437bd96fc93087b4e9f7aacd05e156fa20d",
+      "bytes": 10183816,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_barrels_strapped_to_scifi_pallet_with_plastic_wrap_on_top.glb",
+      "sourceBlobSha": "ff0c7bd75685e44ff62bdd93aced0038281ec591",
+      "bytes": 11387636,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_cyberpunk_intermodal_shipping_container_crate_blue.glb",
+      "sourceBlobSha": "fee80463bff0b061b6738fb9b07d5b6b1b5d7362",
+      "bytes": 5372516,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_cyberpunk_tank_military_artillery_apc_gun_weapon_animated.glb",
+      "sourceBlobSha": "76b9c5865312dca56a3892849d81028febf92c4a",
+      "bytes": 48753620,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_perimeter_wall_gate.glb",
+      "sourceBlobSha": "aa9e015b10cd6fcb49470dacaa72bc3d3f70c8db",
+      "bytes": 11661860,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_perimeter_wall_middle_use_between_two_pillars.glb",
+      "sourceBlobSha": "720ab163c20fcf3578203385ac1aa24d4166ee1e",
+      "bytes": 11627392,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_perimeter_wall_pillar.glb",
+      "sourceBlobSha": "2af507a28631fc7ce5b1e8ef55c4cc8201a9123c",
+      "bytes": 11608592,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_perimeter_watchtower_standalone_or_with_wall_middle_four_way.glb",
+      "sourceBlobSha": "9c8c8fb4c557fc71f111ed96e77320928da58af5",
+      "bytes": 11654068,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_quad_small_drone_blue.glb",
+      "sourceBlobSha": "b394db8e1e0ded92f7f49d80b6fb360eeda7c11b",
+      "bytes": 10346520,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_quad_small_drone_green.glb",
+      "sourceBlobSha": "da838990c11e9e8d90a264db20bd5e9405ab45b4",
+      "bytes": 10356216,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_quad_small_drone_orange.glb",
+      "sourceBlobSha": "e39d235e799d8eed40bffe2cebd983b31b6790d0",
+      "bytes": 10358956,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_quad_small_drone_purple.glb",
+      "sourceBlobSha": "73325acfa5ca33d561af572fa358b8bea69859bf",
+      "bytes": 10358120,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_quad_small_drone_red.glb",
+      "sourceBlobSha": "a5d2c8f1dff114c55b235ef3e997aa015109dff7",
+      "bytes": 10356076,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_single_pallet.glb",
+      "sourceBlobSha": "dad80e59bc3415514cd8bdd0de8030ef0442b975",
+      "bytes": 9599780,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_stack_of_pallets.glb",
+      "sourceBlobSha": "27c8425a44e452fb397cd2b76bde8a919692cc4f",
+      "bytes": 10054808,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifi_stack_of_pallets_with_one_leaning_on_side.glb",
+      "sourceBlobSha": "208cc76e4ff88cb19a2c0b262e8f85757d70c1a2",
+      "bytes": 10123764,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifihovercar_lambo_blue_no_interior.glb",
+      "sourceBlobSha": "9dd971dacd27af19058a6be853193d922e28f015",
+      "bytes": 20172116,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifihovercar_lambo_green_no_interior.glb",
+      "sourceBlobSha": "e9d0f334d747786ec2c8667a6dad204cb77a7262",
+      "bytes": 20106888,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifihovercar_lambo_purple_no_interior.glb",
+      "sourceBlobSha": "8d17c57b0ec33aa1713ceb9831d285c286fc4efd",
+      "bytes": 20134204,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifihovercar_lambo_red.glb",
+      "sourceBlobSha": "60c6f32106194daa520cd1dbec795ac27d4a2df7",
+      "bytes": 20197748,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/scifihovercar_lambo_yellow_no_interior.glb",
+      "sourceBlobSha": "484bae87bfa23d5bfaad767f0450ff9a623b2714",
+      "bytes": 20045240,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/single_loose_computer_server.glb",
+      "sourceBlobSha": "66ca9c9ff45082880d9b1c287e7ceabe3f8e5b05",
+      "bytes": 4339352,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/streetlight_lamp_light_street_blade_runner_cyberpunk.glb",
+      "sourceBlobSha": "1dd3bb2af59e849c8cd93f4feeccf56af163e297",
+      "bytes": 6726644,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/stylized_yucca_joshua_tree_desert_cactus_plant.glb",
+      "sourceBlobSha": "ba66f4915ed5257ccc3bb6652a3383ebb6f0f5bc",
+      "bytes": 19370112,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/models/tiger_shark_swimming_animated_ocean_sea_predator_fish.glb",
+      "sourceBlobSha": "a20447abc2a95483e07a246106f90810858f01c1",
+      "bytes": 12834468,
+      "kind": "glb",
+      "licenseNote": "CC0 per upstream CREDITS.md models section; review per-file metadata before admission",
+      "status": "curation-candidate"
+    },
+    {
+      "path": "eidoverse/assets/vrms/aletheia.vrm",
+      "sourceBlobSha": "9b1432f788fe98ab4a71b39fb10a25715a4b2030",
+      "bytes": 30976184,
+      "kind": "vrm",
+      "licenseNote": "CC0 or CC-BY per named upstream credits; persona use and VRM metadata must be reviewed",
+      "status": "persona-specific-not-default-wardrobe"
+    },
+    {
+      "path": "eidoverse/assets/vrms/aporia.vrm",
+      "sourceBlobSha": "a5199fdcb8c0a246936f3a5d9aa84a872e9fd421",
+      "bytes": 29971076,
+      "kind": "vrm",
+      "licenseNote": "CC0 or CC-BY per named upstream credits; persona use and VRM metadata must be reviewed",
+      "status": "persona-specific-not-default-wardrobe"
+    },
+    {
+      "path": "eidoverse/assets/vrms/claude.vrm",
+      "sourceBlobSha": "225c341225c2f610a87480f331622245dcb6627f",
+      "bytes": 848636,
+      "kind": "vrm",
+      "licenseNote": "CC0 or CC-BY per named upstream credits; persona use and VRM metadata must be reviewed",
+      "status": "persona-specific-not-default-wardrobe"
+    },
+    {
+      "path": "eidoverse/assets/vrms/claude_suit.vrm",
+      "sourceBlobSha": "b5de6ae8d3b45956c86d7903d9a20340ad789a5b",
+      "bytes": 10594744,
+      "kind": "vrm",
+      "licenseNote": "CC0 or CC-BY per named upstream credits; persona use and VRM metadata must be reviewed",
+      "status": "persona-specific-not-default-wardrobe"
+    }
+  ]
+}
+
