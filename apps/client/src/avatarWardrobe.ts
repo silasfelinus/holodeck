@@ -121,6 +121,11 @@ export class AvatarWardrobe {
     return { mode: this.mode, subject, name, appearance: view.appearance, ready: view.status === 'editing',
       busy: view.status === 'loading' || view.status === 'saving', dirty: view.dirty, canSave: view.canSave, canCancel: view.canCancel, status }
   }
+  /** Your own look as the maker shows it now (unsaved edits included), for the dressing mirror. */
+  myLook(): PlayerAppearance | null {
+    if (this.mode === 'connecting') return null
+    return (this.mode === 'account' ? this.account : this.browser).view().appearance
+  }
   /** Your own saved gloves, whichever look is open in the maker. */
   wornGloves() { return this.mode === 'connecting' ? undefined : (this.mode === 'account' ? this.account : this.browser).savedGloveColor() }
   listen(listener: () => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }

@@ -542,7 +542,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Next preset', 32, 393, 272, 52, false, !view?.ready)
         ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
           const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
-          button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
+          button(channel === 'gloves' ? 'Accents' : channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
           if (view?.appearance) {
             context.fillStyle = view.appearance[channel]
             context.fillRect(x + 153, y + 18, 25, 20)

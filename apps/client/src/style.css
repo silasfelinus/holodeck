@@ -227,6 +227,7 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .wardrobe__subjects { display: flex; flex-wrap: wrap; gap: .42rem; margin: 0 0 .8rem; }
 .wardrobe__subjects[hidden] { display: none; }
 .wardrobe__subjects button[aria-pressed="true"] { border-color: #f5e7b8; color: #13252b; background: #f5e7b8; }
+.wardrobe__note { margin: -.3rem 0 .6rem; color: #b7decc; font-size: .76rem; }
 .wardrobe__body { display: grid; grid-template-columns: minmax(10rem, .78fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .wardrobe__portrait { display: grid; gap: .5rem; justify-items: center; padding: .6rem; border-radius: 1rem; background: #0e1d22; }
 .wardrobe__portrait canvas { display: block; width: 100%; height: auto; max-width: 19rem; }

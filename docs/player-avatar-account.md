@@ -61,3 +61,36 @@ Serendipity in her default look and no Sabrina. These are placeholders until
 the rigged sisters (t-010/t-082) land; the same saved colors are meant to
 carry over. Synthetic tests cover receipts, visibility, owner-only saves,
 sign-out and tablet hit regions; real headset rendering is unverified.
+
+## Rigged bodies, costumes and the dressing mirror
+
+`tools/avatar-provision.mjs` (run by `holodeck-up`) fetches one rigged
+humanoid into the client build at `/avatars/holodeck-base.vrm`: pixiv's VRoid
+sample `VRM1_Constraint_Twist_Sample` from the VRM Consortium's
+specification repository, pinned to commit 94e82dd and SHA-256 12c2b97e….
+Its own VRM licence (VRM Public License 1.0) allows avatar use by anyone,
+commercial use, modification and redistribution; credit is not required, and
+we credit pixiv Inc. here. The tool greys the hair, shorts and shoes textures
+so a saved color reads true, and turns off the hair's baked glow. The file
+is never committed (`apps/client/public/avatars/` is ignored).
+
+The Eidoverse cast was audited and not used: Aletheia, Aporia and both Claude
+suit files carry VRM metadata of "only the author may wear", "no
+modification" and "no redistribution", whatever the repository's CREDITS
+say; the Claude robot is free to use but is Claude's own identity.
+
+`packages/avatar-kit` relaxes the T-pose (arms down beside the hips, elbows
+softly bent), and gives bounded head look and breathing as bone rotations;
+Node tests run it against a synthetic rig. In the room the sisters, other
+players and your reflection are instances of that body with their own
+skeleton and materials. Costumes are colorways of the base outfit (top,
+shorts, sneakers): Skin, Hair, Outfit (top) and Accents (shorts, shoes and
+your VR gloves). New garment shapes need new skinned garment meshes.
+
+The dressing mirror stands 2.9 m to the left of the spawn and 1.4 m ahead,
+facing it. It draws only your body (never into your own view), the sisters,
+other players and the floor, at 512 px, and stops drawing beyond seven
+metres. It wears the avatar maker's current look of you, so edits show
+before you save. Without the body file everyone keeps the simple bodies and
+the mirror reflects the room. Physical headset rendering and Quest 2 frame
+rate with the bodies are unverified.

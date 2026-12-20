@@ -14,3 +14,4 @@ local-assets/
 *.obj
 *.gguf
 *.safetensors
+apps/client/public/avatars/

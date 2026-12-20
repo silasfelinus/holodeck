@@ -23,6 +23,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { provisionAvatarBase } from './avatar-provision.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
@@ -166,6 +167,10 @@ async function up(options) {
     const installed = run('npm', ['--prefix', join(repo, 'apps', app), 'ci', '--no-audit', '--no-fund'])
     if (!installed.ok) throw new Error('npm ci failed for ' + app + ':\n' + installed.out.trim().split('\n').slice(-8).join('\n'))
   }
+
+  // The rigged avatar body ships in the client build; without it everyone keeps the simple bodies.
+  try { await provisionAvatarBase(repo) }
+  catch (error) { console.warn('Avatar body not ready (' + error.message + '); the room keeps the simple bodies.') }
 
   await mkdir(options.rooms, { recursive: true })
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.

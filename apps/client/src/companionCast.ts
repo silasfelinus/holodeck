@@ -3,11 +3,13 @@
 import { COMPANION_DEFAULTS, COMPANION_SLUGS } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
+import { HUB_SPAWN } from './launchHubLayout.ts'
 
-/** Babylon world metres, between the spawn and the hub dais, facing the spawn. */
+/** Babylon world metres, just ahead of the spawn, facing it. */
 export const COMPANION_SPOTS: Record<CompanionSlug, [number, number, number]> = {
-  serendipity: [-1.3, 0, -3.4],
-  sabrina: [1.3, 0, -3.4],
+  // 2.6 m ahead of wherever the spawn is, either side of your path to the core.
+  serendipity: [HUB_SPAWN.position[0] - 1.3, 0, HUB_SPAWN.position[2] + 2.6],
+  sabrina: [HUB_SPAWN.position[0] + 1.3, 0, HUB_SPAWN.position[2] + 2.6],
 }
 
 /** Which sisters stand in the room, in which look. Null means signed out. */

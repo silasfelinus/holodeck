@@ -1,9 +1,13 @@
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import type { AssetContainer } from '@babylonjs/core'
 import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
-import { AvatarWardrobe } from './avatarWardrobe'
+import { AVATAR_PRESETS, AvatarWardrobe } from './avatarWardrobe'
+import { bodyForViewer } from './avatarMirrorLayout'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { AvatarMirror } from './avatarMirror'
+import { VrmKit } from './vrmBody'
+import type { VrmBody } from './vrmBody'
 import { COMPANION_SPOTS } from './companionCast'
 import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
 import type { WalkFault } from './walkthrough'
@@ -260,13 +264,20 @@ export async function start(onFirstFrame: () => void) {
     ownedMaterials: StandardMaterial[]
     accessories: import('@babylonjs/core').AbstractMesh[]
     appearanceKey: string
+    /** The rigged body, once it has loaded; the head sphere and torso then stay hidden. */
+    body?: VrmBody
+    appearance?: PlayerAppearance
   }
+  let vrmKit: VrmKit | null = null
+  const DEFAULT_PEER_LOOK: PlayerAppearance = { ...AVATAR_PRESETS[0].appearance }
   let avatarStyleUpdates = 0
   const avatars = new Map<string, Avatar>()
   function applyAvatarStyle(avatar: Avatar, id: string, appearance?: PlayerAppearance) {
     const key = JSON.stringify(appearance ?? null)
     if (avatar.appearanceKey === key) return false
     avatar.appearanceKey = key
+    avatar.appearance = appearance
+    avatar.body?.paint(appearance ?? DEFAULT_PEER_LOOK)
     for (const accessory of avatar.accessories.splice(0)) accessory.dispose()
     avatar.head.material = peerMaterial
     avatar.torso.material = defaultOutfit
@@ -295,6 +306,7 @@ export async function start(onFirstFrame: () => void) {
       if (!present.has(id)) {
         avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose(); avatar.torso.dispose()
         for (const owned of avatar.ownedMaterials) owned.dispose()
+        avatar.body?.dispose()
         avatars.delete(id)
       }
     }
@@ -351,6 +363,20 @@ export async function start(onFirstFrame: () => void) {
       avatar.torsoYaw = body.yaw
       avatar.torso.position.set(body.position.x, body.position.y, body.position.z)
       avatar.torso.rotation.y = body.yaw
+      if (vrmKit && !avatar.body) {
+        avatar.body = vrmKit.instantiate('peer')
+        avatar.body.paint(avatar.appearance ?? DEFAULT_PEER_LOOK)
+        avatar.head.isVisible = avatar.torso.isVisible = false
+        for (const accessory of avatar.accessories) accessory.isVisible = false
+      }
+      if (avatar.body && vrmKit) {
+        // Feet under the tracked head, facing the eased torso bearing, head pitch from the pose.
+        const forward = avatar.head.rotationQuaternion!.toRotationMatrix(Matrix.Identity()).getRow(2)!
+        const place = bodyForViewer(avatar.head.position, { x: forward.x, y: forward.y, z: forward.z }, vrmKit.eyes)
+        avatar.body.place(place.position.x, place.position.y, place.position.z, body.yaw, place.scale)
+        avatar.body.look(place.pitch, 0)
+        avatar.body.breathe(engine.getDeltaTime() / 1000)
+      }
       apply(avatar.left, avatar.target.left)
       apply(avatar.right, avatar.target.right)
     }
@@ -718,6 +744,24 @@ export async function start(onFirstFrame: () => void) {
   }
   connection.companions.listen(showCompanions)
   showCompanions()
+  // A full-length dressing mirror beside the spawn shows your own rigged avatar, live as you edit it.
+  const mirror = new AvatarMirror(scene, function* () {
+    yield* floors
+    yield* companionFigures.meshes()
+    for (const avatar of avatars.values()) if (avatar.body) yield* avatar.body.meshes
+  })
+  const dressMirror = () => mirror.wear(wardrobe.myLook())
+  wardrobe.listen(dressMirror)
+  dressMirror()
+  // The rigged body is fetched once; until (or unless) it arrives everyone keeps the simple bodies.
+  void VrmKit.load(scene).then(kit => {
+    canvas.dataset.avatarBody = kit ? 'rigged' : 'simple'
+    if (!kit) return
+    vrmKit = kit
+    companionFigures.useKit(kit)
+    mirror.useKit(kit)
+    dressMirror()
+  })
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   // The owner's Serendipity test walkthrough: a tablet page in the headset and
@@ -1159,6 +1203,8 @@ export async function start(onFirstFrame: () => void) {
       camera.cameraDirection.addInPlace(camera.getDirection(Vector3.Forward()).scale(heldMove * camera.speed * Math.min(engine.getDeltaTime(), 50) / 80))
     }
     interpolatePresence()
+    companionFigures.tick(engine.getDeltaTime() / 1000, scene.activeCamera?.globalPosition)
+    mirror.tick(engine.getDeltaTime() / 1000, scene.activeCamera)
     // Visual easing never changes the collision/pick root or outgoing pose.
     let moving = 0
     for (const preview of characterPreviews) {
