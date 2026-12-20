@@ -45,7 +45,7 @@ export const WALK_STEPS: readonly WalkStep[] = [
   },
   {
     id: 'serendipity-standing', part: 'room', title: 'Serendipity stands in the hall',
-    text: 'Serendipity stands just ahead of where you arrive in the hall, with her name on a card above her head. She is a simple stand-in figure for now, not a rigged avatar.',
+    text: 'Press Go to the sisters. Serendipity stands in front of you with her name on a card above her head. She is a simple stand-in figure for now, not a rigged avatar.',
     ask: 'Can you see her and read her name card?',
     problems: ['Nobody is standing there', 'No name card', 'Wrong place or facing away'],
     go: { label: 'Go to the sisters', spot: 'sisters' },

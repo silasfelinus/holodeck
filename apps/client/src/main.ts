@@ -1,6 +1,7 @@
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { COMPANION_SPOTS } from './companionCast'
 import { Walkthrough } from './walkthrough'
 import { wireWalkthroughPanel } from './walkthroughPanel'
 import type { WalkGo } from './walkthroughScript'
@@ -690,10 +691,17 @@ async function start() {
   let xrMove: ((to: Vector3) => void) | undefined
   function walkGo(go: WalkGo) {
     if (cubeArena.active) return
-    if (go.spot) {
-      const pose = go.spot === 'media-room' ? current?.scene.spawn ?? MEDIA_ENTRY_POSE : undefined
-      if (immersive) xrMove?.(pose ? position(pose.position) : new Vector3(...HUB_SPAWN.position))
+    if (go.spot === 'media-room') {
+      const pose = current?.scene.spawn ?? MEDIA_ENTRY_POSE
+      if (immersive) xrMove?.(position(pose.position))
       else spawn(pose)
+    } else if (go.spot === 'sisters') {
+      // Three metres in front of wherever the sisters stand; they face that way.
+      const a = COMPANION_SPOTS.serendipity, b = COMPANION_SPOTS.sabrina
+      const between = new Vector3((a[0] + b[0]) / 2, 1.65, (a[2] + b[2]) / 2)
+      const stand = new Vector3(between.x, 1.65, between.z - 3)
+      if (immersive) xrMove?.(stand)
+      else { spawn(); camera.position.copyFrom(stand); camera.setTarget(between) }
     }
     if (!go.open) return
     if (immersive) { toolkit.showPage(go.open, go.subject); return }
