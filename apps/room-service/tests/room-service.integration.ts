@@ -64,9 +64,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number) {
   const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -189,6 +189,25 @@ test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, re
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('a lapsed socket session closes for a reconnect instead of answering forbidden', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-session-lapse-'))
+  const run = await launch(root, undefined, undefined, undefined, 250)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const peer = await run.connect(await run.ticket(1))
+    await until(() => peer.messages.find(m => m.type === 'snapshot'), 'joined')
+    await new Promise(resolve => setTimeout(resolve, 350))
+    const closed = once(peer.ws, 'close')
+    peer.send({ type: 'sync' })
+    const [code] = await closed
+    assert.equal(code, 1008)
+    assert.equal(peer.messages.some(m => m.type === 'error'), false, 'no forbidden answer that reads as access withdrawn')
+    const again = await run.connect(await run.ticket(1))
+    await until(() => again.messages.find(m => m.type === 'snapshot'), 'a fresh ticket rejoins')
+    again.ws.close()
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
 test('adapter rejects nonhuman credentials, nonfamily users and unimplemented assets', async () => {

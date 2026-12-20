@@ -110,7 +110,8 @@ switch-over command. Not covered by CI (Windows only).
   message is {"type":"join","ticket":"..."} within five seconds. No bearer,
   ticket or credential in a URL. Ticket is consumed even on failed join.
   Server keeps the existing bearer in memory for authorization only, for a
-  maximum five-minute socket session; reconnect with a fresh ticket.
+  maximum five-minute socket session. When it lapses the server closes the
+  socket (1008) and the client reconnects with a fresh ticket.
 - Receive {"type":"snapshot","snapshot":{...}} on join or {"type":"sync"}.
   {"type":"commit","edit":{baseRevision,name,access,scene}} and
   {"type":"restore","revision":1,"baseRevision":2} mutate only the bound
