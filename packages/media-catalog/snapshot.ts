@@ -84,7 +84,11 @@ export class MediaLibraryIndex<T> {
   peek(id: string) { return this.#values.get(id)?.value }
   /** Mark stale: the next request refreshes in the background. */
   invalidate(id: string) { const entry = this.#values.get(id); if (entry) entry.builtAt = -Infinity }
-  async get(id: string, build: () => Promise<T>, ttlMs: number, wait = false): Promise<T> {
+  // `ttlMs` may depend on the snapshot held (a small library is cheap to walk
+  // again). `staleWaitMs` is how long a stale snapshot may wait for its own
+  // refresh before it is served anyway; 0 keeps answering at once.
+  async get(id: string, build: () => Promise<T>, ttlMs: number | ((held: T) => number), wait = false,
+    staleWaitMs: (held: T) => number = () => 0): Promise<T> {
     let load = this.#loads.get(id)
     if (!load) {
       load = (async () => {
@@ -96,14 +100,21 @@ export class MediaLibraryIndex<T> {
     await load
     const now = this.#options.now()
     const entry = this.#values.get(id)
-    if (entry && now - entry.builtAt < ttlMs) return entry.value
+    if (entry && now - entry.builtAt < (typeof ttlMs === 'function' ? ttlMs(entry.value) : ttlMs)) return entry.value
     const failed = this.#failed.get(id)
     if (failed && failed.until > now) { if (entry) return entry.value; throw failed.error }
     const flight = this.#refresh(id, build)
     flight.catch(() => {})
-    if (entry) return entry.value
-    if (wait) return flight
     let timer: ReturnType<typeof setTimeout> | undefined
+    if (entry) {
+      const patience = staleWaitMs(entry.value)
+      if (!(patience > 0)) return entry.value
+      // A failed or slow refresh still answers with the snapshot already held.
+      try {
+        return await Promise.race([flight, new Promise<T>(resolve => { timer = setTimeout(() => resolve(entry.value), patience) })])
+      } catch { return entry.value } finally { clearTimeout(timer) }
+    }
+    if (wait) return flight
     try {
       return await Promise.race([flight, new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new MediaIndexingError()), this.#options.waitMs)

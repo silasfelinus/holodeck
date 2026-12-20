@@ -14,7 +14,9 @@ async function fixture() {
   await mkdir(join(photos, 'trip'), { recursive: true }); await mkdir(index, { recursive: true })
   await writeFile(join(photos, 'trip', 'a.png'), 'one'); await writeFile(join(photos, 'trip', 'b.png'), 'two')
   let now = 1_000_000
-  const options = (extra: object[] = []) => ({ identity, idKey: Buffer.alloc(32, 7), indexDir: index, walkSnapshotMs: 60_000, now: () => now,
+  // liveWalkEntries 0 makes this tiny fixture behave like a large library
+  // (stale-while-refreshing); the small-library test below turns it back on.
+  const options = (extra: object[] = [], more: object = {}) => ({ identity, idKey: Buffer.alloc(32, 7), indexDir: index, walkSnapshotMs: 60_000, liveWalkEntries: 0, now: () => now, ...more,
     roots: [{ id: 'photos', label: 'Photos', root: photos, enabled: true, allowedUserIds: [1], classification: 'reviewed-general' as const, kinds: ['image'] as const }, ...extra] })
   return { scratch, photos, index, options, tick: (ms: number) => { now += ms } }
 }
@@ -85,4 +87,44 @@ test('a first index that takes long reports indexing instead of hanging, then se
   assert.equal((await index.get('big', async () => { throw Error('share offline') }, 1000)).n, 5)
   await settle()
   assert.equal((await index.get('big', async () => ({ n: 6 }), 1000)).n, 5, 'no rebuild storm inside the retry window')
+})
+
+test('a small library re-walks after a minute and answers with the new files on that browse', async () => {
+  const f = await fixture()
+  try {
+    const daily = { walkSnapshotMs: 86_400_000, liveWalkEntries: 2_000 }
+    const first = await PrivateMediaCatalog.create(f.options([], daily) as never)
+    await first.prewarm()
+    assert.equal((await first.browse('1', 'photos')).total, 2)
+    // A delivery lands in a new folder. Inside the minute the held listing is answered.
+    await mkdir(join(f.photos, 'Eidoverse'))
+    await writeFile(join(f.photos, 'Eidoverse', 'c.png'), 'three')
+    f.tick(30_000)
+    assert.equal((await first.browse('1', 'photos')).total, 2)
+    // After it, one browse is enough: no second visit, no restart, no daily wait.
+    f.tick(31_000)
+    assert.equal((await first.browse('1', 'photos')).total, 3)
+    // A restart from the saved index behaves the same way.
+    await writeFile(join(f.photos, 'Eidoverse', 'd.png'), 'four')
+    f.tick(61_000)
+    const second = await PrivateMediaCatalog.create(f.options([], daily) as never)
+    assert.equal((await second.browse('1', 'photos')).total, 4)
+    // A library over the limit keeps the daily refresh.
+    const large = await PrivateMediaCatalog.create(f.options([], { ...daily, liveWalkEntries: 3 }) as never)
+    await writeFile(join(f.photos, 'Eidoverse', 'e.png'), 'five')
+    f.tick(61_000)
+    assert.equal((await large.browse('1', 'photos')).total, 4)
+  } finally { await rm(f.scratch, { recursive: true, force: true }) }
+})
+
+test('a stale snapshot that may wait for its refresh still answers when the refresh is slow or fails', async () => {
+  const index = new MediaLibraryIndex<{ n: number }>({ now: Date.now, waitMs: 20, retryMs: 0 })
+  assert.equal((await index.get('small', async () => ({ n: 1 }), 1000, true)).n, 1)
+  index.invalidate('small')
+  assert.equal((await index.get('small', async () => ({ n: 2 }), 1000, false, () => 500)).n, 2, 'waits for the fresh walk')
+  index.invalidate('small')
+  assert.equal((await index.get('small', () => new Promise(resolve => setTimeout(() => resolve({ n: 3 }), 120)), 1000, false, () => 20)).n, 2, 'a slow walk does not hold the browse')
+  await settle()
+  index.invalidate('small')
+  assert.equal((await index.get('small', async () => { throw Error('share offline') }, 1000, false, () => 500)).n, 3, 'a failed walk keeps the last good snapshot')
 })
