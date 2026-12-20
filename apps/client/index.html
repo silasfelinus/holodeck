@@ -21,11 +21,17 @@
       </header>
       <div class="drawers">
       <details class="connection"><summary>Join a room</summary>
+        <form id="kr-login">
+          <label>Kind Robots username <input id="kr-username" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
+          <label>Password <input id="kr-password" type="password" autocomplete="current-password" /></label>
+          <button id="kr-login-submit" type="submit">Sign in</button>
+          <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
+          <p class="hint" id="kr-sign-in-status" role="status">Your Kind Robots account. This device stays signed in until you sign out; the password is never saved.</p>
+        </form>
         <form id="join-room" autocomplete="off">
-          <button id="kr-sign-in" type="button">Sign in with Kind Robots</button>
-          <p class="hint" id="kr-sign-in-status" role="status">Uses your kindrobots.org sign-in (admins). Held in memory, never saved or put in a URL.</p>
           <select id="room-choice" hidden aria-label="Your rooms"></select>
           <details id="join-other"><summary>Other ways to join</summary>
+            <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
             <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
             <label>Room ID <input id="room-id" required placeholder="Room ID" /></label>
             <label>Kind Robots session token <input id="session-token" type="password" autocomplete="off" /></label>

@@ -23,7 +23,7 @@ import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
-import { defaultEndpoint, pickRoom, roomsForSignIn, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
+import { defaultEndpoint, forgetSession, LoginError, loginWithPassword, pickRoom, rememberSession, rememberedSession, roomsForSignIn, sessionRefused, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -838,20 +838,31 @@ async function start() {
     chooserBearer = ''
     joinRoom(endpoint.value.trim(), chosen, bearer)
   })
-  signIn.addEventListener('click', async () => {
-    if (cubeArena.active || signIn.disabled) return
-    signIn.disabled = true
-    signInStatus.textContent = 'Waiting for kindrobots.org…'
+  const loginForm = element<HTMLFormElement>('kr-login')
+  const username = element<HTMLInputElement>('kr-username')
+  const password = element<HTMLInputElement>('kr-password')
+  const loginSubmit = element<HTMLButtonElement>('kr-login-submit')
+  const signOut = element<HTMLButtonElement>('kr-sign-out')
+  function showSignedIn(signedIn: boolean) {
+    username.hidden = password.hidden = loginSubmit.hidden = signedIn
+    for (const label of loginForm.querySelectorAll('label')) label.hidden = signedIn
+    signOut.hidden = !signedIn
+  }
+  // One path for every way in: list this account's rooms, join the remembered
+  // or only one, else offer a choice. A remembered session the room service
+  // refuses is forgotten, so the box asks again instead of failing quietly.
+  async function enterWith(bearer: string, remembered: boolean) {
+    const service = endpoint.value.trim()
+    if (!service) {
+      joinOther.open = true
+      signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
+      chooserBearer = bearer
+      return
+    }
     try {
-      const bearer = await requestKindRobotsSession()
-      const service = endpoint.value.trim()
-      if (!service) {
-        joinOther.open = true
-        signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
-        chooserBearer = bearer
-        return
-      }
       const rooms = await roomsForSignIn(service, bearer)
+      rememberSession(storage(), bearer)
+      showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
       if (pick) {
         room.value = pick.roomId
@@ -863,14 +874,55 @@ async function start() {
         signInStatus.textContent = 'Signed in. Choose a room.'
       } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
     } catch (error) {
+      if (sessionRefused(error)) {
+        forgetSession(storage())
+        showSignedIn(false)
+        signInStatus.textContent = remembered ? 'Your saved sign-in has ended. Sign in again.'
+          : 'This Kind Robots account has no Holodeck access. Ask an admin to add it.'
+      } else signInStatus.textContent = 'Could not reach the room service. Check its address.'
+    }
+  }
+  loginForm.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (cubeArena.active || loginSubmit.disabled) return
+    loginSubmit.disabled = true
+    signInStatus.textContent = 'Signing in…'
+    const secret = password.value
+    password.value = ''
+    try {
+      const bearer = await loginWithPassword(username.value, secret)
+      await enterWith(bearer, false)
+    } catch (error) {
+      const reason = error instanceof LoginError ? error.reason : 'unavailable'
+      signInStatus.textContent = reason === 'credentials' ? 'That username and password did not match a Kind Robots account.'
+        : reason === 'busy' ? 'Too many tries. Wait a minute, then sign in again.'
+        : 'Kind Robots could not be reached. Try again in a moment.'
+    } finally { loginSubmit.disabled = false }
+  })
+  signOut.addEventListener('click', () => {
+    forgetSession(storage())
+    showSignedIn(false)
+    if (sharedMode) leave.click()
+    signInStatus.textContent = 'Signed out on this device.'
+  })
+  signIn.addEventListener('click', async () => {
+    if (cubeArena.active || signIn.disabled) return
+    signIn.disabled = true
+    signInStatus.textContent = 'Waiting for kindrobots.org…'
+    try {
+      await enterWith(await requestKindRobotsSession(), false)
+    } catch (error) {
       const reason = error instanceof SignInError ? error.reason : ''
       signInStatus.textContent = reason === 'blocked' ? 'The browser blocked the sign-in window. Allow popups for this page.'
-        : reason === 'denied' ? 'Kind Robots sign-in here is for admin accounts; paste a session token instead.'
+        : reason === 'denied' ? 'That window is for admin accounts; use the username and password box instead.'
         : reason === 'closed' ? 'Sign-in window closed.'
         : reason === 'timeout' ? 'Sign-in timed out.'
         : 'Could not reach the room service. Check its address.'
     } finally { signIn.disabled = false }
   })
+  // A device that signed in before goes straight back to its room.
+  const saved = rememberedSession(storage())
+  if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) }
   endpoint.addEventListener('change', () => {
     if (!chooserBearer || !endpoint.value.trim()) return
     const bearer = chooserBearer
@@ -942,7 +994,7 @@ async function start() {
       }
       const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
       if (drawer) drawer.open = true
-      hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
+      hubStatus.textContent = 'Media Room: sign in under Join a room'
       return
     }
     if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
