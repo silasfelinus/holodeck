@@ -293,7 +293,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#ffffff'
         context.font = 'bold 28px sans-serif'
         const heading = lib?.library ?? 'Join a private room'
-        button(lib?.playing ? 'Now playing ▸' : 'Playback · Shuffle', 196, 160, 376, 42, false, !lib?.available)
+        button(lib?.playing ? 'Now playing ▸' : 'Playback', 196, 160, 180, 42, false, !lib?.available)
+        button('Style ▸', 392, 160, 180, 42)
         context.font = '21px sans-serif'
         context.fillText(heading, 32, 231, 250)
         context.fillStyle = '#a6c5d8'
@@ -317,7 +318,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
         }
         context.font = '25px sans-serif'
-        button('Up', 32, 456, 164, 44, false, !lib?.up)
+        button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
         button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
         button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
         button('Stop', 572, 456, 164, 44, false, !lib?.playing)
