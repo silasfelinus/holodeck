@@ -939,6 +939,65 @@ test('companion looks route passes Kind Robots visibility and owner-only CAS thr
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('walkthrough route relays the owner\'s answers, step and results request, and nobody else\'s', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-walkthrough-'))
+  const rows: Record<string, unknown>[] = []
+  let stage: Record<string, unknown> | null = null
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!path.startsWith('/api/holodeck/walkthrough')) return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    // Actor 1 is the owner; Kind Robots refuses everyone else.
+    if (actor !== 1) return Response.json({ success: false }, { status: 403 })
+    const body = init?.body ? JSON.parse(String(init.body)) : null
+    if (path.endsWith('/answers')) {
+      const { walkthrough: _id, ...answer } = body
+      const saved = { ...answer, answeredAt: '2026-12-20T05:00:00.000Z' }
+      rows.push(saved)
+      return Response.json({ success: true, data: saved })
+    }
+    if (path.endsWith('/stage')) {
+      const { walkthrough: _id, ...rest } = body
+      stage = rest.stepId === null ? null : { ...rest, at: '2026-12-20T05:00:01.000Z' }
+      return Response.json({ success: true, data: stage })
+    }
+    if (path.endsWith('/report')) return rows.length
+      ? Response.json({ success: true, data: { number: 9, url: 'https://github.com/silasfelinus/kind_robots/issues/9' } })
+      : Response.json({ success: false }, { status: 400 })
+    const latest = new Map(rows.map(row => [row.stepId, row]))
+    return Response.json({ success: true, data: { walkthrough: 'serendipity-unlocks', version: 1, answers: [...latest.values()], stage } })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/walkthrough', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const answer = { walkthrough: 'serendipity-unlocks', scriptVersion: 1, stepId: 'room-joined', title: 'Signed in and in your room',
+      verdict: 'pass', choice: null, note: null, device: 'xr', build: 'abc1234' }
+    assert.equal((await post(2, { action: 'load' })).status, 403, 'a family account is not the owner')
+    assert.equal((await post(2, { action: 'answer', answer })).status, 403)
+    assert.deepEqual((await (await post(1, { action: 'load' })).json()).answers, [])
+    assert.equal((await post(1, { action: 'report', total: 26 })).status, 400, 'nothing to send yet')
+    assert.equal((await post(1, { action: 'answer', answer: { ...answer, verdict: 'maybe' } })).status, 400)
+    assert.equal((await post(1, { action: 'answer', answer, extra: true })).status, 400)
+    const saved = await post(1, { action: 'answer', answer })
+    assert.equal(saved.status, 200)
+    assert.equal((await saved.json()).verdict, 'pass')
+    const step = { walkthrough: 'serendipity-unlocks', stepId: 'sabrina-voice', title: 'Sabrina', instruction: 'Listen.', panel: 'voices', mode: 'mature', voice: true }
+    assert.equal((await post(1, { action: 'stage', stage: { ...step, panel: 'admin' } })).status, 400)
+    assert.equal((await (await post(1, { action: 'stage', stage: step })).json()).stage.panel, 'voices')
+    const state = await (await post(1, { action: 'load' })).json()
+    assert.deepEqual(state.answers.map((row: { stepId: string }) => row.stepId), ['room-joined'])
+    assert.equal(state.stage.stepId, 'sabrina-voice')
+    assert.equal((await (await post(1, { action: 'stage', stage: { walkthrough: 'serendipity-unlocks', stepId: null } })).json()).stage, null)
+    assert.equal((await (await post(1, { action: 'report', total: 26 })).json()).number, 9)
+    assert.equal((await post(1, { action: 'report', total: 0 })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('art collection metadata is private to authorized room requests and revision scoped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
   const run = await launch(root)

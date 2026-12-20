@@ -97,6 +97,7 @@ try {
   let viewerSkin = '#abcdef'
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  const walkAnswers = [], walkStages = []
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -114,6 +115,26 @@ try {
       if (update.baseRevision !== ownerAvatar.revision) throw new AvatarAccountError('conflict')
       return ownerAvatar = { version: 1, revision: ownerAvatar.revision + 1, appearance: update.appearance ?? initialAvatar }
     },
+    // The owner's test walkthrough, as Kind Robots would keep it.
+    async walkthrough(bearer) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      return { walkthrough: 'serendipity-unlocks', version: 1, answers: [...new Map(walkAnswers.map(answer => [answer.stepId, answer])).values()], stage: null }
+    },
+    async saveWalkthroughAnswer(bearer, input) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      const { walkthrough: _id, ...answer } = input
+      const saved = { ...answer, answeredAt: new Date().toISOString() }
+      walkAnswers.push(saved)
+      return saved
+    },
+    async setWalkthroughStage(bearer, stage) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      walkStages.push(stage.stepId)
+      if (stage.stepId === null) return null
+      const { walkthrough: _id, ...rest } = stage
+      return { ...rest, at: new Date().toISOString() }
+    },
+    async sendWalkthroughReport() { throw new AvatarAccountError('unavailable') },
     async playerAppearance(bearer) {
       if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
       return { body: 'default', skin: viewerSkin,
@@ -266,7 +287,7 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, { answers: walkAnswers, stages: walkStages })
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   const errors = []

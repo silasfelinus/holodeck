@@ -235,6 +235,41 @@
           </div>
           <p class="hint">Private to you unless you show it to the room. Guests only watch unless you let them control. Stopping, leaving the room or signing out ends it.</p>
         </details>
+        <details id="walkthrough-panel" class="walkthrough-panel" hidden><summary>Serendipity test walkthrough</summary>
+          <div id="walkthrough-step">
+            <p id="walkthrough-progress" class="hint" role="status"></p>
+            <h3 id="walkthrough-title"></h3>
+            <p id="walkthrough-text"></p>
+            <p id="walkthrough-ask"><strong></strong></p>
+            <label for="walkthrough-note">Note (optional, saved with your answer)</label>
+            <textarea id="walkthrough-note" rows="2" maxlength="500" autocomplete="off" placeholder="Anything worth telling the agents about this step"></textarea>
+            <div class="media-picker">
+              <button id="walkthrough-pass" type="button">Works</button>
+              <select id="walkthrough-reason" aria-label="What went wrong"></select>
+              <button id="walkthrough-problem" type="button">Problem</button>
+              <button id="walkthrough-skip" type="button">Skip</button>
+            </div>
+            <div class="media-picker">
+              <button id="walkthrough-back" type="button">Back</button>
+              <button id="walkthrough-go" type="button">Set the stage</button>
+              <button id="walkthrough-results-open" type="button">Results</button>
+              <button id="walkthrough-next" type="button">Next</button>
+            </div>
+          </div>
+          <div id="walkthrough-results" hidden>
+            <p id="walkthrough-counts"></p>
+            <ul id="walkthrough-problems"></ul>
+            <div class="media-picker">
+              <button id="walkthrough-first-open" type="button">First unanswered</button>
+              <button id="walkthrough-send" type="button">Send to the agents</button>
+              <button id="walkthrough-steps" type="button">Back to the steps</button>
+            </div>
+            <p class="hint">Send to the agents files one issue on the public Kind Robots repository, with your answers and notes. It asks you to press twice.</p>
+            <a id="walkthrough-report" target="_blank" rel="noopener" hidden>Open the results issue</a>
+          </div>
+          <p id="walkthrough-message" class="hint" role="status"></p>
+          <p class="hint">Each answer saves to your Kind Robots account the moment you press it. The Serendipity page follows the step you are on.</p>
+        </details>
         <details class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
