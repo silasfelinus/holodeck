@@ -35,6 +35,14 @@ Tailscale (MagicDNS and HTTPS Certificates enabled for the tailnet):
 node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
+The host serves a compiled browser release, not Vite's development module graph.
+Rerun the existing command after updating the checkout to build and switch to a
+new release. A failed build leaves the running client untouched. Releases are
+stored in `client-builds` under the configured media directory; keep the active
+release and a known-good previous one when cleaning up older builds. The
+`/holodeck-build.json` endpoint distinguishes the served release from the checked
+out commit. The HTTPS listener, public names and room/media proxy stay the same.
+
 That is the whole setup, and the same command after every pull.
 
 `up` gets the machine's own Tailscale certificate, installs dependencies if

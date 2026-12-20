@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
 
-// Which Holodeck commit this page is running. The dev server (the private
-// deployment runs Vite under pm2) answers /holodeck-build.json from the
-// checkout at request time, so a pull shows up without guessing; the value
-// baked in at start says what the server itself started from.
+// The built client records its source commit. The checkout can move ahead
+// before the existing PM2 process is restarted on a freshly built client.
 function commit() {
   try {
     const [sha, date] = execFileSync('git', ['log', '-1', '--format=%h %cI'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8', timeout: 3000 }).trim().split(' ')
@@ -14,21 +13,32 @@ function commit() {
   } catch { return { sha: 'unknown', date: '' } }
 }
 const started = commit()
+function stampRoute(stack, release, bundled = false) {
+  stack.use('/holodeck-build.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Cache-Control', 'no-store')
+    res.end(JSON.stringify({ started: release, checkout: commit(), bundled }))
+  })
+}
+
 /** @returns {import('vite').Plugin} */
 function buildStamp() {
   return {
     name: 'holodeck-build-stamp',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'holodeck-release.json', source: JSON.stringify(started) })
+    },
     configureServer(server) {
-      server.middlewares.use('/holodeck-build.json', (_req, res) => {
-        res.setHeader('Content-Type', 'application/json')
-        res.setHeader('Cache-Control', 'no-store')
-        res.end(JSON.stringify({ started, checkout: commit() }))
-      })
+      stampRoute(server.middlewares, started)
+    },
+    configurePreviewServer(server) {
+      const release = JSON.parse(readFileSync(resolve(server.config.root, server.config.build.outDir, 'holodeck-release.json'), 'utf8'))
+      stampRoute(server.middlewares, release, true)
     },
   }
 }
 
-// Dev only: the room reads Kind Robots' public, credential-free 3D catalog
+// The room reads Kind Robots' public, credential-free 3D catalog
 // (approved meshes) through this proxy so the GLB loads same-origin.
 // Only the read-only catalog routes (list, original, runtime version) are forwarded; cookies are stripped.
 const KR_ORIGIN = process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org'

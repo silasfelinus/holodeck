@@ -36,5 +36,8 @@ test('build stamp spots a server that has not restarted since the pull', () => {
   const moved = describeBuild(started, { sha: 'bbbbbbb', date: '2026-12-19T04:00:00Z' })
   assert.equal(moved.stale, true)
   assert.match(moved.note, /build bbbbbbb · server started on aaaaaaa, rerun holodeck-up/)
+  const bundled = describeBuild(started, { sha: 'bbbbbbb' }, true)
+  assert.equal(bundled.sha, started.sha)
+  assert.equal(bundled.stale, true)
   assert.equal(describeBuild(started, { sha: '<script>' }).sha, 'aaaaaaa', 'only a commit hash is shown')
 })

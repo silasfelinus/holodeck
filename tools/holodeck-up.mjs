@@ -70,14 +70,19 @@ export function tailnetIdentity(status) {
   return { name, ip }
 }
 
+// These non-secret settings are needed both at build time (browser bootstrap)
+// and at serving time (the same-origin room and media proxy).
+function clientEnv(name, port, hosts) {
+  const room = 'https://' + name + ':' + port
+  return { HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: room,
+    HOLODECK_PUBLIC_HOSTS: hosts.join(','), HOLODECK_ROOM_PROXY: hosts.length ? room : '' }
+}
+
 /** pm2 file for the room service and the client. Paths only, no secrets. */
-export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '' }) {
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', clientBuild }) {
   const text = value => JSON.stringify(value)
   const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
   const origins = ['https://' + name + ':' + clientPort, ...publicHosts.map(host => 'https://' + host)]
-  // Through a public name, the client page forwards room and media requests
-  // to the room service itself, so the proxy needs one route, not two.
-  const publicEnv = publicHosts.length ? { HOLODECK_PUBLIC_HOSTS: publicHosts.join(','), HOLODECK_ROOM_PROXY: 'https://' + name + ':' + port } : {}
   // Virtual PC desktop: from the tailnet address and any public name (owner
   // decision 2026-12-19). Control still needs a fresh Kind Robots admin check.
   const desktopEnv = desktopFfmpeg ? { HOLODECK_DESKTOP: '1', HOLODECK_DESKTOP_FFMPEG: desktopFfmpeg, HOLODECK_DESKTOP_ORIGINS: origins.join(',') } : {}
@@ -85,8 +90,8 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv } },
-    { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['--host', ip, '--port', String(clientPort), '--strictPort'],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: 'https://' + name + ':' + port, ...publicEnv } },
+    { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts) } },
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
 }
@@ -173,9 +178,18 @@ async function up(options) {
     if (process.platform !== 'win32') throw new Error('The virtual desktop shows a Windows desktop; run this on the Windows PC')
     desktopFfmpeg = findFfmpeg(options.ffmpeg ?? (typeof previous.desktopFfmpeg === 'string' ? previous.desktopFfmpeg : undefined))
   }
+  // Build into a fresh directory: the current process can keep serving its
+  // unchanged assets if compilation fails or while this release is prepared.
+  const clientBuild = join(options.media, 'client-builds', randomUUID())
+  console.log('Building the Holodeck client…')
+  const built = run('npm', ['--prefix', join(repo, 'apps', 'client'), 'run', 'build', '--', '--outDir', clientBuild], {
+    env: { ...process.env, ...clientEnv(name, options.port, hosts) },
+  })
+  if (!built.ok || !existsSync(join(clientBuild, 'index.html')))
+    throw new Error('Client build failed; the running client was not restarted:\n' + built.out.trim().split('\n').slice(-12).join('\n'))
   const file = join(options.media, 'holodeck.config.cjs')
   await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
-    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg }))
+    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, clientBuild }))
   const started = run('pm2', ['startOrRestart', file, '--update-env'])
   if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
   run('pm2', ['save'])
