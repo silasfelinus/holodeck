@@ -35,6 +35,14 @@ Tailscale (MagicDNS and HTTPS Certificates enabled for the tailnet):
 node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
+The host serves a compiled browser release, not Vite's development module graph.
+Rerun the existing command after updating the checkout to build and switch to a
+new release. A failed build leaves the running client untouched. Releases are
+stored in `client-builds` under the configured media directory; keep the active
+release and a known-good previous one when cleaning up older builds. The
+`/holodeck-build.json` endpoint distinguishes the served release from the checked
+out commit. The HTTPS listener, public names and room/media proxy stay the same.
+
 That is the whole setup, and the same command after every pull.
 
 `up` gets the machine's own Tailscale certificate, installs dependencies if
@@ -44,7 +52,7 @@ stored in `holodeck-rooms` next to the media folder (local disk; move durable
 rooms to Alexandria with `--rooms`). `room` asks for your Kind Robots session
 token, hidden and never stored, and creates one private room for the accounts
 in the media config, then prints what to enter in the join form. You no longer
-need it: the first admin **Sign in with Kind Robots** in the client makes the
+need it: the first admin sign-in in the client makes the
 same room (POST /rooms/ensure) when that admin owns none. Rerunning `up` keeps
 a room made earlier. Devices need to be on the tailnet to reach it. Not covered
 by CI.
@@ -68,7 +76,8 @@ when the browser marks a request same-origin (Sec-Fetch-Site); anything a
 foreign page sends is still refused. `up` prints the Traefik entries: HTTPS to
 this machine's tailnet address with `serverName` set to its tailnet name, so
 Traefik checks the real certificate. Kind Robots must also trust the name for
-Sign in with Kind Robots (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS).
+the optional kindrobots.org popup sign-in (NUXT_PUBLIC_HOLODECK_TRUSTED_HOSTS);
+the username and password box needs no Kind Robots change.
 
 Everything behind the name still needs a Kind Robots admin or family sign-in,
 but it is reachable from wherever the proxy is reachable, not only the tailnet.
@@ -109,7 +118,8 @@ switch-over command. Not covered by CI (Windows only).
   message is {"type":"join","ticket":"..."} within five seconds. No bearer,
   ticket or credential in a URL. Ticket is consumed even on failed join.
   Server keeps the existing bearer in memory for authorization only, for a
-  maximum five-minute socket session; reconnect with a fresh ticket.
+  maximum five-minute socket session. When it lapses the server closes the
+  socket (1008) and the client reconnects with a fresh ticket.
 - Receive {"type":"snapshot","snapshot":{...}} on join or {"type":"sync"}.
   {"type":"commit","edit":{baseRevision,name,access,scene}} and
   {"type":"restore","revision":1,"baseRevision":2} mutate only the bound

@@ -1,6 +1,11 @@
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
+import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
+import type { DesktopTabletAction, DesktopTabletState } from './desktopLayout.ts'
+import type { DesktopCommand } from '../../../packages/scene-protocol/desktop.ts'
+import { WALK_ENTRY, walkActionAt } from './walkthrough.ts'
+import type { WalkAction, WalkScreen } from './walkthrough.ts'
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
 export type ToolId = 'tablet' | 'clipboard'
@@ -27,7 +32,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'assets' | 'avatar-wardrobe' | 'asset-transform'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -60,15 +65,31 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  TransportAction | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  TransportAction | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
-  page: number; pages: number; up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
+  page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
+  shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|row-[0-4])$/.test(action)
+}
+// The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
+export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
+  'sky-pulse-mode' | 'sky-strength-down' | 'sky-strength-up' | 'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
+export type SkyTabletState = {
+  label: string; following: boolean; inRoom: boolean; enabled: boolean
+  reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
+  /** This person's pulse setting, and whether the sky reacts to sound now. */
+  pulse: 'room' | 'on' | 'off'; reacting: boolean
+  strength: string; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
+}
+export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
+export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
+  return typeof action === 'string' &&
+    /^sky-(previous|next|room|toggle|reduced|save|pulse-mode|strength-down|strength-up|follow-music|follow-video|offset-down|offset-up)$/.test(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -138,17 +159,33 @@ export function isCharacterTabletAction(action: unknown): action is CharacterTab
 export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
   return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
-export type TabletAction = MeshTransformAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+// Virtual PC desktop on the tablet: start, share and type. Start, monitor,
+// share and guest control go to `activate`; everything typed goes to `send`.
+export type DesktopTabletControls = {
+  snapshot(): DesktopTabletState
+  activate(action: 'desk-toggle' | 'desk-monitor' | 'desk-share' | 'desk-guests'): void
+  send(command: DesktopCommand): void
+  pointer(): { x: number; y: number }
+}
+export type TabletAction = MeshTransformAction | DesktopTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId | WalkAction
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
+// `walk` is set only for the owner, once Kind Robots has opened the test
+// walkthrough to this account: its entry takes the place of the tablet's title.
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen, assetsAvailable = false, selectedMesh = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
+  if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
+  if (walk && inside(WALK_ENTRY.x, WALK_ENTRY.y, WALK_ENTRY.width, WALK_ENTRY.height)) return 'walkthrough'
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
+  if (page === 'walkthrough') return walk ? walkActionAt(walk, x, y) : null
+  if (page === 'desktop') return desktopTabletActionAt(x, y)
+  if (page === 'desktop-keys') return null
   if (page === 'library') {
     if (inside(32, 158, 150, 50)) return 'lib-library-prev'
     if (inside(586, 158, 150, 50)) return 'lib-library-next'
-    if (inside(196, 160, 376, 42)) return 'library-player'
+    if (inside(196, 160, 180, 42)) return 'library-player'
+    if (inside(392, 160, 180, 42)) return 'looks'
     for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
     if (inside(32, 456, 164, 44)) return 'lib-up'
     if (inside(212, 456, 164, 44)) return 'lib-page-prev'
@@ -163,6 +200,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 404, 224, 56)) return 'library'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
+    if (inside(32, 468, 344, 40)) return 'lib-shuffle-source'
+    if (inside(392, 468, 344, 40)) return 'lib-shuffle-continue'
     return null
   }
   if (page === 'objects' && assetsAvailable && inside(510, 155, 226, 50)) return 'assets'
@@ -199,7 +238,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 305, 344, 85)) return 'monochrome'
     if (inside(32, 400, 344, 42)) return 'equipment-style'
     if (inside(392, 400, 344, 42)) return 'station-style'
-    if (inside(32, 452, 704, 38)) return 'avatar-wardrobe'
+    if (inside(32, 452, 344, 38)) return 'avatar-wardrobe'
+    if (inside(392, 452, 344, 38)) return 'sky'
     return null
   }
   if (page === 'avatar-wardrobe') {
@@ -211,6 +251,29 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(322, 348, 196, 48)) return 'avatar-load'
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
+    if (inside(32, 455, 272, 38)) return 'avatar-subject'
+    return null
+  }
+  if (page === 'sky') {
+    if (inside(32, 170, 110, 60)) return 'sky-previous'
+    if (inside(626, 170, 110, 60)) return 'sky-next'
+    if (inside(32, 244, 344, 60)) return 'sky-room'
+    if (inside(392, 244, 344, 60)) return 'sky-toggle'
+    if (inside(32, 318, 344, 60)) return 'sky-reduced'
+    if (inside(392, 318, 344, 60)) return 'sky-pulse'
+    if (inside(32, 452, 224, 48)) return 'looks'
+    if (inside(272, 452, 464, 48)) return 'sky-save'
+    return null
+  }
+  if (page === 'sky-pulse') {
+    if (inside(32, 170, 704, 60)) return 'sky-pulse-mode'
+    if (inside(32, 244, 224, 60)) return 'sky-strength-down'
+    if (inside(512, 244, 224, 60)) return 'sky-strength-up'
+    if (inside(32, 318, 344, 60)) return 'sky-follow-music'
+    if (inside(392, 318, 344, 60)) return 'sky-follow-video'
+    if (inside(32, 392, 224, 48)) return 'sky-offset-down'
+    if (inside(512, 392, 224, 48)) return 'sky-offset-up'
+    if (inside(32, 452, 224, 48)) return 'sky'
     return null
   }
   if (page === 'music') {
@@ -479,4 +542,5 @@ export class Toolkit {
     this.snapAngle = this.snapAngle === 15 ? 30 : this.snapAngle === 30 ? 45 : 15
   }
 }
+
 

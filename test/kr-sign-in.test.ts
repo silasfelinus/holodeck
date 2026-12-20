@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultEndpoint, ensureRoom, listRooms, roomsForSignIn, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
+import { defaultEndpoint, ensureRoom, googleSignInUrl, readReturnedSession, forgetSession, LoginError, loginWithPassword, rememberSession, rememberedSession, sessionRefused, listRooms, roomsForSignIn, parseRoomList, pickRoom, readAnswer, rememberJoin, rememberedRoom,
   requestKindRobotsSession, SignInError } from '../apps/client/src/krSignIn.ts'
 
 const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
@@ -115,4 +115,54 @@ test('answers, room list and remembered join defaults', async () => {
   assert.equal(defaultEndpoint(store, 'https://box.tail.ts.net:9000', page), 'https://saved.tail.ts.net:8787')
   assert.equal(rememberedRoom(store), ROOM)
   assert.equal([...map.values()].some(v => v.includes(JWT)), false, 'never stores the session')
+})
+
+test('direct sign-in posts to the page login route and keeps only the session on the device', async () => {
+  const calls: { input: string; init?: RequestInit }[] = []
+  const token = await loginWithPassword(' silas ', 'pw', async (input, init) => {
+    calls.push({ input: String(input), init })
+    return Response.json({ success: true, data: { id: 1, token: JWT } })
+  })
+  assert.equal(token, JWT)
+  assert.equal(calls[0]!.input, '/kr-login')
+  assert.equal(calls[0]!.init?.credentials, 'omit')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), { username: 'silas', password: 'pw' })
+  const fails = async (response: Response | Error) => loginWithPassword('a', 'b', async () => { if (response instanceof Error) throw response; return response })
+  await assert.rejects(fails(new Response('{}', { status: 401 })), (e: unknown) => e instanceof LoginError && e.reason === 'credentials')
+  await assert.rejects(fails(new Response('{}', { status: 429 })), (e: unknown) => e instanceof LoginError && e.reason === 'busy')
+  await assert.rejects(fails(Response.json({ success: true, data: { token: 'nope' } })), (e: unknown) => e instanceof LoginError && e.reason === 'unavailable')
+  await assert.rejects(fails(new Error('offline')), (e: unknown) => e instanceof LoginError && e.reason === 'unavailable')
+  await assert.rejects(loginWithPassword('', 'pw', async () => Response.json({})), (e: unknown) => e instanceof LoginError && e.reason === 'credentials')
+
+  const map = new Map<string, string>()
+  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) }
+  assert.equal(rememberedSession(store), null)
+  rememberSession(store, 'not a token')
+  assert.equal(rememberedSession(store), null)
+  rememberSession(store, JWT)
+  assert.equal(rememberedSession(store), JWT)
+  assert.equal([...map.values()].some(v => v.includes('pw')), false, 'never stores the password')
+  forgetSession(store)
+  assert.equal(rememberedSession(store), null)
+  assert.equal(sessionRefused(new Error('Room list refused (403)')), true)
+  assert.equal(sessionRefused(new Error('Room list refused (503)')), false)
+  assert.equal(sessionRefused(new TypeError('fetch failed')), false)
+})
+
+test('Google sign-in goes to Kind Robots and accepts only its own returned state', () => {
+  const tab = new Map<string, string>()
+  const store = { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v), removeItem: (k: string) => void tab.delete(k) }
+  const url = new URL(googleSignInUrl(store, 'https://holodeck.kindrobots.org'))
+  assert.equal(url.origin + url.pathname, 'https://kindrobots.org/holodeck/connect')
+  assert.equal(url.searchParams.get('return'), 'https://holodeck.kindrobots.org')
+  assert.equal(url.searchParams.get('via'), 'google')
+  const state = url.searchParams.get('state')!
+  assert.match(state, /^[0-9a-f]{36}$/)
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=wrong', store), null, 'a foreign state is refused')
+  assert.equal(tab.size, 0, 'the state is used once')
+  googleSignInUrl(store, 'https://h.example')
+  const fresh = [...tab.values()][0]!
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=' + fresh, store), JWT)
+  assert.equal(readReturnedSession('#kr-session=' + JWT + '&state=' + fresh, store), null, 'no replay')
+  assert.equal(readReturnedSession('#other=1', store), null)
 })

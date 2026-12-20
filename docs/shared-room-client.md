@@ -18,8 +18,30 @@ utils/holodeckHandoff.ts). The session stays in memory as before. The room
 service address comes from tools/holodeck-up.mjs (HOLODECK_ROOM_SERVICE), else
 this host on 8787; `POST /rooms/list` returns the signed-in account's rooms
 (ID, name, role only) and the client joins the remembered or only room, or asks.
-Address and last room ID are remembered on the device; the session never is.
-Pasting a token still works for Family accounts.
+Address and last room ID are remembered on the device.
+
+Direct sign-in (owner request 2026-12-20): the Join a room panel takes a Kind
+Robots username and password. The page posts them to its own `/kr-login` route,
+which the Holodeck dev server forwards to Kind Robots `/api/auth/login` with
+cookies, Origin and Referer stripped both ways (vite.config.mjs;
+HOLODECK_KR_ORIGIN overrides the target). Only the returned session is kept,
+in this device's local storage under `holodeck:kr-session`; the password never
+is. On the next visit the page signs in and rejoins the remembered room by
+itself. Access is the account's own: admins and family accounts see the rooms
+and media shared with them. A session the room service refuses is forgotten
+and the box asks again. "Sign out on this device" forgets it. The popup above
+stays under Other ways to join, and a session from it is remembered the same
+way. Pasting a token still works and is never stored.
+
+Sign in with Google (owner request 2026-12-20): Google only returns to
+kindrobots.org, and its pages cut a popup's link to its opener, so this button
+sends the whole tab to `kindrobots.org/holodeck/connect?return=<this
+origin>&state=<nonce>&via=google`. After Google, Kind Robots redirects back to
+this exact origin with `#kr-session=…&state=…`. The page strips the fragment
+at once, accepts the session only when the state matches the one kept in this
+tab, and remembers it like the password box. Kind Robots sends it only to an
+exact trusted origin (utils/holodeckHandoff.ts) and only for admin or family
+accounts.
 
 Desktop and WebXR use the same validated scene manifest. Reflect the protocol's
 right-handed Z axis and quaternion X/Y into Babylon's left-handed coordinate

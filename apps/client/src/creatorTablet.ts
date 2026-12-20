@@ -3,17 +3,23 @@ import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-pr
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
+import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import {
   Color3,
   DynamicTexture,
   MeshBuilder,
+  Quaternion,
   StandardMaterial,
   TransformNode,
+  Vector3,
+  Matrix,
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
-import type { CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls } from './toolkitState'
+import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import { isSkyTabletAction } from './toolkitState'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -22,6 +28,12 @@ import { XrArtCollectionPicker } from './xrArtCollectionPicker'
 import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stationLabel } from './mediaStationLayout'
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
+import type { MicState } from './micState'
+import { isWalkAction, walkAnswerLabel, WALK_BUTTONS, WALK_ENTRY } from './walkthrough'
+import type { Walkthrough, WalkAction } from './walkthrough'
+import { WALK_LINES, WALK_OTHER_REASON, wrapWalkText } from './walkthroughScript'
+import type { WalkOpen } from './walkthroughScript'
+import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -89,6 +101,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     finally { if (meshRoom === revision) meshBusy = false; updateXR() }
   }
   let wardrobe: AvatarWardrobe | undefined
+  let sky: SkyTabletControls | undefined
+  // The owner's Serendipity test walkthrough (absent for everyone else).
+  let walk: Walkthrough | undefined
+  // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
+  let desktop: DesktopTabletControls | undefined
+  let softLayer: SoftLayer = 'letters'
+  let armed = new Set<SoftModifier>()
+  const desktopSignature = () => JSON.stringify([desktop?.snapshot() ?? null, softLayer, [...armed]])
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Media station style: a local, per-browser choice (no room or account change).
@@ -206,12 +226,125 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.material = display
     const context = texture.getContext()
     let holder: WebXRInputSource | undefined
+    let heldHand: Hand | undefined
+    let mic: MicState | null = null
+    const gripRotation = Quaternion.Identity()
+    const desiredRotation = Quaternion.Identity()
+    const parentInverse = Quaternion.Identity()
+    const forward = Vector3.Zero()
+    const right = Vector3.Zero()
+    const up = Vector3.Zero()
+    const screenAxis = Vector3.Zero()
+    const planeNormal = new Vector3(0, 0, -1)
+    let facingChecked = false
+    const gripPoint = Vector3.Zero()
+    const tabletInverse = Matrix.Identity()
+    root.rotationQuaternion = Quaternion.Identity()
+
+    function drawMic(y: number) {
+      if (!mic) return
+      const labels: Record<MicState, string> = {
+        off: 'Mic off · Join voice on the room panel',
+        joining: 'Mic pending · Waiting for permission',
+        muted: 'Mic muted · Hold right B to talk',
+        live: 'Mic live · Release B to mute',
+        unavailable: 'Mic unavailable · Check microphone',
+      }
+      context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
+      if (state.equipped === 'clipboard') context.fillStyle = mic === 'live' ? '#962f28' : '#354559'
+      context.font = 'bold 21px sans-serif'
+      context.fillText(labels[mic], 32, y, 500)
+    }
     let lastMediaState = ''
     let drawnHosting = false
     let drawnSorter = false
     let lastMusicState = ''
     let lastLibraryState = ''
+    let lastSkyState = ''
     let libraryCheck = 0
+    let lastDesktopState = ''
+    let desktopCheck = 0
+    function drawDesktopKeys() {
+      const controls = desktop?.snapshot()
+      lastDesktopState = desktopSignature()
+      context.fillStyle = '#102438'
+      context.fillRect(0, 0, 768, 512)
+      for (const { rect, label, key } of desktopKeyboard(softLayer)) {
+        const live = !!controls?.control || key.kind === 'back' || key.kind === 'layer'
+        context.fillStyle = !live ? '#293843' : key.kind === 'modifier' && armed.has(key.code) ? '#23796f' : '#28566a'
+        context.fillRect(rect.x, rect.y, rect.width, rect.height)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold ' + (label.length > 2 ? 22 : 30) + 'px sans-serif'
+        const width = Math.min(rect.width - 8, context.measureText(label).width)
+        context.fillText(label, rect.x + (rect.width - width) / 2, rect.y + rect.height / 2 + 10, rect.width - 8)
+      }
+      context.fillStyle = '#a6c5d8'
+      context.font = '22px sans-serif'
+      context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
+      context.fillText('Shift, Ctrl and Alt apply to the next key · squeeze grip to stow', 32, 496, 704)
+      texture.update()
+    }
+
+    type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
+    function drawWalkthrough(button: TabletButton) {
+      const view = walk?.view()
+      context.fillStyle = '#a6c5d8'
+      context.font = '21px sans-serif'
+      if (!view?.available) {
+        context.fillText(view?.status === 'loading' ? 'Opening your walkthrough…' : 'The walkthrough opens for the owner, in a joined room.', 32, 190, 704)
+        return
+      }
+      const at = (action: WalkAction, label: string, active = false, disabled = false) => {
+        const rect = WALK_BUTTONS[view.screen][action]
+        if (rect) button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      }
+      if (view.screen === 'results') {
+        const { pass, problem, skip, left } = view.counts
+        context.fillText('Every answer is already saved to Kind Robots.', 32, 180, 704)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        context.fillText(pass + ' work · ' + problem + ' problem' + (problem === 1 ? '' : 's') + ' · ' + skip + ' skipped · ' + left + ' left', 32, 216, 704)
+        context.fillStyle = '#ffd287'
+        context.font = '22px sans-serif'
+        const shown = view.problems.length > 4 ? 3 : 4
+        view.problems.slice(0, shown).forEach((entry, index) =>
+          context.fillText('Problem: ' + entry.title + (entry.choice ? ' · ' + entry.choice : ''), 32, 250 + index * 27, 704))
+        if (view.problems.length > shown) context.fillText('and ' + (view.problems.length - shown) + ' more problems', 32, 250 + shown * 27, 704)
+        context.fillStyle = '#a6c5d8'
+        context.fillText(view.message || (view.sendArmed ? 'Press again to file one issue on the Kind Robots repository.' : view.unsent ? view.unsent + ' answer' + (view.unsent === 1 ? '' : 's') + ' still saving…' : ''), 32, 364, 704)
+        at('walk-first-open', left ? 'First unanswered' : 'Back to step 1')
+        at('walk-send', view.sending ? 'Sending…' : view.sendArmed ? 'Yes, send them' : 'Send to the agents', view.sendArmed, view.sending || view.unsent > 0 || left === view.total)
+        at('walk-steps', '← Steps')
+        return
+      }
+      if (view.screen === 'reasons') {
+        context.fillText('What went wrong? · ' + view.step.title, 32, 186, 704)
+        view.step.problems.forEach((reason, index) => at(('walk-reason-' + index) as WalkAction, reason))
+        at('walk-reason-3', WALK_OTHER_REASON)
+        at('walk-cancel', '← Back to the step')
+        return
+      }
+      context.fillText('Step ' + (view.index + 1) + ' of ' + view.total + ' · ' + view.part, 32, 180, 440)
+      const saved = walkAnswerLabel(view.answer)
+      context.fillStyle = view.answer?.verdict === 'problem' ? '#ffd287' : view.answer ? '#8fe3a5' : '#a6c5d8'
+      context.fillText(saved, 736 - Math.min(250, context.measureText(saved).width), 180, 250)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 30px sans-serif'
+      context.fillText(view.step.title, 32, 214, 704)
+      context.fillStyle = '#d8eadc'
+      context.font = '23px sans-serif'
+      wrapWalkText(view.step.text).slice(0, WALK_LINES).forEach((text, index) => context.fillText(text, 32, 246 + index * 28, 704))
+      context.fillStyle = '#ffd287'
+      context.font = 'bold 24px sans-serif'
+      context.fillText(view.message || view.step.ask, 32, 364, 704)
+      at('walk-pass', 'Works', view.answer?.verdict === 'pass')
+      at('walk-problem', 'Problem', view.answer?.verdict === 'problem')
+      at('walk-skip', 'Skip', view.answer?.verdict === 'skip')
+      at('walk-back', '◀', false, view.index === 0)
+      at('walk-go', view.step.go?.label ?? 'Nothing to set up', false, !view.step.go)
+      at('walk-results', 'Results')
+      at('walk-next', '▶')
+    }
 
     function draw() {
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
@@ -228,6 +361,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = 'bold 37px sans-serif'
         context.fillText('PRIVATE / NOTES', 32, 58)
         button('Tablet', 560, 18, 176, 54)
+        drawMic(92)
         context.font = '30px sans-serif'
         const pages = state.clipboardPages
         const lines = pages[state.clipboardPage] ?? []
@@ -240,15 +374,48 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         texture.update()
         return
       }
+      if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
-      context.fillStyle = '#65e6cf'
-      context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK / CREATOR', 32, 58, 510)
+      const walking = walk?.view()
+      if (walking?.available) {
+        // For the owner the title gives way to the walkthrough's entry.
+        button('Walkthrough · ' + (walking.total - walking.counts.left) + '/' + walking.total, WALK_ENTRY.x, WALK_ENTRY.y, WALK_ENTRY.width, WALK_ENTRY.height, state.page === 'walkthrough')
+      } else {
+        context.fillStyle = '#65e6cf'
+        context.font = 'bold 40px sans-serif'
+        context.fillText('HOLODECK / CREATOR', 32, 58, 330)
+      }
+      button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop')
       button('Notes', 560, 18, 176, 54)
+      drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player')))
-      if (state.page === 'library') {
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      if (state.page === 'desktop') {
+        const controls = desktop?.snapshot()
+        lastDesktopState = desktopSignature()
+        const owner = !!controls?.available && controls.canHost && (controls.connected || !controls.sharing)
+        const live = !!controls?.control
+        context.fillStyle = '#a6c5d8'
+        context.font = '24px sans-serif'
+        context.fillText(controls?.status ?? 'Join a private room', 32, 186, 704)
+        const at = (action: DesktopTabletAction, label: string, active = false, disabled = false) => {
+          const rect = DESKTOP_TABLET_BUTTONS[action]
+          button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+        }
+        at('desk-toggle', controls?.running || controls?.connected ? 'Stop desktop' : 'Start desktop', !!controls?.running, !owner)
+        at('desk-monitor', monitorLabel(controls?.monitor ?? 0, controls?.monitors ?? 0), false, !owner || !controls?.running || (controls?.monitors ?? 0) < 2)
+        at('desk-share', controls?.sharing ? 'Shown to the room' : 'Show to the room', !!controls?.sharing, !owner || !controls?.running)
+        at('desk-guests', 'Guests control: ' + (controls?.guestControl ? 'on' : 'off'), !!controls?.guestControl, !owner || !controls?.sharing)
+        at('desk-keys', 'Keyboard', false, !live)
+        at('desk-scroll-up', 'Scroll ▲', false, !live)
+        at('desk-scroll-down', 'Scroll ▼', false, !live)
+        at('desk-right-click', 'Right click', false, !live)
+        at('desk-escape', 'Esc', false, !live)
+        at('desk-enter', 'Enter', false, !live)
+      } else if (state.page === 'walkthrough') {
+        drawWalkthrough(button)
+      } else if (state.page === 'library') {
         const lib = library?.tabletSnapshot()
         lastLibraryState = JSON.stringify(lib ?? null)
         button('◀', 32, 158, 150, 50, false, !lib?.available || !lib.libraries)
@@ -256,7 +423,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#ffffff'
         context.font = 'bold 28px sans-serif'
         const heading = lib?.library ?? 'Join a private room'
-        button(lib?.playing ? 'Now playing ▸' : 'Playback · Shuffle', 196, 160, 376, 42, false, !lib?.available)
+        button(lib?.playing ? 'Now playing ▸' : 'Playback', 196, 160, 180, 42, false, !lib?.available)
+        button('Style ▸', 392, 160, 180, 42)
         context.font = '21px sans-serif'
         context.fillText(heading, 32, 231, 250)
         context.fillStyle = '#a6c5d8'
@@ -280,7 +448,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
         }
         context.font = '25px sans-serif'
-        button('Up', 32, 456, 164, 44, false, !lib?.up)
+        button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
         button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
         button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
         button('Stop', 572, 456, 164, 44, false, !lib?.playing)
@@ -306,6 +474,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('← Library', 32, 404, 224, 56)
         button('Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
         button('Stop', 512, 404, 224, 56, false, !lib?.playing)
+        if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
+        button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
       } else if (state.page === 'comfort') {
         button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
@@ -360,12 +530,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         button('Equipment: ' + equipment.current.label, 32, 400, 344, 42)
         button('Station: ' + stationLabel(station), 392, 400, 344, 42)
-        button('My avatar ▸', 32, 452, 704, 38, false, !wardrobe)
+        button('My avatar ▸', 32, 452, 344, 38, false, !wardrobe)
+        button('Sky and music ▸', 392, 452, 344, 38, false, !sky)
       } else if (state.page === 'avatar-wardrobe') {
         const view = wardrobe?.current()
         context.fillStyle = '#d8eadc'
         context.font = 'bold 27px sans-serif'
-        context.fillText(view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
+        context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
+          : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
         if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
         button('Next preset', 32, 393, 272, 52, false, !view?.ready)
         ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
@@ -381,7 +553,47 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(view?.status || '', 322, 333, 410)
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
-        button(view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+        button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+        // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
+        if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
+      } else if (state.page === 'sky') {
+        const controls = sky?.snapshot()
+        lastSkyState = JSON.stringify(controls ?? null)
+        const on = controls?.enabled === true
+        button('◀', 32, 170, 110, 60, false, !on)
+        button('▶', 626, 170, 110, 60, false, !on)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 32px sans-serif'
+        context.fillText(controls?.label ?? 'Sky unavailable', 162, 211, 444)
+        button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
+        button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
+        button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
+        button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
+        context.fillStyle = '#a6c5d8'
+        context.font = '24px sans-serif'
+        context.fillText(controls?.status ?? '', 32, 424, 704)
+        button('← Looks', 32, 452, 224, 48)
+        button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
+      } else if (state.page === 'sky-pulse') {
+        const controls = sky?.snapshot()
+        lastSkyState = JSON.stringify(controls ?? null)
+        const on = controls?.enabled === true
+        const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
+        button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
+        button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
+        button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
+        button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
+        button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
+        button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
+        button('Later', 512, 392, 224, 48, false, !controls?.reacting)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
+        context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText(controls?.listening ?? '', 272, 482, 464)
+        button('← Sky', 32, 452, 224, 48)
       } else if (state.page === 'media') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -585,7 +797,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
-      context.fillText('Squeeze grip to stow', 32, 496)
+      context.fillText('Same grip: stow · Other grip near tablet: pass', 32, 505, 704)
       texture.update()
     }
 
@@ -594,9 +806,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.parent = null
       holder = undefined
       canvas.dataset.xrTool = 'none'
+      delete canvas.dataset.xrTabletHolder
+      delete canvas.dataset.xrTabletFacing
+      facingChecked = false
     }
     function stow() {
       state.stow()
+      heldHand = undefined
       closeArtwork()
       hide()
     }
@@ -609,7 +825,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
-      if (!state.equipped) hide()
+      if (!state.equipped) { heldHand = undefined; hide() }
       draw()
     }
     sync()
@@ -621,7 +837,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
       const controller = xr.input.controllers.find(input =>
-        input.inputSource.handedness === state.hand &&
+        input.inputSource.handedness === (heldHand ?? state.hand) &&
         input.inputSource.targetRayMode === 'tracked-pointer' &&
         input.grip && input.inputSource.gripSpace,
       )
@@ -644,10 +860,36 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         root.parent = controller.grip
         root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       }
+      // Keep position attached to the actual controller but orient the display
+      // to the viewer, not the controller's often edge-on grip axis.
+      controller.grip.computeWorldMatrix(true).decompose(undefined, gripRotation)
+      root.computeWorldMatrix(true)
+      xr.baseExperience.camera.globalPosition.subtractToRef(root.getAbsolutePosition(), forward)
+      if (forward.lengthSquared() > 0.001 && Math.abs(forward.normalize().y) < 0.98) {
+        Vector3.CrossToRef(Vector3.UpReadOnly, forward, right)
+        right.normalize()
+        Vector3.CrossToRef(forward, right, up)
+        Quaternion.FromLookDirectionLHToRef(forward, up, desiredRotation)
+        gripRotation.conjugateToRef(parentInverse)
+        parentInverse.multiplyToRef(desiredRotation, root.rotationQuaternion!)
+        // Report the measured result on placement, not the tracked pose.
+        if (!facingChecked) {
+          root.computeWorldMatrix(true)
+          root.getDirectionToRef(planeNormal, screenAxis)
+          canvas.dataset.xrTabletFacing = Vector3.Dot(screenAxis.normalize(), forward) > 0.95 ? 'viewer' : 'tilted'
+          facingChecked = true
+        }
+      }
       root.setEnabled(true)
+      canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+      if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+      if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
+        desktopCheck = performance.now()
+        if (lastDesktopState !== desktopSignature()) draw()
+      }
       // The library listing can be long; compare it a few times a second, not every frame.
       if ((state.page === 'library' || state.page === 'library-player') && performance.now() - libraryCheck > 250) {
         libraryCheck = performance.now()
@@ -658,22 +900,43 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
-      if (controller === holder || controller.inputSource.handedness === state.hand) stow()
+      if (controller === holder || controller.inputSource.handedness === (heldHand ?? state.hand)) stow()
     })
     const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
       if (value !== WebXRState.IN_XR) stow()
     })
     const sessionObserver = manager.onXRSessionInit.add(session => {
       const squeeze = (event: XRInputSourceEvent) => {
-        if (
-          xr.baseExperience.state !== WebXRState.IN_XR ||
-          event.inputSource.handedness !== state.hand ||
-          event.inputSource.targetRayMode !== 'tracked-pointer' ||
-          !event.inputSource.gripSpace
-        ) return
-        state.grip()
+        const source = event.inputSource
+        const hand = source.handedness
+        if (xr.baseExperience.state !== WebXRState.IN_XR ||
+            (hand !== 'left' && hand !== 'right') ||
+            source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
+        if (!state.equipped) {
+          if (hand !== state.hand) return
+          state.grip()
+        } else if (hand === (heldHand ?? state.hand)) {
+          stow()
+        } else {
+          const other = xr.input.controllers.find(input => input.inputSource === source)
+          if (!other?.grip || !holder || !root.isEnabled()) return
+          try {
+            if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
+          } catch { return }
+          other.grip.computeWorldMatrix(true)
+          root.computeWorldMatrix(true).invertToRef(tabletInverse)
+          Vector3.TransformCoordinatesToRef(other.grip.getAbsolutePosition(), tabletInverse, gripPoint)
+          // Near the face/edge of the physical shell, not a ray across the room.
+          // Local coordinates keep this aligned with the large comfort preset.
+          if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
+              Math.abs(gripPoint.z) > 0.09) return
+          heldHand = hand
+          facingChecked = false
+          holder = other
+          root.parent = other.grip
+        }
         sync()
-        void pulseToolkitFeedback(state.haptics, event.inputSource.gamepad)
+        void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
       session.addEventListener('squeezestart', squeeze)
       session.addEventListener('end', () => {
@@ -689,6 +952,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       updateXR = () => {}
       stow()
       delete canvas.dataset.xrGripOffset
+      delete canvas.dataset.xrMic
       root.dispose()
       texture.dispose()
       display.dispose()
@@ -698,6 +962,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      setMicStatus(state: MicState | null) {
+        if (mic === state) return
+        mic = state
+        canvas.dataset.xrMic = state ?? 'hidden'
+        if (root.isEnabled()) draw()
+      },
+      /** Whether this controller is the hand holding the tablet right now. */
+      holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       select(controller: WebXRInputSource, ray: Ray) {
         if (!holder || !root.isEnabled() || controller === holder) return false
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
@@ -713,6 +985,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
+        if (state.page === 'desktop-keys') {
+          // The keyboard covers the whole tablet face, header included.
+          const key = desktopKeyAt(softLayer, x, y)
+          if (key?.kind === 'back') { state.page = 'desktop'; armed = new Set() }
+          else if (key?.kind === 'layer') softLayer = softLayer === 'letters' ? 'symbols' : 'letters'
+          else if (key && desktop?.snapshot().control) {
+            const result = softKeyCommands(key, armed, desktop.pointer())
+            armed = result.armed
+            for (const command of result.commands) desktop.send(command)
+            void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          }
+          sync()
+          return true
+        }
         if (x >= 560 && x < 736 && y >= 18 && y < 72) {
           state.chooseTool('clipboard')
           sync()
@@ -722,8 +1008,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
-        if (action === 'asset-transform') {
+        const walking = walk?.view()
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh()) : null
+        if (action === 'walkthrough') {
+          state.page = 'walkthrough'
+          walk?.open()
+        } else if (isWalkAction(action)) {
+          walk?.activate(action)
+          void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+        } else if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
         } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
         else if (action === 'assets') {
@@ -761,12 +1054,24 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (wardrobe) { state.page = action; wardrobe.open() }
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
+        } else if (isDesktopTabletAction(action)) {
+          const controls = desktop?.snapshot()
+          if (action === 'desk-toggle' || action === 'desk-monitor' || action === 'desk-share' || action === 'desk-guests') desktop?.activate(action)
+          else if (controls?.control && desktop) {
+            if (action === 'desk-keys') state.page = 'desktop-keys'
+            else {
+              const key = action === 'desk-scroll-up' ? { kind: 'wheel', dy: 1 } as const : action === 'desk-scroll-down' ? { kind: 'wheel', dy: -1 } as const
+                : action === 'desk-right-click' ? { kind: 'right-click' } as const : { kind: 'key', code: action === 'desk-escape' ? 'Escape' : 'Enter' } as const
+              for (const command of softKeyCommands(key, new Set(), desktop.pointer()).commands) desktop.send(command)
+            }
+          }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
+        else if (isSkyTabletAction(action)) sky?.activate(action)
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -815,6 +1120,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
+    connectSky(controls: SkyTabletControls) { sky = controls; sync() },
+    connectWalkthrough(value: Walkthrough) {
+      walk = value
+      // The entry's count and the step page both follow the walkthrough.
+      value.listen(() => { if (state.equipped === 'tablet') updateXR() })
+      sync()
+    },
+    /** A walkthrough step sets its stage: show the tablet page it works on, and whose look is open. */
+    showPage(page: WalkOpen, subject?: CompanionSlug) {
+      if (page === 'avatar-wardrobe') {
+        if (!wardrobe) return
+        wardrobe.open()
+        if (subject) wardrobe.setSubject(subject)
+      }
+      state.page = page
+      sync()
+    },
+    connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
+    refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },
@@ -828,4 +1152,5 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
   }
 }
+
 

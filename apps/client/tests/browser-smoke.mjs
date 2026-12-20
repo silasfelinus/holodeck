@@ -7,12 +7,15 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
+import { HUB_SPAWN } from '../src/launchHubLayout.ts'
+import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
 import { createRoomService } from '../../room-service/service.ts'
 import { localStreamConverter } from '../../room-service/video-stream.ts'
+import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -94,6 +97,7 @@ try {
   let viewerSkin = '#abcdef'
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  const walkAnswers = [], walkStages = []
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -111,6 +115,26 @@ try {
       if (update.baseRevision !== ownerAvatar.revision) throw new AvatarAccountError('conflict')
       return ownerAvatar = { version: 1, revision: ownerAvatar.revision + 1, appearance: update.appearance ?? initialAvatar }
     },
+    // The owner's test walkthrough, as Kind Robots would keep it.
+    async walkthrough(bearer) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      return { walkthrough: 'serendipity-unlocks', version: 1, answers: [...new Map(walkAnswers.map(answer => [answer.stepId, answer])).values()], stage: null }
+    },
+    async saveWalkthroughAnswer(bearer, input) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      const { walkthrough: _id, ...answer } = input
+      const saved = { ...answer, answeredAt: new Date().toISOString() }
+      walkAnswers.push(saved)
+      return saved
+    },
+    async setWalkthroughStage(bearer, stage) {
+      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
+      walkStages.push(stage.stepId)
+      if (stage.stepId === null) return null
+      const { walkthrough: _id, ...rest } = stage
+      return { ...rest, at: new Date().toISOString() }
+    },
+    async sendWalkthroughReport() { throw new AvatarAccountError('unavailable') },
     async playerAppearance(bearer) {
       if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
       return { body: 'default', skin: viewerSkin,
@@ -120,7 +144,9 @@ try {
   const mediaRoot = join(scratch, 'media')
   await mkdir(mediaRoot)
   // Original synthetic silent PCM WAV, not a real library file.
-  const samples = 16000
+  // Leave enough playback time to make the path through sampled 3D controls
+  // observable even when a software-rendered frame takes longer on CI.
+  const samples = 48000
   const wave = Buffer.alloc(44 + samples * 2)
   wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4)
   wave.write('WAVEfmt ', 8); wave.writeUInt32LE(16, 16)
@@ -130,6 +156,9 @@ try {
   wave.write('data', 36); wave.writeUInt32LE(samples * 2, 40)
   await writeFile(join(mediaRoot, 'silence.wav'), wave)
   await writeFile(join(mediaRoot, 'zz-second-track.wav'), wave)
+  const matureRoot = join(scratch, 'mature-audio')
+  await mkdir(matureRoot)
+  await writeFile(join(matureRoot, 'private-story-fixture.wav'), wave)
   // Generate a small moving video locally in CI; no downloaded/licensed media.
   const videoRoot = join(scratch, 'video')
   await mkdir(videoRoot)
@@ -149,14 +178,26 @@ try {
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
+    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1],
+      classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['image'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
+  // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
+  // decodes) and an input stand-in that records what would reach the PC.
+  const desktopInput = []
+  const desktopHost = () => ({
+    source: ffmpegDesktopSource(execFileSync('which', ['ffmpeg']).toString().trim(), { mode: 'test-vp8', quality: { fps: 15, height: 360, kbps: 600 }, log() {} }),
+    input: { async layout() { return { virtual: { x: 0, y: 0, width: 640, height: 360 }, monitors: [{ x: 0, y: 0, width: 640, height: 360, primary: true }] } },
+      ready: () => true, move: (x, y) => desktopInput.push(['move', x, y]), button: (b, d) => desktopInput.push(['button', b, d]),
+      wheel: (dx, dy) => desktopInput.push(['wheel', dx, dy]), key: (vk, e, d) => desktopInput.push(['key', vk, d]),
+      text: t => desktopInput.push(['text', t]), releaseAll() {}, close() {} },
+  })
   const startRoomService = async (port = 0) => {
-    roomService = createRoomService({ root: roomRoot, origins: [origin],
+    roomService = createRoomService({ root: roomRoot, origins: [origin], desktop: desktopHost(), desktopOrigins: [origin],
       identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM],
       videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
@@ -246,12 +287,29 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, { answers: walkAnswers, stages: walkStages })
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.goto(origin, { waitUntil: 'load' })
+  let releaseRenderer
+  const rendererGate = new Promise(resolve => { releaseRenderer = resolve })
+  await page.route('**/assets/main-*.js', async route => {
+    await rendererGate
+    await route.continue()
+  })
+  try {
+    const rendererRequested = page.waitForRequest('**/assets/main-*.js')
+    await Promise.all([page.goto(origin, { waitUntil: 'domcontentloaded' }), rendererRequested])
+    await page.locator('#room-opening').waitFor({ state: 'visible' })
+    assert.match(await page.locator('#room-opening-status').innerText(), /Opening the 3D room/)
+    assert.equal(await page.locator('#world').getAttribute('data-rendered-frames'), null)
+    assert.equal(await page.locator('#wardrobe-open').isDisabled(), true)
+  } finally { releaseRenderer() }
+  await page.locator('#room-opening').waitFor({ state: 'hidden' })
+  assert.ok(Number(await page.locator('#world').getAttribute('data-rendered-frames')) >= 1)
+  assert.equal(await page.locator('#wardrobe-open').isEnabled(), true)
+  console.log('PASS launch doorway paints before renderer and clears after first frame')
   const nativeAudio = await page.evaluate(async ({ roomOrigin, track }) => {
     const response = await fetch(roomOrigin + '/media/libraries/music/items/' + track + '/playback', {
       method: 'POST', credentials: 'include', headers: { Authorization: 'Bearer mock.jwt.owner' },
@@ -283,13 +341,20 @@ try {
         headers: { Authorization: 'Bearer mock.jwt.owner' } })
     }
   }, { roomOrigin, track })
-  assert.equal(nativeAudio.duration, 2)
+  assert.equal(nativeAudio.duration, 6)
   assert.equal(nativeAudio.seek, 1)
   assert.equal(await page.evaluate(() => window.isSecureContext), true)
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.match(await page.locator('#status').textContent(), /Local scene/)
   await page.waitForFunction(() => /desktop is available|desktop remains available/.test(document.querySelector('#xr-status')?.textContent ?? ''))
   assert.equal(await page.locator('#enter').isDisabled(), true)
+  // Living sky (t-105): the shader compiles in this browser and the one-press off restores the flat colour.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyReady === 'true' &&
+    document.querySelector('#world')?.dataset.sky === 'day', undefined, { timeout: 20000 })
+  await page.locator('#sky-enabled').evaluate(button => button.click())
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'off')
+  await page.locator('#sky-enabled').evaluate(button => button.click())
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'day')
   const canvas = page.locator('#world')
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')
@@ -303,14 +368,17 @@ try {
   await canvas.click()
   await page.keyboard.down('w')
   try {
-    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.cameraZ) > -5.7)
+    await page.waitForFunction(z => Number(document.querySelector('#world')?.dataset.cameraZ) > z, HUB_SPAWN.position[2] + 0.3)
   } finally {
     await page.keyboard.up('w')
   }
   const moved = await canvas.screenshot()
   assert.notDeepEqual(moved, initial, 'Movement should change the rendered scene')
   await page.locator('#reset').click()
-  await page.waitForFunction(() => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) + 6) < 0.08)
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
+  assert.equal(await canvas.getAttribute('data-zone'), 'hub')
+  // The Media Room's and Cube World's doorways stand open, so the hall has two membranes fewer than it has rooms.
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
@@ -530,6 +598,10 @@ try {
     console.error('Shared spawn reset diagnostic', await page.locator('#world').evaluate(node => ({ ...node.dataset })), await page.locator('#status').textContent(), errors)
     throw error
   }
+  // One continuous space: the joined room stands inside the Media Room wing
+  // and the hall is still there beside it.
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -548,6 +620,12 @@ try {
       device.stereoEnabled = true
       device.installRuntime({ forceInstall: true })
       window.__holodeckTestDevice = device
+      window.__holodeckMicLabels = []
+      const fillText = CanvasRenderingContext2D.prototype.fillText
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+        if (String(text).startsWith('Mic muted ·')) window.__holodeckMicLabels.push(String(text))
+        return fillText.call(this, text, ...args)
+      }
       const requestSession = navigator.xr.requestSession.bind(navigator.xr)
       navigator.xr.requestSession = async (...args) => {
         const session = await requestSession(...args)
@@ -559,6 +637,8 @@ try {
   const xrPage = await xrContext.newPage()
   const xrErrors = []
   xrPage.on('pageerror', error => xrErrors.push(error.message))
+  const xrConsoleErrors = []
+  xrPage.on('console', message => { if (message.type() === 'error') xrConsoleErrors.push(message.text().slice(0, 300)) })
   await xrPage.goto(origin, { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.deepEqual(await xrPage.evaluate(async () => ({
@@ -916,39 +996,202 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
+  // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
+  // and drives the pointer and keyboard; the viewer sees it only while it is shared.
+  const desk = client => client.locator('#world').evaluate(canvas => ({ state: JSON.parse(canvas.dataset.desktopState ?? 'null'), picture: JSON.parse(canvas.dataset.desktop ?? 'null') }))
+  await page.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && s.canHost && !s.running })
+  await xrPage.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && !s.canHost })
+  assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), true, 'a viewer sees no desktop controls while nothing is shared')
+  assert.equal((await desk(page)).picture, null, 'nothing is shown before the admin starts it')
+  const openPanels = await page.evaluate(() => [...document.querySelectorAll('.stage > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.className }))
+  await page.locator('#reset').click()
+  await page.locator('#desktop-toggle').evaluate(button => button.click())
+  await page.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 3 && d.width === 640 && d.height === 360 && d.control && d.centre })
+  assert.equal((await desk(xrPage)).picture, null, 'private until shown to the room')
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, 'desktop.png') }) }
+  const [deskX, deskY] = (await desk(page)).picture.centre.split(',').map(Number)
+  desktopInput.length = 0
+  await page.locator('#world').click({ position: { x: deskX, y: deskY } })
+  await page.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null')?.focused === true)
+  await page.keyboard.press('KeyA')
+  await page.waitForTimeout(300)
+  const clicks = desktopInput.filter(row => row[0] === 'button')
+  assert.deepEqual(clicks, [['button', 0, true], ['button', 0, false]], 'one left click reached the PC: ' + JSON.stringify(desktopInput))
+  const landed = desktopInput.filter(row => row[0] === 'move').at(-1)
+  assert.ok(landed && Math.abs(landed[1] - 32768) < 3000 && Math.abs(landed[2] - 32768) < 3000, 'the click landed mid-screen: ' + JSON.stringify(landed))
+  assert.deepEqual(desktopInput.filter(row => row[0] === 'key'), [['key', 65, true], ['key', 65, false]])
+  await page.locator('#desktop-share').evaluate(button => button.click())
+  await xrPage.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 2 && d.width === 640 && d.control === false })
+  assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), false)
+  assert.equal(await xrPage.locator('#desktop-toggle').evaluate(button => button.hidden), true, 'a viewer gets no start, stop or share buttons')
+  await page.locator('#desktop-toggle').evaluate(button => button.click())
+  for (const client of [page, xrPage]) await client.waitForFunction(() => !document.querySelector('#world')?.dataset.desktop &&
+    JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
+  assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
+  await page.evaluate(names => { for (const panel of document.querySelectorAll('.stage > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
+  console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
   await xrPage.locator('#reset').click()
-  const juke = () => xrPage.locator('#world').evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
-  const jukeClick = async spot => {
-    await xrPage.locator('[data-turn="-1"]').click()
-    await xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.[name], spot)
-    await xrPage.waitForTimeout(400)
-    const [x, y] = (await juke())[spot].split(',').map(Number)
-    if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
-    await xrPage.locator('#world').click({ position: { x, y } })
-    await xrPage.locator('[data-turn="1"]').click()
-    await xrPage.waitForTimeout(400)
+  const jukePoint = async (spot, turn) => {
+    // Cabinet hit coordinates are sampled on the render loop, at most every
+    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+    await xrPage.evaluate(spot => {
+      const canvas = document.querySelector('#world')
+      const probe = window.__jukeProbe
+      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
+      probe.observer?.disconnect()
+      probe.before = projection()
+      probe.recent = []
+      probe.observer = new MutationObserver(() => {
+        probe.recent.push(projection())
+        if (probe.recent.length > 8) probe.recent.shift()
+      })
+      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+    }, spot)
+    await xrPage.locator(`[data-turn="${turn}"]`).click()
+    // An offscreen target is allowed on the return-to-hall turn.
+    await xrPage.waitForFunction(turn => {
+      const { before, recent } = window.__jukeProbe
+      const current = recent.at(-1)
+      return recent.length >= 2 && current !== before &&
+        current === recent.at(-2) && (turn === 1 || !!current)
+    }, turn)
   }
+  const jukeClick = async (spot, action, verify) => {
+    const responses = []
+    const noteResponse = response => {
+      const route = new URL(response.url()).pathname
+      if (route.includes('/media/') && /\/(items|stream|playback|private|revoke)$/.test(route))
+        responses.push({ route: route.split('/').at(-1), status: response.status() })
+    }
+    xrPage.on('response', noteResponse)
+    await xrPage.evaluate(() => {
+      const probe = window.__jukeProbe = { events: [], listeners: [] }
+      const media = document.querySelector('#shared-media-video')
+      const on = (target, event, cb) => {
+        target?.addEventListener(event, cb, true)
+        if (target) probe.listeners.push([target, event, cb])
+      }
+      const note = entry => { if (probe.events.length < 32) probe.events.push(entry) }
+      for (const type of ['play', 'playing', 'pause', 'ended', 'error', 'loadedmetadata'])
+        on(media, type, () => note([type, media.currentTime, media.error?.code ?? null]))
+      for (const type of ['pointerdown', 'pointerup', 'click'])
+        on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
+    })
+    try {
+      await jukePoint(spot, -1)
+      await xrPage.locator('#world').scrollIntoViewIfNeeded()
+      const target = await xrPage.evaluate(spot => {
+        const canvas = document.querySelector('#world')
+        const c = canvas.getBoundingClientRect()
+        const [x, y] = JSON.parse(canvas.dataset.jukebox)[spot].split(',').map(Number)
+        const clientX = c.left + x, clientY = c.top + y
+        const hit = document.elementFromPoint(clientX, clientY)
+        const point = { clientX, clientY, x, y, tag: hit?.tagName, id: hit?.id, onCanvas: hit === canvas }
+        window.__jukeProbe.point = point
+        return point
+      }, spot)
+      assert.equal(target.onCanvas, true, 'Projected cabinet action must hit the room canvas')
+      if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+      await xrPage.mouse.click(target.clientX, target.clientY)
+      await verify()
+      await jukePoint(spot, 1)
+    } catch (cause) {
+      const state = await xrPage.evaluate(() => {
+        const canvas = document.querySelector('#world')
+        const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
+        const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
+        const media = document.querySelector('#shared-media-video')
+        const { before, recent, point, events } = window.__jukeProbe
+        return {
+          before, recent, point, events, juke, wall: wall && { docked: wall.docked, library: wall.library },
+          browserStatus: document.querySelector('#media-browser-status')?.textContent,
+          playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+          media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
+            ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
+        }
+      })
+      throw new Error('In-world Jukebox ' + action + ' failed: ' + JSON.stringify({ ...state, responses }), { cause })
+    } finally {
+      xrPage.off('response', noteResponse)
+      await xrPage.evaluate(() => {
+        const { observer, listeners } = window.__jukeProbe
+        observer?.disconnect()
+        for (const [target, event, cb] of listeners) target.removeEventListener(event, cb, true)
+        delete window.__jukeProbe
+      })
+    }
+  }
+  const jukeboxStopped = () => xrPage.waitForFunction(() =>
+    JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
+    document.querySelector('#media-browser-now')?.hidden === true &&
+    document.querySelector('#shared-media-video')?.paused === true)
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
-  await jukeClick('browse')
-  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Music' && w.tiles[0] === 'silence' && w.tile0 })
+  await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
+    const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
+    return wall?.library === 'Music' && wall.tiles[0] === 'silence'
+  }))
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
   await wallClick('tile0')
-  await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 })
+  try {
+    // Polled on a timer, not on animation frames: the fixture track is two seconds long.
+    await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
+      return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 }, undefined, { polling: 50 })
+  } catch (error) {
+    console.error('Jukebox play diagnostic', await xrPage.evaluate(() => ({ jukebox: document.querySelector('#world')?.dataset.jukebox,
+      wall: document.querySelector('#world')?.dataset.posterWall, zone: document.querySelector('#world')?.dataset.zone,
+      fps: document.querySelector('#fps')?.textContent, status: document.querySelector('#media-browser-status')?.textContent,
+      time: document.querySelector('#shared-media-video')?.currentTime, src: document.querySelector('#shared-media-video')?.getAttribute('src') })))
+    throw error
+  }
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
-    document.querySelector('#media-browser-now')?.hidden === true)
-  await jukeClick('shuffleButton')
-  await xrPage.waitForFunction(() => {
+  await jukeClick('stop', 'Stop selected song', jukeboxStopped)
+  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
+  await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-    return j?.playing && /track [12] of 2/.test(j.detail)
-  })
-  await jukeClick('stop')
-  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+    return j?.playing && j.running && j.detail.includes('Shuffle') &&
+      document.querySelector('#shared-media-video')?.currentTime > 0.1
+  }))
+  await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
+  await xrPage.locator('#media-browser-open').click()
+  assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
+  assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
+  await xrPage.locator('#media-browser-close').click()
+  await page.locator('.arrange').evaluate(drawer => { drawer.open = true })
+  await page.locator('#media-browser-open').click()
+  await page.locator('.media-browser__tab', { hasText: 'Mature audio' }).click()
+  const shuffleButton = page.locator('#media-browser-shuffle')
+  const sourceButton = page.locator('#media-browser-shuffle-source')
+  const autoButton = page.locator('#media-browser-shuffle-continue')
+  assert.equal(await sourceButton.getAttribute('aria-pressed'), 'false')
+  const playingTrack = (other = '') => page.waitForFunction(other => {
+    const title = document.querySelector('#media-browser-now-title')?.textContent
+    const video = document.querySelector('#shared-media-video')
+    return title && title !== other && !video?.paused && video?.currentTime > .05 ? title : false
+  }, other, { polling: 50 }).then(handle => handle.jsonValue())
+  const finishTrack = () => page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .12 })
+  await shuffleButton.click()
+  const firstShuffle = await playingTrack()
+  assert.match(firstShuffle, /silence|second.track/i)
+  await shuffleButton.click()
+  const secondShuffle = await playingTrack(firstShuffle)
+  assert.match(secondShuffle, /silence|second.track/i)
+  await finishTrack()
+  const thirdShuffle = await playingTrack(secondShuffle)
+  await autoButton.click()
+  assert.equal(await autoButton.getAttribute('aria-pressed'), 'false')
+  await finishTrack()
+  await page.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  assert.equal(await page.locator('#media-browser-now-title').textContent(), thirdShuffle)
+  await sourceButton.click()
+  await shuffleButton.click()
+  assert.match(await playingTrack(thirdShuffle), /private.story.fixture/i)
+  await page.locator('#media-browser-stop').click()
+  await page.locator('#media-browser-close').click()
+  console.log('PASS index shuffle changes tracks, advances by default, can stop auto-next, and uses explicitly selected mature audio')
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
@@ -1105,6 +1348,15 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
   await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
+  assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
+    'A stowed tablet draws no mute popup')
+  await xrPage.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left
+    left.updateButtonValue('squeeze', 1)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    left.updateButtonValue('squeeze', 0)
+  })
+  await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold right B to talk'))
   await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
   await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'live')
@@ -1239,6 +1491,8 @@ try {
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tool'), 'none')
     await xrPage.evaluate(async () => {
       const controller = window.__holodeckTestDevice.controllers.left
+      // Edge-on grip under a tilted wrist; the display needs to remain readable.
+      controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
       controller.updateButtonValue('squeeze', 1)
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
@@ -1264,8 +1518,45 @@ try {
       })
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
     }
+    if (cycle === 1) {
+      // Rotate the holding wrist to edge-on. The panel is still viewer-facing.
+      // A grip well away from the panel does not take it; a near grip does.
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      const pass = async near => xrPage.evaluate(async near => {
+        const { left, right } = window.__holodeckTestDevice.controllers
+        left.quaternion.set(0, 0, 0, 1)
+        right.position.set(left.position.x + (near ? 0.04 : 1), left.position.y + 0.115, left.position.z - 0.13)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      }, near)
+      await pass(false)
+      assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-holder'), 'left')
+      await pass(true)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
+      await xrPage.evaluate(async () => {
+        const right = window.__holodeckTestDevice.controllers.right
+        right.updateButtonValue('squeeze', 1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        right.updateButtonValue('squeeze', 0)
+      })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
+      console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
+    }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
-    await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    try {
+      await page.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
+    } catch (error) {
+      const state = client => client.evaluate(() => {
+        const d = document.querySelector('#world')?.dataset ?? {}
+        return { remote: d.remotePlayers, revision: d.roomRevision, zone: d.zone, xr: [d.xrPoseX, d.xrPoseY, d.xrPoseZ], tool: d.xrTool,
+          holder: d.xrTabletHolder, status: document.querySelector('#status')?.textContent, enter: document.querySelector('#enter')?.textContent }
+      })
+      console.error('Presence diagnostic', cycle, { page: await state(page), xr: await state(xrPage), xrErrors })
+      throw error
+    }
     const x = Number(await xrPage.locator('#world').getAttribute('data-xr-pose-x'))
     assert.ok(Number.isFinite(x))
     await xrPage.evaluate(() => { window.__holodeckTestDevice.position.x += 0.35 })
@@ -1287,7 +1578,17 @@ try {
       await xrPage.waitForFunction(() => document.querySelector('#move-object')?.value === 'npc')
       await xrPage.locator('#character-walk').evaluate(button => button.click())
       await triggerAt(4.75, -1)
-      await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Walk destination reached')
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Walk destination reached')
+      } catch (error) {
+        const d = await xrPage.evaluate(() => {
+          const w = document.querySelector('#world')?.dataset ?? {}
+          return { status: document.querySelector('#move-status')?.textContent, object: document.querySelector('#move-object')?.value,
+            revision: w.roomRevision, zone: w.zone, xr: [w.xrPoseX, w.xrPoseY, w.xrPoseZ] }
+        })
+        console.error('Walk diagnostic', d, { xrErrors })
+        throw error
+      }
       for (const client of [page, xrPage]) {
         await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '5')
       }
@@ -1329,6 +1630,75 @@ try {
         }
         console.log('PASS desktop and immersive Quest clients render the same authoritative revision')
       } finally { owner.terminate() }
+    }
+    if (cycle === 1) {
+      // One continuous space: step out of the Media Room into the hub and back.
+      // The room stays connected, the headset session stays open, and only the
+      // visitor's own steps move them.
+      const world = xrPage.locator('#world')
+      assert.equal(await world.getAttribute('data-zone'), 'media-room')
+      const revision = await world.getAttribute('data-room-revision')
+      // The emulator's tracking space is right-handed: +z there is south here.
+      const south = Number(await world.getAttribute('data-xr-pose-z')) - (MEDIA_WING.minZ - 2)
+      assert.ok(south > 0)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z += distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      assert.match(await xrPage.locator('#status').textContent(), /connected/)
+      await xrPage.evaluate(distance => { window.__holodeckTestDevice.position.z -= distance }, south)
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest walks from the Media Room into the hub and back without leaving VR or the room')
+      // Cube World is the room east of the hall: stand on its pad, point at the
+      // scoreboard and pull the trigger to start, then walk out and it pauses.
+      const home = await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return { x: p.x, y: p.y, z: p.z } })
+      const pose = async () => ({ x: Number(await world.getAttribute('data-xr-pose-x')), y: Number(await world.getAttribute('data-xr-pose-y')), z: Number(await world.getAttribute('data-xr-pose-z')) })
+      let head = await pose()
+      await xrPage.evaluate(({ dx, dz }) => { window.__holodeckTestDevice.position.x += dx; window.__holodeckTestDevice.position.z -= dz },
+        { dx: CUBE_STAGE.pad[0] - head.x, dz: CUBE_STAGE.pad[2] - head.z })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'cube-world')
+      assert.equal(await world.getAttribute('data-cube-room'), 'ready')
+      head = await pose()
+      const board = cubeStagePoint([0, 2.75, 9.25])
+      const facing = await xrPage.evaluate(() => { const q = window.__holodeckTestDevice.quaternion; return [q.x, q.y, q.z, q.w] })
+      await xrPage.evaluate(async ({ head, height }) => {
+        const device = window.__holodeckTestDevice
+        const controller = device.controllers.right
+        // Look at the scoreboard, as a person would: a pointer hit exactly level
+        // with the eyes and 90 degrees to the side projects to no screen point.
+        device.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
+        // At the head, 2.75 m up, pointing east (+x in both the emulator and the scene).
+        controller.position.set(device.position.x, device.position.y + height - head.y, device.position.z)
+        controller.quaternion.set(0, -Math.SQRT1_2, 0, Math.SQRT1_2)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 1)
+        await new Promise(resolve => setTimeout(resolve, 250))
+        controller.updateButtonValue('trigger', 0)
+      }, { head, height: board[1] })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'running')
+      // Step back west through the doorway into the hall, measured from where the head is now.
+      head = await pose()
+      await xrPage.evaluate(dx => { window.__holodeckTestDevice.position.x += dx }, (CUBE_WING.minX - 1.5) - head.x)
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+        await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cubeRoom === 'paused', undefined, { timeout: 10000 })
+      } catch (error) {
+        console.error('Cube World walk-out diagnostic', { head, after: await pose(), target: CUBE_WING.minX - 1.5,
+          zone: await world.getAttribute('data-zone'), cube: await world.getAttribute('data-cube-room'),
+          device: await xrPage.evaluate(() => { const p = window.__holodeckTestDevice.position; return [p.x, p.y, p.z] }),
+          destination: await world.getAttribute('data-destination'), frames: await world.getAttribute('data-xr-frames'),
+          shots: await world.getAttribute('data-cube-room-shots'), enter: await xrPage.locator('#enter').textContent(), xrErrors,
+          console: xrConsoleErrors.slice(-8) })
+        throw error
+      }
+      assert.equal(await xrPage.locator('#enter').textContent(), 'Exit VR')
+      assert.equal(await world.getAttribute('data-room-revision'), revision)
+      await xrPage.evaluate(({ home: { x, y, z }, facing }) => {
+        window.__holodeckTestDevice.position.set(x, y, z)
+        window.__holodeckTestDevice.quaternion.set(...facing)
+      }, { home, facing })
+      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
+      console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())

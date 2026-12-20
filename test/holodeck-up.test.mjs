@@ -24,13 +24,13 @@ test('pm2 file binds both apps to the tailnet address on one HTTPS host', async 
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-'))
   try {
     const file = join(scratch, 'holodeck.config.cjs')
-    await writeFile(file, ecosystem({ node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+    await writeFile(file, ecosystem({ node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
       rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c' }))
     const { apps } = createRequire(import.meta.url)(file)
     const [room, client] = apps
     assert.deepEqual([room.name, room.env.HOLODECK_HOST, room.env.HOLODECK_ORIGINS, room.env.HOLODECK_ROOT, room.interpreter],
       ['holodeck-room', '100.70.1.2', 'https://pc.tail1.ts.net:5173', 'D:\\holodeck-rooms', 'C:\\node\\node.exe'])
-    assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
+    assert.deepEqual(client.args, ['preview', '--host', '100.70.1.2', '--port', '5173', '--strictPort', '--outDir', 'built-client'])
     assert.equal(client.env.HOLODECK_CLIENT_HOST, 'pc.tail1.ts.net')
     assert.match(client.env.HOLODECK_ROOM_SERVICE, /^https:\/\/pc\.tail1\.ts\.net:\d+$/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
@@ -44,12 +44,12 @@ test('a public name reaches rooms through the page, with its origin trusted', as
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-'))
   try {
     const file = join(scratch, 'holodeck.config.cjs')
-    await writeFile(file, ecosystem({ node: 'node', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173,
+    await writeFile(file, ecosystem({ node: 'node', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
       rooms: 'D:\\r', media: 'D:\\m', key: 'k', cert: 'c', publicHosts: ['holodeck.kindrobots.org'] }))
     const [room, client] = createRequire(import.meta.url)(file).apps
     assert.equal(room.env.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.kindrobots.org')
     assert.equal(room.env.HOLODECK_HOST, '100.70.1.2', 'the room service stays on the tailnet address')
-    assert.deepEqual(client.args, ['--host', '100.70.1.2', '--port', '5173', '--strictPort'])
+    assert.deepEqual(client.args, ['preview', '--host', '100.70.1.2', '--port', '5173', '--strictPort', '--outDir', 'built-client'])
     assert.equal(client.env.HOLODECK_PUBLIC_HOSTS, 'holodeck.kindrobots.org')
     assert.equal(client.env.HOLODECK_ROOM_PROXY, 'https://pc.tail1.ts.net:8787')
   } finally { await rm(scratch, { recursive: true, force: true }) }
@@ -74,4 +74,29 @@ test('a pasted session token is found inside quotes and paste markers', async ()
   assert.equal(sessionToken('[200~"' + jwt + '"[201~'), jwt)
   assert.equal(sessionToken('undefined'), null)
   assert.equal(sessionToken(''), null)
+})
+
+test('--desktop switches the virtual PC desktop on for the tailnet address and public names', async () => {
+  const { findFfmpeg } = await import('../tools/holodeck-up.mjs')
+  assert.equal(parseUp(['--media', join('/srv', 'm')]).desktop, undefined)
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--desktop', 'on']).desktop, 'on')
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--desktop', 'public']), /on or off/)
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--ffmpeg', 'ffmpeg']), /full path/)
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-desktop-'))
+  try {
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
+      rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c', publicHosts: ['holodeck.example.org'] }
+    const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps[0].env }
+    const off = await load('off.cjs', {})
+    assert.deepEqual(Object.keys(off).filter(key => key.startsWith('HOLODECK_DESKTOP')), [])
+    const on = await load('on.cjs', { desktopFfmpeg: 'C:\\ffmpeg\\bin\\ffmpeg.exe' })
+    assert.deepEqual([on.HOLODECK_DESKTOP, on.HOLODECK_DESKTOP_FFMPEG, on.HOLODECK_DESKTOP_ORIGINS], ['1', 'C:\\ffmpeg\\bin\\ffmpeg.exe', 'https://pc.tail1.ts.net:5173,https://holodeck.example.org'])
+    assert.equal(on.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.example.org')
+    const present = join(scratch, 'ffmpeg.exe')
+    await writeFile(present, '')
+    assert.equal(findFfmpeg(present), present)
+    assert.throws(() => findFfmpeg(join(scratch, 'missing.exe')), /No FFmpeg/)
+    assert.equal(findFfmpeg(undefined, () => ({ ok: true, out: 'INFO: skipped\r\n' + present + '\r\n' + join(scratch, 'other.exe') + '\r\n' })), present)
+    assert.throws(() => findFfmpeg(undefined, () => ({ ok: false, out: 'INFO: Could not find files' })), /needs FFmpeg/)
+  } finally { await rm(scratch, { recursive: true, force: true }) }
 })

@@ -6,7 +6,7 @@ import type { SharedMediaPanel } from './sharedMediaPanel'
 import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
-import { shuffleTracks, timeLabel } from './mediaTransport'
+import { timeLabel } from './mediaTransport'
 import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
 import type { ModelViewer } from './modelViewer'
@@ -18,12 +18,16 @@ type Kind = 'image' | 'video' | 'audio' | 'model'
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
 type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
+const GENERAL_MUSIC = 'music'
+const MATURE_MUSIC = 'literotica'
+
 type Music = { title?: string; artist?: string; album?: string }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music }
 type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
 // The tablet and the in-room poster wall each page through the same rows.
-type Pager = { page: number; view?: View }
+// `shelves`: this surface shows the list of libraries (the top level above each library's root).
+type Pager = { page: number; view?: View; shelves?: boolean }
 type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
 export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined> }
 export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
@@ -84,7 +88,13 @@ export class MediaBrowser {
   private captions = document.getElementById('media-browser-captions') as HTMLButtonElement
   private scrub = document.getElementById('media-browser-scrub') as HTMLInputElement
   private shuffle = document.getElementById('media-browser-shuffle') as HTMLButtonElement
+  private shuffleSource = document.getElementById('media-browser-shuffle-source') as HTMLButtonElement
+  private shuffleContinue = document.getElementById('media-browser-shuffle-continue') as HTMLButtonElement
   private shuffling = false
+  private matureShuffle = false
+  private continuousShuffle = true
+  private shuffledTrack?: { library: string; item: string }
+  private shuffleHistory: string[] = []
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
   private libraries: Library[] = []
@@ -121,6 +131,14 @@ export class MediaBrowser {
     this.stop.addEventListener('click', () => this.stopPlaying())
     this.scrub.addEventListener('change', () => this.seekFraction(this.scrub.valueAsNumber / 1000))
     this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
+    this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
+    this.shuffleContinue.addEventListener('click', () => this.toggleShuffleContinue())
+    panel.onPrivateAudioEnd(() => {
+      const now = panel.privateNow()
+      if (!this.matchesShuffle(now) || now?.library !== this.audioLibrary()?.id || !this.continuousShuffle || !this.canShuffle()) return false
+      void this.shufflePlay()
+      return true
+    })
     if ('IntersectionObserver' in window) this.observer = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
         const img = entry.target as HTMLImageElement
@@ -141,7 +159,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.playEpoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -366,6 +384,19 @@ export class MediaBrowser {
     return rows
   }
 
+  // The top level of a surface: Recent, then every library shared with you.
+  private shelfRows(): SurfaceRow[] {
+    const words: Record<string, string> = { video: 'video', audio: 'music', image: 'photos', model: '3D' }
+    return [
+      { label: 'Recent', detail: 'last opened', kind: 'folder', hue: posterHue('recent'),
+        open: () => { this.epoch++; this.view = { recent: true }; this.render() } },
+      ...this.libraries.map(library => ({
+        label: library.label, detail: library.kinds.map(kind => words[kind]).filter(Boolean).join(' · '),
+        kind: 'folder' as const, hue: posterHue(library.id), open: () => void this.openLibrary(library),
+      })),
+    ]
+  }
+
   tabletSnapshot(): LibraryTabletState {
     const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
     return { ...state, rows: state.rows.map(({ label, detail, kind }) => ({ label, detail, kind })) }
@@ -382,38 +413,44 @@ export class MediaBrowser {
   private surfaceSnapshot(pager: Pager, size: number): WallState {
     const available = !this.launcher.disabled
     if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0 }
-    const rows = available ? this.tabletRows() : []
+    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0; pager.shelves = false }
+    const shelves = pager.shelves || !this.view
+    const rows = !available ? [] : shelves ? this.shelfRows() : this.tabletRows()
     const pages = Math.max(1, Math.ceil(rows.length / size))
     pager.page = Math.min(pager.page, pages - 1)
     const view = this.view
-    const trail = view && 'library' in view ? view.trail : []
+    const trail = !shelves && view && 'library' in view ? view.trail : []
     const model = this.models?.shown
     const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
     return {
       available,
-      library: !available ? 'Join a private room' : !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
+      library: !available ? 'Join a private room' : shelves || !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
       path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
       status: this.status.textContent ?? '',
       rows: rows.slice(pager.page * size, (pager.page + 1) * size),
-      page: pager.page, pages, up: trail.length > 1, libraries: this.libraries.length,
+      page: pager.page, pages, up: !shelves && !!view, top: !shelves && !!view && trail.length < 2, libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
-      transport, shuffle: this.canShuffle(),
+      transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
+      shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
     }
   }
 
   private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
     if (this.launcher.disabled) return
     const view = this.view
+    const shelves = pager.shelves || !view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
+      pager.shelves = false
       const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
       const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
       const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
       if (next === 'recent') { this.epoch++; this.view = { recent: true }; this.render() }
       else if (next) void this.openLibrary(next)
     } else if (action === 'lib-up') {
-      if (!view || !('library' in view) || view.trail.length < 2) return
+      if (shelves || !view) return
+      // Up from a library's top folder, or from Recent, shows the list of libraries.
+      if (!('library' in view) || view.trail.length < 2) { pager.shelves = true; pager.page = 0; return }
       if (view.trail.some(crumb => !crumb.id)) void this.openLibrary(view.library)
       else void this.openFolder(view.library, view.trail.slice(0, -1))
     } else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
@@ -423,7 +460,13 @@ export class MediaBrowser {
     else if (action === 'lib-toggle') this.transport('toggle')
     else if (action === 'lib-next') this.transport('next')
     else if (action === 'lib-shuffle') void this.shufflePlay()
-    else if (typeof action === 'number') this.tabletRows()[pager.page * size + action]?.open()
+    else if (action === 'lib-shuffle-source') this.toggleShuffleSource()
+    else if (action === 'lib-shuffle-continue') this.toggleShuffleContinue()
+    else if (typeof action === 'number') {
+      const row = (shelves ? this.shelfRows() : this.tabletRows())[pager.page * size + action]
+      if (shelves) pager.shelves = false
+      row?.open()
+    }
   }
 
   /** The in-room jukebox: what music is playing and its transport. */
@@ -625,11 +668,28 @@ export class MediaBrowser {
     return this.imageTile(row.libraryId, { id: row.itemId, name: row.name, bytes: 0 }, [row.itemId])
   }
 
+  // Use the provisioner's explicit library IDs, not the current folder,
+  // user-editable labels, or an arbitrary catalog that happens to include audio.
+  private hasMatureShuffle() { return this.libraries.some(row => row.id === MATURE_MUSIC && row.kinds.includes('audio')) }
+
   private audioLibrary() {
-    const view = this.view
-    return view && 'library' in view && view.library.kinds.includes('audio') ? view.library
-      : this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ??
-        this.libraries.find(row => row.kinds.includes('audio'))
+    const id = this.matureShuffle && this.hasMatureShuffle() ? MATURE_MUSIC : GENERAL_MUSIC
+    return this.libraries.find(row => row.id === id && row.kinds.includes('audio'))
+  }
+
+  private resetShuffle() { this.shuffledTrack = undefined; this.shuffleHistory = [] }
+
+  private toggleShuffleSource() {
+    if (!this.hasMatureShuffle() || this.shuffling) return
+    this.matureShuffle = !this.matureShuffle
+    this.shuffleHistory = []
+    this.renderNow()
+  }
+
+  private toggleShuffleContinue() { this.continuousShuffle = !this.continuousShuffle; this.renderNow() }
+
+  private matchesShuffle(now: ReturnType<SharedMediaPanel['privateNow']>) {
+    return now?.kind === 'audio' && now.library === this.shuffledTrack?.library && now.item === this.shuffledTrack.item
   }
 
   private canShuffle() { return !this.shuffling && this.panel.canBrowse() && !!this.audioLibrary() }
@@ -637,43 +697,47 @@ export class MediaBrowser {
   private async shufflePlay() {
     const library = this.audioLibrary()
     if (!library || !this.canShuffle()) return
-    const view = this.view
-    const relevant = view && 'library' in view && view.library.id === library.id ? view : undefined
+    const now = this.panel.privateNow()
+    const exclude = now?.kind === 'audio' && now.library === library.id ? now.item : undefined
     const epoch = ++this.playEpoch
     this.shuffling = true
     this.renderNow()
     try {
-      const params = new URLSearchParams({ kind: 'audio', limit: '1' })
-      const folder = relevant?.trail.at(-1)?.id
-      if (folder) { params.set('folderId', folder); params.set('recursive', 'true') }
-      if (relevant?.query) params.set('query', relevant.query)
       const path = '/media/libraries/' + library.id + '/items?'
+      const params = new URLSearchParams({ kind: 'audio', limit: '1' })
       const first = await this.get(path + params)
       if (epoch !== this.playEpoch) return
       if (!Number.isSafeInteger(first.total) || first.total < 1 || !opaque.test(first.revision))
-        { this.say('No tracks to shuffle in this selection.'); return }
-      // Start anywhere in the complete authorized result, not just its first page.
-      // Then shuffle one bounded window for the consecutive tracks.
-      const pick = Math.floor(Math.random() * first.total)
-      const start = Math.floor(pick / PAGE) * PAGE
+        { this.say('No tracks to shuffle in this library.'); return }
       params.set('revision', first.revision)
-      params.set('limit', String(PAGE))
-      params.set('offset', String(start))
-      const result = await this.get(path + params)
+      const at = async (offset: number) => {
+        if (!offset) return first.items?.[0]
+        params.set('offset', String(offset))
+        return (await this.get(path + params)).items?.[0]
+      }
+      const pick = Math.floor(Math.random() * first.total)
+      let raw = await at(pick)
+      if (raw?.id === exclude && first.total > 1) {
+        const alternate = Math.floor(Math.random() * (first.total - 1))
+        raw = await at(alternate < pick ? alternate : alternate + 1)
+      }
       if (epoch !== this.playEpoch || !this.panel.canBrowse()) return
+      if (raw?.id === exclude) { this.say('No other track in this library.'); return }
       const items: Item[] = []
-      const raw: Item[] = Array.isArray(result.items) ? result.items.slice(0, PAGE) : []
-      for (const item of raw) if (item?.kind === 'audio') this.accept(item, items)
-      const chosen = items.find(item => item.id === raw[pick - start]?.id)
-      if (!chosen) { this.say('No tracks to shuffle in this selection.'); return }
-      const queue = [chosen, ...shuffleTracks(items.filter(item => item.id !== chosen.id))]
-      await this.play(library.id, 'audio', chosen.id, chosen.name, queue.map(item => item.id), false)
+      if (raw?.kind === 'audio') this.accept(raw, items)
+      const chosen = items[0]
+      if (!chosen) { this.say('No tracks to shuffle in this library.'); return }
+      this.shuffleHistory = [...(this.matchesShuffle(now) && now?.library === library.id ? this.shuffleHistory : []),
+        ...(exclude ? [exclude] : [])].slice(-30)
+      this.shuffledTrack = { library: library.id, item: chosen.id }
+      await this.play(library.id, 'audio', chosen.id, chosen.name, [chosen.id], false, true)
     } catch {
       if (epoch === this.playEpoch) this.say('Could not shuffle these tracks. Try again.')
     } finally { this.shuffling = false; this.renderNow() }
   }
 
   private stopPlaying() {
+    this.resetShuffle()
     this.playEpoch++
     if (this.panel.privateNow()) this.panel.closePrivate()
     else this.models?.close()
@@ -693,14 +757,15 @@ export class MediaBrowser {
     const position = this.panel.privatePosition()
     const timed = now.kind !== 'image' && Number.isFinite(position.duration) && position.duration > 0
     return { kind: now.kind, running: now.running,
-      previous: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? now.index > 0 : timed,
-      next: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? now.index < now.count - 1 : timed,
+      previous: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? (this.matchesShuffle(now) ? this.shuffleHistory.length > 0 || position.seconds > 3 : now.index > 0) : timed,
+      next: now.kind === 'image' ? now.count > 1 : now.kind === 'audio' ? (this.matchesShuffle(now) ? this.canShuffle() : now.index < now.count - 1) : timed,
       toggle: now.kind !== 'image' || now.count > 1,
       position: timed && Number.isFinite(position.seconds) ? Math.floor(position.seconds) : 0,
       duration: timed ? position.duration : 0 }
   }
 
-  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true) {
+  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true, shuffled = false) {
+    if (!shuffled) this.resetShuffle()
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
     if (this.panel.privateNow()) this.panel.closePrivate()
@@ -720,7 +785,20 @@ export class MediaBrowser {
     const now = this.panel.privateNow()
     if (!now) return
     if (now.kind === 'image') this.panel.activate(action === 'previous' ? 'slide-previous' : action === 'next' ? 'slide-next' : 'slide-auto')
-    else if (now.kind === 'audio' && action !== 'toggle') void this.panel.stepTrack(action === 'previous' ? -1 : 1)
+    else if (now.kind === 'audio' && action !== 'toggle') {
+      if (!this.matchesShuffle(now)) void this.panel.stepTrack(action === 'previous' ? -1 : 1)
+      else if (action === 'next') void this.shufflePlay()
+      else if (!this.shuffling && this.panel.canBrowse()) {
+        const previous = this.shuffleHistory.pop()
+        if (this.panel.privatePosition().seconds > 3 || !previous) {
+          if (previous) this.shuffleHistory.push(previous)
+          this.panel.seekPrivate(0)
+        } else {
+          this.shuffledTrack = { library: now.library, item: previous }
+          void this.play(now.library, 'audio', previous, this.names.get(previous) ?? '', [previous], false, true)
+        }
+      }
+    }
     else {
       const video = document.getElementById('shared-media-video') as HTMLVideoElement
       if (action === 'toggle') this.panel.activate(video.paused ? 'play' : 'pause')
@@ -734,6 +812,13 @@ export class MediaBrowser {
     const model = this.models?.shown
     const transport = this.transportState()
     this.shuffle.disabled = !this.canShuffle()
+    this.shuffleSource.hidden = !this.hasMatureShuffle()
+    this.shuffleSource.disabled = this.shuffling
+    this.shuffleSource.textContent = this.matureShuffle ? 'Mature audio' : 'Music only'
+    this.shuffleSource.setAttribute('aria-pressed', String(this.matureShuffle))
+    this.shuffleContinue.hidden = !this.audioLibrary()
+    this.shuffleContinue.setAttribute('aria-pressed', String(this.continuousShuffle))
+    this.shuffleContinue.textContent = this.continuousShuffle ? 'Auto-next on' : 'Auto-next off'
     this.scrub.hidden = !transport?.duration
     this.scrub.disabled = this.scrub.hidden
     if (transport?.duration && document.activeElement !== this.scrub)
@@ -769,12 +854,12 @@ export class MediaBrowser {
       const position = this.panel.privatePosition()
       this.nowDetail.textContent = timeLabel(position.seconds) + ' / ' + timeLabel(position.duration) + (title.detail ? ' · ' + title.detail : '') +
         (position.converted ? ' · converted' : '') +
-        (now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
+        (this.matchesShuffle(now) ? ' · Shuffle' : now.kind === 'audio' && now.count > 1 ? ' · track ' + (now.index + 1) + ' of ' + now.count : '')
       this.toggle.textContent = video.paused ? 'Play' : 'Pause'
       this.interval.hidden = true
       if (now.kind === 'audio') {
         this.prev.textContent = '⏮ Prev'; this.next.textContent = 'Next ⏭'
-        this.prev.disabled = now.index < 1; this.next.disabled = now.index >= now.count - 1
+        this.prev.disabled = !transport?.previous; this.next.disabled = !transport?.next
       } else {
         this.prev.textContent = '⟲ 15s'; this.next.textContent = '15s ⟳'
         this.prev.disabled = this.next.disabled = false

@@ -14,12 +14,15 @@ import { parsePoseUpdate } from '../../packages/scene-protocol/presence.ts'
 import { InteractionLeases, moveTarget } from '../../packages/scene-protocol/interactions.ts'
 import { characterStep } from '../../packages/scene-protocol/character-navigation.ts'
 import { roomRole } from '../../packages/scene-protocol/index.ts'
+import { parseSky } from '../../packages/scene-protocol/sky.ts'
 import type { PlayerPose } from '../../packages/scene-protocol/presence.ts'
 import { parsePlayerAppearance, parseAvatarAccount, parseAvatarUpdate } from '../../packages/scene-protocol/player-appearance.ts'
 import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
 import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
+import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
+import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
@@ -36,6 +39,10 @@ import type { MediaCommand } from '../../packages/scene-protocol/media.ts'
 import { SprintRuns } from './sprint-runs.ts'
 import { SprintBests } from './sprint-bests.ts'
 import { SprintLeaderboard } from './sprint-leaderboard.ts'
+import { DesktopHub, DesktopRefusal } from './desktop.ts'
+import type { DesktopConnection, DesktopHost } from './desktop.ts'
+import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
+import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -55,10 +62,17 @@ type Options = {
   sprintNow?: () => number
   // Who may watch the room an admin gets on first sign-in (from the media config).
   defaultRoomViewers?: readonly number[]
+  // Virtual PC desktop (t-096): capture and input on this machine, and the
+  // trusted origins it may be opened from (a subset of `origins`; a public
+  // reverse-proxy name is left out, so the desktop stays on the tailnet).
+  desktop?: DesktopHost
+  desktopOrigins?: readonly string[]
+  // How long the desktop owner may be missing from their room before it ends.
+  desktopGraceMs?: number
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { origin: string; desktopWatch?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -141,6 +155,31 @@ export function createRoomService(options: Options) {
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
+  // Virtual PC desktop. Its own tickets and sockets: video never rides the room socket.
+  type DesktopSession = { actor: Principal; bearer: string; roomId: string; role: 'owner' | 'viewer'; until: number }
+  type DesktopSocket = { socket: WebSocket; alive: boolean; checking: boolean; session?: DesktopSession; conn?: DesktopConnection }
+  const desktopOrigins = new Set((options.desktopOrigins ?? []).filter(value => origins.has(value)))
+  const desktopGraceMs = options.desktopGraceMs ?? 45_000
+  const desktopTickets = new Map<string, DesktopSession>()
+  const desktopSockets = new Set<DesktopSocket>()
+  let desktopOwnerMissing = 0
+  const desktop = options.desktop && desktopOrigins.size
+    ? new DesktopHub(options.desktop, roomId => { for (const peer of roomPeers(roomId)) if (peer.desktopWatch) send(peer, desktopNotice(peer)) })
+    : undefined
+  function desktopNotice(peer: Peer): DesktopShareNotice {
+    const roomId = peer.session!.roomId
+    const available = !!desktop && desktopOrigins.has(peer.origin)
+    return { type: 'desktop-share', roomId, available, canHost: available && peer.session!.actor.admin,
+      sharing: available && desktop!.sharedWith(roomId) }
+  }
+  function desktopDrop(record: DesktopSocket, reason: 'denied' | 'owner-left') {
+    if (record.conn) {
+      if (record.conn.role === 'owner' && reason === 'owner-left') desktop?.endOwner('owner-left')
+      else { desktop?.leave(record.conn); record.conn.send({ type: 'desktop-ended', reason }) }
+    }
+    record.conn = undefined
+    record.socket.close(1008, 'Desktop session ended')
+  }
 
   function store(session: Session) {
     return new SceneStore(options.root, (actor, ref) =>
@@ -466,6 +505,7 @@ export function createRoomService(options: Options) {
   }
   function expireTickets() {
     for (const [token, s] of tickets) if (s.until <= Date.now()) tickets.delete(token)
+    for (const [token, s] of desktopTickets) if (s.until <= Date.now()) desktopTickets.delete(token)
   }
   async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = req.url ?? ''
@@ -509,6 +549,86 @@ export function createRoomService(options: Options) {
           account = await options.identity.saveAvatarAccount!(bearer, update)
         } else return fail('invalid', 'Unknown avatar action')
         respond(res, 200, parseAvatarAccount(account))
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
+    // The sisters' shared looks (owner dresses them; Kind Robots decides who
+    // sees Sabrina). Same caller, limits and error mapping as /account/avatar.
+    if (url === '/account/companions' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          if (!options.identity.companionAvatars) fail('unavailable', 'Companion looks unavailable')
+          respond(res, 200, { companions: parseCompanionList(await options.identity.companionAvatars!(bearer)) })
+        } else if (body?.action === 'save') {
+          const command = exact(body, ['action', 'slug', 'update'])
+          let save: ReturnType<typeof parseCompanionSave>
+          try { save = parseCompanionSave({ slug: command.slug, update: command.update }) }
+          catch { return fail('invalid', 'Invalid companion update') }
+          if (!options.identity.saveCompanionAvatar) fail('unavailable', 'Companion looks unavailable')
+          const saved = parseCompanionAccount(await options.identity.saveCompanionAvatar!(bearer, save.slug, save.update))
+          if (saved.slug !== save.slug) fail('unavailable', 'Companion receipt mismatch')
+          respond(res, 200, saved)
+        } else return fail('invalid', 'Unknown companion action')
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
+    // The owner's Serendipity test walkthrough: saved answers, the step they
+    // are on, and (on their own press) the results issue. Kind Robots decides
+    // who the owner is and keeps the answers; this only relays validated data.
+    if (url === '/account/walkthrough' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        const identity = options.identity
+        if (!identity.walkthrough || !identity.saveWalkthroughAnswer || !identity.setWalkthroughStage || !identity.sendWalkthroughReport)
+          throw new AvatarAccountError('unavailable')
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, parseWalkState(await identity.walkthrough(bearer)))
+        } else if (body?.action === 'answer') {
+          const command = exact(body, ['action', 'answer'])
+          let answer: ReturnType<typeof parseWalkAnswerInput>
+          try { answer = parseWalkAnswerInput(command.answer) }
+          catch { return fail('invalid', 'Invalid walkthrough answer') }
+          respond(res, 200, parseWalkAnswer(await identity.saveWalkthroughAnswer(bearer, answer)))
+        } else if (body?.action === 'stage') {
+          const command = exact(body, ['action', 'stage'])
+          let stage: ReturnType<typeof parseWalkStageInput>
+          try { stage = parseWalkStageInput(command.stage) }
+          catch { return fail('invalid', 'Invalid walkthrough step') }
+          respond(res, 200, { stage: parseWalkStage(await identity.setWalkthroughStage(bearer, stage)) })
+        } else if (body?.action === 'report') {
+          const command = exact(body, ['action', 'total'])
+          let total: number
+          try { total = parseWalkTotal(command.total) }
+          catch { return fail('invalid', 'Invalid walkthrough total') }
+          respond(res, 200, parseWalkReport(await identity.sendWalkthroughReport(bearer, total)))
+        } else return fail('invalid', 'Unknown walkthrough action')
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
@@ -697,7 +817,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -942,6 +1062,23 @@ export function createRoomService(options: Options) {
         respond(res, 200, { destination: 'art-sorter' })
         return
       }
+      if (match![2] === 'desktop-ticket') {
+        // Virtual PC desktop: room access was just verified above. Control is
+        // for a freshly confirmed Kind Robots admin; anyone else in the room
+        // may only watch, and only while the owner is sharing with this room.
+        if (!desktop || !desktopOrigins.has(origin)) fail('forbidden', 'Desktop unavailable from this address')
+        const fresh = await authenticate(bearer)
+        if (fresh.id !== actor.id) fail('forbidden', 'Identity changed')
+        const role = actor.admin && fresh.admin && !desktop!.heldByOther(actor.id) ? 'owner' as const : 'viewer' as const
+        if (role === 'viewer' && !desktop!.sharedWith(roomId)) fail(fresh.admin ? 'conflict' : 'forbidden', 'Desktop not shared with this room')
+        expireTickets()
+        if (desktopTickets.size >= 64) { respond(res, 503, { error: 'busy' }); return }
+        const ticket = randomBytes(32).toString('base64url')
+        const until = Date.now() + ticketMs
+        desktopTickets.set(ticket, { actor: fresh, bearer, roomId, role, until })
+        respond(res, 200, { ticket, role, expiresAt: until })
+        return
+      }
       // Read only the authenticated account after room access has been verified.
       // A missing/failed profile never blocks joining or leaks private fields.
       session.appearance = await readAppearance(bearer)
@@ -960,15 +1097,81 @@ export function createRoomService(options: Options) {
   server.requestTimeout = 20_000
   server.headersTimeout = 10_000
   const wss = new WebSocketServer({ noServer: true, maxPayload: LIMIT, perMessageDeflate: false })
+  // Desktop sockets carry small JSON commands in and video out.
+  const dwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   server.on('upgrade', (req, socket, head) => {
+    if (!closing && desktop && req.url === '/desktop' && req.headers.origin && desktopOrigins.has(req.headers.origin) && desktopSockets.size < 32) {
+      dwss.handleUpgrade(req, socket, head, ws => dwss.emit('connection', ws, req))
+      return
+    }
     if (closing || req.url !== '/socket' || !req.headers.origin ||
         !origins.has(req.headers.origin) || peers.size >= 128) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return
     }
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req))
   })
-  wss.on('connection', socket => {
-    const peer: Peer = { id: randomBytes(16).toString('hex'), subscribed: false, lastPoseAt: 0, lastChatAt: 0, socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
+  dwss.on('connection', (socket: WebSocket) => {
+    const record: DesktopSocket = { socket, alive: true, checking: false }
+    desktopSockets.add(record)
+    let joining = false
+    const joinTimeout = setTimeout(() => { if (!record.conn) socket.close(1008, 'Ticket required') }, 5000)
+    const tell = (message: unknown) => {
+      if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 8 * LIMIT) socket.send(JSON.stringify(message))
+    }
+    socket.on('pong', () => { record.alive = true })
+    socket.on('error', () => socket.terminate())
+    socket.on('close', () => {
+      clearTimeout(joinTimeout)
+      desktopSockets.delete(record)
+      if (record.conn) desktop!.leave(record.conn)
+      record.conn = undefined
+    })
+    socket.on('message', async (raw, binary) => {
+      if (binary || (raw as Buffer).length > 4096) { socket.close(1008, 'Invalid'); return }
+      let message: unknown
+      try { message = JSON.parse(raw.toString()) } catch { socket.close(1008, 'Invalid'); return }
+      if (!record.conn) {
+        if (joining) return
+        joining = true
+        try {
+          const join = exact(message, ['type', 'ticket'])
+          if (join.type !== 'desktop-join' || typeof join.ticket !== 'string') fail('forbidden', 'Ticket required')
+          const session = desktopTickets.get(join.ticket)
+          desktopTickets.delete(join.ticket) // single use
+          if (!session || session.until <= Date.now()) fail('forbidden', 'Ticket expired or consumed')
+          const admitted = session!
+          const actor = await authenticate(admitted.bearer)
+          if (actor.id !== admitted.actor.id || (admitted.role === 'owner' && !actor.admin)) fail('forbidden', 'Desktop access changed')
+          await store({ ...admitted, until: Date.now() + sessionMs }).read(admitted.roomId, actor.id)
+          if (socket.readyState !== WebSocket.OPEN) return
+          const conn: DesktopConnection = { id: randomBytes(16).toString('hex'), actorId: actor.id, roomId: admitted.roomId, role: admitted.role,
+            send: tell, buffered: () => socket.bufferedAmount, close: () => socket.close(1000, 'Desktop ended'),
+            sendFrame: frame => { if (socket.readyState === WebSocket.OPEN) socket.send(frame, { binary: true }) } }
+          record.conn = conn
+          record.session = admitted
+          try { await desktop!.admit(conn) }
+          catch (error) { if (record.conn === conn) record.conn = undefined; throw error }
+          clearTimeout(joinTimeout)
+        } catch (error) {
+          tell({ type: 'desktop-error', code: error instanceof DesktopRefusal ? error.code : publicCode(error) === 'unavailable' ? 'unavailable' : 'forbidden' })
+          socket.close(1008, 'Desktop refused')
+        }
+        return
+      }
+      try {
+        const command = parseDesktopCommand(message)
+        try { desktop!.command(record.conn, command) }
+        catch (error) {
+          if (!(error instanceof DesktopRefusal)) throw error
+          // An input flood ends the connection; other refusals are reported.
+          if (error.code === 'conflict' && isDesktopInput(command)) socket.close(1008, 'Too much input')
+          else tell({ type: 'desktop-error', code: error.code })
+        }
+      } catch { tell({ type: 'desktop-error', code: 'invalid' }) }
+    })
+  })
+  wss.on('connection', (socket: WebSocket, req: IncomingMessage) => {
+    const peer: Peer = { origin: req.headers.origin ?? '', id: randomBytes(16).toString('hex'), subscribed: false, lastPoseAt: 0, lastChatAt: 0, socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
     peers.add(peer)
     const joinTimeout = setTimeout(() => { if (!peer.session) drop(peer) }, 5000)
     socket.on('pong', () => { peer.alive = true })
@@ -1006,6 +1209,7 @@ export function createRoomService(options: Options) {
       let chatCommand = false
       let sharedMediaCommand = false
       let privateVoiceCommand = false
+      let skyCommand = false
       try {
         const message = JSON.parse(raw.toString())
         if (!peer.session) {
@@ -1044,6 +1248,10 @@ export function createRoomService(options: Options) {
         const session = peer.session
         await serialize(session.roomId, async () => {
           if (peer.closed) return
+          // A socket session lasts five minutes, then the client reconnects with
+          // a fresh ticket. Close it like the heartbeat does, never answer with
+          // "forbidden", which the client must read as access withdrawn.
+          if (session.until <= Date.now()) { drop(peer); return }
           const db = await refresh(session)
           if (session.preview) {
             // Only explicit read-only resync is supported. No pose, chat,
@@ -1060,6 +1268,7 @@ export function createRoomService(options: Options) {
           chatCommand = message?.type === 'chat-send'
           sharedMediaCommand = typeof message?.type === 'string' && message.type.startsWith('media-')
           privateVoiceCommand = typeof message?.type === 'string' && message.type.startsWith('voice-')
+          skyCommand = message?.type === 'sky'
           if (privateVoiceCommand) {
             let command: VoiceCommand
             try { command = parseVoiceCommand(message) } catch { return fail('invalid', 'Invalid voice command') }
@@ -1088,6 +1297,11 @@ export function createRoomService(options: Options) {
               send(peer, frame)
               send(peer, { type: 'chat-ack', nonce: command.nonce })
             }
+          } else if (message?.type === 'desktop-watch') {
+            // Opt in to notices about the virtual PC desktop for this room.
+            exact(message, ['type'])
+            peer.desktopWatch = true
+            send(peer, desktopNotice(peer))
           } else if (message?.type === 'sync') {
             exact(message, ['type'])
             snapshot(peer, await db.read(session.roomId, session.actor.id), 'snapshot', true)
@@ -1103,6 +1317,20 @@ export function createRoomService(options: Options) {
           } else if (message?.type === 'restore') {
             const cmd = exact(message, ['type', 'revision', 'baseRevision'])
             await db.restore(session.roomId, cmd.revision, cmd.baseRevision, session.actor.id)
+            leases.invalidate(session.roomId)
+            await distribute(session.roomId)
+          } else if (message?.type === 'sky') {
+            // The room's default sky (t-105): one allowlisted environment field, owner only.
+            // Only the look is stored; each client derives motion and pulses for itself.
+            const cmd = exact(message, ['type', 'baseRevision', 'sky'])
+            if (roomRole(current.access, session.actor.id) !== 'owner') fail('forbidden', 'Only the room owner sets the sky')
+            if (cmd.baseRevision !== current.revision) fail('conflict', 'Revision changed')
+            let sky: ReturnType<typeof parseSky>
+            try { sky = parseSky(cmd.sky) } catch { return fail('invalid', 'Invalid sky') }
+            if (!sky) fail('invalid', 'Unsupported sky version')
+            await db.commit(session.roomId, { baseRevision: current.revision, name: current.name, access: current.access,
+              scene: { ...current.scene, environment: { background: current.scene.environment.background,
+                ambient: current.scene.environment.ambient, sky } } }, session.actor.id)
             leases.invalidate(session.roomId)
             await distribute(session.roomId)
           } else if (message?.type === 'hold') {
@@ -1136,7 +1364,7 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!peer.session) drop(peer)
         else send(peer, { type: 'error', code: error instanceof SyntaxError ? 'invalid' : publicCode(error),
-          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : {}) })
+          ...(interactionCommand ? { scope: 'interaction' } : chatCommand ? { scope: 'chat' } : sharedMediaCommand ? { scope: 'media' } : privateVoiceCommand ? { scope: 'voice' } : skyCommand ? { scope: 'sky' } : {}) })
       } finally { peer.busy = false }
     })
   })
@@ -1191,6 +1419,31 @@ export function createRoomService(options: Options) {
         } catch { drop(peer) }
       }).finally(() => { peer.checking = false })
     }
+    // Desktop sessions are re-checked like room sessions: the account must
+    // still be signed in, still an admin (to control) and still in the room.
+    for (const record of desktopSockets) {
+      if (record.socket.readyState !== WebSocket.OPEN) continue
+      if (!record.alive) { record.socket.terminate(); continue }
+      record.alive = false
+      record.socket.ping()
+      const session = record.session, conn = record.conn
+      if (!session || !conn || record.checking) continue
+      record.checking = true
+      void (async () => {
+        try {
+          const actor = await authenticate(session.bearer)
+          if (actor.id !== session.actor.id || (session.role === 'owner' && !actor.admin)) fail('forbidden', 'Desktop access changed')
+          await store({ ...session, until: Date.now() + sessionMs }).read(session.roomId, actor.id)
+        } catch { if (record.conn === conn) desktopDrop(record, 'denied') }
+      })().finally(() => { record.checking = false })
+    }
+    // The owner's desktop does not outlive their visit to the room.
+    const owner = desktop?.ownerSession()
+    if (!owner || roomPeers(owner.roomId).some(peer => peer.session!.actor.id === owner.actorId)) desktopOwnerMissing = 0
+    else {
+      desktopOwnerMissing ||= Date.now()
+      if (Date.now() - desktopOwnerMissing >= desktopGraceMs) { desktopOwnerMissing = 0; desktop!.endOwner('owner-left') }
+    }
   }, heartbeatMs)
   heartbeat.unref()
   return {
@@ -1205,6 +1458,9 @@ export function createRoomService(options: Options) {
     },
     async close() {
       closing = true
+      desktop?.shutdown()
+      desktopTickets.clear()
+      for (const record of desktopSockets) record.socket.terminate()
       playback?.close()
       sharedMedia.clear()
       sprintRuns.clear()
@@ -1215,7 +1471,9 @@ export function createRoomService(options: Options) {
       tickets.clear()
       for (const peer of peers) { peer.session = undefined; peer.socket.terminate() }
       await new Promise<void>(resolve => wss.close(() => resolve()))
+      await new Promise<void>(resolve => dwss.close(() => resolve()))
       await new Promise<void>(resolve => server.close(() => resolve()))
     },
   }
 }
+

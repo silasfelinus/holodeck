@@ -73,9 +73,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number) {
   const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -198,6 +198,25 @@ test('actual HTTP/WS room lifecycle: auth, two peers, conflicts, revoked ACL, re
     await run.service.close()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('a lapsed socket session closes for a reconnect instead of answering forbidden', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-session-lapse-'))
+  const run = await launch(root, undefined, undefined, undefined, 250)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const peer = await run.connect(await run.ticket(1))
+    await until(() => peer.messages.find(m => m.type === 'snapshot'), 'joined')
+    await new Promise(resolve => setTimeout(resolve, 350))
+    const closed = once(peer.ws, 'close')
+    peer.send({ type: 'sync' })
+    const [code] = await closed
+    assert.equal(code, 1008)
+    assert.equal(peer.messages.some(m => m.type === 'error'), false, 'no forbidden answer that reads as access withdrawn')
+    const again = await run.connect(await run.ticket(1))
+    await until(() => again.messages.find(m => m.type === 'snapshot'), 'a fresh ticket rejoins')
+    again.ws.close()
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
 test('adapter rejects nonhuman credentials, nonfamily users and unimplemented assets', async () => {
@@ -344,6 +363,52 @@ test('movable objects have exclusive leases, collision and durable revision auth
     await new Promise(resolve => setTimeout(resolve, 100))
     owner.send({ ...hold, baseRevision: 2 })
     await until(() => owner.messages.find(m => m.type === 'held' && m.revision === 2), 'disconnect releases')
+  } finally {
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('room sky is an owner-only, validated environment change that every member receives', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-sky-'))
+  let run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const editor = await run.connect(await run.ticket(2))
+    const viewer = await run.connect(await run.ticket(3))
+    for (const peer of [owner, editor, viewer]) await until(() => revision(peer, 1), 'joined')
+    const sky = { version: 1, preset: 'tunnel', seed: 7, reactive: true, intensity: 0.4, follow: { music: true, video: false } }
+    editor.send({ type: 'sky', baseRevision: 1, sky })
+    await until(() => editor.messages.find(m => m.scope === 'sky' && m.code === 'forbidden'), 'editor cannot set the room sky')
+    viewer.send({ type: 'sky', baseRevision: 1, sky })
+    await until(() => viewer.messages.find(m => m.scope === 'sky' && m.code === 'forbidden'), 'viewer cannot set the room sky')
+    owner.send({ type: 'sky', baseRevision: 1, sky: { ...sky, preset: 'lava' } })
+    await until(() => owner.messages.find(m => m.scope === 'sky' && m.code === 'invalid'), 'unknown preset refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky: { version: 2 } })
+    await until(() => owner.messages.filter(m => m.scope === 'sky' && m.code === 'invalid').length >= 2, 'unknown version refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky, extra: true })
+    await until(() => owner.messages.filter(m => m.scope === 'sky' && m.code === 'invalid').length >= 3, 'extra fields refused')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    owner.send({ type: 'sky', baseRevision: 1, sky })
+    const changed = await until(() => revision(viewer, 2), 'viewer receives the new sky')
+    assert.deepEqual(changed.scene.environment, { background: '#123456', ambient: 0.5, sky })
+    assert.deepEqual(changed.scene.objects, [])
+    assert.equal(changed.authoredBy, 1)
+    await until(() => revision(editor, 2), 'editor receives the new sky')
+    owner.send({ type: 'sky', baseRevision: 1, sky: { ...sky, preset: 'day' } })
+    await until(() => owner.messages.find(m => m.scope === 'sky' && m.code === 'conflict'), 'stale revision refused')
+    // The sky survives a restart, and an ordinary commit keeps it.
+    await run.service.close()
+    run = await launch(root)
+    const back = await run.connect(await run.ticket(2))
+    const kept = await until(() => revision(back, 2), 'sky is durable')
+    assert.equal(kept.scene.environment.sky.preset, 'tunnel')
+    back.send({ type: 'commit', edit: edit(kept, 'Renamed') })
+    const renamed = await until(() => revision(back, 3), 'later commit')
+    assert.deepEqual(renamed.scene.environment.sky, sky)
   } finally {
     await run.service.close()
     await rm(root, { recursive: true, force: true })
@@ -829,6 +894,119 @@ test('private avatar account route uses only authenticated account and upstream 
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('companion looks route passes Kind Robots visibility and owner-only CAS through unchanged', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-companions-'))
+  const look = (outfit: string) => ({ body: 'default', skin: '#b08560', hair: '#1d1a24', outfit, gloves: '#2f8f8c' })
+  const names = { serendipity: 'Serendipity', sabrina: 'Sabrina Casanova' } as Record<string, string>
+  const rows = new Map<string, { revision: number; appearance: ReturnType<typeof look> }>()
+  const row = (slug: string) => rows.get(slug) ?? { revision: 0, appearance: look('#6b3fa0') }
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!path.startsWith('/api/holodeck/companion-avatars')) return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    if (actor !== 1 && actor !== 2) return Response.json({ success: false }, { status: 403 })
+    // Actor 1: owner with mature allowed. Actor 2: family, all-ages only.
+    const slugs = actor === 1 ? ['serendipity', 'sabrina'] : ['serendipity']
+    const card = (slug: string) => ({ slug, name: names[slug], editable: actor === 1, version: 1, ...row(slug) })
+    if (init?.method === 'PUT') {
+      const slug = path.split('/').at(-1)!
+      if (!slugs.includes(slug)) return Response.json({ success: false }, { status: 404 })
+      if (actor !== 1) return Response.json({ success: false }, { status: 403 })
+      const update = JSON.parse(String(init.body))
+      if (update.baseRevision !== row(slug).revision) return Response.json({ success: false }, { status: 409 })
+      rows.set(slug, { revision: row(slug).revision + 1, appearance: update.appearance ?? look('#6b3fa0') })
+      return Response.json({ success: true, data: card(slug) })
+    }
+    return Response.json({ success: true, data: slugs.map(card) })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/companions', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const load = { action: 'load' }
+    assert.equal((await post(4, load)).status, 403)
+    assert.equal((await post(1, { ...load, slug: 'sabrina' })).status, 400)
+    const family = await (await post(2, load)).json()
+    assert.deepEqual(family.companions.map((c: { slug: string }) => c.slug), ['serendipity'])
+    assert.equal(family.companions[0].editable, false)
+    const owner = await (await post(1, load)).json()
+    assert.deepEqual(owner.companions.map((c: { slug: string }) => c.slug), ['serendipity', 'sabrina'])
+    const dress = { action: 'save', slug: 'sabrina', update: { baseRevision: 0, appearance: look('#6e1f2e') } }
+    assert.equal((await post(2, dress)).status, 403, 'Sabrina is not listed for this account')
+    assert.equal((await post(2, { ...dress, slug: 'serendipity' })).status, 403, 'only the owner dresses the sisters')
+    assert.equal((await post(1, { ...dress, slug: 'nobody' })).status, 400)
+    const saved = await post(1, dress)
+    assert.equal(saved.status, 200)
+    assert.equal((await saved.json()).appearance.outfit, '#6e1f2e')
+    assert.equal((await post(1, dress)).status, 409)
+    const after = await (await post(1, load)).json()
+    assert.equal(after.companions[1].revision, 1)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('walkthrough route relays the owner\'s answers, step and results request, and nobody else\'s', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-walkthrough-'))
+  const rows: Record<string, unknown>[] = []
+  let stage: Record<string, unknown> | null = null
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!path.startsWith('/api/holodeck/walkthrough')) return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    // Actor 1 is the owner; Kind Robots refuses everyone else.
+    if (actor !== 1) return Response.json({ success: false }, { status: 403 })
+    const body = init?.body ? JSON.parse(String(init.body)) : null
+    if (path.endsWith('/answers')) {
+      const { walkthrough: _id, ...answer } = body
+      const saved = { ...answer, answeredAt: '2026-12-20T05:00:00.000Z' }
+      rows.push(saved)
+      return Response.json({ success: true, data: saved })
+    }
+    if (path.endsWith('/stage')) {
+      const { walkthrough: _id, ...rest } = body
+      stage = rest.stepId === null ? null : { ...rest, at: '2026-12-20T05:00:01.000Z' }
+      return Response.json({ success: true, data: stage })
+    }
+    if (path.endsWith('/report')) return rows.length
+      ? Response.json({ success: true, data: { number: 9, url: 'https://github.com/silasfelinus/kind_robots/issues/9' } })
+      : Response.json({ success: false }, { status: 400 })
+    const latest = new Map(rows.map(row => [row.stepId, row]))
+    return Response.json({ success: true, data: { walkthrough: 'serendipity-unlocks', version: 1, answers: [...latest.values()], stage } })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/walkthrough', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const answer = { walkthrough: 'serendipity-unlocks', scriptVersion: 1, stepId: 'room-joined', title: 'Signed in and in your room',
+      verdict: 'pass', choice: null, note: null, device: 'xr', build: 'abc1234' }
+    assert.equal((await post(2, { action: 'load' })).status, 403, 'a family account is not the owner')
+    assert.equal((await post(2, { action: 'answer', answer })).status, 403)
+    assert.deepEqual((await (await post(1, { action: 'load' })).json()).answers, [])
+    assert.equal((await post(1, { action: 'report', total: 26 })).status, 400, 'nothing to send yet')
+    assert.equal((await post(1, { action: 'answer', answer: { ...answer, verdict: 'maybe' } })).status, 400)
+    assert.equal((await post(1, { action: 'answer', answer, extra: true })).status, 400)
+    const saved = await post(1, { action: 'answer', answer })
+    assert.equal(saved.status, 200)
+    assert.equal((await saved.json()).verdict, 'pass')
+    const step = { walkthrough: 'serendipity-unlocks', stepId: 'sabrina-voice', title: 'Sabrina', instruction: 'Listen.', panel: 'voices', mode: 'mature', voice: true }
+    assert.equal((await post(1, { action: 'stage', stage: { ...step, panel: 'admin' } })).status, 400)
+    assert.equal((await (await post(1, { action: 'stage', stage: step })).json()).stage.panel, 'voices')
+    const state = await (await post(1, { action: 'load' })).json()
+    assert.deepEqual(state.answers.map((row: { stepId: string }) => row.stepId), ['room-joined'])
+    assert.equal(state.stage.stepId, 'sabrina-voice')
+    assert.equal((await (await post(1, { action: 'stage', stage: { walkthrough: 'serendipity-unlocks', stepId: null } })).json()).stage, null)
+    assert.equal((await (await post(1, { action: 'report', total: 26 })).json()).number, 9)
+    assert.equal((await post(1, { action: 'report', total: 0 })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('art collection metadata is private to authorized room requests and revision scoped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
   const run = await launch(root)
@@ -910,3 +1088,131 @@ test('admin tablet mesh catalog persists a pinned prop; family can view but not 
     } finally { viewer.ws.close() }
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
+
+test('virtual desktop: admin-only tickets on the tailnet origin, explicit view-only sharing, and it ends when the owner leaves', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-desktop-'))
+  const open = 'https://public.example.test'
+  const sent: string[] = []
+  const captures: { events: any; stopped: boolean }[] = []
+  const desktop = {
+    source: { start(_monitor: unknown, events: any) { const capture = { events, stopped: false }; captures.push(capture); return { stop() { capture.stopped = true } } } },
+    input: { async layout() { return { virtual: { x: 0, y: 0, width: 1920, height: 1080 }, monitors: [{ x: 0, y: 0, width: 1920, height: 1080, primary: true }] } },
+      ready: () => true, move(x: number, y: number) { sent.push('move ' + x + ' ' + y) }, button() { sent.push('button') }, wheel() {}, key() { sent.push('key') },
+      text(text: string) { sent.push('text ' + text) }, releaseAll() {}, close() {} },
+  }
+  const service = createRoomService({ root, origins: [origin, open], identity: kindRobotsAdapter('https://kr.example.test', mockFetch),
+    heartbeatMs: 100, desktop, desktopOrigins: [origin, 'https://not-trusted.example.test'], desktopGraceMs: 300 })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const post = (path: string, actor: number, from = origin, body: unknown = {}) => fetch(base + path, { method: 'POST',
+    headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  async function socket(path: string, join: unknown, from = origin) {
+    const ws = new WebSocket(base.replace('http:', 'ws:') + path, { origin: from })
+    const messages: any[] = [], frames: Buffer[] = []
+    ws.on('message', (raw, binary) => { if (binary) frames.push(raw as Buffer); else messages.push(JSON.parse(raw.toString())) })
+    ws.on('error', () => {})
+    await once(ws, 'open')
+    ws.send(JSON.stringify(join))
+    return { ws, messages, frames, send: (value: unknown) => ws.send(JSON.stringify(value)),
+      last: (type: string) => messages.filter(m => m.type === type).at(-1) }
+  }
+  const path = '/rooms/' + ROOM + '/desktop-ticket'
+  try {
+    assert.equal((await post('/rooms', 1, origin, draft())).status, 201)
+    // Reachable only from the desktop's own origin; view tickets only while shared; members only.
+    assert.equal((await post(path, 1, open)).status, 403)
+    assert.equal((await post(path, 2)).status, 403)
+    assert.equal((await post(path, 4)).status, 403)
+    assert.equal((await post(path, 1, origin, { monitor: 0 })).status, 400)
+    const refused = new WebSocket(base.replace('http:', 'ws:') + '/desktop', { origin: open })
+    refused.on('error', () => {})
+    const [, refusal] = await once(refused, 'unexpected-response')
+    assert.equal(refusal.statusCode, 403)
+    const room1 = await socket('/socket', { type: 'join', ticket: (await (await post('/rooms/' + ROOM + '/ticket', 1)).json()).ticket })
+    const room2 = await socket('/socket', { type: 'join', ticket: (await (await post('/rooms/' + ROOM + '/ticket', 2)).json()).ticket })
+    await until(() => room1.last('snapshot') && room2.last('snapshot'), 'room joins')
+    room1.send({ type: 'desktop-watch' }); room2.send({ type: 'desktop-watch' })
+    assert.deepEqual(await until(() => room1.last('desktop-share'), 'owner notice'), { type: 'desktop-share', roomId: ROOM, available: true, canHost: true, sharing: false })
+    assert.deepEqual(await until(() => room2.last('desktop-share'), 'member notice'), { type: 'desktop-share', roomId: ROOM, available: true, canHost: false, sharing: false })
+
+    const grant = await (await post(path, 1)).json()
+    assert.equal(grant.role, 'owner')
+    const owner = await socket('/desktop', { type: 'desktop-join', ticket: grant.ticket })
+    const state = await until(() => owner.last('desktop-state'), 'owner state')
+    assert.deepEqual([state.role, state.running, state.sharing, state.monitors], ['owner', false, false, [{ width: 1920, height: 1080, primary: true }]])
+    const replay = await socket('/desktop', { type: 'desktop-join', ticket: grant.ticket })
+    await once(replay.ws, 'close')
+    assert.deepEqual(replay.last('desktop-error'), { type: 'desktop-error', code: 'forbidden' })
+    owner.send({ type: 'launch', program: 'calc.exe' })
+    assert.deepEqual(await until(() => owner.last('desktop-error'), 'invalid command'), { type: 'desktop-error', code: 'invalid' })
+    assert.equal(captures.length, 0)
+
+    owner.send({ type: 'start', monitor: 0 })
+    await until(() => captures.length === 1, 'capture started')
+    captures[0]!.events.config({ codec: 'avc1.64001f', description: Buffer.from([1, 100, 0, 31]) })
+    captures[0]!.events.unit({ key: true, timestamp: 40, data: Buffer.from([1, 2, 3]) })
+    await until(() => owner.frames.length === 1, 'owner picture')
+    assert.deepEqual([...owner.frames[0]!], [1, 0, 0, 0, 40, 1, 2, 3])
+    assert.deepEqual(owner.last('desktop-config'), { type: 'desktop-config', codec: 'avc1.64001f', description: 'AWQAHw==' })
+    owner.send({ type: 'button', button: 'left', down: true, x: 1, y: 1 })
+    await until(() => sent.includes('button'), 'owner click')
+    assert.deepEqual(sent, ['move 65535 65535', 'button'])
+
+    // Still private: a member cannot get a ticket until the owner shares.
+    assert.equal((await post(path, 2)).status, 403)
+    owner.send({ type: 'share', on: true })
+    await until(() => room2.last('desktop-share')?.sharing === true, 'share notice')
+    const view = await (await post(path, 2)).json()
+    assert.equal(view.role, 'viewer')
+    const guest = await socket('/desktop', { type: 'desktop-join', ticket: view.ticket })
+    await until(() => guest.last('desktop-state'), 'guest state')
+    assert.deepEqual([guest.last('desktop-state').role, guest.last('desktop-state').control, guest.last('desktop-config').codec], ['viewer', false, 'avc1.64001f'])
+    captures[0]!.events.unit({ key: true, timestamp: 80, data: Buffer.from([9]) })
+    await until(() => guest.frames.length === 1 && owner.frames.length === 2, 'guest picture')
+    sent.length = 0
+    guest.send({ type: 'text', text: 'hello' })
+    guest.send({ type: 'stop' })
+    await until(() => guest.messages.filter(m => m.type === 'desktop-error').length === 2, 'guest refusals')
+    assert.deepEqual(guest.last('desktop-error'), { type: 'desktop-error', code: 'forbidden' })
+    assert.deepEqual([sent, captures[0]!.stopped], [[], false])
+
+    // The owner walks out of the room: after the grace period everything ends.
+    room1.ws.close()
+    await until(() => owner.last('desktop-ended'), 'owner session ended')
+    assert.deepEqual(owner.last('desktop-ended'), { type: 'desktop-ended', reason: 'owner-left' })
+    await until(() => guest.last('desktop-ended') && room2.last('desktop-share')?.sharing === false, 'share ended for the room')
+    assert.equal(captures[0]!.stopped, true)
+    assert.equal((await post(path, 2)).status, 403)
+
+    // A signed-out or demoted owner is dropped at the next check.
+    const room1b = await socket('/socket', { type: 'join', ticket: (await (await post('/rooms/' + ROOM + '/ticket', 1)).json()).ticket })
+    await until(() => room1b.last('snapshot'), 'owner rejoins')
+    const again = await socket('/desktop', { type: 'desktop-join', ticket: (await (await post(path, 1)).json()).ticket })
+    await until(() => again.last('desktop-state'), 'second owner session')
+    again.send({ type: 'start', monitor: 0 })
+    await until(() => captures.length === 2, 'second capture')
+    active.delete(1)
+    await once(again.ws, 'close')
+    assert.equal(captures[1]!.stopped, true)
+  } finally { active.add(1); await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('virtual desktop is absent unless the host switches it on', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-desktop-off-'))
+  const run = await launch(root)
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    assert.equal((await run.post('/rooms/' + ROOM + '/desktop-ticket', 1)).status, 403)
+    const peer = await run.connect(await run.ticket(1))
+    await until(() => peer.messages.find(m => m.type === 'snapshot'), 'joined')
+    peer.send({ type: 'desktop-watch' })
+    assert.deepEqual(await until(() => peer.messages.find(m => m.type === 'desktop-share'), 'notice'),
+      { type: 'desktop-share', roomId: ROOM, available: false, canHost: false, sharing: false })
+    const ws = new WebSocket(run.base.replace('http:', 'ws:') + '/desktop', { origin })
+    ws.on('error', () => {})
+    const [, response] = await once(ws, 'unexpected-response')
+    assert.equal(response.statusCode, 403)
+  } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+

@@ -49,3 +49,4 @@ export function editMeshTransform(transform: import('./index.ts').Transform, act
   const norm = Math.hypot(...q)
   return { ...transform, rotation: q.map(n => n / norm) as import('./index.ts').Quaternion }
 }
+

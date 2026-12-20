@@ -251,11 +251,22 @@ every library. The tool refuses otherwise.
   you start privately sounds from the jukebox, louder as you walk up to it,
   when the browser allows the audio graph to start; otherwise it stays plain
   stereo. "Spatial room speaker" under Watch together turns that off.
+- **Shuffle play** starts a random item from the whole Music index, not the
+  folder or search on screen. Press it again to pick a different item when
+  there is one. **Library → Playback** has **Auto-next** (on by default),
+  scrub, previous/next, play/pause and stop. The mature-audio source is
+  never selected by default and only appears when the room service lists
+  that provisioned library for your account. A source change does not
+  start audio; press Shuffle to use it. These choices reset on leaving.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,
   track or 3D model, **Up** goes to the parent folder, five rows a page, and
-  **Stop** ends private playback or removes the model. The Media tab's Cinema
+  **Stop** ends private playback or removes the model. At a library's top
+  folder (and on Recent) the button reads **All libraries** and lists Recent
+  and every library shared with you, with what each holds, so you can pick a
+  kind of media; the poster wall's **Up** does the same. **Style ▸** beside
+  **Playback** opens the Looks page: visual look, equipment and media station. The Media tab's Cinema
   and Slideshow pages still hold subtitles, fit, zoom and the interval.
 - In VR your hands are bright jointed gloves whose fingers follow the
   trigger (index) and grip (other fingers). A help card appears in front of

@@ -2,6 +2,9 @@ import { AvatarDraft } from './avatarDraft.ts'
 import { AvatarClientError } from './avatarAccountClient.ts'
 import { parseAvatarAccount, parseAvatarUpdate } from '../../../packages/scene-protocol/player-appearance.ts'
 import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
+import { COMPANION_DEFAULTS, COMPANION_NAMES, COMPANION_SLUGS } from '../../../packages/scene-protocol/companion-appearance.ts'
+import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
+import type { CompanionRoster } from './companionRoster.ts'
 
 export const AVATAR_COLORS = ['skin', 'hair', 'outfit', 'gloves'] as const
 export type AvatarColor = typeof AVATAR_COLORS[number]
@@ -11,6 +14,24 @@ export const AVATAR_PRESETS = [
   { name: 'Ember courier', appearance: { body: 'default', skin: '#704535', hair: '#24263c', outfit: '#af553f', gloves: '#db9a5c' } },
   { name: 'Moon gardener', appearance: { body: 'default', skin: '#e1ab8c', hair: '#865966', outfit: '#568392', gloves: '#bcd6af' } },
 ] as const satisfies readonly { name: string; appearance: PlayerAppearance }[]
+type Preset = { readonly name: string; readonly appearance: PlayerAppearance }
+/** Looks for each sister, her portrait default first. Owner-only edits; everyone sees the saved one. */
+export const COMPANION_PRESETS: Record<CompanionSlug, readonly Preset[]> = {
+  serendipity: [
+    { name: 'Storyteller', appearance: COMPANION_DEFAULTS.serendipity },
+    { name: 'Teal evening', appearance: { body: 'default', skin: '#b08560', hair: '#1d1a24', outfit: '#1f6f74', gloves: '#c9a24a' } },
+    { name: 'Prism garden', appearance: { body: 'default', skin: '#b08560', hair: '#2a1f3d', outfit: '#d7c6f2', gloves: '#6b3fa0' } },
+    { name: 'Starlit', appearance: { body: 'default', skin: '#b08560', hair: '#1d1a24', outfit: '#23284f', gloves: '#e8e4dc' } },
+  ],
+  sabrina: [
+    { name: 'Cabaret velvet', appearance: COMPANION_DEFAULTS.sabrina },
+    { name: 'Oxblood lounge', appearance: { body: 'default', skin: '#b08560', hair: '#e8e4dc', outfit: '#3b0d14', gloves: '#c9a24a' } },
+    { name: 'Plum noir', appearance: { body: 'default', skin: '#b08560', hair: '#e8e4dc', outfit: '#4a1f4f', gloves: '#141016' } },
+    { name: 'Ruby spotlight', appearance: { body: 'default', skin: '#b08560', hair: '#f3efe6', outfit: '#9b1b30', gloves: '#1b1418' } },
+  ],
+}
+export type WardrobeSubject = 'me' | CompanionSlug
+export const subjectName = (subject: WardrobeSubject) => subject === 'me' ? 'You' : COMPANION_NAMES[subject]
 export const BROWSER_AVATAR_KEY = 'holodeck.guest-avatar.v1'
 const defaultAvatar = (): AvatarAccount => ({ version: 1, revision: 0, appearance: { ...AVATAR_PRESETS[0].appearance } })
 
@@ -48,48 +69,83 @@ export class BrowserAvatarStore {
 }
 
 export type WardrobeMode = 'browser' | 'account' | 'connecting'
-export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | `avatar-color-${AvatarColor}`
+export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}`
 export function isAvatarAction(action: unknown): action is AvatarAction {
-  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|color-(skin|hair|outfit|gloves))$/.test(action)
+  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves))$/.test(action)
 }
 
 export class AvatarWardrobe {
   private readonly browser: AvatarDraft
   private mode: WardrobeMode = 'browser'
+  private subject: WardrobeSubject = 'me'
   private status = ''
   private preset = -1
   private activated = false
   private generation = 0
   private listeners = new Set<() => void>()
   private readonly account: AvatarDraft
-  constructor(account: AvatarDraft, storage: BrowserStorage) {
+  private readonly roster?: CompanionRoster
+  private readonly sisters = new Map<CompanionSlug, AvatarDraft>()
+  constructor(account: AvatarDraft, storage: BrowserStorage, roster?: CompanionRoster) {
     this.account = account
     this.browser = new AvatarDraft(new BrowserAvatarStore(storage))
+    this.roster = roster
+    if (roster) {
+      for (const slug of COMPANION_SLUGS) this.sisters.set(slug, new AvatarDraft(roster.transport(slug)))
+      // Kind Robots may stop listing a sister (sign-out, mature setting off):
+      // drop her editor at once rather than keep showing her look.
+      roster.listen(() => {
+        if (this.subject !== 'me' && !this.subjects().includes(this.subject)) this.setSubject('me', true)
+        else this.changed()
+      })
+    }
   }
-  private get draft() { return this.mode === 'account' ? this.account : this.browser }
+  private get draft() {
+    if (this.subject !== 'me') return this.sisters.get(this.subject)!
+    return this.mode === 'account' ? this.account : this.browser
+  }
+  /** Who this maker can dress: you, plus each sister the owner may edit in this session. */
+  subjects(): WardrobeSubject[] {
+    if (this.mode !== 'account' || !this.roster) return ['me']
+    return ['me', ...this.roster.editable().map(c => c.slug)]
+  }
+  presets(): readonly Preset[] { return this.subject === 'me' ? AVATAR_PRESETS : COMPANION_PRESETS[this.subject] }
   current() {
     const view = this.draft.view()
-    if (this.mode === 'connecting') return { mode: this.mode, appearance: null, ready: false, busy: true, dirty: false, canSave: false, canCancel: false, status: 'Connecting to your account…' }
+    const subject = this.subject, name = subjectName(subject)
+    if (this.mode === 'connecting') return { mode: this.mode, subject, name, appearance: null, ready: false, busy: true, dirty: false, canSave: false, canCancel: false, status: 'Connecting to your account…' }
     const status = view.status === 'reload-required' ? 'Reload the saved look before trying again.' :
       view.status === 'unavailable' ? 'Could not load this look. Try Reload.' :
-      view.status === 'loading' ? 'Loading your look…' : view.status === 'saving' ? 'Saving…' :
+      view.status === 'loading' ? (subject === 'me' ? 'Loading your look…' : 'Loading ' + name + "'s look…") : view.status === 'saving' ? 'Saving…' :
       this.status || (view.dirty ? 'Preview · not yet saved' : 'Choose a preset or change a color.')
-    return { mode: this.mode, appearance: view.appearance, ready: view.status === 'editing',
+    return { mode: this.mode, subject, name, appearance: view.appearance, ready: view.status === 'editing',
       busy: view.status === 'loading' || view.status === 'saving', dirty: view.dirty, canSave: view.canSave, canCancel: view.canCancel, status }
   }
-  wornGloves() { return this.mode === 'connecting' ? undefined : this.draft.savedGloveColor() }
+  /** Your own saved gloves, whichever look is open in the maker. */
+  wornGloves() { return this.mode === 'connecting' ? undefined : (this.mode === 'account' ? this.account : this.browser).savedGloveColor() }
   listen(listener: () => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   private changed() { for (const listener of this.listeners) listener() }
   setMode(mode: WardrobeMode) {
     if (this.mode === mode) return
     this.generation++
-    if (this.mode === 'account') this.account.clear()
+    if (this.mode === 'account') { this.account.clear(); for (const draft of this.sisters.values()) draft.clear() }
     if (this.mode === 'browser') this.browser.clear()
     this.mode = mode
+    this.subject = 'me'
     this.status = ''
     this.preset = -1
     this.changed()
     if (this.activated && mode !== 'connecting') void this.load()
+  }
+  /** Switch between your look and a sister's. Unsaved edits to the one you leave are kept until reload. */
+  setSubject(subject: WardrobeSubject, force = false) {
+    if (subject === this.subject || (!force && !this.subjects().includes(subject))) return
+    this.generation++
+    this.subject = subject
+    this.status = ''
+    this.preset = -1
+    this.changed()
+    if ((this.activated || subject !== 'me') && this.mode !== 'connecting' && this.draft.view().status === 'empty') void this.load()
   }
   open() {
     this.activated = true
@@ -105,7 +161,7 @@ export class AvatarWardrobe {
     if (generation === this.generation) this.changed()
   }
   choose(index: number) {
-    const preset = AVATAR_PRESETS[index]
+    const preset = this.presets()[index]
     if (this.mode === 'connecting' || !preset || !this.draft.edit(preset.appearance)) return
     this.preset = index
     this.status = ''
@@ -117,7 +173,11 @@ export class AvatarWardrobe {
     if (this.draft.edit({ ...current.appearance, [channel]: value })) { this.status = ''; this.changed() }
   }
   activate(action: AvatarAction) {
-    if (action === 'avatar-preset') this.choose((this.preset + 1) % AVATAR_PRESETS.length)
+    if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
+    else if (action === 'avatar-subject') {
+      const subjects = this.subjects()
+      this.setSubject(subjects[(subjects.indexOf(this.subject) + 1) % subjects.length]!)
+    }
     else if (action === 'avatar-load') void this.load()
     else if (action === 'avatar-save') void this.save()
     else if (action === 'avatar-cancel') { if (this.mode !== 'connecting' && this.draft.cancel()) { this.status = ''; this.changed() } }
@@ -125,19 +185,21 @@ export class AvatarWardrobe {
       const channel = action.slice(13) as AvatarColor
       if (!AVATAR_COLORS.includes(channel)) return
       const value = this.current().appearance?.[channel]
-      const values = AVATAR_PRESETS.map(preset => preset.appearance[channel]) as readonly string[]
+      const values = [...new Set(this.presets().map(preset => preset.appearance[channel]))]
       this.color(channel, values[(values.indexOf(value ?? '') + 1) % values.length]!)
     }
   }
   private async save() {
     if (!this.current().canSave) return
-    const draft = this.draft, generation = this.generation
+    const draft = this.draft, generation = this.generation, subject = this.subject
     const result = draft.save()
     this.changed()
     const saved = await result
     if (generation !== this.generation) return
-    this.status = saved ? (this.mode === 'account' ? 'Saved to your Kind Robots account.' : 'Saved in this browser.') :
-      this.mode === 'browser' ? 'Browser storage did not save this look.' : 'Could not confirm the account save.'
+    this.status = subject !== 'me'
+      ? (saved ? 'Saved ' + subjectName(subject) + "'s look. Everyone who can see her sees this one." : 'Could not confirm the save.')
+      : saved ? (this.mode === 'account' ? 'Saved to your Kind Robots account.' : 'Saved in this browser.') :
+        this.mode === 'browser' ? 'Browser storage did not save this look.' : 'Could not confirm the account save.'
     this.changed()
   }
 }

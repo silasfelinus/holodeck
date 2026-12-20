@@ -3,6 +3,7 @@
 //
 //   node tools/holodeck-up.mjs --media D:\holodeck-media
 //   (optional, older setups) node tools/holodeck-up.mjs room --media D:\holodeck-media
+//   (optional) add  --desktop on  to switch the virtual PC desktop on,  --desktop off  to switch it off
 //
 // "up" needs no credentials. It gets this machine's own Tailscale HTTPS
 // certificate, installs dependencies if missing, and runs the room service
@@ -11,7 +12,7 @@
 // refused without TLS, and playback cookies are same-site, so both must share
 // one trusted HTTPS host.
 //
-// That is the whole setup: the first admin "Sign in with Kind Robots" in the
+// That is the whole setup: the first admin sign-in in the
 // client makes a room if there is none. "room" is the older way, kept for
 // setups without that sign-in: it asks for your Kind Robots session token
 // (hidden, never stored) and creates one private room for the media accounts.
@@ -27,12 +28,12 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
 
 export function parseUp(argv) {
-  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined }
+  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined, desktop: undefined, ffmpeg: undefined }
   const rest = [...argv]
   if (rest[0] === 'room' || rest[0] === 'up') options.command = rest.shift()
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i], value = rest[i + 1]
-    if (!['--media', '--rooms', '--port', '--client-port', '--public-host'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--media', '--rooms', '--port', '--client-port', '--public-host', '--desktop', '--ffmpeg'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     if (flag === '--public-host') { (options['public-host'] ??= []).push(value.trim().toLowerCase()); continue }
     options[flag.slice(2)] = flag.endsWith('port') ? Number(value) : value
   }
@@ -42,6 +43,8 @@ export function parseUp(argv) {
   if (options.port === options['client-port']) throw new Error('The room service and client need different ports')
   options.rooms ??= join(dirname(options.media), 'holodeck-rooms')
   if (!isAbsolute(options.rooms)) throw new Error('--rooms must be an absolute folder')
+  if (options.desktop !== undefined && !['on', 'off'].includes(options.desktop)) throw new Error('--desktop must be on or off')
+  if (options.ffmpeg !== undefined && !isAbsolute(options.ffmpeg)) throw new Error('--ffmpeg must be the full path of ffmpeg (e.g. C:\\ffmpeg\\bin\\ffmpeg.exe)')
   return options
 }
 
@@ -67,20 +70,28 @@ export function tailnetIdentity(status) {
   return { name, ip }
 }
 
+// These non-secret settings are needed both at build time (browser bootstrap)
+// and at serving time (the same-origin room and media proxy).
+function clientEnv(name, port, hosts) {
+  const room = 'https://' + name + ':' + port
+  return { HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: room,
+    HOLODECK_PUBLIC_HOSTS: hosts.join(','), HOLODECK_ROOM_PROXY: hosts.length ? room : '' }
+}
+
 /** pm2 file for the room service and the client. Paths only, no secrets. */
-export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [] }) {
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', clientBuild }) {
   const text = value => JSON.stringify(value)
   const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
   const origins = ['https://' + name + ':' + clientPort, ...publicHosts.map(host => 'https://' + host)]
-  // Through a public name, the client page forwards room and media requests
-  // to the room service itself, so the proxy needs one route, not two.
-  const publicEnv = publicHosts.length ? { HOLODECK_PUBLIC_HOSTS: publicHosts.join(','), HOLODECK_ROOM_PROXY: 'https://' + name + ':' + port } : {}
+  // Virtual PC desktop: from the tailnet address and any public name (owner
+  // decision 2026-12-19). Control still needs a fresh Kind Robots admin check.
+  const desktopEnv = desktopFfmpeg ? { HOLODECK_DESKTOP: '1', HOLODECK_DESKTOP_FFMPEG: desktopFfmpeg, HOLODECK_DESKTOP_ORIGINS: origins.join(',') } : {}
   const apps = [
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
-        HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key') } },
-    { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['--host', ip, '--port', String(clientPort), '--strictPort'],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, HOLODECK_CLIENT_HOST: name, HOLODECK_ROOM_SERVICE: 'https://' + name + ':' + port, ...publicEnv } },
+        HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv } },
+    { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts) } },
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
 }
@@ -114,6 +125,15 @@ function run(command, args, options = {}) {
     ? spawnSync([command, ...args.map(arg => /[\s"]/.test(arg) ? '"' + arg.replace(/"/g, '\\"') + '"' : arg)].join(' '), { encoding: 'utf8', shell: true, ...options })
     : spawnSync(command, args, { encoding: 'utf8', ...options })
   return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
+}
+
+/** Full path of the FFmpeg the virtual desktop captures with: the one given, else the first on PATH. */
+export function findFfmpeg(given, lookup = () => run(process.platform === 'win32' ? 'where' : 'which', ['ffmpeg'])) {
+  if (given) { if (!existsSync(given)) throw new Error('No FFmpeg at ' + given); return given }
+  const found = lookup()
+  const first = found.ok ? found.out.split(/\r?\n/).map(line => line.trim()).find(line => isAbsolute(line)) : undefined
+  if (!first) throw new Error('The virtual desktop needs FFmpeg and none is on PATH. Install it (for example  winget install Gyan.FFmpeg ) or pass  --ffmpeg C:\\path\\to\\ffmpeg.exe')
+  return first
 }
 
 function tailscale(args) {
@@ -151,9 +171,25 @@ async function up(options) {
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
   const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
   const hosts = options['public-host'] ?? (Array.isArray(previous.publicHosts) ? publicHosts(previous.publicHosts) : [])
+  // The virtual desktop stays as it was last set; "--desktop on" needs Windows and FFmpeg.
+  const desktopOn = options.desktop ? options.desktop === 'on' : previous.desktop === true
+  let desktopFfmpeg = ''
+  if (desktopOn) {
+    if (process.platform !== 'win32') throw new Error('The virtual desktop shows a Windows desktop; run this on the Windows PC')
+    desktopFfmpeg = findFfmpeg(options.ffmpeg ?? (typeof previous.desktopFfmpeg === 'string' ? previous.desktopFfmpeg : undefined))
+  }
+  // Build into a fresh directory: the current process can keep serving its
+  // unchanged assets if compilation fails or while this release is prepared.
+  const clientBuild = join(options.media, 'client-builds', randomUUID())
+  console.log('Building the Holodeck client…')
+  const built = run('npm', ['--prefix', join(repo, 'apps', 'client'), 'run', 'build', '--', '--outDir', clientBuild], {
+    env: { ...process.env, ...clientEnv(name, options.port, hosts) },
+  })
+  if (!built.ok || !existsSync(join(clientBuild, 'index.html')))
+    throw new Error('Client build failed; the running client was not restarted:\n' + built.out.trim().split('\n').slice(-12).join('\n'))
   const file = join(options.media, 'holodeck.config.cjs')
   await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
-    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts }))
+    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, clientBuild }))
   const started = run('pm2', ['startOrRestart', file, '--update-env'])
   if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
   run('pm2', ['save'])
@@ -164,7 +200,7 @@ async function up(options) {
     await new Promise(done => setTimeout(done, 2000))
     healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
   }
-  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts }, null, 2) + '\n')
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
     console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
@@ -177,8 +213,9 @@ async function up(options) {
   console.log('Client:       ' + client)
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
-  console.log('Open the client, expand "Join a room" and press "Sign in with Kind Robots".')
-  console.log('Your rooms are listed there; the first admin sign-in makes one if you have none.')
+  console.log(desktopOn ? 'Virtual desktop: ON, at ' + [client, ...hosts.map(host => 'https://' + host)].join(' and ') + ' for Kind Robots admins. Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')
+  console.log('Open the client, expand "Join a room" and sign in with your Kind Robots username and password.')
+  console.log('The device stays signed in and rejoins your room; the first admin sign-in makes one if you have none.')
 }
 
 export function sessionToken(text) {

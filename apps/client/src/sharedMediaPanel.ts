@@ -47,6 +47,7 @@ export class SharedMediaPanel {
   private trackItems: string[] = []
   private trackIndex = 0
   private lastProgress = 0
+  private audioEndListener?: () => boolean
   private progressListener?: (library: string, item: string, seconds: number, duration: number) => void
   private slideItems: string[] = []
   private slideLibrary = ''
@@ -234,6 +235,7 @@ export class SharedMediaPanel {
     this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
+      if (this.privateAudio && this.audioEndListener?.()) return
       if (this.privateAudio && this.trackIndex < this.trackItems.length - 1) { void this.stepTrack(1); return }
       this.message('End of media')
     })
@@ -641,6 +643,8 @@ export class SharedMediaPanel {
     await this.openPrivateWith(library, kind, item, siblings)
   }
   /** True when the library browser may start private viewing. */
+  /** The existing spatial graph's analyser, when that graph is attached (sky pulse, t-105). */
+  roomAnalyser() { return this.spatialGraph.analyser() }
   canBrowse() { return !!this.auth && !!this.self && !this.state && !this.pending }
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
@@ -669,6 +673,7 @@ export class SharedMediaPanel {
   closePrivate() { if (this.privateKind) { const invite = this.invitation; this.clearMedia(); this.invitation = invite; this.controls() } }
   /** Private playback position reports for resume, at most every few seconds. */
   onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
+  onPrivateAudioEnd(listener: () => boolean) { this.audioEndListener = listener }
   /** Current private viewing, for the browser's now-playing strip. */
   privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number } | undefined {
     if (!this.privateKind || !this.privateLibrary) return

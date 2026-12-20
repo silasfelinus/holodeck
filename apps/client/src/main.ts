@@ -3,6 +3,12 @@ import type { AssetContainer } from '@babylonjs/core'
 import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
+import { CompanionFigures } from './companionFigures'
+import { COMPANION_SPOTS } from './companionCast'
+import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
+import type { WalkFault } from './walkthrough'
+import { wireWalkthroughPanel } from './walkthroughPanel'
+import type { WalkGo } from './walkthroughScript'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -22,11 +28,10 @@ import {
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
-import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
-import { RoomConnection } from './roomConnection'
-import { defaultEndpoint, pickRoom, roomsForSignIn, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
+import { RoomConnection, serviceOrigin } from './roomConnection'
+import { defaultEndpoint, forgetSession, googleSignInUrl, readReturnedSession, LoginError, loginWithPassword, pickRoom, rememberSession, rememberedSession, roomsForSignIn, sessionRefused, rememberJoin, rememberedRoom, requestKindRobotsSession, SignInError } from './krSignIn'
 import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
@@ -38,9 +43,12 @@ import { PosterWall } from './posterWall'
 import { Jukebox } from './jukebox'
 import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
+import { DesktopClient } from './desktopClient'
+import { DesktopScreen } from './desktopScreen'
+import type { DesktopPointerSource } from './desktopScreen'
+import { monitorLabel } from './desktopLayout'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
-import { createXRVoiceIndicator } from './xrVoiceIndicator'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
 import { advancePreviewMotion, planPreviewMotion } from './characterPreviewMotion'
 import type { PreviewMotion } from './characterPreviewMotion'
@@ -52,12 +60,19 @@ import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
 import { createLocalLooks } from './localLooks'
+import { createRoomSky } from './roomSky'
+import { createSkyPanel } from './skyPanel'
+import { createSkyPulse } from './skyPulse'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
-import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES } from './launchHubLayout'
+import { CubeRoom } from './cubeRoom'
+import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
+import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
+import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
 
@@ -74,48 +89,36 @@ const enter = element<HTMLButtonElement>('enter')
 const reset = element<HTMLButtonElement>('reset')
 const fps = element('fps')
 
-async function start() {
-  if (new URLSearchParams(window.location.search).get('preview') === 'tarot') {
-    const { startTarotPreview } = await import('./tarotPreview')
-    startTarotPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'arcade') {
-    const { startArcadePreview } = await import('./arcadePreview')
-    startArcadePreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'space-couch') {
-    const { startSpaceCouchPreview } = await import('./spaceCouchPreview')
-    startSpaceCouchPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'nexus') {
-    const { startNexusPreview } = await import('./nexusPreview')
-    startNexusPreview()
-    return
-  }
+export async function start(onFirstFrame: () => void) {
   const engine = new Engine(canvas, true, {
     preserveDrawingBuffer: false,
     stencil: true,
   })
   const scene = new Scene(engine)
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
+  // The stamp also says when the owner's walkthrough could not load, and why:
+  // in the headset a missing tablet button gives no reason by itself.
+  let walkFault: WalkFault | null = null
+  const showBuild = () => {
+    const stamp = document.getElementById('build-stamp')
+    if (stamp) { stamp.textContent = build.note + (walkFault ? ' · ' + WALK_FAULT_NOTE[walkFault] : ''); stamp.dataset.stale = String(build.stale) }
+  }
   void loadBuild().then(info => {
     build = info
-    const stamp = document.getElementById('build-stamp')
-    if (stamp) { stamp.textContent = info.note; stamp.dataset.stale = String(info.stale) }
+    showBuild()
     canvas.dataset.build = info.sha
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
   scene.collisionsEnabled = true
+  // Living sky (t-105). The clear colour above stays as the fallback behind it.
+  const roomSky = createRoomSky(scene, canvas)
 
   const camera = new UniversalCamera(
     'desktop',
-    new Vector3(0, 1.65, -6),
+    new Vector3(...HUB_SPAWN.position),
     scene,
   )
-  camera.setTarget(new Vector3(0, 1.65, 2))
+  camera.setTarget(new Vector3(...HUB_SPAWN.target))
   camera.speed = 0.22
   camera.minZ = 0.05
   camera.checkCollisions = true
@@ -129,9 +132,11 @@ async function start() {
 
   const ambient = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene)
   ambient.intensity = 0.8
-  const lamp = new PointLight('portal-light', new Vector3(0, 3, 4), scene)
+  const lamp = new PointLight('portal-light', new Vector3(...HUB_LAMP_SPOT), scene)
   lamp.diffuse = new Color3(0.2, 0.8, 0.75)
   lamp.intensity = 0.8
+  // The hall's lamp stays lit beside a joined room; keep its tint out of the Media Room.
+  lamp.range = 14
 
   function material(name: string, hex: string, glow = false) {
     const result = new StandardMaterial(name, scene)
@@ -141,21 +146,18 @@ async function start() {
     return result
   }
 
-  const demoMeshes = new Set<import('@babylonjs/core').AbstractMesh>()
   // Kind Robots launch hub (owner direction 2026-12-19): the local start room,
-  // replacing the First Light Threshold, with one doorway portal per room.
+  // replacing the First Light Threshold, with one doorway portal per room. The
+  // hall and the rooms that are built are one continuous space: it stays in
+  // place when a private room is joined, and that room's scene appears inside
+  // the Media Room wing.
   const hub = new LaunchHub(scene, destination => { void enterHubDestination(destination) })
-  const floor = hub.floor
-  for (const mesh of hub.meshes) demoMeshes.add(mesh)
+  const floors = hub.floors
+  // Cube World's studio, in the wing east of the hall.
+  const cubeRoom = new CubeRoom(scene, canvas)
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
-  void placeCatalogProp(scene, new Vector3(2.7, 0, 1.4)).then((prop) => {
-    if (!prop) return
-    for (const mesh of prop.meshes) {
-      demoMeshes.add(mesh)
-      mesh.setEnabled(!sharedMode)
-    }
-  })
+  void placeCatalogProp(scene, new Vector3(...HUB_THRONE_SPOT))
 
   const heading = element('room-title')
   const legend = element('room-mode')
@@ -374,8 +376,8 @@ async function start() {
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
     if (!pose) {
-      camera.position.set(0, 1.65, -6)
-      camera.setTarget(new Vector3(0, 1.65, 2))
+      camera.position.set(...HUB_SPAWN.position)
+      camera.setTarget(new Vector3(...HUB_SPAWN.target))
     } else {
       camera.position.copyFrom(position(pose.position))
       const matrix = Matrix.Identity()
@@ -416,6 +418,29 @@ async function start() {
         mesh.material.emissiveColor = mesh.name === 'placeholder-' + selectedId
           ? Color3.FromHexString('#43b8a9') : Color3.Black()
       }
+    }
+  }
+  // Each room's look applies while the visitor stands inside it: a joined
+  // room's background and ambient light in the Media Room, the studio's in
+  // Cube World, the hall's elsewhere.
+  let zone: SpaceZone = 'hub'
+  canvas.dataset.zone = zone
+  function applyEnvironment() {
+    // The joined room's sky shows inside the Media Room and eases to the hub's
+    // sky at the doorway (t-105); the flat colours below show when the sky is off.
+    roomSky.setRoom(zone === 'media-room' ? current : null)
+    const environment = zone === 'media-room' ? current?.scene.environment : undefined
+    if (environment) {
+      const bg = Color3.FromHexString(environment.background)
+      scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
+      ambient.intensity = environment.ambient
+    } else if (zone === 'cube-world') {
+      // The Cubic Broadcasting Network studio's own violet.
+      scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
+      ambient.intensity = 1
+    } else {
+      scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
+      ambient.intensity = 0.8
     }
   }
   let manifestationPanel: ManifestationPanel | undefined
@@ -490,20 +515,17 @@ async function start() {
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
-    for (const mesh of demoMeshes) mesh.setEnabled(!sharedMode)
-    lamp.setEnabled(!sharedMode)
     if (!snapshot) {
       toolkit.clearPrivateNotes()
       chatInput.disabled = chatSend.disabled = true
       chatStatus.textContent = 'Join a private room to chat'
-      if (sharedMode) exitImmersive?.()
+      // A room that drops, is left or is withheld empties the Media Room. The
+      // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
       heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
-      scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
-      ambient.intensity = 0.8
-      if (!sharedMode) spawn()
+      applyEnvironment()
       return
     }
     chatInput.disabled = false
@@ -511,9 +533,7 @@ async function start() {
     const data = snapshot.scene
     heading.textContent = snapshot.name
     legend.textContent = 'SHARED / REV ' + snapshot.revision
-    const bg = Color3.FromHexString(data.environment.background)
-    scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
-    ambient.intensity = data.environment.ambient
+    applyEnvironment()
     for (const light of data.lights) {
       const point = new PointLight('shared-light-' + light.id, position(light.position), scene)
       point.diffuse = Color3.FromHexString(light.color)
@@ -566,7 +586,9 @@ async function start() {
     }
     objectSelect.disabled = objectSelect.options.length === 1
     if (priorMeshSelection) selectObject(priorMeshSelection)
-    if (first) spawn(data.spawn)
+    // Joining from the flat page starts at the room's entrance, inside the
+    // Media Room. In the headset nobody is moved: the room fills in around them.
+    if (first && !immersive) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
     legend.textContent += ' / ' + meshes.length + ' objects'
@@ -585,8 +607,8 @@ async function start() {
   const music = new MusicPanel()
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
   const mediaBrowser = new MediaBrowser(sharedMedia)
-  // Private 3D playback opens across the room from the Mushroom Throne.
-  mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(-2.7, 0, 1.4)))
+  // Private 3D playback opens inside the Media Room, right of its entrance.
+  mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
@@ -599,13 +621,66 @@ async function start() {
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
   toolkit.connectLibrary(mediaBrowser)
+  // Music pulse (t-105): follows the music player and the shared media element, on this client only.
+  const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
+    music: document.querySelector<HTMLMediaElement>('#music-audio'),
+    video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
+    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station] })
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
+  toolkit.connectSky(skyPanel)
+  // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
+  const desktop = new DesktopClient()
+  const desktopScreen = new DesktopScreen(scene, canvas, desktop, focused => {
+    if (focused) camera.detachControl()
+    else if (!cubeArena.active) camera.attachControl(canvas, true)
+  })
+  toolkit.connectDesktop({
+    snapshot: () => desktop.snapshot(),
+    activate: action => {
+      const state = desktop.snapshot()
+      if (action === 'desk-toggle') { if (state.running || state.connected) desktop.stop(); else desktop.start() }
+      else if (action === 'desk-monitor') desktop.nextMonitor()
+      else if (action === 'desk-share') desktop.share(!state.sharing)
+      else if (action === 'desk-guests') desktop.guestControl(!state.guestControl)
+    },
+    send: command => { desktop.input(command) },
+    pointer: () => desktop.pointer,
+  })
+  const desktopPanel = element<HTMLDetailsElement>('desktop-panel')
+  const desktopStatus = element('desktop-status')
+  const desktopToggle = element<HTMLButtonElement>('desktop-toggle')
+  const desktopMonitor = element<HTMLButtonElement>('desktop-monitor')
+  const desktopShare = element<HTMLButtonElement>('desktop-share')
+  const desktopGuests = element<HTMLButtonElement>('desktop-guests')
+  desktop.onChange = () => {
+    const state = desktop.snapshot()
+    desktopPanel.hidden = !state.available || (!state.canHost && !state.sharing && !state.running)
+    desktopStatus.textContent = state.status + (state.control ? ' Click the picture to use it; click elsewhere to get your keyboard back.' : '')
+    const owner = state.canHost && (state.connected || !state.sharing)
+    desktopToggle.hidden = desktopMonitor.hidden = desktopShare.hidden = desktopGuests.hidden = !owner
+    desktopToggle.textContent = state.running || state.connected ? 'Stop desktop' : 'Start desktop'
+    desktopMonitor.textContent = monitorLabel(state.monitor, state.monitors)
+    desktopMonitor.disabled = !state.running || state.monitors < 2
+    desktopShare.textContent = state.sharing ? 'Stop showing to the room' : 'Show to the room'
+    desktopShare.disabled = !state.running
+    desktopGuests.textContent = state.guestControl ? 'Guests can control: on' : 'Guests can control: off'
+    desktopGuests.disabled = !state.sharing
+    canvas.dataset.desktopState = JSON.stringify({ available: state.available, canHost: state.canHost, running: state.running, sharing: state.sharing, control: state.control })
+    toolkit.refreshDesktop()
+  }
+  desktopToggle.addEventListener('click', () => { const state = desktop.snapshot(); if (state.running || state.connected) desktop.stop(); else desktop.start() })
+  desktopMonitor.addEventListener('click', () => desktop.nextMonitor())
+  desktopShare.addEventListener('click', () => desktop.share(!desktop.snapshot().sharing))
+  desktopGuests.addEventListener('click', () => desktop.guestControl(!desktop.snapshot().guestControl))
   const voice = new VoicePanel(command => connection.sendVoice(command))
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state === 'connected') void refreshSorter()
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
+    // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
+    else if (state === 'denied' || state === 'disconnected') walk.reset()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -633,10 +708,61 @@ async function start() {
     })
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
-  })
+  }, connection.companions)
+  // Serendipity (and Sabrina, for mature-allowed accounts) in their saved
+  // looks; the owner dresses them in the avatar maker.
+  const companionFigures = new CompanionFigures(scene)
+  const showCompanions = () => {
+    companionFigures.update(connection.companions.companions())
+    canvas.dataset.companions = companionFigures.present().join(',')
+  }
+  connection.companions.listen(showCompanions)
+  showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
+  // The owner's Serendipity test walkthrough: a tablet page in the headset and
+  // a panel on the flat page, over one shared state. "Set the stage" opens
+  // the page a step works on, or stands the owner where the step happens.
+  let xrMove: ((to: Vector3) => void) | undefined
+  function walkGo(go: WalkGo) {
+    if (cubeArena.active) return
+    if (go.spot === 'media-room') {
+      const pose = current?.scene.spawn ?? MEDIA_ENTRY_POSE
+      if (immersive) xrMove?.(position(pose.position))
+      else spawn(pose)
+    } else if (go.spot === 'sisters') {
+      // Three metres in front of wherever the sisters stand; they face that way.
+      const a = COMPANION_SPOTS.serendipity, b = COMPANION_SPOTS.sabrina
+      const between = new Vector3((a[0] + b[0]) / 2, 1.65, (a[2] + b[2]) / 2)
+      const stand = new Vector3(between.x, 1.65, between.z - 3)
+      if (immersive) xrMove?.(stand)
+      else { spawn(); camera.position.copyFrom(stand); camera.setTarget(between) }
+    }
+    if (!go.open) return
+    if (immersive) { toolkit.showPage(go.open, go.subject); return }
+    if (go.open === 'avatar-wardrobe') {
+      element<HTMLButtonElement>('wardrobe-open').click()
+      if (go.subject) wardrobe.setSubject(go.subject)
+    } else if (go.open === 'library') {
+      const launcher = element<HTMLButtonElement>('media-browser-open')
+      if (!launcher.disabled && launcher.getAttribute('aria-expanded') !== 'true') launcher.click()
+    } else if (!desktopPanel.hidden) desktopPanel.open = true
+  }
+  const walk = new Walkthrough(connection.walkthrough, {
+    build: () => /^[A-Za-z0-9._-]{1,40}$/.test(build.sha) ? build.sha : 'unknown',
+    device: () => immersive ? 'xr' : 'desktop',
+    go: walkGo,
+  })
+  toolkit.connectWalkthrough(walk)
+  wireWalkthroughPanel(walk)
+  walk.listen(() => {
+    const view = walk.view()
+    canvas.dataset.walkthrough = view.status
+    if (view.fault !== walkFault) { walkFault = view.fault; showBuild() }
+  })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
+  connection.skyStatus = message => skyPanel.status(message)
+  connection.onDesktopShare = notice => desktop.setNotice(notice)
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
@@ -752,7 +878,7 @@ async function start() {
       return
     }
     const chosen = current.scene.objects.find(o => o.id === selectedId)
-    if (chosen && hit.pickedMesh === floor && hit.pickedPoint) {
+    if (chosen && floors.includes(hit.pickedMesh as (typeof floors)[number]) && hit.pickedPoint) {
       const snap = (n: number) => Math.round(n * 4) / 4
       const target: Vec3 = [snap(hit.pickedPoint.x), chosen.transform.position[1], snap(-hit.pickedPoint.z)]
       if (characterWalk.checked && !characterWalk.disabled) {
@@ -775,9 +901,10 @@ async function start() {
   }, connection.sprintTransport())
   let xrAvailable = false
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || (!immersive && (posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
-    if (!sharedMode && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
+    if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
+    if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -788,6 +915,7 @@ async function start() {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       sharedMedia.configure(service, bearer)
+      desktop.configure(serviceOrigin(service), roomId, bearer)
       rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
@@ -825,20 +953,32 @@ async function start() {
     chooserBearer = ''
     joinRoom(endpoint.value.trim(), chosen, bearer)
   })
-  signIn.addEventListener('click', async () => {
-    if (cubeArena.active || signIn.disabled) return
-    signIn.disabled = true
-    signInStatus.textContent = 'Waiting for kindrobots.org…'
+  const loginForm = element<HTMLFormElement>('kr-login')
+  const username = element<HTMLInputElement>('kr-username')
+  const password = element<HTMLInputElement>('kr-password')
+  const loginSubmit = element<HTMLButtonElement>('kr-login-submit')
+  const signOut = element<HTMLButtonElement>('kr-sign-out')
+  function showSignedIn(signedIn: boolean) {
+    username.hidden = password.hidden = loginSubmit.hidden = signedIn
+    element<HTMLButtonElement>('kr-google').hidden = signedIn
+    for (const label of loginForm.querySelectorAll('label')) label.hidden = signedIn
+    signOut.hidden = !signedIn
+  }
+  // One path for every way in: list this account's rooms, join the remembered
+  // or only one, else offer a choice. A remembered session the room service
+  // refuses is forgotten, so the box asks again instead of failing quietly.
+  async function enterWith(bearer: string, remembered: boolean) {
+    const service = endpoint.value.trim()
+    if (!service) {
+      joinOther.open = true
+      signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
+      chooserBearer = bearer
+      return
+    }
     try {
-      const bearer = await requestKindRobotsSession()
-      const service = endpoint.value.trim()
-      if (!service) {
-        joinOther.open = true
-        signInStatus.textContent = 'Enter the trusted room service address once under Other ways to join; it is remembered.'
-        chooserBearer = bearer
-        return
-      }
       const rooms = await roomsForSignIn(service, bearer)
+      rememberSession(storage(), bearer)
+      showSignedIn(true)
       const pick = pickRoom(rooms, room.value.trim() || rememberedRoom(storage()))
       if (pick) {
         room.value = pick.roomId
@@ -850,14 +990,66 @@ async function start() {
         signInStatus.textContent = 'Signed in. Choose a room.'
       } else signInStatus.textContent = 'Signed in, but this account is not a member of any room here. An admin can sign in once to make one.'
     } catch (error) {
+      if (sessionRefused(error)) {
+        forgetSession(storage())
+        showSignedIn(false)
+        signInStatus.textContent = remembered ? 'Your saved sign-in has ended. Sign in again.'
+          : 'This Kind Robots account has no Holodeck access. Ask an admin to add it.'
+      } else signInStatus.textContent = 'Could not reach the room service. Check its address.'
+    }
+  }
+  loginForm.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (cubeArena.active || loginSubmit.disabled) return
+    loginSubmit.disabled = true
+    signInStatus.textContent = 'Signing in…'
+    const secret = password.value
+    password.value = ''
+    try {
+      const bearer = await loginWithPassword(username.value, secret)
+      await enterWith(bearer, false)
+    } catch (error) {
+      const reason = error instanceof LoginError ? error.reason : 'unavailable'
+      signInStatus.textContent = reason === 'credentials' ? 'That username and password did not match a Kind Robots account.'
+        : reason === 'busy' ? 'Too many tries. Wait a minute, then sign in again.'
+        : 'Kind Robots could not be reached. Try again in a moment.'
+    } finally { loginSubmit.disabled = false }
+  })
+  signOut.addEventListener('click', () => {
+    forgetSession(storage())
+    showSignedIn(false)
+    if (sharedMode) leave.click()
+    signInStatus.textContent = 'Signed out on this device.'
+  })
+  signIn.addEventListener('click', async () => {
+    if (cubeArena.active || signIn.disabled) return
+    signIn.disabled = true
+    signInStatus.textContent = 'Waiting for kindrobots.org…'
+    try {
+      await enterWith(await requestKindRobotsSession(), false)
+    } catch (error) {
       const reason = error instanceof SignInError ? error.reason : ''
       signInStatus.textContent = reason === 'blocked' ? 'The browser blocked the sign-in window. Allow popups for this page.'
-        : reason === 'denied' ? 'Kind Robots sign-in here is for admin accounts; paste a session token instead.'
+        : reason === 'denied' ? 'That window is for admin accounts; use the username and password box instead.'
         : reason === 'closed' ? 'Sign-in window closed.'
         : reason === 'timeout' ? 'Sign-in timed out.'
         : 'Could not reach the room service. Check its address.'
     } finally { signIn.disabled = false }
   })
+  function tabStorage() { try { return window.sessionStorage } catch { return undefined } }
+  element<HTMLButtonElement>('kr-google').addEventListener('click', () => {
+    if (cubeArena.active) return
+    signInStatus.textContent = 'Opening Google sign-in…'
+    window.location.assign(googleSignInUrl(tabStorage(), location.origin))
+  })
+  // Back from Kind Robots with a session: take it out of the address bar at
+  // once, then sign in and remember it like the password box does.
+  const returned = location.hash.includes('kr-session=') ? readReturnedSession(location.hash, tabStorage()) : null
+  if (location.hash.includes('kr-session=')) history.replaceState(null, '', location.pathname + location.search)
+  if (returned) rememberSession(storage(), returned)
+  // A device that signed in before goes straight back to its room.
+  const saved = rememberedSession(storage())
+  if (saved) { showSignedIn(true); signInStatus.textContent = 'Signing you back in…'; void enterWith(saved, true) }
   endpoint.addEventListener('change', () => {
     if (!chooserBearer || !endpoint.value.trim()) return
     const bearer = chooserBearer
@@ -909,42 +1101,48 @@ async function start() {
       if (scene.activeCamera === camera) camera.rotation.y += Number(button.dataset.turn) * Math.PI / 6
     })
   }
-  // Launch hub portals. Rooms that are not in VR yet leave VR first, as the
-  // Art Sorter launch does; nothing here changes room access or credentials.
+  // Launch hub portals. A doorway never closes this page or ends the VR session
+  // (owner direction 2026-12-19): a room that is not here yet says so in the
+  // doorway. Nothing here changes room access or credentials.
   const hubStatus = element('hub-status')
-  async function enterHubDestination(destination: HubDestination) {
-    if (sharedMode || cubeArena.active) return
+  function showDoorNotice(destination: HubDestination) {
+    const detail = hubDoorNotice(destination, immersive)
+    if (!detail) return false
+    hub.showNotice(destination.id, destination.label, detail)
+    hubStatus.replaceChildren(destination.label + ': ' + detail)
+    const route = HUB_PREVIEW_ROUTES[destination.id]
+    if (route && !immersive) {
+      // The flat authoring preview stays one deliberate click away, in its own tab.
+      const link = document.createElement('a')
+      link.href = '?preview=' + encodeURIComponent(route)
+      link.target = '_blank'
+      link.rel = 'noopener'
+      link.textContent = 'Open its flat preview in a new tab'
+      hubStatus.append(' ', link)
+    }
+    return true
+  }
+  function enterHubDestination(destination: HubDestination) {
+    if (cubeArena.active) return
     canvas.dataset.hubDestination = destination.id
-    if (destination.mode === 'soon') return
     if (destination.mode === 'room') {
+      // The doorway stands open and the room is right there. Walking through
+      // only offers sign-in, on the flat page, when no room is joined yet.
+      if (sharedMode || immersive) return
       // The media room's VR entry belongs to the room-access work; a listener
       // that handles this event calls preventDefault() and takes over.
       const handled = !window.dispatchEvent(new CustomEvent('holodeck:enter-room', {
         cancelable: true, detail: { destination: destination.id },
       }))
       if (handled) return
-      if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
-        hubStatus.textContent = 'Could not leave VR to open the Media Room'
-        return
-      }
       const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
       if (drawer) drawer.open = true
-      hubStatus.textContent = 'Media Room: press Sign in with Kind Robots under Join a room'
+      hubStatus.textContent = 'Media Room: sign in under Join a room'
       return
     }
-    if (immersive && !(await (finishXRForSorter?.() ?? Promise.resolve(true)))) {
-      hubStatus.textContent = 'Could not leave VR to open ' + destination.label
-      return
-    }
-    if (destination.mode === 'flat') {
-      document.querySelector<HTMLButtonElement>('#cube-enter')?.click()
-      hubStatus.textContent = destination.label + ' opened; press Enter VR there to play in the headset'
-      return
-    }
-    const route = HUB_PREVIEW_ROUTES[destination.id]
-    if (!route) return
-    hubStatus.textContent = 'Opening ' + destination.label
-    window.location.assign('?preview=' + encodeURIComponent(route))
+    // Cube World's doorway stands open onto its studio: walking in is entering.
+    if (HUB_WALK_IN.has(destination.id)) return
+    showDoorNotice(destination)
   }
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
@@ -983,10 +1181,22 @@ async function start() {
       preview.head.rotation.y = preview.yaw
     }
     const cinemaFrame = sharedMedia.cinemaFrame()
-    cinema.update(cinemaFrame, current?.scene.spawn, current?.roomId, performance.now())
-    posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame, performance.now())
+    // The Media Room keeps its screen station, switched off, before a room is joined.
+    cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
+    hub.setMediaJoined(!!current)
+    // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
+    desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
+    posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
     jukebox.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, performance.now())
-    hub.update(scene.activeCamera?.globalPosition, !sharedMode, engine.getDeltaTime())
+    // The camera's own position: its derived world position reads as the
+    // origin, which is inside the Media Room, until a first frame has rendered.
+    const here = scene.activeCamera?.position
+    const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
+    if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
+    hub.update(here, true, engine.getDeltaTime())
+    cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
+    skyPulse.update(engine.getDeltaTime())
+    roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     if (current) {
       const tracked = xrPose?.()
@@ -1003,6 +1213,7 @@ async function start() {
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
+      if (renderedFrames === 1) onFirstFrame()
     }
   })
   const resize = () => engine.resize()
@@ -1017,9 +1228,14 @@ async function start() {
     window.removeEventListener('resize', resize)
     connection.disconnect()
     cubeArena.dispose()
+    cubeRoom.dispose()
     cinema.dispose()
+    desktop.clear()
+    desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
+    skyPulse.dispose()
+    roomSky.dispose()
     engine.dispose()
   }, { once: true })
 
@@ -1036,7 +1252,7 @@ async function start() {
       return
     }
     const xr = await scene.createDefaultXRExperienceAsync({
-      floorMeshes: [floor],
+      floorMeshes: floors,
       disableDefaultUI: true,
       disableHandTracking: true,
       inputOptions: {
@@ -1049,7 +1265,6 @@ async function start() {
     const tablet = toolkit.attach(scene, xr)
     attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
       stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
-    const micIndicator = createXRVoiceIndicator(scene, xr.baseExperience.camera, canvas)
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
       const voiceFrame = manager.onXRFrameObservable.add(() => {
@@ -1058,7 +1273,7 @@ async function start() {
           source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
         const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
-        micIndicator.update(immersive && !!current && session.visibilityState === 'visible', voice.microphoneState())
+        tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
       })
       // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
       let quickHeld: boolean[] = [false, false]
@@ -1074,6 +1289,23 @@ async function start() {
         for (const action of presses) if (mediaBrowser.quickAction(action))
           void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
+      // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
+      // Trigger is the left button; A on the right controller is the right button.
+      const desktopRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const desktopFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktopScreen.xrPoint([]); return }
+        const sources: DesktopPointerSource[] = []
+        for (const side of ['right', 'left'] as const) {
+          const controller = xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
+          if (!controller || tablet.holding(controller)) continue
+          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          const ray = sources.length ? new Ray(Vector3.Zero(), Vector3.Forward(), 20) : desktopRay
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && pad?.buttons[4]?.pressed === true })
+        }
+        desktopScreen.xrPoint(sources)
+      })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
         connection.stopCharacterWalk()
@@ -1088,24 +1320,29 @@ async function start() {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (tablet.select(controller, ray)) return
+        if (desktopScreen.pick(scene.pickWithRay(ray))) return
         if (current) {
           const hit = scene.pickWithRay(ray)
           if (posterWall.pick(hit) || jukebox.pick(hit)) return
         }
-        if (!sharedMode && hub.pickRay(ray)) return
+        // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
+        if (zone === 'hub' && hub.pickRay(ray)) return
+        if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
         if (!current) return
-        handlePlacementPick(scene.pickWithRay(ray, mesh => mesh === floor || meshes.includes(mesh)))
+        handlePlacementPick(scene.pickWithRay(ray, mesh => floors.includes(mesh as (typeof floors)[number]) || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
+        manager.onXRFrameObservable.remove(desktopFrame)
+        desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)
         session.removeEventListener('inputsourceschange', resetVoice)
         session.removeEventListener('select', select)
         voice.updateXRVoice(false, null)
         connection.stopCharacterWalk()
-        micIndicator.update(false, 'off')
+        tablet.setMicStatus(null)
       }, { once: true })
     })
     xrPose = () => {
@@ -1131,6 +1368,13 @@ async function start() {
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
+    // A walkthrough step may stand the owner somewhere, on their own press:
+    // the same position write the controller teleport makes, keeping their height.
+    xrMove = to => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return
+      xr.baseExperience.camera.position.x = to.x
+      xr.baseExperience.camera.position.z = to.z
+    }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true
       if (xr.baseExperience.state !== WebXRState.IN_XR) return false
@@ -1151,7 +1395,7 @@ async function start() {
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
       voice.updateXRVoice(immersive, null)
-      if (!immersive) micIndicator.update(false, 'off')
+      if (!immersive) tablet.setMicStatus(null)
       cubeArena.updateAvailability()
       if (state === WebXRState.ENTERING_XR || state === WebXRState.NOT_IN_XR) selectObject('')
       if (state === WebXRState.ENTERING_XR) {
@@ -1163,7 +1407,7 @@ async function start() {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow tablet · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
@@ -1191,9 +1435,4 @@ async function start() {
     xrStatus.textContent = 'VR initialization failed; desktop remains available.'
   }
 }
-
-void start().catch(() => {
-  status.textContent = 'Renderer unavailable'
-  xrStatus.textContent = 'WebGL initialization failed. Try a WebGL-capable browser.'
-})
 

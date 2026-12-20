@@ -25,6 +25,8 @@ export class MediaStation {
   private meshes: Mesh[] = []
   private materials: StandardMaterial[] = []
   private built?: { style: StationStyle; height: number }
+  private glow?: { material: StandardMaterial; base: Color3 }
+  private pulse = 0
   style: StationStyle
 
   constructor(private readonly scene: Scene, style: StationStyle) {
@@ -48,6 +50,12 @@ export class MediaStation {
 
   hide() { this.root.setEnabled(false) }
 
+  /** Brighten the station's glowing frame with the music, 0 (at rest) to 1 (t-105). */
+  setPulse(level: number) {
+    this.pulse = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0))
+    if (this.glow) this.glow.base.scaleToRef(1 + 0.9 * this.pulse, this.glow.material.emissiveColor)
+  }
+
   get partCount() { return this.meshes.length }
 
   private build(height: number) {
@@ -64,7 +72,11 @@ export class MediaStation {
       const material = new StandardMaterial('media-station-' + name, this.scene)
       const color = Color3.FromHexString(layout.colors[name])
       material.specularColor = Color3.Black()
-      if (name === 'glow') { material.disableLighting = true; material.emissiveColor = color; material.diffuseColor = Color3.Black() }
+      if (name === 'glow') {
+        material.disableLighting = true; material.emissiveColor = color.clone(); material.diffuseColor = Color3.Black()
+        this.glow = { material, base: color }
+        this.setPulse(this.pulse)
+      }
       else { material.diffuseColor = color; material.emissiveColor = color.scale(0.22) }
       this.materials.push(material)
       const merged = Mesh.MergeMeshes(list, true, true, undefined, false, false)
@@ -81,7 +93,7 @@ export class MediaStation {
   private clear() {
     this.meshes.forEach(mesh => mesh.dispose())
     this.materials.forEach(material => material.dispose())
-    this.meshes = []; this.materials = []; this.built = undefined
+    this.meshes = []; this.materials = []; this.built = undefined; this.glow = undefined
   }
 
   dispose() { this.clear(); this.root.dispose() }

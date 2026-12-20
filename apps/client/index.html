@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
+    <link rel="stylesheet" href="/src/style.css" />
     <title>Holodeck · Kind Robots launch hub</title>
   </head>
   <body>
@@ -14,18 +15,25 @@
           <h1 id="room-title">Kind Robots launch hub</h1>
         </div>
         <div class="header-actions">
-          <button id="wardrobe-open" class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
+          <button id="wardrobe-open" disabled class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
           <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
         </div>
       </header>
-      <div class="drawers">
+      <div class="drawers" inert>
       <details class="connection"><summary>Join a room</summary>
+        <form id="kr-login">
+          <label>Kind Robots username <input id="kr-username" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
+          <label>Password <input id="kr-password" type="password" autocomplete="current-password" /></label>
+          <button id="kr-login-submit" type="submit">Sign in</button>
+          <button id="kr-google" type="button">Sign in with Google</button>
+          <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
+          <p class="hint" id="kr-sign-in-status" role="status">Your Kind Robots account. This device stays signed in until you sign out; the password is never saved.</p>
+        </form>
         <form id="join-room" autocomplete="off">
-          <button id="kr-sign-in" type="button">Sign in with Kind Robots</button>
-          <p class="hint" id="kr-sign-in-status" role="status">Uses your kindrobots.org sign-in (admins). Held in memory, never saved or put in a URL.</p>
           <select id="room-choice" hidden aria-label="Your rooms"></select>
           <details id="join-other"><summary>Other ways to join</summary>
+            <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
             <label>Trusted room service <input id="room-endpoint" type="url" required placeholder="https://room-host:8787" /></label>
             <label>Room ID <input id="room-id" required placeholder="Room ID" /></label>
             <label>Kind Robots session token <input id="session-token" type="password" autocomplete="off" /></label>
@@ -57,6 +65,15 @@
       </details>
       </div>
       <section class="stage" aria-label="Local prototype room">
+        <div id="room-opening" class="room-opening">
+          <div class="room-opening__card">
+            <p class="eyebrow">KIND ROBOTS LAUNCH HUB</p>
+            <p id="room-opening-status" role="status">Opening the 3D room…</p>
+            <span class="room-opening__progress" aria-hidden="true"></span>
+            <button id="room-opening-retry" type="button" hidden>Reload room</button>
+            <noscript>Enable JavaScript to enter Holodeck.</noscript>
+          </div>
+        </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
         <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
           <header class="media-browser__top">
@@ -64,6 +81,8 @@
             <nav id="media-browser-crumbs" class="media-browser__crumbs" aria-label="Folder path"></nav>
             <input id="media-browser-search" class="media-browser__search" type="search" maxlength="120" placeholder="Search this library" aria-label="Search this library" />
             <button id="media-browser-shuffle" class="media-browser__shuffle" type="button" disabled>Shuffle play</button>
+            <button id="media-browser-shuffle-source" class="media-browser__shuffle" type="button" aria-label="Use mature audio for shuffle" aria-pressed="false" hidden>Music only</button>
+            <button id="media-browser-shuffle-continue" class="media-browser__shuffle" type="button" aria-label="Automatically shuffle after this track" aria-pressed="true">Auto-next on</button>
             <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Close media library">✕</button>
           </header>
           <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
@@ -206,6 +225,51 @@
             <button id="shared-media-transfer" type="button" disabled>Transfer host</button>
           </div>
         </details>
+        <details id="desktop-panel" class="desktop-panel" hidden><summary>PC desktop</summary>
+          <p id="desktop-status" class="hint" role="status">Join a private room</p>
+          <div class="media-picker">
+            <button id="desktop-toggle" type="button">Start desktop</button>
+            <button id="desktop-monitor" type="button" disabled>One screen</button>
+            <button id="desktop-share" type="button" disabled>Show to the room</button>
+            <button id="desktop-guests" type="button" disabled>Guests can control: off</button>
+          </div>
+          <p class="hint">Private to you unless you show it to the room. Guests only watch unless you let them control. Stopping, leaving the room or signing out ends it.</p>
+        </details>
+        <details id="walkthrough-panel" class="walkthrough-panel" hidden><summary>Serendipity test walkthrough</summary>
+          <div id="walkthrough-step">
+            <p id="walkthrough-progress" class="hint" role="status"></p>
+            <h3 id="walkthrough-title"></h3>
+            <p id="walkthrough-text"></p>
+            <p id="walkthrough-ask"><strong></strong></p>
+            <label for="walkthrough-note">Note (optional, saved with your answer)</label>
+            <textarea id="walkthrough-note" rows="2" maxlength="500" autocomplete="off" placeholder="Anything worth telling the agents about this step"></textarea>
+            <div class="media-picker">
+              <button id="walkthrough-pass" type="button">Works</button>
+              <select id="walkthrough-reason" aria-label="What went wrong"></select>
+              <button id="walkthrough-problem" type="button">Problem</button>
+              <button id="walkthrough-skip" type="button">Skip</button>
+            </div>
+            <div class="media-picker">
+              <button id="walkthrough-back" type="button">Back</button>
+              <button id="walkthrough-go" type="button">Set the stage</button>
+              <button id="walkthrough-results-open" type="button">Results</button>
+              <button id="walkthrough-next" type="button">Next</button>
+            </div>
+          </div>
+          <div id="walkthrough-results" hidden>
+            <p id="walkthrough-counts"></p>
+            <ul id="walkthrough-problems"></ul>
+            <div class="media-picker">
+              <button id="walkthrough-first-open" type="button">First unanswered</button>
+              <button id="walkthrough-send" type="button">Send to the agents</button>
+              <button id="walkthrough-steps" type="button">Back to the steps</button>
+            </div>
+            <p class="hint">Send to the agents files one issue on the public Kind Robots repository, with your answers and notes. It asks you to press twice.</p>
+            <a id="walkthrough-report" target="_blank" rel="noopener" hidden>Open the results issue</a>
+          </div>
+          <p id="walkthrough-message" class="hint" role="status"></p>
+          <p class="hint">Each answer saves to your Kind Robots account the moment you press it. The Serendipity page follows the step you are on.</p>
+        </details>
         <details class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
@@ -257,6 +321,18 @@
           <label>Media station <select id="tool-station" aria-label="Media station style"></select></label>
           <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
           <label>Local visual style <select id="tool-look"><option value="original">Original</option><option value="vivid">Vivid</option><option value="cinema">Cinema</option><option value="monochrome">Monochrome</option></select></label>
+          <fieldset id="sky-panel" class="sky-panel"><legend>Sky and music effects</legend>
+            <button id="sky-enabled" type="button" aria-pressed="true">Sky effects: on</button>
+            <label>Sky <select id="sky-preset" aria-label="Sky"></select></label>
+            <label>Reduced effects <select id="sky-reduced" aria-label="Reduced sky effects"><option value="auto">Follow system setting</option><option value="on">On</option><option value="off">Off</option></select></label>
+            <label>Pulse with sound <select id="sky-pulse" aria-label="Pulse with sound"><option value="room">Room setting</option><option value="on">On</option><option value="off">Off</option></select></label>
+            <label>Strength <select id="sky-strength" aria-label="Pulse strength"><option value="room">Room setting</option><option value="0">None</option><option value="0.25">Low</option><option value="0.5">Medium</option><option value="0.75">Strong</option><option value="1">Full</option></select></label>
+            <label>Follows <select id="sky-follow" aria-label="Sounds the sky follows"><option value="room">Room setting</option><option value="music">Music</option><option value="both">Music and films</option><option value="video">Films</option><option value="none">Nothing</option></select></label>
+            <label>Beat offset (ms) <input id="sky-offset" type="number" min="-250" max="250" step="10" value="0" aria-label="Beat offset in milliseconds, positive is later"></label>
+            <button id="sky-room-save" type="button" disabled>Make this the room's sky</button>
+            <p id="sky-status" role="status"></p>
+            <p class="sky-caution">The psychedelic skies move, change colour and pulse with sound (never more than three flashes a second). Turn sky effects off or choose reduced effects if that is uncomfortable.</p>
+          </fieldset>
         </div>
         </details>
       </footer>
@@ -266,6 +342,7 @@
         <div><p class="eyebrow">PERSONAL WARDROBE</p><h2 id="wardrobe-title">Make it yours</h2></div>
         <button id="wardrobe-close" type="button" aria-label="Close avatar wardrobe">×</button>
       </header>
+      <div id="wardrobe-subjects" class="wardrobe__subjects" role="group" aria-label="Whose look" hidden></div>
       <div class="wardrobe__body">
         <div class="wardrobe__portrait">
           <canvas id="wardrobe-preview" width="360" height="360" role="img" aria-label="Illustrated preview of your avatar's colors"></canvas>
@@ -292,6 +369,6 @@
         </div>
       </footer>
     </dialog>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/startup.ts"></script>
   </body>
 </html>

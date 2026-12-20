@@ -1,4 +1,4 @@
-import { AVATAR_COLORS, AVATAR_PRESETS, type AvatarWardrobe } from './avatarWardrobe'
+import { AVATAR_COLORS, subjectName, type AvatarWardrobe } from './avatarWardrobe'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 
 /** A private, illustrated preview of the same four colors rendered on the room avatar. */
@@ -32,22 +32,55 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
   const actions = {
     load: button<HTMLButtonElement>('load'), save: button<HTMLButtonElement>('save'), cancel: button<HTMLButtonElement>('cancel'),
   }
-  const presetButtons = AVATAR_PRESETS.map((preset, index) => {
-    const tile = document.createElement('button')
-    tile.type = 'button'
-    const miniature = document.createElement('canvas')
-    miniature.width = miniature.height = 84
-    miniature.setAttribute('aria-hidden', 'true')
-    const ctx = miniature.getContext('2d')
-    if (ctx) drawAvatarWardrobe(ctx, preset.appearance, 0, 0, 84)
-    tile.append(miniature, document.createTextNode(preset.name))
-    tile.addEventListener('click', () => wardrobe.choose(index))
-    presets.append(tile)
-    return tile
-  })
-  function render() {
+  const subjects = button('subjects')
+  let presetSubject = ''
+  let presetButtons: HTMLButtonElement[] = []
+  // Each subject (you or a sister) has her own row of starting looks.
+  function buildPresets() {
     const view = wardrobe.current()
-    const scope = view.mode === 'account' ? 'Kind Robots account' : view.mode === 'browser' ? 'This browser only' : 'Connecting…'
+    if (presetSubject === view.subject) return
+    presetSubject = view.subject
+    presets.replaceChildren()
+    presetButtons = wardrobe.presets().map((preset, index) => {
+      const tile = document.createElement('button')
+      tile.type = 'button'
+      const miniature = document.createElement('canvas')
+      miniature.width = miniature.height = 84
+      miniature.setAttribute('aria-hidden', 'true')
+      const ctx = miniature.getContext('2d')
+      if (ctx) drawAvatarWardrobe(ctx, preset.appearance, 0, 0, 84)
+      tile.append(miniature, document.createTextNode(preset.name))
+      tile.addEventListener('click', () => wardrobe.choose(index))
+      presets.append(tile)
+      return tile
+    })
+  }
+  function buildSubjects() {
+    const list = wardrobe.subjects(), view = wardrobe.current()
+    subjects.hidden = list.length < 2
+    if (subjects.dataset.subjects !== list.join(',')) {
+      subjects.dataset.subjects = list.join(',')
+      subjects.replaceChildren(...list.map(subject => {
+        const tab = document.createElement('button')
+        tab.type = 'button'
+        tab.dataset.subject = subject
+        tab.textContent = subjectName(subject)
+        tab.addEventListener('click', () => wardrobe.setSubject(subject))
+        return tab
+      }))
+    }
+    for (const tab of subjects.querySelectorAll<HTMLButtonElement>('button'))
+      tab.setAttribute('aria-pressed', String(tab.dataset.subject === view.subject))
+  }
+  function render() {
+    buildSubjects()
+    buildPresets()
+    const view = wardrobe.current()
+    const scope = view.subject === 'serendipity' ? 'Serendipity · everyone sees this look'
+      : view.subject === 'sabrina' ? 'Sabrina · mature-allowed accounts only'
+        : view.mode === 'account' ? 'Kind Robots account' : view.mode === 'browser' ? 'This browser only' : 'Connecting…'
+    button('title').textContent = view.subject === 'me' ? 'Make it yours' : 'Dress ' + view.name
+    preview.setAttribute('aria-label', 'Illustrated preview of ' + (view.subject === 'me' ? "your avatar's" : view.name + "'s") + ' colors')
     button('scope').textContent = scope
     button('status').textContent = view.status
     const ctx = preview.getContext('2d')
@@ -62,12 +95,12 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     presetButtons.forEach((tile, index) => {
       tile.disabled = !view.ready
       tile.setAttribute('aria-pressed', String(!!view.appearance &&
-        AVATAR_COLORS.every(channel => view.appearance![channel] === AVATAR_PRESETS[index]!.appearance[channel])))
+        AVATAR_COLORS.every(channel => view.appearance![channel] === wardrobe.presets()[index]!.appearance[channel])))
     })
     actions.load.disabled = view.busy
     actions.save.disabled = !view.canSave
     actions.cancel.disabled = !view.canCancel
-    actions.save.textContent = view.mode === 'account' ? 'Save to account' : 'Save in this browser'
+    actions.save.textContent = view.subject !== 'me' ? 'Save ' + view.name.split(' ')[0] + "'s look" : view.mode === 'account' ? 'Save to account' : 'Save in this browser'
   }
   trigger.addEventListener('click', () => { if (!dialog.open) { dialog.showModal(); wardrobe.open(); render() } })
   button('close').addEventListener('click', () => dialog.close())
