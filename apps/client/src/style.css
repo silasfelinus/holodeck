@@ -233,3 +233,8 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .wardrobe-launch { padding: .6rem .9rem; border-radius: 999px; border: 1px solid #82cdb366; color: #ccf0de; background: #243d43; font-weight: 700; white-space: nowrap; }
 .wardrobe-launch:hover { background: #31545a; }
 .header-actions { flex-wrap: wrap; }
+
+/* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
+   leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
+.flat-tablet-hidden .stage > details,
+.flat-tablet-hidden #flat-settings { display: none; }

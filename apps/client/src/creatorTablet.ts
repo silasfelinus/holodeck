@@ -809,6 +809,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      openWardrobe() {
+        if (!wardrobe) return
+        state.equip('tablet')
+        state.page = 'avatar-wardrobe'
+        wardrobe.open()
+        sync()
+      },
       setMicStatus(state: MicState | null) {
         if (mic === state) return
         mic = state

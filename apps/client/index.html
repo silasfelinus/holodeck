@@ -14,6 +14,7 @@
           <h1 id="room-title">Kind Robots launch hub</h1>
         </div>
         <div class="header-actions">
+          <button id="flat-tablet-toggle" type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
           <button id="wardrobe-open" class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
           <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
@@ -115,7 +116,7 @@
           </div>
           <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, grip squeeze starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
         </section>
-        <details class="chat-panel"><summary>Chat &amp; voice</summary>
+        <details id="flat-chat" class="chat-panel"><summary>Chat &amp; voice</summary>
           <p class="hint">Live members only. No saved history.</p>
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
             <p class="hint">LAN voice shares network connection details with opted-in room peers. No recording. Hold to talk.</p>
@@ -139,7 +140,7 @@
           <p id="chat-status" class="hint" role="status">Join a private room to chat</p>
           <div class="chat-mutes"><select id="chat-muted" aria-label="Muted members" disabled><option value="">Muted members</option></select><button id="chat-unmute" type="button" disabled>Unmute</button></div>
         </details>
-        <details class="music-panel"><summary>Music</summary>
+        <details id="flat-music" class="music-panel"><summary>Music</summary>
           <p id="music-status" class="hint" role="status">Join a private room to browse music</p>
           <div class="music-search">
             <select id="music-library" aria-label="Music library" disabled><option value="">Library</option></select>
@@ -177,7 +178,7 @@
           </div>
           <p id="music-playlist-status" class="hint" role="status">Private playlists</p>
         </details>
-        <details class="shared-media-panel"><summary>Watch together</summary>
+        <details id="flat-shared-media" class="shared-media-panel"><summary>Watch together</summary>
           <p id="shared-media-status" class="hint" role="status">Join a private room to share media</p>
           <div class="media-picker">
             <select id="shared-media-library" aria-label="Shared media library" disabled><option value="">Library</option></select>
@@ -225,7 +226,7 @@
           </div>
           <p class="hint">Private to you unless you show it to the room. Guests only watch unless you let them control. Stopping, leaving the room or signing out ends it.</p>
         </details>
-        <details class="arrange" data-drawer><summary>Arrange room</summary>
+        <details id="flat-arrange" class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
@@ -262,7 +263,7 @@
         <button id="enter" type="button" disabled>Enter VR</button>
         </div>
         </div>
-        <details class="settings" data-drawer><summary>Settings</summary>
+        <details id="flat-settings" class="settings" data-drawer><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
           <label>Held tool <select id="tool-choice"><option value="tablet">Creator tablet</option><option value="clipboard">Private clipboard</option></select></label>
           <details id="tool-clipboard"><summary>Private notes</summary><label for="tool-notes">Session-only notes</label><textarea id="tool-notes" rows="3" autocomplete="off" spellcheck="false" maxlength="1200" placeholder="Notes to read in VR"></textarea><button id="tool-notes-clear" type="button" disabled>Clear notes</button><p class="hint">Local memory only. Cleared when leaving the room or reconnecting; not sent to other players.</p></details>

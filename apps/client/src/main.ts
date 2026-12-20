@@ -1,6 +1,7 @@
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -679,6 +680,14 @@ async function start() {
   showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
+  const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
+  const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
+  const consoleRoot = flatTablet.closest('.console')!
+  flatTablet.addEventListener('click', () => {
+    const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
+    flatTablet.setAttribute('aria-expanded', String(!hidden))
+    flatTablet.textContent = hidden ? 'Show tablet' : 'Hide tablet'
+  })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
@@ -821,6 +830,10 @@ async function start() {
   scene.onPointerObservable.add(info => {
     if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
+    if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
+      element<HTMLButtonElement>('wardrobe-open').click()
+      return
+    }
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1237,7 +1250,12 @@ async function start() {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (tablet.select(controller, ray)) return
-        if (desktopScreen.pick(scene.pickWithRay(ray))) return
+        const worldHit = scene.pickWithRay(ray)
+        if (zone === 'hub' && dressingMirror.pick(worldHit, ray.origin, HUB_CLICK_REACH)) {
+          tablet.openWardrobe()
+          return
+        }
+        if (desktopScreen.pick(worldHit)) return
         if (current) {
           const hit = scene.pickWithRay(ray)
           if (posterWall.pick(hit) || jukebox.pick(hit)) return
