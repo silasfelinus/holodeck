@@ -5,6 +5,8 @@ import { parseAccountAppearance, parseAvatarAccount, parseAvatarUpdate } from '.
 import type { AvatarAccount, AvatarUpdate, PlayerAppearance } from '../scene-protocol/player-appearance.ts'
 import { parseCompanionAccount, parseCompanionList } from '../scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../scene-protocol/companion-appearance.ts'
+import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal, WALKTHROUGH_ID } from '../scene-protocol/walkthrough.ts'
+import type { WalkAnswer, WalkAnswerInput, WalkReport, WalkStage, WalkStageInput, WalkState } from '../scene-protocol/walkthrough.ts'
 
 export type Principal = { id: number; admin: boolean }
 export class AvatarAccountError extends Error {
@@ -26,6 +28,14 @@ export interface IdentityAdapter {
   companionAvatars?(bearer: string): Promise<CompanionAccount[]>
   /** Owner-only: dress one sister. */
   saveCompanionAvatar?(bearer: string, slug: CompanionSlug, update: AvatarUpdate): Promise<CompanionAccount>
+  /** Owner-only: the Serendipity test walkthrough's saved answers and current step. */
+  walkthrough?(bearer: string): Promise<WalkState>
+  /** Owner-only: record one answer. Kind Robots appends; nothing is overwritten. */
+  saveWalkthroughAnswer?(bearer: string, answer: WalkAnswerInput): Promise<WalkAnswer>
+  /** Owner-only: the step the owner is on, for the Serendipity page to follow, or a clear. */
+  setWalkthroughStage?(bearer: string, stage: WalkStageInput): Promise<WalkStage | null>
+  /** Owner-only, on the owner's own press: Kind Robots files the results as one issue for the agents. */
+  sendWalkthroughReport?(bearer: string, total: number): Promise<WalkReport>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -120,7 +130,50 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
+  // The test walkthrough: four fixed routes, the same error mapping as the
+  // account transport. Every body is validated before it leaves and every
+  // receipt before it is believed.
+  async function walk<T>(bearer: string, method: 'GET' | 'POST' | 'PUT', path: string, body: object | undefined, read: (data: unknown) => T): Promise<T> {
+    if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
+      throw new AvatarAccountError('forbidden')
+    try {
+      const response = await request(new URL('/api/holodeck/walkthrough' + path, origin), {
+        method,
+        headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json',
+          ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(path === '/report' ? 20000 : 8000),
+      })
+      if (response.status === 401 || response.status === 403) throw new AvatarAccountError('forbidden')
+      if (response.status === 400) throw new AvatarAccountError('invalid')
+      if (!response.ok) throw new AvatarAccountError('unavailable')
+      const receipt = await response.json()
+      if (receipt?.success !== true) throw new AvatarAccountError('unavailable')
+      return read(receipt.data)
+    } catch (error) {
+      if (error instanceof AvatarAccountError) throw error
+      throw new AvatarAccountError('unavailable')
+    }
+  }
+  const checked = <T>(parse: () => T): T => {
+    try { return parse() } catch { throw new AvatarAccountError('invalid') }
+  }
   return {
+    walkthrough: bearer => walk(bearer, 'GET', '', undefined, parseWalkState),
+    async saveWalkthroughAnswer(bearer, input) {
+      const answer = checked(() => parseWalkAnswerInput(input))
+      const saved = await walk(bearer, 'POST', '/answers', answer, parseWalkAnswer)
+      if (saved.stepId !== answer.stepId || saved.verdict !== answer.verdict) throw new AvatarAccountError('unavailable')
+      return saved
+    },
+    async setWalkthroughStage(bearer, input) {
+      const stage = checked(() => parseWalkStageInput(input))
+      const saved = await walk(bearer, 'PUT', '/stage', stage, parseWalkStage)
+      if ((saved?.stepId ?? null) !== stage.stepId) throw new AvatarAccountError('unavailable')
+      return saved
+    },
+    sendWalkthroughReport: (bearer, total) =>
+      walk(bearer, 'POST', '/report', { walkthrough: WALKTHROUGH_ID, total: checked(() => parseWalkTotal(total)) }, parseWalkReport),
     companionAvatars: bearer => companions(bearer) as Promise<CompanionAccount[]>,
     saveCompanionAvatar: (bearer, slug, update) => companions(bearer, slug, update) as Promise<CompanionAccount>,
     async artCollections(bearer) {

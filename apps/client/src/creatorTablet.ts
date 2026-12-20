@@ -27,6 +27,11 @@ import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stat
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
 import type { MicState } from './micState'
+import { isWalkAction, walkAnswerLabel, WALK_BUTTONS, WALK_ENTRY } from './walkthrough'
+import type { Walkthrough, WalkAction } from './walkthrough'
+import { WALK_LINES, WALK_OTHER_REASON, wrapWalkText } from './walkthroughScript'
+import type { WalkOpen } from './walkthroughScript'
+import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -43,6 +48,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let library: LibraryTabletControls | undefined
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
+  // The owner's Serendipity test walkthrough (absent for everyone else).
+  let walk: Walkthrough | undefined
   // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
   let desktop: DesktopTabletControls | undefined
   let softLayer: SoftLayer = 'letters'
@@ -224,6 +231,67 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       texture.update()
     }
 
+    type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
+    function drawWalkthrough(button: TabletButton) {
+      const view = walk?.view()
+      context.fillStyle = '#a6c5d8'
+      context.font = '21px sans-serif'
+      if (!view?.available) {
+        context.fillText(view?.status === 'loading' ? 'Opening your walkthrough…' : 'The walkthrough opens for the owner, in a joined room.', 32, 190, 704)
+        return
+      }
+      const at = (action: WalkAction, label: string, active = false, disabled = false) => {
+        const rect = WALK_BUTTONS[view.screen][action]
+        if (rect) button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      }
+      if (view.screen === 'results') {
+        const { pass, problem, skip, left } = view.counts
+        context.fillText('Every answer is already saved to Kind Robots.', 32, 180, 704)
+        context.fillStyle = '#ffffff'
+        context.font = 'bold 28px sans-serif'
+        context.fillText(pass + ' work · ' + problem + ' problem' + (problem === 1 ? '' : 's') + ' · ' + skip + ' skipped · ' + left + ' left', 32, 216, 704)
+        context.fillStyle = '#ffd287'
+        context.font = '22px sans-serif'
+        const shown = view.problems.length > 4 ? 3 : 4
+        view.problems.slice(0, shown).forEach((entry, index) =>
+          context.fillText('Problem: ' + entry.title + (entry.choice ? ' · ' + entry.choice : ''), 32, 250 + index * 27, 704))
+        if (view.problems.length > shown) context.fillText('and ' + (view.problems.length - shown) + ' more problems', 32, 250 + shown * 27, 704)
+        context.fillStyle = '#a6c5d8'
+        context.fillText(view.message || (view.sendArmed ? 'Press again to file one issue on the Kind Robots repository.' : view.unsent ? view.unsent + ' answer' + (view.unsent === 1 ? '' : 's') + ' still saving…' : ''), 32, 364, 704)
+        at('walk-first-open', left ? 'First unanswered' : 'Back to step 1')
+        at('walk-send', view.sending ? 'Sending…' : view.sendArmed ? 'Yes, send them' : 'Send to the agents', view.sendArmed, view.sending || view.unsent > 0 || left === view.total)
+        at('walk-steps', '← Steps')
+        return
+      }
+      if (view.screen === 'reasons') {
+        context.fillText('What went wrong? · ' + view.step.title, 32, 186, 704)
+        view.step.problems.forEach((reason, index) => at(('walk-reason-' + index) as WalkAction, reason))
+        at('walk-reason-3', WALK_OTHER_REASON)
+        at('walk-cancel', '← Back to the step')
+        return
+      }
+      context.fillText('Step ' + (view.index + 1) + ' of ' + view.total + ' · ' + view.part, 32, 180, 440)
+      const saved = walkAnswerLabel(view.answer)
+      context.fillStyle = view.answer?.verdict === 'problem' ? '#ffd287' : view.answer ? '#8fe3a5' : '#a6c5d8'
+      context.fillText(saved, 736 - Math.min(250, context.measureText(saved).width), 180, 250)
+      context.fillStyle = '#ffffff'
+      context.font = 'bold 30px sans-serif'
+      context.fillText(view.step.title, 32, 214, 704)
+      context.fillStyle = '#d8eadc'
+      context.font = '23px sans-serif'
+      wrapWalkText(view.step.text).slice(0, WALK_LINES).forEach((text, index) => context.fillText(text, 32, 246 + index * 28, 704))
+      context.fillStyle = '#ffd287'
+      context.font = 'bold 24px sans-serif'
+      context.fillText(view.message || view.step.ask, 32, 364, 704)
+      at('walk-pass', 'Works', view.answer?.verdict === 'pass')
+      at('walk-problem', 'Problem', view.answer?.verdict === 'problem')
+      at('walk-skip', 'Skip', view.answer?.verdict === 'skip')
+      at('walk-back', '◀', false, view.index === 0)
+      at('walk-go', view.step.go?.label ?? 'Nothing to set up', false, !view.step.go)
+      at('walk-results', 'Results')
+      at('walk-next', '▶')
+    }
+
     function draw() {
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
         context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
@@ -255,9 +323,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
-      context.fillStyle = '#65e6cf'
-      context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK / CREATOR', 32, 58, 330)
+      const walking = walk?.view()
+      if (walking?.available) {
+        // For the owner the title gives way to the walkthrough's entry.
+        button('Walkthrough · ' + (walking.total - walking.counts.left) + '/' + walking.total, WALK_ENTRY.x, WALK_ENTRY.y, WALK_ENTRY.width, WALK_ENTRY.height, state.page === 'walkthrough')
+      } else {
+        context.fillStyle = '#65e6cf'
+        context.font = 'bold 40px sans-serif'
+        context.fillText('HOLODECK / CREATOR', 32, 58, 330)
+      }
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop')
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
@@ -285,6 +359,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         at('desk-right-click', 'Right click', false, !live)
         at('desk-escape', 'Esc', false, !live)
         at('desk-enter', 'Enter', false, !live)
+      } else if (state.page === 'walkthrough') {
+        drawWalkthrough(button)
       } else if (state.page === 'library') {
         const lib = library?.tabletSnapshot()
         lastLibraryState = JSON.stringify(lib ?? null)
@@ -862,8 +938,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available) : null
-        if (action === 'artwork') {
+        const walking = walk?.view()
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined) : null
+        if (action === 'walkthrough') {
+          state.page = 'walkthrough'
+          walk?.open()
+        } else if (isWalkAction(action)) {
+          walk?.activate(action)
+          void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+        } else if (action === 'artwork') {
           if (artwork.available) state.page = 'artwork'
         } else if (action === 'art-refresh') {
           void artwork.refresh()
@@ -957,6 +1040,22 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
+    connectWalkthrough(value: Walkthrough) {
+      walk = value
+      // The entry's count and the step page both follow the walkthrough.
+      value.listen(() => { if (state.equipped === 'tablet') updateXR() })
+      sync()
+    },
+    /** A walkthrough step sets its stage: show the tablet page it works on, and whose look is open. */
+    showPage(page: WalkOpen, subject?: CompanionSlug) {
+      if (page === 'avatar-wardrobe') {
+        if (!wardrobe) return
+        wardrobe.open()
+        if (subject) wardrobe.setSubject(subject)
+      }
+      state.page = page
+      sync()
+    },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },

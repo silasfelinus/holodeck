@@ -1,6 +1,10 @@
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { COMPANION_SPOTS } from './companionCast'
+import { Walkthrough } from './walkthrough'
+import { wireWalkthroughPanel } from './walkthroughPanel'
+import type { WalkGo } from './walkthroughScript'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso } from './playerBodyPreview'
 import {
@@ -21,7 +25,6 @@ import {
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
-import './style.css'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -83,27 +86,7 @@ const enter = element<HTMLButtonElement>('enter')
 const reset = element<HTMLButtonElement>('reset')
 const fps = element('fps')
 
-async function start() {
-  if (new URLSearchParams(window.location.search).get('preview') === 'tarot') {
-    const { startTarotPreview } = await import('./tarotPreview')
-    startTarotPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'arcade') {
-    const { startArcadePreview } = await import('./arcadePreview')
-    startArcadePreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'space-couch') {
-    const { startSpaceCouchPreview } = await import('./spaceCouchPreview')
-    startSpaceCouchPreview()
-    return
-  }
-  if (new URLSearchParams(window.location.search).get('preview') === 'nexus') {
-    const { startNexusPreview } = await import('./nexusPreview')
-    startNexusPreview()
-    return
-  }
+export async function start(onFirstFrame: () => void) {
   const engine = new Engine(canvas, true, {
     preserveDrawingBuffer: false,
     stencil: true,
@@ -638,7 +621,9 @@ async function start() {
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
+    // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
+    else if (state === 'denied' || state === 'disconnected') walk.reset()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
     else music.setAvailable(state === 'connected')
@@ -680,9 +665,46 @@ async function start() {
   showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
+  // The owner's Serendipity test walkthrough: a tablet page in the headset and
+  // a panel on the flat page, over one shared state. "Set the stage" opens
+  // the page a step works on, or stands the owner where the step happens.
+  let xrMove: ((to: Vector3) => void) | undefined
+  function walkGo(go: WalkGo) {
+    if (cubeArena.active) return
+    if (go.spot === 'media-room') {
+      const pose = current?.scene.spawn ?? MEDIA_ENTRY_POSE
+      if (immersive) xrMove?.(position(pose.position))
+      else spawn(pose)
+    } else if (go.spot === 'sisters') {
+      // Three metres in front of wherever the sisters stand; they face that way.
+      const a = COMPANION_SPOTS.serendipity, b = COMPANION_SPOTS.sabrina
+      const between = new Vector3((a[0] + b[0]) / 2, 1.65, (a[2] + b[2]) / 2)
+      const stand = new Vector3(between.x, 1.65, between.z - 3)
+      if (immersive) xrMove?.(stand)
+      else { spawn(); camera.position.copyFrom(stand); camera.setTarget(between) }
+    }
+    if (!go.open) return
+    if (immersive) { toolkit.showPage(go.open, go.subject); return }
+    if (go.open === 'avatar-wardrobe') {
+      element<HTMLButtonElement>('wardrobe-open').click()
+      if (go.subject) wardrobe.setSubject(go.subject)
+    } else if (go.open === 'library') {
+      const launcher = element<HTMLButtonElement>('media-browser-open')
+      if (!launcher.disabled && launcher.getAttribute('aria-expanded') !== 'true') launcher.click()
+    } else if (!desktopPanel.hidden) desktopPanel.open = true
+  }
+  const walk = new Walkthrough(connection.walkthrough, {
+    build: () => /^[A-Za-z0-9._-]{1,40}$/.test(build.sha) ? build.sha : 'unknown',
+    device: () => immersive ? 'xr' : 'desktop',
+    go: walkGo,
+  })
+  toolkit.connectWalkthrough(walk)
+  wireWalkthroughPanel(walk)
+  walk.listen(() => { canvas.dataset.walkthrough = walk.view().status })
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
   const consoleRoot = flatTablet.closest('.console')!
+  flatTablet.disabled = false
   flatTablet.addEventListener('click', () => {
     const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
     flatTablet.setAttribute('aria-expanded', String(!hidden))
@@ -1144,6 +1166,7 @@ async function start() {
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
+      if (renderedFrames === 1) onFirstFrame()
     }
   })
   const resize = () => engine.resize()
@@ -1303,6 +1326,13 @@ async function start() {
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
+    // A walkthrough step may stand the owner somewhere, on their own press:
+    // the same position write the controller teleport makes, keeping their height.
+    xrMove = to => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return
+      xr.baseExperience.camera.position.x = to.x
+      xr.baseExperience.camera.position.z = to.z
+    }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true
       if (xr.baseExperience.state !== WebXRState.IN_XR) return false
@@ -1363,8 +1393,3 @@ async function start() {
     xrStatus.textContent = 'VR initialization failed; desktop remains available.'
   }
 }
-
-void start().catch(() => {
-  status.textContent = 'Renderer unavailable'
-  xrStatus.textContent = 'WebGL initialization failed. Try a WebGL-capable browser.'
-})
