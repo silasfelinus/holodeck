@@ -157,6 +157,42 @@ reads run six at a time. The same checks still run on every entry (no
 symlinks or junctions, no hard links, size limits, names the share can't
 resolve are skipped and counted).
 
+### Open 3D models (Eidoverse and Poly Haven)
+
+The 3D assets library starts with whatever is in `kindrobots\3d-assets`. One
+command on the room-service host fetches the openly licensed models Holodeck
+has reviewed into it, one folder per source:
+
+```
+node tools/open-assets.mjs --media D:\holodeck-media
+```
+
+- **Eidoverse**: the 59 CC0 models bundled with `anima-research/eidoverse-video`
+  (about 1 GB), listed in `docs/eidoverse-source-inventory.json`. Each file is
+  kept only if its size and Git blob hash match that inventory. The four
+  persona avatars (`.vrm`) and the animations (`.vrma`) are not fetched: they
+  are not models the viewer opens, and two avatars are CC-BY persona likenesses.
+- **Poly Haven**: four CC0 props at 1k textures (`fern_02`, `potted_plant_02`,
+  `painted_wooden_bench`, `planter_pot_clay`), packed into single GLBs after
+  every source file matches Poly Haven's own size and MD5.
+
+Each folder gets a `receipt.json` with the source, licence and SHA-256 of every
+file. A rerun fetches only what is missing or damaged; `--only poly-haven`
+picks a set, `--max-mb 32` leaves out larger Eidoverse models, `--list` shows
+what would be fetched, and `--to <folder>` names the 3D assets folder directly.
+If the media setup has no 3D assets library yet (the folder did not exist when
+`media-provision` ran), the tool creates the folder beside `kindrobots\images`,
+adds the library for the same users, and asks for `pm2 restart holodeck-room`.
+
+On the tablet: Library, All libraries, 3D assets, then the Eidoverse or Poly
+Haven folder. A model opens for that viewer alone, at real size. These are
+private playback items. Placing a model in a room for everyone still goes
+through the Kind Robots mesh catalogue ([tablet asset gallery](tablet-asset-gallery.md)),
+which needs an approved copy of 10,000 triangles or fewer; most of these are
+larger and have not been through that step. Nothing here is committed to Git
+or published. Not tried on a headset: the largest Eidoverse models (up to
+90 MB) may be slow or fail to open on a Quest 2.
+
 ### Saved indexes (library mode)
 
 Measured on Ferngrotto over Tailscale, 2026-12-18: Movies (Radarr) 15 s,
@@ -171,6 +207,10 @@ mode in the room service:
 - a stale index keeps being served while one refresh at a time runs in the
   background: walked libraries once a day (`walkSnapshotMs`), Radarr/Sonarr
   every 30 minutes (`snapshotMs`), and only when someone is browsing;
+- a small walked library (2,000 files and folders or fewer, such as 3D assets
+  or a custom folder) is walked again after a minute instead, and the browse
+  waits up to four seconds for that walk, so a file delivered into it shows
+  the next time the library is opened, with no restart;
 - a refresh keeps the tags of unchanged audio files, so only new music is read;
 - a library with no index yet answers "still being indexed" instead of
   hanging;
