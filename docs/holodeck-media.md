@@ -251,6 +251,13 @@ every library. The tool refuses otherwise.
   you start privately sounds from the jukebox, louder as you walk up to it,
   when the browser allows the audio graph to start; otherwise it stays plain
   stereo. "Spatial room speaker" under Watch together turns that off.
+- **Shuffle play** starts a random item from the whole Music index, not the
+  folder or search on screen. Press it again to pick a different item when
+  there is one. **Library → Playback** has **Auto-next** (on by default),
+  scrub, previous/next, play/pause and stop. The mature-audio source is
+  never selected by default and only appears when the room service lists
+  that provisioned library for your account. A source change does not
+  start audio; press Shuffle to use it. These choices reset on leaving.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,

@@ -131,7 +131,7 @@ footer { display: grid; gap: .6rem; }
 .media-launch:hover:not(:disabled) { background: linear-gradient(180deg, #ffe6ad, #f7b455); }
 .media-launch:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
 .media-browser { position: fixed; inset: clamp(.5rem, 3vw, 2rem); z-index: 50; border-radius: 1rem; border: 1px solid #f2c46b55; box-shadow: 0 30px 80px #000d, 0 0 0 100vmax #05040ab3; overflow: hidden; backdrop-filter: blur(6px); display: grid; grid-template-columns: minmax(8.5rem, 11rem) 1fr; grid-template-rows: auto 1fr auto; background: radial-gradient(120% 90% at 50% 0%, #2a1630 0%, #0b0a14 60%, #050409 100%); color: #f3ead8; }
-.media-browser__top { grid-column: 1 / -1; display: flex; align-items: center; gap: .9rem; padding: .7rem 1rem; border-bottom: 1px solid #f2c46b33; background: linear-gradient(180deg, #00000066, transparent); }
+.media-browser__top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; padding: .7rem 1rem; border-bottom: 1px solid #f2c46b33; background: linear-gradient(180deg, #00000066, transparent); }
 .media-browser__brand { font: 800 1rem/1 Georgia, 'Times New Roman', serif; letter-spacing: .22em; color: #ffd98a; text-shadow: 0 0 12px #ffb44a88; white-space: nowrap; }
 .media-browser__brand span { color: #ff7ab6; text-shadow: 0 0 12px #ff4f9b88; }
 .media-browser__crumbs { display: flex; flex: 1; min-width: 0; gap: .25rem; overflow: hidden; font-size: .85rem; }
@@ -141,7 +141,8 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-browser__crumb.is-current { color: #fff; font-weight: 700; }
 .media-browser__search { width: min(16rem, 30vw); padding: .45rem .8rem; border-radius: 999px; border: 1px solid #f2c46b55; background: #00000066; color: #fff; }
 .media-browser__shuffle { padding: .45rem .75rem; border-radius: 999px; border: 1px solid #f2c46b66; background: #f2c46b20; color: #ffd98a; white-space: nowrap; cursor: pointer; }
-.media-browser__shuffle:disabled { display: none; }
+.media-browser__shuffle:disabled { opacity: .5; cursor: default; }
+.media-browser__shuffle[hidden] { display: none; }
 .media-browser__close { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 1px solid #f2c46b55; background: #00000066; color: #ffd98a; cursor: pointer; }
 .media-browser__rail { display: flex; flex-direction: column; gap: .35rem; padding: .9rem .6rem; border-right: 1px solid #f2c46b22; overflow: auto; }
 .media-browser__tab { text-align: left; padding: .6rem .75rem; border: 0; border-radius: .6rem; background: transparent; color: #cdbb98; font: 600 .95rem/1.1 Georgia, serif; cursor: pointer; }
