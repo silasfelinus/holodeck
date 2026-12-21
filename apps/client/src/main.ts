@@ -4,6 +4,10 @@ import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalo
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { CompanionTalk } from './companionTalk'
+import { createCompanionTalkCard } from './companionTalkCard'
+import { CompanionEars } from './companionEars'
+import { CompanionVoice } from './companionVoice'
 import { COMPANION_SPOTS } from './companionCast'
 import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
 import type { WalkFault } from './walkthrough'
@@ -789,9 +793,21 @@ export async function start(onFirstFrame: () => void) {
   // Serendipity (and Sabrina, for mature-allowed accounts) in their saved
   // looks; the owner dresses them in the avatar maker.
   const companionFigures = new CompanionFigures(scene)
+  // Talking with the sisters from inside the room: the card beside them, or
+  // a trigger pull on either sister. Speech becomes words on this headset.
+  const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
+  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view))
+  const companionTalk = new CompanionTalk({
+    chat: connection.companionChat,
+    ears: companionEars,
+    voice: new CompanionVoice(slug => companionFigures.speaking(slug)),
+  }, view => { talkCard.draw(view); canvas.dataset.companionTalk = view.phase })
+  talkCard.draw(companionTalk.snapshot)
   const showCompanions = () => {
-    companionFigures.update(connection.companions.companions())
+    const list = connection.companions.companions()
+    companionFigures.update(list)
     canvas.dataset.companions = companionFigures.present().join(',')
+    void companionTalk.setSisters(list !== null, (list ?? []).map(c => c.slug))
   }
   connection.companions.listen(showCompanions)
   showCompanions()
@@ -993,6 +1009,7 @@ export async function start(onFirstFrame: () => void) {
       element<HTMLButtonElement>('wardrobe-open').click()
       return
     }
+    if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1509,6 +1526,7 @@ export async function start(onFirstFrame: () => void) {
           tablet.openWardrobe()
           return
         }
+        if (zone === 'hub' && talkCard.pick(worldHit)) return
         if (desktopScreen.pick(worldHit)) return
         if (current) {
           const hit = scene.pickWithRay(ray)

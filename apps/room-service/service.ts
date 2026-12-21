@@ -24,6 +24,7 @@ import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index
 import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
 import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
+import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
@@ -638,6 +639,39 @@ export function createRoomService(options: Options) {
           catch { return fail('invalid', 'Invalid walkthrough total') }
           respond(res, 200, parseWalkReport(await identity.sendWalkthroughReport(bearer, total)))
         } else return fail('invalid', 'Unknown walkthrough action')
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { avatarAccountRequests-- }
+      return
+    }
+    // Talking with the sisters: one turn at a time to Kind Robots' own
+    // Serendipity chat, which decides who may talk and who may talk with
+    // Sabrina. Words only; the headset turned speech into text itself.
+    if (url === '/account/companion-chat' && !closing) {
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (avatarAccountRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      avatarAccountRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('invalid', 'Expected JSON')
+        let command: ReturnType<typeof parseCompanionChatCommand>
+        try { command = parseCompanionChatCommand(await readBody(req)) }
+        catch { return fail('invalid', 'Invalid companion chat') }
+        const identity = options.identity
+        if (!identity.companionChatStatus || !identity.askCompanion || !identity.companionReply)
+          throw new AvatarAccountError('unavailable')
+        if (command.action === 'status') respond(res, 200, parseCompanionChatStatus(await identity.companionChatStatus(bearer)))
+        else if (command.action === 'ask') respond(res, 200, parseCompanionTurn(await identity.askCompanion(bearer, command.ask)))
+        else {
+          const turn = parseCompanionTurn(await identity.companionReply(bearer, command.jobId))
+          if (turn.jobId !== command.jobId) throw new AvatarAccountError('unavailable')
+          respond(res, 200, turn)
+        }
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof AvatarAccountError) respond(res, ({ forbidden: 403, conflict: 409, invalid: 400, unavailable: 503 })[error.code], { error: error.code })
