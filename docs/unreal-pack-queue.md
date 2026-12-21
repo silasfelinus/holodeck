@@ -35,9 +35,18 @@ PM2 installation and actual private paths from the working vault command:
 ```powershell
 cd D:\code\holodeck
 git pull
-pm2 start tools/unreal-vault.mjs --name holodeck-import --interpreter node -- watch 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\fab-entitlements.json' 'Z:\kindrobots\unreal-private'
+pm2 start tools/unreal-vault.mjs --name holodeck-import --interpreter node --args "watch latest D:\holodeck-work E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe D:\holodeck-work\fab-entitlements.json Z:\kindrobots\unreal-private"
 pm2 save
+pm2 logs holodeck-import --lines 5 --nostream
 ```
+
+Pass the arguments with `--args "..."`, not after a bare `--`: Windows
+PowerShell drops a bare `--` before pm2 sees it, so pm2 reads `watch` as a
+second script ("Script not found: ...\watch") and starts holodeck-import with
+no arguments. If that happened, `pm2 delete holodeck-import` first. `latest`
+follows the newest inventory scan. An idle queue logs `"status":"idle"`; an
+unreachable delivery folder logs `"status":"waiting"` with the reason and is
+retried every minute without costing any pack an attempt.
 
 The example inventory, editor and delivery path must match the existing host
 configuration. Start in the ordinary signed-in Windows session that already
