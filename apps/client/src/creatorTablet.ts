@@ -1,3 +1,4 @@
+import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
@@ -401,6 +402,26 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         texture.update()
         return
       }
+      if (state.page === 'library-player') {
+        const lib = library?.tabletSnapshot(), pin = lib?.pin
+        if (pin) {
+          lastLibraryState = JSON.stringify(lib)
+          context.fillStyle = '#102438'
+          context.fillRect(0, 0, 768, 512)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 38px sans-serif'
+          context.fillText(pin.title, 32, 61)
+          context.font = '32px sans-serif'
+          context.fillText('● '.repeat(pin.digits) + '○ '.repeat(6 - pin.digits), 32, 113)
+          PIN_KEYS.forEach((key, i) => button(key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key, ...pinRect(i), false, pin.busy))
+          button('Cancel', 572, 401, 164, 75)
+          context.fillStyle = '#d3ecfe'
+          context.font = '24px sans-serif'
+          context.fillText(pin.message || 'PIN stays on this device.', 572, 201, 164)
+          texture.update()
+          return
+        }
+      }
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
@@ -485,7 +506,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         lastLibraryState = JSON.stringify(lib ?? null)
         context.fillStyle = '#ffffff'
         context.font = 'bold 30px sans-serif'
-        context.fillText(lib?.playing || 'Nothing playing', 32, 213, 704)
+        if (lib?.matureAvailable) {
+          button(lib.matureEnabled ? 'Mature: on' : 'Mature: off', 32, 155, 344, 44, lib.matureEnabled)
+          button(lib.pinLocked ? 'Remove PIN' : 'Set PIN', 392, 155, 344, 44)
+        }
+        context.font = 'bold 30px sans-serif'
+        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 704)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -1055,6 +1081,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             for (const command of result.commands) desktop.send(command)
             void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
           }
+          sync()
+          return true
+        }
+        if (state.page === 'library-player' && library?.tabletSnapshot().pin) {
+          let key: MaturePinKey | undefined = x >= 572 && x < 736 && y >= 401 && y < 476 ? 'cancel' : undefined
+          PIN_KEYS.forEach((value, i) => {
+            const [left, top, width, height] = pinRect(i)
+            if (x >= left && x < left + width && y >= top && y < top + height) key = value
+          })
+          if (key) library.tabletActivate(`lib-pin-key-${key}`)
           sync()
           return true
         }

@@ -41,6 +41,7 @@ import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { GuestMedia } from './guestMedia'
+import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
 import { Jukebox } from './jukebox'
@@ -609,9 +610,11 @@ export async function start(onFirstFrame: () => void) {
     sorter.hidden = false
     sorter.disabled = false
   }
-  const music = new MusicPanel()
-  const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command))
-  const mediaBrowser = new MediaBrowser(sharedMedia)
+  const maturity = new MatureMedia()
+  window.addEventListener('storage', event => { if (!event.key || event.key.startsWith('holodeck:mature-pin:')) maturity.refresh() })
+  const music = new MusicPanel(maturity)
+  const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
+  const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
   const guestMedia = new GuestMedia(() => {
     const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
     if (drawer) { drawer.open = true; drawer.querySelector('summary')?.focus() }
@@ -690,6 +693,7 @@ export async function start(onFirstFrame: () => void) {
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
+    if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
     // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
     else if (state === 'denied' || state === 'disconnected') walk.reset()
