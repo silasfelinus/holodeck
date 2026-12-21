@@ -481,6 +481,13 @@ try {
     await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 15000 })
   } finally { await page.keyboard.up('w') }
   assert.equal(await canvas.getAttribute('data-hub-destination'), 'infinite-gallery')
+  // Leaving steps back out of the gate; the dock's shortcut then arrives at rest, with the lectern board in view.
+  await page.locator('#gallery-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await frames(3)
+  assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
+  await page.locator('#gallery-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-screens'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-placed'), '36')
@@ -532,8 +539,6 @@ try {
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
-  assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back out of the gate, not at the spawn')
-  await page.locator('#reset').click()
   await page.evaluate(open => document.querySelectorAll('details[data-drawer]').forEach((d, i) => { d.open = open[i] }), drawers)
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
