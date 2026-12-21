@@ -1,3 +1,4 @@
+import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { AvatarDraft } from './avatarDraft.ts'
 import { AvatarClientError } from './avatarAccountClient.ts'
@@ -7,6 +8,9 @@ import { COMPANION_DEFAULTS, COMPANION_NAMES, COMPANION_SLUGS } from '../../../p
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionRoster } from './companionRoster.ts'
 
+export const HEAD_LABELS: Record<HeadSlot, string> = {
+  hairstyle: 'Hair style', eyes: 'Eyes', brows: 'Brows', nose: 'Nose', mouth: 'Mouth', beard: 'Facial hair', iris: 'Eye color',
+}
 export const AVATAR_COLORS = ['skin', 'hair', 'outfit', 'gloves'] as const
 export type AvatarColor = typeof AVATAR_COLORS[number]
 export const AVATAR_PRESETS = [
@@ -70,9 +74,9 @@ export class BrowserAvatarStore {
 }
 
 export type WardrobeMode = 'browser' | 'account' | 'connecting'
-export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}`
+export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}` | `avatar-head-${HeadSlot}`
 export function isAvatarAction(action: unknown): action is AvatarAction {
-  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear))$/.test(action)
+  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear)|head-(hairstyle|eyes|brows|nose|mouth|beard|iris))$/.test(action)
 }
 
 export class AvatarWardrobe {
@@ -176,8 +180,10 @@ export class AvatarWardrobe {
   }
   choose(index: number) {
     const preset = this.presets()[index]
-    const pieces = this.current().appearance?.pieces
-    if (this.mode === 'connecting' || !preset || !this.draft.edit(pieces ? { ...preset.appearance, pieces } : preset.appearance)) return
+    const appearance = this.current().appearance
+    if (this.mode === 'connecting' || !preset || !this.draft.edit({ ...preset.appearance,
+      ...(appearance?.pieces ? { pieces: appearance.pieces } : {}),
+      ...(appearance?.head ? { head: appearance.head } : {}) })) return
     this.preset = index
     this.status = ''
     this.changed()
@@ -195,6 +201,18 @@ export class AvatarWardrobe {
     const next = options[(options.indexOf(pieces[slot]) + 1) % options.length]!
     if (this.draft.edit({ ...view.appearance, pieces: { ...pieces, [slot]: next } })) { this.status = ''; this.changed() }
   }
+  setHead(slot: HeadSlot, value: string) {
+    const view = this.current()
+    if (!view.ready || !view.appearance || !Object.hasOwn(HEAD_FEATURES, slot)) return
+    const head = view.appearance.head ?? DEFAULT_HEAD_FEATURES
+    if (this.draft.edit({ ...view.appearance, head: { ...head, [slot]: value } })) { this.status = ''; this.changed() }
+  }
+  cycleHead(slot: HeadSlot) {
+    if (!Object.hasOwn(HEAD_FEATURES, slot)) return
+    const current = (this.current().appearance?.head ?? DEFAULT_HEAD_FEATURES)[slot]
+    const options: readonly string[] = HEAD_FEATURES[slot]
+    this.setHead(slot, options[(options.indexOf(current) + 1) % options.length]!)
+  }
   activate(action: AvatarAction) {
     if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
     else if (action === 'avatar-subject') {
@@ -205,6 +223,7 @@ export class AvatarWardrobe {
     else if (action === 'avatar-save') void this.save()
     else if (action === 'avatar-cancel') { if (this.mode !== 'connecting' && this.draft.cancel()) { this.status = ''; this.changed() } }
     else if (action.startsWith('avatar-piece-')) this.cyclePiece(action.slice(13) as StarterSlot)
+    else if (action.startsWith('avatar-head-')) this.cycleHead(action.slice(12) as HeadSlot)
     else if (action.startsWith('avatar-color-')) {
       const channel = action.slice(13) as AvatarColor
       if (!AVATAR_COLORS.includes(channel)) return
