@@ -112,6 +112,8 @@ export class HeroStage {
   private messageUntil = 0
   private lastBed = 0
   private boardKey = ''
+  private drawIn = 0
+  private drawTurn = false
   private deskKey = ''
   private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
   private readonly lastHit = new Map<string, number>()
@@ -783,8 +785,13 @@ export class HeroStage {
       if (f > 0.03) this.glows[lane]!.scaling.setAll(0.6 + f)
     }
     this.placeNotes(run, chart, time)
-    this.drawBoard()
-    this.drawDesk()
+    // Pictures are checked a dozen times a second at most, one per frame.
+    this.drawIn -= delta
+    if (this.drawIn > 0) return
+    this.drawIn = 0.04
+    this.drawTurn = !this.drawTurn
+    if (this.drawTurn) this.drawBoard()
+    else this.drawDesk()
   }
   private beatOf(time: number) {
     const beats = this.copy?.grid.beats ?? []
