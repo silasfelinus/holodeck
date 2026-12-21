@@ -103,3 +103,37 @@ test('client reads model bytes in bounded authorized chunks and refuses non-mode
   assert.equal(await readModelBytes(access, { library: 'models', item: hex('c'), name: 'a.glb', bytes: 6 }, html), undefined)
   assert.equal(await readModelBytes(access, { library: 'models', item: hex('c'), name: 'a.glb', bytes: 0 }, fetcher), undefined)
 })
+
+test('a picture saved beside a model becomes its picture, not a photo of its own', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-model-pictures-'))
+  try {
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9])
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a3a3b07b0000000049454e44ae426082', 'hex')
+    await mkdir(join(root, 'Eidoverse'), { recursive: true })
+    await writeFile(join(root, 'Eidoverse', 'crow.glb'), glb())
+    await writeFile(join(root, 'Eidoverse', 'crow_preview.jpg'), jpg)
+    await writeFile(join(root, 'Eidoverse', 'Bench.glb'), glb())
+    await writeFile(join(root, 'Eidoverse', 'bench.png'), png)
+    await writeFile(join(root, 'Eidoverse', 'corn.glb'), glb())
+    await writeFile(join(root, 'Eidoverse', 'poster.png'), png)
+    // The same name in another folder is not this model's picture.
+    await mkdir(join(root, 'other'))
+    await writeFile(join(root, 'other', 'corn.png'), png)
+    const identity = { async identify(bearer: string) { return bearer === '1' ? { id: 1, admin: false } : null }, async authorize() { return false } }
+    const catalog = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 9), roots: [
+      { id: 'models', label: '3D assets', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['model', 'image'] },
+    ] })
+    const all = await catalog.browse('1', 'models', { limit: 50 })
+    assert.deepEqual(all.items.map(item => item.name).sort(), ['Bench.glb', 'corn.glb', 'corn.png', 'crow.glb', 'poster.png'])
+    const byName = Object.fromEntries(all.items.map(item => [item.name, item]))
+    assert.equal(byName['corn.glb']!.picture, undefined)
+    assert.equal(byName['poster.png']!.picture, undefined)
+    for (const name of ['crow.glb', 'Bench.glb']) {
+      const picture = byName[name]!.picture!
+      assert.match(picture, /^[0-9a-f]{64}$/)
+      const read = await catalog.readRange('1', 'models', picture, 'bytes=0-3')
+      assert.match(read.mime, /^image\//, 'the picture is still readable through the same access check')
+    }
+    await assert.rejects(catalog.readRange('2', 'models', byName['crow.glb']!.picture!, 'bytes=0-3'), /Media unavailable/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

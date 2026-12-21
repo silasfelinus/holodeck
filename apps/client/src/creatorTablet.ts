@@ -24,7 +24,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE, LIBRARY_MODEL } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
@@ -286,6 +286,27 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let drawnSorter = false
     let lastMusicState = ''
     let lastLibraryState = ''
+    // Library pictures (photo thumbnails, posters, 3D model pictures) as loaded
+    // images; a finished load redraws the page once. A few dozen at most.
+    const libraryPictures = new Map<string, HTMLImageElement | 'failed'>()
+    const libraryPicture = (url: string | undefined) => {
+      if (!url) return undefined
+      const known = libraryPictures.get(url)
+      if (known) return known === 'failed' ? undefined : known.complete && known.naturalWidth ? known : undefined
+      if (libraryPictures.size > 60) libraryPictures.delete(libraryPictures.keys().next().value!)
+      const image = new Image()
+      image.decoding = 'async'
+      image.onload = () => { lastLibraryState = '' }
+      image.onerror = () => { libraryPictures.set(url, 'failed') }
+      image.src = url
+      libraryPictures.set(url, image)
+      return undefined
+    }
+    const fitPicture = (image: HTMLImageElement, x: number, y: number, size: number) => {
+      const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight)
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale
+      context.drawImage(image, x + (size - w) / 2, y + (size - h) / 2, w, h)
+    }
     let lastReturn = false
     let lastSkyState = ''
     let libraryCheck = 0
@@ -517,13 +538,41 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '21px sans-serif'
         context.fillText(lib?.path || lib?.status || '', 294, 231, 442)
         const glyph = { folder: '▸', image: '▢', video: '▶', audio: '♪', model: '◆' } as const
-        ;(lib?.rows ?? []).forEach((row, index) => {
+        const model = lib?.model
+        if (model) {
+          // A chosen 3D model: its picture, what it is, and where to put it.
+          const { picture: box, back, place, remove } = LIBRARY_MODEL
+          context.fillStyle = '#1c3a4a'
+          context.fillRect(box.x, box.y, box.size, box.size)
+          const image = libraryPicture(model.picture)
+          if (image) fitPicture(image, box.x, box.y, box.size)
+          else {
+            context.fillStyle = '#a6c5d8'
+            context.font = '21px sans-serif'
+            context.fillText(model.drawing ? 'Drawing picture…' : model.picture ? 'Loading picture…' : 'No picture yet', box.x + 14, box.y + box.size / 2 + 7, box.size - 28)
+          }
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 27px sans-serif'
+          context.fillText(model.label, 252, 276, 484)
+          context.fillStyle = '#a6c5d8'
+          context.font = '21px sans-serif'
+          model.lines.forEach((line, index) => context.fillText(line, 252, 312 + index * 30, 484))
+          context.fillStyle = '#ffd287'
+          context.fillText(model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), 252, 312 + model.lines.length * 30 + 12, 484)
+          context.font = '25px sans-serif'
+          button('Back', back.x, back.y, back.width, back.height)
+          button(model.shown ? 'Move in front of me' : 'Place in front of me', place.x, place.y, place.width, place.height, true)
+          button('Remove', remove.x, remove.y, remove.width, remove.height, false, !model.shown)
+        }
+        ;(model ? [] : lib?.rows ?? []).forEach((row, index) => {
           const y = 244 + index * 42
           context.fillStyle = row.kind === 'folder' ? '#24485b' : '#28566a'
           context.fillRect(32, y, 704, 38)
           context.fillStyle = '#ffffff'
           context.font = 'bold 25px sans-serif'
-          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, lib?.removable ? 470 : 540)
+          const thumb = libraryPicture(row.picture)
+          if (thumb) fitPicture(thumb, 36, y + 2, 34)
+          context.fillText((thumb ? '' : glyph[row.kind] + '  ') + row.label, thumb ? 80 : 46, y + 28, (lib?.removable ? 470 : 540) - (thumb ? 34 : 0))
           context.fillStyle = '#a6c5d8'
           context.font = '19px sans-serif'
           const edge = lib?.removable ? LIBRARY_REMOVE.x - 10 : 726
@@ -536,16 +585,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             context.fillText('×', LIBRARY_REMOVE.x + 21, y + 28)
           }
         })
-        if (lib?.available && !lib.rows.length) {
+        if (lib?.available && !lib.rows.length && !model) {
           context.fillStyle = '#a6c5d8'
           context.font = '23px sans-serif'
           context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
         }
         context.font = '25px sans-serif'
-        button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
-        button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
-        button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
-        button('Stop', 572, 456, 164, 44, false, !lib?.playing)
+        if (!model) {
+          button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
+          button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
+          button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
+          button('Stop', 572, 456, 164, 44, false, !lib?.playing)
+        }
       } else if (state.page === 'library-player') {
         const lib = library?.tabletSnapshot()
         const playing = lib?.transport
@@ -1215,7 +1266,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true, state.page === 'library' && !!library?.tabletSnapshot().model) : null
         if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
         } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
