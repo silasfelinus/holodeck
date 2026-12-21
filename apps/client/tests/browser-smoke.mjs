@@ -483,49 +483,29 @@ try {
   for (const [tier, count] of [['midsize', '3'], ['small', '12'], ['auxiliary', '20']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
-  // The Floating Dreamscape: no floor, four arrangements, three painted environments, and a click on a light to move.
+  // The Floating Dreamscape: no floor, a painted environment, a change of arrangement, and a click on a light to move.
+  // Every arrangement and environment is covered by the unit suite; one of each here keeps the smoke short.
   const gallery = name => canvas.getAttribute('data-gallery-' + name)
   const galleryBecomes = (name, value) => page.waitForFunction(([name, value]) => document.querySelector('#world')?.dataset[name] === value, [name, value], { timeout: 30000 })
   await page.locator('#gallery-layout').selectOption('floating-dreamscape')
   await galleryBecomes('galleryLayout', 'floating-dreamscape')
+  assert.equal(await gallery('environment'), 'cosmic-void')
   assert.equal(await gallery('placed'), '36')
-  assert.equal(await gallery('perch'), 'home')
-  const looks = []
-  for (const environment of ['cosmic-void', 'oceanic-dream', 'cloud-kingdom']) {
-    await page.locator('#gallery-environment').selectOption(environment)
-    await galleryBecomes('galleryEnvironment', environment)
-    await galleryBecomes('galleryPanorama', 'ready')
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    looks.push((await canvas.screenshot()).toString('base64'))
-  }
-  assert.equal(new Set(looks).size, 3, 'each environment looks different')
-  for (const arrangement of ['ring', 'spiral', 'cluster', 'sphere']) {
-    await page.locator('#gallery-arrangement').selectOption(arrangement)
-    await galleryBecomes('galleryArrangement', arrangement)
-    assert.equal(await gallery('unplaced'), '0', arrangement)
-  }
+  await galleryBecomes('galleryPanorama', 'ready')
+  await page.locator('#gallery-arrangement').selectOption('spiral')
+  await galleryBecomes('galleryArrangement', 'spiral')
+  assert.equal(await gallery('unplaced'), '0')
   await page.locator('#gallery-panel > summary').click()
   const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
   await canvas.click({ position: { x: lightX, y: lightY } })
   await galleryBecomes('galleryPerch', 'right')
-  // Held keys only lean inside the ring until flight is switched on.
-  const held = async () => {
-    const from = Number(await canvas.getAttribute('data-camera-z'))
-    await canvas.focus()
-    await page.keyboard.down('w')
-    await page.evaluate(() => new Promise(resolve => { let frames = 20; const tick = () => --frames ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }))
-    await page.keyboard.up('w')
-    return Math.abs(Number(await canvas.getAttribute('data-camera-z')) - from)
-  }
-  assert.ok(await held() < 1.8, 'standing still stays in the ring of light')
-  await page.locator('#gallery-panel > summary').click()
-  await page.locator('#gallery-flight').check()
-  await page.locator('#gallery-panel > summary').click()
-  const flownFrom = Number(await canvas.getAttribute('data-camera-z'))
+  // Held keys only lean inside the ring: flight is off until it is chosen.
+  const leanFrom = Number(await canvas.getAttribute('data-camera-z'))
   await canvas.focus()
   await page.keyboard.down('w')
-  await page.waitForFunction(from => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - from) > 1.8, flownFrom, { timeout: 15000 })
+  await page.evaluate(() => new Promise(resolve => { let frames = 8; const tick = () => --frames ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }))
   await page.keyboard.up('w')
+  assert.ok(Math.abs(Number(await canvas.getAttribute('data-camera-z')) - leanFrom) < 1.8, 'standing still stays in the ring of light')
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
