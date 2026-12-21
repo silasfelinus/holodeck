@@ -400,3 +400,39 @@ use `--mature-folder "Label=path"` with `--personal-users`.
 To take an item off **Recent**, use the × on its tile or at the right end of
 its row on the XR tablet's Recent list. Its resume point is forgotten, but
 the file and the other Recent entries are untouched.
+
+### Public Media Room lobby
+
+Guests (including signed-in viewers without Family/Admin authorization) can
+enter the lobby, filter titles and browse in the headset's Library tab or
+on the flat page. Regular guest listings have no play path. The two public
+exceptions are an image explicitly marked Public Art and **Classic Shuffle**,
+which chooses a different eligible edition when the shelf has more than one.
+Regular playback still uses the original authenticated service and per-library
+grants; neither the guest catalog nor its playback endpoint calls that service.
+
+On Ferngrotto, the launcher points Vite to `guest-media` inside the media
+configuration directory. That directory is a **separate, curated public
+drop**, not a private library or an Alexandria mount. Make it operator-only
+for writes. Publish only non-sensitive titles you mean to show publicly.
+A missing catalog starts empty and never falls back to a private listing.
+The server sends only the approved rows, no filesystem paths, IDs from the
+private index, artwork from a private poster cache, or credentials.
+
+Example `guest-media/catalog.json` (replace the placeholder with the rights
+record for the **exact** copy you make available, including its audio):
+
+```json
+{"version":1,"entries":[
+ {"id":"metadata-only","visibility":"public","maturity":"general","shelf":"Films","title":"A title to browse","kind":"video"},
+ {"id":"reviewed-classic","visibility":"public","maturity":"general","shelf":"Classic","title":"A reviewed edition","kind":"video","play":"classic","rights":"https://www.example.org/rights-record-for-this-edition"}
+]}
+```
+
+Copy only the reviewed playable edition into `guest-media/Classic/<id>.mp4`,
+preferably H.264/AAC with fast start. For a WebM edition, set
+`format:"webm"` and use `Classic/<id>.webm` instead. An image the operator is entitled to
+publish uses `shelf:"Public Art", kind:"image", play:"art"` and
+`guest-media/Art/<id>.webp`, with its rights/source record. Use actual copies
+rather than symlinks, junctions, or hardlinks, and never point the guest drop
+at a private directory. A Classic genre label alone is not rights evidence.

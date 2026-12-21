@@ -4,6 +4,11 @@ body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, #1d2350 0%, #0
 h1, p { margin: 0; }
 
 /* One screen: a slim top bar, the room filling everything, a dock of big buttons. */
+/* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
+   leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
+.flat-tablet-hidden .stage > details,
+.flat-tablet-hidden #flat-settings { display: none; }
+
 .console { min-height: 100dvh; display: flex; flex-direction: column; padding: clamp(.6rem, 1.6vw, 1.1rem); gap: .7rem; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
 h1 { font-size: clamp(1.3rem, 3vw, 1.9rem); font-weight: 800; }
@@ -264,3 +269,27 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
 .media-pin-keys button { min-height: 2.8rem; color: #fff; background: #28566a; border: 1px solid #5b8399; border-radius: .5rem; }
 .media-pin-keys button[data-pin-key="cancel"] { grid-column: 1 / -1; background: #263846; }
+
+#guest-media {
+  width: min(46rem, calc(100% - 1rem)); max-height: min(88dvh, 54rem);
+  overflow: auto; color: #f3ead8; background: #142238; border: 1px solid #64ccbd;
+  border-radius: 1rem; padding: clamp(.65rem, 3vw, 1.5rem);
+}
+#guest-media::backdrop { background: #031321d9; }
+.media-launch[hidden], #guest-media [hidden] { display: none; }
+#guest-media video, #guest-media img { width: 100%; max-height: 40dvh; object-fit: contain; background: #081321; }
+#guest-media button, #guest-media select, #guest-media input {
+  min-height: 2.75rem; max-width: 100%; padding: .5rem .75rem; color: #fff;
+  background: #284761; border: 1px solid #6b91ae; border-radius: .6rem;
+}
+#guest-media button:disabled { opacity: .55; }
+#guest-media #guest-media-shuffle { color: #052d35; background: #8ce8d6; font-weight: bold; }
+#guest-media #guest-media-shuffle:disabled { color: #fff; background: #284761; }
+.guest-media__head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.guest-media__head h2 { font-size: 1.8rem; margin: 0; }
+.guest-media__head p { margin: .45rem 0 1rem; }
+.guest-media__actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+#guest-media-grid { padding: 0; list-style: none; display: grid; gap: .45rem; }
+#guest-media-grid li { padding: .65rem .75rem; border: 1px solid #4e6582; background: #213551; border-radius: .5rem; }
+#guest-media-grid small { display: block; color: #bbd7eb; margin: .3rem 0; }
+#guest-media a { color: #8ce8d6; }
