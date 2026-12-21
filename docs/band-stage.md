@@ -93,3 +93,23 @@ quieter, as music heard through an open door.
 
 Physical headset frame rate (Quest 2, 72 FPS floor) with the full band on
 auto, and the time from a live hit to its sound on Quest 2.
+
+## Kind Band heroes: the shared core
+
+`packages/hero/` is the renderer-free core of the Kind Band hero games
+(Conductor m14, t-125): Triangle Hero in VR and on the Kind Robots Play page.
+Kind Robots carries the same files in `utils/kindBand/hero/`; change them
+here first and copy them over whole.
+
+- `scoring.ts`: timing windows, points, combo multiplier and tally. The sax
+  and accordion trainers above score through it too.
+- `instruments.ts`: one definition per instrument. Spoons and harmonica have
+  theirs, marked not ready.
+- `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Two
+  public-domain pieces (Grieg, 1875; Offenbach, 1858) and three originals.
+- `chart.ts`, `run.ts`: charts for three levels, and one performance with
+  rolls, golden passages and Grandeur.
+- `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
+  device. No audio file is shipped, fetched or committed.
+- `beats.ts`: follows the beat through a recording the player opens. The
+  recording stays on the device; it is never uploaded, stored or committed.

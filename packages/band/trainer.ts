@@ -9,6 +9,12 @@ import { STEPS_PER_BEAT, stepTime } from './clock.ts'
 import type { Transport } from './clock.ts'
 import { chordAtBar, pentatonic, pitchClass, progression } from './theory.ts'
 import type { MusicKey, ProgressionId } from './theory.ts'
+import { WINDOWS, accuracyOf, applyJudgement, emptyTally, judgementFor, multiplier } from '../hero/scoring.ts'
+import type { Judgement, Tally } from '../hero/scoring.ts'
+
+// Timing windows, points and the multiplier are shared with every Kind Band hero game.
+export { POINTS, WINDOWS, multiplier } from '../hero/scoring.ts'
+export type { Judgement } from '../hero/scoring.ts'
 
 export const LANES = 5
 /** The thumbstick direction for each lane: the fingering guide the trainer shows. */
@@ -21,9 +27,6 @@ export type Lead = 'sax' | 'accordion'
 export const TRAINER_LEVELS = ['easy', 'medium', 'hard'] as const
 export type TrainerLevel = typeof TRAINER_LEVELS[number]
 export const TRAINER_SPEEDS = [0.5, 0.75, 1] as const
-
-export const WINDOWS = { perfect: 0.07, good: 0.14 } as const
-export const POINTS = { perfect: 100, good: 50 } as const
 
 export type ChartNote = { step: number; lane: number; length: number }
 export type Chart = { level: TrainerLevel; bars: number; stepsInBar: number; notes: ChartNote[] }
@@ -100,37 +103,26 @@ export function makeChart(key: MusicKey, id: ProgressionId, transport: Transport
   return { level, bars, stepsInBar, notes }
 }
 
-export type Judgement = 'perfect' | 'good' | 'miss'
-export type TrainerRun = {
+export type TrainerRun = Tally & {
   chart: Chart
   /** Step 0 of the chart sounds at this audio time. */
   origin: number
   transport: Transport
   judged: (Judgement | null)[]
-  score: number
-  combo: number
-  bestCombo: number
-  counts: Record<Judgement, number>
   /** Last judgement, for the flash on the highway. */
   last: { judgement: Judgement; lane: number; at: number } | null
 }
 
 export function startRun(chart: Chart, origin: number, transport: Transport): TrainerRun {
-  return { chart, origin, transport, judged: chart.notes.map(() => null), score: 0, combo: 0, bestCombo: 0,
-    counts: { perfect: 0, good: 0, miss: 0 }, last: null }
+  return { chart, origin, transport, judged: chart.notes.map(() => null), ...emptyTally(), last: null }
 }
 
-export const multiplier = (combo: number) => Math.min(4, 1 + Math.floor(combo / 8))
 export const noteTime = (run: TrainerRun, note: ChartNote) => stepTime(run.origin, note.step, run.transport)
 
 function judge(run: TrainerRun, index: number, judgement: Judgement, at: number): TrainerRun {
   const judged = run.judged.slice()
   judged[index] = judgement
-  const counts = { ...run.counts, [judgement]: run.counts[judgement] + 1 }
-  if (judgement === 'miss') return { ...run, judged, counts, combo: 0, last: { judgement, lane: run.chart.notes[index]!.lane, at } }
-  const combo = run.combo + 1
-  return { ...run, judged, counts, combo, bestCombo: Math.max(run.bestCombo, combo), score: run.score + POINTS[judgement] * multiplier(run.combo),
-    last: { judgement, lane: run.chart.notes[index]!.lane, at } }
+  return { ...run, ...applyJudgement(run, judgement), judged, last: { judgement, lane: run.chart.notes[index]!.lane, at } }
 }
 
 /** A blow on `lane` at audio time `at`: scores the nearest waiting note in that lane, or breaks the combo if none is near. */
@@ -142,7 +134,7 @@ export function trainerHit(run: TrainerRun, lane: number, at: number): TrainerRu
     if (error <= WINDOWS.good && error < bestError) { best = i; bestError = error }
   })
   if (best < 0) return { ...run, combo: 0, last: { judgement: 'miss', lane, at } }
-  return judge(run, best, bestError <= WINDOWS.perfect ? 'perfect' : 'good', at)
+  return judge(run, best, judgementFor(bestError)!, at)
 }
 
 /** Notes that slid past the line unplayed become misses. */
@@ -158,8 +150,7 @@ export const runFinished = (run: TrainerRun) => run.judged.every(j => j !== null
 
 /** Accuracy 0..1, and one to three stars for the results card. */
 export function runResult(run: TrainerRun): { accuracy: number; stars: 0 | 1 | 2 | 3 } {
-  const total = run.chart.notes.length || 1
-  const accuracy = (run.counts.perfect + run.counts.good * 0.5) / total
+  const accuracy = accuracyOf(run, run.chart.notes.length)
   return { accuracy, stars: accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0 }
 }
 
