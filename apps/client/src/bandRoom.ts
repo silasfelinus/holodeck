@@ -4,7 +4,7 @@
 // and the programming screen on the far wall sets and shows it all. Sound is
 // made in the headset (bandAudio.ts); nothing is sent to the server.
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
-import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
+import type { AbstractMesh, Node, PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { autoEvents } from '../../../packages/band/auto.ts'
 import { nextBarStep, retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
 import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, startRecording } from '../../../packages/band/loop.ts'
@@ -80,6 +80,9 @@ export class BandRoom {
   private readonly ukeChords: Mesh
   private readonly ukeChordTexture: DynamicTexture
   private readonly leads = new Map<'sax' | 'accordion', Mesh>()
+  /** The sax and accordion as they look in the hand, built at the origin and carried by the controller while held. */
+  private readonly inHand = new Map<'sax' | 'accordion', Mesh>()
+  private hand: Node | null = null
   private readonly micHead: Mesh
   private readonly micLight: Mesh
   private readonly micPanel: Mesh
@@ -283,6 +286,43 @@ export class BandRoom {
     this.meshes.push(this.micHead, this.micLight, this.micPanel, this.looperPanel)
     this.highway = new BandHighway(scene, this.root)
 
+    // In-hand copies: small enough to hold, pointing away from the palm, with a reminder of the controls.
+    const hint = new DynamicTexture('band-hand-hint', { width: 512, height: 128 }, scene, true)
+    this.textures.push(hint)
+    {
+      const ctx = hint.getContext() as CanvasRenderingContext2D
+      ctx.fillStyle = 'rgba(13,22,48,0.92)'
+      ctx.fillRect(0, 0, 512, 128)
+      ctx.fillStyle = '#f4f7fb'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.font = 'bold 30px sans-serif'
+      ctx.fillText('Stick: note · Trigger: play', 256, 40, 496)
+      ctx.fillStyle = '#ffd166'
+      ctx.fillText('A: put it down', 256, 90, 496)
+      hint.update(true)
+    }
+    const hintMaterial = this.panelMaterial('hand-hint', hint)
+    for (const [kind, hex] of [['sax', PALETTE.brass], ['accordion', PALETTE.bellows]] as const) {
+      const parts = kind === 'sax'
+        ? [cyl('hand-sax-tube', 0.05, 0.36, [0, 0, 0.1]), cyl('hand-sax-bell', 0.11, 0.08, [0.04, -0.17, 0.1]), cyl('hand-sax-neck', 0.022, 0.12, [-0.02, 0.22, 0.1])]
+        : [box('hand-accordion-bellows', [0.24, 0.2, 0.14], [0, 0, 0.1]), box('hand-accordion-keys', [0.04, 0.22, 0.15], [-0.14, 0, 0.1]), box('hand-accordion-buttons', [0.04, 0.22, 0.15], [0.14, 0, 0.1])]
+      const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, false)!
+      merged.name = 'band-hand-' + kind
+      merged.material = surface(scene, 'hand-' + kind, hex, 0.25)
+      merged.isPickable = false
+      merged.checkCollisions = false
+      // The sax lies along the controller, bell down; the accordion sits across the hand.
+      if (kind === 'sax') merged.rotation.x = Math.PI / 2.4
+      const label = MeshBuilder.CreatePlane('band-hand-hint-' + kind, { width: 0.2, height: 0.05 }, scene)
+      label.parent = merged
+      label.position.set(0, kind === 'sax' ? 0.3 : 0.17, 0.1)
+      label.billboardMode = Mesh.BILLBOARDMODE_ALL
+      label.material = hintMaterial
+      label.isPickable = false
+      merged.setEnabled(false)
+      this.meshes.push(merged, label)
+      this.inHand.set(kind, merged)
+    }
+
     for (const [name, group] of statics) {
       const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
       if (!merged) continue
@@ -431,6 +471,7 @@ export class BandRoom {
     this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status,
       mic: { available: BandMic.available(), live: this.mic.live },
       recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null,
+      holding: this.lead?.kind ?? null,
       shelf: { connected: this.songs.connected, busy: this.shelfBusy, songs: (this.shelf?.songs ?? []).map(s => ({ id: s.id, name: s.song.name, savedAt: s.savedAt })),
         currentId: this.currentId, page: this.shelfPage, confirm: this.confirmDelete },
       trainer: { kind: this.trainer.kind, level: this.trainer.level, speed: this.trainer.speed, loop: this.trainer.loop, running: this.training,
@@ -721,6 +762,8 @@ export class BandRoom {
     if (verb === 'trainer-loop') { this.trainer = { ...this.trainer, loop: !this.trainer.loop }; this.redraw(); return }
     if (verb === 'trainer-start' && (a === 'sax' || a === 'accordion')) { this.startTrainer(a); return }
     if (verb === 'trainer-stop') { this.stopTrainer('Trainer stopped.'); return }
+    if (verb === 'put-down') { this.putDown(); return }
+    if (verb === 'pick-up' && (a === 'sax' || a === 'accordion')) { this.toggleLead(a, 'right'); return }
     if (verb === 'song-save') { void this.saveSong(false); return }
     if (verb === 'song-save-new') { void this.saveSong(true); return }
     if (verb === 'song-new') { this.newSong(); return }
@@ -818,6 +861,13 @@ export class BandRoom {
     }
     return true
   }
+  /** While an instrument is in hand, the right trigger is the breath: it only puts the instrument back on its stand. */
+  private leadPress(info: PickingInfo | null | undefined): boolean {
+    if (!info?.hit || !this.lead) return false
+    const stand = this.leads.get(this.lead.kind)
+    if (info.pickedMesh === stand) { this.putDown(); return true }
+    return false
+  }
   release(source: string) { this.stopKey(source) }
   pick(info: PickingInfo | null | undefined): boolean {
     const handled = this.press(info, 'mouse')
@@ -825,7 +875,11 @@ export class BandRoom {
     if (handled && this.held.has('mouse')) setTimeout(() => this.stopKey('mouse'), 320)
     return handled
   }
-  pressRay(ray: Ray, side: Side) { return this.press(this.scene.pickWithRay(ray, mesh => this.ours(mesh)), side) }
+  pressRay(ray: Ray, side: Side) {
+    const info = this.scene.pickWithRay(ray, mesh => this.ours(mesh))
+    if (this.lead && side === 'right') return this.leadPress(info)
+    return this.press(info, side)
+  }
 
   private toggleLead(kind: 'sax' | 'accordion', source: string) {
     if (this.lead?.kind === kind) { this.putDown(); return }
@@ -841,16 +895,33 @@ export class BandRoom {
     this.putDown()
     this.startAudio()
     this.lead = { kind, part: part.id, lane: 0, note: null }
-    this.leads.get(kind)!.setEnabled(false)
+    // The stand keeps a faint copy: point at it and pull a trigger to put the instrument back.
+    this.leads.get(kind)!.visibility = 0.25
+    this.showInHand()
     this.canvas.dataset.bandLead = kind
-    this.say(INSTRUMENT_LABELS[kind] + ' in hand: tilt the right stick to pick a note, pull the trigger to play, A to put it down.')
+    this.say(INSTRUMENT_LABELS[kind] + ' in hand: tilt the right stick to pick a note, pull the trigger to play. A, or the trigger at its stand, puts it down.')
     this.drawSigns()
+  }
+  /** The controller that carries the held instrument (its grip), or null to take it away. */
+  holdIn(node: Node | null) {
+    if (node === this.hand) return
+    this.hand = node
+    this.showInHand()
+  }
+  private showInHand() {
+    for (const [kind, mesh] of this.inHand) {
+      const held = this.lead?.kind === kind && this.hand !== null
+      if (held && mesh.parent !== this.hand) mesh.parent = this.hand
+      mesh.setEnabled(held)
+    }
   }
   private putDown() {
     if (!this.lead) return
     this.lead.note?.release()
-    this.leads.get(this.lead.kind)?.setEnabled(true)
+    const stand = this.leads.get(this.lead.kind)
+    if (stand) stand.visibility = 1
     this.lead = null
+    this.showInHand()
     this.canvas.dataset.bandLead = 'none'
     this.say('Put down.')
     this.drawSigns()
@@ -1136,6 +1207,7 @@ export class BandRoom {
   }
 
   dispose() {
+    for (const mesh of this.inHand.values()) mesh.parent = null
     this.highway.dispose()
     this.mic.close()
     this.audio.dispose()

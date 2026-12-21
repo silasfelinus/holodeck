@@ -18,7 +18,10 @@ joined to it by an open doorway like the Media Room and Cube World.
 - **Sax and accordion**: point at one and pull the trigger to pick it up. Tilt
   the right thumbstick to choose one of five notes (centre, left, up, right,
   down: the key's pentatonic scale), pull the right trigger to play (pressure
-  is breath or bellows), and press A to put it down. Teleport and turning are
+  is breath or bellows). It rides on the right controller with a small
+  reminder of the controls, and a faint copy stays on the stand. Put it down
+  with A, by pointing at the stand and pulling a trigger, with Put it down on
+  its screen tab, or by walking out of the stage. Teleport and turning are
   paused while one is in hand.
 
 - **Microphone**: point at the mic head and pull the trigger to switch it on;
