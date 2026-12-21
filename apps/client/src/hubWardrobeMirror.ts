@@ -53,7 +53,7 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     const projection = Matrix.Identity()
     const picture = new RenderTargetTexture('hub-wardrobe-reflection-' + side, { width: 512, height: 768 }, scene, false)
     picture.activeCamera = camera
-    picture.refreshRate = 1
+    picture.refreshRate = 0
     picture.level = .94
     const material = new StandardMaterial('hub-wardrobe-glass-' + side, scene)
     material.diffuseColor = Color3.Black()
@@ -63,14 +63,9 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     material.disableLighting = true
     material.backFaceCulling = false
     glassMesh.material = material
+    scene.customRenderTargets.push(picture)
     return { glassMesh, camera, projection, picture, material, layer }
   })
-  let frameCount = 0
-  function drawing(index: number, on: boolean) {
-    const picture = eyes[index]!.picture, at = scene.customRenderTargets.indexOf(picture)
-    if (on && at < 0) scene.customRenderTargets.push(picture)
-    else if (!on && at >= 0) scene.customRenderTargets.splice(at, 1)
-  }
   const glassCentre = (): [number, number, number] => [face.position.x, face.position.y, face.position.z]
   // Point one eye's mirror camera at that eye; false when it has nothing to draw.
   function aim(index: number, eye: Vector3) {
@@ -180,13 +175,8 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     const drawLeft = rate > 0 && aim(0, leftEye.globalPosition)
     const drawRight = rate > 0 && !!rightEye && aim(1, rightEye.globalPosition)
     if (!drawLeft && !drawRight) rate = 0
-    // Which pictures draw this frame. Up close both eyes every frame; further
-    // off each eye every `rate` frames, the two eyes on different frames, so
-    // the glass never costs more than one extra drawing a frame from afar.
-    frameCount++
-    const due = (eye: number) => rate === 1 || (frameCount + eye * Math.floor(rate / 2)) % rate === 0
-    drawing(0, drawLeft && due(0))
-    drawing(1, drawRight && due(1))
+    eyes[0]!.picture.refreshRate = drawLeft ? rate : 0
+    eyes[1]!.picture.refreshRate = drawRight ? rate : 0
     eyes[1]!.glassMesh.setEnabled(!!rightEye)
     if (!rate || !body) { follow = null; return }
     if (!askedForLook) { askedForLook = true; wardrobe.loadMine() }
