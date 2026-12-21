@@ -141,6 +141,10 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     profile.value = c.performance.profile
     maxVideos.value = String(c.performance.maxVideos)
     focus.checked = c.audio.focus
+    fillStatus()
+  }
+  /** Labels and the saved list only: never touches a setting being edited. */
+  function fillStatus() {
     pause.textContent = room.allPaused() ? 'Resume all' : 'Pause all'
     travel.textContent = room.inside ? 'Back to the hub' : 'Go to the Infinite Gallery'
     const s = room.saved
@@ -276,9 +280,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics() }
     // Refill only when the wall or the saved list changed, so a group being edited is not reset.
     const savedKey = JSON.stringify(room.saved) + room.inside + room.allPaused()
-    if (filledConfig === room.config && filledSaved === savedKey) return
-    filledConfig = room.config; filledSaved = savedKey
-    fill()
+    if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
+    else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
   root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { fill(); void loadLibraries(); void room.refreshSaved() } })
   fill(); drawDiagnostics()
