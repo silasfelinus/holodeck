@@ -77,7 +77,22 @@ export function bandStagePoint(local: Vec3): Vec3 {
   return place(BAND, OUTER + local[2], local[0], local[1])
 }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage'
+/**
+ * The Infinite Gallery (t-032, owner roadmap 2026-12-21): a separate
+ * destination rather than a wing, because every wall of the hall already has
+ * a doorway. It stands far to the west on its own open floor; the tablet,
+ * the flat page's dock and its own lectern move visitors there and back.
+ * Gallery-local x is to the right of a visitor facing the wall, z toward the
+ * wall (north), y up; the viewing spot is the local origin.
+ */
+export const GALLERY_SPACE = { origin: [-220, 0, HUB.center[2]] as Vec3, radius: 36, floorRadius: 30 }
+export function galleryPoint(local: Vec3): Vec3 {
+  return [round(GALLERY_SPACE.origin[0] + local[0]), round(local[1]), round(GALLERY_SPACE.origin[2] + local[2])]
+}
+/** Where a visitor arrives: a step behind the viewing spot, eyes at standing height, facing the wall. */
+export const GALLERY_ARRIVAL = { position: galleryPoint([0, 1.65, -1.2]), target: galleryPoint([0, 3.2, 12]) }
+
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -88,6 +103,7 @@ const within = (b: WingBounds, x: number, z: number) =>
  */
 export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
+  if (Math.hypot(x - GALLERY_SPACE.origin[0], z - GALLERY_SPACE.origin[2]) < GALLERY_SPACE.radius) return 'infinite-gallery'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
   if (z < BAND_WING.maxZ && within(BAND_WING, x, z)) return 'band-stage'

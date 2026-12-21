@@ -1,0 +1,258 @@
+// Infinite Gallery screen engine (t-032, owner roadmap 2026-12-21 Phase 1).
+// One configuration format for every gallery layout: a fleet of screens in
+// four tiers, user groups that give screens their programs, audio and timing,
+// and layout settings. Pure and strict: a configuration holds opaque catalog
+// references only (folder and item IDs), never paths, URLs, pixels or grants.
+// A reference is not an entitlement; playback still asks the catalog each time.
+import { galleryFolders } from './catalog.ts'
+import type { GalleryFolder } from './catalog.ts'
+
+export const GALLERY_TIERS = ['giant', 'midsize', 'small', 'auxiliary'] as const
+export type GalleryTier = typeof GALLERY_TIERS[number]
+/**
+ * cells: the square span of one screen of the tier in the Wall of Wonders
+ * mosaic, in mosaic cells. video: screens of the tier are offered a live
+ * video decoder before smaller ones (owner direction: "the 16 largest support
+ * video or slideshows and the auxiliary 20 default to slideshows").
+ */
+export const TIER_SPEC: Record<GalleryTier, { label: string; cells: number; max: number; defaultCount: number; video: boolean }> = {
+  giant: { label: 'Giant', cells: 6, max: 2, defaultCount: 1, video: true },
+  midsize: { label: 'Midsize', cells: 3, max: 8, defaultCount: 3, video: true },
+  small: { label: 'Small', cells: 2, max: 64, defaultCount: 12, video: true },
+  auxiliary: { label: 'Auxiliary', cells: 1, max: 160, defaultCount: 20, video: false },
+}
+/** Phase 5 stress targets go to 200 screens; nothing above that is accepted. */
+export const MAX_GALLERY_SCREENS = 200
+export const MAX_GALLERY_GROUPS = 24
+export const MAX_GALLERY_OVERRIDES = 64
+export const MAX_CONFIG_FOLDERS = 64
+/** Owner direction: slideshow timing from a few seconds to several minutes. */
+export const SLIDESHOW_SECONDS = { min: 3, max: 600 }
+export const ASPECTS = ['16:9', '4:3', '3:2', '1:1', '21:9', '9:16', '3:4'] as const
+export type Aspect = typeof ASPECTS[number]
+export function aspectRatio(aspect: Aspect) {
+  const [w, h] = aspect.split(':').map(Number) as [number, number]
+  return w / h
+}
+export const GALLERY_LAYOUTS = ['wall-of-wonders'] as const
+export type GalleryLayout = typeof GALLERY_LAYOUTS[number]
+export const GALLERY_ENVIRONMENTS = ['void'] as const
+export type GalleryEnvironment = typeof GALLERY_ENVIRONMENTS[number]
+export const PERFORMANCE_PROFILES = { quest2: { maxVideos: 4, label: 'Quest 2' }, desktop: { maxVideos: 6, label: 'Desktop' } } as const
+export type PerformanceProfile = keyof typeof PERFORMANCE_PROFILES
+/** Live decoders a gallery may hold: the room service gives one viewer 8 playback grants in all. */
+export const MAX_GALLERY_VIDEOS = 6
+
+export type GalleryItemRef = { libraryId: string; itemId: string; kind: 'image' | 'video' }
+export type GalleryProgram =
+  | { kind: 'slideshow'; folders: GalleryFolder[]; minSeconds: number; maxSeconds: number }
+  | { kind: 'videos'; folders: GalleryFolder[] }
+  | { kind: 'fixed'; item: GalleryItemRef }
+  | { kind: 'pattern' }
+  | { kind: 'off' }
+export type GalleryAudio = { muted: boolean; volume: number }
+/** members: tier selectors ('tier:small') and screen IDs ('small-3'). A screen ID wins over a tier. */
+export type GalleryGroup = { id: string; name: string; members: string[]; program: GalleryProgram; audio: GalleryAudio; synchronized: boolean }
+/** elevation: height of the mosaic's lowest edge above the floor, metres. */
+export type WallSettings = { rows: number; columns: number; cell: number; spacing: number; curvature: number; distance: number; elevation: number }
+export type ScreenOverride = { screen: string; scale: number; offset: [number, number, number]; aspect: Aspect | null }
+export type GalleryConfig = {
+  version: 1
+  layout: GalleryLayout
+  environment: GalleryEnvironment
+  tiers: Record<GalleryTier, { count: number; aspect: Aspect }>
+  wall: WallSettings
+  groups: GalleryGroup[]
+  overrides: ScreenOverride[]
+  audio: { focus: boolean }
+  performance: { profile: PerformanceProfile; maxVideos: number }
+}
+
+export const WALL_LIMITS = {
+  rows: [3, 24], columns: [5, 61], cell: [0.6, 3], spacing: [0, 0.6], curvature: [0, 1], distance: [5, 40], elevation: [0, 8],
+} as const satisfies Record<keyof WallSettings, readonly [number, number]>
+export const DEFAULT_WALL: WallSettings = { rows: 8, columns: 20, cell: 1.5, spacing: 0.12, curvature: 0.65, distance: 13, elevation: 0.35 }
+
+const slug = /^[a-z][a-z0-9-]{0,31}$/
+const library = /^[a-z][a-z0-9-]{0,63}$/
+const opaque = /^[0-9a-f]{64}$/
+const screenId = /^(giant|midsize|small|auxiliary)-(\d{1,3})$/
+const control = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/
+
+export function exact(value: unknown, keys: readonly string[], what = 'gallery'): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw Error('Invalid ' + what + ' fields')
+  return value as Record<string, unknown>
+}
+function integer(value: unknown, min: number, max: number, what: string) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw Error('Invalid ' + what)
+  return value
+}
+function real(value: unknown, min: number, max: number, what: string) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw Error('Invalid ' + what)
+  return Math.round(value * 1000) / 1000
+}
+function bool(value: unknown, what: string) {
+  if (typeof value !== 'boolean') throw Error('Invalid ' + what)
+  return value
+}
+function oneOf<T extends string>(value: unknown, list: readonly T[], what: string): T {
+  if (typeof value !== 'string' || !(list as readonly string[]).includes(value)) throw Error('Invalid ' + what)
+  return value as T
+}
+export function galleryName(value: unknown) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 80 || control.test(value)) throw Error('Invalid gallery name')
+  return value.trim()
+}
+export function screenIdOf(tier: GalleryTier, index: number) { return tier + '-' + index }
+export function parseScreenId(id: string): { tier: GalleryTier; index: number } | undefined {
+  const m = screenId.exec(id)
+  if (!m) return undefined
+  const index = Number(m[2])
+  return index < TIER_SPEC[m[1] as GalleryTier].max && String(index) === m[2] ? { tier: m[1] as GalleryTier, index } : undefined
+}
+
+function program(value: unknown): GalleryProgram {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid gallery program')
+  const kind = (value as { kind?: unknown }).kind
+  if (kind === 'slideshow') {
+    const row = exact(value, ['kind', 'folders', 'minSeconds', 'maxSeconds'], 'slideshow')
+    const minSeconds = integer(row.minSeconds, SLIDESHOW_SECONDS.min, SLIDESHOW_SECONDS.max, 'slideshow timing')
+    const maxSeconds = integer(row.maxSeconds, minSeconds, SLIDESHOW_SECONDS.max, 'slideshow timing')
+    return { kind, folders: galleryFolders(row.folders), minSeconds, maxSeconds }
+  }
+  if (kind === 'videos') {
+    const row = exact(value, ['kind', 'folders'], 'video program')
+    return { kind, folders: galleryFolders(row.folders) }
+  }
+  if (kind === 'fixed') {
+    const row = exact(value, ['kind', 'item'], 'fixed program')
+    const item = exact(row.item, ['libraryId', 'itemId', 'kind'], 'fixed item')
+    if (typeof item.libraryId !== 'string' || !library.test(item.libraryId) || typeof item.itemId !== 'string' || !opaque.test(item.itemId))
+      throw Error('Invalid fixed item')
+    return { kind, item: { libraryId: item.libraryId, itemId: item.itemId, kind: oneOf(item.kind, ['image', 'video'] as const, 'fixed item kind') } }
+  }
+  if (kind === 'pattern' || kind === 'off') { exact(value, ['kind'], 'program'); return { kind } }
+  throw Error('Invalid gallery program')
+}
+
+function groups(value: unknown): GalleryGroup[] {
+  if (!Array.isArray(value) || value.length > MAX_GALLERY_GROUPS) throw Error('Invalid gallery groups')
+  const ids = new Set<string>()
+  return value.map(raw => {
+    const row = exact(raw, ['id', 'name', 'members', 'program', 'audio', 'synchronized'], 'group')
+    if (typeof row.id !== 'string' || !slug.test(row.id) || ids.has(row.id)) throw Error('Invalid gallery group id')
+    ids.add(row.id)
+    if (!Array.isArray(row.members) || row.members.length > MAX_GALLERY_SCREENS) throw Error('Invalid group members')
+    const members = new Set<string>()
+    for (const member of row.members) {
+      if (typeof member !== 'string') throw Error('Invalid group member')
+      if (member.startsWith('tier:')) oneOf(member.slice(5), GALLERY_TIERS, 'group tier')
+      else if (!parseScreenId(member)) throw Error('Invalid group member')
+      if (members.has(member)) throw Error('Duplicate group member')
+      members.add(member)
+    }
+    const audio = exact(row.audio, ['muted', 'volume'], 'group audio')
+    return {
+      id: row.id, name: galleryName(row.name), members: [...members], program: program(row.program),
+      audio: { muted: bool(audio.muted, 'mute'), volume: real(audio.volume, 0, 1, 'volume') },
+      synchronized: bool(row.synchronized, 'synchronized'),
+    }
+  })
+}
+
+export function parseGalleryConfig(value: unknown): GalleryConfig {
+  const row = exact(value, ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance'], 'gallery config')
+  if (row.version !== 1) throw Error('Unsupported gallery config version')
+  const tierRow = exact(row.tiers, GALLERY_TIERS, 'tiers')
+  const tiers = Object.fromEntries(GALLERY_TIERS.map(tier => {
+    const t = exact(tierRow[tier], ['count', 'aspect'], 'tier')
+    return [tier, { count: integer(t.count, 0, TIER_SPEC[tier].max, tier + ' count'), aspect: oneOf(t.aspect, ASPECTS, 'aspect') }]
+  })) as GalleryConfig['tiers']
+  const total = GALLERY_TIERS.reduce((sum, tier) => sum + tiers[tier].count, 0)
+  if (total > MAX_GALLERY_SCREENS) throw Error('Too many gallery screens')
+  const w = exact(row.wall, Object.keys(WALL_LIMITS), 'wall')
+  const wall = {
+    rows: integer(w.rows, ...WALL_LIMITS.rows, 'rows'), columns: integer(w.columns, ...WALL_LIMITS.columns, 'columns'),
+    cell: real(w.cell, ...WALL_LIMITS.cell, 'cell'), spacing: real(w.spacing, ...WALL_LIMITS.spacing, 'spacing'),
+    curvature: real(w.curvature, ...WALL_LIMITS.curvature, 'curvature'), distance: real(w.distance, ...WALL_LIMITS.distance, 'distance'),
+    elevation: real(w.elevation, ...WALL_LIMITS.elevation, 'elevation'),
+  }
+  const parsedGroups = groups(row.groups)
+  const folders = parsedGroups.reduce((sum, g) => sum + ('folders' in g.program ? g.program.folders.length : 0), 0)
+  if (folders > MAX_CONFIG_FOLDERS) throw Error('Too many gallery folders')
+  if (!Array.isArray(row.overrides) || row.overrides.length > MAX_GALLERY_OVERRIDES) throw Error('Invalid overrides')
+  const seen = new Set<string>()
+  const overrides = row.overrides.map(raw => {
+    const o = exact(raw, ['screen', 'scale', 'offset', 'aspect'], 'override')
+    if (typeof o.screen !== 'string' || !parseScreenId(o.screen) || seen.has(o.screen)) throw Error('Invalid override screen')
+    seen.add(o.screen)
+    if (!Array.isArray(o.offset) || o.offset.length !== 3) throw Error('Invalid override offset')
+    return {
+      screen: o.screen, scale: real(o.scale, 0.4, 1.6, 'scale'),
+      offset: o.offset.map(v => real(v, -6, 6, 'offset')) as [number, number, number],
+      aspect: o.aspect === null ? null : oneOf(o.aspect, ASPECTS, 'aspect'),
+    }
+  })
+  const audio = exact(row.audio, ['focus'], 'audio')
+  const perf = exact(row.performance, ['profile', 'maxVideos'], 'performance')
+  return {
+    version: 1, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
+    tiers, wall, groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
+    performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') },
+  }
+}
+
+const quiet: GalleryAudio = { muted: true, volume: 0.8 }
+/** The owner's default fleet: 1 giant, 3 midsize, 12 small, 20 auxiliary, test patterns until folders are chosen. */
+export function defaultGalleryConfig(profile: PerformanceProfile = 'desktop'): GalleryConfig {
+  return {
+    version: 1, layout: 'wall-of-wonders', environment: 'void',
+    tiers: Object.fromEntries(GALLERY_TIERS.map(t => [t, { count: TIER_SPEC[t].defaultCount, aspect: '16:9' }])) as GalleryConfig['tiers'],
+    wall: { ...DEFAULT_WALL },
+    groups: GALLERY_TIERS.map(tier => ({ id: tier, name: TIER_SPEC[tier].label + ' screens', members: ['tier:' + tier], program: { kind: 'pattern' }, audio: { ...quiet }, synchronized: false })),
+    overrides: [], audio: { focus: true },
+    performance: { profile, maxVideos: PERFORMANCE_PROFILES[profile].maxVideos },
+  }
+}
+
+export type GalleryScreen = {
+  id: string; tier: GalleryTier; index: number; aspect: Aspect
+  /** The group that programs it, or null: an unassigned screen shows its test pattern. */
+  group: string | null
+  videoFirst: boolean
+}
+/** Every screen the configuration asks for, in tier order, with the group that programs it. */
+export function galleryScreens(config: GalleryConfig): GalleryScreen[] {
+  const byScreen = new Map<string, string>(), byTier = new Map<GalleryTier, string>()
+  for (const group of config.groups) for (const member of group.members) {
+    if (member.startsWith('tier:')) { const tier = member.slice(5) as GalleryTier; if (!byTier.has(tier)) byTier.set(tier, group.id) }
+    else if (!byScreen.has(member)) byScreen.set(member, group.id)
+  }
+  const aspect = new Map(config.overrides.flatMap(o => o.aspect ? [[o.screen, o.aspect] as const] : []))
+  return GALLERY_TIERS.flatMap(tier => Array.from({ length: config.tiers[tier].count }, (_, index) => {
+    const id = screenIdOf(tier, index)
+    return { id, tier, index, aspect: aspect.get(id) ?? config.tiers[tier].aspect, group: byScreen.get(id) ?? byTier.get(tier) ?? null, videoFirst: TIER_SPEC[tier].video }
+  }))
+}
+
+/** Every folder a configuration refers to, deduplicated, for authorization on load and save. */
+export function configFolders(config: GalleryConfig): GalleryFolder[] {
+  const seen = new Map<string, GalleryFolder>()
+  for (const group of config.groups) if ('folders' in group.program) for (const f of group.program.folders) seen.set(f.libraryId + ':' + f.folderId + ':' + f.recursive, f)
+  return [...seen.values()]
+}
+export function configItems(config: GalleryConfig): GalleryItemRef[] {
+  return config.groups.flatMap(g => g.program.kind === 'fixed' ? [g.program.item] : [])
+}
+
+/** Unmuting one group under audio focus mutes the others, so videos never play over each other by accident. */
+export function setGroupAudio(config: GalleryConfig, groupId: string, audio: Partial<GalleryAudio>): GalleryConfig {
+  const next = parseGalleryConfig(structuredClone(config))
+  const group = next.groups.find(g => g.id === groupId)
+  if (!group) throw Error('Unknown gallery group')
+  if (audio.volume !== undefined) group.audio.volume = real(audio.volume, 0, 1, 'volume')
+  if (audio.muted !== undefined) group.audio.muted = bool(audio.muted, 'mute')
+  if (next.audio.focus && audio.muted === false) for (const other of next.groups) if (other !== group) other.audio.muted = true
+  return next
+}

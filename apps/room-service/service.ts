@@ -30,6 +30,8 @@ import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
 import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '../../packages/gallery-core/foldersets.ts'
+import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../packages/gallery-core/configs.ts'
+import type { GalleryItemRef } from '../../packages/gallery-core/screens.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
@@ -168,6 +170,7 @@ export function createRoomService(options: Options) {
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
+  const galleryConfigs = options.media ? new GalleryConfigStore(options.root) : undefined
   // Virtual PC desktop. Its own tickets and sockets: video never rides the room socket.
   type DesktopSession = { actor: Principal; bearer: string; roomId: string; role: 'owner' | 'viewer'; until: number }
   type DesktopSocket = { socket: WebSocket; alive: boolean; checking: boolean; session?: DesktopSession; conn?: DesktopConnection }
@@ -768,6 +771,40 @@ export function createRoomService(options: Options) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof SongConflict) respond(res, 409, { error: 'conflict' })
           else if (error instanceof SongShelfFull) respond(res, 409, { error: 'full' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
+    // Infinite Gallery named configurations (t-032): same pattern as foldersets.
+    if (url === '/media/gallery-configs' && options.media && galleryConfigs && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'GET' && req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        const authorize = async (folders: readonly GalleryFolder[], items: readonly GalleryItemRef[]) => {
+          try {
+            for (const folder of folders) await options.media!.browse(bearer, folder.libraryId, { folderId: folder.folderId, recursive: folder.recursive, limit: 1 })
+            for (const item of items) await options.media!.readRange(bearer, item.libraryId, item.itemId, 'bytes=0-0', actor.id)
+            return (await authenticate(bearer)).id === actor.id
+          } catch (error) { if (error instanceof MediaAccessError) return false; throw error }
+        }
+        if (req.method === 'GET') {
+          respond(res, 200, { actorId: actor.id, ...await galleryConfigs.load(actor.id, authorize) })
+        } else {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+          let update: ReturnType<typeof parseGalleryUpdate>
+          const body = await readBody(req)
+          try { update = parseGalleryUpdate(body) } catch { fail('invalid', 'Invalid gallery configurations') }
+          respond(res, 200, { actorId: actor.id, ...await galleryConfigs.save(actor.id, update!, authorize) })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof GalleryConflict) respond(res, 409, { error: 'conflict' })
           else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
