@@ -1,8 +1,12 @@
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
+import type { AssetContainer } from '@babylonjs/core'
+import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
 import { COMPANION_SPOTS } from './companionCast'
-import { Walkthrough } from './walkthrough'
+import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
+import type { WalkFault } from './walkthrough'
 import { wireWalkthroughPanel } from './walkthroughPanel'
 import type { WalkGo } from './walkthroughScript'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
@@ -22,9 +26,11 @@ import {
   StandardMaterial,
   UniversalCamera,
   Vector3,
+  WebXRFeatureName,
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
+import type { AbstractMesh } from '@babylonjs/core'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -56,6 +62,8 @@ import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
+import { slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
@@ -93,10 +101,16 @@ export async function start(onFirstFrame: () => void) {
   })
   const scene = new Scene(engine)
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
+  // The stamp also says when the owner's walkthrough could not load, and why:
+  // in the headset a missing tablet button gives no reason by itself.
+  let walkFault: WalkFault | null = null
+  const showBuild = () => {
+    const stamp = document.getElementById('build-stamp')
+    if (stamp) { stamp.textContent = build.note + (walkFault ? ' · ' + WALK_FAULT_NOTE[walkFault] : ''); stamp.dataset.stale = String(build.stale) }
+  }
   void loadBuild().then(info => {
     build = info
-    const stamp = document.getElementById('build-stamp')
-    if (stamp) { stamp.textContent = info.note; stamp.dataset.stale = String(info.stale) }
+    showBuild()
     canvas.dataset.build = info.sha
   })
   scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
@@ -436,11 +450,54 @@ export async function start(onFirstFrame: () => void) {
   }
   let manifestationPanel: ManifestationPanel | undefined
   let artCollections: ArtCollectionPanel | undefined
+  const placedMeshContainers: AssetContainer[] = []
+  async function loadSharedMesh(snapshot: Snapshot, obj: Snapshot['scene']['objects'][number], proxy: import('@babylonjs/core').AbstractMesh) {
+    const ref = obj.asset && parseMeshReference(obj.asset)
+    if (!ref) return
+    try {
+      const bytes = await connection.readRoomMesh(obj.id, snapshot.revision)
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+      if (current !== snapshot || digest !== ref.sha256) return
+      const container = await LoadAssetContainerAsync(bytes, scene, { pluginExtension: '.glb', name: 'room-mesh.glb' })
+      if (current !== snapshot || proxy.isDisposed()) { container.dispose(); return }
+      const roots = container.meshes.filter(m => !m.parent)
+      if (!roots.length) { container.dispose(); return }
+      // Normalize the source model around its centre and floor, then apply
+      // the room object's authoritative transform through the proxy.
+      container.addAllToScene()
+      let min = new Vector3(Infinity, Infinity, Infinity)
+      let max = new Vector3(-Infinity, -Infinity, -Infinity)
+      for (const root of roots) {
+        root.computeWorldMatrix(true)
+        const bounds = root.getHierarchyBoundingVectors(true)
+        min = Vector3.Minimize(min, bounds.min); max = Vector3.Maximize(max, bounds.max)
+      }
+      const size = max.subtract(min)
+      const largest = Math.max(size.x, size.y, size.z)
+      if (!Number.isFinite(largest) || largest <= 0) { container.dispose(); return }
+      const scale = 1 / largest
+      const centre = min.add(max).scale(0.5)
+      for (const root of roots) {
+        root.scaling.scaleInPlace(scale)
+        root.position.scaleInPlace(scale).subtractInPlace(new Vector3(centre.x, min.y, centre.z).scale(scale))
+        root.parent = proxy
+      }
+      for (const mesh of container.meshes) {
+        mesh.checkCollisions = false
+        mesh.isPickable = true
+        mesh.metadata = { roomObjectId: obj.id }
+      }
+      proxy.visibility = 0
+      placedMeshContainers.push(container)
+    } catch { /* Fail closed: keep the honest room proxy. */ }
+  }
   function renderShared(snapshot: Snapshot | null) {
     manifestationPanel?.setRoom(snapshot?.revision ?? 0)
     artCollections?.setRoom(snapshot?.revision ?? 0)
     toolkit.setArtRoom(snapshot?.revision ?? 0)
+    toolkit.setMeshRoom(snapshot?.revision ?? 0, snapshot?.scene.objects.filter(o => o.asset && parseMeshReference(o.asset)).map(o => o.id) ?? [])
     const previous = current
+    const priorMeshSelection = previous?.scene.objects.some(o => o.id === selectedId && o.asset && parseMeshReference(o.asset)) ? selectedId : ''
     const oldPreviews = new Map(characterPreviews.map(p => [p.id, p.rendered]))
     const first = current === null
     current = snapshot
@@ -459,6 +516,7 @@ export async function start(onFirstFrame: () => void) {
     characterPreviews.length = 0
     canvas.dataset.characterPreviews = '0'
     canvas.dataset.characterMotion = '0'
+    for (const container of placedMeshContainers.splice(0)) container.dispose()
     for (const mesh of meshes.splice(0)) mesh.dispose()
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
@@ -488,7 +546,7 @@ export async function start(onFirstFrame: () => void) {
       lights.push(point)
     }
     for (const obj of data.objects) {
-      // Catalog delivery is not implemented yet; always use honest local proxies.
+      // Keep a pickable proxy until the exact authorized runtime mesh loads.
       const mesh = obj.kind === 'character'
         ? MeshBuilder.CreateCapsule('placeholder-' + obj.id, { height: 1.6, radius: 0.3 }, scene)
         : MeshBuilder.CreateBox('placeholder-' + obj.id, { size: 0.6 }, scene)
@@ -500,6 +558,7 @@ export async function start(onFirstFrame: () => void) {
       mesh.material = mat
       meshes.push(mesh)
       sharedMaterials.push(mat)
+      if (obj.kind === 'prop' && obj.asset) void loadSharedMesh(snapshot, obj, mesh)
       if (obj.kind === 'character') {
         // Generic preview, not the character's real rig or an inferred identity.
         // The invisible authoritative capsule remains enabled, pickable and
@@ -531,12 +590,13 @@ export async function start(onFirstFrame: () => void) {
       if (obj.interaction === 'move') objectSelect.add(new Option(obj.id, obj.id))
     }
     objectSelect.disabled = objectSelect.options.length === 1
+    if (priorMeshSelection) selectObject(priorMeshSelection)
     // Joining from the flat page starts at the room's entrance, inside the
     // Media Room. In the headset nobody is moved: the room fills in around them.
     if (first && !immersive) spawn(data.spawn)
     canvas.dataset.roomRevision = String(snapshot.revision)
     canvas.dataset.roomObjects = String(meshes.length)
-    legend.textContent += ' / ' + meshes.length + ' placeholders'
+    legend.textContent += ' / ' + meshes.length + ' objects'
   }
   const sorter = document.querySelector<HTMLButtonElement>('#art-sorter')!
   let sorterCheck = 0
@@ -700,7 +760,11 @@ export async function start(onFirstFrame: () => void) {
   })
   toolkit.connectWalkthrough(walk)
   wireWalkthroughPanel(walk)
-  walk.listen(() => { canvas.dataset.walkthrough = walk.view().status })
+  walk.listen(() => {
+    const view = walk.view()
+    canvas.dataset.walkthrough = view.status
+    if (view.fault !== walkFault) { walkFault = view.fault; showBuild() }
+  })
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
   const consoleRoot = flatTablet.closest('.console')!
@@ -716,6 +780,7 @@ export async function start(onFirstFrame: () => void) {
   manifestationPanel = new ManifestationPanel(connection)
   artCollections = new ArtCollectionPanel(connection)
   toolkit.connectArtCollections(signal => connection.listArtCollections(signal))
+  toolkit.connectMeshes({ list: signal => connection.listMeshes(signal), place: choice => connection.placeMesh(choice), transform: (id, action) => connection.transformMesh(id, action) })
   window.addEventListener('pagehide', () => toolkit.setArtRoom(0), { once: true })
   const sorterAvailable = () => !sorter.disabled && !sorter.hidden && !cubeArena.active
   async function launchSorter() {
@@ -818,7 +883,7 @@ export async function start(onFirstFrame: () => void) {
   // Only the authoritative room server commits a destination.
   function handlePlacementPick(hit: import('@babylonjs/core').PickingInfo | null | undefined) {
     if (!current || !hit?.hit || !hit.pickedMesh) return
-    const obj = current.scene.objects.find(o => hit.pickedMesh?.name === 'placeholder-' + o.id &&
+    const obj = current.scene.objects.find(o => (hit.pickedMesh?.name === 'placeholder-' + o.id || hit.pickedMesh?.metadata?.roomObjectId === o.id) &&
       o.interaction === 'move')
     if (obj) {
       connection.stopCharacterWalk()
@@ -1204,6 +1269,11 @@ export async function start(onFirstFrame: () => void) {
       xrStatus.textContent = 'Immersive VR unavailable; desktop is available.'
       return
     }
+    // Thumbstick walking (owner direction 2026-12-20): the chosen stick walks
+    // and the other hand keeps teleport and snap turn, so the two never fight
+    // over one stick. With walking off, both sticks teleport as before.
+    let walking: Pick<XrFit, 'walk' | 'speed'> = toolkit.fit()
+    let teleportSide = teleportHand(walking.walk)
     const xr = await scene.createDefaultXRExperienceAsync({
       floorMeshes: floors,
       disableDefaultUI: true,
@@ -1212,12 +1282,55 @@ export async function start(onFirstFrame: () => void) {
         disableOnlineControllerRepository: true,
         doNotLoadControllerMeshes: true,
       },
+      ...(teleportSide ? { teleportationOptions: { forceHandedness: teleportSide } } : {}),
     })
+    canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
+    toolkit.connectFit(value => {
+      gloves.setFit(value.hands)
+      walking = value
+      const side = teleportHand(value.walk)
+      if (side === teleportSide) return
+      teleportSide = side
+      // Babylon fixes the teleporting hand when the feature is made. Changing
+      // it on the tablet updates that option and re-attaches the feature, so
+      // it takes hold of exactly the controllers it now accepts.
+      try {
+        const feature = xr.teleportation as unknown as { _options?: { forceHandedness?: XRHandedness }; attached?: boolean } | undefined
+        if (!feature?._options) return
+        feature._options.forceHandedness = side
+        if (feature.attached) {
+          const features = xr.baseExperience.featuresManager
+          features.detachFeature(WebXRFeatureName.TELEPORTATION)
+          features.attachFeature(WebXRFeatureName.TELEPORTATION)
+        }
+        canvas.dataset.xrTeleportHand = side ?? 'both'
+      } catch { /* the choice still applies the next time Holodeck opens */ }
+    })
     const tablet = toolkit.attach(scene, xr)
     attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
-      stale: build.stale, room: current ? current.name ?? 'Private room' : null }))
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }))
+    const AHEAD = Vector3.Forward()
+    const heading = Vector3.Zero()
+    const walkRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1)
+    const isFloor = (mesh: AbstractMesh) => floors.includes(mesh as (typeof floors)[number])
+    const isSolid = (mesh: AbstractMesh) => mesh.checkCollisions && mesh.isEnabled() && !isFloor(mesh)
+    // A step is refused when a wall or solid object is within arm's reach of
+    // it at shin or chest height, or when it would leave the floor.
+    function walkBlocked(from: Vector3, dx: number, dz: number) {
+      const length = Math.hypot(dx, dz)
+      for (const height of [0.35, 1.1]) {
+        walkRay.origin.set(from.x, height, from.z)
+        walkRay.direction.set(dx / length, 0, dz / length)
+        walkRay.length = length + 0.3
+        if (scene.pickWithRay(walkRay, isSolid, true)?.hit) return true
+      }
+      walkRay.origin.set(from.x + dx, 1.1, from.z + dz)
+      walkRay.direction.set(0, -1, 0)
+      walkRay.length = 2
+      return !scene.pickWithRay(walkRay, isFloor, true)?.hit
+    }
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
       const voiceFrame = manager.onXRFrameObservable.add(() => {
@@ -1227,6 +1340,22 @@ export async function start(onFirstFrame: () => void) {
         const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
+      })
+      const walkFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off') return
+        const source = Array.from(session.inputSources).find(input =>
+          input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
+        const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
+        if (!pad || pad.axes.length < 4) return
+        const head = xr.baseExperience.camera
+        head.getDirectionToRef(AHEAD, heading)
+        const step = walkStep({ x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }, [heading.x, heading.z],
+          WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
+        if (!step.x && !step.z) return
+        // The same position write a teleport makes, a little every frame; height is the headset's own.
+        const move = slideStep(step, (dx, dz) => walkBlocked(head.position, dx, dz))
+        head.position.x += move.x
+        head.position.z += move.z
       })
       // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
       let quickHeld: boolean[] = [false, false]
@@ -1246,7 +1375,7 @@ export async function start(onFirstFrame: () => void) {
       // Trigger is the left button; A on the right controller is the right button.
       const desktopRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const desktopFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktopScreen.xrPoint([]); return }
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || !desktopScreen.showing) { desktop.cancelEditFocus(); desktopScreen.xrPoint([]); return }
         const sources: DesktopPointerSource[] = []
         for (const side of ['right', 'left'] as const) {
           const controller = xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
@@ -1257,7 +1386,10 @@ export async function start(onFirstFrame: () => void) {
           ray.length = 20
           sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && pad?.buttons[4]?.pressed === true })
         }
-        desktopScreen.xrPoint(sources)
+        desktopScreen.xrPoint(sources, () => {
+          if (immersive && !cubeArena.active && session.visibilityState === 'visible' && desktopScreen.showing)
+            tablet.openDesktopKeyboard()
+        })
       })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
@@ -1292,6 +1424,7 @@ export async function start(onFirstFrame: () => void) {
       session.addEventListener('select', select)
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
+        manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         desktopScreen.xrPoint([])
@@ -1365,7 +1498,8 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · thumbstick: teleport / turn'
+        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · ' +
+          (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
       }
@@ -1393,3 +1527,4 @@ export async function start(onFirstFrame: () => void) {
     xrStatus.textContent = 'VR initialization failed; desktop remains available.'
   }
 }
+

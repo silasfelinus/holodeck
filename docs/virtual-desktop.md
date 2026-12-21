@@ -176,3 +176,11 @@ Not tested anywhere yet:
 - Latency from hand to screen, and the encoder's load on the GPU beside other
   jobs.
 - A Bluetooth keyboard in the Quest browser.
+
+In VR, clicking a writable field on the streamed Windows desktop (such as
+Chrome's address bar) opens the tablet keyboard when Windows reports an
+editable focus. This is for the desktop owner only. Holodeck checks only
+whether the focused control can be edited, not its label or contents; password
+fields and apps that do not report editable focus still use the manual
+**Keyboard** button. This does not change the keyboard in the headset's own
+browser.

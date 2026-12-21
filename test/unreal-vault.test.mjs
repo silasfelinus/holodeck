@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanVault } from '../tools/asset-intake.mjs'
-import { runVault, MAX_ATTEMPTS, defaultGpuBusy } from '../tools/unreal-vault.mjs'
+import { runVault, MAX_ATTEMPTS, defaultGpuBusy, listVaultPacks, queueVaultPack, watchVault, withVaultRunLock } from '../tools/unreal-vault.mjs'
 
 function put(path, body = 'fixture') { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, body) }
 function fixture(t) {
@@ -148,4 +148,117 @@ test('the GPU counts as busy only when every sample in the window is busy', () =
   assert.equal(defaultGpuBusy(60, idle), null)
   assert.equal(none.length, 0)
   assert.equal(defaultGpuBusy(60, { samples: 2, read: () => null, pause: () => {} }), 'nvidia-smi unavailable')
+})
+
+
+test('selected pack requests are durable and idempotent; queued runner ignores unselected packs', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const by = name => listVaultPacks(inventory, work).find(pack => pack.name === name)
+  const good = by('Good-a1')
+  assert.throws(() => queueVaultPack(inventory, work, '../source'), /Invalid pack ID/)
+  assert.throws(() => queueVaultPack(inventory, work, '0000000000000000'), /not an eligible/)
+  assert.throws(() => queueVaultPack(inventory, work, by('Walls-d4').id), /not an eligible/)
+  assert.equal(queueVaultPack(inventory, work, good.id).queued, true)
+  assert.equal(queueVaultPack(inventory, work, good.id).queued, true)
+  assert.equal(by('Good-a1').queued, true)
+  assert.equal(by('Bad-b2').queued, false)
+  const busy = runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, { ...fakes(calls), gpuBusy: () => 'busy' })
+  assert.match(busy.status, /^gpu-busy/)
+  assert.equal(by('Good-a1').status, 'pending')
+  const result = runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls))
+  assert.equal(result.worked, 1)
+  assert.equal(by('Good-a1').status, 'done')
+  assert.equal(by('Good-a1').delivered, 211)
+  assert.equal(calls.inventory.length, 1)
+  assert.equal(runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls)).worked, 0)
+  queueVaultPack(inventory, work, by('Unlicensed-c3').id)
+  runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, fakes(calls))
+  assert.equal(by('Unlicensed-c3').status, 'held')
+  assert.equal(calls.inventory.length, 1)
+})
+
+
+test('a stopped window group persists completed cursor and does not double count on retry', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const pack = () => listVaultPacks(inventory, work).find(p => p.name === 'Good-a1')
+  queueVaultPack(inventory, work, pack().id)
+  const steps = { ...fakes(calls), windows: (source, work, editor, inv, ledger, priv, { offset }) => {
+    calls.windows.push([source, offset])
+    if (offset === 0) return { status: 'stopped', nextOffset: 25,
+      windows: [{ delivered: 20 }, { status: 'stopped', reason: 'interrupted' }] }
+    assert.equal(offset, 25)
+    return { status: 'end-of-pack', nextOffset: null, windows: [{ delivered: 3 }] }
+  } }
+  runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, steps)
+  assert.equal(pack().status, 'failed')
+  assert.equal(pack().delivered, 20)
+  runVault(inventory, work, 'editor', ledger, priv, { queuedOnly: true }, steps)
+  assert.equal(pack().status, 'done')
+  assert.equal(pack().delivered, 23)
+  assert.deepEqual(calls.windows.map(row => row[1]), [0, 25])
+})
+
+test('watcher automatically consumes a new request after a busy GPU and then idles', async t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const good = () => listVaultPacks(inventory, work).find(p => p.name === 'Good-a1')
+  const controller = new AbortController()
+  let cycle = 0, runs = 0
+  const reports = []
+  await watchVault([inventory, work, 'editor', ledger, priv], { pollMs: 1000 }, {
+    signal: controller.signal,
+    report: value => reports.push(JSON.parse(value)),
+    sleep: async () => {
+      ++cycle
+      if (cycle === 1) queueVaultPack(inventory, work, good().id)
+      if (cycle === 4) controller.abort()
+    },
+    run: (...args) => {
+      ++runs
+      assert.equal(args.at(-1).queuedOnly, true)
+      return runVault(...args, { ...fakes(calls), gpuBusy: () => runs === 1 ? 'busy' : null })
+    },
+  })
+  assert.equal(runs, 2)
+  assert.equal(good().status, 'done')
+  assert.equal(calls.inventory.length, 1)
+  assert.deepEqual(reports.map(r => r.status), ['idle', 'gpu-busy: busy', 'all-eligible-packs-visited', 'idle'])
+})
+
+test('watcher waits on temporary host failure without stopping', async t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const good = listVaultPacks(inventory, work).find(p => p.name === 'Good-a1')
+  queueVaultPack(inventory, work, good.id)
+  const controller = new AbortController()
+  const reports = []
+  let attempts = 0
+  const calls = { inventory: [], windows: [] }
+  await watchVault([inventory, work, 'editor', ledger, priv], { pollMs: 1000 }, {
+    signal: controller.signal,
+    report: value => reports.push(JSON.parse(value)),
+    sleep: async () => { if (attempts === 2) controller.abort() },
+    run: (...args) => {
+      if (++attempts === 1) throw Error('private storage temporarily unavailable')
+      return runVault(...args, fakes(calls))
+    },
+  })
+  assert.equal(reports[0].status, 'waiting')
+  assert.equal(reports[1].worked, 1)
+})
+
+test('workspace lock rejects concurrent runs and can reclaim a known dead owner', t => {
+  const { work } = fixture(t)
+  const lock = join(work, 'unreal-vault-run.lock')
+  withVaultRunLock(work, () => {
+    assert.throws(() => withVaultRunLock(work, () => assert.fail('concurrent run')), /already running/)
+  })
+  assert.equal(existsSync(lock), false)
+  mkdirSync(lock)
+  writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: 999999, token: 'old' }))
+  assert.equal(withVaultRunLock(work, () => 'recovered', () => false), 'recovered')
+  assert.equal(existsSync(lock), false)
+  assert.throws(() => withVaultRunLock(work, () => { throw Error('failed run') }), /failed run/)
+  assert.equal(existsSync(lock), false)
 })

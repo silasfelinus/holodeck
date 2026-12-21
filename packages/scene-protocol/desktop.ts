@@ -36,6 +36,7 @@ export const MAX_DESKTOP_TEXT = 32
 export type DesktopCommand =
   | { type: 'start'; monitor: number }
   | { type: 'stop' }
+  | { type: 'edit-focus'; request: number }
   | { type: 'share'; on: boolean }
   | { type: 'guest-control'; on: boolean }
   | { type: 'move'; x: number; y: number }
@@ -79,6 +80,7 @@ export function parseDesktopCommand(value: unknown): DesktopCommand {
       throw new Error('Invalid desktop monitor')
     return { type, monitor: cmd.monitor }
   }
+  if (type === 'edit-focus') return { type, request: focusRequest(fields(value, ['type', 'request']).request) }
   if (type === 'stop') { fields(value, ['type']); return { type } }
   if (type === 'share' || type === 'guest-control') return { type, on: flag(fields(value, ['type', 'on']).on) }
   if (type === 'move') {
@@ -130,7 +132,14 @@ export type DesktopState = {
 export type DesktopConfig = { type: 'desktop-config'; codec: string; description: string | null }
 export type DesktopEnded = { type: 'desktop-ended'; reason: 'stopped' | 'owner-left' | 'share-ended' | 'replaced' | 'host-stopped' | 'denied' }
 export type DesktopError = { type: 'desktop-error'; code: 'invalid' | 'forbidden' | 'conflict' | 'unavailable' }
-export type DesktopEvent = DesktopState | DesktopConfig | DesktopEnded | DesktopError
+export type DesktopEvent = DesktopState | DesktopConfig | DesktopEnded | DesktopError |
+  { type: 'desktop-edit-focus'; request: number; editable: boolean }
+
+function focusRequest(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 2147483647)
+    throw new Error('Invalid desktop focus request')
+  return value
+}
 
 const NOTES: readonly DesktopNote[] = ['', 'starting', 'capture-failed', 'input-unavailable', 'host-stopped']
 const ENDED: readonly DesktopEnded['reason'][] = ['stopped', 'owner-left', 'share-ended', 'replaced', 'host-stopped', 'denied']
@@ -142,6 +151,10 @@ const count = (value: unknown, max: number): number => {
 
 export function parseDesktopEvent(value: unknown): DesktopEvent {
   const type = (value as { type?: unknown } | null)?.type
+  if (type === 'desktop-edit-focus') {
+    const e = fields(value, ['type', 'request', 'editable'])
+    return { type, request: focusRequest(e.request), editable: flag(e.editable) }
+  }
   if (type === 'desktop-state') {
     const s = fields(value, ['type', 'role', 'running', 'sharing', 'guestControl', 'control', 'monitor', 'monitors', 'viewers', 'note'])
     if ((s.role !== 'owner' && s.role !== 'viewer') || !Array.isArray(s.monitors) || s.monitors.length > MAX_DESKTOP_MONITORS ||

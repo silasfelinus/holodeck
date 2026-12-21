@@ -6,7 +6,8 @@ headset tablet. Comfort exposes snap angle, two fixed readable tablet sizes
 haptics. Changing the holding hand stows the tool: squeeze the newly selected
 controller to summon it. Scaling applies to both shell and hit surface, not
 the semantic hit map or controller pose. Defaults remain regular size, left
-hand, 30-degree snap and haptics off. These settings are session-local.
+hand, 30-degree snap and haptics off. These settings are session-local;
+fit and walking (below) are saved.
 
 When opted in, supported tracked controllers receive a short, low-strength
 pulse on equip/stow or local comfort actions. Missing actuators, browser
@@ -80,3 +81,41 @@ restore selection. Controller hit regions remain disjoint from Art Sorter and
 world placement. Pure lifecycle and hit-map tests exercise cancellation and
 navigation; physical XR usability, individual image delivery and asset placement
 remain separate acceptance work.
+
+## Fit and walking
+
+Owner direction 2026-12-20: the hand and tablet meshes can be turned from
+inside VR, the result is saved by itself, and a thumbstick walks.
+
+**Comfort → Fit and walking ▸** on the tablet has **Hands** and **Tablet**
+targets, each with Tilt, Turn and Twist (pitch, yaw and roll) in −15°, −5°,
++5° and +15° presses, and **Reset** for the chosen target. Every press is
+saved in this browser (`holodeck.xr-fit.v1`) and read back the next time
+Holodeck opens on this headset; it is not room or account state. If the
+browser refuses storage the page says so and the choice lasts for the session.
+
+- **Hands.** The gloves are turned on the grip pose; the left hand mirrors the
+  right. The default is no longer "as modelled" but the turn that lays the
+  glove along a held controller by the WebXR grip-space convention (handle
+  along Z, palm through X): fingers forward, thumb on top, palms facing each
+  other. It is derived from the convention and unit tested, not measured on a
+  Quest.
+- **Tablet.** The tablet still turns to face the viewer; its fit is applied
+  on top of that pose, so a tilt or a half turn stays put as the wrist moves.
+
+**Walk stick** chooses the thumbstick that walks: left (default), right or
+off. Pushing it walks where the head faces and sideways strafes, at **Walk
+speed** slow, normal or fast (1.2, 2 and 3.2 m/s), with a small dead zone. The
+other controller keeps teleport and snap turn, so one stick never does both;
+with walking off, both sticks teleport as before. A step is refused within
+30 cm of a wall or solid object (checked at shin and chest height) or off the
+edge of a floor, and slides along whichever direction is clear. Walking is
+local movement of the headset's own position, like teleport: no new shared
+state. The same two settings are in the flat toolkit panel. There is no
+comfort vignette yet; people prone to motion sickness can leave walking off.
+
+Unit tests cover the saved values, the default glove turn, the walking maths
+and the page's hit regions; the browser smoke walks an emulated Quest 3 with
+each stick and checks which hand teleports. How the gloves and tablet actually
+sit on Quest 2 and 3 controllers, and walking comfort, are unverified on a
+physical headset.

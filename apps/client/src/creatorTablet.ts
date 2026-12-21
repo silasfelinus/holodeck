@@ -1,3 +1,5 @@
+import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
+import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
@@ -17,7 +19,9 @@ import {
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
-import { isSkyTabletAction } from './toolkitState'
+import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
 import { EquipmentPaletteChoice } from './equipmentPalette'
@@ -46,6 +50,58 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
+  let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
+  let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
+  let meshItems: MeshChoice[] = []
+  let meshStatus = 'Approved runtime meshes'
+  let meshAbort: AbortController | undefined
+  let roomMeshes = new Set<string>()
+  const hasSelectedMesh = () => roomMeshes.has(state.selectedObject)
+  function setMeshRoom(revision: number, ids: readonly string[] = []) {
+    roomMeshes = new Set(ids)
+    if (revision === meshRoom) return
+    meshRoom = revision
+    meshAbort?.abort()
+    meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform') state.page = 'objects'; updateXR(); return }
+    void refreshMeshes()
+  }
+  async function refreshMeshes() {
+    if (!meshRoom || !meshControls) return
+    meshAbort?.abort()
+    const request = new AbortController()
+    meshAbort = request; meshBusy = true; meshStatus = 'Loading approved assets'; updateXR()
+    try {
+      const items = await meshControls.list(request.signal)
+      if (request.signal.aborted) return
+      meshAuthorized = true; meshItems = items; meshIndex = 0
+      meshStatus = items.length ? 'Reviewed headset-ready models' : 'No approved runtime meshes yet'
+    } catch {
+      if (request.signal.aborted) return
+      meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
+      if (state.page === 'assets') state.page = 'objects'
+    } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
+  }
+  async function transformSelectedMesh(action: MeshTransformAction) {
+    const id = state.selectedObject
+    if (!meshAuthorized || !meshControls || !hasSelectedMesh() || meshBusy) return
+    meshBusy = true; meshStatus = 'Saving transform'; updateXR()
+    try { await meshControls.transform(id, action); selectObject(id) }
+    catch { meshStatus = 'Transform refused; select again' }
+    finally { meshBusy = false; updateXR() }
+  }
+  async function placeMesh() {
+    const item = meshItems[meshIndex], revision = meshRoom
+    if (!meshAuthorized || meshBusy || !item || !meshControls) return
+    meshBusy = true; meshStatus = 'Placing asset in shared room'; updateXR()
+    try {
+      const id = await meshControls.place(item)
+      if (meshRoom !== revision && meshRoom !== revision + 1) return
+      state.page = 'objects'
+      selectObject(id)
+    } catch { if (meshRoom === revision) meshStatus = 'Placement refused; refresh assets' }
+    finally { if (meshRoom === revision) meshBusy = false; updateXR() }
+  }
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
   // The owner's Serendipity test walkthrough (absent for everyone else).
@@ -57,6 +113,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const desktopSignature = () => JSON.stringify([desktop?.snapshot() ?? null, softLayer, [...armed]])
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
+  // Fit and walking: this headset's own mesh corrections and walking stick,
+  // read once and saved on every change (no room or account state).
+  let fitStorage: Storage | undefined
+  try { fitStorage = window.localStorage } catch {}
+  const fitStore = new FitStore(fitStorage)
+  let fit: XrFit = fitStore.load()
+  let fitTarget: FitTarget = 'hands'
+  let fitKept = true
+  let applyFit: (value: XrFit) => void = () => {}
+  function changeFit(next: XrFit) {
+    fit = next
+    fitKept = fitStore.save(fit)
+  }
   // Media station style: a local, per-browser choice (no room or account change).
   const STATION_KEY = 'holodeck.media-station'
   let station: StationStyle = DEFAULT_STATION
@@ -77,6 +146,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
   const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
   const haptics = document.querySelector<HTMLButtonElement>('#tool-haptics')!
+  const walkStick = document.querySelector<HTMLButtonElement>('#tool-walk')!
+  const walkSpeed = document.querySelector<HTMLButtonElement>('#tool-walk-speed')!
   let updateXR = () => {}
   let loadArtCollections: ((signal: AbortSignal) => Promise<ArtCollectionChoice[]>) | undefined
   const artwork = new XrArtCollectionPicker(
@@ -98,6 +169,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const worn = wardrobe?.wornGloves()
     updateGloves(worn ? { ...visual.palette, base: worn } : visual.palette)
     canvas.dataset.visualLook = look
+    canvas.dataset.xrFitHands = fitLabel(fit.hands)
+    canvas.dataset.xrFitTablet = fitLabel(fit.tablet)
+    canvas.dataset.xrWalk = fit.walk + '/' + fit.speed
+    walkStick.textContent = 'Walk stick: ' + fit.walk
+    walkSpeed.textContent = 'Walk speed: ' + fit.speed
+    walkSpeed.disabled = fit.walk === 'off'
+    applyFit(fit)
     stationSelect.value = station
     canvas.dataset.stationStyle = station
     applyStation(station)
@@ -146,6 +224,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   size.addEventListener('click', () => { state.cycleTabletSize(); sync() })
   placement.addEventListener('click', () => { state.cycleGripPlacement(); sync() })
   haptics.addEventListener('click', () => { state.toggleHaptics(); sync() })
+  walkStick.addEventListener('click', () => { changeFit({ ...fit, walk: nextWalkStick(fit.walk) }); sync() })
+  walkSpeed.addEventListener('click', () => { changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) }); sync() })
   sync()
 
   function attach(scene: Scene, xr: WebXRDefaultExperience) {
@@ -185,6 +265,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let facingChecked = false
     const gripPoint = Vector3.Zero()
     const tabletInverse = Matrix.Identity()
+    const tabletFit = Quaternion.Identity()
     root.rotationQuaternion = Quaternion.Identity()
 
     function drawMic(y: number) {
@@ -336,7 +417,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -422,8 +503,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Stop', 512, 404, 224, 56, false, !lib?.playing)
         if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
         button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
+      } else if (state.page === 'fit') {
+        button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
+        button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
+        button('Reset', 392, 158, 164, 46)
+        button('← Back', 566, 158, 170, 46)
+        const names = { pitch: 'Tilt', yaw: 'Turn', roll: 'Twist' } as const
+        FIT_AXES.forEach((axis, row) => {
+          const y = FIT_ROW_Y(row)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 28px sans-serif'
+          context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
+          FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
+        })
+        button(fit.walk === 'off' ? 'Walk stick: off' : 'Walk stick: ' + fit.walk, 32, 384, 344, 50, fit.walk !== 'off')
+        button('Walk speed: ' + fit.speed, 392, 384, 344, 50, false, fit.walk === 'off')
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
+          (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
       } else if (state.page === 'comfort') {
-        button('Snap turn: ' + state.snapAngle + '°', 32, 180, 704, 76)
+        button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
+        button('Fit and walking ▸', 392, 180, 344, 76)
         button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
         button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
         button('Hand: ' + state.hand, 32, 330, 344, 50)
@@ -431,6 +532,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 64)
         if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 64)
+      } else if (state.page === 'asset-transform') {
+        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+        context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
+        button('Rotate left', 32, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Rotate right', 392, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
+        button('← Objects', 32, 435, 704, 42)
+      } else if (state.page === 'assets') {
+        const item = meshItems[meshIndex]
+        context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
+        context.fillText(meshStatus, 32, 177, 704)
+        context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
+        context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
+        button('Refresh assets', 32, 220, 704, 56, false, meshBusy)
+        button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+        button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
+        button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
+        button('← Objects', 32, 435, 704, 42)
       } else if (state.page === 'artwork') {
         const art = artwork.snapshot
         context.fillStyle = '#a6c5d8'
@@ -706,7 +826,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#a6c5d8'
         context.font = '28px sans-serif'
         const controls = characters?.snapshot()
-        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, 704)
+        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, meshAuthorized ? 465 : 704)
+        if (meshAuthorized) button('Assets', 510, 155, 226, 50)
         context.fillStyle = '#ffffff'
         context.font = 'bold 40px sans-serif'
         context.fillText(characterCandidateLabel(state.candidate, state.selectedObject, controls), 32, 248, 704)
@@ -714,9 +835,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Next', 392, 275, 344, 68)
         button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)
         button('Clear', 392, 356, 344, 68)
+        if (meshAuthorized && hasSelectedMesh()) button('Transform asset', 32, 435, 704, 42)
+        else {
         button(controls?.walking ? 'Walk: on' : 'Walk: off', 32, 435, 224, 42, !!controls?.walking, !characterActionEnabled('character-walk', controls))
         button('Follow me', 272, 435, 224, 42, false, !characterActionEnabled('character-follow', controls))
         button('Stop', 512, 435, 224, 42, false, !characterActionEnabled('character-stop', controls))
+        }
       }
       context.fillStyle = '#a6c5d8'
       context.font = '25px sans-serif'
@@ -745,6 +869,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
+      Quaternion.FromArrayToRef(fitQuaternion(fit.tablet), 0, tabletFit)
       root.position.set(...GRIP_PLACEMENTS[state.gripPlacement])
       canvas.dataset.xrGripOffset = root.position.asArray().join(',')
       if (xr.teleportation) xr.teleportation.rotationAngle = state.snapAngle * Math.PI / 180
@@ -795,6 +920,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         Quaternion.FromLookDirectionLHToRef(forward, up, desiredRotation)
         gripRotation.conjugateToRef(parentInverse)
         parentInverse.multiplyToRef(desiredRotation, root.rotationQuaternion!)
+        // This headset's own correction, turned from the viewer-facing pose.
+        root.rotationQuaternion!.multiplyInPlace(tabletFit)
         // Report the measured result on placement, not the tracked pose.
         if (!facingChecked) {
           root.computeWorldMatrix(true)
@@ -898,6 +1025,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         canvas.dataset.xrMic = state ?? 'hidden'
         if (root.isEnabled()) draw()
       },
+      openDesktopKeyboard() {
+        if (!desktop?.snapshot().control || state.equipped === 'clipboard' ||
+            (state.equipped === 'tablet' && state.page === 'desktop-keys')) return
+        state.equip('tablet')
+        state.page = 'desktop-keys'
+        armed.clear()
+        softLayer = 'letters'
+        sync()
+      },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       select(controller: WebXRInputSource, ray: Ray) {
@@ -939,14 +1075,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
         const walking = walk?.view()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh()) : null
         if (action === 'walkthrough') {
           state.page = 'walkthrough'
           walk?.open()
         } else if (isWalkAction(action)) {
           walk?.activate(action)
           void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-        } else if (action === 'artwork') {
+        } else if (action === 'asset-transform') {
+          if (meshAuthorized && hasSelectedMesh()) state.page = action
+        } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
+        else if (action === 'assets') {
+          if (meshAuthorized) { state.page = 'assets'; void refreshMeshes() }
+        } else if (action === 'asset-refresh') void refreshMeshes()
+        else if (action === 'asset-prev' || action === 'asset-next') {
+          if (!meshBusy && meshItems.length) meshIndex = (meshIndex + meshItems.length + (action === 'asset-prev' ? -1 : 1)) % meshItems.length
+        } else if (action === 'asset-place') void placeMesh()
+        else if (action === 'artwork') {
           if (artwork.available) state.page = 'artwork'
         } else if (action === 'art-refresh') {
           void artwork.refresh()
@@ -988,11 +1133,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
         else if (isSkyTabletAction(action)) sky?.activate(action)
+        else if (isFitTabletAction(action)) {
+          const turn = fitTurn(action)
+          if (turn) changeFit(turnFit(fit, fitTarget, turn.axis, turn.degrees))
+          else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
+          else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
+          else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
+          else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
+          // A turned tablet re-reports whether it still faces the viewer.
+          facingChecked = false
+        }
         else if (action === 'snap') state.cycleSnap()
         else if (action === 'tablet-size') state.cycleTabletSize()
         else if (action === 'haptics') state.toggleHaptics()
@@ -1009,7 +1164,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
-        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement') {
+        if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
           void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
         }
         // Even a blank part of the tablet consumes the click; never place
@@ -1022,6 +1177,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
+    /** This headset's saved fit and walking choice now, and every later change. */
+    connectFit(apply: (value: XrFit) => void) { applyFit = apply; sync(); return fit },
+    fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
     clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
@@ -1029,6 +1187,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMusic(controls: MusicTabletControls) { music = controls; sync() },
+    connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
+    setMeshRoom,
     connectWardrobe(value: AvatarWardrobe) {
       wardrobe = value
       let worn = value.wornGloves()
@@ -1071,3 +1231,5 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
   }
 }
+
+

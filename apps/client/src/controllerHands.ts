@@ -1,6 +1,7 @@
 import {
   Color3,
   MeshBuilder,
+  Quaternion,
   Scene,
   StandardMaterial,
   TransformNode,
@@ -9,6 +10,8 @@ import {
 import type { InstancedMesh, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import type { EquipmentPalette } from './equipmentPalette'
 import { handCurl } from './handPose'
+import { DEFAULT_FIT, fitLabel, fitQuaternion } from './xrFit'
+import type { FitAngles } from './xrFit'
 
 // Local-only, controller-driven hands built from primitives: a palm, a cuff
 // and jointed fingers that curl with the trigger (index), squeeze (other
@@ -24,6 +27,13 @@ export function attachControllerHands(
   canvas: HTMLCanvasElement,
 ) {
   const hands = new Map<WebXRInputSource, { root: TransformNode; fingers: Finger[] }>()
+  // How the glove is turned on the controller: this headset's saved fit.
+  let fit: FitAngles = DEFAULT_FIT.hands
+  function turn(controller: WebXRInputSource, root: TransformNode) {
+    const q = fitQuaternion(fit, controller.inputSource.handedness === 'left')
+    if (root.rotationQuaternion) root.rotationQuaternion.set(...q)
+    else root.rotationQuaternion = new Quaternion(...q)
+  }
   const base = new StandardMaterial('local-glove-base', scene)
   const skin = new StandardMaterial('local-glove', scene)
   const accent = new StandardMaterial('local-glove-accent', scene)
@@ -81,6 +91,7 @@ export function attachControllerHands(
     const root = new TransformNode('local-hand-' + controller.uniqueId, scene)
     root.parent = controller.grip!
     root.setEnabled(false)
+    turn(controller, root)
     const side = controller.inputSource.handedness === 'left' ? 1 : -1
     form('palm', root, [0.085, 0.037, 0.105], [0, 0, 0.017], base)
     form('tapered-backplate', root, [0.061, 0.018, 0.074], [0, 0.015, 0.014], skin)
@@ -173,12 +184,21 @@ export function attachControllerHands(
     skin.dispose()
     accent.dispose()
     delete canvas.dataset.xrEquipmentGloves
+    delete canvas.dataset.xrHandFit
   })
+  canvas.dataset.xrHandFit = fitLabel(fit)
   return {
     setPalette(palette: EquipmentPalette) {
       if (disposed) return
       paint(palette)
       canvas.dataset.xrEquipmentGloves = palette.base.toLowerCase() + '/' + palette.accent.toLowerCase()
+    },
+    /** Turn both gloves on their controllers; the left hand mirrors the right. */
+    setFit(value: FitAngles) {
+      if (disposed) return
+      fit = value
+      for (const [controller, hand] of hands) turn(controller, hand.root)
+      canvas.dataset.xrHandFit = fitLabel(fit)
     },
     /** The hand meshes' roots, for the wrist hint. */
     rootFor(controller: WebXRInputSource) { return hands.get(controller)?.root },

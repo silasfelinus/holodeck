@@ -1792,6 +1792,42 @@ try {
     Array.from(window.__holodeckTestSession.inputSources, source => source.profiles[0]).sort()),
   ['meta-quest-touch-plus', 'meta-quest-touch-plus'])
   await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.remotePlayers) >= 2)
+  // Thumbstick walking (owner note 2026-12-20): the gloves take the default
+  // fit, the left stick walks where the head faces and the right hand keeps
+  // teleport; changing the walking stick moves teleport to the other hand.
+  const quest3World = quest3Page.locator('#world')
+  assert.equal(await quest3World.getAttribute('data-xr-hand-fit'), '90,90,0')
+  assert.equal(await quest3World.getAttribute('data-xr-fit-tablet'), '0,0,0')
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'left/normal')
+  assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'right')
+  const walked = async (hand, push = -1) => {
+    const at = async () => [Number(await quest3World.getAttribute('data-xr-pose-x')), Number(await quest3World.getAttribute('data-xr-pose-z'))]
+    const from = await at()
+    await quest3Page.evaluate(({ hand, push }) => window.__holodeckTestDevice.controllers[hand].updateAxes('thumbstick', 0, push), { hand, push })
+    try {
+      await quest3Page.waitForFunction(([x, z]) => {
+        const d = document.querySelector('#world')?.dataset
+        return Math.hypot(Number(d?.xrPoseX) - x, Number(d?.xrPoseZ) - z) > 0.3
+      }, from, { timeout: 10000 })
+      return true
+    } catch { return false } finally {
+      await quest3Page.evaluate(hand => window.__holodeckTestDevice.controllers[hand].updateAxes('thumbstick', 0, 0), hand)
+    }
+  }
+  if (!await walked('left')) {
+    console.error('Stick walk diagnostic', await quest3Page.evaluate(() => ({ ...document.querySelector('#world').dataset,
+      pads: Array.from(window.__holodeckTestSession.inputSources, source => [source.handedness, source.gamepad?.mapping, Array.from(source.gamepad?.axes ?? [])]) })), quest3Errors)
+    assert.fail('The left thumbstick did not walk')
+  }
+  await quest3Page.locator('#tool-walk').evaluate(button => button.click())
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
+  assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')
+  assert.equal(await walked('right', 1), true, 'the right thumbstick walks, here backwards, once it is chosen')
+  await quest3Page.locator('#tool-walk').evaluate(button => button.click())
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'off/normal')
+  assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'both')
+  assert.equal(await quest3Page.locator('#tool-walk-speed').isDisabled(), true)
+  console.log('PASS emulated Quest 3 walks with the chosen thumbstick and hands teleport to the other controller')
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')

@@ -56,6 +56,8 @@ type Indexed = { item: Item; relativePath: string; directory: string; dev: numbe
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Concurrent share operations while indexing (directory listings and stats; tag reads).
 const SCAN_IO = 24
+const LIVE_WALK_TTL_MS = 60_000
+const LIVE_WALK_WAIT_MS = 4_000
 const TAG_IO = 6
 const formats: Record<string, Kind> = {
   '.mp3': 'audio', '.m4a': 'audio', '.m4b': 'audio', '.aac': 'audio', '.flac': 'audio',
@@ -136,6 +138,10 @@ export class PrivateMediaCatalog {
   #arrIndex?: MediaLibraryIndex<Catalog>
   #walkTtl = 86_400_000
   #arrTtl = 60_000
+  // A small walked library (a 3D asset folder, a custom folder) is cheap to
+  // walk again, so files delivered into it show within a minute instead of
+  // at the next daily refresh. A browse waits briefly for that walk.
+  #liveWalkEntries = 2_000
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
   #documents = new Map<string, DocumentInfo | null>()
@@ -164,6 +170,8 @@ export class PrivateMediaCatalog {
     indexDir?: string
     /** How long a walked (non-Arr) index stays fresh in library mode. */
     walkSnapshotMs?: number
+    /** Walked libraries up to this many entries re-walk after a minute instead (0 turns that off). */
+    liveWalkEntries?: number
     now?: () => number
     fetch?: typeof fetch
   }) {
@@ -217,6 +225,7 @@ export class PrivateMediaCatalog {
       catalog.#indexDir = indexDir
       catalog.#arrTtl = boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000)
       catalog.#walkTtl = boundedInteger(options.walkSnapshotMs ?? 86_400_000, 1_000, 604_800_000)
+      catalog.#liveWalkEntries = boundedInteger(options.liveWalkEntries ?? 2_000, 0, 20_000)
       const hooks = { now: catalog.#now, waitMs: 12_000, retryMs: 30_000,
         load: (id: string) => catalog.#loadIndex(id), save: (id: string, entry: { value: Catalog; builtAt: number }) => catalog.#saveIndex(id, entry) }
       catalog.#walkIndex = new MediaLibraryIndex<Catalog>(hooks)
@@ -422,7 +431,9 @@ export class PrivateMediaCatalog {
     catch { if (!this.#indexDir) this.#invalidate(root); forbidden() }
     if (this.#indexDir) return root.arr
       ? this.#arrIndex!.get(root.id, () => this.#arrCatalog(root), this.#arrTtl, wait)
-      : this.#walkIndex!.get(root.id, () => this.#walkCatalog(root), this.#walkTtl, wait)
+      : this.#walkIndex!.get(root.id, () => this.#walkCatalog(root),
+          held => held.visited <= this.#liveWalkEntries ? Math.min(this.#walkTtl, LIVE_WALK_TTL_MS) : this.#walkTtl, wait,
+          held => held.visited <= this.#liveWalkEntries ? LIVE_WALK_WAIT_MS : 0)
     if (root.arr) return this.#arrCache!.get(root.id, () => this.#arrCatalog(root))
     return this.#cache.get(root.id, () => this.#walkCatalog(root))
   }

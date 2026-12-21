@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { meshChoicesFromPublicCatalog, parseMeshReference, MAX_MESH_BYTES } from '../scene-protocol/mesh-catalog.ts'
+import type { MeshChoice } from '../scene-protocol/mesh-catalog.ts'
 import { ART_COLLECTION_PATH, readArtCollections } from './art-collections.ts'
 import type { ArtCollectionChoice } from './art-collections.ts'
 import type { Reference } from '../scene-protocol/index.ts'
@@ -20,6 +23,8 @@ export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
   characterName?(bearer: string, characterId: number): Promise<string | null>
+  meshCatalog?(bearer: string): Promise<MeshChoice[]>
+  meshBytes?(ref: { id: string; revision: number }): Promise<Uint8Array>
   artCollections?(bearer: string): Promise<ArtCollectionChoice[]>
   playerAppearance?(bearer: string): Promise<PlayerAppearance | null>
   avatarAccount?(bearer: string): Promise<AvatarAccount>
@@ -94,6 +99,19 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
+  async function runtimeResponse(ref: { id: string; revision: number }) {
+    const mesh = parseMeshReference(ref)
+    if (!mesh) throw Error('Invalid mesh reference')
+    const response = await request(new URL('/api/art/meshes/' + mesh.id + '/runtime', origin), {
+      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok || response.headers.get('etag') !== '"' + mesh.sha256 + '"' ||
+        response.headers.get('content-type')?.split(';')[0] !== 'model/gltf-binary') {
+      await response.body?.cancel()
+      throw Error('Mesh unavailable')
+    }
+    return { response, mesh }
+  }
   // Companion looks reuse the account transport's error mapping. Only two
   // fixed routes; the slug is checked against the fixed list first.
   async function companions(bearer: string, slug?: CompanionSlug, update?: AvatarUpdate): Promise<unknown> {
@@ -159,6 +177,32 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     try { return parse() } catch { throw new AvatarAccountError('invalid') }
   }
   return {
+    async meshCatalog() {
+      const response = await request(new URL('/api/art/meshes', origin), {
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      })
+      if (!response.ok) throw Error('Mesh catalogue unavailable')
+      return meshChoicesFromPublicCatalog(await response.json())
+    },
+    async meshBytes(ref) {
+      const { response, mesh } = await runtimeResponse(ref)
+      const reader = response.body?.getReader()
+      if (!reader) throw Error('Mesh missing')
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > MAX_MESH_BYTES) throw Error('Mesh exceeds budget')
+          chunks.push(value)
+        }
+      } finally { await reader.cancel() }
+      const bytes = Buffer.concat(chunks, total)
+      if (createHash('sha256').update(bytes).digest('hex') !== mesh.sha256) throw Error('Mesh digest mismatch')
+      return bytes
+    },
     walkthrough: bearer => walk(bearer, 'GET', '', undefined, parseWalkState),
     async saveWalkthroughAnswer(bearer, input) {
       const answer = checked(() => parseWalkAnswerInput(input))
@@ -218,9 +262,13 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       return name.length > 0 && name.length <= 100 && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name) ? name : null
     },
     async authorize(bearer, ref) {
-      // No 3D catalog exists yet. Fail closed until its real authorization
-      // contract lands, rather than borrowing ArtImage visibility.
-      if (ref.kind === 'asset') return false
+      if (ref.kind === 'asset') {
+        try {
+          const { response } = await runtimeResponse(ref)
+          await response.body?.cancel()
+          return true
+        } catch { return false }
+      }
       if (!Number.isSafeInteger(ref.id) || ref.id < 1) return false
       const path = ref.kind === 'location'
         ? '/api/dreams/' + ref.id : '/api/characters/' + ref.id
@@ -230,3 +278,4 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     },
   }
 }
+
