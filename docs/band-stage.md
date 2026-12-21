@@ -21,6 +21,19 @@ joined to it by an open doorway like the Media Room and Cube World.
   is breath or bellows), and press A to put it down. Teleport and turning are
   paused while one is in hand.
 
+- **Microphone**: point at the mic head and pull the trigger to switch it on;
+  the browser asks for the microphone the first time. Six voices on the
+  panel below it: clean, robot, deep, chipmunk, echo (in time with the song)
+  and radio. Your voice goes from the microphone to the stage speakers and
+  nowhere else: nothing is recorded or sent. It switches off when you press
+  it again, remove it, or walk out of the stage.
+- **Looper**: press the next empty layer on the desk panel. Recording starts
+  on the next bar line and catches every instrument you play live, snapped to
+  the sixteenth-note grid, for one, two or four bars; then the layer plays on
+  every pass. Press a layer to mute it, and Clear all to start again. Up to
+  four layers. Loops keep the notes you played, never sound, so the
+  microphone is never looped.
+
 On a flat screen every instrument answers a mouse click.
 
 ## The programming screen
@@ -37,11 +50,12 @@ with a glowing playhead.
 - Each instrument's own tab: kit, pattern and steps for the drums; sound and
   auto style for the keys; preset, wave, style and patch for the synth;
   strum pattern and chord charts for the ukulele; auto style for the sax and
-  the accordion.
+  the accordion; the voice for the microphone; loop length and layers for the
+  looper.
 
 The song is kept in this browser while you work. Saving and loading songs to
-your Kind Robots account, the looper, the microphone with voice effects and
-the sax and accordion trainers come in the next slices of t-111.
+your Kind Robots account and the sax and accordion trainers come in the next
+slices of t-111.
 
 ## Sound and privacy
 

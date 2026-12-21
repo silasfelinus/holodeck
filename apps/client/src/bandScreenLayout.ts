@@ -9,7 +9,7 @@ import { autoEvents, barPosition, UKE_PATTERNS } from '../../../packages/band/au
 import { MAX_BPM, MAX_SWING, MIN_BPM, STEPS_PER_BEAT } from '../../../packages/band/clock.ts'
 import { DRUM_LABELS, DRUM_PATTERNS, DRUM_PATTERN_IDS, DRUM_VOICES, KITS, KIT_IDS } from '../../../packages/band/kits.ts'
 import {
-  ACCORDION_STYLES, AUTO_KINDS, INSTRUMENT_KINDS, INSTRUMENT_LABELS, KEYS_SOUNDS, KEYS_STYLES, MAX_INSTRUMENTS, SAX_STYLES, SYNTH_PRESETS,
+  ACCORDION_STYLES, AUTO_KINDS, INSTRUMENT_KINDS, INSTRUMENT_LABELS, KEYS_SOUNDS, KEYS_STYLES, MAX_INSTRUMENTS, MAX_LOOP_LAYERS, MIC_EFFECTS, SAX_STYLES, SYNTH_PRESETS,
   SYNTH_STYLES, SYNTH_WAVES, UKE_STRUMS,
 } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song, SynthPart } from '../../../packages/band/song.ts'
@@ -17,11 +17,12 @@ import { NOTE_NAMES, PROGRESSIONS, chordAtBar, keyName, progression, romanNumera
 
 export const SCREEN = { width: 1280, height: 720 } as const
 
-export type BandTab = 'mix' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion'
+export type BandTab = 'mix' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion' | 'mic' | 'looper'
 export const BAND_TABS: { id: BandTab; label: string; kind?: InstrumentKind }[] = [
   { id: 'mix', label: 'Band' }, { id: 'song', label: 'Song' }, { id: 'drums', label: 'Drums', kind: 'drums' },
   { id: 'keys', label: 'Keys', kind: 'keys' }, { id: 'synth', label: 'Synth', kind: 'synth' }, { id: 'uke', label: 'Ukulele', kind: 'uke' },
   { id: 'sax', label: 'Sax', kind: 'sax' }, { id: 'accordion', label: 'Accordion', kind: 'accordion' },
+  { id: 'mic', label: 'Mic', kind: 'mic' }, { id: 'looper', label: 'Looper', kind: 'looper' },
 ]
 
 export type ScreenButton = {
@@ -48,6 +49,10 @@ export type ScreenView = {
   status: string
   /** Counter for the next generated song name. */
   nameCounter: number
+  /** The microphone: whether this browser has one to offer, and whether it is open. */
+  mic?: { available: boolean; live: boolean }
+  /** The looper that is recording or waiting for the bar line, if any. */
+  recording?: { looper: string; waiting: boolean } | null
 }
 
 const TAB_H = 56, TRANSPORT_Y = 646, CONTENT_Y = 72
@@ -274,6 +279,46 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     roll(part)
   }
 
+  if (tab === 'mic') {
+    const part = shownPart(view, 'mic')
+    if (part && part.kind === 'mic') {
+      header('mic', part)
+      const mic = view.mic ?? { available: false, live: false }
+      buttons.push({ id: 'mic-toggle', label: mic.live ? 'Microphone on' : 'Turn microphone on', x: 30, y: CONTENT_Y + 70, w: 360, h: 64, style: 'go', active: mic.live, disabled: !mic.available })
+      texts.push({ text: !mic.available ? 'This browser offers no microphone here.' : mic.live ? 'Your voice comes out of the stage speakers. Nothing is recorded.' : 'The browser asks the first time. Nothing is recorded or sent.',
+        x: 420, y: CONTENT_Y + 102, size: 22, color: 'muted' })
+      texts.push({ text: 'Voice', x: 30, y: CONTENT_Y + 190, size: 26, color: 'accent' })
+      buttons.push(...row(MIC_EFFECTS, MIC_EFFECTS.map(title), 30, CONTENT_Y + 214, 190, 64, 12, id => part.effect === id, id => 'mic-effect:' + part.id + ':' + id))
+      texts.push({ text: 'Echo repeats in time with the song. Deep and Chipmunk move your voice down or up.', x: 30, y: CONTENT_Y + 320, size: 22, color: 'muted' })
+    }
+  }
+
+  if (tab === 'looper') {
+    const part = shownPart(view, 'looper')
+    if (part && part.kind === 'looper') {
+      header('looper', part)
+      texts.push({ text: 'Loop length', x: 30, y: CONTENT_Y + 92, size: 24, color: 'accent' })
+      buttons.push(...row(['1', '2', '4'], ['1 bar', '2 bars', '4 bars'], 200, CONTENT_Y + 68, 140, 48, 8, id => String(part.bars) === id, id => 'loop-bars:' + part.id + ':' + id))
+      const rec = view.recording?.looper === part.id ? view.recording : null
+      const full = part.layers.length >= MAX_LOOP_LAYERS
+      buttons.push({ id: rec ? 'loop-cancel:' + part.id : 'loop-rec:' + part.id, label: rec ? (rec.waiting ? 'Waiting for the bar…' : 'Recording…') : full ? 'Four layers: clear one' : 'Record a layer',
+        x: 720, y: CONTENT_Y + 64, w: 360, h: 56, style: 'go', active: !!rec, disabled: !rec && full })
+      buttons.push({ id: 'loop-clear:' + part.id + ':all', label: 'Clear all', x: 1090, y: CONTENT_Y + 64, w: 160, h: 56, style: 'danger', disabled: !part.layers.length })
+      texts.push({ text: 'Record starts on the next bar line and catches every instrument you play live, snapped to the beat.', x: 30, y: CONTENT_Y + 150, size: 21, color: 'muted' })
+      part.layers.forEach((layer, i) => {
+        const y = CONTENT_Y + 180 + i * 84
+        texts.push({ text: 'Layer ' + (i + 1) + ' · ' + layer.events.length + ' notes', x: 30, y: y + 30, size: 26, color: layer.muted ? 'muted' : 'bright' })
+        buttons.push({ id: 'loop-mute:' + part.id + ':' + layer.id, label: layer.muted ? 'Muted' : 'Mute', x: 420, y, w: 140, h: 56, active: layer.muted })
+        buttons.push({ id: 'loop-clear:' + part.id + ':' + layer.id, label: 'Clear', x: 570, y, w: 140, h: 56, style: 'danger' })
+        // The layer's notes along its loop.
+        const span = part.bars * song.transport.beatsPerBar * STEPS_PER_BEAT
+        shapes.push({ x: 730, y: y + 6, w: 520, h: 44, color: 'track' })
+        for (const event of layer.events) shapes.push({ x: 730 + (event.step / span) * 520, y: y + 10, w: Math.max(4, (event.length / span) * 520), h: 36, color: layer.muted ? 'string' : 'note' })
+      })
+      if (!part.layers.length) texts.push({ text: 'No layers yet.', x: 30, y: CONTENT_Y + 220, size: 24, color: 'muted' })
+    }
+  }
+
   return { buttons, texts, shapes }
 }
 
@@ -299,6 +344,13 @@ export function playheadRect(view: Pick<ScreenView, 'tab' | 'song' | 'selected' 
     const bars = progression(view.song.progression).degrees.length
     const w = LANE.w / bars
     return { x: LANE.x + (p.bar % bars) * w, y: LANE.y - 6, w, h: LANE.h + 12 }
+  }
+  if (view.tab === 'looper') {
+    const part = shownPart(view, 'looper')
+    if (!part || part.kind !== 'looper') return null
+    const span = part.bars * p.stepsInBar
+    // Across the layers' lanes: where the loop is in its pass.
+    return { x: 730 + ((step % span) / span) * 520, y: 72 + 180, w: Math.max(4, 520 / span), h: Math.max(60, part.layers.length * 84) }
   }
   if (view.tab === 'keys' || view.tab === 'synth' || view.tab === 'sax' || view.tab === 'accordion') {
     const w = ROLL.w / p.stepsInBar

@@ -6,19 +6,22 @@
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { autoEvents } from '../../../packages/band/auto.ts'
-import { retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
+import { nextBarStep, retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
+import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, startRecording } from '../../../packages/band/loop.ts'
+import type { LoopRecording } from '../../../packages/band/loop.ts'
 import { DRUM_VOICES, voiceSound } from '../../../packages/band/kits.ts'
 import type { DrumVoice } from '../../../packages/band/kits.ts'
 import { editSong } from '../../../packages/band/edit.ts'
-import { INSTRUMENT_LABELS, defaultSong, parseSong } from '../../../packages/band/song.ts'
+import { INSTRUMENT_LABELS, MAX_LOOP_LAYERS, MIC_EFFECTS, defaultSong, parseSong } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song } from '../../../packages/band/song.ts'
 import { chordAtBar, degreeChord, romanNumeral, ukeShape } from '../../../packages/band/theory.ts'
 import { laneFromStick, laneNotes } from '../../../packages/band/trainer.ts'
 import { BandAudio } from './bandAudio.ts'
+import { BandMic, MIC_EFFECT_LABELS } from './bandMic.ts'
 import type { HeldNote } from './bandAudio.ts'
 import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
 import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
-import { DRUM_PADS, KEYBED, KEYBED_WIDTH, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, padAt } from './bandStageLayout.ts'
+import { DRUM_PADS, FRONT, KEYBED, KEYBED_WIDTH, LOOPER_PANEL, MIC_HEAD, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, looperButtonAt, padAt } from './bandStageLayout.ts'
 import type { StationId } from './bandStageLayout.ts'
 import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
 
@@ -70,6 +73,17 @@ export class BandRoom {
   private readonly ukeChords: Mesh
   private readonly ukeChordTexture: DynamicTexture
   private readonly leads = new Map<'sax' | 'accordion', Mesh>()
+  private readonly micHead: Mesh
+  private readonly micLight: Mesh
+  private readonly micPanel: Mesh
+  private readonly micPanelTexture: DynamicTexture
+  private readonly looperPanel: Mesh
+  private readonly looperTexture: DynamicTexture
+  private readonly mic = new BandMic()
+  private recording: LoopRecording | null = null
+  private looperDrawn = ''
+  /** Where each held live note started, for the looper. */
+  private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
   private readonly signs = new Map<StationId, { mesh: Mesh; texture: DynamicTexture; drawn: string }>()
   private playing = false
   private origin = 0
@@ -214,6 +228,40 @@ export class BandRoom {
       this.leads.set(kind, merged)
     }
 
+    // The microphone: a stand with the mic on top (point and pull the trigger to switch it on) and the voice panel below it.
+    const [mx, , mz] = FRONT.mic
+    add('stand', cyl('mic-pole', 0.03, MIC_HEAD.height - 0.1, [mx, (MIC_HEAD.height - 0.1) / 2, mz]))
+    add('stand', cyl('mic-base', 0.36, 0.03, [mx, 0.015, mz]))
+    this.micHead = MeshBuilder.CreateSphere('band-mic-head', { diameter: MIC_HEAD.radius * 2 + 0.04, segments: 12 }, scene)
+    this.micHead.parent = this.root
+    this.micHead.position.copyFromFloats(mx, MIC_HEAD.height, mz)
+    this.micHead.material = surface(scene, 'mic-head', '#9aa3b5', 0.1)
+    this.micLight = MeshBuilder.CreateSphere('band-mic-light', { diameter: 0.05, segments: 8 }, scene)
+    this.micLight.parent = this.root
+    this.micLight.position.copyFromFloats(mx, MIC_HEAD.height - 0.1, mz - 0.03)
+    this.micLight.material = surface(scene, 'mic-light', '#ff4d6d', 1)
+    this.micLight.isPickable = false
+    this.micLight.setEnabled(false)
+    this.micPanelTexture = new DynamicTexture('band-mic-panel', { width: 512, height: 128 }, scene, true)
+    this.textures.push(this.micPanelTexture)
+    this.micPanel = MeshBuilder.CreatePlane('band-mic-panel', { width: 0.8, height: 0.2 }, scene)
+    this.micPanel.parent = this.root
+    this.micPanel.position.copyFromFloats(mx, 1.2, mz + 0.05)
+    this.micPanel.material = this.panelMaterial('mic-panel', this.micPanelTexture)
+    // The looping kit: a desk with a tilted touch panel.
+    const [lx, , lz] = FRONT.looper
+    add('stand', box('looper-desk', [LOOPER_PANEL.width + 0.1, 0.06, 0.5], [lx, LOOPER_PANEL.height0 - 0.1, lz + 0.05]))
+    add('stand', box('looper-leg', [0.08, LOOPER_PANEL.height0 - 0.13, 0.08], [lx, (LOOPER_PANEL.height0 - 0.13) / 2, lz + 0.05]))
+    this.looperTexture = new DynamicTexture('band-looper-panel', { width: 512, height: 256 }, scene, true)
+    this.textures.push(this.looperTexture)
+    this.looperPanel = MeshBuilder.CreatePlane('band-looper-panel', { width: LOOPER_PANEL.width, height: LOOPER_PANEL.height }, scene)
+    this.looperPanel.parent = this.root
+    this.looperPanel.position.copyFromFloats(lx, LOOPER_PANEL.height0, lz + 0.05)
+    // Tilted back like a desk surface, still facing the player.
+    this.looperPanel.rotation.x = LOOPER_PANEL.tilt
+    this.looperPanel.material = this.panelMaterial('looper-panel', this.looperTexture)
+    this.meshes.push(this.micHead, this.micLight, this.micPanel, this.looperPanel)
+
     for (const [name, group] of statics) {
       const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
       if (!merged) continue
@@ -269,7 +317,18 @@ export class BandRoom {
     this.redraw()
     this.drawUkeChords()
     this.drawSigns()
+    this.drawMicPanel()
+    this.drawLooper()
     canvas.dataset.bandStage = 'ready'
+  }
+
+  private panelMaterial(name: string, texture: DynamicTexture) {
+    const material = new StandardMaterial('band-' + name, this.scene)
+    material.emissiveTexture = texture
+    material.diffuseColor = Color3.Black()
+    material.disableLighting = true
+    material.backFaceCulling = false
+    return material
   }
 
   // ---- What other parts of the page read ----
@@ -307,6 +366,11 @@ export class BandRoom {
     this.redraw()
     this.drawUkeChords()
     this.drawSigns()
+    this.drawMicPanel()
+    this.drawLooper()
+    const mic = this.part('mic')
+    if (this.mic.live && mic?.kind === 'mic' && this.audio.started) this.mic.setEffect(this.audio.start(), this.audio.bus(mic.id), mic.effect, song.transport.bpm)
+    if (this.mic.live && !mic) this.closeMic()
   }
   private syncLevels() {
     if (!this.audio.started) return
@@ -317,6 +381,15 @@ export class BandRoom {
     if (!this.playing) return Math.max(0, this.shownBar)
     return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.song.transport) / stepsPerBar(this.song.transport)))
   }
+  /** The band's place in steps, fractional; before Play it is -1. */
+  private position(): number {
+    return this.playing ? stepPosition(this.origin, this.audio.now(), this.song.transport) : -1
+  }
+  /** A live note, for the looper while it records. */
+  private capture(part: string, note: number, velocity: number, length = 1) {
+    if (!this.recording || !this.playing) return
+    this.recording = recordNote(this.recording, this.position(), part, note, velocity, length)
+  }
   private startAudio() {
     const fresh = !this.audio.started
     this.audio.start()
@@ -325,7 +398,9 @@ export class BandRoom {
 
   // ---- Drawing ----
   private redraw() {
-    this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status }
+    this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status,
+      mic: { available: BandMic.available(), live: this.mic.live },
+      recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null }
     this.layout = screenLayout(this.view)
     const ctx = this.screenTexture.getContext() as CanvasRenderingContext2D
     const { width, height } = SCREEN
@@ -399,6 +474,59 @@ export class BandRoom {
       sign.texture.update(true)
     }
   }
+  private drawMicPanel() {
+    const ctx = this.micPanelTexture.getContext() as CanvasRenderingContext2D
+    const part = this.part('mic')
+    ctx.fillStyle = PALETTE.label
+    ctx.fillRect(0, 0, 512, 128)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    MIC_EFFECTS.forEach((effect, i) => {
+      const x = i * 85 + 4
+      ctx.fillStyle = part?.kind === 'mic' && part.effect === effect ? '#2f6fd6' : '#1d2848'
+      ctx.fillRect(x, 8, 78, 112)
+      ctx.fillStyle = part ? '#f4f7fb' : '#5b6680'
+      ctx.font = 'bold 20px sans-serif'
+      ctx.fillText(MIC_EFFECT_LABELS[effect], x + 39, 64, 74)
+    })
+    this.micPanelTexture.update(true)
+  }
+  private drawLooper() {
+    const part = this.part('looper')
+    const waiting = this.recording ? this.position() < this.recording.startStep : false
+    const key = JSON.stringify([part, this.recording?.looper, waiting])
+    if (key === this.looperDrawn) return
+    this.looperDrawn = key
+    const ctx = this.looperTexture.getContext() as CanvasRenderingContext2D
+    ctx.fillStyle = PALETTE.label
+    ctx.fillRect(0, 0, 512, 256)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    if (!part || part.kind !== 'looper') {
+      ctx.fillStyle = '#7b86a3'; ctx.font = 'bold 30px sans-serif'
+      ctx.fillText('Add the looper on the screen', 256, 128)
+      this.looperTexture.update(true)
+      return
+    }
+    const recording = this.recording?.looper === part.id
+    for (let i = 0; i < 4; i++) {
+      const layer = part.layers[i]
+      const next = !layer && i === part.layers.length
+      const x = i * 128 + 6
+      ctx.fillStyle = layer ? (layer.muted ? '#2a3150' : '#2c9c5a') : next && recording ? (waiting ? '#a06a2c' : '#c0392b') : '#1d2848'
+      ctx.fillRect(x, 8, 116, 146)
+      ctx.fillStyle = '#f4f7fb'
+      ctx.font = 'bold 26px sans-serif'
+      ctx.fillText(layer ? 'Layer ' + (i + 1) : next ? (recording ? (waiting ? 'Ready' : 'Rec') : 'Record') : '—', x + 58, 64, 110)
+      ctx.font = '18px sans-serif'
+      ctx.fillStyle = '#c9d2e8'
+      ctx.fillText(layer ? (layer.muted ? 'muted' : layer.events.length + ' notes') : next ? (recording ? 'press to stop' : 'next bar') : '', x + 58, 112, 110)
+    }
+    ctx.fillStyle = '#1d2848'
+    ctx.fillRect(6, 166, 244, 82); ctx.fillRect(262, 166, 244, 82)
+    ctx.fillStyle = '#f4f7fb'; ctx.font = 'bold 26px sans-serif'
+    ctx.fillText('Length: ' + part.bars + (part.bars === 1 ? ' bar' : ' bars'), 128, 207, 236)
+    ctx.fillText('Clear all', 384, 207, 236)
+    this.looperTexture.update(true)
+  }
   private placePlayhead() {
     const step = this.playing ? stepAt(this.origin, this.audio.now(), this.song.transport) : -1
     const rect = step >= 0 ? playheadRect(this.view, step) : null
@@ -422,7 +550,7 @@ export class BandRoom {
     if (!part || part.kind !== 'drums') { this.say('The drums are not in this song: add them on the Band tab.'); return }
     this.startAudio()
     this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at ?? this.audio.now(), velocity, part.id)
-    if (at === undefined) this.flashPad(voice)
+    if (at === undefined) { this.flashPad(voice); this.capture(part.id, DRUM_VOICES.indexOf(voice), velocity) }
   }
   private keyNote(station: 'keys' | 'synth', key: number): { part: Instrument; midi: number } | null {
     const part = this.part(station)
@@ -439,6 +567,8 @@ export class BandRoom {
     const note = found.part.kind === 'synth' ? this.audio.synth(found.part.patch, found.midi, at, velocity, found.part.id)
       : found.part.kind === 'keys' ? this.audio.tone(found.part.sound, found.midi, at, velocity, found.part.id) : null
     if (note) this.held.set(source, { note, station, key })
+    this.capture(found.part.id, found.midi, velocity)
+    if (this.recording) this.heldStarts.set(source, { position: this.position(), part: found.part.id, note: found.midi })
     this.lightKeys()
   }
   private stopKey(source: string) {
@@ -446,6 +576,9 @@ export class BandRoom {
     if (!held) return
     held.note.release()
     this.held.delete(source)
+    const start = this.heldStarts.get(source)
+    if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+    this.heldStarts.delete(source)
     this.lightKeys()
   }
   private lightKeys() {
@@ -471,6 +604,7 @@ export class BandRoom {
     const order = direction === 'down' ? strings : [...strings].reverse()
     const start = at ?? this.audio.now()
     order.forEach((midi, i) => this.audio.pluck(midi, start + i * 0.014, velocity * (1 - i * 0.05), part.id))
+    if (at === undefined) for (const midi of strings) this.capture(part.id, midi, velocity, 2)
   }
   private scheduleStep(step: number) {
     const t = this.song.transport
@@ -480,6 +614,7 @@ export class BandRoom {
       const downbeat = step % stepsPerBar(t) === 0
       this.audio.drum('hat', { pitch: downbeat ? 2600 : 1800, decay: 0.03, noise: 0, tone: 1, level: downbeat ? 0.5 : 0.3 }, at, 1, 'metronome')
     }
+    for (const event of loopEventsAt(this.song, step)) this.playLooped(event.part, event.note, event.velocity, event.length, at)
     for (const part of this.song.instruments) {
       if (this.lead && this.lead.part === part.id) continue
       for (const event of autoEvents(this.song, part, step)) {
@@ -502,6 +637,19 @@ export class BandRoom {
       }
     }
   }
+  /** A looped note, played on the instrument that first played it. */
+  private playLooped(partId: string, note: number, velocity: number, lengthSteps: number, at: number) {
+    const part = this.song.instruments.find(i => i.id === partId)
+    if (!part || part.muted) return
+    const end = at + lengthSteps * stepSeconds(this.song.transport) * 0.92
+    if (part.kind === 'drums') {
+      const voice = DRUM_VOICES[note]
+      if (voice) this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at, velocity, part.id)
+    } else if (part.kind === 'uke') this.audio.pluck(note, at, velocity, part.id)
+    else if (part.kind === 'synth') this.audio.synth(part.patch, note, at, velocity, part.id).release(end)
+    else if (part.kind === 'keys') this.audio.tone(part.sound, note, at, velocity, part.id).release(end)
+    else if (part.kind === 'sax' || part.kind === 'accordion') this.audio.tone(part.kind, note, at, velocity, part.id).release(end)
+  }
   private play() {
     this.startAudio()
     this.audio.setPart('metronome', 0.8, false)
@@ -513,6 +661,7 @@ export class BandRoom {
   }
   private stop() {
     this.playing = false
+    if (this.recording) { this.recording = null; this.heldStarts.clear(); this.drawLooper() }
     this.playhead.setEnabled(false)
     this.say('Stopped.')
   }
@@ -528,6 +677,9 @@ export class BandRoom {
     if (verb === 'select') { this.view = { ...this.view, selected: { ...this.view.selected, [a as InstrumentKind]: b } }; this.redraw(); this.drawSigns(); return }
     if (verb === 'drum-view') { this.view = { ...this.view, drumView: a === 'sounds' ? 'sounds' : 'grid' }; this.redraw(); return }
     if (verb === 'audition') { this.hitDrum(b as DrumVoice, 0.9); return }
+    if (verb === 'mic-toggle') { void this.toggleMic(); return }
+    if (verb === 'loop-rec') { this.armLoop(a!); return }
+    if (verb === 'loop-cancel') { this.recording = null; this.heldStarts.clear(); this.say('Recording stopped; nothing was added.'); this.drawLooper(); return }
     if (verb === 'rename') this.view = { ...this.view, nameCounter: this.view.nameCounter + 1 }
     const next = editSong(this.song, action)
     if (next !== this.song) this.set(next)
@@ -543,7 +695,7 @@ export class BandRoom {
 
   // ---- Input ----
   private ours(mesh: AbstractMesh | null | undefined) {
-    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords ||
+    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel ||
       this.keybeds.some(b => b.whites === mesh || b.blacks === mesh) || [...this.leads.values()].includes(mesh as Mesh)
   }
   /** Whether a pick landed on something of the stage: the XR trigger is handled on press, so the click that follows is swallowed. */
@@ -582,6 +734,28 @@ export class BandRoom {
         this.ukeChord = this.ukeChord === degree ? null : degree
         this.drawUkeChords()
         this.say(this.ukeChord ? 'Ukulele holds ' + degreeChord(this.song.key, degree).name + '; press it again to follow the song.' : 'Ukulele follows the song\'s chords.')
+      }
+      return true
+    }
+    if (info.pickedMesh === this.micHead) { void this.toggleMic(); return true }
+    if (info.pickedMesh === this.micPanel) {
+      const uv = info.getTextureCoordinates()
+      const part = this.part('mic')
+      if (uv && part) this.act('mic-effect:' + part.id + ':' + MIC_EFFECTS[Math.min(5, Math.max(0, Math.floor(uv.x * 512 / 85)))])
+      return true
+    }
+    if (info.pickedMesh === this.looperPanel) {
+      const uv = info.getTextureCoordinates()
+      const part = this.part('looper')
+      if (!uv || !part || part.kind !== 'looper') return true
+      const button = looperButtonAt(uv.x, 1 - uv.y)
+      if (button === 4) this.act('loop-bars:' + part.id + ':' + (part.bars === 1 ? 2 : part.bars === 2 ? 4 : 1))
+      else if (button === 5) this.act('loop-clear:' + part.id + ':all')
+      else if (button !== undefined) {
+        const layer = part.layers[button]
+        if (layer) this.act('loop-mute:' + part.id + ':' + layer.id)
+        else if (this.recording?.looper === part.id) this.act('loop-cancel:' + part.id)
+        else if (button === part.layers.length) this.armLoop(part.id)
       }
       return true
     }
@@ -637,11 +811,56 @@ export class BandRoom {
     const lane = laneFromStick(input.x, input.y)
     const midi = laneNotes(this.song.key, lead.kind)[lane]!
     if (input.trigger > 0.08) {
+      if (!lead.note || lane !== lead.lane) {
+        // A new note for the looper: a fresh blow, or a move to another lane while blowing.
+        const source = 'lead'
+        const start = this.heldStarts.get(source)
+        if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+        this.capture(lead.part, midi, Math.min(1, input.trigger))
+        if (this.recording) this.heldStarts.set(source, { position: this.position(), part: lead.part, note: midi })
+      }
       if (!lead.note) lead.note = this.audio.tone(lead.kind, midi, this.audio.now(), Math.min(1, input.trigger), lead.part)
       else if (lane !== lead.lane) lead.note.bend(midi)
       lead.note.level(Math.min(1, 0.2 + input.trigger))
-    } else if (lead.note) { lead.note.release(); lead.note = null }
+    } else if (lead.note) {
+      lead.note.release(); lead.note = null
+      const start = this.heldStarts.get('lead')
+      if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+      this.heldStarts.delete('lead')
+    }
     lead.lane = lane
+  }
+
+  private async toggleMic() {
+    const part = this.part('mic')
+    if (this.mic.live) { this.closeMic(); return }
+    if (!part || part.kind !== 'mic') { this.say('The microphone is not in this song: add it on the Band tab.'); return }
+    if (!BandMic.available()) { this.say('This browser offers no microphone here.'); return }
+    if (this.mic.busy) return
+    const context = this.audio.start()
+    this.syncLevels()
+    this.say('Asking the browser for the microphone…')
+    const ok = await this.mic.open(context, this.audio.bus(part.id), part.effect, this.song.transport.bpm)
+    this.canvas.dataset.bandMic = ok ? 'on' : 'off'
+    this.say(ok ? 'Microphone on: ' + MIC_EFFECT_LABELS[part.effect] + '. Nothing is recorded.' : 'The microphone did not open. The browser may have said no; you can allow it in its site settings.')
+  }
+  private closeMic() {
+    if (!this.mic.live) return
+    this.mic.close()
+    this.micLight.setEnabled(false)
+    this.canvas.dataset.bandMic = 'off'
+    this.say('Microphone off.')
+  }
+  private armLoop(looperId: string) {
+    const part = this.song.instruments.find(i => i.id === looperId)
+    if (!part || part.kind !== 'looper') return
+    if (part.layers.length >= MAX_LOOP_LAYERS) { this.say('All four layers are full: clear one first.'); return }
+    if (!this.playing) this.play()
+    const start = nextBarStep(this.origin, this.audio.now() + 0.05, this.song.transport)
+    this.recording = startRecording(this.song, looperId, start)
+    this.heldStarts.clear()
+    this.say('Recording from the next bar: play anything live.')
+    this.drawLooper()
   }
 
   /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
@@ -692,12 +911,28 @@ export class BandRoom {
   update(inside: boolean, nearby: boolean) {
     if (inside !== this.inside) {
       this.inside = inside
-      if (!inside) { this.putDown(); for (const source of [...this.held.keys()]) this.stopKey(source) }
+      if (!inside) { this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
     const now = performance.now()
     for (const flash of this.padFlash.values()) if (flash.until && now > flash.until) { flash.until = 0; flash.mesh.setEnabled(false) }
+    if (this.mic.live) {
+      const level = this.mic.loudness()
+      this.micLight.setEnabled(true)
+      this.micLight.scaling.setAll(0.6 + level * 1.6)
+    }
     if (!this.playing) return
+    if (this.recording) {
+      const position = this.position()
+      if (recordingDone(this.recording, position)) {
+        const rec = this.recording
+        this.recording = null
+        this.heldStarts.clear()
+        const next = finishRecording(this.song, rec)
+        this.status = next === this.song ? 'Nothing was played, so no layer was added.' : 'Layer added: it plays on every pass.'
+        this.set(next)
+      } else this.drawLooper()
+    }
     const clock = this.audio.now()
     const horizon = clock + LOOKAHEAD
     for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.song.transport)) this.scheduleStep(step)
@@ -713,6 +948,7 @@ export class BandRoom {
   }
 
   dispose() {
+    this.mic.close()
     this.audio.dispose()
     for (const texture of this.textures) texture.dispose()
     for (const mesh of this.meshes) mesh.dispose()

@@ -58,3 +58,36 @@ test('song names are made without a keyboard and never repeat within the word li
   assert.equal(names.size, 144)
   for (const name of names) assert.ok(name.length <= 40)
 })
+
+test('the looper records live notes on the grid from a bar line, layers them, and plays them back', async () => {
+  const { finishRecording, holdNote, loopEventsAt, loopSpan, recordNote, recordingDone, startRecording } = await import('../packages/band/loop.ts')
+  let song = editSong(defaultSong(), 'loop-bars:looper-1:1')
+  const looper = part<LooperPart>(song, 'looper-1')
+  assert.equal(loopSpan(song, looper), 16)
+  let rec = startRecording(song, 'looper-1', 32)!
+  assert.ok(rec)
+  rec = recordNote(rec, 31.6, 'drums-1', 0, 0.9)
+  rec = recordNote(rec, 33.2, 'keys-1', 64, 0.7)
+  rec = recordNote(rec, 33.4, 'keys-1', 64, 0.7)
+  rec = recordNote(rec, 50, 'keys-1', 67, 0.7)
+  assert.deepEqual(rec.events.map(e => e.step), [0, 1], 'snapped, deduplicated, and only inside the bar')
+  rec = holdNote(rec, 33.2, 'keys-1', 64, 37.1)
+  assert.equal(rec.events[1]!.length, 4)
+  assert.ok(!recordingDone(rec, 47.9) && recordingDone(rec, 48))
+  song = finishRecording(song, rec)
+  const layers = part<LooperPart>(song, 'looper-1').layers
+  assert.equal(layers.length, 1)
+  assert.equal(layers[0]!.id, 'layer-1')
+  parseSong(JSON.parse(JSON.stringify(song)))
+  assert.deepEqual(loopEventsAt(song, 16 * 7).map(e => e.part), ['drums-1'], 'plays on every pass')
+  assert.deepEqual(loopEventsAt(song, 16 * 7 + 1).map(e => e.note), [64])
+  assert.deepEqual(loopEventsAt(editSong(song, 'loop-mute:looper-1:layer-1'), 0), [])
+  assert.deepEqual(loopEventsAt(editSong(song, 'mute:looper-1'), 0), [])
+  assert.deepEqual(loopEventsAt(editSong(song, 'remove:keys-1'), 1), [], 'a removed instrument stays quiet')
+  assert.equal(finishRecording(song, startRecording(song, 'looper-1', 0)!), song, 'an empty pass adds nothing')
+  let full = song
+  for (let i = 0; i < 6; i++) { const r = startRecording(full, 'looper-1', 0); if (r) full = finishRecording(full, recordNote(r, 3, 'drums-1', 1, 1)) }
+  assert.equal(part<LooperPart>(full, 'looper-1').layers.length, 4, 'four layers at most')
+  assert.equal(startRecording(full, 'looper-1', 0), null)
+  assert.equal(part<LooperPart>(editSong(full, 'loop-clear:looper-1:all'), 'looper-1').layers.length, 0)
+})

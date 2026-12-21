@@ -8,6 +8,7 @@ import { DRUM_VOICES } from '../packages/band/kits.ts'
 import { editSong } from '../packages/band/edit.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import { pluckSamples } from '../packages/band/pluck.ts'
+import { finishRecording, recordNote, startRecording } from '../packages/band/loop.ts'
 
 const inside = (p: number[], margin: number) => p[0]! > BAND_WING.minX + margin && p[0]! < BAND_WING.maxX - margin && p[2]! > BAND_WING.minZ + margin && p[2]! < BAND_WING.maxZ - margin
 
@@ -57,9 +58,11 @@ const view = (tab: ScreenView['tab'], song = defaultSong(), extra: Partial<Scree
   ({ tab, song, selected: {}, playing: false, metronome: false, bar: 0, drumView: 'grid', status: 'Ready', nameCounter: 0, ...extra })
 
 test('every tab fits the screen, buttons never overlap, and every button does something', () => {
-  const song = editSong(defaultSong(), 'add:drums')
-  for (const tab of BAND_TABS.map(t => t.id)) for (const drumView of ['grid', 'sounds'] as const) {
-    const layout = screenLayout(view(tab, song, { drumView, playing: true }))
+  let song = editSong(defaultSong(), 'add:drums')
+  // Four recorded layers, so the looper tab is at its fullest.
+  for (let i = 0; i < 4; i++) { const r = startRecording(song, 'looper-1', 0)!; song = finishRecording(song, recordNote(r, i, 'drums-1', 0, 1)) }
+  for (const tab of BAND_TABS.map(t => t.id)) for (const drumView of ['grid', 'sounds'] as const) for (const recording of [null, { looper: 'looper-1', waiting: true }]) {
+    const layout = screenLayout(view(tab, song, { drumView, playing: true, recording, mic: { available: true, live: !!recording } }))
     assert.ok(layout.buttons.some(b => b.id === 'tab:' + tab && b.active), tab + ' tab is lit')
     for (const b of layout.buttons) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= SCREEN.width && b.y + b.h <= SCREEN.height, tab + ' ' + b.id)
     for (const t of layout.texts) assert.ok(t.y >= 0 && t.y <= SCREEN.height, tab + ' text ' + t.text)
@@ -68,7 +71,7 @@ test('every tab fits the screen, buttons never overlap, and every button does so
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
       assert.ok(!overlap, tab + ': ' + a.id + ' overlaps ' + b.id)
     }
-    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename):?/
+    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename|mic-toggle|loop-rec|loop-cancel):?/
     for (const b of layout.buttons) {
       // The option already chosen is lit and pressing it again changes nothing.
       if (ui.test(b.id) || b.disabled || (b.active && b.style !== 'cell')) continue
@@ -86,7 +89,7 @@ test('every tab fits the screen, buttons never overlap, and every button does so
 
 test('the playhead shows the programming as it plays, inside the screen', () => {
   const song = defaultSong()
-  for (const tab of ['drums', 'song', 'keys', 'synth', 'sax', 'accordion'] as const) {
+  for (const tab of ['drums', 'song', 'keys', 'synth', 'sax', 'accordion', 'looper'] as const) {
     for (let step = 0; step < 64; step += 5) {
       const rect = playheadRect(view(tab, song), step)!
       assert.ok(rect, tab)
