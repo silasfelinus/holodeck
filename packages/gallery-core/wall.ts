@@ -7,20 +7,10 @@
 // deterministic; local metres with the viewer's floor spot at the origin,
 // facing +z, y up.
 import { aspectRatio, TIER_SPEC, WALL_LIMITS } from './screens.ts'
-import type { GalleryConfig, GalleryScreen, GalleryTier } from './screens.ts'
+import type { GalleryConfig, GalleryScreen, SurfacePose } from './screens.ts'
 
 type Vec3 = [number, number, number]
-export type ScreenPose = {
-  id: string; tier: GalleryTier
-  /** Centre of the picture surface. */
-  position: Vec3
-  /** Radians about +y: 0 faces straight back at the viewer. */
-  yaw: number
-  /** Radians about the screen's own x axis: positive tips the top toward the viewer. */
-  pitch: number
-  width: number; height: number
-  block: { column: number; row: number; span: number }
-}
+export type ScreenPose = SurfacePose & { block: { column: number; row: number; span: number } }
 export type WallLayout = {
   poses: ScreenPose[]
   /** Screens that found no room even at the widest mosaic. */

@@ -30,6 +30,7 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   let drive: SkyDrive = SILENT_DRIVE
   let glow = 1
   let headset = false
+  let covered = false
   const dome = new SkyDome(scene)
   const fade = new SkyFade(resolved)
   const quality = new SkyQuality(startTier(coarse), bestTier(coarse))
@@ -48,7 +49,7 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   function refresh() {
     resolved = resolveSky(room, settings, motion?.matches ?? false)
     fade.target(resolved)
-    dome.setVisible(resolved.visible && loaded)
+    dome.setVisible(resolved.visible && loaded && !covered)
     publish()
     for (const listener of listeners) listener()
   }
@@ -65,6 +66,8 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
       room = snapshot && environment ? { background: environment.background, sky: environment.sky, key: snapshot.roomId } : null
       refresh()
     },
+    /** A place with its own panorama hides this sky, and it stops drawing until uncovered. */
+    cover(on: boolean) { if (on !== covered) { covered = on; dome.setVisible(resolved.visible && loaded && !covered) } },
     settings(): SkySettings { return { ...settings, follow: settings.follow ? { ...settings.follow } : null } },
     /** Change this person's own settings; kept in this browser only. */
     change(patch: Partial<SkySettings>) {
@@ -92,7 +95,7 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
         dome.setTier(quality.tier)
         publish()
       }
-      if (!resolved.visible || !loaded) return
+      if (!resolved.visible || !loaded || covered) return
       fade.advance(deltaMs)
       const ease = 1 - Math.exp(-Math.min(Math.max(deltaMs, 0), 250) / 600)
       for (let i = 0; i < 3; i++) tint[i] = tint[i]! + (fade.to.tint[i]! - tint[i]!) * ease

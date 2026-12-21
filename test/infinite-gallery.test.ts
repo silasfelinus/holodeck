@@ -40,7 +40,7 @@ test('the default fleet is the owner\'s 36 screens, 16 of them offered video fir
 test('configurations are strict: no paths, unknown fields, out-of-range timing or oversize fleets', () => {
   const ok = defaultGalleryConfig()
   const bad: unknown[] = [
-    { ...ok, extra: 1 }, { ...ok, version: 2 }, { ...ok, layout: 'museum' },
+    { ...ok, extra: 1 }, { ...ok, version: 3 }, { ...ok, layout: 'museum' },
     { ...ok, tiers: { ...ok.tiers, midsize: { count: 9, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, auxiliary: { count: 160, aspect: '16:9' }, small: { count: 64, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, small: { count: 12, aspect: '5:4' } } },
@@ -342,15 +342,18 @@ test('the gallery is its own destination, clear of the hall and every wing', asy
 
 test('the lectern board: every button is distinct, on the board, and found where it is drawn', async () => {
   const { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, nextSoundFocus } = await import('../apps/client/src/galleryBoardLayout.ts')
-  assert.equal(new Set(BOARD_BUTTONS.map(b => b.action)).size, BOARD_BUTTONS.length)
-  for (const b of BOARD_BUTTONS) {
+  for (const layout of ['wall-of-wonders', 'floating-dreamscape'] as const) {
+  const buttons = BOARD_BUTTONS[layout]
+  assert.equal(new Set(buttons.map(b => b.action)).size, buttons.length)
+  for (const b of buttons) {
     assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= BOARD.width && b.y + b.height <= BOARD.height, b.action)
-    assert.equal(boardActionAt(b.x + b.width / 2, b.y + b.height / 2), b.action)
+    assert.equal(boardActionAt(layout, b.x + b.width / 2, b.y + b.height / 2), b.action)
     assert.ok(b.height >= 60, 'large enough to point at in the headset: ' + b.action)
   }
-  for (const a of BOARD_BUTTONS) for (const b of BOARD_BUTTONS) if (a !== b)
+  for (const a of buttons) for (const b of buttons) if (a !== b)
     assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, a.action + ' overlaps ' + b.action)
-  assert.equal(boardActionAt(5, 5), null)
+  assert.equal(boardActionAt(layout, 5, 5), null)
+  }
   // The fleet presets are the owner's stress steps and all parse.
   assert.deepEqual(FLEET_PRESETS.map(p => Object.values(p.counts).reduce((a, b) => a + b, 0)), [16, 36, 64, 100])
   for (const p of FLEET_PRESETS) assert.doesNotThrow(() => withCounts([p.counts.giant, p.counts.midsize, p.counts.small, p.counts.auxiliary]))

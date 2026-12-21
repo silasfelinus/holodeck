@@ -1,9 +1,11 @@
-# Infinite Gallery: screen engine and Wall of Wonders
+# Infinite Gallery: screen engine, Wall of Wonders and Floating Dreamscape
 
-Conductor holodeck t-032, owner roadmap of 2026-12-21, Phase 1. The Infinite
+Conductor holodeck t-032, owner roadmap of 2026-12-21. The Infinite
 Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
-One screen system and one configuration format serve every layout; Phase 1
-ships the engine and the first layout, the **Wall of Wonders**.
+One screen system and one configuration format serve every layout. Two are
+built: the **Wall of Wonders** (Phase 1) and the floorless **Floating
+Dreamscape** with three environments (Phase 2). The Infinite Museum is next to
+come.
 
 ## Getting there
 
@@ -21,8 +23,8 @@ A hub doorway, shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
-`packages/gallery-core/screens.ts` holds the configuration (schema version 1),
-strictly parsed: no unknown fields, paths, URLs or grants.
+`packages/gallery-core/screens.ts` holds the configuration (schema version 2;
+a version 1 wall is upgraded as it is read and opens as it was), strictly parsed: no unknown fields, paths, URLs or grants.
 
 - **Fleet:** four tiers. Default (owner direction): 1 giant, 3 midsize, 12 small
   and 20 auxiliary, 36 in all. Runtime counts up to 2 / 8 / 64 / 160 per tier and
@@ -66,6 +68,56 @@ straight back at the viewing spot (default 13 m). When the fleet does not fit,
 the mosaic widens two columns at a time; a screen too big for the rows is
 reported, never overlapped.
 
+## Floating Dreamscape
+
+`packages/gallery-core/dreamscape.ts`. No floor: every screen floats round one
+home spot and faces it squarely. Choose it under **Layout** in the panel, or
+with **Go to the Floating Dreamscape** on the lectern board.
+
+- **Arrangements:** *Sphere* (all round, as evenly as the sizes allow), *Rings*
+  (level circles, big screens on the middle one), *Spiral* (one ribbon winding
+  up on one side of the giant and down on the other) and *Floating clusters*
+  (loose clouds at different depths). The first giant is always straight ahead.
+- **Distance** 4 to 18 m (default 7), **size** 0.4 to 2, **density** 0 spread
+  out to 1 gathered in front. A fleet that does not fit at the chosen distance
+  moves out as a whole until it does, 24 m at most, and the diagnostics line
+  says so.
+- No screen hides another from the home spot. The placer projects each screen
+  onto the others' planes to check, which also means they can never touch.
+  Per-screen overrides are applied afterwards and may overlap on purpose.
+
+**Moving about.** Nothing ever moves the visitor by itself.
+
+- *Standing still* is the default. A thin ring of light marks the spot; on the
+  flat page the walking keys only lean inside it.
+- *Teleport:* six spots, at three or more heights, one of them an overlook from
+  outside. Click a floating light, point a controller at one, use the
+  teleport stick onto a ring, or press **Next spot**.
+- *Flight* is optional and off by default. On the flat page the walking keys
+  then go where you look; in the headset the walking stick does, at the speed
+  chosen on the tablet's Comfort page, with no build-up or glide. With stick
+  walking set to off there is no stick to fly with. Flight stops 30 m out.
+  Switching it off sets you down at the nearest spot.
+
+## Environments
+
+`packages/gallery-core/environments.ts`. **Cosmic Void**, **Oceanic Dream** and
+**Cloud Kingdom**, chosen under **Around you**; they work behind the Wall of
+Wonders too, where **Dark room** keeps Phase 1's plain look. The Dreamscape does
+not offer the dark room. Each is:
+
+- a panorama from one fragment shader, drawn once into a 2048 x 1024 texture
+  (8 MB) when it is chosen, never per frame;
+- a lighting profile: a tint for the page's own light, and sky, ground and sun
+  worked into the props' colours, so no live lights are added;
+- 11 to 16 procedural props, one draw call each, 8,000 to 15,000 triangles,
+  always farther out than flight can reach;
+- **Moving scenery**, which can be switched off and stays off when the device
+  asks for less motion. Only props move; the panorama never does.
+
+While one shows, the visitor's own sky is hidden and stops drawing.
+Psychedelia, Bioluminescence and The Void from the owner's list are not built.
+
 ## Media and privacy
 
 Everything comes through the existing authorized catalog, with no second index:
@@ -96,15 +148,16 @@ browser (`holodeck:gallery-config`) so it comes back as you left it.
 
 ## Controls
 
-- **Flat page:** the **Infinite Gallery** panel: screens per tier and shapes,
-  the wall settings, groups (screens, program, folders browsed from your
+- **Flat page:** the **Infinite Gallery** panel: layout and surroundings, screens
+  per tier and shapes, the chosen layout's own settings, groups (screens, program, folders browsed from your
   libraries, timing, sync, mute, volume), the video budget and sound focus,
   saved walls (save under a name to create or overwrite, load, delete) and a
   diagnostics line: placed screens, live and wanted videos, texture memory
-  estimate, frame rate, columns and sweep.
+  estimate, frame rate and how the arrangement was built.
 - **Headset:** the lectern board at the viewing spot: 16 / 36 / 64 / 100 screens,
-  sound focus, pause, next, reshuffle, flatter or curvier, nearer or farther,
-  saved walls, back to the hub.
+  sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings,
+  motion, saved walls, back to the hub; flatter or curvier on the wall;
+  arrangement, size, density, flight and next spot in the Dreamscape.
 
 The gallery tablet section and pointing at a screen to program it are Phase 4.
 
