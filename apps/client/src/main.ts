@@ -651,6 +651,7 @@ export async function start(onFirstFrame: () => void) {
   const maturity = new MatureMedia()
   window.addEventListener('storage', event => { if (!event.key || event.key.startsWith('holodeck:mature-pin:')) maturity.refresh() })
   const music = new MusicPanel(maturity)
+  bandRoom.ownTrack = { current: () => music.openTrack, pause: () => music.pausePlayback() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
   const guestMedia = new GuestMedia(() => {

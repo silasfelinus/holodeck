@@ -97,6 +97,13 @@ export class MusicPanel {
   private shuffle = element<HTMLInputElement>('shuffle')
   private repeat = element<HTMLSelectElement>('repeat')
 
+  /** The track open here, with the grant that plays it, for the hero stage to play along to. */
+  get openTrack(): { id: string; title: string; url: string } | null {
+    const track = this.queue[this.cursor]
+    return track && this.playback && this.audio.src ? { id: track.library + ':' + track.id, title: track.name, url: this.audio.src } : null
+  }
+  pausePlayback() { this.audio.pause() }
+
   constructor(private maturity: MatureMedia) {
     let wasEnabled = false, catalogVersion = -1
     maturity.subscribe(() => {

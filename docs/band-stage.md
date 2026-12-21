@@ -113,3 +113,27 @@ here first and copy them over whole.
   device. No audio file is shipped, fetched or committed.
 - `beats.ts`: follows the beat through a recording the player opens. The
   recording stays on the device; it is never uploaded, stored or committed.
+
+## Triangle Hero in VR
+
+The hero theatre stands on the left wall as you walk in (Conductor holodeck
+t-127; `heroStage.ts`, `heroStageLayout.ts`). Stand at the hanging triangle or
+the cowbell on its post and strike it with either controller, or point and
+pull the trigger. On a flat screen, click it.
+
+- **Desk**, at your right hand: triangle or cowbell, song, level, practice
+  speed, Raise the curtain. While you play it has Unleash Grandeur and Leave
+  the stage.
+- **Parts**: each side of the triangle, and the heel, body and mouth of the
+  bell, wears the colour of its lane on the runway. On Easy any strike counts.
+- **Grandeur**: hold a hand above your head once the meter is past half.
+- **Your own copy**: open a song in Music, then press its name on the desk.
+  The same signed-in grant that plays it there is read once more; the beat is
+  found on the headset, and the sound stays in the page's memory until another
+  song is read or the page closes. It is not uploaded, stored or committed.
+  Earlier and Later move the notes by 10 ms.
+- Starting a show stops the band and pauses Music. Walking out ends the show.
+- Best scores and choices are kept in this browser.
+
+Not measured yet: Quest 2 frame rate with the theatre in view, the delay from
+strike to sound, and how the reach feels in the headset.
