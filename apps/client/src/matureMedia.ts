@@ -1,7 +1,10 @@
 import { matureLibrary } from '../../../packages/media-catalog/maturity.ts'
 // The server owns the authorized catalog; this gate only narrows visibility.
 export const isMatureLibrary = (id: string) => matureLibrary({ id })
-const sixDigits = /^\d{6}$/
+// Owner direction 2026-12-21: a PIN may be four to six digits.
+export const PIN_MIN = 4
+export const PIN_MAX = 6
+const pinDigits = /^\d{4,6}$/
 const verifierPattern = /^[0-9a-f]{32}:[0-9a-f]{64}$/
 const hex = (value: Uint8Array) => Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('')
 async function verifier(pin: string, salt: Uint8Array<ArrayBuffer>) {
@@ -89,7 +92,7 @@ export class MatureMedia {
   view(surface: 'flat' | 'tablet') {
     if (!this.mode || this.surface !== surface) return
     return { title: this.mode === 'unlock' ? 'Unlock mature media' : this.mode === 'remove' ? 'Remove PIN' :
-      this.mode === 'confirm' ? 'Confirm your PIN' : 'Set a six-digit PIN',
+      this.mode === 'confirm' ? 'Confirm your PIN' : 'Set a PIN of 4 to 6 digits',
       digits: this.draft.length, message: this.message, busy: this.busy }
   }
 
@@ -118,9 +121,9 @@ export class MatureMedia {
     if (key === 'cancel') { this.cancel(); return }
     if (this.busy) return
     if (key === 'clear') { this.draft = this.draft.slice(0, -1); this.emit(); return }
-    if (key !== 'submit') { if (this.draft.length < 6) this.draft += key; this.emit(); return }
+    if (key !== 'submit') { if (this.draft.length < PIN_MAX) this.draft += key; this.emit(); return }
     const pin = this.draft
-    if (!sixDigits.test(pin)) { this.message = 'Enter all six digits.'; this.emit(); return }
+    if (!pinDigits.test(pin)) { this.message = 'Enter 4 to 6 digits.'; this.emit(); return }
     if (Date.now() < this.retryAt) { this.message = 'Wait a few seconds before trying again.'; this.emit(); return }
     if (this.mode === 'set') {
       this.first = pin; this.draft = this.message = ''; this.mode = 'confirm'; this.emit(); return

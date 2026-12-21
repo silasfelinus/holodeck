@@ -10,7 +10,7 @@ import { modelPicture } from './modelPicture'
 import { timeLabel } from './mediaTransport'
 import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
-import { MatureMedia, PIN_KEYS, type MaturePinKey } from './matureMedia'
+import { MatureMedia, PIN_KEYS, PIN_MIN, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
 import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
@@ -949,7 +949,7 @@ export class MediaBrowser {
     const pin = this.maturity.view('flat')
     if (pin) {
       this.pinDialog.querySelector('h2')!.textContent = pin.title
-      this.pinDialog.querySelector('output')!.textContent = '●'.repeat(pin.digits) + '○'.repeat(6 - pin.digits)
+      this.pinDialog.querySelector('output')!.textContent = '●'.repeat(pin.digits) + '○'.repeat(Math.max(0, PIN_MIN - pin.digits))
       this.pinDialog.querySelector('[role="status"]')!.textContent = pin.message
       for (const button of this.pinDialog.querySelectorAll<HTMLButtonElement>('button:not([data-pin-key="cancel"])')) button.disabled = pin.busy
       if (!this.pinDialog.open) this.pinDialog.showModal()
