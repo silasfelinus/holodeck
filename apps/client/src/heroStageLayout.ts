@@ -1,6 +1,6 @@
 // The hero theatre on the Band Stage: a small gilded playhouse on the left
 // wall, its runway coming out of the curtain toward the player, and the
-// triangle or cowbell hanging within reach. Hero-local metres: x to the
+// triangle, the cowbell or the spoons' knee and hand within reach. Hero-local metres: x to the
 // player's right, y up, z ahead (toward the wall), from where they stand.
 // Pure data with the hit tests, unit tested.
 type Vec3 = [number, number, number]
@@ -35,8 +35,24 @@ export const TRIANGLE_REACH = 0.04
 export const COWBELL_AT: Vec3 = [0, 0.96, 0.42]
 export const COWBELL_SIZE: Vec3 = [0.42, 0.2, 0.18]
 
+/**
+ * What spoons are played on: a brass knee low on the left, and an open brass
+ * hand on the right, palm toward it, with its fingers fanned over the middle.
+ * The straight way from knee to palm passes under the fingers.
+ */
+export const SPOONS_AT: Vec3 = [0, 0.97, 0.42]
+export const SPOON_KNEE = { at: [-0.17, -0.12, 0] as Vec3, radius: 0.085 }
+export const SPOON_PALM = { at: [0.16, -0.01, 0] as Vec3, radius: 0.07 }
+export const SPOON_FINGERS: readonly (readonly [Vec3, Vec3])[] = [92, 113, 134, 155].map((degrees, i) => {
+  const a = degrees * Math.PI / 180, reach = [0.2, 0.215, 0.205, 0.18][i]!
+  const along = (r: number): Vec3 => [SPOON_PALM.at[0] + Math.cos(a) * r, SPOON_PALM.at[1] + Math.sin(a) * r, 0]
+  return [along(0.06), along(reach)] as const
+})
+/** A finger and the bowl of a spoon between them. */
+export const SPOON_REACH = 0.03
+
 /** The touch desk at the player's right hand. */
-export const HERO_DESK = { at: [0.82, 1.06, 0.42] as Vec3, width: 0.62, height: 0.5, tilt: 0.75, turn: 0.55, pixels: [620, 500] as [number, number] }
+export const HERO_DESK = { at: [0.82, 1.06, 0.42] as Vec3, width: 0.62, height: 0.56, tilt: 0.75, turn: 0.55, pixels: [620, 560] as [number, number] }
 export const HERO_THEATRE = { z: 3.5, base: 0.98, width: 2.1, height: 1.3 }
 export const HERO_BOARD = { at: [0, 2.86, 3.82] as Vec3, width: 2.4, height: 0.5 }
 
@@ -102,9 +118,49 @@ export function nearestBar(point: Vec3): number {
   return away.indexOf(Math.min(...away))
 }
 
+const NEAR = 0.015
+/** The knee, the palm, or one finger of the four: `lane` is what it plays, `id` which it is. */
+function spoonPartAt(at: Vec3): { lane: number; id: number } | undefined {
+  if (Math.hypot(...sub(at, SPOON_KNEE.at)) <= SPOON_KNEE.radius + NEAR) return { lane: 0, id: 0 }
+  if (Math.hypot(...sub(at, SPOON_PALM.at)) <= SPOON_PALM.radius + NEAR) return { lane: 2, id: 1 }
+  const away = SPOON_FINGERS.map(([a, b]) => segmentDistance(at, at, a, b))
+  const nearest = Math.min(...away)
+  return nearest <= SPOON_REACH ? { lane: 1, id: 2 + away.indexOf(nearest) } : undefined
+}
+/**
+ * What the spoons met on the way from one point to the next: 0 the knee, 1 a
+ * finger, 2 the palm. Resting on a part is silent; each finger of a rake is
+ * met on its own.
+ */
+export function spoonsStrike(from: Vec3, to: Vec3): number | undefined {
+  const a = sub(from, SPOONS_AT), b = sub(to, SPOONS_AT)
+  const steps = Math.max(2, Math.ceil(Math.hypot(...sub(b, a)) / 0.012))
+  let last = spoonPartAt(a)?.id
+  for (let i = 1; i <= steps; i++) {
+    const at = a.map((value, k) => value + (b[k]! - value) * i / steps) as Vec3
+    const part = spoonPartAt(at)
+    if (part && part.id !== last) return part.lane
+    last = part?.id
+  }
+  return undefined
+}
+/** The part nearest a point, for a trigger pulled at the knee or the hand. */
+export function nearestSpoonPart(point: Vec3): number {
+  const at = sub(point, SPOONS_AT)
+  const away = [
+    Math.hypot(...sub(at, SPOON_KNEE.at)) - SPOON_KNEE.radius,
+    Math.min(...SPOON_FINGERS.map(([a, b]) => segmentDistance(at, at, a, b))),
+    Math.hypot(...sub(at, SPOON_PALM.at)) - SPOON_PALM.radius,
+  ]
+  return away.indexOf(Math.min(...away))
+}
+
+export type HeroKind = 'triangle' | 'cowbell' | 'spoons'
+export const HERO_KINDS: readonly HeroKind[] = ['triangle', 'cowbell', 'spoons']
+
 export type DeskButton = { id: string; label: string; x: number; y: number; w: number; h: number; active?: boolean; go?: boolean; disabled?: boolean }
 export type DeskView = {
-  instrument: 'triangle' | 'cowbell'
+  instrument: HeroKind
   songs: readonly { id: string; title: string }[]
   song: string
   level: 'easy' | 'medium' | 'hard'
@@ -126,10 +182,7 @@ export function deskButtons(view: DeskView): DeskButton[] {
     const w = (W - 20 - items.length * 10) / items.length
     items.forEach((item, i) => buttons.push({ ...item, x: 15 + i * (w + 10), y, w, h }))
   }
-  row(12, 62, [
-    { id: 'instrument:triangle', label: 'Triangle', active: view.instrument === 'triangle' },
-    { id: 'instrument:cowbell', label: 'Cowbell', active: view.instrument === 'cowbell' },
-  ])
+  row(12, 62, HERO_KINDS.map(kind => ({ id: 'instrument:' + kind, label: kind[0]!.toUpperCase() + kind.slice(1), active: view.instrument === kind })))
   const list = view.songs.map(song => ({ id: 'song:' + song.id, label: song.title, active: view.song === song.id }))
   const copy = view.copy.state === 'none' ? 'Play a song in Music to use it here'
     : view.copy.state === 'working' ? 'Listening for the beat…'
@@ -139,13 +192,13 @@ export function deskButtons(view: DeskView): DeskButton[] {
   list.forEach((item, i) => {
     const row2 = Math.floor(i / 2)
     const w = (W - 40) / 2
-    buttons.push({ ...item, x: 15 + (i % 2) * (w + 10), y: 86 + row2 * 62, w, h: 54, disabled: item.id === 'song:recording' && (view.copy.state === 'none' || view.copy.state === 'working') })
+    buttons.push({ ...item, x: 15 + (i % 2) * (w + 10), y: 84 + row2 * 59, w, h: 52, disabled: item.id === 'song:recording' && (view.copy.state === 'none' || view.copy.state === 'working') })
   })
-  row(278, 54, (['easy', 'medium', 'hard'] as const).map(level => ({ id: 'level:' + level, label: level[0]!.toUpperCase() + level.slice(1), active: view.level === level })))
-  row(340, 54, view.song === 'recording'
+  row(328, 58, (['easy', 'medium', 'hard'] as const).map(level => ({ id: 'level:' + level, label: level[0]!.toUpperCase() + level.slice(1), active: view.level === level })))
+  row(394, 58, view.song === 'recording'
     ? [{ id: 'nudge:-10', label: 'Earlier' }, { id: 'nudge:0', label: (view.nudge > 0 ? '+' : '') + view.nudge + ' ms' }, { id: 'nudge:10', label: 'Later' }]
     : [0.5, 0.75, 1].map(speed => ({ id: 'speed:' + speed, label: speed === 1 ? 'Full speed' : speed === 0.5 ? 'Half speed' : 'Three quarter', active: view.speed === speed })))
-  row(406, 82, [{ id: 'start', label: 'Raise the curtain', go: true }])
+  row(462, 86, [{ id: 'start', label: 'Raise the curtain', go: true }])
   return buttons.filter(button => button.y + button.h <= H)
 }
 

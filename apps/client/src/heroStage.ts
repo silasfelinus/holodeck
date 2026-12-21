@@ -1,16 +1,18 @@
-// Triangle Hero on the Band Stage (t-127): the hero theatre on the left wall.
-// Strike the triangle or cowbell with either controller, or point and pull
-// the trigger; notes come down the runway out of the curtain, a small robot
+// The hero games on the Band Stage (t-127, t-129): the theatre on the left wall.
+// Strike the triangle or cowbell with either controller, or bounce a pair of
+// spoons between a brass knee and a brass hand; pointing and pulling the
+// trigger works too. Notes come down the runway out of the curtain, a small robot
 // soloist plays along, and holding a hand above your head unleashes Grandeur.
 // Scoring, charts, songs and sound are packages/hero, shared with the 2D game
 // on Kind Robots. Drawn as a few merged meshes and instanced notes for Quest 2.
 import {
-  Color3, Color4, DynamicTexture, Matrix, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, Texture, TransformNode, Vector3,
+  Color3, Color4, DynamicTexture, Matrix, Mesh, MeshBuilder, ParticleSystem, Quaternion, StandardMaterial, Texture, TransformNode, Vector3, VertexData,
 } from '@babylonjs/core'
 import type { AbstractMesh, InstancedMesh, PickingInfo, Scene } from '@babylonjs/core'
-import { HERO_INSTRUMENTS } from '../../../packages/hero/instruments.ts'
+import { HERO_INSTRUMENTS, soundingLane } from '../../../packages/hero/instruments.ts'
 import type { HeroLevel } from '../../../packages/hero/instruments.ts'
-import { HERO_SONGS, heroSong } from '../../../packages/hero/songs.ts'
+import { heroSong, setlistFor } from '../../../packages/hero/songs.ts'
+import { SPOON, spoonShape } from '../../../packages/hero/spoon-shape.ts'
 import { chartForBeats, chartForSong } from '../../../packages/hero/chart.ts'
 import type { HeroChart } from '../../../packages/hero/chart.ts'
 import { GRANDEUR_READY, HeroRun, titleFor } from '../../../packages/hero/run.ts'
@@ -20,10 +22,10 @@ import type { FoundBeats } from '../../../packages/hero/beats.ts'
 import { HeroSynth } from '../../../packages/hero/synth.ts'
 import { StageClock } from '../../../packages/hero/stage-clock.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, TRIANGLE_AT, TRIANGLE_BARS,
-  cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, runwayPoint, triangleStrike,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
+  TRIANGLE_AT, TRIANGLE_BARS, cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, nearestSpoonPart, runwayPoint, spoonsStrike, triangleStrike,
 } from './heroStageLayout.ts'
-import type { DeskView } from './heroStageLayout.ts'
+import type { DeskView, HeroKind } from './heroStageLayout.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -44,19 +46,27 @@ const SAVE_KEY = 'holodeck-hero-v1'
 const POOL = 16
 const BARS = 8
 const SPARKS = 90
+/** Fingers met this soon after another belong to the same rake. */
+const RAKE_MS = 260
+/** Between two bounces of a rake held on the trigger. */
+const RATTLE_MS = 85
+const SOUNDS: Record<HeroKind, string> = { triangle: 'tings', cowbell: 'clonks', spoons: 'clacks' }
+const UNLEASHED: Record<HeroKind, string> = { triangle: 'Grandeur!', cowbell: 'More cowbell!', spoons: 'Extra gravy!' }
+const HOW: Record<HeroKind, string> = { triangle: 'Strike the bars', cowbell: 'Strike the bell', spoons: 'Knee, fingers, palm' }
 const DISPLAY = 'Georgia, "Times New Roman", serif'
 const PALETTES: Record<string, [string, string]> = {
   'mountain-king': ['#3fd6a0', '#0c2a3a'], galop: ['#ff6a4d', '#4a0d3f'], 'bovine-intervention': ['#ff8a1f', '#3a0d08'],
-  'saturday-night-heifer': ['#b14dff', '#14104a'], 'the-long-rest': ['#5d86d9', '#0b1230'], recording: ['#e2483d', '#1c0a33'],
+  'saturday-night-heifer': ['#b14dff', '#14104a'], 'the-long-rest': ['#5d86d9', '#0b1230'],
+  'spoonlight-sonata': ['#6f9bff', '#0a1236'], 'rakes-of-marshmallow': ['#ffa63d', '#0f3a34'], recording: ['#e2483d', '#1c0a33'],
 }
 
-type Saved = { instrument: 'triangle' | 'cowbell'; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number> }
+type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number> }
 function loadSaved(): Saved {
   const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {} }
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}') as Partial<Saved>
     return {
-      instrument: raw.instrument === 'cowbell' ? 'cowbell' : 'triangle',
+      instrument: HERO_KINDS.find(kind => kind === raw.instrument) ?? 'triangle',
       song: raw.song && heroSong(raw.song) ? raw.song : fresh.song,
       level: raw.level === 'medium' || raw.level === 'hard' ? raw.level : 'easy',
       speed: raw.speed === 0.5 || raw.speed === 0.75 ? raw.speed : 1,
@@ -69,13 +79,14 @@ function loadSaved(): Saved {
 export class HeroStage {
   private readonly root: TransformNode
   private readonly toLocal = Matrix.Identity()
+  private readonly toLocalTurn = Quaternion.Identity()
   private readonly meshes: AbstractMesh[] = []
   private readonly textures: DynamicTexture[] = []
   private readonly saved = loadSaved()
-  private readonly triangle: Mesh
-  private readonly cowbell: Mesh
-  private readonly bands: { triangle: Mesh[]; cowbell: Mesh[] }
-  private readonly stands: { triangle: Mesh; cowbell: Mesh }
+  private readonly struck: Record<HeroKind, Mesh>
+  private readonly bands: Record<HeroKind, Mesh[]>
+  private readonly stands: Record<HeroKind, Mesh>
+  private readonly inHand: Record<Side, Mesh>
   private readonly deskMesh: Mesh
   private readonly deskTexture: DynamicTexture
   private readonly boardTexture: DynamicTexture
@@ -84,10 +95,12 @@ export class HeroStage {
   private readonly glows: Mesh[] = []
   private readonly padMaterials: StandardMaterial[] = []
   private readonly notes: InstancedMesh[][] = []
+  private readonly spoonNotes: InstancedMesh[][] = []
   private readonly bars: InstancedMesh[] = []
   private readonly rolls: InstancedMesh[] = []
   private readonly soloist: TransformNode
   private readonly arm: TransformNode
+  private readonly soloistWears: Record<'spoons' | 'others', Mesh[]> = { spoons: [], others: [] }
   private readonly crowd: Mesh
   private readonly curtains: Mesh[] = []
   private readonly sparks: ParticleSystem
@@ -117,6 +130,10 @@ export class HeroStage {
   private deskKey = ''
   private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
   private readonly lastHit = new Map<string, number>()
+  private readonly lastFinger = new Map<Side, number>()
+  private readonly heldTriggers = new Set<Side>()
+  private lastRattle = 0
+  private strikes = 0
 
   constructor(private readonly scene: Scene, stage: TransformNode, private readonly canvas: HTMLCanvasElement, private readonly hooks: HeroHooks) {
     this.root = new TransformNode('hero-stage', scene)
@@ -125,29 +142,24 @@ export class HeroStage {
     this.root.rotation.y = HERO_SPOT.yaw
     this.root.computeWorldMatrix(true)
     this.root.getWorldMatrix().invertToRef(this.toLocal)
+    this.toLocal.decompose(undefined, this.toLocalTurn)
 
-    const shine = this.texture('hero-shine', 128, 128, (c, w, h) => {
-      const g = c.createLinearGradient(0, 0, 0, h)
-      for (const [at, color] of [[0, '#fff8e6'], [0.3, '#c9b78f'], [0.48, '#4c3a24'], [0.55, '#0e0a08'], [0.72, '#6b4a26'], [1, '#d9a860']] as const) g.addColorStop(at, color)
-      c.fillStyle = g
-      c.fillRect(0, 0, w, h)
-      c.fillStyle = 'rgba(255,255,255,0.9)'
-      c.beginPath(); c.ellipse(w * 0.36, h * 0.2, w * 0.13, h * 0.06, -0.4, 0, Math.PI * 2); c.fill()
-    })
-    shine.coordinatesMode = Texture.SPHERICAL_MODE
+    // A texture's strength is its own, so each strength of shine gets one.
+    const shines = new Map<number, DynamicTexture>()
     const surface = (name: string, hex: string, glow: number, reflect = 0) => {
       const m = new StandardMaterial('hero-' + name, scene)
       m.diffuseColor = Color3.FromHexString(hex)
       m.emissiveColor = m.diffuseColor.scale(glow)
       m.specularColor = new Color3(0.25, 0.22, 0.18)
-      if (reflect) { m.reflectionTexture = shine; m.reflectionTexture.level = reflect }
+      if (reflect) m.reflectionTexture = shines.get(reflect) ?? this.shine(reflect, shines)
       return m
     }
-    this.gold = surface('gold', '#b9822b', 0.22, 0.55)
+    this.gold = surface('gold', '#b9822b', 0.22, 0.7)
     const chrome = surface('chrome', '#343a46', 0.1, 1.5)
     const velvet = surface('velvet', '#8c1022', 0.24)
     const lacquer = surface('lacquer', '#150b0f', 0.3, 0.16)
     const cream = surface('cream', '#efe2c4', 0.4)
+    const silver = surface('silver', '#8b93a1', 0.22, 0.95)
 
     const merge = (name: string, material: StandardMaterial, parts: Mesh[], pickable = false) => {
       const mesh = Mesh.MergeMeshes(parts, true, true, undefined, false, false)!
@@ -208,13 +220,13 @@ export class HeroStage {
       this.curtains.push(curtain)
     }
     const crown: Vector3[] = [], hem: Vector3[] = []
-    for (let i = 0; i <= 64; i++) {
-      const t = i / 64, x = side * (2 * t - 1), wave = Math.cos(t * Math.PI * 18) * 0.03
+    for (let i = 0; i <= 80; i++) {
+      const t = i / 80, x = side * (2 * t - 1), wave = Math.cos(t * Math.PI * 18) * 0.03
       crown.push(new Vector3(x, top - 0.28 + 0.39 * Math.sqrt(1 - (x / (side + 0.05)) ** 2), z + 0.05 + wave))
       hem.push(new Vector3(x, top - 0.3 - Math.abs(Math.sin(t * Math.PI * 5)) * 0.12, z + 0.04 + wave * 1.4))
     }
     merge('valance', velvet, [MeshBuilder.CreateRibbon('r', { pathArray: [hem, crown], sideOrientation: Mesh.DOUBLESIDE }, scene)])
-    merge('fringe', this.gold, [tube(hem.filter((_, i) => i % 2 === 0).map(p => [p.x, p.y, p.z - 0.012] as Vec3), 0.011, 6)])
+    merge('fringe', this.gold, [tube(hem.map(p => [p.x, p.y, p.z - 0.012] as Vec3), 0.011, 6)])
 
     // ---- The runway ----
     const runwayTexture = this.texture('hero-runway', 256, 512, (c, w, h) => {
@@ -228,7 +240,7 @@ export class HeroStage {
     const { near, far, laneWidth } = HERO_RUNWAY
     const start = near[2] - 0.12, rise = (far[1] - near[1]) / (far[2] - near[2]), w = laneWidth * 3
     const edge = (x: number, zed: number): Vec3 => [x, near[1] + (zed - near[2]) * rise, zed]
-    const runway = MeshBuilder.CreateRibbon('hero-runway', { pathArray: [[...[edge(-w / 2, start), edge(-w / 2, far[2])]].map(p => new Vector3(...p)), [edge(w / 2, start), edge(w / 2, far[2])].map(p => new Vector3(...p))], sideOrientation: Mesh.DOUBLESIDE }, scene)
+    const runway = MeshBuilder.CreateRibbon('hero-runway', { pathArray: [[...[edge(-w / 2, start), edge(-w / 2, far[2])]].map(p => new Vector3(...p)), [edge(w / 2, start), edge(w / 2, far[2])].map(p => new Vector3(...p))], sideOrientation: Mesh.DOUBLESIDE, invertUV: true }, scene)
     runway.parent = this.root
     runway.material = this.glowing('runway', runwayTexture)
     this.meshes.push(runway)
@@ -276,6 +288,20 @@ export class HeroStage {
       this.glows.push(glow)
       this.meshes.push(pad, glow)
     }
+    /** The shared soup spoon: handle up, its hollow toward the player. */
+    const spoonMesh = (name: string, detail = 1) => {
+      const shape = spoonShape('whole', detail)
+      const data = new VertexData()
+      // The shape is written for a right-handed space; this one is left-handed.
+      data.positions = shape.positions.map((value, i) => i % 3 === 2 ? -value : value)
+      data.indices = shape.indices
+      data.uvs = shape.uvs
+      data.normals = []
+      VertexData.ComputeNormals(data.positions, data.indices, data.normals)
+      const mesh = new Mesh(name, scene)
+      data.applyToMesh(mesh)
+      return mesh
+    }
     const instanced = (source: Mesh, count: number) => {
       source.parent = this.root
       source.isPickable = false
@@ -293,6 +319,12 @@ export class HeroStage {
       const gem = MeshBuilder.CreatePolyhedron('hero-gem' + kind, { type: 1, sizeX: 0.075, sizeY: 0.038, sizeZ: 0.06 }, scene)
       gem.material = surface('gem' + kind, '#ffffff', 0.6, 0.35)
       this.notes.push(instanced(gem, POOL))
+      // The same colours on a spoon, lying bowl first; wider than any real one.
+      const spoon = spoonMesh('hero-spoon-note' + kind, 0.55)
+      spoon.bakeTransformIntoVertices(Matrix.Scaling(0.52, 0.21, 0.36).multiply(Matrix.RotationX(Math.PI / 2 - 0.25)))
+      // Less shine than a gem: from above, a mirror finish would wash the lane's colour out.
+      spoon.material = surface('spoon-note' + kind, '#ffffff', 0.3, 0.1)
+      this.spoonNotes.push(instanced(spoon, POOL))
     }
     const beatBar = box([w - 0.02, 0.004, 0.012], [0, 0, 0])
     beatBar.name = 'hero-beat'
@@ -308,18 +340,33 @@ export class HeroStage {
       ? tube([a, [b[0] - 0.07, b[1], 0]], 0.0125, 14)
       : tube([a, b], 0.0125, 14))
     const corners = [TRIANGLE_BARS[0]![0], TRIANGLE_BARS[1]![0], TRIANGLE_BARS[1]![1]].map(p => ball(0.025, p, 8))
-    this.triangle = merge('triangle', chrome, [...bars, ...corners], true)
-    this.triangle.position.copyFromFloats(...TRIANGLE_AT)
+    const triangle = merge('triangle', chrome, [...bars, ...corners], true)
+    triangle.position.copyFromFloats(...TRIANGLE_AT)
     const [bw, bh, bd] = COWBELL_SIZE
     const bell = MeshBuilder.CreateCylinder('c', { diameterTop: bh * 0.82, diameterBottom: bh * 1.28, height: bw, tessellation: 4, subdivisions: 1 }, scene)
     bell.rotation.y = Math.PI / 4
     bell.bakeCurrentTransformIntoVertices()
     bell.rotation.z = Math.PI / 2
     bell.scaling.y = 1
-    this.cowbell = merge('cowbell', this.gold, [bell, tube([[bw / 2, -bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, bd * 0.45]], 0.008)], true)
-    this.cowbell.position.copyFromFloats(...COWBELL_AT)
+    const cowbell = merge('cowbell', this.gold, [bell, tube([[bw / 2, -bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, bd * 0.45]], 0.008)], true)
+    cowbell.position.copyFromFloats(...COWBELL_AT)
+    // A brass knee on its shin, and a brass hand held open above it.
+    const [kx, ky] = SPOON_KNEE.at, [px, py] = SPOON_PALM.at
+    const palm = ball(SPOON_PALM.radius * 2, SPOON_PALM.at, 16)
+    palm.scaling.z = 0.5
+    const spoons = merge('spoons', surface('brass', '#a9772c', 0.24, 0.7), [
+      ball(SPOON_KNEE.radius * 2, SPOON_KNEE.at, 18),
+      tube([[kx, ky, 0], [kx - 0.012, ky - 0.03, 0.1], [kx - 0.03, ky - 0.09, 0.2]], 0.062, 16), ball(0.124, [kx - 0.03, ky - 0.09, 0.2], 12),
+      tube([[kx, ky - 0.03, 0], [kx + 0.004, ky - 0.16, 0.012], [kx, ky - 0.3, 0.02]], 0.05, 16),
+      palm,
+      ...SPOON_FINGERS.flatMap(([a, b]) => [tube([a, b], 0.0135, 12), ball(0.029, b, 10), ball(0.031, a, 8)]),
+      tube([[px + 0.03, py + 0.03, 0], [px + 0.085, py + 0.06, -0.012], [px + 0.1, py + 0.11, -0.014]], 0.0145, 10), ball(0.03, [px + 0.1, py + 0.11, -0.014], 10),
+      tube([[px + 0.02, py - 0.02, 0], [px + 0.07, py - 0.08, 0.004], [px + 0.09, py - 0.16, 0.01]], 0.031, 14),
+    ], true)
+    spoons.position.copyFromFloats(...SPOONS_AT)
+    this.struck = { triangle, cowbell, spoons }
     // Each bar, and each part of the bell, wears its lane's colour, and lights with it.
-    this.bands = { triangle: [], cowbell: [] }
+    this.bands = { triangle: [], cowbell: [], spoons: [] }
     TRIANGLE_BARS.forEach(([a, b], lane) => {
       const at = (t: number) => a.map((value, i) => value + (b[i]! - value) * t) as Vec3
       const sleeve = merge('sleeve' + lane, this.padMaterials[lane]!, [tube([at(0.36), at(0.64)], 0.0175, 12)])
@@ -331,6 +378,33 @@ export class HeroStage {
       band.position.copyFromFloats(...COWBELL_AT)
       this.bands.cowbell.push(band)
     }
+    const ring = (diameter: number, thickness: number, at: Vec3, up = false) => { const m = MeshBuilder.CreateTorus('o', { diameter, thickness, tessellation: 22 }, scene); m.position.copyFromFloats(...at); if (up) m.rotation.x = Math.PI / 2; return m }
+    // Targets: one laid over the kneecap, one in the palm.
+    const round = (r: number, level: number) => 2 * Math.sqrt(r * r - level * level)
+    const kneeRings = [[0.045, 0.014], [0.074, 0.012]].map(([level, thick]) => ring(round(SPOON_KNEE.radius, level!), thick!, [kx, ky + level!, 0]))
+    const palmDepth = (r: number) => -SPOON_PALM.radius * 0.5 * Math.sqrt(1 - (r / SPOON_PALM.radius) ** 2)
+    const palmRings = [ring(0.092, 0.012, [px, py, palmDepth(0.046)], true), ball(0.03, [px, py, palmDepth(0) + 0.003], 12)]
+    const between = ([a, b]: readonly [Vec3, Vec3], t: number) => a.map((value, i) => value + (b[i]! - value) * t) as Vec3
+    for (const [lane, parts] of [kneeRings, SPOON_FINGERS.map(finger => tube([between(finger, 0.42), between(finger, 0.8)], 0.0175, 12)), palmRings].entries()) {
+      const band = merge('spoon-band' + lane, this.padMaterials[lane]!, parts)
+      band.position.copyFromFloats(...SPOONS_AT)
+      this.bands.spoons.push(band)
+    }
+    // A pair for each hand, bowls at the tip and handles back toward the grip.
+    const hold = (side: Side) => {
+      const pair = merge('spoons-' + side, silver, [-1, 1].map(s => {
+        const spoon = spoonMesh('h')
+        const size = 0.2
+        // Bowl to the origin, handle along -z, back to back.
+        spoon.bakeTransformIntoVertices(Matrix.Translation(0, -(SPOON.tip + SPOON.shoulder) / 2, 0).multiply(Matrix.Scaling(size, size, size * (s > 0 ? 1 : -1))).multiply(Matrix.RotationX(-Math.PI / 2 + s * 0.045)).multiply(Matrix.Translation(0, s * 0.007, 0)))
+        if (s < 0) spoon.flipFaces(false)
+        return spoon
+      }))
+      pair.rotationQuaternion = Quaternion.Identity()
+      pair.setEnabled(false)
+      return pair
+    }
+    this.inHand = { left: hold('left'), right: hold('right') }
     const [, ty, tz] = TRIANGLE_AT
     this.stands = {
       triangle: merge('triangle-stand', this.gold, [
@@ -340,6 +414,13 @@ export class HeroStage {
       cowbell: merge('cowbell-stand', this.gold, [
         cyl(0.03, COWBELL_AT[1] - 0.1, [0, (COWBELL_AT[1] - 0.1) / 2, COWBELL_AT[2]]), cyl(0.34, 0.025, [0, 0.013, COWBELL_AT[2]]),
       ]),
+      spoons: merge('spoons-stand', this.gold, [
+        ...[[kx, ky - 0.3, 0.02], [px + 0.09, py - 0.16, 0.01]].flatMap(([x, y, dz]) => {
+          const foot = SPOONS_AT[1] + y!, deep = SPOONS_AT[2] + dz!
+          return [cyl(0.028, foot, [x!, foot / 2, deep]), cyl(0.11, 0.025, [x!, foot, deep], 0.12), cyl(0.24, 0.025, [x!, 0.013, deep])]
+        }),
+        tube([[kx, 0.24, SPOONS_AT[2] + 0.02], [px + 0.09, 0.24, SPOONS_AT[2] + 0.01]], 0.009, 8),
+      ]),
     }
 
     // ---- The soloist, a hand puppet with a career ----
@@ -347,16 +428,25 @@ export class HeroStage {
     this.soloist.parent = this.root
     this.soloist.position.copyFromFloats(0, base, z + 0.26)
     const figure = (name: string, material: StandardMaterial, parts: Mesh[], parent: TransformNode) => { const m = merge(name, material, parts); m.parent = parent; return m }
-    figure('soloist-coat', lacquer, [cyl(0.2, 0.26, [0, 0.29, 0], 0.15), cyl(0.06, 0.18, [-0.05, 0.09, 0]), cyl(0.06, 0.18, [0.05, 0.09, 0]), cyl(0.19, 0.02, [0, 0.655, 0]), cyl(0.12, 0.13, [0, 0.72, 0])], this.soloist)
+    figure('soloist-coat', lacquer, [cyl(0.2, 0.26, [0, 0.29, 0], 0.15), cyl(0.06, 0.18, [-0.05, 0.09, 0]), cyl(0.06, 0.18, [0.05, 0.09, 0])], this.soloist)
     figure('soloist-skin', cream, [ball(0.19, [0, 0.54, 0], 14), box([0.07, 0.15, 0.02], [0, 0.31, -0.085])], this.soloist)
     figure('soloist-trim', this.gold, [ball(0.03, [-0.04, 0.565, -0.088]), ball(0.03, [0.04, 0.565, -0.088]), tube([[-0.075, 0.53, -0.085], [-0.03, 0.505, -0.1], [0, 0.515, -0.1], [0.03, 0.505, -0.1], [0.075, 0.53, -0.085]], 0.009, 6), cyl(0.125, 0.02, [0, 0.67, 0])], this.soloist)
-    figure('soloist-prop', chrome, [tube([[-0.2, 0.42, -0.1], [-0.27, 0.27, -0.1], [-0.12, 0.27, -0.1], [-0.2, 0.42, -0.1]], 0.007, 6)], this.soloist)
+    const hat = figure('soloist-hat', lacquer, [cyl(0.19, 0.02, [0, 0.655, 0]), cyl(0.12, 0.13, [0, 0.72, 0])], this.soloist)
+    // For spoons, a chef's hat with ambitions.
+    const puff: Mesh[] = [cyl(0.128, 0.09, [0, 0.67, 0], 0.136)]
+    for (let i = 0; i < 9; i++) { const a = i * Math.PI * 2 / 9; puff.push(ball(0.082, [Math.cos(a) * 0.062, 0.75 + (i % 3) * 0.006, Math.sin(a) * 0.062], 8)) }
+    puff.push(ball(0.13, [0, 0.77, 0], 10))
+    const toque = figure('soloist-toque', cream, puff, this.soloist)
+    const prop = figure('soloist-prop', chrome, [tube([[-0.2, 0.42, -0.1], [-0.27, 0.27, -0.1], [-0.12, 0.27, -0.1], [-0.2, 0.42, -0.1]], 0.007, 6)], this.soloist)
     figure('soloist-left', lacquer, [tube([[-0.08, 0.39, 0], [-0.15, 0.36, -0.06], [-0.2, 0.43, -0.1]], 0.022, 8)], this.soloist)
     this.arm = new TransformNode('hero-soloist-arm', scene)
     this.arm.parent = this.soloist
     this.arm.position.copyFromFloats(0.08, 0.39, 0)
     figure('soloist-right', lacquer, [tube([[0, 0, 0], [0.05, 0.06, -0.08], [0, 0.1, -0.15]], 0.022, 8)], this.arm)
-    figure('soloist-beater', chrome, [tube([[0, 0.1, -0.15], [-0.13, 0.12, -0.17]], 0.006, 6)], this.arm)
+    const beater = figure('soloist-beater', chrome, [tube([[0, 0.1, -0.15], [-0.13, 0.12, -0.17]], 0.006, 6)], this.arm)
+    const cutlery = figure('soloist-spoons', silver, [-1, 1].map(s => { const m = spoonMesh('s', 0.5); m.scaling.setAll(0.2); m.rotation.copyFromFloats(0, s > 0 ? 0 : Math.PI, Math.PI / 2 + s * 0.12); m.position.copyFromFloats(-0.07, 0.11 + s * 0.012, -0.17); return m }), this.arm)
+    this.soloistWears.spoons.push(toque, cutlery)
+    this.soloistWears.others.push(hat, prop, beater)
 
     // An audience along both sides of the runway: the backs of many small heads.
     const heads: Mesh[] = []
@@ -405,7 +495,7 @@ export class HeroStage {
 
     for (const mesh of this.meshes) {
       mesh.checkCollisions = false
-      if (mesh !== this.triangle && mesh !== this.cowbell && mesh !== this.deskMesh) mesh.isPickable = false
+      if (!this.ours(mesh)) mesh.isPickable = false
     }
     this.dress()
     this.drawDesk()
@@ -421,6 +511,21 @@ export class HeroStage {
     this.textures.push(texture)
     return texture
   }
+  /** A lamplit room to reflect: a bright ceiling, a dark horizon, a warm floor. */
+  private shine(level: number, made: Map<number, DynamicTexture>) {
+    const shine = this.texture('hero-shine', 128, 128, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h)
+      for (const [at, color] of [[0, '#fff8e6'], [0.3, '#c9b78f'], [0.48, '#4c3a24'], [0.55, '#0e0a08'], [0.72, '#6b4a26'], [1, '#d9a860']] as const) g.addColorStop(at, color)
+      c.fillStyle = g
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = 'rgba(255,255,255,0.9)'
+      c.beginPath(); c.ellipse(w * 0.36, h * 0.2, w * 0.13, h * 0.06, -0.4, 0, Math.PI * 2); c.fill()
+    })
+    shine.coordinatesMode = Texture.SPHERICAL_MODE
+    shine.level = level
+    made.set(level, shine)
+    return shine
+  }
   private glowing(name: string, texture: DynamicTexture) {
     const m = new StandardMaterial('hero-' + name, this.scene)
     m.emissiveTexture = texture
@@ -434,22 +539,25 @@ export class HeroStage {
   private dress() {
     const { instrument, song, level } = this.saved
     const playing = this.chart?.lanes ?? (level === 'easy' ? [1] : level === 'medium' ? [0, 2] : [0, 1, 2])
-    this.triangle.setEnabled(instrument === 'triangle')
-    this.cowbell.setEnabled(instrument === 'cowbell')
-    this.stands.triangle.setEnabled(instrument === 'triangle')
-    this.stands.cowbell.setEnabled(instrument === 'cowbell')
-    for (const kind of ['triangle', 'cowbell'] as const) this.bands[kind].forEach((band, lane) => band.setEnabled(instrument === kind && playing.includes(lane)))
+    const spoons = instrument === 'spoons'
+    for (const kind of HERO_KINDS) {
+      this.struck[kind].setEnabled(instrument === kind)
+      this.stands[kind].setEnabled(instrument === kind)
+      // On Easy the spoons still bounce from knee to palm, so all of it stays lit.
+      this.bands[kind].forEach((band, lane) => band.setEnabled(instrument === kind && (playing.includes(lane) || (spoons && playing.length === 1))))
+    }
+    for (const mesh of this.soloistWears.spoons) mesh.setEnabled(spoons)
+    for (const mesh of this.soloistWears.others) mesh.setEnabled(!spoons)
+    if (!spoons) for (const pair of Object.values(this.inHand)) pair.setEnabled(false)
     const lanes = HERO_INSTRUMENTS[instrument].lanes
     lanes.forEach((lane, i) => {
       const color = Color3.FromHexString(lane.color)
       this.laneColors[i] = color
       this.pads[i]!.setEnabled(playing.includes(i))
       ;(this.glows[i]!.material as StandardMaterial).emissiveColor = color
-      const gem = this.notes[i]![0]!.sourceMesh.material as StandardMaterial
-      gem.diffuseColor = color; gem.emissiveColor = color.scale(0.62)
+      this.paintNotes(i, color, color)
     })
-    const golden = this.notes[3]![0]!.sourceMesh.material as StandardMaterial
-    golden.diffuseColor = Color3.FromHexString('#d99a2b'); golden.emissiveColor = Color3.FromHexString('#ffb52e').scale(0.62)
+    this.paintNotes(3, Color3.FromHexString('#d99a2b'), Color3.FromHexString('#ffb52e'))
     const [inner, outer] = PALETTES[song] ?? PALETTES.recording!
     const c = this.backdrop.getContext() as Ctx
     const W = 512, H = 320
@@ -462,7 +570,26 @@ export class HeroStage {
       c.fillStyle = g; c.fill()
     }
     c.restore()
+    if (song === 'spoonlight-sonata') {
+      // Moonlight tonight, over a darker sky.
+      c.fillStyle = 'rgba(6,10,34,0.62)'; c.fillRect(0, 0, W, H)
+      const glow = c.createRadialGradient(W / 2, H * 0.42, 60, W / 2, H * 0.42, 210)
+      glow.addColorStop(0, 'rgba(150,180,255,0.75)'); glow.addColorStop(1, 'rgba(110,150,255,0)')
+      c.fillStyle = glow; c.fillRect(0, 0, W, H)
+      const moon = c.createRadialGradient(W / 2 - 30, H * 0.36, 10, W / 2, H * 0.42, 100)
+      moon.addColorStop(0, '#f6f8ff'); moon.addColorStop(1, '#a9b8dc')
+      c.fillStyle = moon; c.beginPath(); c.arc(W / 2, H * 0.42, 96, 0, Math.PI * 2); c.fill()
+      c.fillStyle = 'rgba(120,136,176,0.4)'
+      for (const [x, y, r] of [[-34, -22, 20], [22, -40, 13], [30, 18, 25], [-22, 34, 15], [-58, 14, 10]] as const) { c.beginPath(); c.ellipse(W / 2 + x, H * 0.42 + y, r, r * 0.8, 0.3, 0, Math.PI * 2); c.fill() }
+    }
     this.backdrop.update(true)
+  }
+
+  private paintNotes(kind: number, body: Color3, glow: Color3) {
+    const gem = this.notes[kind]![0]!.sourceMesh.material as StandardMaterial
+    gem.diffuseColor = body; gem.emissiveColor = glow.scale(0.62)
+    const spoon = this.spoonNotes[kind]![0]!.sourceMesh.material as StandardMaterial
+    spoon.diffuseColor = body.scale(0.8); spoon.emissiveColor = glow.scale(0.26)
   }
 
   private view(): DeskView {
@@ -470,7 +597,7 @@ export class HeroStage {
     const state = this.copyState === 'working' ? 'working' : !track && !this.copy ? 'none'
       : this.copy && (!track || track.id === this.copy.id) ? 'done' : this.copyFailed && this.copyFailed === track?.id ? 'failed' : 'ready'
     const { instrument, song, level, speed, nudge } = this.saved
-    return { instrument, song, level, speed, nudge, playing: this.run !== null, songs: HERO_SONGS, copy: { title: track?.title ?? this.copy?.title ?? '', state } }
+    return { instrument, song, level, speed, nudge, playing: this.run !== null, songs: setlistFor(instrument), copy: { title: track?.title ?? this.copy?.title ?? '', state } }
   }
   private drawDesk() {
     const view = this.view()
@@ -496,7 +623,7 @@ export class HeroStage {
     }
     if (this.run) {
       c.fillStyle = '#fff3dc'; c.font = `bold 34px ${DISPLAY}`
-      c.fillText(this.saved.instrument === 'triangle' ? 'Strike the bars' : 'Strike the bell', W / 2, 48, W - 40)
+      c.fillText(HOW[this.saved.instrument], W / 2, 48, W - 40)
       c.font = '24px sans-serif'; c.fillStyle = '#e8cfa0'
       c.fillText('Hand above your head: Grandeur', W / 2, 100, W - 40)
     }
@@ -554,7 +681,7 @@ export class HeroStage {
 
   // ---- What the Band Stage asks ----
   get playing() { return this.run !== null }
-  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.triangle || mesh === this.cowbell || mesh === this.deskMesh }
+  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
   analyser(): AnalyserNode | null { return this.run && this.synth ? this.synth.meter : null }
   private ready() { return !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
   private time() { return this.clock?.heard ?? 0 }
@@ -570,34 +697,70 @@ export class HeroStage {
     }
     if (!info.pickedPoint) return
     const at = this.local(info.pickedPoint)
-    this.strike(this.saved.instrument === 'triangle' ? nearestBar(at) : cowbellLane(at[0] - COWBELL_AT[0]), 0.9)
-    if (side) this.hooks.haptic(side, 0.4)
+    const { instrument } = this.saved
+    this.strike(instrument === 'triangle' ? nearestBar(at) : instrument === 'cowbell' ? cowbellLane(at[0] - COWBELL_AT[0]) : nearestSpoonPart(at), 0.9)
+    if (side) { this.heldTriggers.add(side); this.hooks.haptic(side, 0.4) }
   }
+  /** A trigger let go: a rake held on it stops. */
+  release(source: string) { this.heldTriggers.delete(source as Side) }
 
   /** Controller tips every frame: strike the instrument, or raise a hand for Grandeur. */
-  touch(tips: { side: Side; position: Vector3 }[]) {
+  touch(tips: { side: Side; position: Vector3; rotation?: Quaternion | null }[]) {
     const now = performance.now()
     const eyes = this.scene.activeCamera?.globalPosition.y ?? 1.65
     let up = false
+    const spoons = this.saved.instrument === 'spoons'
+    if (spoons) for (const side of ['left', 'right'] as const) if (!tips.some(tip => tip.side === side)) this.inHand[side].setEnabled(false)
     for (const tip of tips) {
       const at = this.local(tip.position)
+      if (spoons) this.holdSpoons(tip.side, at, tip.rotation)
       const last = this.lastTip.get(tip.side)
       this.lastTip.set(tip.side, { local: at, at: now })
       if (tip.position.y > eyes + 0.1) up = true
       if (!last || now - last.at > 100) continue
       const speed = Math.hypot(at[0] - last.local[0], at[1] - last.local[1], at[2] - last.local[2]) / Math.max(0.004, (now - last.at) / 1000)
       if (speed < 0.25) continue
-      const lane = this.saved.instrument === 'triangle' ? triangleStrike(last.local, at) : cowbellStrike(last.local, at)
+      const lane = spoons ? spoonsStrike(last.local, at) : this.saved.instrument === 'triangle' ? triangleStrike(last.local, at) : cowbellStrike(last.local, at)
       if (lane === undefined) continue
+      const velocity = Math.min(1, 0.45 + speed / 4)
+      if (spoons && lane === 1) {
+        // The fingers lie between the knee and the palm: they strike when a note
+        // is there for them, and anything else is the rattle of passing by.
+        const raking = now - (this.lastFinger.get(tip.side) ?? -RAKE_MS) < RAKE_MS
+        this.lastFinger.set(tip.side, now)
+        const strikes = this.run && !this.ending && !this.chart?.longRest ? this.run.awaits(1, this.time()) : !raking
+        if (!strikes) { this.rattle(raking ? velocity : velocity * 0.6); this.hooks.haptic(tip.side, 0.25); continue }
+      }
       const key = tip.side + lane
       if (now - (this.lastHit.get(key) ?? 0) < 60) continue
       this.lastHit.set(key, now)
-      const velocity = Math.min(1, 0.45 + speed / 4)
       this.strike(lane, velocity)
       this.hooks.haptic(tip.side, 0.3 + velocity * 0.5)
     }
     this.raised = up ? this.raised || now : 0
     if (this.raised && now - this.raised > 180 && this.ready()) this.unleash()
+  }
+
+  /** The pair rides on the controller while it is near the knee and the hand. */
+  private holdSpoons(side: Side, at: Vec3, rotation?: Quaternion | null) {
+    const pair = this.inHand[side]
+    const near = Math.hypot(at[0] - SPOONS_AT[0], at[1] - SPOONS_AT[1], at[2] - SPOONS_AT[2]) < 0.95
+    if (near !== pair.isEnabled(false)) pair.setEnabled(near)
+    if (!near) return
+    pair.position.copyFromFloats(...at)
+    if (rotation) this.toLocalTurn.multiplyToRef(rotation, pair.rotationQuaternion!)
+  }
+
+  /** One more bounce along the fingers: it pays while a caught roll lasts, and is only a sound otherwise. */
+  private rattle(velocity: number) {
+    this.wake()
+    this.synth!.rattle(velocity)
+    this.armSwing = 1
+    const { run, chart } = this
+    if (!run || !chart || this.ending || !run.rattle(this.time())) return
+    const lane = chart.notes[run.rollingNote(this.time())]?.lane ?? chart.lanes[0]!
+    this.flash[lane] = 1
+    this.burst([lane], 3)
   }
 
   private wake() {
@@ -612,7 +775,12 @@ export class HeroStage {
   private act(id: string) {
     this.wake()
     const [verb, value = ''] = id.split(':')
-    if (verb === 'instrument') this.saved.instrument = value === 'cowbell' ? 'cowbell' : 'triangle'
+    if (verb === 'instrument') {
+      const kind = HERO_KINDS.find(one => one === value) ?? 'triangle'
+      // A new instrument brings a song that was written for it.
+      if (kind !== this.saved.instrument && this.saved.song !== 'recording' && heroSong(this.saved.song)?.bestOn !== kind) this.saved.song = setlistFor(kind)[0]!.id
+      this.saved.instrument = kind
+    }
     else if (verb === 'song') {
       this.saved.song = value
       if (value === 'recording') void this.listen()
@@ -667,14 +835,15 @@ export class HeroStage {
     this.hooks.pauseMusic()
     let lead = 3
     if (song) {
-      this.chart = chartForSong(song, this.saved.level, this.saved.speed)
+      this.chart = chartForSong(song, this.saved.level, this.saved.speed, this.saved.instrument)
       this.barTimes = Array.from({ length: Math.ceil(song.beats / 2) }, (_, i) => beatTime(song.tempo, i * 2) / this.saved.speed)
       lead = Math.max(lead, 240 / song.tempo[0]!.bpm / this.saved.speed + 0.4)
     } else {
-      this.chart = chartForBeats(this.copy!.grid, this.saved.level, { nudge: this.saved.nudge / 1000 })
+      this.chart = chartForBeats(this.copy!.grid, this.saved.level, { nudge: this.saved.nudge / 1000, instrument: this.saved.instrument })
       this.barTimes = this.copy!.grid.beats.filter((_, i) => i % 2 === 0)
     }
     this.run = new HeroRun(this.chart)
+    this.strikes = 0
     this.ending = 0
     this.synth!.setHall(song?.hall ?? 'arena')
     this.clock!.start(song ? { kind: 'song', song, speed: this.saved.speed, light: true } : { kind: 'recording', buffer: this.copy!.buffer, from: 0, to: this.copy!.buffer.duration }, lead)
@@ -697,7 +866,7 @@ export class HeroStage {
     if (!this.run?.unleash()) return
     this.synth?.crowd('cheer', 1, 4)
     this.burst([0, 1, 2], 14)
-    this.say(this.saved.instrument === 'cowbell' ? 'More cowbell!' : 'Grandeur!', 1.6)
+    this.say(UNLEASHED[this.saved.instrument], 1.6)
   }
   private strike(lane: number, velocity: number) {
     this.wake()
@@ -707,17 +876,22 @@ export class HeroStage {
     if (!run || !chart || this.ending) { this.synth!.strike(this.saved.instrument, lane, velocity); return }
     const played = chart.lanes.includes(only) ? only : chart.lanes.reduce((a, b) => Math.abs(b - only) < Math.abs(a - only) ? b : a)
     const outcome = run.strike(played, this.time())
+    // With one lane in play any part counts, and sounds like the part it is.
+    const sounding = this.saved.instrument !== 'spoons' ? played : lane === 1 ? soundingLane('spoons', chart.lanes, played, this.strikes) : lane
     if (outcome.kind === 'stray') {
-      this.synth!.strike(this.saved.instrument, played, velocity * 0.7, undefined, !outcome.duringRest)
+      this.synth!.strike(this.saved.instrument, sounding, velocity * 0.7, undefined, !outcome.duringRest)
       if (outcome.duringRest && this.time() > 0) { this.synth!.crowd('gasp', 1); this.say('The house gasps', 1.2) }
       return
     }
-    this.synth!.strike(this.saved.instrument, played, outcome.kind === 'roll' ? velocity * 0.8 : velocity)
+    if (outcome.kind === 'roll' && this.saved.instrument === 'spoons') this.synth!.rattle(velocity)
+    else this.synth!.strike(this.saved.instrument, sounding, outcome.kind === 'roll' ? velocity * 0.8 : velocity)
+    this.lastRattle = performance.now()
     this.flash[played] = 1
     if (outcome.kind === 'roll') { this.burst([played], 3); return }
+    this.strikes++
     this.burst([played], outcome.judgement === 'perfect' ? 12 : 6)
     const combo = run.tally.combo
-    if (combo === 25 || (combo > 0 && combo % 50 === 0)) { this.say(combo + (this.saved.instrument === 'triangle' ? ' tings' : ' clonks'), 1.4); this.synth!.crowd('cheer', 0.7, 2.4) }
+    if (combo === 25 || (combo > 0 && combo % 50 === 0)) { this.say(combo + ' ' + SOUNDS[this.saved.instrument], 1.4); this.synth!.crowd('cheer', 0.7, 2.4) }
     if (chart.longRest) { this.synth!.crowd('cheer', 1.2, 7); this.synth!.crowd('applause', 1.2, 8); this.burst([0, 1, 2], 20) }
   }
   private burst(lanes: number[], count: number) {
@@ -762,6 +936,8 @@ export class HeroStage {
       run.tick(time)
       if (!this.ending) {
         const now = performance.now()
+        // Holding the trigger on through a roll keeps the spoons going.
+        if (this.saved.instrument === 'spoons' && this.heldTriggers.size && now - this.lastRattle > RATTLE_MS && run.rollingNote(time) >= 0) { this.lastRattle = now; this.rattle(0.9) }
         if (now - this.lastBed > 500) { this.lastBed = now; if (!chart.longRest) this.synth!.setBed(run.mood) }
         if (time > chart.duration + 0.6) this.finish(run)
       } else if (performance.now() - this.ending > 8000) this.stop()
@@ -802,6 +978,7 @@ export class HeroStage {
   }
   private placeNotes(run: HeroRun | null, chart: HeroChart | null, time: number) {
     const used = [0, 0, 0, 0]
+    const pools = this.saved.instrument === 'spoons' ? this.spoonNotes : this.notes
     let bars = 0, rolls = 0
     if (run && chart && !this.ending) {
       const lead = LEAD[this.saved.level]
@@ -821,13 +998,13 @@ export class HeroStage {
         }
         if (run.judged[i] || along < -0.08) continue
         const kind = run.isGoldenAlive(note.golden) ? 3 : note.lane
-        const gem = this.notes[kind]![used[kind]!]
+        const gem = pools[kind]![used[kind]!]
         if (!gem) continue
         used[kind]!++
         gem.setEnabled(true)
         const at = runwayPoint(note.lane, along)
         gem.position.copyFromFloats(at[0], at[1] + 0.045, at[2])
-        gem.rotation.y = kind === 3 ? time * 3 : 0
+        gem.rotation.y = kind !== 3 ? 0 : pools === this.notes ? time * 3 : Math.sin(time * 6) * 0.3
       }
       for (const at of this.barTimes) {
         const along = (at - time) / lead
@@ -839,7 +1016,7 @@ export class HeroStage {
         mesh.position.copyFromFloats(0, p[1] + 0.004, p[2])
       }
     }
-    this.notes.forEach((pool, kind) => { for (let i = used[kind]!; i < pool.length; i++) if (pool[i]!.isEnabled()) pool[i]!.setEnabled(false) })
+    for (const group of [this.notes, this.spoonNotes]) group.forEach((pool, kind) => { for (let i = group === pools ? used[kind]! : 0; i < pool.length; i++) if (pool[i]!.isEnabled()) pool[i]!.setEnabled(false) })
     for (let i = bars; i < this.bars.length; i++) this.bars[i]!.setEnabled(false)
     for (let i = rolls; i < this.rolls.length; i++) this.rolls[i]!.setEnabled(false)
   }
@@ -847,7 +1024,7 @@ export class HeroStage {
   dispose() {
     this.stop()
     this.sparks.dispose()
-    for (const pool of [...this.notes, this.bars, this.rolls]) for (const mesh of pool) mesh.dispose()
+    for (const pool of [...this.notes, ...this.spoonNotes, this.bars, this.rolls]) for (const mesh of pool) mesh.dispose()
     for (const texture of this.textures) texture.dispose()
     for (const mesh of this.meshes) mesh.dispose(false, true)
     this.root.dispose()

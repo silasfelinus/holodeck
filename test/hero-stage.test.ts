@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { BAND_WING, bandStagePoint } from '../apps/client/src/spaceLayout.ts'
 import { FRONT, STATIONS } from '../apps/client/src/bandStageLayout.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, TRIANGLE_AT, TRIANGLE_BARS,
-  cowbellStrike, deskButtonAt, deskButtons, heroPoint, nearestBar, runwayPoint, segmentDistance, triangleStrike,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM, TRIANGLE_AT, TRIANGLE_BARS,
+  cowbellStrike, deskButtonAt, deskButtons, heroPoint, nearestBar, nearestSpoonPart, runwayPoint, segmentDistance, spoonsStrike, triangleStrike,
 } from '../apps/client/src/heroStageLayout.ts'
 import type { DeskView } from '../apps/client/src/heroStageLayout.ts'
 import { HERO_SONGS } from '../packages/hero/songs.ts'
@@ -26,10 +26,12 @@ test('the hero theatre fits the left wall, clear of the door and the other instr
     assert.ok(!(ahead > 0 && ahead < 4 && Math.abs(side) < 1.4), 'nothing stands on the runway')
   }
   // Everything the player reaches for is within an arm's length.
-  for (const at of [TRIANGLE_AT, COWBELL_AT, HERO_DESK.at]) assert.ok(Math.hypot(at[0], at[2]) < 1 && at[1] > 0.8 && at[1] < 1.4)
+  for (const at of [TRIANGLE_AT, COWBELL_AT, plus(SPOONS_AT, SPOON_KNEE.at), plus(SPOONS_AT, SPOON_PALM.at), HERO_DESK.at]) assert.ok(Math.hypot(at[0], at[2]) < 1 && at[1] > 0.8 && at[1] < 1.4)
   // The strike line shows over the cowbell from standing eyes.
   const eye = 1.6, [, y, z] = HERO_RUNWAY.near
   assert.ok(eye + (y - eye) * (COWBELL_AT[2] / z) > COWBELL_AT[1] + COWBELL_SIZE[1] / 2)
+  // And over the brass hand's highest finger.
+  assert.ok(eye + (y - eye) * (SPOONS_AT[2] / z) > SPOONS_AT[1] + Math.max(...SPOON_FINGERS.map(([, tip]) => tip[1])))
   assert.deepEqual(runwayPoint(1, 0), HERO_RUNWAY.near)
   assert.deepEqual(runwayPoint(1, 1).map(v => Math.round(v * 1000) / 1000), HERO_RUNWAY.far)
 })
@@ -53,6 +55,25 @@ test('the cowbell knows its heel from its mouth', () => {
     assert.equal(cowbellStrike(plus(COWBELL_AT, [x, 0.3, 0]), plus(COWBELL_AT, [x, 0.05, 0])), lane)
   assert.equal(cowbellStrike(COWBELL_AT, plus(COWBELL_AT, [0.05, 0, 0])), undefined, 'resting inside is silent')
   assert.equal(cowbellStrike(plus(COWBELL_AT, [0, 0.4, 0]), plus(COWBELL_AT, [0, 0.3, 0])), undefined)
+})
+
+test('spoons: down on the knee, up into the palm, and along the fingers', () => {
+  const knee = plus(SPOONS_AT, SPOON_KNEE.at), palm = plus(SPOONS_AT, SPOON_PALM.at)
+  const rest = plus(knee, [0.1, 0.12, 0])
+  assert.equal(spoonsStrike(rest, plus(knee, [0, 0.06, 0])), 0)
+  assert.equal(spoonsStrike(rest, plus(palm, [-0.05, -0.03, 0])), 2, 'the way to the palm passes under the fingers')
+  assert.equal(spoonsStrike(knee, rest), undefined, 'leaving is silent')
+  assert.equal(spoonsStrike(plus(palm, [0, 0, 0.3]), plus(palm, [0, 0, -0.3])), 2, 'a fast hand is caught between frames')
+  // A sweep across the fan meets the fingers one after another.
+  let met = 0, last = plus(SPOONS_AT, [0.2, 0.15, 0])
+  for (let i = 1; i <= 40; i++) {
+    const a = (72 + i * 2.4) * Math.PI / 180
+    const at = plus(palm, [Math.cos(a) * 0.15, Math.sin(a) * 0.15, 0])
+    if (spoonsStrike(last, at) === 1) met++
+    last = at
+  }
+  assert.ok(met >= 3 && met <= SPOON_FINGERS.length, `met ${met} fingers`)
+  assert.deepEqual([knee, plus(SPOONS_AT, SPOON_FINGERS[1]![1]), palm].map(nearestSpoonPart), [0, 1, 2])
 })
 
 test('the desk offers every song and answers where it is touched', () => {

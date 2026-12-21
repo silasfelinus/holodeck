@@ -1688,7 +1688,7 @@ export async function start(onFirstFrame: () => void) {
           for (const controller of xr.input.controllers) {
             const side = controller.inputSource.handedness
             if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
-            tips.push({ side, position: controller.pointer.absolutePosition })
+            tips.push({ side, position: controller.pointer.absolutePosition, rotation: controller.pointer.absoluteRotationQuaternion })
           }
           bandRoom.touch(tips)
         }

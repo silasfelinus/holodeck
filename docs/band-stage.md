@@ -97,35 +97,46 @@ auto, and the time from a live hit to its sound on Quest 2.
 ## Kind Band heroes: the shared core
 
 `packages/hero/` is the renderer-free core of the Kind Band hero games
-(Conductor m14, t-125): Triangle Hero in VR and on the Kind Robots Play page.
+(Conductor m14, t-125): Triangle Hero and Spoons Hero (t-129) in VR and on the
+Kind Robots Play page.
 Kind Robots carries the same files in `utils/kindBand/hero/`; change them
 here first and copy them over whole.
 
 - `scoring.ts`: timing windows, points, combo multiplier and tally. The sax
   and accordion trainers above score through it too.
-- `instruments.ts`: one definition per instrument. Spoons and harmonica have
-  theirs, marked not ready.
-- `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Two
-  public-domain pieces (Grieg, 1875; Offenbach, 1858) and three originals.
+- `instruments.ts`: one definition per instrument. The harmonica has its own,
+  marked not ready.
+- `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Four
+  arrangements of public-domain music (Beethoven, 1801; Grieg, 1875; Offenbach,
+  1858; two traditional Irish reels) and three originals.
 - `chart.ts`, `run.ts`: charts for three levels, and one performance with
-  rolls, golden passages and Grandeur.
+  rolls, golden passages and Grandeur. Spoons keep each song's rhythm but
+  bounce from knee to palm, with flicks and rolls on the fingers; holding on
+  through a roll keeps them raking.
+- `spoon-shape.ts`: the one spoon both versions draw.
 - `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
   device. No audio file is shipped, fetched or committed.
 - `beats.ts`: follows the beat through a recording the player opens. The
   recording stays on the device; it is never uploaded, stored or committed.
 
-## Triangle Hero in VR
+## Triangle Hero and Spoons Hero in VR
 
 The hero theatre stands on the left wall as you walk in (Conductor holodeck
 t-127; `heroStage.ts`, `heroStageLayout.ts`). Stand at the hanging triangle or
 the cowbell on its post and strike it with either controller, or point and
-pull the trigger. On a flat screen, click it.
+pull the trigger. On a flat screen, click it. For Spoons Hero a pair of spoons
+rides on the controller, and a brass knee and an open brass hand stand there
+instead.
 
-- **Desk**, at your right hand: triangle or cowbell, song, level, practice
+- **Desk**, at your right hand: triangle, cowbell or spoons, song, level, practice
   speed, Raise the curtain. While you play it has Unleash Grandeur and Leave
   the stage.
 - **Parts**: each side of the triangle, and the heel, body and mouth of the
   bell, wears the colour of its lane on the runway. On Easy any strike counts.
+- **Spoons**: down on the knee, up into the palm, along the fingers for a
+  flick. For a roll, sweep back and forth across the fingers, or hold the
+  trigger. The fingers lie between the knee and the palm, so brushing them on
+  the way past is a quiet rattle and never costs a point.
 - **Grandeur**: hold a hand above your head once the meter is past half.
 - **Your own copy**: open a song in Music, then press its name on the desk.
   The same signed-in grant that plays it there is read once more; the beat is
