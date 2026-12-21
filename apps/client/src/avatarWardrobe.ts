@@ -122,6 +122,19 @@ export class AvatarWardrobe {
     return { mode: this.mode, subject, name, appearance: view.appearance, ready: view.status === 'editing',
       busy: view.status === 'loading' || view.status === 'saving', dirty: view.dirty, canSave: view.canSave, canCancel: view.canCancel, status }
   }
+  /** Your own look as the maker holds it now, unsaved edits included, whichever subject is open. Null until it has loaded. */
+  myLook(): PlayerAppearance | null {
+    return this.mode === 'connecting' ? null : (this.mode === 'account' ? this.account : this.browser).view().appearance
+  }
+  /** Load your own saved look once, without opening the maker (the dressing mirror wants to show it). */
+  loadMine() {
+    if (this.mode === 'connecting') return
+    const mine = this.mode === 'account' ? this.account : this.browser
+    if (mine.view().status !== 'empty') return
+    const generation = this.generation
+    void mine.load().then(() => { if (generation === this.generation) this.changed() })
+    this.changed()
+  }
   /** Your own saved gloves, whichever look is open in the maker. */
   wornGloves() { return this.mode === 'connecting' ? undefined : (this.mode === 'account' ? this.account : this.browser).savedGloveColor() }
   listen(listener: () => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
@@ -176,7 +189,7 @@ export class AvatarWardrobe {
   }
   cyclePiece(slot: StarterSlot) {
     const view = this.current()
-    if (!view.ready || !view.appearance || view.subject === 'me' || !Object.hasOwn(STARTER_COSTUME, slot)) return
+    if (!view.ready || !view.appearance || !Object.hasOwn(STARTER_COSTUME, slot)) return
     const pieces = view.appearance.pieces ?? DEFAULT_STARTER_PIECES
     const options: readonly string[] = STARTER_COSTUME[slot]
     const next = options[(options.indexOf(pieces[slot]) + 1) % options.length]!

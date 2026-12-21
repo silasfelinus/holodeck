@@ -30,3 +30,18 @@ test('both distinct humanoids have the same valid hierarchy and weighted geometr
     assert.ok(triangles < 10000)
   }
 })
+
+test('players wear the same rig and costume pieces, with plain hair and no character streak', () => {
+  const player = buildCompanionMesh('player'), serendipity = buildCompanionMesh('serendipity')
+  for (const g of Object.values(player)) {
+    const n = g.positions.length / 3
+    assert.equal(g.weights.length, n * 4)
+    assert.ok(g.indices.every(i => i >= 0 && i < n))
+  }
+  assert.ok(player.hair.positions.length > 0)
+  assert.ok(player.hair.positions.length < serendipity.hair.positions.length)
+  assert.deepEqual(player.outfit.positions, serendipity.outfit.positions)
+  const hatted = buildCompanionMesh('player', { top: 'tailcoat', bottom: 'skirt', footwear: 'boots', headwear: 'top-hat' })
+  assert.ok(hatted.headwear.positions.length > 0)
+  assert.notDeepEqual(hatted.outfit.positions, player.outfit.positions)
+})

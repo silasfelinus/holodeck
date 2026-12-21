@@ -122,9 +122,17 @@ test('sister geometry slots survive palette changes, save, and undo independentl
   wardrobe.cyclePiece('bottom')
   wardrobe.activate('avatar-cancel')
   assert.deepEqual(wardrobe.current().appearance?.pieces, pieces)
+  // Your own look wears the same costume pieces, independently of hers.
+  assert.equal(wardrobe.myLook(), null)
+  wardrobe.loadMine()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(wardrobe.myLook()?.outfit, '#000000')
+  assert.equal(wardrobe.current().subject, 'sabrina')
   wardrobe.setSubject('me')
   wardrobe.cyclePiece('top')
-  assert.equal(wardrobe.current().appearance?.pieces, undefined)
+  assert.deepEqual(wardrobe.myLook()?.pieces, { top: 'tunic', bottom: 'trousers', footwear: 'shoes', headwear: 'none' })
+  assert.deepEqual(wardrobe.current().appearance?.pieces, wardrobe.myLook()?.pieces)
+  assert.deepEqual(companionCast(roster.companions())[1]!.appearance.pieces, pieces)
 })
 
 test('dressing mirror and both companion figures are in sight of the launch hub arrival, not the media room', () => {
