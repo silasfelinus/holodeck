@@ -25,6 +25,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { validateRelease, waitForClientRelease } from './client-release-verification.mjs'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
@@ -203,6 +204,7 @@ async function up(options) {
   })
   if (!built.ok || !existsSync(join(clientBuild, 'index.html')))
     throw new Error('Client build failed; the running client was not restarted:\n' + built.out.trim().split('\n').slice(-12).join('\n'))
+  const expectedRelease = validateRelease(JSON.parse(await readFile(join(clientBuild, 'holodeck-release.json'), 'utf8')))
   const file = join(options.media, 'holodeck.config.cjs')
   await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
     rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, clientBuild }))
@@ -226,7 +228,14 @@ async function up(options) {
     return
   }
   console.log('Room service: ' + room + '  (healthy; indexing media in the background)')
-  console.log('Client:       ' + client)
+  const verified = await waitForClientRelease(client, expectedRelease)
+  if (!verified.ok) {
+    console.error('Client release verification failed at ' + client + ': ' + verified.note)
+    console.error('The room service is healthy, but the new client is not verified. Check holodeck-client in PM2; if the checkout changed during startup, rerun holodeck-up.')
+    process.exitCode = 1
+    return
+  }
+  console.log('Client:       ' + client + '  (verified; ' + verified.note + ')')
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
   console.log(desktopOn ? 'Virtual desktop: ON, at ' + [client, ...hosts.map(host => 'https://' + host)].join(' and ') + ' for Kind Robots admins. Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')

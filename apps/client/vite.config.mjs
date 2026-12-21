@@ -1,5 +1,6 @@
 import { guestMediaHost } from './guest-media-host.mjs'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
@@ -13,7 +14,7 @@ function commit() {
     return { sha: /^[0-9a-f]{7,40}$/.test(sha ?? '') ? sha : 'unknown', date: date ?? '' }
   } catch { return { sha: 'unknown', date: '' } }
 }
-const started = commit()
+const started = { ...commit(), releaseId: randomUUID() }
 function stampRoute(stack, release, bundled = false) {
   stack.use('/holodeck-build.json', (_req, res) => {
     res.setHeader('Content-Type', 'application/json')
