@@ -960,6 +960,18 @@ try {
   assert.ok(await xrPage.locator('#holodeck-return').isHidden())
   assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.paused), false)
   assert.equal(await xrPage.locator('#shared-media-stereo').inputValue(), '360')
+  // Reusing the video element for a different-sized stream can fire resize
+  // after the stereo texture is gone. No listener may touch its disposed engine.
+  const resizeErrors = await xrPage.locator('#shared-media-video').evaluate(video => {
+    const errors = []
+    const onError = event => errors.push(event.message)
+    window.addEventListener('error', onError)
+    try { video.dispatchEvent(new Event('resize')) }
+    finally { window.removeEventListener('error', onError) }
+    return errors
+  })
+  assert.deepEqual(resizeErrors, [], 'a released 3D view must not listen for video resize')
+
   await xrPage.locator('.shared-media-panel summary').click()
   await xrPage.locator('#shared-media-stereo').selectOption('auto')
   await xrPage.locator('#shared-media-cinema').setChecked(true)
