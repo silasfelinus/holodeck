@@ -45,10 +45,25 @@ function queueFolder(work) {
   check(lstatSync(folder).isDirectory() && realpathSync(folder) === folder, 'Invalid vault queue folder')
   return folder
 }
+// "latest" stands for the newest vault-inventory-<id>.json the asset-intake
+// scan wrote into the workspace, so commands and the tablet need no file name.
+export function latestInventory(workspace) {
+  const work = realpathSync(resolve(workspace))
+  const found = readdirSync(work).filter(name => /^vault-inventory-[A-Za-z0-9-]+\.json$/.test(name))
+    .map(name => ({ path: join(work, name), stat: lstatSync(join(work, name)) }))
+    .filter(entry => entry.stat.isFile())
+    .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
+  check(found.length, 'No vault-inventory-*.json in ' + work + ' (run tools/asset-intake.mjs scan first)')
+  return found[0].path
+}
+export function resolveInventory(inventory, workspace) {
+  return inventory === 'latest' ? latestInventory(workspace) : inventory
+}
 function accountingFor(inventory) {
   return accountVault(JSON.parse(readFileSync(inventory, 'utf8')))
 }
 export function listVaultPacks(inventory, workspace) {
+  inventory = resolveInventory(inventory, workspace)
   const work = realpathSync(resolve(workspace))
   const folder = queueFolder(work)
   const state = readState(work)
@@ -60,9 +75,37 @@ export function listVaultPacks(inventory, workspace) {
       delivered: record?.delivered ?? 0, reason: record?.reason ?? null }
   })
 }
+// What the tablet and the "unimported" command call a pack that is not in
+// Holodeck yet: anything the converter has not finished with delivered models.
+export function unimportedPacks(packs, search = '') {
+  const words = String(search).toLowerCase().split(/\s+/).filter(Boolean)
+  return packs.filter(pack => pack.status !== 'done' &&
+    words.every(word => pack.name.toLowerCase().includes(word)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+}
+export function canQueuePack(pack) {
+  // Held (licence) and gave-up packs would only be skipped by the converter again.
+  return pack.accountingState === 'needs-unreal' && pack.root === 'fab' && !pack.queued &&
+    !['done', 'held', 'gave-up'].includes(pack.status)
+}
+export function packLabel(pack) {
+  if (pack.status === 'done') return 'Imported: ' + pack.delivered + ' models'
+  if (pack.queued && !['held', 'gave-up', 'blocked-dependencies', 'not-unreal'].includes(pack.status))
+    return pack.delivered ? 'Importing: ' + pack.delivered + ' models so far' : 'Queued: imports when the PC is free'
+  if (pack.status === 'held') return 'Held: ' + (pack.reason === 'held-license' ? 'no licence record in the ledger' : pack.reason ?? 'licence rule')
+  if (pack.status === 'blocked-dependencies') return 'Blocked: needs Unreal engine pieces'
+  if (pack.status === 'gave-up' || pack.status === 'failed') return 'Failed: ' + String(pack.reason ?? 'unknown').slice(0, 120)
+  if (pack.accountingState === 'duplicate') return 'Duplicate of another pack'
+  if (pack.accountingState === 'portable-ready') return 'Already portable (no Unreal step)'
+  if (pack.accountingState !== 'needs-unreal') return 'Not convertible here (' + pack.accountingState + ')'
+  if (pack.root !== 'fab') return 'Held: CinemAI project content'
+  return pack.delivered ? 'Partly imported: ' + pack.delivered + ' models' : 'Not imported yet'
+}
+
 // A durable, idempotent request; enqueue does not bypass license or GPU gates.
 export function queueVaultPack(inventory, workspace, id, now = Date.now) {
   check(typeof id === 'string' && /^[a-f0-9]{16}$/.test(id), 'Invalid pack ID')
+  inventory = resolveInventory(inventory, workspace)
   const pack = listVaultPacks(inventory, workspace).find(pack => pack.id === id)
   check(pack && pack.accountingState === 'needs-unreal' && pack.root === 'fab', 'Pack is not an eligible Unreal source')
   const folder = queueFolder(realpathSync(resolve(workspace)))
@@ -191,6 +234,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot,
   { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false } = {},
   { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack } = {}) {
+  vaultInventory = resolveInventory(vaultInventory, workspace)
   check(Number.isSafeInteger(maxPacks) && maxPacks >= 1 && maxPacks <= 500 &&
     Number.isFinite(maxHours) && maxHours > 0 && maxHours <= 72, 'Expected maxPacks 1–500 and maxHours 0–72')
   const work = realpathSync(resolve(workspace))
@@ -334,6 +378,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify(listVaultPacks(args[1], args[2]), null, 2))
       process.exit(0)
     }
+    // Packs on this PC that are not in Holodeck yet, optionally matching a search.
+    if (args[0] === 'unimported' && (args.length === 2 || args.length === 3)) {
+      const inventory = latestInventory(args[1])
+      const rows = unimportedPacks(listVaultPacks(inventory, args[1]), args[2])
+      console.log('Inventory: ' + inventory)
+      console.table(rows.map(row => ({ pack: row.name.slice(0, 60), state: packLabel(row).slice(0, 60), id: row.id })))
+      console.log(rows.length + ' not imported' + (args[2] ? ' matching "' + args[2] + '"' : '') +
+        '. Queue one with: node tools/unreal-vault.mjs queue latest ' + args[1] + ' PACK_ID')
+      process.exit(0)
+    }
     if (args[0] === 'queue' && args.length === 4) {
       console.log(JSON.stringify(queueVaultPack(args[1], args[2], args[3]), null, 2))
       process.exit(0)
@@ -367,7 +421,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(0)
     }
     check(args.length === 5 || args.length === 7,
-      'Usage: node tools/unreal-vault.mjs [queued|watch] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE')
+      'Usage: node tools/unreal-vault.mjs [queued|watch] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | unimported WORKSPACE [SEARCH] | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE  (VAULT_INVENTORY may be "latest")')
     const result = runVault(...args.slice(0, 5), args.length === 7
       ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly } : { queuedOnly })
     console.log(JSON.stringify(result, null, 2))
