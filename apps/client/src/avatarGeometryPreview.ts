@@ -12,7 +12,7 @@ export function projectAvatarGeometry(kind: RigKind, look: PlayerAppearance, yaw
   const triangles: Triangle[] = []
   const palette = rigPalette(kind, look)
   const c = Math.cos(yaw), s = Math.sin(yaw)
-  const model = buildCompanionMesh(kind, look.pieces)
+  const model = buildCompanionMesh(kind, look.pieces, look.head)
   for (const channel of Object.keys(model) as Channel[]) {
     const g = model[channel]
     const vertices: Point[] = []
@@ -35,13 +35,15 @@ export function projectAvatarGeometry(kind: RigKind, look: PlayerAppearance, yaw
   return triangles.sort((a,b) => a.depth-b.depth)
 }
 
-export function drawAvatarGeometry(ctx: CanvasRenderingContext2D, kind: RigKind, look: PlayerAppearance, yaw: number, side: number) {
+export function drawAvatarGeometry(ctx: CanvasRenderingContext2D, kind: RigKind, look: PlayerAppearance, yaw: number, side: number, faceOnly = false) {
   ctx.save()
   ctx.fillStyle = '#172b32'; ctx.fillRect(0, 0, side, side)
   ctx.fillStyle = '#21424a'; ctx.beginPath(); ctx.ellipse(side/2, side/2, side*.42, side*.47, 0, 0, Math.PI*2); ctx.fill()
-  const scale = side / 2.24
-  const floor = side * .96
-  ctx.fillStyle = '#101e26'; ctx.beginPath(); ctx.ellipse(side/2, floor, side*.15, side*.022, 0, 0, Math.PI*2); ctx.fill()
+  const scale = side / (faceOnly ? .53 : 2.24)
+  const floor = faceOnly ? side/2 + 1.73*scale : side*.96
+  if (!faceOnly) {
+    ctx.fillStyle = '#101e26'; ctx.beginPath(); ctx.ellipse(side/2, floor, side*.15, side*.022, 0, 0, Math.PI*2); ctx.fill()
+  }
   ctx.lineWidth = .65
   for (const triangle of projectAvatarGeometry(kind, look, yaw)) {
     ctx.beginPath()
