@@ -1,13 +1,12 @@
 // Original skinned companion preview. Each sister uses an independent instance
 // of the same humanoid rig, with her saved wardrobe palette and distinct hair.
 // The catalog-approved portrait rig will replace this preview in t-082.
-import { Bone, Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
+import { Color3, DynamicTexture, Mesh, MeshBuilder, Skeleton, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import { COMPANION_NAMES } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import { COMPANION_SPOTS, companionCast } from './companionCast.ts'
-import { buildCompanionMesh, companionJoints } from './companionMesh.ts'
-import type { Channel } from './companionMesh.ts'
+import { buildRigBody } from './rigBody.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 
 type Figure = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial[]; label: DynamicTexture; key: string; skeleton: Skeleton; idle: () => void }
@@ -34,42 +33,11 @@ export class CompanionFigures {
     const root = new TransformNode('companion-' + slug, scene)
     root.position.copyFromFloats(...COMPANION_SPOTS[slug])
     root.rotation.y = Math.PI
-    const palette: Record<Channel, string> = {
-      skin: look.skin, hair: look.hair, outfit: look.outfit, gloves: look.gloves,
-      accent: slug === 'sabrina' ? '#e8bf79' : '#49dbc8', white: '#f6eee5', dark: '#25222e', lip: slug === 'sabrina' ? '#a72e46' : '#a96567',
-      bottom: '#25222e', footwear: look.gloves, headwear: look.outfit,
-    }
-    const skeleton = new Skeleton('companion-rig-' + slug, 'companion-rig-' + slug, scene)
-    const bones: Bone[] = []
-    for (const joint of companionJoints) {
-      const parent = joint.parent < 0 ? null : bones[joint.parent]!
-      const offset = joint.parent < 0 ? Vector3.Zero() : Vector3.FromArray(companionJoints[joint.parent]!.at)
-      const local = Vector3.FromArray(joint.at).subtract(offset)
-      bones.push(new Bone(joint.name, skeleton, parent, Matrix.Translation(local.x,local.y,local.z)))
-    }
-    const meshes: Mesh[] = [], materials: StandardMaterial[] = []
-    for (const [channel, geometry] of Object.entries(buildCompanionMesh(slug, look.pieces))) {
-      if (!geometry.positions.length) continue
-      const material = new StandardMaterial('companion-' + slug + '-' + channel, scene)
-      material.diffuseColor = Color3.FromHexString(palette[channel as Channel])
-      material.specularColor = new Color3(.08,.08,.08)
-      material.backFaceCulling = false
-      const mesh = new Mesh('companion-mesh-' + slug + '-' + channel, scene)
-      mesh.parent = root
-      const data = new VertexData(), normals: number[] = []
-      VertexData.ComputeNormals(geometry.positions, geometry.indices, normals)
-      data.positions = geometry.positions; data.indices = geometry.indices; data.normals = normals
-      data.applyToMesh(mesh)
-      mesh.setVerticesData(VertexBuffer.MatricesIndicesKind, geometry.joints, false, 4)
-      mesh.setVerticesData(VertexBuffer.MatricesWeightsKind, geometry.weights, false, 4)
-      mesh.numBoneInfluencers = 4
-      mesh.skeleton = skeleton
-      mesh.material = material; mesh.isPickable = false; mesh.checkCollisions = false
-      meshes.push(mesh); materials.push(material)
-    }
+    const body = buildRigBody(scene, 'companion-' + slug + '-body', slug, look)
+    body.root.parent = root
+    const { skeleton, bones } = body
+    const meshes: Mesh[] = [...body.meshes], materials: StandardMaterial[] = [...body.materials]
     // Small resting pose. These are true bone transforms, not detached limbs.
-    bones[5]!.setRotation(new Vector3(0,0,-.06))
-    bones[11]!.setRotation(new Vector3(0,0,.06))
     bones[4]!.setRotation(new Vector3(0,slug === 'sabrina' ? -.075 : .075,0))
     let phase = 0
     const idle = () => {

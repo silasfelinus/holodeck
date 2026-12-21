@@ -89,10 +89,10 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     buildSubjects()
     buildPresets()
     const view = wardrobe.current()
-    pieces.hidden = view.subject === 'me'
-    pieces.style.display = pieces.hidden ? 'none' : ''
+    pieces.hidden = false
+    pieces.style.display = ''
     for (const { slot, tile } of pieceButtons) {
-      tile.disabled = !view.ready || view.subject === 'me'
+      tile.disabled = !view.ready
       tile.textContent = slot + ': ' + (view.appearance?.pieces ?? DEFAULT_STARTER_PIECES)[slot]
     }
     const scope = view.subject === 'serendipity' ? 'Serendipity · everyone sees this look'

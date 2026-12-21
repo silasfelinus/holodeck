@@ -718,12 +718,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
         button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
-        if (view?.subject && view.subject !== 'me') button('Costume pieces ▸', 322, 465, 410, 38, false, !view.ready)
+        if (view?.subject) button('Costume pieces ▸', 322, 465, 410, 38, false, !view.ready)
         // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
         if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
       } else if (state.page === 'avatar-pieces') {
         const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
-        const ready = !!view?.ready && view.subject !== 'me'
+        const ready = !!view?.ready
         context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
         context.fillText('Costume pieces · ' + (view?.name ?? ''), 32, 189, 704)
         ;(['top', 'bottom', 'footwear', 'headwear'] as StarterSlot[]).forEach((slot, i) => {
@@ -1268,7 +1268,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         } else if (action === 'avatar-wardrobe') {
           if (wardrobe) { state.page = action; wardrobe.open() }
         } else if (action === 'avatar-pieces') {
-          if (wardrobe && wardrobe.current().subject !== 'me') state.page = action
+          if (wardrobe) state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
         } else if (action === 'steam') {

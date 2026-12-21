@@ -24,7 +24,8 @@ export const companionJoints: Joint[] = [
 export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white' | 'dark' | 'lip' | 'bottom' | 'footwear' | 'headwear'
 export type Geometry = { positions: number[]; indices: number[]; joints: number[]; weights: number[] }
 type Ring = [x: number, y: number, z: number, rx: number, rz: number, joint: number, other?: number, blend?: number]
-export function buildCompanionMesh(slug: 'serendipity' | 'sabrina', pieces: StarterPieces = DEFAULT_STARTER_PIECES): Record<Channel, Geometry> {
+/** 'player' is the same rig and costume pieces with plain short hair, worn by players (their own reflection and others in the room). */
+export function buildCompanionMesh(slug: 'serendipity' | 'sabrina' | 'player', pieces: StarterPieces = DEFAULT_STARTER_PIECES): Record<Channel, Geometry> {
   const empty = (): Geometry => ({ positions: [], indices: [], joints: [], weights: [] })
   const result: Record<Channel, Geometry> = {
     skin: empty(), hair: empty(), outfit: empty(), gloves: empty(),
@@ -97,6 +98,9 @@ export function buildCompanionMesh(slug: 'serendipity' | 'sabrina', pieces: Star
       oval('hair',side*.095,1.42,-.056,.064,.12,.071,4)
     }
     oval('hair',-.06,1.806,.063,.095,.069,.061,4)
+  } else if (slug === 'player') {
+    // Plain short hair over the crown, no character streak.
+    oval('hair',0,1.76,.02,.118,.07,.1,4,20)
   } else {
     oval('hair',-.105,1.736,.017,.069,.125,.09,4)
     oval('hair',.095,1.775,.041,.092,.078,.079,4)

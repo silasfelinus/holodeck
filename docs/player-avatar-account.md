@@ -61,3 +61,27 @@ Serendipity in her default look and no Sabrina. These are placeholders until
 the rigged sisters (t-010/t-082) land; the same saved colors are meant to
 carry over. Synthetic tests cover receipts, visibility, owner-only saves,
 sign-out and tablet hit regions; real headset rendering is unverified.
+
+## Your body on the costume rig, and the reflecting dressing mirror
+
+Players now share the sisters' 17-joint skinned costume rig
+(`apps/client/src/rigBody.ts`, built from `companionMesh.ts` with a `player`
+silhouette: plain short hair, no character streak or earring). The same
+starter costume pieces (top, bottom, footwear, headwear) are open to "You" in
+the maker, flat dialog and VR tablet; they save with your look in Kind Robots
+(the account payload already accepts `pieces`). Peers still see the
+palette-only proxies: room presence keeps stripping `pieces` until peer
+bodies move to the rig too.
+
+The hub's dressing mirror is now a real reflection (a 512×768
+`MirrorTexture` on the glass), not a drawn portrait. It reflects the meshes
+within 9 m of it and your own rig body, which is built only for the
+reflection and is invisible in the normal view. That body wears the look the
+maker holds right now, unsaved edits included, stands under your head, turns
+with you, tips its head with your gaze and scales its eyes to yours within
+0.85–1.2. Selecting the glass still opens the maker; a sign above it says so.
+To protect Quest 2's 72 FPS it redraws every frame within 3.5 m, every third
+frame across the hall, and keeps its last picture from behind, beyond 9 m or
+when you face away (`mirrorRefresh`). Pure tests cover the player mesh,
+placement and refresh rule; real headset rendering and frame rate are
+unverified.
