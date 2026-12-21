@@ -1531,7 +1531,8 @@ try {
   assert.equal(await peerAudio.count(), 0)
   await page.evaluate(() => window.voiceDeviceProbe.disconnect())
   await page.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.joined === 'false')
-  assert.match(await page.locator('#voice-status').textContent(), /Microphone disconnected/)
+  assert.match(await page.locator('#voice-status').textContent(), /Microphone disconnected/,
+    'Room: ' + await page.locator('#status').textContent() + ' · page errors: ' + JSON.stringify(errors) + ' · VR page errors: ' + JSON.stringify(xrErrors))
   assert.equal(await page.locator('#voice-microphone').isEnabled(), true)
   await page.locator('#voice-refresh-devices').click()
   assert.equal(await page.locator('#voice-panel').getAttribute('data-joined'), 'false')
