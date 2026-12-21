@@ -1,3 +1,4 @@
+import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -55,6 +56,7 @@ type Options = {
   heartbeatMs?: number
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
+  photoPreviews?: PhotoPreviewCache
   audioConverter?: AudioConverter
   // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
   videoStreamer?: StreamConverter
@@ -148,10 +150,11 @@ export function createRoomService(options: Options) {
   let closing = false
   let requests = 0
   let mediaRequests = 0
+  let previewRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
   let avatarAccountRequests = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
@@ -646,10 +649,12 @@ export function createRoomService(options: Options) {
       // A converted film is one long response for the whole viewing; the
       // converter limits those itself, so they do not hold a media slot.
       const converted = !control && /^\/media\/playback\/[0-9a-f]{32}\/stream\?/.test(url)
-      if (!converted && (control ? playbackControls >= 4 : mediaRequests >= 4)) {
+      const interactivePhoto = !control && /^\/media\/playback\/[0-9a-f]{32}\/preview$/.test(url)
+      if (!converted && (control ? playbackControls >= 4 : interactivePhoto ? previewRequests >= 2 : mediaRequests >= 4)) {
         respond(res, 503, { error: 'busy' }); return
       }
       if (control) playbackControls++
+      else if (interactivePhoto) previewRequests++
       else if (!converted) mediaRequests++
       try {
         await playback.handle(req, res, origin, control ? bearerOf(req) : undefined)
@@ -658,6 +663,7 @@ export function createRoomService(options: Options) {
         else if (!res.destroyed) res.destroy()
       } finally {
         if (control) playbackControls--
+        else if (interactivePhoto) previewRequests--
         else if (!converted) mediaRequests--
       }
       return
@@ -763,7 +769,7 @@ export function createRoomService(options: Options) {
       if (mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
       mediaRequests++
       try {
-        await handleMediaRequest(options.media, req, res, bearerOf(req))
+        await handleMediaRequest(options.media, req, res, bearerOf(req), options.photoPreviews)
       } catch (error) {
         if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
         else if (!res.destroyed) res.destroy()

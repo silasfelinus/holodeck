@@ -36,6 +36,7 @@ export class MediaPlayback {
         !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid media session')
     this.grant = result
     return { url: this.origin + result.path, mime: result.mime, expiresAt: result.expiresAt,
+      previewUrl: result.previewAvailable === true && result.mime.startsWith('image/') ? this.origin + result.path + '/preview' : undefined,
       fallbackAvailable: result.fallbackAvailable === true, convertible: result.convertible === true }
   }
   /** Full-length compatibility stream of a private film; `streamUrl(t)` starts it at t seconds. */

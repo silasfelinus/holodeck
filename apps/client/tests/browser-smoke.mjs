@@ -1,3 +1,4 @@
+import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-catalog/photo-previews.ts'
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
@@ -218,9 +219,10 @@ try {
       wheel: (dx, dy) => desktopInput.push(['wheel', dx, dy]), key: (vk, e, d) => desktopInput.push(['key', vk, d]),
       text: t => desktopInput.push(['text', t]), releaseAll() {}, close() {} },
   })
+  const photoPreviews = await PhotoPreviewCache.create(scratch, localPhotoConverter(execFileSync('which', ['ffmpeg']).toString().trim()))
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin], desktop: desktopHost(), desktopOrigins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, cubeWorldRoomIds: [ROOM],
+      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, photoPreviews, cubeWorldRoomIds: [ROOM],
       videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
   }
@@ -1005,9 +1007,11 @@ try {
   })
   await xrPage.unroute(photoListing)
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-photos.png') })
+  // The image's first pixels must come from the granted derivative endpoint.
   await xrPage.locator('.media-tile--photo').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
     /^Photo 1 of 2 · slideshow every 10s$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''))
+  await xrPage.waitForFunction(() => { const img = document.querySelector('#shared-media-image'); return img?.complete && img.naturalWidth > 0 && img.src.endsWith('/preview') })
   await xrPage.locator('#media-browser-next').click()
   await xrPage.waitForFunction(() => /^Photo 2 of 2/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&
     document.querySelector('#shared-media-image')?.complete)

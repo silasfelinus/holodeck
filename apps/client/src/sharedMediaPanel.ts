@@ -79,6 +79,9 @@ export class SharedMediaPanel {
   private fit = el<HTMLButtonElement>('cinema-fit')
   private zoom = el<HTMLButtonElement>('cinema-zoom')
   private fullscreen = el<HTMLButtonElement>('cinema-fullscreen')
+  private photoQuality = document.createElement('button')
+  private photoOriginal?: string
+  private photoPreview?: string
   private subtitleButton = el<HTMLButtonElement>('subtitles')
   private subtitles = new SubtitleTracks(this.video, path => this.get(path), () => this.controls())
   private cinemaStatus = el('cinema-status')
@@ -245,7 +248,23 @@ export class SharedMediaPanel {
       }
       this.mediaFailure('Media unavailable or unsupported')
     })
-    this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
+    this.image.addEventListener('error', () => {
+      if (!this.playback) return
+      if (this.photoOriginal && this.photoPreview && this.image.src === this.photoPreview) {
+        // An unsupported input codec or busy converter must not break playback.
+        this.image.src = this.photoOriginal; this.controls(); return
+      }
+      this.mediaFailure('Image unavailable')
+    })
+    this.photoQuality.type = 'button'
+    this.photoQuality.hidden = true
+    this.photoQuality.id = 'shared-media-photo-quality'
+    this.zoom.after(this.photoQuality)
+    this.photoQuality.addEventListener('click', () => {
+      if (!this.playback || !this.photoOriginal || !this.photoPreview) return
+      this.image.src = this.image.src === this.photoPreview ? this.photoOriginal : this.photoPreview
+      this.controls()
+    })
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
       if (this.privateAudio && this.audioEndListener?.()) return
@@ -459,6 +478,7 @@ export class SharedMediaPanel {
     this.subtitles.clear()
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
+    this.photoOriginal = this.photoPreview = undefined
     this.video.hidden = this.image.hidden = true
     this.cinema.checked = false; this.cinemaFit = 'contain'; this.cinemaZoom = 1
     if (document.fullscreenElement === this.video || document.fullscreenElement === this.image) void document.exitFullscreen().catch(() => {})
@@ -640,6 +660,8 @@ export class SharedMediaPanel {
     this.cinema.disabled = !visual
     this.fit.disabled = this.zoom.disabled = !visual || !this.cinema.checked
     this.fullscreen.disabled = !visual || !document.fullscreenEnabled
+    this.photoQuality.hidden = !visual || this.kindNow() !== 'image' || !this.photoPreview
+    this.photoQuality.textContent = this.image.src === this.photoPreview ? 'Original quality' : 'Screen preview'
     this.fit.textContent = 'Fit: ' + this.cinemaFit
     this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
     // Guarded: SubtitleTracks reports changes through controls() as it is set up.
@@ -749,7 +771,7 @@ export class SharedMediaPanel {
       }
       this.convertTried = !grant.convertible
       this.playback = playback; this.pending = false
-      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
+      if (kind === 'image') { this.showPhoto(grant) }
       else { this.video.hidden = false; this.video.src = grant.url; if (!audio) void this.subtitles.load(library, item) }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       // Music sounds from the jukebox. If the browser will not start the audio graph it stays plain stereo.
@@ -833,11 +855,18 @@ export class SharedMediaPanel {
         return
       }
       this.playback = playback; this.pending = false
-      this.image.hidden = false; this.image.src = grant.url
+      this.showPhoto(grant)
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private photo · no room invitation')
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
   }
+  private showPhoto(grant: { url: string; previewUrl?: string }) {
+    this.photoOriginal = grant.url
+    this.photoPreview = grant.previewUrl
+    this.image.hidden = false
+    this.image.src = grant.previewUrl ?? grant.url
+  }
+
   /** Shared slideshow step: drop the previous photo's grant and load the new one. */
   private showSharedPhoto(sessionId: string) {
     window.clearTimeout(this.renew); window.clearTimeout(this.slideTimer)
@@ -861,7 +890,7 @@ export class SharedMediaPanel {
         await playback.close().catch(() => {}); if (epoch === this.epoch) this.mediaFailure('Unsupported media codec'); return
       }
       this.playback = playback
-      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
+      if (kind === 'image') { this.showPhoto(grant) }
       else {
         this.video.hidden = false; this.video.src = grant.url
         if (kind === 'video' && this.state) void this.subtitles.load(this.state.item.libraryId, this.state.item.itemId)

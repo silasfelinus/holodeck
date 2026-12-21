@@ -436,3 +436,23 @@ publish uses `shelf:"Public Art", kind:"image", play:"art"` and
 `guest-media/Art/<id>.webp`, with its rights/source record. Use actual copies
 rather than symlinks, junctions, or hardlinks, and never point the guest drop
 at a private directory. A Classic genre label alone is not rights evidence.
+
+
+### Private photo derivatives
+
+With a provisioned persistent index, the room service stores generated JPEGs
+under its validated local index directory in `photo-previews-v1` (outside all
+library roots). Gallery tiles request a maximum 360px thumbnail, not original
+file ranges. Private and shared playback grants prefer a maximum 1600px preview;
+the cinema controls offer **Original quality** for an explicit full image.
+Unsupported conversion falls back to authorized original playback.
+
+The converter uses `HOLODECK_IMAGE_FFMPEG`, the configured video or desktop
+FFmpeg, or the host's existing `ffmpeg` on PATH. It has separate single-job
+thumbnail and preview lanes, fixed pixel and byte budgets, a 15-second encoder
+deadline and a 512 MiB / 4000-file derivative limit. It never changes original
+files. Every cache hit revalidates the source fingerprint and current viewer
+authorization; URLs alone do not grant access. Playback previews additionally
+require the existing cookie-authenticated grant and shared scope when applicable.
+A missing index or unavailable converter leaves thumbnails ungenerated rather
+than downloading the originals to make them in the browser.

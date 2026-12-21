@@ -268,6 +268,9 @@ export class PrivateMediaCatalog {
     return catalog
   }
 
+  /** Server-only, already validated outside all library roots. */
+  get photoCacheDirectory() { return this.#indexDir }
+
   /** Build enabled indexes in the background so the first browse is fast. */
   async prewarm(only?: string) {
     const ready = this.#roots.filter(root => root.enabled && root.classification === 'reviewed-general' && (only === undefined || root.id === only))
