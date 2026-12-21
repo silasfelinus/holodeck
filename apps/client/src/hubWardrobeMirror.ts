@@ -79,19 +79,23 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     slot.camera.freezeProjectionMatrix(slot.projection)
     return true
   }
-  // Each eye sees only its own glass face.
-  const eyeMasks = new Map<Camera, number>()
+  // Each eye sees only its own glass face. Only add the eye's bit when it is
+  // missing and take back only that bit: the stereo video screen saves and
+  // restores whole masks around the same camera, and a second whole-mask
+  // restore here would undo its restore and leave the room hidden.
+  const added = new Set<Camera>()
   const beforeEye = scene.onBeforeCameraRenderObservable.add(camera => {
     if (eyes.some(slot => slot.camera === camera)) return
-    eyeMasks.set(camera, camera.layerMask)
-    camera.layerMask |= camera.isRightCamera ? RIGHT_EYE_LAYER : LEFT_EYE_LAYER
+    const bit = camera.isRightCamera ? RIGHT_EYE_LAYER : LEFT_EYE_LAYER
+    if (camera.layerMask & bit) return
+    camera.layerMask |= bit
+    added.add(camera)
   })
   const afterEye = scene.onAfterCameraRenderObservable.add(camera => {
-    const mask = eyeMasks.get(camera)
-    if (mask === undefined) return
-    camera.layerMask = mask
-    eyeMasks.delete(camera)
+    if (!added.delete(camera)) return
+    camera.layerMask &= ~(camera.isRightCamera ? RIGHT_EYE_LAYER : LEFT_EYE_LAYER)
   })
+
   // A small sign above the glass says what selecting it does.
   const sign = MeshBuilder.CreatePlane('hub-wardrobe-sign', { width: 1.5, height: .28 }, scene)
   sign.position.copyFromFloats(position[0], position[1] + height / 2 + .27, position[2] - .08)
