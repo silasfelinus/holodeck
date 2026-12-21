@@ -1,11 +1,19 @@
 // Which Holodeck commit is running, so a headset test can be matched to main.
 // The private deployment reports both its served release and checkout.
-declare const __HOLODECK_COMMIT__: { sha: string; date: string }
+type Release = { sha: string; date: string; releaseId?: string }
+declare const __HOLODECK_COMMIT__: Release
 export type BuildInfo = { sha: string; date: string; stale: boolean; note: string }
 
-export function describeBuild(started: { sha: string; date: string }, checkout?: { sha?: unknown; date?: unknown }, bundled = false): BuildInfo {
+export function describeBuild(started: Release, checkout?: { sha?: unknown; date?: unknown }, bundled = false, served?: { sha?: unknown; releaseId?: unknown }): BuildInfo {
   const live = typeof checkout?.sha === 'string' && /^[0-9a-f]{7,40}$/.test(checkout.sha) ? checkout.sha : undefined
   const date = typeof checkout?.date === 'string' ? checkout.date : started.date
+  if (bundled && typeof served?.sha === 'string' && /^[0-9a-f]{7,40}$/.test(served.sha)) {
+    if (live && served.sha !== live)
+      return { ...started, stale: true, note: 'build ' + started.sha + ' · server serving ' + served.sha + ', checkout ' + live + ' differs; rerun holodeck-up on host' }
+    if (started.sha !== 'unknown' && (started.sha !== served.sha ||
+      (typeof served.releaseId === 'string' && started.releaseId !== served.releaseId)))
+      return { ...started, stale: true, note: 'build ' + started.sha + ' · newer client available, reload this page' }
+  }
   if (!live) return { sha: started.sha, date: started.date, stale: false, note: 'build ' + started.sha }
   const stale = started.sha !== 'unknown' && live !== started.sha
   if (bundled) return { ...started, stale, note: 'build ' + started.sha + (stale ? ' · checkout ' + live + ' differs, rerun holodeck-up' : '') }
@@ -20,7 +28,7 @@ export async function loadBuild(fetcher: typeof fetch = fetch): Promise<BuildInf
     const res = await fetcher('/holodeck-build.json', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000) })
     if (res.ok && (res.headers.get('Content-Type') ?? '').includes('json')) {
       const info = await res.json()
-      return describeBuild(started, info.checkout, info.bundled === true)
+      return describeBuild(started, info.checkout, info.bundled === true, info.started)
     }
   } catch {}
   return describeBuild(started)
