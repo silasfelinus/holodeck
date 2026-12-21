@@ -40,6 +40,7 @@ export function serviceOrigin(value: string): string {
 
 export class RoomConnection {
   private socket?: WebSocket
+  private desktopTold?: WebSocket
   private timer?: number
   private abort?: AbortController
   private generation = 0
@@ -71,10 +72,15 @@ export class RoomConnection {
   readonly companionChat = new CompanionChatClient(() => this.accountScope())
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
   onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
-  /** Ask the room service to keep this page told about the virtual PC desktop. */
+  /**
+   * Ask the room service to keep this page told about the virtual PC desktop.
+   * Once told, this socket stays told: asking again on every scene revision
+   * kept it busy, and the player's next move could be answered "try again".
+   */
   watchDesktop() {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    if (this.desktopTold === ws) return true
     ws.send(JSON.stringify({ type: 'desktop-watch' }))
     return true
   }
@@ -642,6 +648,7 @@ export class RoomConnection {
           if (data.type === 'desktop-share') {
             const notice = parseDesktopShare(data)
             if (!this.revision || notice.roomId !== credentials.room) throw new Error('Cross-room desktop notice')
+            this.desktopTold = ws
             this.onDesktopShare(notice)
             return
           }
