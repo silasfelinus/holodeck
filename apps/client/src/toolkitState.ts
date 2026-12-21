@@ -35,7 +35,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -277,6 +277,17 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
     if (inside(32, 455, 272, 38)) return 'avatar-subject'
+    if (inside(322, 465, 410, 38)) return 'avatar-pieces'
+    return null
+  }
+  if (page === 'avatar-pieces') {
+    if (inside(32, 212, 344, 66)) return 'avatar-piece-top'
+    if (inside(392, 212, 344, 66)) return 'avatar-piece-bottom'
+    if (inside(32, 294, 344, 66)) return 'avatar-piece-footwear'
+    if (inside(392, 294, 344, 66)) return 'avatar-piece-headwear'
+    if (inside(32, 435, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 435, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 435, 224, 48)) return 'avatar-save'
     return null
   }
   if (page === 'sky') {
@@ -579,5 +590,3 @@ export class Toolkit {
     this.snapAngle = this.snapAngle === 15 ? 30 : this.snapAngle === 30 ? 45 : 15
   }
 }
-
-

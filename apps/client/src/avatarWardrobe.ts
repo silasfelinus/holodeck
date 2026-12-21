@@ -1,3 +1,4 @@
+import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { AvatarDraft } from './avatarDraft.ts'
 import { AvatarClientError } from './avatarAccountClient.ts'
 import { parseAvatarAccount, parseAvatarUpdate } from '../../../packages/scene-protocol/player-appearance.ts'
@@ -69,9 +70,9 @@ export class BrowserAvatarStore {
 }
 
 export type WardrobeMode = 'browser' | 'account' | 'connecting'
-export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}`
+export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}`
 export function isAvatarAction(action: unknown): action is AvatarAction {
-  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves))$/.test(action)
+  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear))$/.test(action)
 }
 
 export class AvatarWardrobe {
@@ -162,7 +163,8 @@ export class AvatarWardrobe {
   }
   choose(index: number) {
     const preset = this.presets()[index]
-    if (this.mode === 'connecting' || !preset || !this.draft.edit(preset.appearance)) return
+    const pieces = this.current().appearance?.pieces
+    if (this.mode === 'connecting' || !preset || !this.draft.edit(pieces ? { ...preset.appearance, pieces } : preset.appearance)) return
     this.preset = index
     this.status = ''
     this.changed()
@@ -171,6 +173,14 @@ export class AvatarWardrobe {
     const current = this.current()
     if (!current.ready || !current.appearance || !AVATAR_COLORS.includes(channel)) return
     if (this.draft.edit({ ...current.appearance, [channel]: value })) { this.status = ''; this.changed() }
+  }
+  cyclePiece(slot: StarterSlot) {
+    const view = this.current()
+    if (!view.ready || !view.appearance || view.subject === 'me' || !Object.hasOwn(STARTER_COSTUME, slot)) return
+    const pieces = view.appearance.pieces ?? DEFAULT_STARTER_PIECES
+    const options: readonly string[] = STARTER_COSTUME[slot]
+    const next = options[(options.indexOf(pieces[slot]) + 1) % options.length]!
+    if (this.draft.edit({ ...view.appearance, pieces: { ...pieces, [slot]: next } })) { this.status = ''; this.changed() }
   }
   activate(action: AvatarAction) {
     if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
@@ -181,6 +191,7 @@ export class AvatarWardrobe {
     else if (action === 'avatar-load') void this.load()
     else if (action === 'avatar-save') void this.save()
     else if (action === 'avatar-cancel') { if (this.mode !== 'connecting' && this.draft.cancel()) { this.status = ''; this.changed() } }
+    else if (action.startsWith('avatar-piece-')) this.cyclePiece(action.slice(13) as StarterSlot)
     else if (action.startsWith('avatar-color-')) {
       const channel = action.slice(13) as AvatarColor
       if (!AVATAR_COLORS.includes(channel)) return
