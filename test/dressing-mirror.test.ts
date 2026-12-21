@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bodyForViewer, followViewer, magnifyMatrix, mirrorRefresh, mirrorRenderRate, MIRROR_MAGNIFY, WARDROBE_MIRROR } from '../apps/client/src/hubWardrobeLayout.ts'
+import { bodyForViewer, followViewer, glassCamera, mirrorRefresh, WARDROBE_MIRROR } from '../apps/client/src/hubWardrobeLayout.ts'
 import type { Follow } from '../apps/client/src/hubWardrobeLayout.ts'
 import { HUB_SPAWN } from '../apps/client/src/launchHubLayout.ts'
 
@@ -30,26 +30,17 @@ test('the mirror redraws every frame up close, less across the hall, never behin
   assert.equal(mirrorRefresh([x, y, z - 12], [0, 0, 1]), 0)
 })
 
-test('far off, the reflection always redraws from the same eye; up close each eye draws its own', () => {
-  assert.equal(mirrorRenderRate(0, 2), 0)
-  assert.equal(mirrorRenderRate(1, 2), 1, 'every eye, every frame')
-  // Babylon counts each eye as a turn: an even count keeps the same eye.
-  assert.equal(mirrorRenderRate(3, 2) % 2, 0)
-  assert.equal(mirrorRenderRate(3, 2), 6)
-  assert.equal(mirrorRenderRate(3, 1), 3, 'flat mode has one view')
-})
-
-test('the magnifying glass grows the reflection about your own line of sight, not where you look', () => {
-  const m = magnifyMatrix(1, 1.6, 1.25)
-  const apply = (p: [number, number, number]) => [
-    p[0] * m[0]! + p[1] * m[4]! + p[2] * m[8]! + m[12]!,
-    p[0] * m[1]! + p[1] * m[5]! + p[2] * m[9]! + m[13]!,
-    p[0] * m[2]! + p[1] * m[6]! + p[2] * m[10]! + m[14]!,
-  ]
-  // A point on your eye line stays put; one beside it moves out by a quarter; depth is unchanged.
-  const still = apply([1, 1.6, 7]); close(still[0]!, 1); close(still[1]!, 1.6); close(still[2]!, 7)
-  const beside = apply([1.4, 1.2, 3]); close(beside[0]!, 1.5); close(beside[1]!, 1.1); close(beside[2]!, 3)
-  assert.ok(MIRROR_MAGNIFY > 1 && MIRROR_MAGNIFY <= 1.35, 'some magnification, not a lot')
+test('the glass picture comes from a fixed camera at the glass, looking out at you', () => {
+  const shot = glassCamera()
+  const [x, , z] = WARDROBE_MIRROR.position
+  close(shot.position[0], x)
+  assert.ok(shot.position[2] < z - .08, 'in front of the glass, not behind it')
+  assert.ok(shot.target[2] < shot.position[2], 'facing into the room, toward the viewer')
+  assert.ok(shot.position[1] > 1.3 && shot.position[1] < 1.7, 'about eye height')
+  // Head to knee of someone 1.5 m away fits the picture.
+  const seen = 2 * 1.5 * Math.tan(shot.fov / 2)
+  assert.ok(seen > 1.2 && seen < 2, 'covers ' + seen.toFixed(2) + ' m at 1.5 m')
+  assert.deepEqual(glassCamera(), shot, 'the camera never moves')
 })
 
 test('your reflection settles: leaning in does not resize it, and the body turns after the head', () => {

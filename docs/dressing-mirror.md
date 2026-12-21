@@ -1,35 +1,45 @@
-# Dressing mirror: steady, magnified, and moving with you
+# Dressing mirror: a picture that looks like a mirror
 
-Owner feedback from a Quest test on 2026-12-21: the hub's dressing mirror was
-"really funky, like wobbly", needed "some magnification, not a lot, but
-enough", and showed your body with its arms limp at its sides. The mirror is
-still Babylon's `MirrorTexture` on the glass (see
-[player-avatar-account.md](player-avatar-account.md)); these are the changes.
+Owner feedback from Quest tests on 2026-12-21: the hub's dressing mirror was
+"really funky, like wobbly", the body in it had its arms limp at its sides,
+and a magnifier added the same morning made the glass "even more funky".
+Owner direction the same day: make it act "like a mirror looks", not "like a
+mirror acts".
 
-- **One eye's picture per eye.** Babylon redraws a reflection once per eye
-  turn. Across the hall the mirror redrew every third turn, so the picture
-  alternated between the left and right eyes' views and shimmered. Up close
-  each eye still draws its own reflection every frame; further off the redraw
-  rate is a whole number of frames times the eye count, so it always comes
-  from the same eye (`mirrorRenderRate`). No extra drawing.
-- **Your body settles.** The reflected body used to resize with your head
-  height every frame (leaning in to look made it shrink) and turned its whole
-  body with every glance. Its size now settles over a few seconds, the body
-  turns after the head, and the head bone takes up the difference up to a
-  neck's worth (`followViewer`). Its eyes still meet yours.
-- **Gentle magnification.** The reflected world is stretched sideways by 1.25
-  about the line from the drawing eye straight into the glass
-  (`magnifyMatrix`, applied after Babylon's mirror view). Because it is fixed
-  to that line and not to where you look, turning your head does not slide the
-  image, and each eye's line gives the reflection a closer, magnified feel
-  like a make-up mirror. Edges of the room fall outside the glass a little
-  sooner. `MIRROR_MAGNIFY` sets the amount.
+## What the glass shows now
+
+- **A picture, not a reflection.** A fixed camera at the glass looks out into
+  the hub (`glassCamera`: about eye height, a 54° view that shows a person a
+  metre or two away from head to knee) and draws into a 512×768 texture shown
+  unlit on the glass, flipped left to right so your raised right hand appears
+  on the right, as in a mirror. It is a scene-level render target, drawn once
+  a frame before both eyes, so both eyes see the same flat picture. It does
+  not change with where your head is, so nothing in it can swim. Up close it
+  redraws every frame, across the hall every third frame, and not at all from
+  behind, beyond 9 m or facing away (`mirrorRefresh`).
+- **No magnifier.** Removed.
+- **Your body settles.** Its size settles over a few seconds instead of
+  following your head height every frame, and the body turns after the head,
+  the head bone taking up to a neck's worth of the difference
+  (`followViewer`). Its eyes still sit where yours are.
 - **Arms that follow your gloves.** In VR the body's arms bend so each wrist
-  meets your glove's cuff (`rigReach.ts`). Your real gloves are what the glass
-  shows at the ends of your arms, so the rig's own glove shapes are hidden in
-  the reflection while your hands are tracked. Flat mode keeps the arms at
-  rest.
+  meets your glove's cuff (`rigReach.ts`). Your real gloves appear at the ends
+  of the arms, so the rig's own glove shapes are hidden while your hands are
+  tracked. Flat mode keeps the arms at rest.
 
-Unit tests cover the redraw rate, the magnification matrix, the settling body
-and the arm reach. The look and comfort on a real Quest, and the frame rate
-with two eye draws up close, are unverified.
+## Why the true reflection wobbled
+
+A true mirror in VR has to be drawn separately for each eye from that eye's
+own position, then laid over the glass in that eye's screen space. Any
+mismatch between the picture an eye gets and where that eye actually is (an
+eye seeing the other eye's picture, a picture from a frame earlier, or a
+transform added on top) shows as the image sliding against the frame as you
+move: wobble. The first version redrew every third eye turn across the hall,
+so the eyes alternated pictures. The magnifier stretched each eye's picture
+about that eye's own line into the glass, so every small head movement moved
+the stretch centre and the two eyes disagreed even more. A fixed camera
+avoids the whole class of problem; the cost is that the glass has no depth and
+does not change angle as you walk past it.
+
+Unit tests cover the camera placement, the settling body and the arm reach.
+Not yet tried on a physical Quest.
