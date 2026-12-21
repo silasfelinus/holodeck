@@ -9,7 +9,7 @@ import {
 } from '@babylonjs/core'
 import type { PickingInfo, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
-import { HUB, HUB_DESTINATIONS, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
+import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubAccent, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
 import { spaceLayout } from './spaceLayout'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
@@ -40,6 +40,60 @@ function signTexture(scene: Scene, name: string, title: string, detail: string, 
   ctx.fillStyle = accent
   ctx.font = '46px sans-serif'
   ctx.fillText(detail, 512, 192, 980)
+  texture.update(true)
+  return texture
+}
+
+/** The gallery gate's one picture: a night sky with an arc of lit screens, and the sign in its own band above the beam. */
+function gateTexture(scene: Scene, portal: HubPortal) {
+  const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0])
+  const px = width / portal.membraneSize[0]
+  const texture = new DynamicTexture('hub-gate', { width, height }, scene, true)
+  const ctx = texture.getContext() as CanvasRenderingContext2D
+  const signHeight = Math.round((HUB_GATE.height - HUB.doorHeight) * px)
+  const sky = ctx.createLinearGradient(0, signHeight, 0, height)
+  for (const [at, color] of [[0, '#0b1030'], [0.45, '#3a2470'], [0.7, '#7a3f8f'], [1, '#14203f']] as const) sky.addColorStop(at, color)
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, width, height)
+  // Fixed positions, the same for everyone.
+  const spread = (n: number) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x) }
+  ctx.fillStyle = '#ffffff'
+  for (let i = 0; i < 150; i++) {
+    ctx.globalAlpha = 0.25 + 0.7 * spread(i + 0.3)
+    const size = 1 + 2.5 * spread(i + 0.6)
+    ctx.fillRect(spread(i) * width, signHeight + spread(i + 0.9) * (height - signHeight), size, size)
+  }
+  ctx.globalAlpha = 1
+  const pictures = ['#46bfbd', '#ff7a59', '#4f9dff', '#ffd23f', '#ff5fa2', '#9b6bff', '#5fd35f']
+  const middle = signHeight + (height - signHeight) * 0.5
+  const frame = (x: number, y: number, w: number, color: string) => {
+    const h = w * 9 / 16
+    ctx.fillStyle = '#ffdca3'
+    ctx.fillRect(x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8)
+    const picture = ctx.createLinearGradient(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+    picture.addColorStop(0, color); picture.addColorStop(1, '#0b1424')
+    ctx.fillStyle = picture
+    ctx.fillRect(x - w / 2, y - h / 2, w, h)
+  }
+  for (let ring = 0; ring < 2; ring++) {
+    const count = ring ? 12 : 8
+    for (let i = 0; i < count; i++) {
+      const t = (i + ring / 2) * 2 * Math.PI / count, r = ring ? 0.415 : 0.27
+      frame(width / 2 + Math.cos(t) * r * width, middle + Math.sin(t) * r * width * 1.22, ring ? 78 : 100, pictures[(i * 3 + ring) % pictures.length]!)
+    }
+  }
+  frame(width / 2, middle, 215, '#ffb27a')
+  ctx.fillStyle = '#0b1424'
+  ctx.fillRect(0, 0, width, signHeight)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const signMiddle = (HUB_GATE.height - portal.sign[1]) * px
+  ctx.fillStyle = '#f4f7fb'
+  ctx.font = 'bold 86px sans-serif'
+  ctx.fillText(portal.destination.label, width / 2, signMiddle - 28, width - 44)
+  ctx.fillStyle = portal.destination.accent
+  ctx.font = '40px sans-serif'
+  ctx.fillText(portal.destination.detail, width / 2, signMiddle + 52, width - 44)
   texture.update(true)
   return texture
 }
@@ -129,7 +183,7 @@ export class LaunchHub {
     for (const portal of layout.portals) {
       const d = portal.destination
       // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
-      const open = d.mode === 'room' || d.mode === 'flat'
+      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery'
       // A room that is part of this space has an open doorway: only its sign.
       if (HUB_WALK_IN.has(d.id)) { this.addSign(portal); continue }
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)
@@ -139,13 +193,15 @@ export class LaunchHub {
       glow.disableLighting = true
       glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.38 : 0.18)
       glow.diffuseColor = Color3.Black()
+      if (portal.freestanding) { glow.emissiveColor = Color3.Black(); glow.emissiveTexture = gateTexture(scene, portal) }
       membrane.material = glow
       membrane.isPickable = true
       membrane.checkCollisions = true
       this.meshes.push(membrane)
       this.membranes.set(membrane, portal)
 
-      this.addSign(portal)
+      // The gate's sign is part of its picture.
+      if (!portal.freestanding) this.addSign(portal)
     }
 
     // A guest can open public shelves without joining a private room.
@@ -193,7 +249,7 @@ export class LaunchHub {
       const sphere = MeshBuilder.CreateSphere('hub-orbit-' + marker.destination, { diameter: 0.22, segments: 8 }, scene)
       sphere.position.set(marker.position[0] - HUB.center[0], 0, marker.position[2] - HUB.center[2])
       sphere.parent = this.orbit
-      sphere.material = surface(('accent-' + marker.destination) as HubMaterial)
+      sphere.material = surface(hubAccent(marker.destination))
       sphere.isPickable = false
       this.orbiters.push(sphere)
       this.meshes.push(sphere)
