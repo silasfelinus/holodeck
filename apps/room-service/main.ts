@@ -8,6 +8,7 @@ import { localStreamConverter } from './video-stream.ts'
 import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
 import { fixedDesktopInput, windowsDesktopInput } from './desktop-input.ts'
 import { SteamShelf, windowsSteamHost } from './steam.ts'
+import { VaultShelf } from './vault.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -50,6 +51,15 @@ function steamShelf() {
   if (dir && !/^[A-Za-z]:\\/.test(dir)) throw new Error('HOLODECK_STEAM_DIR must be a full Windows path')
   return new SteamShelf(windowsSteamHost({ steamDir: dir || undefined }))
 }
+// Unreal vault list on the tablet: off unless the operator names the vault
+// workspace (holodeck-up --vault D:\holodeck-work), where the asset-intake
+// inventory, the converter's state and its request queue live.
+function vaultShelf() {
+  const workspace = process.env.HOLODECK_VAULT_WORKSPACE
+  if (!workspace) return undefined
+  if (!/^([A-Za-z]:\\|\/)/.test(workspace)) throw new Error('HOLODECK_VAULT_WORKSPACE must be a full path')
+  return new VaultShelf(workspace)
+}
 // Use a configured local executable or the host's existing FFmpeg, never a
 // remote conversion service. The catalog validates the private cache root.
 const photoPreviews = media?.photoCacheDirectory
@@ -70,6 +80,7 @@ const service = createRoomService({
   defaultRoomViewers: await defaultRoomViewers(process.env.HOLODECK_MEDIA_CONFIG),
   desktop,
   steam: steamShelf(),
+  vault: vaultShelf(),
   desktopOrigins: (process.env.HOLODECK_DESKTOP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })

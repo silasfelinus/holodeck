@@ -11,6 +11,7 @@ import { WebSocket } from 'ws'
 import { kindRobotsAdapter } from '../../../packages/kr-adapter/index.ts'
 import { createRoomService } from '../service.ts'
 import { SteamShelf } from '../steam.ts'
+import { VaultShelf } from '../vault.ts'
 import type { SteamFiles, SteamHost } from '../steam.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 
@@ -1385,4 +1386,58 @@ test('Steam library: admin-only from the desktop origins, and a game starts only
     assert.deepEqual(await (await post('steam-status', 1)).json(), { running: null, launching: null })
     assert.deepEqual(calls, ['launch 620', 'quit portal true', 'launch 620'])
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+
+test('Unreal vault: admin room members list packs not imported yet and queue one by id only', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-vault-'))
+  const calls: string[][] = []
+  const rows = [
+    { id: 'aaaaaaaaaaaaaaaa', name: 'Musical Instruments-1a2b3c4d', root: 'fab', accountingState: 'needs-unreal', queued: false, status: 'pending', delivered: 0, reason: null },
+    { id: 'bbbbbbbbbbbbbbbb', name: 'Abandoned Hospital-0f0f0f0f', root: 'fab', accountingState: 'needs-unreal', queued: true, status: 'done', delivered: 43, reason: null },
+    { id: 'cccccccccccccccc', name: 'POLYGON - Town', root: 'fab', accountingState: 'needs-unreal', queued: false, status: 'held', delivered: 0, reason: 'pack-own-licence-unreviewed' },
+  ]
+  const vault = new VaultShelf('D:\\holodeck-work', async args => {
+    calls.push(args)
+    if (args[0] === 'queue') { rows[0]!.queued = true; return '{}' }
+    return JSON.stringify(rows)
+  })
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 100, vault })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const post = (path: string, actor: number, body: unknown) => fetch(base + '/rooms/' + ROOM + '/' + path, { method: 'POST',
+    headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  try {
+    assert.equal((await fetch(base + '/rooms', { method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(1), 'Content-Type': 'application/json' }, body: JSON.stringify(draft()) })).status, 201)
+    assert.equal((await post('vault-list', 2, { fresh: false })).status, 403)
+    assert.equal((await post('vault-list', 4, { fresh: false })).status, 403)
+    assert.equal((await post('vault-list', 1, { path: 'C:\\' })).status, 400)
+    const listed = await (await post('vault-list', 1, { fresh: false })).json()
+    assert.deepEqual(calls[0], ['list', 'latest', 'D:\\holodeck-work'])
+    assert.equal(listed.total, 3); assert.equal(listed.imported, 1)
+    assert.equal(JSON.stringify(listed).includes('holodeck-work'), false, 'no host paths reach the client')
+    const music = listed.packs.find((p: any) => p.id === 'aaaaaaaaaaaaaaaa')
+    assert.equal(music.canQueue, true); assert.equal(music.label, 'Not imported yet')
+    assert.equal(listed.packs.find((p: any) => p.id === 'cccccccccccccccc').canQueue, false)
+    // Only a listed, eligible id; never a path or an unknown pack.
+    assert.equal((await post('vault-queue', 1, { packId: '..\\x' })).status, 400)
+    assert.equal((await post('vault-queue', 1, { packId: 'dddddddddddddddd' })).status, 409)
+    assert.equal((await post('vault-queue', 1, { packId: 'cccccccccccccccc' })).status, 409)
+    assert.equal((await post('vault-queue', 2, { packId: 'aaaaaaaaaaaaaaaa' })).status, 403)
+    const queued = await (await post('vault-queue', 1, { packId: 'aaaaaaaaaaaaaaaa' })).json()
+    assert.deepEqual(calls.find(c => c[0] === 'queue'), ['queue', 'latest', 'D:\\holodeck-work', 'aaaaaaaaaaaaaaaa'])
+    assert.equal(queued.packs.find((p: any) => p.id === 'aaaaaaaaaaaaaaaa').label, 'Queued: imports when the PC is free')
+    assert.equal(queued.queued, 1)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('Unreal vault: off unless the host names its workspace', async () => {
+  const run = await launch(await mkdtemp(join(tmpdir(), 'holodeck-vault-off-')))
+  try {
+    assert.equal((await fetch(run.base + '/rooms', { method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(1), 'Content-Type': 'application/json' }, body: JSON.stringify(draft()) })).status, 201)
+    const response = await fetch(run.base + '/rooms/' + ROOM + '/vault-list', { method: 'POST',
+      headers: { Origin: origin, Authorization: 'Bearer ' + identity(1), 'Content-Type': 'application/json' }, body: JSON.stringify({ fresh: false }) })
+    assert.equal(response.status, 404)
+  } finally { await run.service.close() }
 })

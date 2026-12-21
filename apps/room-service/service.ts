@@ -48,6 +48,8 @@ import type { DesktopConnection, DesktopHost } from './desktop.ts'
 import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
 import type { SteamShelf } from './steam.ts'
+import type { VaultShelf } from './vault.ts'
+import { parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
 import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest } from '../../packages/scene-protocol/steam.ts'
 
 const LIMIT = 1024 * 1024
@@ -78,6 +80,8 @@ type Options = {
   desktopGraceMs?: number
   // Steam library (t-097): games installed on this host, played through the desktop.
   steam?: SteamShelf
+  // Unreal vault (tablet list of packs not in Holodeck yet): admin-only host metadata.
+  vault?: VaultShelf
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
@@ -183,6 +187,7 @@ export function createRoomService(options: Options) {
   // Steam rides the desktop: same origins, same admin, and nothing without it.
   const steam = desktop ? options.steam : undefined
   let steamRequests = 0
+  let vaultRequests = 0
   function desktopNotice(peer: Peer): DesktopShareNotice {
     const roomId = peer.session!.roomId
     const available = !!desktop && desktopOrigins.has(peer.origin)
@@ -907,7 +912,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -964,6 +969,32 @@ export function createRoomService(options: Options) {
             }
           }
         } finally { steamRequests-- }
+        return
+      }
+      if (match![2] === 'vault-list' || match![2] === 'vault-queue') {
+        // Unreal vault: licensed private material, so only a freshly confirmed
+        // Kind Robots admin who is a member of this room sees or queues it.
+        if (!options.vault) fail('not-found', 'The Unreal vault is not switched on at this PC')
+        const fresh = await authenticate(bearer)
+        if (fresh.id !== actor.id || !actor.admin || !fresh.admin) fail('forbidden', 'Admin required')
+        await store(session).read(roomId, actor.id)
+        if (vaultRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+        vaultRequests++
+        try {
+          if (match![2] === 'vault-list') {
+            const { fresh: again } = exact(body, ['fresh'])
+            if (typeof again !== 'boolean') fail('invalid', 'Invalid vault request')
+            respond(res, 200, await options.vault!.list(again))
+          } else {
+            const { packId } = (() => { try { return parseVaultQueueRequest(body) } catch { return fail('invalid', 'Invalid pack') } })()
+            try { respond(res, 200, await options.vault!.queue(packId)) }
+            catch (error) { if ((error as { code?: string }).code === 'not-eligible') fail('conflict', 'Pack cannot be queued'); throw error }
+          }
+        } catch (error) {
+          if (error instanceof SceneError) throw error
+          console.warn('Vault request failed:', error instanceof Error ? error.message : error)
+          fail('unavailable', 'Vault unavailable')
+        } finally { vaultRequests-- }
         return
       }
       if (match![2] === 'character-identity') {
