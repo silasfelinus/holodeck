@@ -9,7 +9,9 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
-import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
+import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint, galleryPoint } from '../src/spaceLayout.ts'
+import { BOARD, BOARD_BUTTONS } from '../src/galleryBoardLayout.ts'
+import { DREAM_BOARD, DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -502,7 +504,16 @@ try {
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
   // A hundred screens from the desktop panel, then back to the default.
-  await page.locator('#gallery-panel > summary').click()
+  // Clicking a screen opens the panel on that screen, with its frame lit; it takes a program of its own and gives it back.
+  const [screenX, screenY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
+  await canvas.click({ position: { x: screenX, y: screenY } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryOutlined === 'giant-0', undefined, { timeout: 10000 })
+  assert.equal(await page.locator('#gallery-screen').inputValue(), 'giant-0')
+  await page.locator('#gallery-screen-own').click()
+  assert.match(await page.locator('#gallery-screen-status').textContent(), /^Its own program/)
+  assert.match(await page.evaluate(() => localStorage.getItem('holodeck:gallery-config')), /"only-giant-0"/)
+  await page.locator('#gallery-screen-follow').click()
+  assert.match(await page.locator('#gallery-screen-status').textContent(), /^Follows Giant screens/)
   for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {
@@ -2119,6 +2130,37 @@ try {
     left.updateAxes('thumbstick', 0, 0)
   })
   assert.deepEqual(await quest3Pose(), still, 'with flight off the stick leaves the visitor where they are')
+  // Point at a screen and pull the trigger: the tablet comes up on that screen's controls. The board answers one press once.
+  const quest3Point = async target => {
+    await quest3Page.evaluate(async target => {
+      const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, d = document.querySelector('#world').dataset
+      const right = device.controllers.right
+      const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+      right.position.set(device.position.x, device.position.y, device.position.z)
+      // Babylon's left-handed scene to the emulator's right-handed space.
+      const x = target[0] - Number(d.xrPoseX), y = target[1] - Number(d.xrPoseY), z = target[2] - Number(d.xrPoseZ)
+      const yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z))
+      right.quaternion.set(Math.cos(yaw / 2) * Math.sin(pitch / 2), Math.sin(yaw / 2) * Math.cos(pitch / 2), -Math.sin(yaw / 2) * Math.sin(pitch / 2), Math.cos(yaw / 2) * Math.cos(pitch / 2))
+      await frames(3)
+      right.updateButtonValue('trigger', 1); await frames(3)
+      right.updateButtonValue('trigger', 0); await frames(3)
+    }, target)
+  }
+  const quest3Becomes = (name, value) => quest3Page.waitForFunction(([name, value]) => document.querySelector('#world')?.dataset[name] === value, [name, value], { timeout: 15000 })
+    .catch(async () => assert.fail('Headset gallery: ' + name + ' is not ' + value + ', ' + JSON.stringify(await quest3Page.evaluate(() => ({ ...document.querySelector('#world').dataset })))))
+  await quest3Point(galleryPoint([0, DREAM_EYE + 0.5, 7]))
+  await quest3Becomes('galleryTabletScreen', 'giant-0')
+  assert.equal(await quest3World.getAttribute('data-gallery-tablet-page'), 'screen')
+  await quest3Becomes('xrTool', 'tablet')
+  await quest3Becomes('galleryOutlined', 'giant-0')
+  const flightButton = BOARD_BUTTONS['floating-dreamscape'].find(b => b.action === 'flight')
+  const across = ((flightButton.x + flightButton.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], along = (0.5 - (flightButton.y + flightButton.height / 2) / BOARD.height) * BOARD.metres[1]
+  const [boardX, boardY, boardZ] = DREAM_BOARD.position
+  const onFlight = galleryPoint([boardX + across, boardY + along * Math.cos(DREAM_BOARD.tilt), boardZ + along * Math.sin(DREAM_BOARD.tilt)])
+  await quest3Point(onFlight)
+  await quest3Becomes('galleryMovement', 'fly')
+  await quest3Point(onFlight)
+  await quest3Becomes('galleryMovement', 'still')
   await quest3Click('#gallery-spot'); await quest3Click('#gallery-spot')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPerch === 'high', undefined, { timeout: 10000 })
   await quest3Height(eyes + 1.4)
@@ -2127,7 +2169,7 @@ try {
   await quest3Click('#gallery-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
-  console.log('PASS emulated Quest 3 enters by the hub gate, stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
+  console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
   assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')

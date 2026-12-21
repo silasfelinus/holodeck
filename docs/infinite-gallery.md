@@ -4,8 +4,8 @@ Conductor holodeck t-032, owner roadmap of 2026-12-21. The Infinite
 Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
 One screen system and one configuration format serve every layout. Two are
 built: the **Wall of Wonders** (Phase 1) and the floorless **Floating
-Dreamscape** with three environments (Phase 2). The Infinite Museum is next to
-come.
+Dreamscape** with three environments (Phase 2). The **gallery tablet** runs all
+of it from the headset (Phase 4). The Infinite Museum is next to come.
 
 ## Getting there
 
@@ -23,7 +23,7 @@ There are also shortcuts, and ways back:
 - **Flat page:** the **Infinite Gallery** button in the dock (it reads
   **Back to the hub** while you are there).
 - **Headset:** the tablet's **Comfort** page, bottom row: **Infinite Gallery ▸**
-  or **Back to the hub**.
+  or **Back to the hub**, with **Gallery controls ▸** beside it.
 - **In the gallery:** the glowing arch behind the arrival spot, or **Back to the
   hub** on the lectern board.
 
@@ -53,6 +53,12 @@ a version 1 wall is upgraded as it is read and opens as it was), strictly parsed
   until the folder is used up), or one video on every screen of a synchronized
   group; fixed picture or video; off. Pause, next and reshuffle per group or for
   all.
+- **One screen:** any screen can have a program of its own, and go back to its
+  group. It is a group that names just that screen (`only-small-3`), so nothing
+  new is stored. Changing one screen never changes what the others show, and a
+  screen that only had its sound changed carries on with the same picture or
+  video. *Keep this one* turns what a screen shows now into its fixed picture
+  or video. Up to 48 groups in all, so each of the default 36 can be separate.
 - **Audio:** video starts muted. With *one group heard at a time* on (the
   default), unmuting a group mutes the others.
 - **Video budget:** live decoders are the scarce resource. The plan
@@ -144,30 +150,56 @@ Everything comes through the existing authorized catalog, with no second index:
   device's mature-media switch.
 - Phase 1 viewing is private to you; nothing is sent to the room.
 
-## Saved walls
+## Saved setups
 
 Authenticated HTTPS GET/POST `/media/gallery-configs` stores up to 12 named
 configurations per account beside the gallery foldersets: atomic, revisioned
-(a stale save gets 409 and the panel refreshes the list), 192 KiB at most. Every
+(a stale save gets 409 and the list is refreshed), 768 KiB at most. Every
 load and save rechecks each folder and fixed item through the catalog; a wall
 that refers to anything you can no longer open is hidden whole, name included,
-and kept on later saves. The wall you are looking at is also kept in this
-browser (`holodeck:gallery-config`) so it comes back as you left it.
+and kept on later saves. That includes a picture a screen was told to keep: if the
+file is deleted, the setup is hidden until it is back.
+
+The wall you are looking at is also kept in this browser
+(`holodeck:gallery-config`) so it comes back as you left it, along with which
+setup it came from (`holodeck:gallery-setup`), so the tablet and the panel can say
+that it has changed and save it again under its own name. Opening a setup can be
+undone. The video budget belongs to the device: a setup saved at the desk opens
+on a headset with the headset's budget. Folder names are looked up when needed
+and never stored.
 
 ## Controls
 
 - **Flat page:** the **Infinite Gallery** panel: layout and surroundings, screens
-  per tier and shapes, the chosen layout's own settings, groups (screens, program, folders browsed from your
+  per tier and shapes, the chosen layout's own settings, one screen (click it in the
+  gallery and the panel opens on it), groups (screens, program, folders browsed from your
   libraries, timing, sync, mute, volume), the video budget and sound focus,
-  saved walls (save under a name to create or overwrite, load, delete) and a
+  saved setups (save, save as, load, undo, rename, delete) and a
   diagnostics line: placed screens, live and wanted videos, texture memory
   estimate, frame rate and how the arrangement was built.
-- **Headset:** the lectern board at the viewing spot: 16 / 36 / 64 / 100 screens,
+- **Headset, any screen:** point at it and pull the trigger. Its frame lights and
+  the tablet comes up on its controls, whether or not it was in hand.
+- **Headset, the gallery tablet** (`galleryTablet.ts`, drawn by
+  `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
+  the gallery, and **Gallery ▸** in its header is there on every other page.
+  - *Layout and screens*, with *Shapes and spacing*: everything the panel has.
+  - *Surroundings*: the environment and its moving scenery.
+  - *Folders and groups*: each group's program, folders, timing, together or not,
+    sound, volume, pause, next, reshuffle, rename and remove.
+  - *Pick a screen*: a map of the wall as seen from the viewing spot. A screen's own
+    page has its program, folders, timing, keep, next, sound, volume, group,
+    size and shape. *Put in a group* also makes a new one.
+  - *Playback and sound*: all groups at once.
+  - *Performance*: frame rate, screens, videos, picture memory and the video
+    budget. The full panel and the benchmarks are Phase 5.
+  - *Saved setups*: open, undo, save, save as (typed on the tablet), rename, delete.
+- **Headset, the lectern board** at the viewing spot: 16 / 36 / 64 / 100 screens,
   sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings,
   motion, saved walls, back to the hub; flatter or curvier on the wall;
   arrangement, size, density, flight and next spot in the Dreamscape.
 
-The gallery tablet section and pointing at a screen to program it are Phase 4.
+Not possible yet: choosing files that lie directly in a library's top level (a
+program takes folders), and picking a fixed picture by name.
 
 ## Quest 2 budget
 

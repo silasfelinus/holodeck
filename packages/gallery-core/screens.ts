@@ -23,8 +23,10 @@ export const TIER_SPEC: Record<GalleryTier, { label: string; cells: number; max:
 }
 /** Phase 5 stress targets go to 200 screens; nothing above that is accepted. */
 export const MAX_GALLERY_SCREENS = 200
-export const MAX_GALLERY_GROUPS = 24
+/** Every screen of the default 36 may have a program of its own beside the tier groups. */
+export const MAX_GALLERY_GROUPS = 48
 export const MAX_GALLERY_OVERRIDES = 64
+/** Different folders in one configuration; screens that share a folder count it once. */
 export const MAX_CONFIG_FOLDERS = 64
 /** Owner direction: slideshow timing from a few seconds to several minutes. */
 export const SLIDESHOW_SECONDS = { min: 3, max: 600 }
@@ -211,8 +213,7 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     flight: bool(d.flight, 'flight'),
   }
   const parsedGroups = groups(row.groups)
-  const folders = parsedGroups.reduce((sum, g) => sum + ('folders' in g.program ? g.program.folders.length : 0), 0)
-  if (folders > MAX_CONFIG_FOLDERS) throw Error('Too many gallery folders')
+  if (new Set(parsedGroups.flatMap(g => 'folders' in g.program ? g.program.folders.map(f => f.libraryId + ':' + f.folderId) : [])).size > MAX_CONFIG_FOLDERS) throw Error('Too many gallery folders')
   if (!Array.isArray(row.overrides) || row.overrides.length > MAX_GALLERY_OVERRIDES) throw Error('Invalid overrides')
   const seen = new Set<string>()
   const overrides = row.overrides.map(raw => {

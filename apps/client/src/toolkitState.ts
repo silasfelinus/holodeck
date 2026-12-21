@@ -38,7 +38,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -237,7 +237,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  if (page === 'desktop-keys') return null
+  // The keyboard and the gallery's pages do their own hit testing.
+  if (page === 'desktop-keys' || page === 'gallery-tablet') return null
   if (page === 'library' && modelDetail) {
     const { back, place, remove } = LIBRARY_MODEL
     if (inside(196, 160, 180, 42)) return 'library-player'
@@ -530,8 +531,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 330, 344, 50)) return 'grip-placement'
     if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 50)) return 'art-sorter'
     if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 50)) return 'artwork'
-    // The Infinite Gallery (t-032): there and back from anywhere.
-    if (inside(32, 458, 704, 46)) return 'gallery'
+    // The Infinite Gallery (t-032): there and back from anywhere, and its controls.
+    if (inside(32, 458, 344, 46)) return 'gallery'
+    if (inside(392, 458, 344, 46)) return 'gallery-tablet'
     return null
   }
   if (inside(32, 275, 344, 68)) return 'previous'

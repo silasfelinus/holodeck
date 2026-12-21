@@ -11,6 +11,8 @@ import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyb
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
 import type { SteamTabletControls, VaultTabletControls } from './toolkitState'
+import { GALLERY_HEADER, drawGalleryTablet } from './galleryTabletView'
+import type { GalleryTablet } from './galleryTablet'
 import { VAULT_BACK, VAULT_TABLET_BUTTONS, VAULT_TABLET_ENTRY, isVaultTabletAction, vaultRowRect } from './vaultLayout'
 import {
   Color3,
@@ -123,7 +125,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let vault: VaultTabletControls | undefined
   const vaultSignature = () => JSON.stringify([vault?.snapshot() ?? null, vault?.searchDraft() ?? ''])
   let sorter: { available(): boolean; launch(): void } | undefined
-  let gallery: { inside(): boolean; go(): void } | undefined
+  // The Infinite Gallery (t-032): there and back, and its own pages of controls.
+  let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
   let drawnGallery = false
   let look: LookId = 'original'
   // Fit and walking: this headset's own mesh corrections and walking stick,
@@ -338,6 +341,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let steamCheck = 0
     let lastVaultState = ''
     let vaultCheck = 0
+    let lastGalleryState = ''
+    let galleryCheck = 0
     function drawVault(button: TabletButton) {
       const view = vault?.snapshot()
       lastVaultState = vaultSignature()
@@ -460,15 +465,30 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
-      context.fillStyle = '#65e6cf'
-      context.font = 'bold 40px sans-serif'
-      context.fillText('HOLODECK', 32, 58, 245)
+      drawnGallery = gallery?.inside() === true
+      if (drawnGallery) button('Gallery ▸', GALLERY_HEADER.x, GALLERY_HEADER.y, GALLERY_HEADER.width, GALLERY_HEADER.height, state.page === 'gallery-tablet')
+      else {
+        context.fillStyle = '#65e6cf'
+        context.font = 'bold 40px sans-serif'
+        context.fillText('HOLODECK', 32, 58, 245)
+      }
       lastReturn = canReturn()
       if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d'
       TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'library-player' ? mediaPage || state.page === tab : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      if (state.page === 'gallery-tablet') {
+        const view = gallery?.controls.view()
+        lastGalleryState = gallery?.controls.signature() ?? ''
+        if (view) {
+          canvas.dataset.galleryTabletPage = view.page
+          canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
+          drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
+        }
+        texture.update()
+        return
+      }
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -658,8 +678,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnSorter = sorter?.available() === true
         if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 50)
         if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 50)
-        drawnGallery = gallery?.inside() === true
-        button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 704, 46, drawnGallery)
+        button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 344, 46, drawnGallery)
+        button('Gallery controls ▸', 392, 458, 344, 46, false, !gallery)
       } else if (state.page === 'asset-transform') {
         context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
         context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1113,7 +1133,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
-      if (state.page === 'comfort' && (drawnSorter !== (sorter?.available() === true) || drawnGallery !== (gallery?.inside() === true))) draw()
+      if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+      if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
+      if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
+        galleryCheck = performance.now()
+        if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
+      }
       if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
       if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
         vaultCheck = performance.now()
@@ -1246,6 +1271,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
+        if (gallery?.inside() && x >= GALLERY_HEADER.x && x < GALLERY_HEADER.x + GALLERY_HEADER.width && y >= GALLERY_HEADER.y && y < GALLERY_HEADER.y + GALLERY_HEADER.height &&
+            !(state.page === 'library-player' && library?.tabletSnapshot().pin)) {
+          if (state.page === 'gallery-tablet') gallery.controls.open('home')
+          state.page = 'gallery-tablet'
+          sync()
+          return true
+        }
+        if (state.page === 'gallery-tablet' && y >= 155) {
+          if (gallery?.controls.press(x, y)) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          sync()
+          return true
+        }
         if (state.page === 'library-player' && library?.tabletSnapshot().pin) {
           let key: MaturePinKey | undefined = x >= 572 && x < 736 && y >= 401 && y < 476 ? 'cancel' : undefined
           PIN_KEYS.forEach((value, i) => {
@@ -1366,6 +1403,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         }
         else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
         else if (action === 'gallery') gallery?.go()
+        else if (action === 'gallery-tablet') { if (gallery) { state.page = action; gallery.controls.open('home') } }
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
@@ -1414,7 +1452,27 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
-    connectGallery(controls: { inside(): boolean; go(): void }) { gallery = controls; sync() },
+    connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
+      gallery = controls
+      controls.controls.onChange = () => { if (state.page === 'gallery-tablet' && state.equipped === 'tablet') updateXR() }
+      sync()
+    },
+    /** A stowed tablet comes up on the gallery's controls while in the gallery, and on Playback elsewhere. */
+    galleryEntered(inside: boolean) {
+      if (state.equipped) return
+      if (inside) { gallery?.controls.open('home'); state.page = 'gallery-tablet' }
+      else if (state.page === 'gallery-tablet') state.page = 'library-player'
+    },
+    /** Pointed at a screen: its controls, on the tablet, whether or not it was up. */
+    showGalleryScreen(id: string) {
+      if (!gallery) return
+      state.equip('tablet')
+      state.page = 'gallery-tablet'
+      gallery.controls.openScreen(id)
+      sync()
+    },
+    /** Whether the gallery's controls are in hand now. */
+    galleryOpen() { return state.equipped === 'tablet' && state.page === 'gallery-tablet' },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },
     setObjects(ids: readonly string[]) {

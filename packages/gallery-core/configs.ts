@@ -18,7 +18,7 @@ export type GallerySnapshot = { version: 1; revision: number; galleries: SavedGa
 export type GalleryUpdate = { baseRevision: number; galleries: SavedGallery[] }
 export type GalleryAuthorize = (folders: readonly GalleryFolder[], items: readonly GalleryItemRef[]) => Promise<boolean>
 export const MAX_SAVED_GALLERIES = 12
-const MAX_BYTES = 192 * 1024
+const MAX_BYTES = 768 * 1024
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code
 
