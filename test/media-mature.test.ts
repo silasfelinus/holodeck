@@ -160,6 +160,6 @@ test('Recent removes exactly one item and its resume point', async () => {
 test('tablet remove zone is active only on a removable Recent list', async () => {
   const { tabletActionAt, LIBRARY_REMOVE } = await import('../apps/client/src/toolkitState.ts')
   assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260), 'lib-row-0')
-  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260, false, false, false, undefined, false, false, true), 'lib-remove-0')
-  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x - 1, 260, false, false, false, undefined, false, false, true), 'lib-row-0')
+  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260, false, false, false, false, false, true), 'lib-remove-0')
+  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x - 1, 260, false, false, false, false, false, true), 'lib-row-0')
 })

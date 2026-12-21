@@ -8,13 +8,11 @@ import { STEAM_TABLET_ENTRY, steamTabletActionAt } from './steamLayout.ts'
 import type { SteamTabletAction, SteamTabletState } from './steamLayout.ts'
 import type { DesktopTabletAction, DesktopTabletState } from './desktopLayout.ts'
 import type { DesktopCommand } from '../../../packages/scene-protocol/desktop.ts'
-import { WALK_ENTRY, walkActionAt } from './walkthrough.ts'
-import type { WalkAction, WalkScreen } from './walkthrough.ts'
 // Local-only tool state. No network command or asset entitlement is implied.
 import type { LookId } from './visualLooks.ts'
 import { FIT_AXES, FIT_STEPS } from './xrFit.ts'
 import type { FitAxis, FitStep } from './xrFit.ts'
-export type ToolId = 'tablet' | 'clipboard'
+export type ToolId = 'tablet'
 export type Hand = 'left' | 'right'
 export type SnapAngle = 15 | 30 | 45
 export type TabletSize = 'regular' | 'large'
@@ -38,7 +36,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -79,7 +77,7 @@ export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean; shuffleLabel?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
-  removable?: boolean
+  removable?: boolean; room?: boolean; roomHost?: boolean
   shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
@@ -130,9 +128,14 @@ export function quickMediaPresses(before: readonly boolean[], now: readonly bool
   return out
 }
 /** Tab bar: five tabs across the 768 px texture. */
-export const TABLET_TABS = [['comfort', 'Comfort'], ['objects', 'Objects'], ['media', 'Media'], ['library', 'Library'], ['looks', 'Looks']] as const
+export const TABLET_TABS = [['library-player', 'Playback'], ['objects', 'Objects'], ['comfort', 'Comfort'], ['library', 'Library'], ['looks', 'Looks']] as const
 export const TAB_X = (index: number) => 32 + index * 146
 export const TAB_WIDTH = 132
+export const TABLET_RETURN = [464, 18, 272, 54] as const
+export function isTabletReturn(x: number, y: number) {
+  const [left, top, width, height] = TABLET_RETURN
+  return x >= left && x < left + width && y >= top && y < top + height
+}
 export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
   'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
@@ -206,18 +209,14 @@ export type SteamTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId | WalkAction
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-// `walk` is set only for the owner, once Kind Robots has opened the test
-// walkthrough to this account: its entry takes the place of the tablet's title.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen, assetsAvailable = false, selectedMesh = false, removableRecent = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, removableRecent = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
-  if (walk && inside(WALK_ENTRY.x, WALK_ENTRY.y, WALK_ENTRY.width, WALK_ENTRY.height)) return 'walkthrough'
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
-  if (page === 'walkthrough') return walk ? walkActionAt(walk, x, y) : null
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'desktop-keys') return null
@@ -240,8 +239,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 324, 224, 60)) return 'lib-previous'
     if (inside(272, 324, 224, 60)) return 'lib-toggle'
     if (inside(512, 324, 224, 60)) return 'lib-next'
-    if (inside(572, 200, 164, 36)) return 'media-3d'
-    if (inside(32, 404, 224, 56)) return 'library'
+    if (inside(572, 206, 164, 42)) return 'media-3d'
+    if (inside(32, 404, 224, 56)) return 'media'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
     if (inside(32, 468, 344, 40)) return 'lib-shuffle-source'
@@ -519,61 +518,22 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
 
 export const TOOLS = {
   tablet: { label: 'Creator tablet' },
-  clipboard: { label: 'Private clipboard' },
 } as const satisfies Record<ToolId, { label: string }>
 
 export function isToolId(value: unknown): value is ToolId {
   return typeof value === 'string' && Object.hasOwn(TOOLS, value)
 }
 
-export const CLIPBOARD_LIMIT = 1200
-export type ClipboardAction = 'tablet' | 'previous' | 'next'
-export function clipboardActionAt(x: number, y: number): ClipboardAction | null {
-  if (x >= 560 && x < 736 && y >= 18 && y < 72) return 'tablet'
-  if (y >= 430 && y < 480) {
-    if (x >= 32 && x < 376) return 'previous'
-    if (x >= 392 && x < 736) return 'next'
-  }
-  return null
-}
-
 export class Toolkit {
   equipped: ToolId | null = null
   preferredTool: ToolId = 'tablet'
-  private notes = ''
-  private notePage = 0
-  get clipboardText() { return this.notes }
-  get clipboardPage() { return this.notePage }
-  get clipboardPages() {
-    const lines = this.notes.split('\n').flatMap(line => {
-      const chars = Array.from(line)
-      if (!chars.length) return ['']
-      const rows: string[] = []
-      for (let i = 0; i < chars.length; i += 32) rows.push(chars.slice(i, i + 32).join(''))
-      return rows
-    })
-    const pages: string[][] = []
-    for (let i = 0; i < lines.length; i += 7) pages.push(lines.slice(i, i + 7))
-    return pages
-  }
-  setClipboard(text: string) {
-    this.notes = text.replace(/\r\n?/g, '\n').slice(0, CLIPBOARD_LIMIT)
-    this.notePage = 0
-  }
-  pageClipboard(direction: -1 | 1) {
-    this.notePage = Math.max(0, Math.min(this.clipboardPages.length - 1, this.notePage + direction))
-  }
-  chooseTool(tool: ToolId) {
-    this.preferredTool = tool
-    if (this.equipped) this.equip(tool)
-  }
   grip() { this.toggle(this.preferredTool) }
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
   tabletSize: TabletSize = 'regular'
   gripPlacement: GripPlacement = 'standard'
   haptics = false
-  page: TabletPage = 'comfort'
+  page: TabletPage = 'library-player'
   private objects: string[] = []
   private index = 0
   selectedObject = ''

@@ -20,7 +20,6 @@ import type { SkySpec } from '../../../packages/scene-protocol/sky'
 import { MAX_WALK_STEPS, nextWalkStep, nextFollowStep } from './characterStepTarget'
 import { AvatarAccountClient } from './avatarAccountClient'
 import { AvatarDraft } from './avatarDraft'
-import { WalkthroughClient } from './walkthroughClient'
 import { CompanionRoster } from './companionRoster'
 import { CompanionChatClient } from './companionChatClient'
 
@@ -66,8 +65,6 @@ export class RoomConnection {
   /** Serendipity and Sabrina's saved looks, over the same private transport. */
   readonly companions = new CompanionRoster(() => this.accountScope())
   readonly avatarDraft = new AvatarDraft(this.avatarAccount)
-  /** The owner's Serendipity test walkthrough, over the same private transport. */
-  readonly walkthrough = new WalkthroughClient(() => this.accountScope())
   /** Talking with the sisters, one turn at a time, over the same private transport. */
   readonly companionChat = new CompanionChatClient(() => this.accountScope())
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
@@ -484,7 +481,6 @@ export class RoomConnection {
     this.avatarDraft.clear()
     this.avatarAccount.invalidate()
     this.companions.invalidate()
-    this.walkthrough.invalidate()
     this.companionChat.invalidate()
     this.finishChat('Chat disconnected')
     this.chat(null)
@@ -515,7 +511,6 @@ export class RoomConnection {
     this.avatarDraft.clear()
     this.avatarAccount.invalidate()
     this.companions.invalidate()
-    this.walkthrough.invalidate()
     this.companionChat.invalidate()
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, isLibraryTabletAction, LIBRARY_ROWS, quickMediaPresses } from '../apps/client/src/toolkitState.ts'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isMusicTabletAction, isToolId, isTabletReturn, isLibraryTabletAction, LIBRARY_ROWS, quickMediaPresses } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -59,9 +59,9 @@ test('tablet room browser wraps only through current authorized IDs and clears o
 
 test('tablet hit areas route tabs and actions without treating whitespace as a control', () => {
   assert.equal(tabletActionAt('comfort', 300, 100), 'objects')
-  assert.equal(tabletActionAt('comfort', 450, 100), 'media')
+  assert.equal(tabletActionAt('comfort', 400, 100), 'comfort')
   assert.equal(tabletActionAt('comfort', 650, 100), 'looks')
-  assert.equal(tabletActionAt('objects', 100, 100), 'comfort')
+  assert.equal(tabletActionAt('objects', 100, 100), 'library-player')
   assert.equal(tabletActionAt('comfort', 300, 230), 'snap')
   assert.equal(tabletActionAt('objects', 100, 300), 'previous')
   assert.equal(tabletActionAt('objects', 500, 300), 'next')
@@ -128,6 +128,7 @@ test('shared media host page supports private catalog cycling and authoritative 
   assert.equal(tabletActionAt('media-3d', 500, 310), 'stereo-recenter')
   assert.equal(tabletActionAt('media-3d', 400, 390), 'stereo-auto')
   assert.equal(tabletActionAt('media-3d', 400, 450), 'media-cinema')
+  assert.equal(tabletActionAt('library-player', 100, 430), 'media')
   assert.equal(tabletActionAt('library-player', 650, 218), 'media-3d')
   assert.equal(tabletActionAt('media-slideshow', 100, 230), 'slide-previous')
   assert.equal(tabletActionAt('media-slideshow', 500, 230), 'slide-next')
@@ -223,15 +224,12 @@ test('haptic feedback never pulses without opt-in and tolerates missing or faile
 })
 
 
-test('tool belt retains chosen tool across grip stow and switches without a second held panel', () => {
+test('grip opens Playback first, stows the only panel, and clears its holder on hand change', () => {
   const state = new Toolkit()
-  assert.equal(isToolId('clipboard'), true)
+  assert.equal(state.page, 'library-player')
+  assert.equal(isToolId('clipboard'), false)
   assert.equal(isToolId('__proto__'), false)
-  state.chooseTool('clipboard')
-  assert.equal(state.equipped, null)
   state.grip()
-  assert.equal(state.equipped, 'clipboard')
-  state.chooseTool('tablet')
   assert.equal(state.equipped, 'tablet')
   state.grip()
   assert.equal(state.equipped, null)
@@ -239,27 +237,10 @@ test('tool belt retains chosen tool across grip stow and switches without a seco
   assert.equal(state.equipped, 'tablet')
   state.setHand('right')
   assert.equal(state.equipped, null)
+  assert.equal(isTabletReturn(600, 40), true)
+  assert.equal(isTabletReturn(463, 40), false)
+  assert.equal(isTabletReturn(600, 72), false)
 })
-
-test('clipboard text is bounded and paginated locally, with finite hit regions', () => {
-  const state = new Toolkit()
-  state.setClipboard('A'.repeat(2000))
-  assert.equal(state.clipboardText.length, CLIPBOARD_LIMIT)
-  assert.equal(state.clipboardPages.flat().join(''), state.clipboardText)
-  state.pageClipboard(-1)
-  assert.equal(state.clipboardPage, 0)
-  for (let i = 0; i < 100; i++) state.pageClipboard(1)
-  assert.equal(state.clipboardPage, state.clipboardPages.length - 1)
-  state.setClipboard('')
-  assert.equal(state.clipboardPage, 0)
-  assert.deepEqual(state.clipboardPages, [['']])
-  assert.equal(clipboardActionAt(600, 40), 'tablet')
-  assert.equal(clipboardActionAt(100, 450), 'previous')
-  assert.equal(clipboardActionAt(500, 450), 'next')
-  assert.equal(clipboardActionAt(380, 450), null)
-  assert.equal(clipboardActionAt(100, 200), null)
-})
-
 
 test('equipment palette choice uses registered data, isolates mutable copies and accepts a fourth kit', () => {
   const all = nexusStyleKits()
@@ -285,7 +266,7 @@ test('equipment palette choice uses registered data, isolates mutable copies and
 
 test('grip placement cycles bounded local offsets without changing held tool, hand or size', () => {
   const t = new Toolkit()
-  t.equip('clipboard')
+  t.equip('tablet')
   assert.equal(t.gripPlacement, 'standard')
   assert.deepEqual(GRIP_PLACEMENTS.standard, [0, 0.115, 0.13])
   t.cycleGripPlacement()
@@ -294,7 +275,7 @@ test('grip placement cycles bounded local offsets without changing held tool, ha
   assert.equal(t.gripPlacement, 'raised')
   t.cycleGripPlacement()
   assert.equal(t.gripPlacement, 'standard')
-  assert.equal(t.equipped, 'clipboard')
+  assert.equal(t.equipped, 'tablet')
   assert.equal(t.hand, 'left')
   assert.equal(t.tabletSize, 'regular')
   for (const position of Object.values(GRIP_PLACEMENTS)) assert.ok(Math.hypot(...position) < 0.25)
@@ -405,9 +386,9 @@ test('XR artwork actions are distinct and never overlap the private Art Sorter',
 })
 
 test('five tablet tabs keep their old hit points and add Library', () => {
-  assert.equal(tabletActionAt('media', 100, 100), 'comfort')
+  assert.equal(tabletActionAt('media', 100, 100), 'library-player')
   assert.equal(tabletActionAt('media', 300, 100), 'objects')
-  assert.equal(tabletActionAt('comfort', 450, 100), 'media')
+  assert.equal(tabletActionAt('comfort', 400, 100), 'comfort')
   assert.equal(tabletActionAt('comfort', 530, 100), 'library')
   assert.equal(tabletActionAt('comfort', 650, 100), 'looks')
   assert.equal(tabletActionAt('comfort', 755, 100), null, 'right margin stays blank')
