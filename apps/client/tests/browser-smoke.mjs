@@ -507,7 +507,7 @@ try {
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
-  // A hundred screens from the desktop panel, then back to the default.
+  // A hundred screens from the desktop panel, then a few.
   // Clicking a screen opens the panel on that screen, with its frame lit; it takes a program of its own and gives it back.
   const [screenX, screenY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
   await canvas.click({ position: { x: screenX, y: screenY } })
@@ -525,9 +525,10 @@ try {
     throw error
   })
   assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
-  for (const [tier, count] of [['midsize', '3'], ['small', '12'], ['auxiliary', '20']]) await page.locator('#gallery-count-' + tier).fill(count)
+  // A small fleet for the rest: the unit suite covers the Dreamscape at every size, and software rendering pays for each screen.
+  for (const [tier, count] of [['midsize', '3'], ['small', '6'], ['auxiliary', '4']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '14', undefined, { timeout: 10000 })
   // The Floating Dreamscape: no floor, a painted environment, a change of arrangement, and a click on a light to move.
   // Every arrangement and environment is covered by the unit suite; one of each here keeps the smoke short.
   const gallery = name => canvas.getAttribute('data-gallery-' + name)
@@ -535,7 +536,7 @@ try {
   await page.locator('#gallery-layout').selectOption('floating-dreamscape')
   await galleryBecomes('galleryLayout', 'floating-dreamscape')
   assert.equal(await gallery('environment'), 'cosmic-void')
-  assert.equal(await gallery('placed'), '36')
+  assert.equal(await gallery('placed'), '14')
   await galleryBecomes('galleryPanorama', 'ready')
   await page.locator('#gallery-arrangement').selectOption('spiral')
   await galleryBecomes('galleryArrangement', 'spiral')
@@ -2059,6 +2060,8 @@ try {
   const quest3Errors = []
   quest3Page.on('pageerror', error => quest3Errors.push(error.message))
   await quest3Page.goto(origin, { waitUntil: 'load' })
+  // The third page of the run: on a slow runner its scene is still being built long after 'load', and a click cannot land until it is.
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 })
   await quest3Page.locator('.connection > summary').click()
   await quest3Page.locator('#join-other > summary').click()
   await quest3Page.locator('#room-endpoint').fill(roomOrigin)

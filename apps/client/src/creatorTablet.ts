@@ -435,6 +435,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
     function draw() {
       canvas.dataset.xrTabletPage = state.page
+      // Before any page that covers the header, or the frame loop would ask for this again every frame.
+      drawnGallery = gallery?.inside() === true
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
         context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
         context.fillRect(x, y, width, height)
@@ -465,7 +467,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
-      drawnGallery = gallery?.inside() === true
       if (drawnGallery) button('Gallery ▸', GALLERY_HEADER.x, GALLERY_HEADER.y, GALLERY_HEADER.width, GALLERY_HEADER.height, state.page === 'gallery-tablet')
       else {
         context.fillStyle = '#65e6cf'
