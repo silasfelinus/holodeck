@@ -33,6 +33,7 @@ export class GuestMedia {
 
   constructor(signIn: () => void) {
     this.launcher.onclick = () => this.open()
+    this.launcher.disabled = false
     el('close').onclick = () => this.dialog.close()
     el('signin').onclick = () => { this.dialog.close(); signIn() }
     this.shelves.onchange = this.search.oninput = () => { this.page = 0; this.render() }
