@@ -22,7 +22,7 @@ import { parsePlayerAppearance, parseAvatarAccount, parseAvatarUpdate } from '..
 import type { PlayerAppearance } from '../../packages/scene-protocol/player-appearance.ts'
 import type { Snapshot } from '../../packages/scene-protocol/index.ts'
 import type { IdentityAdapter, Principal } from '../../packages/kr-adapter/index.ts'
-import { AvatarAccountError } from '../../packages/kr-adapter/index.ts'
+import { AvatarAccountError, noAnswer } from '../../packages/kr-adapter/index.ts'
 import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '../../packages/scene-protocol/companion-appearance.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
@@ -87,7 +87,7 @@ type Options = {
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
-type Peer = { origin: string; desktopWatch?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
+type Peer = { origin: string; desktopWatch?: boolean; mediaBehind?: boolean; id: string; lastPose?: { sequence: number; revision: number; at: number; pose: PlayerPose }; subscribed: boolean; lastPoseAt: number; lastChatAt: number; socket: WebSocket; session?: Session; alive: boolean; revision: number; busy: boolean; checking: boolean; closed: boolean }
 const fail = (code: SceneError['code'], message: string): never => { throw new SceneError(code, message) }
 
 function exact(value: unknown, keys: string[]): Record<string, any> {
@@ -293,7 +293,11 @@ export function createRoomService(options: Options) {
         const db = await refresh(session)
         const latest = await db.read(roomId, session.actor.id)
         snapshot(peer, latest, 'revision')
-      } catch { drop(peer) }
+      } catch (error) {
+        // Without an answer from Kind Robots the new scene is not sent; the
+        // next heartbeat that passes brings it. A refusal drops the peer.
+        if (!noAnswer(error)) drop(peer)
+      }
     }))
   }
   type MediaRoom = NonNullable<ReturnType<SharedMediaRooms['get']>>
@@ -319,7 +323,11 @@ export function createRoomService(options: Options) {
       const db = await refresh(session)
       await db.read(roomId, session.actor.id)
       return peer.session === session && !peer.closed && voiceMembers.has(peer)
-    } catch { drop(peer); return false }
+    } catch (error) {
+      if (noAnswer(error)) throw error
+      drop(peer)
+      return false
+    }
   }
   async function voiceCommand(peer: Peer, session: Session, command: VoiceCommand) {
     const roomId = session.roomId
@@ -339,10 +347,17 @@ export function createRoomService(options: Options) {
       if (!voiceMembers.has(peer) && voicePeers(roomId).length >= MAX_VOICE_PEERS)
         return fail('conflict', 'Voice room full')
       if (peer.closed || peer.session !== session) return
+      const joined = voiceMembers.has(peer)
       voiceMembers.add(peer)
       const members: Peer[] = []
-      for (const member of voicePeers(roomId)) {
-        if (await voiceAuthorized(member, roomId)) members.push(member)
+      try {
+        for (const member of voicePeers(roomId)) {
+          if (await voiceAuthorized(member, roomId)) members.push(member)
+        }
+      } catch (error) {
+        // No roster is sent without an answer for everyone on it.
+        if (!joined) voiceMembers.delete(peer)
+        throw error
       }
       const live = members.filter(member => !member.closed && voiceMembers.has(member))
       for (const member of live) send(member, { type: 'voice-roster', roomId, self: member.id,
@@ -388,7 +403,11 @@ export function createRoomService(options: Options) {
       return peer.session === session && !peer.closed && result.version === media.version.version &&
         result.mime === media.version.mime && result.size === media.version.size &&
         sharedMedia.get(session.roomId) === media
-    } catch { return false }
+    } catch (error) {
+      // No answer is not a refusal: callers grant nothing on it, and end nothing.
+      if (noAnswer(error)) throw error
+      return false
+    }
   }
   async function sharedPlaybackScope(sessionId: string, peerId: string, actorId: number,
       bearer: string): Promise<SharedPlaybackScope | undefined> {
@@ -418,8 +437,9 @@ export function createRoomService(options: Options) {
     mediaEnd(roomId, media)
     return false
   }
+  const unanswered = (error: unknown): undefined => { if (!noAnswer(error)) throw error; return undefined }
   async function mediaInvitation(peer: Peer, media: MediaRoom) {
-    if (await mediaAuthorized(peer, media) && !media.members.has(peer.id)) {
+    if (await mediaAuthorized(peer, media).catch(unanswered) && !media.members.has(peer.id)) {
       media.invited.add(peer.id)
       send(peer, { type: 'media-invite', sessionId: media.state.sessionId })
     }
@@ -427,11 +447,14 @@ export function createRoomService(options: Options) {
   async function mediaPublish(roomId: string, media: MediaRoom) {
     // Serialized room changes; revalidate each opted-in recipient before every
     // state delivery. Invitations intentionally contain no item metadata.
-    if (!await mediaHost(roomId, media)) return
+    if (await mediaHost(roomId, media).catch(unanswered) === false) return
     for (const peer of roomPeers(roomId)) {
       if (!media.members.has(peer.id)) continue
-      if (await mediaAuthorized(peer, media)) send(peer, media.state)
-      else {
+      const allowed = await mediaAuthorized(peer, media).catch(unanswered)
+      // Not sent without an answer; the next heartbeat that passes catches up.
+      peer.mediaBehind = allowed === undefined
+      if (allowed) send(peer, media.state)
+      else if (allowed === false) {
         sharedMedia.leave(media, peer.id)
         send(peer, { type: 'media-ended', sessionId: media.state.sessionId })
         if (peer.id === media.state.hostPeerId) { mediaEnd(roomId, media); return }
@@ -1288,7 +1311,8 @@ export function createRoomService(options: Options) {
       tickets.set(ticket, session)
       respond(res, 200, { ticket, expiresAt: session.until })
     } catch (error) {
-      if (!res.destroyed) respond(res, httpStatus(error), { error: publicCode(error) })
+      if (!res.destroyed) respond(res, httpStatus(error), { error: publicCode(error),
+        ...(noAnswer(error) ? { waitingFor: 'kind-robots' } : {}) })
     } finally { requests-- }
   }
   const server = options.tls ? httpsServer(options.tls, handler) : httpServer(handler)
@@ -1608,7 +1632,7 @@ export function createRoomService(options: Options) {
         try {
           // Each passed check of the account, its role and this room's access
           // renews the session, so a connected player is never dropped for
-          // staying. Any failed check still drops the peer at once (below).
+          // staying. A refused check still drops the peer at once (below).
           const checkedAt = Date.now()
           const db = await refresh(session)
           if (session.preview) { await previewFrame(session, db); session.until = checkedAt + sessionMs; return }
@@ -1617,11 +1641,19 @@ export function createRoomService(options: Options) {
           snapshot(peer, current, 'revision')
           maybeRefreshAppearance(peer, session)
           const media = sharedMedia.get(session.roomId)
-          if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
-            if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
+          if (media && media.members.has(peer.id)) {
+            if (await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
+              if (peer.mediaBehind) { peer.mediaBehind = false; send(peer, media.state) }
+            } else if (media.state.hostPeerId === peer.id) mediaEnd(session.roomId, media)
             else { sharedMedia.leave(media, peer.id); send(peer, { type: 'media-ended', sessionId: media.state.sessionId }) }
           }
-        } catch { drop(peer) }
+        } catch (error) {
+          // A refusal ends the visit at once. When Kind Robots gave no answer
+          // the peer stays, unrenewed, until the session limit since its last
+          // passed check; then the check above fails as expired. Meanwhile
+          // every command is still checked, and refused while unanswered.
+          if (!noAnswer(error)) drop(peer)
+        }
       }).finally(() => { peer.checking = false })
     }
     // Desktop sessions are re-checked like room sessions: the account must

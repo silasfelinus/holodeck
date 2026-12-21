@@ -21,6 +21,24 @@ export class AvatarAccountError extends Error {
     this.code = code
   }
 }
+/**
+ * Kind Robots gave no usable answer: a timeout, a network or proxy error, a
+ * server error. Never a refusal, and never a yes: callers must not grant
+ * anything on it, but may keep what an earlier answer granted for a while.
+ */
+export class NoAnswerError extends Error {
+  constructor() { super('Kind Robots did not answer') }
+}
+export const noAnswer = (error: unknown): error is NoAnswerError => error instanceof NoAnswerError
+// The answers that mean no. A 404 counts only as Kind Robots' own JSON, since a
+// proxy whose Kind Robots container is restarting says 404 in plain text. A 400
+// is not one: these are fixed, valid reads, and Kind Robots reports some
+// database faults as 400.
+function refused(response: Response) {
+  return response.status === 401 || response.status === 403 ||
+    (response.status === 404 && /\bjson\b/.test(response.headers.get('content-type') ?? ''))
+}
+/** Both access checks reject with NoAnswerError when Kind Robots gave no answer. */
 export interface IdentityAdapter {
   identify(bearer: string): Promise<Principal | null>
   authorize(bearer: string, ref: Reference): Promise<boolean>
@@ -66,7 +84,9 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       origin.pathname !== '/' || origin.search || origin.hash) {
     throw new Error('Kind Robots origin must be an HTTPS origin')
   }
-  async function get(path: string, bearer: string) {
+  // An access check: null is Kind Robots' no, NoAnswerError is silence.
+  async function check(path: string, bearer: string) {
+    let body: any
     try {
       const response = await request(new URL(path, origin), {
         headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json' },
@@ -74,11 +94,15 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
         cache: 'no-store',
         signal: AbortSignal.timeout(8000),
       })
-      if (!response.ok) return null
-      const body = await response.json()
-      return body?.success === true && body.data && typeof body.data === 'object'
-        ? body.data : null
-    } catch { return null }
+      if (refused(response)) return null
+      if (!response.ok) throw new NoAnswerError()
+      body = await response.json()
+    } catch { throw new NoAnswerError() }
+    return body?.success === true && body.data && typeof body.data === 'object'
+      ? body.data : null
+  }
+  async function get(path: string, bearer: string) {
+    try { return await check(path, bearer) } catch { return null }
   }
   async function account(bearer: string, update?: AvatarUpdate): Promise<AvatarAccount> {
     if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
@@ -117,7 +141,11 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     if (!mesh) throw Error('Invalid mesh reference')
     const response = await request(new URL('/api/art/meshes/' + mesh.id + '/runtime', origin), {
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
-    })
+    }).catch(() => { throw new NoAnswerError() })
+    if (!response.ok && !refused(response)) {
+      await response.body?.cancel()
+      throw new NoAnswerError()
+    }
     if (!response.ok || response.headers.get('etag') !== '"' + mesh.sha256 + '"' ||
         response.headers.get('content-type')?.split(';')[0] !== 'model/gltf-binary') {
       await response.body?.cancel()
@@ -300,7 +328,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     saveAvatarAccount: (bearer, update) => account(bearer, update),
     async identify(bearer) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) return null
-      const user = await get('/api/users/me', bearer)
+      const user = await check('/api/users/me', bearer)
       if (!user || user.authKind !== 'jwt' || user.isServerKey !== false ||
           user.isActive !== true || !Number.isSafeInteger(user.id) || user.id < 1 ||
           !Array.isArray(user.roles)) return null
@@ -335,12 +363,12 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
           const { response } = await runtimeResponse(ref)
           await response.body?.cancel()
           return true
-        } catch { return false }
+        } catch (error) { if (noAnswer(error)) throw error; return false }
       }
       if (!Number.isSafeInteger(ref.id) || ref.id < 1) return false
       const path = ref.kind === 'location'
         ? '/api/dreams/' + ref.id : '/api/characters/' + ref.id
-      const row = await get(path, bearer)
+      const row = await check(path, bearer)
       return row?.id === ref.id && row.isActive === true && row.isMature === false &&
         (ref.kind !== 'location' || row.dreamType === 'LOCATION')
     },

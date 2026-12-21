@@ -852,7 +852,7 @@ export async function start(onFirstFrame: () => void) {
     const labels = {
       connecting: 'Connecting to private room',
       connected: 'Shared room · connected',
-      reconnecting: 'Reconnecting · scene withheld',
+      reconnecting: connection.waitingForKindRobots ? 'Kind Robots is not answering · trying again' : 'Reconnecting · scene withheld',
       denied: 'Access denied · sign in again',
       disconnected: sharedMode ? 'Disconnected · join again' : 'Local scene · not connected',
     }

@@ -44,6 +44,8 @@ export class RoomConnection {
   private abort?: AbortController
   private generation = 0
   private failures = 0
+  /** The room service is up, but Kind Robots is not answering it, so it cannot let anyone in. */
+  waitingForKindRobots = false
   private revision = 0
   private sequence = 0
   private lastPoseAt = 0
@@ -474,6 +476,7 @@ export class RoomConnection {
     this.disconnect()
     this.credentials = { origin, room, bearer }
     this.failures = 0
+    this.waitingForKindRobots = false
     void this.open(this.generation)
   }
 
@@ -522,7 +525,10 @@ export class RoomConnection {
     this.update(null)
     this.revision = 0
     this.sequence = 0
-    if (++this.failures > 5) {
+    // While only Kind Robots is missing, keep asking every eight seconds:
+    // the player should come back without taking the headset off.
+    if (this.waitingForKindRobots) this.failures = Math.min(this.failures + 1, 5)
+    else if (++this.failures > 5) {
       this.disconnect()
       return
     }
@@ -543,6 +549,7 @@ export class RoomConnection {
     const controller = new AbortController()
     this.abort = controller
     let timeout = window.setTimeout(() => controller.abort(), 15000)
+    this.waitingForKindRobots = false
     try {
       const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/ticket', {
         method: 'POST',
@@ -552,6 +559,11 @@ export class RoomConnection {
       })
       if (generation !== this.generation) return
       if ([401, 403, 404].includes(response.status)) { this.deny(); return }
+      if (response.status === 503) {
+        const reason = await response.json().catch(() => null)
+        if (generation !== this.generation) return
+        this.waitingForKindRobots = reason?.waitingFor === 'kind-robots'
+      }
       if (!response.ok) throw new Error('Room service unavailable')
       const body = await response.json()
       if (generation !== this.generation) return
