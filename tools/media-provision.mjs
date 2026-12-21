@@ -381,6 +381,13 @@ async function main() {
   const personal = config.roots.filter(root => root.id.startsWith('personal-'))
   if (personal.length) console.log('Personal libraries: ' + personal.map(root => root.label.replace('Personal · ', '') + ' (' + root.root + ')').join(', '))
   if (personalOther.length) console.log('Other folders in the personal video folder, not configured: ' + personalOther.join(', '))
+  // The admin-only Unreal vault library (tools/unreal-library.mjs) is not an
+  // Alexandria folder; a rerun keeps it while its folder is reachable.
+  const vaultLibrary = (Array.isArray(earlier?.roots) ? earlier.roots : []).find(root => root?.id === 'unreal-vault' && root.adminOnly === true && typeof root.root === 'string')
+  if (vaultLibrary && (await stat(vaultLibrary.root).catch(() => null))?.isDirectory() && config.roots.length < 32) {
+    config.roots.push(vaultLibrary)
+    console.log('Keeping the ' + vaultLibrary.label + ' library from the last run (' + vaultLibrary.root + ')')
+  }
   config.snapshotMs = 30 * 60 * 1000
   // Indexes are saved here so the room service starts with them and only
   // refreshes in the background (walked libraries daily, Radarr/Sonarr half-hourly).

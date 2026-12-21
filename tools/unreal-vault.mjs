@@ -16,6 +16,7 @@ import { accountVault } from './vault-accounting.mjs'
 import { classifyPackLicense } from './fab-pack-policy.mjs'
 import { runPackWindows } from './unreal-pack-windows.mjs'
 import { prepareBatch } from './unreal-export-batch.mjs'
+import { publishLibrary } from './unreal-library.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
@@ -82,6 +83,36 @@ export function unimportedPacks(packs, search = '') {
   return packs.filter(pack => pack.status !== 'done' &&
     words.every(word => pack.name.toLowerCase().includes(word)))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+}
+// The same search over the file names inside each pack, from the scan report,
+// so "sax" finds SM_Saxophone.uasset in a pack named "Musical Instruments".
+// Returns pack key ("<root>:<pack>") -> first matching file name.
+export function packsContaining(report, search = '') {
+  const words = String(search).toLowerCase().split(/\s+/).filter(Boolean)
+  const found = new Map()
+  if (!words.length || !Array.isArray(report?.files)) return found
+  for (const row of report.files) {
+    const key = row.root + ':' + row.pack
+    if (found.has(key) || typeof row.path !== 'string') continue
+    const name = row.path.split(/[\\/]/).pop() ?? ''
+    const lower = name.toLowerCase()
+    if (words.every(word => lower.includes(word))) found.set(key, name)
+  }
+  return found
+}
+/** What the "unimported" command prints: every count, so an empty list is never ambiguous. */
+export function searchVault(inventory, workspace, search = '') {
+  inventory = resolveInventory(inventory, workspace)
+  const report = JSON.parse(readFileSync(inventory, 'utf8'))
+  const packs = listVaultPacks(inventory, workspace)
+  const waiting = unimportedPacks(packs)
+  const inside = packsContaining(report, search)
+  const byName = new Set(unimportedPacks(packs, search).map(pack => pack.id))
+  const rows = waiting.filter(pack => byName.has(pack.id) || inside.has(pack.root + ':' + pack.name))
+    .map(pack => ({ ...pack, found: byName.has(pack.id) ? '' : inside.get(pack.root + ':' + pack.name) }))
+  return { inventory, total: packs.length, files: Array.isArray(report.files) ? report.files.length : 0,
+    imported: packs.length - waiting.length, unimported: waiting.length,
+    convertible: waiting.filter(canQueuePack).length, rows }
 }
 export function canQueuePack(pack) {
   // Held (licence) and gave-up packs would only be skipped by the converter again.
@@ -343,11 +374,19 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
 
 // The local host process owns the configured paths. No new listener, queue,
 // or per-pack shell invocation is needed. PM2 can supervise this single process.
+// After a run that converted something (and once at start), the delivered
+// models are copied into the admin-only 3D library (tools/unreal-library.mjs).
+// That step never runs before the operator has delivered anything.
+function defaultPublish(ledger, privateRoot) {
+  if (!existsSync(join(privateRoot, 'unreal-candidates'))) return null
+  const { models, packs, copied, heavy, withdrawn, failed } = publishLibrary(privateRoot, ledger)
+  return { models, packs, copied, heavy, withdrawn, failed: failed.length }
+}
 export async function watchVault(args, options = {},
-  { run = runVault, sleep = delay, report = console.log, signal } = {}) {
+  { run = runVault, sleep = delay, report = console.log, signal, publish = defaultPublish } = {}) {
   const { pollMs = 60_000, maxPacks = 1, maxHours = 2 } = options
   check(Number.isSafeInteger(pollMs) && pollMs >= 1000 && pollMs <= 60 * 60 * 1000, 'Invalid queue poll interval')
-  let prior = ''
+  let prior = '', first = true
   while (!signal?.aborted) {
     let result
     try {
@@ -361,6 +400,11 @@ export async function watchVault(args, options = {},
       // than turning a host outage into a restart loop or per-pack failure.
       result = { status: 'waiting', reason: String(error.message).slice(0, 500), worked: 0 }
     }
+    if (first || result.worked) {
+      try { const library = publish(args[3], args[4]); if (library) result.library = library }
+      catch (error) { result.library = { error: String(error.message).slice(0, 300) } }
+    }
+    first = false
     const summary = JSON.stringify({ status: result.status, reason: result.reason, counts: result.counts })
     if (summary !== prior || result.worked) report(JSON.stringify(result))
     prior = summary
@@ -380,12 +424,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     // Packs on this PC that are not in Holodeck yet, optionally matching a search.
     if (args[0] === 'unimported' && (args.length === 2 || args.length === 3)) {
-      const inventory = latestInventory(args[1])
-      const rows = unimportedPacks(listVaultPacks(inventory, args[1]), args[2])
-      console.log('Inventory: ' + inventory)
-      console.table(rows.map(row => ({ pack: row.name.slice(0, 60), state: packLabel(row).slice(0, 60), id: row.id })))
-      console.log(rows.length + ' not imported' + (args[2] ? ' matching "' + args[2] + '"' : '') +
-        '. Queue one with: node tools/unreal-vault.mjs queue latest ' + args[1] + ' PACK_ID')
+      const found = searchVault('latest', args[1], args[2])
+      console.log('Inventory: ' + found.inventory)
+      console.log(found.total + ' packs and ' + found.files + ' files in this scan: ' + found.imported + ' imported, ' +
+        found.unimported + ' not imported (' + found.convertible + ' can be queued for import)')
+      if (!found.total) console.log('The scan found no packs. Rerun tools/asset-intake.mjs scan with your Fab folder (see docs/unreal-import.md).')
+      if (found.rows.length) console.table(found.rows.map(row => ({ pack: row.name.slice(0, 50), ...(args[2] ? { 'found inside': (row.found ?? '').slice(0, 40) } : {}),
+        state: packLabel(row).slice(0, 50), id: row.id })))
+      if (args[2]) console.log(found.rows.length + ' not imported matching "' + args[2] + '" in a pack name or a file name inside a pack' +
+        (found.rows.length ? '.' : '. Run it without a word to see all ' + found.unimported + '.'))
+      if (found.rows.length) console.log('Queue one with: node tools/unreal-vault.mjs queue latest ' + args[1] + ' PACK_ID')
       process.exit(0)
     }
     if (args[0] === 'queue' && args.length === 4) {

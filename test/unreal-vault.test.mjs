@@ -285,3 +285,21 @@ test('"latest" finds the newest scan, and the unimported list skips finished pac
   rmSync(inventory)
   assert.throws(() => latestInventory(work), /No vault-inventory/)
 })
+
+test('the unimported search also looks at file names inside packs and always gives the counts', async t => {
+  const { fab, work, priv, ledger } = fixture(t)
+  const { searchVault } = await import('../tools/unreal-vault.mjs')
+  put(join(fab, 'Bad-b2', 'Content', 'Bad', 'Instruments', 'SM_Saxophone.uasset'), 'sax')
+  const { output } = scanVault(fab, join(fab, '..', 'cinemai'), work, { limit: 0 })
+  runVault(output, work, 'editor', ledger, priv, { maxPacks: 50 }, fakes({ inventory: [], windows: [] }))
+  const sax = searchVault(output, work, 'sax')
+  assert.deepEqual(sax.rows.map(row => [row.name, row.found]), [['Bad-b2', 'SM_Saxophone.uasset']])
+  assert.equal(sax.total, 6)
+  assert.equal(sax.imported, 1)
+  assert.equal(sax.unimported, 5)
+  assert.equal(sax.convertible, 2) // the failed pack and the one blocked on engine pieces can be retried
+  // A pack-name match needs no file to say why it matched.
+  assert.deepEqual(searchVault(output, work, 'walls').rows.map(row => [row.name, row.found]), [['Walls-d4', '']])
+  assert.equal(searchVault(output, work, 'trombone').rows.length, 0)
+  assert.equal(searchVault(output, work).rows.length, 5)
+})
