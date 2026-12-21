@@ -483,7 +483,49 @@ try {
   for (const [tier, count] of [['midsize', '3'], ['small', '12'], ['auxiliary', '20']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
+  // The Floating Dreamscape: no floor, four arrangements, three painted environments, and a click on a light to move.
+  const gallery = name => canvas.getAttribute('data-gallery-' + name)
+  const galleryBecomes = (name, value) => page.waitForFunction(([name, value]) => document.querySelector('#world')?.dataset[name] === value, [name, value], { timeout: 30000 })
+  await page.locator('#gallery-layout').selectOption('floating-dreamscape')
+  await galleryBecomes('galleryLayout', 'floating-dreamscape')
+  assert.equal(await gallery('placed'), '36')
+  assert.equal(await gallery('perch'), 'home')
+  const looks = []
+  for (const environment of ['cosmic-void', 'oceanic-dream', 'cloud-kingdom']) {
+    await page.locator('#gallery-environment').selectOption(environment)
+    await galleryBecomes('galleryEnvironment', environment)
+    await galleryBecomes('galleryPanorama', 'ready')
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    looks.push((await canvas.screenshot()).toString('base64'))
+  }
+  assert.equal(new Set(looks).size, 3, 'each environment looks different')
+  for (const arrangement of ['ring', 'spiral', 'cluster', 'sphere']) {
+    await page.locator('#gallery-arrangement').selectOption(arrangement)
+    await galleryBecomes('galleryArrangement', arrangement)
+    assert.equal(await gallery('unplaced'), '0', arrangement)
+  }
   await page.locator('#gallery-panel > summary').click()
+  const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
+  await canvas.click({ position: { x: lightX, y: lightY } })
+  await galleryBecomes('galleryPerch', 'right')
+  // Held keys only lean inside the ring until flight is switched on.
+  const held = async () => {
+    const from = Number(await canvas.getAttribute('data-camera-z'))
+    await canvas.focus()
+    await page.keyboard.down('w')
+    await page.evaluate(() => new Promise(resolve => { let frames = 20; const tick = () => --frames ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }))
+    await page.keyboard.up('w')
+    return Math.abs(Number(await canvas.getAttribute('data-camera-z')) - from)
+  }
+  assert.ok(await held() < 1.8, 'standing still stays in the ring of light')
+  await page.locator('#gallery-panel > summary').click()
+  await page.locator('#gallery-flight').check()
+  await page.locator('#gallery-panel > summary').click()
+  const flownFrom = Number(await canvas.getAttribute('data-camera-z'))
+  await canvas.focus()
+  await page.keyboard.down('w')
+  await page.waitForFunction(from => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - from) > 1.8, flownFrom, { timeout: 15000 })
+  await page.keyboard.up('w')
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
@@ -2035,6 +2077,33 @@ try {
       pads: Array.from(window.__holodeckTestSession.inputSources, source => [source.handedness, source.gamepad?.mapping, Array.from(source.gamepad?.axes ?? [])]) })), quest3Errors)
     assert.fail('The left thumbstick did not walk')
   }
+  // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
+  const quest3Pose = async () => ['x', 'y', 'z'].map(axis => quest3World.getAttribute('data-xr-pose-' + axis)).reduce(async (all, value) => [...await all, Number(await value)], Promise.resolve([]))
+  const quest3Click = id => quest3Page.locator(id).evaluate(button => button.click())
+  const eyes = (await quest3Pose())[1]
+  const quest3Height = async height => quest3Page.waitForFunction(y => Math.abs(Number(document.querySelector('#world')?.dataset.xrPoseY) - y) < 0.05, height, { timeout: 10000 })
+    .catch(async () => assert.fail('Headset at ' + await quest3Pose() + ', expected a height of ' + height))
+  await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'floating-dreamscape'; select.dispatchEvent(new Event('change')) })
+  await quest3Click('#gallery-enter')
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36' && document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 20000 })
+  await quest3Height(eyes)
+  const still = await quest3Pose()
+  await quest3Page.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left
+    left.updateAxes('thumbstick', 0, -1)
+    await new Promise(resolve => { let frames = 12; const tick = () => --frames ? window.__holodeckTestSession.requestAnimationFrame(tick) : resolve(); window.__holodeckTestSession.requestAnimationFrame(tick) })
+    left.updateAxes('thumbstick', 0, 0)
+  })
+  assert.deepEqual(await quest3Pose(), still, 'with flight off the stick leaves the visitor where they are')
+  await quest3Click('#gallery-spot'); await quest3Click('#gallery-spot')
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPerch === 'high', undefined, { timeout: 10000 })
+  await quest3Height(eyes + 1.4)
+  await quest3Click('#gallery-flight')
+  assert.equal(await walked('left'), true, 'with flight on the stick flies')
+  await quest3Click('#gallery-enter')
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await quest3Height(eyes)
+  console.log('PASS emulated Quest 3 stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
   assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')

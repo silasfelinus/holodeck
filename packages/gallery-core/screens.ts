@@ -34,10 +34,18 @@ export function aspectRatio(aspect: Aspect) {
   const [w, h] = aspect.split(':').map(Number) as [number, number]
   return w / h
 }
-export const GALLERY_LAYOUTS = ['wall-of-wonders'] as const
+export const GALLERY_LAYOUTS = ['wall-of-wonders', 'floating-dreamscape'] as const
 export type GalleryLayout = typeof GALLERY_LAYOUTS[number]
-export const GALLERY_ENVIRONMENTS = ['void'] as const
+export const LAYOUT_LABELS: Record<GalleryLayout, string> = { 'wall-of-wonders': 'Wall of Wonders', 'floating-dreamscape': 'Floating Dreamscape' }
+/** 'void' is Phase 1's plain dark room under the visitor's own sky; the others are drawn by galleryEnvironment.ts. */
+export const GALLERY_ENVIRONMENTS = ['void', 'cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const
 export type GalleryEnvironment = typeof GALLERY_ENVIRONMENTS[number]
+export const ENVIRONMENT_LABELS: Record<GalleryEnvironment, string> = {
+  void: 'Dark room', 'cosmic-void': 'Cosmic Void', 'oceanic-dream': 'Oceanic Dream', 'cloud-kingdom': 'Cloud Kingdom',
+}
+export const ARRANGEMENTS = ['sphere', 'ring', 'spiral', 'cluster'] as const
+export type Arrangement = typeof ARRANGEMENTS[number]
+export const ARRANGEMENT_LABELS: Record<Arrangement, string> = { sphere: 'Sphere', ring: 'Rings', spiral: 'Spiral', cluster: 'Floating clusters' }
 export const PERFORMANCE_PROFILES = { quest2: { maxVideos: 4, label: 'Quest 2' }, desktop: { maxVideos: 6, label: 'Desktop' } } as const
 export type PerformanceProfile = keyof typeof PERFORMANCE_PROFILES
 /** Live decoders a gallery may hold: the room service gives one viewer 8 playback grants in all. */
@@ -55,13 +63,24 @@ export type GalleryAudio = { muted: boolean; volume: number }
 export type GalleryGroup = { id: string; name: string; members: string[]; program: GalleryProgram; audio: GalleryAudio; synchronized: boolean }
 /** elevation: height of the mosaic's lowest edge above the floor, metres. */
 export type WallSettings = { rows: number; columns: number; cell: number; spacing: number; curvature: number; distance: number; elevation: number }
+/**
+ * Floating Dreamscape. distance: how far the nearest screens float from the
+ * home spot, metres. scale: size of every screen. density: 0 spread far apart,
+ * 1 close together. flight: the stick or keys fly instead of standing still; off by
+ * default, and nothing ever moves the visitor by itself.
+ */
+export type DreamscapeSettings = { arrangement: Arrangement; distance: number; scale: number; density: number; flight: boolean }
 export type ScreenOverride = { screen: string; scale: number; offset: [number, number, number]; aspect: Aspect | null }
 export type GalleryConfig = {
-  version: 1
+  /** 2 added the Floating Dreamscape and effects; a version 1 configuration is upgraded as it is read. */
+  version: 2
   layout: GalleryLayout
   environment: GalleryEnvironment
   tiers: Record<GalleryTier, { count: number; aspect: Aspect }>
   wall: WallSettings
+  dreamscape: DreamscapeSettings
+  /** The environment's own moving things (jellyfish, birds, bubbles); never the visitor. */
+  effects: boolean
   groups: GalleryGroup[]
   overrides: ScreenOverride[]
   audio: { focus: boolean }
@@ -72,6 +91,9 @@ export const WALL_LIMITS = {
   rows: [3, 24], columns: [5, 61], cell: [0.6, 3], spacing: [0, 0.6], curvature: [0, 1], distance: [5, 40], elevation: [0, 8],
 } as const satisfies Record<keyof WallSettings, readonly [number, number]>
 export const DEFAULT_WALL: WallSettings = { rows: 8, columns: 20, cell: 1.5, spacing: 0.12, curvature: 0.65, distance: 13, elevation: 0.35 }
+
+export const DREAMSCAPE_LIMITS = { distance: [4, 18], scale: [0.4, 2], density: [0, 1] } as const
+export const DEFAULT_DREAMSCAPE: DreamscapeSettings = { arrangement: 'sphere', distance: 7, scale: 1, density: 0.5, flight: false }
 
 const slug = /^[a-z][a-z0-9-]{0,31}$/
 const library = /^[a-z][a-z0-9-]{0,63}$/
@@ -161,9 +183,13 @@ function groups(value: unknown): GalleryGroup[] {
   })
 }
 
+const V1_KEYS = ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance']
 export function parseGalleryConfig(value: unknown): GalleryConfig {
-  const row = exact(value, ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance'], 'gallery config')
-  if (row.version !== 1) throw Error('Unsupported gallery config version')
+  // Walls saved before the Floating Dreamscape (version 1) open exactly as they were.
+  const old = (value as { version?: unknown } | null)?.version === 1
+  const row: Record<string, unknown> = old ? { ...exact(value, V1_KEYS, 'gallery config'), version: 2, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true }
+    : exact(value, [...V1_KEYS, 'dreamscape', 'effects'], 'gallery config')
+  if (row.version !== 2) throw Error('Unsupported gallery config version')
   const tierRow = exact(row.tiers, GALLERY_TIERS, 'tiers')
   const tiers = Object.fromEntries(GALLERY_TIERS.map(tier => {
     const t = exact(tierRow[tier], ['count', 'aspect'], 'tier')
@@ -177,6 +203,12 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     cell: real(w.cell, ...WALL_LIMITS.cell, 'cell'), spacing: real(w.spacing, ...WALL_LIMITS.spacing, 'spacing'),
     curvature: real(w.curvature, ...WALL_LIMITS.curvature, 'curvature'), distance: real(w.distance, ...WALL_LIMITS.distance, 'distance'),
     elevation: real(w.elevation, ...WALL_LIMITS.elevation, 'elevation'),
+  }
+  const d = exact(row.dreamscape, ['arrangement', 'distance', 'scale', 'density', 'flight'], 'dreamscape')
+  const dreamscape: DreamscapeSettings = {
+    arrangement: oneOf(d.arrangement, ARRANGEMENTS, 'arrangement'), distance: real(d.distance, ...DREAMSCAPE_LIMITS.distance, 'dreamscape distance'),
+    scale: real(d.scale, ...DREAMSCAPE_LIMITS.scale, 'dreamscape scale'), density: real(d.density, ...DREAMSCAPE_LIMITS.density, 'dreamscape density'),
+    flight: bool(d.flight, 'flight'),
   }
   const parsedGroups = groups(row.groups)
   const folders = parsedGroups.reduce((sum, g) => sum + ('folders' in g.program ? g.program.folders.length : 0), 0)
@@ -197,8 +229,8 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
   const audio = exact(row.audio, ['focus'], 'audio')
   const perf = exact(row.performance, ['profile', 'maxVideos'], 'performance')
   return {
-    version: 1, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
-    tiers, wall, groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
+    version: 2, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
+    tiers, wall, dreamscape, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
     performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') },
   }
 }
@@ -207,13 +239,31 @@ const quiet: GalleryAudio = { muted: true, volume: 0.8 }
 /** The owner's default fleet: 1 giant, 3 midsize, 12 small, 20 auxiliary, test patterns until folders are chosen. */
 export function defaultGalleryConfig(profile: PerformanceProfile = 'desktop'): GalleryConfig {
   return {
-    version: 1, layout: 'wall-of-wonders', environment: 'void',
+    version: 2, layout: 'wall-of-wonders', environment: 'void',
     tiers: Object.fromEntries(GALLERY_TIERS.map(t => [t, { count: TIER_SPEC[t].defaultCount, aspect: '16:9' }])) as GalleryConfig['tiers'],
-    wall: { ...DEFAULT_WALL },
+    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true,
     groups: GALLERY_TIERS.map(tier => ({ id: tier, name: TIER_SPEC[tier].label + ' screens', members: ['tier:' + tier], program: { kind: 'pattern' }, audio: { ...quiet }, synchronized: false })),
     overrides: [], audio: { focus: true },
     performance: { profile, maxVideos: PERFORMANCE_PROFILES[profile].maxVideos },
   }
+}
+
+/** Switch layout, keeping screens, programs and sound. The Dreamscape has no floor or walls, so it never opens in the plain dark room. */
+export function withLayout(config: GalleryConfig, layout: GalleryLayout): GalleryConfig {
+  const environment = layout === 'floating-dreamscape' && config.environment === 'void' ? 'cosmic-void' : config.environment
+  return parseGalleryConfig({ ...structuredClone(config), layout, environment })
+}
+
+/** Where one screen hangs, whatever the layout: local metres, visitor's floor spot at the origin facing +z, y up. */
+export type SurfacePose = {
+  id: string; tier: GalleryTier
+  /** Centre of the picture surface. */
+  position: [number, number, number]
+  /** Radians about +y: 0 faces straight back at the viewer. */
+  yaw: number
+  /** Radians about the screen's own x axis: positive tips the top toward the viewer. */
+  pitch: number
+  width: number; height: number
 }
 
 export type GalleryScreen = {
