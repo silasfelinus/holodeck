@@ -1,3 +1,4 @@
+import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
@@ -75,14 +76,16 @@ export class PlaybackSessions {
   #converting?: AbortController
   #streamer?: StreamConverter
   #probing = 0
+  #previews?: PhotoPreviewCache
   constructor(catalog: PrivateMediaCatalog, identity: IdentityAdapter, now = Date.now, shared?: SharedScopeResolver, converter?: AudioConverter,
-      streamer?: StreamConverter) {
+      streamer?: StreamConverter, previews?: PhotoPreviewCache) {
     this.#catalog = catalog
     this.#identity = identity
     this.#now = now
     this.#shared = shared
     this.#converter = converter
     this.#streamer = streamer
+    this.#previews = previews
   }
   close() {
     this.#closed = true; this.#converting?.abort()
@@ -268,8 +271,26 @@ export class PlaybackSessions {
           size: converted?.length ?? item.size, mime: converted ? 'audio/mpeg' : item.mime,
           ...(converted ? { converted, sourceSize: item.size, sourceMime: item.mime } : {}), until: this.#now() + TTL }
         this.#grants.set(id, grant)
-        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible },
+        json(res, 201, { path: base(id), expiresAt: grant.until, mime: grant.mime, fallbackAvailable: fallbackAvailable && !compatible, convertible,
+          previewAvailable: !!this.#previews && grant.mime.startsWith('image/') },
           { 'Set-Cookie': cookie(id, secret, TTL / 1000) })
+        return
+      }
+      const previewRoute = /^\/media\/playback\/([0-9a-f]{32})\/preview$/.exec(url)
+      if (previewRoute && req.method === 'GET') {
+        const grant = this.#get(previewRoute[1]!, req, origin)
+        if (!this.#previews || !grant.mime.startsWith('image/')) return deny()
+        if (grant.scope && !await grant.scope.authorize()) deny()
+        const data = await this.#previews.get(this.#catalog, grant.bearer, grant.libraryId, grant.itemId,
+          'preview', grant.actorId, grant.version)
+        this.#current(grant)
+        if (grant.scope && !await grant.scope.authorize()) deny()
+        this.#current(grant)
+        if (res.destroyed) return
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
+          'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox" })
+        res.end(data)
         return
       }
       const streamRoute = /^\/media\/playback\/([0-9a-f]{32})\/stream\?t=(\d{1,5}(?:\.\d{1,3})?)$/.exec(url)

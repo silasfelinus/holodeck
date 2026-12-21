@@ -1,0 +1,195 @@
+// Derived JPEGs are private server data, not capabilities. Every request
+// verifies the original through the same live catalog ACL and fingerprint.
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
+import { MAX_MEDIA_CHUNK, MediaAccessError } from './delivery.ts'
+import type { PrivateMediaCatalog } from './index.ts'
+
+export type PhotoVariant = 'thumbnail' | 'preview'
+type Reader = Pick<PrivateMediaCatalog, 'readRange'>
+type Converter = (source: Buffer, mime: string, variant: PhotoVariant, signal: AbortSignal) => Promise<Buffer>
+const MAX_SOURCE = 64 * 1024 ** 2
+const MAX_WARM_SOURCE = 8 * 1024 ** 2
+const MAX_OUTPUT = 2 * 1024 ** 2
+const MAX_CACHE = 512 * 1024 ** 2
+const MAX_FILES = 4000
+const filePattern = /^[0-9a-f]{64}\.jpg$/
+const formats: Record<string, string> = {
+  'image/jpeg': 'jpeg_pipe', 'image/png': 'png_pipe', 'image/gif': 'gif',
+  'image/webp': 'webp_pipe', 'image/avif': 'mov',
+}
+const jpeg = (b: Buffer) => b.length >= 4 && b[0] === 255 && b[1] === 216 &&
+  b[b.length - 2] === 255 && b[b.length - 1] === 217
+
+export function localPhotoConverter(binary: string): Converter {
+  if (binary !== 'ffmpeg' && !isAbsolute(binary)) throw Error('Configure an absolute local FFmpeg executable')
+  return (source, mime, variant, signal) => new Promise<Buffer>((resolveOutput, reject) => {
+    if (!source.length || source.length > MAX_SOURCE || signal.aborted || !Object.hasOwn(formats, mime)) {
+      reject(Error('Photo conversion unavailable')); return
+    }
+    const size = variant === 'thumbnail' ? 360 : 1600
+    const child = spawn(binary, ['-nostdin', '-hide_banner', '-loglevel', 'error',
+      '-protocol_whitelist', 'pipe', '-threads', '1', '-max_pixels', '40000000', '-f', formats[mime]!, '-i', 'pipe:0',
+      '-map', '0:v:0', '-frames:v', '1', '-map_metadata', '-1', '-an', '-sn', '-dn',
+      '-vf', "scale=w='min(" + size + ",iw)':h='min(" + size + ",ih)':force_original_aspect_ratio=decrease",
+      '-threads', '1', '-c:v', 'mjpeg', '-q:v', '5', '-f', 'image2pipe', 'pipe:1'],
+    { stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true, signal, killSignal: 'SIGKILL' })
+    const parts: Buffer[] = []; let bytes = 0, failed = false
+    const fail = () => { failed = true; child.kill('SIGKILL') }
+    child.stdout.on('data', (data: Buffer) => {
+      if (failed) return
+      bytes += data.length
+      if (bytes > MAX_OUTPUT) { fail(); return }
+      parts.push(data)
+    })
+    child.stdin.on('error', fail)
+    child.on('error', () => { failed = true })
+    child.on('close', code => {
+      const result = Buffer.concat(parts)
+      if (failed || signal.aborted || code !== 0 || !jpeg(result)) reject(Error('Photo conversion unavailable'))
+      else resolveOutput(result)
+    })
+    child.stdin.end(source)
+  })
+}
+
+export class PhotoPreviewCache {
+  // Reserve one lane for clicked photos, independent of thumbnail work.
+  #active = new Map<PhotoVariant | 'warm', { key: string; result: Promise<Buffer> }>()
+  #warming?: AbortController
+  #interactive = 0
+  #nextWarm = 0
+  #entries = new Map<string, number>()
+  #bytes = 0
+  #directory: string
+  #convert: Converter
+  private constructor(directory: string, convert: Converter) {
+    this.#directory = directory; this.#convert = convert
+  }
+
+  static async create(indexDirectory: string, convert: Converter) {
+    const parent = await realpath(indexDirectory)
+    const directory = join(parent, 'photo-previews-v1')
+    await mkdir(directory, { recursive: true, mode: 0o700 })
+    if (resolve(directory) !== await realpath(directory) || !(await lstat(directory)).isDirectory())
+      throw Error('Invalid photo cache location')
+    const cache = new PhotoPreviewCache(directory, convert)
+    const rows: { name: string; size: number; mtime: number }[] = []
+    for (const name of await readdir(directory)) {
+      if (!filePattern.test(name)) continue
+      const info = await lstat(join(directory, name)).catch(() => undefined)
+      if (!info?.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > MAX_OUTPUT || info.size < 4) continue
+      rows.push({ name, size: info.size, mtime: info.mtimeMs })
+    }
+    for (const row of rows.sort((a,b) => a.mtime - b.mtime)) {
+      cache.#entries.set(row.name, row.size); cache.#bytes += row.size
+    }
+    await cache.#trim()
+    return cache
+  }
+
+  async #trim() {
+    while (this.#bytes > MAX_CACHE || this.#entries.size > MAX_FILES) {
+      const first = this.#entries.entries().next().value
+      if (!first) break
+      const [name, bytes] = first
+      this.#entries.delete(name); this.#bytes -= bytes
+      await unlink(join(this.#directory, name)).catch(() => {})
+    }
+  }
+
+  async #read(name: string) {
+    if (!this.#entries.has(name)) return undefined
+    try {
+      const path = join(this.#directory, name)
+      if (await realpath(path) !== path) return undefined
+      const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      try {
+        const info = await file.stat()
+        if (!info.isFile() || info.nlink !== 1 || info.size > MAX_OUTPUT || info.size < 4) return undefined
+        const bytes = await file.readFile()
+        if (!jpeg(bytes)) return undefined
+        const old = this.#entries.get(name)
+        if (old !== undefined) { this.#entries.delete(name); this.#entries.set(name, old) }
+        return bytes
+      } finally { await file.close() }
+    } catch { return undefined }
+  }
+
+  // Speculative work returns no media bytes to the requester. One global
+  // warming job, no queue, and a lower source-byte ceiling.
+  async warm(catalog: Reader, bearer: string, library: string, item: string, signal: AbortSignal) {
+    if (signal.aborted || this.#warming || this.#interactive > 0 || Date.now() < this.#nextWarm)
+      throw Error('Photo preview busy')
+    const controller = new AbortController()
+    this.#warming = controller
+    this.#nextWarm = Date.now() + 500
+    try {
+      await this.#retrieve(catalog, bearer, library, item, 'preview', undefined, undefined,
+        AbortSignal.any([controller.signal, signal, AbortSignal.timeout(10_000)]))
+    } finally { if (this.#warming === controller) this.#warming = undefined }
+  }
+
+  async get(catalog: Reader, bearer: string, library: string, item: string, variant: PhotoVariant,
+      actorId?: number, expectedVersion?: string) {
+    if (variant === 'preview') { this.#interactive++; this.#warming?.abort() }
+    try { return await this.#retrieve(catalog, bearer, library, item, variant, actorId, expectedVersion) }
+    finally { if (variant === 'preview') this.#interactive-- }
+  }
+
+  async #retrieve(catalog: Reader, bearer: string, library: string, item: string, variant: PhotoVariant,
+      actorId?: number, expectedVersion?: string, speculative?: AbortSignal) {
+    if (variant !== 'thumbnail' && variant !== 'preview') throw new MediaAccessError()
+    const lane = speculative ? 'warm' : variant
+    speculative?.throwIfAborted()
+    const initial = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
+    if (!Object.hasOwn(formats, initial.mime) || initial.size > (speculative ? MAX_WARM_SOURCE : MAX_SOURCE) || initial.size <= 0 ||
+        (expectedVersion !== undefined && initial.version !== expectedVersion)) throw new MediaAccessError()
+    speculative?.throwIfAborted()
+    const key = createHash('sha256').update(initial.version + ':' + variant).digest('hex') + '.jpg'
+    let data = await this.#read(key)
+    if (!data) {
+      const active = this.#active.get(lane)
+      if (active && active.key !== key) throw Error('Photo preview busy')
+      if (!active) {
+        const work = (async () => {
+          const source = Buffer.alloc(initial.size)
+          for (let start = 0; start < initial.size; start += MAX_MEDIA_CHUNK) {
+            speculative?.throwIfAborted()
+            const end = Math.min(start + MAX_MEDIA_CHUNK, initial.size) - 1
+            const part = await catalog.readRange(bearer, library, item, 'bytes=' + start + '-' + end, actorId)
+            if (part.version !== initial.version || part.mime !== initial.mime || part.size !== initial.size ||
+                part.start !== start || part.end !== end || part.data.length !== end - start + 1) throw new MediaAccessError()
+            part.data.copy(source, start)
+          }
+          speculative?.throwIfAborted()
+          const result = await this.#convert(source, initial.mime, variant, speculative ?? AbortSignal.timeout(15000))
+          speculative?.throwIfAborted()
+          if (result.length > MAX_OUTPUT || !jpeg(result)) throw Error('Photo conversion unavailable')
+          if (await realpath(this.#directory) !== this.#directory) throw Error('Invalid photo cache location')
+          const path = join(this.#directory, key), temp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
+          try {
+            const file = await open(temp, 'wx', 0o600)
+            try { await file.writeFile(result) } finally { await file.close() }
+            speculative?.throwIfAborted()
+            await rename(temp, path)
+            this.#bytes -= this.#entries.get(key) ?? 0
+            this.#entries.set(key, result.length); this.#bytes += result.length
+            await this.#trim()
+          } finally { await unlink(temp).catch(() => {}) }
+          return result
+        })()
+        this.#active.set(lane, { key, result: work })
+        work.finally(() => { if (this.#active.get(lane)?.result === work) this.#active.delete(lane) }).catch(() => {})
+      }
+      data = await this.#active.get(lane)!.result
+    }
+    speculative?.throwIfAborted()
+    const current = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
+    if (current.version !== initial.version || current.mime !== initial.mime || current.size !== initial.size) throw new MediaAccessError()
+    return data
+  }
+}
