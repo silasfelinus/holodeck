@@ -854,7 +854,7 @@ export function createRoomService(options: Options) {
         const fresh = await authenticate(bearer)
         if (fresh.id !== actor.id || !actor.admin || !fresh.admin) fail('forbidden', 'Admin required')
         await store(session).read(roomId, actor.id)
-        if (steamRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+        if (steamRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
         steamRequests++
         try {
           const kind = match![2]

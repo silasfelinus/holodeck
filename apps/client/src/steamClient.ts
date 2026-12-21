@@ -112,7 +112,7 @@ export class SteamClient {
     const pending = this.pendingLaunch
     if (pending) {
       const desk = this.desktop.snapshot()
-      if (desk.running && desk.control) { this.pendingLaunch = undefined; void this.launch(pending.appId, pending.override) }
+      if (desk.running) { this.pendingLaunch = undefined; void this.launch(pending.appId, pending.override) }
       else if (now - pending.since > STEAM_DESKTOP_WAIT || (!desk.connected && !desk.running && desk.status.startsWith('Lost'))) {
         this.pendingLaunch = undefined
         this.message = 'The PC desktop did not start, so the game was not started'
@@ -177,10 +177,10 @@ export class SteamClient {
     const override = this.refusal?.appId === appId && this.refusal.result.reason === 'gpu-busy'
     const desk = this.desktop.snapshot()
     if (!desk.canHost) { this.message = 'Only a Kind Robots admin can start games'; this.onChange(); return }
-    if (!desk.running || !desk.control) {
+    if (!desk.running) {
       this.pendingLaunch = { appId, override, since: performance.now() }
       this.message = 'Starting the PC desktop so the game shows here…'
-      if (!desk.running) this.desktop.start()
+      this.desktop.start()
       this.onChange()
       return
     }
