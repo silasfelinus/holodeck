@@ -11,7 +11,7 @@ import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, sta
 import type { LoopRecording } from '../../../packages/band/loop.ts'
 import { DRUM_VOICES, voiceSound } from '../../../packages/band/kits.ts'
 import type { DrumVoice } from '../../../packages/band/kits.ts'
-import { editSong } from '../../../packages/band/edit.ts'
+import { editSong, songName } from '../../../packages/band/edit.ts'
 import { INSTRUMENT_LABELS, MAX_LOOP_LAYERS, MIC_EFFECTS, defaultSong, parseSong } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song } from '../../../packages/band/song.ts'
 import { chordAtBar, degreeChord, romanNumeral, ukeShape } from '../../../packages/band/theory.ts'
@@ -22,6 +22,8 @@ import type { Transport } from '../../../packages/band/clock.ts'
 import { BandAudio } from './bandAudio.ts'
 import { BandMic, MIC_EFFECT_LABELS } from './bandMic.ts'
 import { BandHighway } from './bandHighway.ts'
+import { BandSongClient } from './bandSongs.ts'
+import type { SongShelf } from '../../../packages/band/shelf.ts'
 import type { HeldNote } from './bandAudio.ts'
 import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
 import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
@@ -37,6 +39,7 @@ export type LeadInput = { x: number; y: number; trigger: number; putDown: boolea
 
 const LOOKAHEAD = 0.12
 const SAVE_KEY = 'holodeck-band-song-v1'
+const CURRENT_KEY = 'holodeck-band-song-id-v1'
 const PALETTE = {
   rug: '#1c2342', stand: '#454b59', head: '#efe8d6', rim: '#2f6fd6', white: '#f4f1e8', black: '#1b1b1f', synth: '#cfe0ff',
   wood: '#c98a4b', neck: '#7b4f2b', brass: '#e0b04a', bellows: '#b8323b', flash: '#9fd0ff', label: '#0d1630', accent: '#4f9dff',
@@ -93,6 +96,12 @@ export class BandRoom {
   private trainer: { kind: 'sax' | 'accordion'; level: TrainerLevel; speed: number; loop: boolean; best: Partial<Record<string, number>> } =
     { kind: 'sax', level: 'easy', speed: 0.75, loop: false, best: {} }
   private run: TrainerRun | null = null
+  private readonly songs = new BandSongClient()
+  private shelf: SongShelf | null = null
+  private shelfBusy = false
+  private shelfPage = 0
+  private confirmDelete: string | null = null
+  private currentId: string | null = (() => { try { return localStorage.getItem(CURRENT_KEY) } catch { return null } })()
   private runStart = 0
   private training = false
   private readonly signs = new Map<StationId, { mesh: Mesh; texture: DynamicTexture; drawn: string }>()
@@ -422,6 +431,8 @@ export class BandRoom {
     this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status,
       mic: { available: BandMic.available(), live: this.mic.live },
       recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null,
+      shelf: { connected: this.songs.connected, busy: this.shelfBusy, songs: (this.shelf?.songs ?? []).map(s => ({ id: s.id, name: s.song.name, savedAt: s.savedAt })),
+        currentId: this.currentId, page: this.shelfPage, confirm: this.confirmDelete },
       trainer: { kind: this.trainer.kind, level: this.trainer.level, speed: this.trainer.speed, loop: this.trainer.loop, running: this.training,
         best: this.trainer.best[this.trainer.kind + ':' + this.trainer.level] ?? null } }
     this.layout = screenLayout(this.view)
@@ -710,6 +721,15 @@ export class BandRoom {
     if (verb === 'trainer-loop') { this.trainer = { ...this.trainer, loop: !this.trainer.loop }; this.redraw(); return }
     if (verb === 'trainer-start' && (a === 'sax' || a === 'accordion')) { this.startTrainer(a); return }
     if (verb === 'trainer-stop') { this.stopTrainer('Trainer stopped.'); return }
+    if (verb === 'song-save') { void this.saveSong(false); return }
+    if (verb === 'song-save-new') { void this.saveSong(true); return }
+    if (verb === 'song-new') { this.newSong(); return }
+    if (verb === 'songs-refresh') { void this.refreshShelf(); return }
+    if (verb === 'songs-page') { this.shelfPage = Math.max(0, this.shelfPage + (a === '+' ? 1 : -1)); this.redraw(); return }
+    if (verb === 'song-load') { this.loadSong(a!); return }
+    if (verb === 'song-delete') { this.confirmDelete = a!; this.say('Press Delete it? to remove it from your account for good.'); return }
+    if (verb === 'song-delete-yes') { void this.deleteSong(a!); return }
+    if (this.confirmDelete) this.confirmDelete = null
     if (verb === 'loop-rec') { this.armLoop(a!); return }
     if (verb === 'loop-cancel') { this.recording = null; this.heldStarts.clear(); this.say('Recording stopped; nothing was added.'); this.drawLooper(); return }
     if (verb === 'rename') this.view = { ...this.view, nameCounter: this.view.nameCounter + 1 }
@@ -864,6 +884,82 @@ export class BandRoom {
     lead.lane = lane
   }
 
+  /** Saved songs follow the signed-in account; the bearer never leaves memory. */
+  connectSongs(origin: string, bearer: string) {
+    this.songs.connect(origin, bearer)
+    this.shelf = null
+    void this.refreshShelf()
+  }
+  disconnectSongs() {
+    this.songs.disconnect()
+    this.shelf = null
+    this.shelfBusy = false
+    this.redraw()
+  }
+  private rememberCurrent(id: string | null) {
+    this.currentId = id
+    try { if (id) localStorage.setItem(CURRENT_KEY, id); else localStorage.removeItem(CURRENT_KEY) } catch { /* optional */ }
+  }
+  private async refreshShelf() {
+    if (!this.songs.connected || this.shelfBusy) return
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.load()
+    this.shelfBusy = false
+    if (answer.ok) { this.shelf = answer.shelf; this.redraw() }
+    else this.say(answer.reason === 'refused' ? 'Your account did not open the saved songs. Sign in again.' : 'Saved songs are not reachable right now.')
+  }
+  private async saveSong(copy: boolean) {
+    if (!this.songs.connected || this.shelfBusy) return
+    if (!this.shelf) { await this.refreshShelf(); if (!this.shelf) return }
+    const over = !copy && this.currentId && this.shelf.songs.some(s => s.id === this.currentId) ? this.currentId : null
+    // A copy gets its own name, so the two can be told apart.
+    const song = copy ? { ...this.song, name: songName(this.view.nameCounter++) } : this.song
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.change({ baseRevision: this.shelf.revision, action: 'save', id: over, song })
+    this.shelfBusy = false
+    if (answer.ok) {
+      this.shelf = answer.shelf
+      this.rememberCurrent(answer.saved)
+      if (copy) this.set(song)
+      this.say('Saved ' + song.name + ' to your account.')
+      return
+    }
+    if (answer.reason === 'conflict') { await this.refreshShelf(); this.say('Another headset saved first. The list is up to date now: save again to keep this one.'); return }
+    this.say(answer.reason === 'full' ? 'Your account holds 24 songs: delete one to save another.' : 'The song did not save. Try again in a moment.')
+  }
+  private loadSong(id: string) {
+    const saved = this.shelf?.songs.find(s => s.id === id)
+    if (!saved) return
+    if (this.training) this.stopTrainer('')
+    this.recording = null
+    this.rememberCurrent(id)
+    this.set(saved.song)
+    this.say('Loaded ' + saved.song.name + '.')
+  }
+  private async deleteSong(id: string) {
+    this.confirmDelete = null
+    if (!this.shelf || this.shelfBusy) return
+    const name = this.shelf.songs.find(s => s.id === id)?.song.name ?? 'the song'
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.change({ baseRevision: this.shelf.revision, action: 'delete', id })
+    this.shelfBusy = false
+    if (answer.ok) {
+      this.shelf = answer.shelf
+      if (this.currentId === id) this.rememberCurrent(null)
+      this.say('Deleted ' + name + ' from your account. The stage still has it until you change it.')
+      return
+    }
+    if (answer.reason === 'conflict') { await this.refreshShelf(); this.say('The list changed on another headset. It is up to date now.'); return }
+    this.say('It did not delete. Try again in a moment.')
+  }
+  private newSong() {
+    if (this.training) this.stopTrainer('')
+    if (this.playing) this.stop()
+    this.recording = null
+    this.rememberCurrent(null)
+    this.set({ ...defaultSong(), name: songName(this.view.nameCounter++) })
+    this.say('A new song with the whole band. Save it when you like it.')
+  }
   private startTrainer(kind: 'sax' | 'accordion') {
     const part = this.part(kind)
     if (!part) { this.say(INSTRUMENT_LABELS[kind] + ' is not in this song: add it on the Band tab.'); return }

@@ -64,8 +64,18 @@ with a glowing playhead.
   the accordion; the voice for the microphone; loop length and layers for the
   looper.
 
-The song is kept in this browser while you work. Saving and loading songs to
-your Kind Robots account comes in the next slice of t-111.
+The song is kept in this browser while you work. The **Save** tab keeps songs
+on your Kind Robots account once you are signed in to Holodeck: Save (over the
+song you loaded), Save as a copy, New song, Load and Delete (pressed twice),
+up to 24 songs. They live in one small file per account in the room
+service's private storage (`.band-songs/` under its root), written
+atomically with a revision, so a second headset saving at the same time is
+told instead of overwritten. Songs hold settings and played notes only.
+
+Room service route: `POST /band/songs`, signed in, with `{ "action": "load" }`
+or `{ "baseRevision", "action": "save", "id" (null for new), "song" }` or
+`{ "baseRevision", "action": "delete", "id" }`. Answers the account's shelf;
+409 for a stale revision or a full shelf.
 
 ## Sound and privacy
 

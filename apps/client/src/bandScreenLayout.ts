@@ -17,9 +17,9 @@ import { NOTE_NAMES, PROGRESSIONS, chordAtBar, keyName, progression, romanNumera
 
 export const SCREEN = { width: 1280, height: 720 } as const
 
-export type BandTab = 'mix' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion' | 'mic' | 'looper'
+export type BandTab = 'mix' | 'songs' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion' | 'mic' | 'looper'
 export const BAND_TABS: { id: BandTab; label: string; kind?: InstrumentKind }[] = [
-  { id: 'mix', label: 'Band' }, { id: 'song', label: 'Song' }, { id: 'drums', label: 'Drums', kind: 'drums' },
+  { id: 'mix', label: 'Band' }, { id: 'songs', label: 'Save' }, { id: 'song', label: 'Song' }, { id: 'drums', label: 'Drums', kind: 'drums' },
   { id: 'keys', label: 'Keys', kind: 'keys' }, { id: 'synth', label: 'Synth', kind: 'synth' }, { id: 'uke', label: 'Ukulele', kind: 'uke' },
   { id: 'sax', label: 'Sax', kind: 'sax' }, { id: 'accordion', label: 'Accordion', kind: 'accordion' },
   { id: 'mic', label: 'Mic', kind: 'mic' }, { id: 'looper', label: 'Looper', kind: 'looper' },
@@ -54,6 +54,8 @@ export type ScreenView = {
   /** The looper that is recording or waiting for the bar line, if any. */
   recording?: { looper: string; waiting: boolean } | null
   /** The sax and accordion trainers' settings, and the best score this visit at this level. */
+  /** Songs saved on the Kind Robots account. */
+  shelf?: { connected: boolean; busy: boolean; songs: { id: string; name: string; savedAt: string }[]; currentId: string | null; page: number; confirm: string | null }
   trainer?: { kind: 'sax' | 'accordion'; level: 'easy' | 'medium' | 'hard'; speed: number; loop: boolean; running: boolean; best: number | null }
 }
 
@@ -126,6 +128,35 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     texts.push({ text: 'Add', x: 1150, y: CONTENT_Y + 26, size: 26, color: 'accent', align: 'center' })
     const full = song.instruments.length >= MAX_INSTRUMENTS
     INSTRUMENT_KINDS.forEach((kind, i) => buttons.push({ id: 'add:' + kind, label: INSTRUMENT_LABELS[kind], x: 1050, y: CONTENT_Y + 50 + i * 58, w: 200, h: 50, disabled: full }))
+  }
+
+  if (tab === 'songs') {
+    const shelf = view.shelf ?? { connected: false, busy: false, songs: [], currentId: null, page: 0, confirm: null }
+    texts.push({ text: song.name, x: 30, y: CONTENT_Y + 30, size: 34, color: 'bright' })
+    texts.push({ text: shelf.connected ? (shelf.busy ? 'Talking to your account…' : 'Songs on your Kind Robots account: ' + shelf.songs.length + ' of 24.')
+      : 'Sign in to Holodeck to keep songs on your account. Until then this song stays in this headset.', x: 30, y: CONTENT_Y + 68, size: 22, color: 'muted' })
+    const off = !shelf.connected || shelf.busy
+    const current = shelf.songs.some(s => s.id === shelf.currentId)
+    buttons.push({ id: 'song-save', label: current ? 'Save' : 'Save to account', x: 30, y: CONTENT_Y + 96, w: 230, h: 56, style: 'go', disabled: off || (!current && shelf.songs.length >= 24) })
+    buttons.push({ id: 'song-save-new', label: 'Save as a copy', x: 270, y: CONTENT_Y + 96, w: 230, h: 56, disabled: off || !current || shelf.songs.length >= 24 })
+    buttons.push({ id: 'song-new', label: 'New song', x: 510, y: CONTENT_Y + 96, w: 200, h: 56 })
+    buttons.push({ id: 'songs-refresh', label: 'Refresh', x: 720, y: CONTENT_Y + 96, w: 160, h: 56, disabled: off })
+    const pages = Math.max(1, Math.ceil(shelf.songs.length / 6))
+    const page = Math.min(shelf.page, pages - 1)
+    buttons.push({ id: 'songs-page:-', label: '◀', x: 1010, y: CONTENT_Y + 96, w: 70, h: 56, disabled: page <= 0 })
+    texts.push({ text: (page + 1) + ' / ' + pages, x: 1120, y: CONTENT_Y + 124, size: 22, align: 'center' })
+    buttons.push({ id: 'songs-page:+', label: '▶', x: 1160, y: CONTENT_Y + 96, w: 70, h: 56, disabled: page >= pages - 1 })
+    shelf.songs.slice(page * 6, page * 6 + 6).forEach((saved, i) => {
+      const y = CONTENT_Y + 172 + i * 66
+      const here = saved.id === shelf.currentId
+      shapes.push({ x: 24, y: y - 4, w: 1232, h: 60, color: here ? 'bar-now' : 'bar' })
+      texts.push({ text: saved.name + (here ? '  · playing now' : ''), x: 40, y: y + 18, size: 26, color: 'bright' })
+      texts.push({ text: 'Saved ' + saved.savedAt.slice(0, 16).replace('T', ' ') + ' UTC', x: 40, y: y + 42, size: 18, color: 'muted' })
+      buttons.push({ id: 'song-load:' + saved.id, label: 'Load', x: 880, y, w: 160, h: 52, disabled: shelf.busy })
+      const confirming = shelf.confirm === saved.id
+      buttons.push({ id: (confirming ? 'song-delete-yes:' : 'song-delete:') + saved.id, label: confirming ? 'Delete it?' : 'Delete', x: 1050, y, w: 190, h: 52, style: 'danger', disabled: shelf.busy })
+    })
+    if (shelf.connected && !shelf.songs.length && !shelf.busy) texts.push({ text: 'No saved songs yet.', x: 30, y: CONTENT_Y + 200, size: 24, color: 'muted' })
   }
 
   if (tab === 'song') {
