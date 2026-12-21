@@ -10,11 +10,15 @@ export type FitAngles = { pitch: number; yaw: number; roll: number }
 /** Which thumbstick walks. The other one keeps teleport and snap turn; `off` leaves teleport on both. */
 export type WalkStick = 'left' | 'right' | 'off'
 export type WalkSpeed = 'slow' | 'normal' | 'fast'
-export type XrFit = { hands: FitAngles; tablet: FitAngles; walk: WalkStick; speed: WalkSpeed }
+/** How big the gloves are drawn, in percent of the modelled size. */
+export type HandSize = typeof HAND_SIZES[number]
+export type XrFit = { hands: FitAngles; tablet: FitAngles; walk: WalkStick; speed: WalkSpeed; handSize: HandSize }
 
 export const FIT_AXES = ['pitch', 'yaw', 'roll'] as const satisfies readonly FitAxis[]
 export const FIT_STEPS = [-15, -5, 5, 15] as const
 export type FitStep = typeof FIT_STEPS[number]
+/** Glove sizes the tablet cycles through. 120% is the default (owner direction 2026-12-21: slightly larger hands). */
+export const HAND_SIZES = [100, 110, 120, 130, 140] as const
 /** Metres a second: an easy stroll, a walk, a brisk walk. */
 export const WALK_SPEEDS: Readonly<Record<WalkSpeed, number>> = { slow: 1.2, normal: 2, fast: 3.2 }
 
@@ -28,6 +32,7 @@ export const DEFAULT_FIT: XrFit = {
   tablet: { pitch: 0, yaw: 0, roll: 0 },
   walk: 'left',
   speed: 'normal',
+  handSize: 120,
 }
 
 const wrap = (degrees: number) => {
@@ -51,6 +56,8 @@ export function parseFit(raw: unknown): XrFit {
     tablet: angles(row.tablet, DEFAULT_FIT.tablet),
     walk: row.walk === 'left' || row.walk === 'right' || row.walk === 'off' ? row.walk : DEFAULT_FIT.walk,
     speed: row.speed === 'slow' || row.speed === 'normal' || row.speed === 'fast' ? row.speed : DEFAULT_FIT.speed,
+    // A fit saved before hand sizes existed takes the new default size.
+    handSize: (HAND_SIZES as readonly unknown[]).includes(row.handSize) ? row.handSize as HandSize : DEFAULT_FIT.handSize,
   }
 }
 
@@ -61,6 +68,7 @@ export function resetFit(fit: XrFit, target: FitTarget): XrFit {
   return { ...fit, [target]: { ...DEFAULT_FIT[target] } }
 }
 export function nextWalkStick(walk: WalkStick): WalkStick { return walk === 'left' ? 'right' : walk === 'right' ? 'off' : 'left' }
+export function nextHandSize(size: HandSize): HandSize { return HAND_SIZES[(HAND_SIZES.indexOf(size) + 1) % HAND_SIZES.length]! }
 export function nextWalkSpeed(speed: WalkSpeed): WalkSpeed { return speed === 'slow' ? 'normal' : speed === 'normal' ? 'fast' : 'slow' }
 /** The one hand that teleports and snap turns, or undefined for both. */
 export function teleportHand(walk: WalkStick): 'left' | 'right' | undefined {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_FIT, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, parseFit, resetFit, slideStep, teleportHand, turnFit, walkStep, WALK_SPEEDS } from '../apps/client/src/xrFit.ts'
+import { DEFAULT_FIT, HAND_SIZES, nextHandSize, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, parseFit, resetFit, slideStep, teleportHand, turnFit, walkStep, WALK_SPEEDS } from '../apps/client/src/xrFit.ts'
 import { fitTurn, fitTurnAction, isFitTabletAction, tabletActionAt, FIT_ROW_Y, FIT_STEP_X } from '../apps/client/src/toolkitState.ts'
 import { helpLines } from '../apps/client/src/xrHelpLines.ts'
 
@@ -50,7 +50,7 @@ test('a saved fit is read back whole, and damaged or foreign values fall back to
   const store = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
   const saved = new FitStore(store)
   assert.deepEqual(saved.load(), DEFAULT_FIT)
-  const mine = { hands: { pitch: 75, yaw: 100, roll: -10 }, tablet: { pitch: 20, yaw: 0, roll: 180 }, walk: 'right', speed: 'fast' } as const
+  const mine = { hands: { pitch: 75, yaw: 100, roll: -10 }, tablet: { pitch: 20, yaw: 0, roll: 180 }, walk: 'right', speed: 'fast', handSize: 130 } as const
   assert.equal(saved.save(mine), true)
   assert.deepEqual(new FitStore(store).load(), mine)
   memory.set('holodeck.xr-fit.v1', '{not json')
@@ -129,7 +129,10 @@ test('the Fit and walking page: targets, twelve turn buttons, walking and the wa
   assert.equal(tabletActionAt('fit', FIT_STEP_X(1) - 6, FIT_ROW_Y(1) + 20), null, 'gap between turn buttons')
   assert.equal(tabletActionAt('fit', 300, FIT_ROW_Y(0) + 50), null, 'gap between rows')
   assert.equal(tabletActionAt('fit', 100, 400), 'walk-stick')
-  assert.equal(tabletActionAt('fit', 500, 400), 'walk-speed')
+  assert.equal(tabletActionAt('fit', 400, 400), 'walk-speed')
+  assert.equal(tabletActionAt('fit', 600, 400), 'hand-size')
+  assert.equal(isFitTabletAction('hand-size'), true)
+  assert.equal(tabletActionAt('fit', 267, 400), null, 'gap between the walk and speed buttons')
   assert.equal(tabletActionAt('fit', 300, 470), null, 'the saved note is not a button')
   assert.equal(fitTurn('fit-pitch-p7'), undefined)
   assert.equal(isFitTabletAction('fit'), false, 'the page itself is navigation')
@@ -146,4 +149,24 @@ test('the help card says which stick walks and which teleports', () => {
   const off = helpLines({ ...base, walk: 'off' }).map(l => l.text).join('\n')
   assert.match(off, /^Thumbstick forward: aim, let go to teleport$/m)
   assert.equal(helpLines({ ...base, walk: 'left' }).length, helpLines(base).length, 'the card keeps its height')
+})
+
+test('hands are drawn a little larger by default, and older saved fits keep working', () => {
+  assert.equal(DEFAULT_FIT.handSize, 120)
+  // A fit saved before hand sizes existed keeps its turns and walking and takes the new size.
+  const old = parseFit({ hands: { pitch: 75, yaw: 90, roll: 5 }, tablet: { pitch: 0, yaw: 15, roll: 0 }, walk: 'right', speed: 'fast' })
+  assert.deepEqual(old.hands, { pitch: 75, yaw: 90, roll: 5 })
+  assert.equal(old.walk, 'right'); assert.equal(old.speed, 'fast')
+  assert.equal(old.handSize, 120)
+  assert.equal(parseFit({ handSize: 140 }).handSize, 140)
+  assert.equal(parseFit({ handSize: 125 }).handSize, 120, 'an unknown size falls back')
+  assert.equal(parseFit({ handSize: '130' }).handSize, 120)
+  let size = DEFAULT_FIT.handSize
+  const seen: number[] = []
+  for (let i = 0; i < HAND_SIZES.length; i++) { size = nextHandSize(size); seen.push(size) }
+  assert.deepEqual(seen, [130, 140, 100, 110, 120], 'the button cycles through every size and back')
+  const kept = new Map<string, string>()
+  const store = new FitStore({ getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v) } })
+  store.save({ ...DEFAULT_FIT, handSize: 110 })
+  assert.equal(store.load().handSize, 110)
 })

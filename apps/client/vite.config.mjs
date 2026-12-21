@@ -96,7 +96,7 @@ export default defineConfig({
         '^/(rooms|media|socket|desktop|health)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         // Every /account route the page calls belongs here (test/room-proxy-paths.test.mjs checks):
         // one left out works on the tailnet name and silently fails under the public one.
-        '^/account/(avatar|companions|walkthrough)$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/account/(avatar|companions|companion-chat|walkthrough)$': roomProxy(HOLODECK_ROOM_PROXY),
       } : {}),
       // Holodeck's own sign-in box: forwarded to Kind Robots' login, which
       // returns the account's session. Cookies go neither way, and the page's

@@ -1,11 +1,14 @@
 import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Quaternion } from '@babylonjs/core'
-import type { Scene } from '@babylonjs/core'
+import type { Node, Scene } from '@babylonjs/core'
 import type { Pose } from '../../../packages/scene-protocol/index'
 import { captionLines, cinemaImageRect, cinemaScreenPose } from './cinemaLayout'
 import type { CinemaFit } from './cinemaLayout'
 import { MediaStation } from './mediaStation'
 import type { StationStyle } from './mediaStationLayout'
-export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string }
+import { StereoVideoView } from './stereoScreen'
+import { isFlatVideo, isImmersive, presetIdOf } from './stereoVideo'
+import type { StereoMode } from './stereoVideo'
+export type CinemaFrame = { source: HTMLVideoElement | HTMLImageElement; width: number; height: number; fit: CinemaFit; zoom: number; revision?: number; caption?: string; stereo?: StereoMode }
 const WIDTH=1024, HEIGHT=576
 const CAPTION_FONT=34, CAPTION_LINE=42, CAPTION_WIDTH=WIDTH-120
 // Captions are plain canvas text: legible from the couch on Quest 2 (34 px on
@@ -36,8 +39,11 @@ export class CinemaScreen {
   private time=-1
   private room?: string
   readonly station: MediaStation
-  constructor(scene: Scene, private readonly canvas: HTMLCanvasElement, style: StationStyle) {
+  /** 3D and 180°/360° video (t-030); the flat plane below stays for 2D frames and photos. */
+  readonly stereo: StereoVideoView
+  constructor(scene: Scene, private readonly canvas: HTMLCanvasElement, style: StationStyle, overlayRoots: () => Node[] = () => []) {
     this.station=new MediaStation(scene,style)
+    this.stereo=new StereoVideoView(scene,overlayRoots)
     this.mesh=MeshBuilder.CreatePlane('private-cinema-screen',{width:4,height:2.25},scene)
     this.mesh.isPickable=false
     this.surface=new StandardMaterial('private-cinema-surface',scene)
@@ -61,6 +67,7 @@ export class CinemaScreen {
     this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
+    this.stereo.hide();delete this.canvas.dataset.cinemaStereo
   }
   update(frame: CinemaFrame | undefined,spawn: Pose | undefined,room: string | undefined,now: number) {
     if(room!==this.room){this.clear();this.room=room}
@@ -72,6 +79,21 @@ export class CinemaScreen {
     this.mesh.position.copyFromFloats(placement.position[0],placement.position[1],-placement.position[2])
     const [x,y,z,w]=placement.rotation
     this.mesh.rotationQuaternion=new Quaternion(-x,-y,z,w)
+    const stereo=frame.source instanceof HTMLVideoElement&&!isFlatVideo(frame.stereo)?frame.stereo:undefined
+    if(stereo){
+      // The flat plane gives way to the per-eye picture; the station's frame stays.
+      if(this.source){const ctx=this.texture.getContext();ctx.fillStyle='#000';ctx.fillRect(0,0,WIDTH,HEIGHT);this.texture.update()}
+      this.source=undefined;this.revision=undefined;this.time=-1;this.last=-Infinity
+      this.mesh.setEnabled(false)
+      this.stereo.update(frame.source as HTMLVideoElement,stereo,{position:this.mesh.position.clone(),rotation:this.mesh.rotationQuaternion.clone()},frame.caption)
+      const live=this.stereo.showing
+      this.canvas.dataset.cinemaVisible=live?'true':'false'
+      this.canvas.dataset.cinemaStereo=live?presetIdOf(stereo)+(stereo.swap?':swap':''):'waiting'
+      this.canvas.dataset.cinemaImmersive=live&&isImmersive(stereo)?'true':'false'
+      this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'
+      return
+    }
+    if(this.stereo.showing){this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive='false'}
     const changed=frame.source!==this.source||frame.revision!==this.revision||frame.fit!==this.fit||frame.zoom!==this.zoom||(frame.caption??'')!==(this.caption??'')
     const source=frame.source
     const video=source instanceof HTMLVideoElement
@@ -91,5 +113,5 @@ export class CinemaScreen {
       this.canvas.dataset.cinemaCaption=frame.caption?'true':'false'
     } catch {this.clear()}
   }
-  dispose(){this.clear();this.station.dispose();this.mesh.dispose();this.surface.dispose(false,false);this.texture.dispose()}
+  dispose(){this.clear();this.stereo.dispose();this.station.dispose();this.mesh.dispose();this.surface.dispose(false,false);this.texture.dispose()}
 }

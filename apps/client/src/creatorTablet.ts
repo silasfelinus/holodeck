@@ -2,7 +2,9 @@ import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scen
 import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
-import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
+import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
+import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
@@ -24,7 +26,7 @@ import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@baby
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
-import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -182,6 +184,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     canvas.dataset.xrFitHands = fitLabel(fit.hands)
     canvas.dataset.xrFitTablet = fitLabel(fit.tablet)
     canvas.dataset.xrWalk = fit.walk + '/' + fit.speed
+    canvas.dataset.xrHandSize = String(fit.handSize)
     walkStick.textContent = 'Walk stick: ' + fit.walk
     walkSpeed.textContent = 'Walk speed: ' + fit.speed
     walkSpeed.disabled = fit.walk === 'off'
@@ -504,7 +507,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
-      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
+      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d'
       TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
@@ -602,7 +605,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button(lib.pinLocked ? 'Remove PIN' : 'Set PIN', 392, 155, 344, 44)
         }
         context.font = 'bold 30px sans-serif'
-        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 704)
+        const video = playing?.kind === 'video'
+        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 528)
+        button('3D ▸', 572, 200, 164, 36, false, !video)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -633,8 +638,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
           FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
         })
-        button(fit.walk === 'off' ? 'Walk stick: off' : 'Walk stick: ' + fit.walk, 32, 384, 344, 50, fit.walk !== 'off')
-        button('Walk speed: ' + fit.speed, 392, 384, 344, 50, false, fit.walk === 'off')
+        button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 230, 50, fit.walk !== 'off')
+        button('Speed: ' + fit.speed, 272, 384, 230, 50, false, fit.walk === 'off')
+        button('Hand size: ' + fit.handSize + '%', 512, 384, 224, 50)
         context.fillStyle = '#a6c5d8'
         context.font = '22px sans-serif'
         context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
@@ -718,9 +724,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
         button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
-        if (view?.subject) button('Costume pieces ▸', 322, 465, 410, 38, false, !view.ready)
+        if (view?.subject) {
+          button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
+          button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+        }
         // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
         if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
+      } else if (state.page === 'avatar-head') {
+        const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
+        context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+        context.fillText('Head & face · ' + (view?.name ?? ''), 32, 189, 704)
+        if (view?.appearance) {
+          context.save(); context.beginPath(); context.rect(32, 202, 254, 227); context.clip()
+          context.translate(32, 195)
+          drawAvatarGeometry(context as unknown as CanvasRenderingContext2D, view.subject === 'me' ? 'player' : view.subject, view.appearance, .12, 254, true)
+          context.restore()
+        }
+        ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
+          button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
+        })
+        button('← Wardrobe', 32, 455, 224, 48)
+        button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
+        button('Save look', 512, 455, 224, 48, false, !view?.canSave)
       } else if (state.page === 'avatar-pieces') {
         const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
         const ready = !!view?.ready
@@ -803,8 +828,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Zoom: ' + (controls?.cinemaZoom ?? 1) + '×', 392, 280, 344, 65, false, !controls?.['cinema-zoom'])
         button('−15s', 32, 360, 344, 65, false, !controls?.['host-back'])
         button('+15s', 392, 360, 344, 65, false, !controls?.['host-forward'])
-        button('← Shared media', 32, 435, 344, 42)
-        button('Photo slideshow', 392, 435, 344, 42)
+        button('← Shared media', 32, 435, 224, 42)
+        button('Photo slideshow', 272, 435, 224, 42)
+        button('3D video ▸', 512, 435, 224, 42, !!controls && controls.stereoLabel !== '2D (off)')
+      } else if (state.page === 'media-3d') {
+        // 3D and 180°/360° formats (t-030): the file's own info is used
+        // unless the viewer picks; the pick is kept per film on this headset.
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText(controls?.stereoStatus ?? 'Play a video to choose its 3D format', 32, 185, 704)
+        button('◀', 32, 200, 164, 65, false, !controls?.['stereo-prev'])
+        button(controls?.stereoLabel ?? '2D (off)', 212, 200, 524, 65, !!controls && controls.stereoLabel !== '2D (off)', !controls?.['stereo-next'])
+        button(controls?.stereoSwapped ? 'Eyes: swapped' : 'Eyes: normal', 32, 280, 344, 65, controls?.stereoSwapped, !controls?.['stereo-swap'])
+        button('Recenter view', 392, 280, 344, 65, false, !controls?.['stereo-recenter'])
+        button('Use the file’s own 3D info', 32, 360, 704, 65, false, !controls?.['stereo-auto'])
+        button('← Cinema', 32, 435, 704, 42)
       } else if (state.page === 'media-slideshow') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -1081,7 +1121,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         libraryCheck = performance.now()
         if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
       }
-      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
@@ -1267,7 +1307,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (action === 'avatar-wardrobe') {
           if (wardrobe) { state.page = action; wardrobe.open() }
-        } else if (action === 'avatar-pieces') {
+        } else if (action === 'avatar-pieces' || action === 'avatar-head') {
           if (wardrobe) state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
@@ -1289,7 +1329,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow' || action === 'media-3d') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1300,6 +1340,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
           else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
           else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
+          else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
           else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
           // A turned tablet re-reports whether it still faces the viewer.
           facingChecked = false
@@ -1351,7 +1392,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces') && state.equipped === 'tablet') updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && state.equipped === 'tablet') updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },

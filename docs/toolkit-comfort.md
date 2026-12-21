@@ -103,6 +103,13 @@ browser refuses storage the page says so and the choice lasts for the session.
 - **Tablet.** The tablet still turns to face the viewer; its fit is applied
   on top of that pose, so a tilt or a half turn stays put as the wrist moves.
 
+**Hand size** (owner direction 2026-12-21: hands slightly larger) draws the
+gloves at 100, 110, 120, 130 or 140% of their modelled size; each press moves
+to the next size. 120% is the default, so the gloves are now a little larger
+than before for everyone, including people with a fit saved before this
+setting existed (their turns and walking are kept). The size is saved with the
+rest of the fit in `holodeck.xr-fit.v1`.
+
 **Walk stick** chooses the thumbstick that walks: left (default), right or
 off. Pushing it walks where the head faces and sideways strafes, at **Walk
 speed** slow, normal or fast (1.2, 2 and 3.2 m/s), with a small dead zone. The

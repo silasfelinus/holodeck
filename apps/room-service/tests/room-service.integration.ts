@@ -1017,6 +1017,49 @@ test('walkthrough route relays the owner\'s answers, step and results request, a
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('companion chat relays one turn at a time to Kind Robots and reads only the account\'s own reply', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-companion-chat-'))
+  const asked: Record<string, unknown>[] = []
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const url = new URL(String(input))
+    if (url.pathname !== '/api/serendipity/chat') return mockFetch(input, init)
+    const actor = Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1))
+    // Actor 2 is a family account Kind Robots will not show mature content to.
+    if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body))
+      if (body.mode === 'mature' && actor !== 1) return Response.json({ success: false }, { status: 403 })
+      asked.push(body)
+      return Response.json({ success: true, data: { job: { id: 40 + asked.length, status: 'PENDING', result: null } } })
+    }
+    const jobId = url.searchParams.get('jobId')
+    if (jobId === null) return Response.json({ success: true, data: { userId: actor, models: actor === 1 ? { standard: 'qwen3:4b', mature: 'mature:1' } : { standard: 'qwen3:4b' } } })
+    if (jobId === '41') return Response.json({ success: true, data: { job: { id: 41, status: 'DONE', result: { text: '<think>plan</think>Hello, star.' } } } })
+    return Response.json({ success: false }, { status: 404 })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/companion-chat', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const ask = (mode: string) => ({ action: 'ask', ask: { mode, message: '  Hello  there ', requestId: '0b1c2d3e-4f50-4617-8899-aabbccddeeff' } })
+    assert.deepEqual(await (await post(1, { action: 'status' })).json(), { standard: true, mature: true })
+    assert.deepEqual(await (await post(2, { action: 'status' })).json(), { standard: true, mature: false })
+    assert.equal((await post(4, { action: 'status' })).status, 403, 'a plain user account is not let in')
+    assert.equal((await post(2, ask('mature'))).status, 403, 'Kind Robots decides who talks with Sabrina')
+    assert.equal((await post(1, { ...ask('standard'), extra: 1 })).status, 400)
+    assert.equal((await post(1, { action: 'ask', ask: { mode: 'standard', message: 'x'.repeat(601), requestId: '0b1c2d3e-4f50-4617-8899-aabbccddeeff' } })).status, 400)
+    const first = await post(1, ask('standard'))
+    assert.deepEqual(await first.json(), { jobId: 41, state: 'waiting', reply: '' })
+    assert.equal(asked[0]!.message, 'Hello there', 'the words are tidied before they leave')
+    assert.deepEqual(await (await post(1, { action: 'reply', jobId: 41 })).json(), { jobId: 41, state: 'done', reply: 'Hello, star.' })
+    assert.equal((await post(1, { action: 'reply', jobId: 99 })).status, 403, 'another receipt is not readable')
+    assert.equal((await post(1, { action: 'reply', jobId: -1 })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('art collection metadata is private to authorized room requests and revision scoped', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-art-collections-'))
   const run = await launch(root)

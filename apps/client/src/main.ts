@@ -4,6 +4,10 @@ import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalo
 import { AvatarWardrobe } from './avatarWardrobe'
 import { wireAvatarWardrobe } from './avatarWardrobeView'
 import { CompanionFigures } from './companionFigures'
+import { CompanionTalk } from './companionTalk'
+import { createCompanionTalkCard } from './companionTalkCard'
+import { CompanionEars } from './companionEars'
+import { CompanionVoice } from './companionVoice'
 import { COMPANION_SPOTS } from './companionCast'
 import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
 import type { WalkFault } from './walkthrough'
@@ -32,7 +36,7 @@ import {
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
-import type { AbstractMesh } from '@babylonjs/core'
+import type { AbstractMesh, Node } from '@babylonjs/core'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -68,7 +72,8 @@ import { editMediaSearch, pulseToolkitFeedback, quickMediaPresses } from './tool
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
-import { slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import { DEFAULT_FIT, fitQuaternion, slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import { reachArms } from './rigReach'
 import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
@@ -362,7 +367,22 @@ export async function start(onFirstFrame: () => void) {
       }
       apply(avatar.left, avatar.target.left)
       apply(avatar.right, avatar.target.right)
+      // Their rig's arms reach for their tracked hands instead of hanging at its sides.
+      if (avatar.rig) reachArms(avatar.rig, { left: peerWrist(avatar.left, true), right: peerWrist(avatar.right, false) })
     }
+  }
+  // Where a remote player's glove wrist is: their controller pose, back along
+  // the glove as it is turned on a held controller by default.
+  const peerFit = { left: Quaternion.FromArray(fitQuaternion(DEFAULT_FIT.hands, true)), right: Quaternion.FromArray(fitQuaternion(DEFAULT_FIT.hands)) }
+  const peerWrists = new WeakMap<object, Vector3>()
+  function peerWrist(hand: Avatar['left'], left: boolean) {
+    if (!hand.isEnabled() || !hand.rotationQuaternion) return null
+    const wrist = peerWrists.get(hand) ?? new Vector3()
+    peerWrists.set(hand, wrist)
+    wrist.set(0, 0, -.045 * DEFAULT_FIT.handSize / 100)
+    wrist.applyRotationQuaternionInPlace(left ? peerFit.left : peerFit.right)
+    wrist.applyRotationQuaternionInPlace(hand.rotationQuaternion)
+    return wrist.addInPlace(hand.position)
   }
   const toPose = (p: Vector3, q: Quaternion): Pose => ({
     position: [p.x, p.y, -p.z],
@@ -632,7 +652,15 @@ export async function start(onFirstFrame: () => void) {
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
-  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
+  // Inside 180°/360° video only the hands, tablet, help card and captions stay
+  // visible (t-030); the XR session fills in its controllers once it starts.
+  let xrOverlayRoots: () => Node[] = () => []
+  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', () => {
+    const roots: Node[] = xrOverlayRoots()
+    for (const name of ['private-tool-tablet', 'xr-help']) { const node = scene.getNodeByName(name); if (node) roots.push(node) }
+    return roots
+  })
+  sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
@@ -789,9 +817,21 @@ export async function start(onFirstFrame: () => void) {
   // Serendipity (and Sabrina, for mature-allowed accounts) in their saved
   // looks; the owner dresses them in the avatar maker.
   const companionFigures = new CompanionFigures(scene)
+  // Talking with the sisters from inside the room: the card beside them, or
+  // a trigger pull on either sister. Speech becomes words on this headset.
+  const talkCard = createCompanionTalkCard(scene, action => void companionTalk.press(action))
+  const companionEars = new CompanionEars(view => companionTalk.earsChanged(view))
+  const companionTalk = new CompanionTalk({
+    chat: connection.companionChat,
+    ears: companionEars,
+    voice: new CompanionVoice(slug => companionFigures.speaking(slug)),
+  }, view => { talkCard.draw(view); canvas.dataset.companionTalk = view.phase })
+  talkCard.draw(companionTalk.snapshot)
   const showCompanions = () => {
-    companionFigures.update(connection.companions.companions())
+    const list = connection.companions.companions()
+    companionFigures.update(list)
     canvas.dataset.companions = companionFigures.present().join(',')
+    void companionTalk.setSisters(list !== null, (list ?? []).map(c => c.slug))
   }
   connection.companions.listen(showCompanions)
   showCompanions()
@@ -993,6 +1033,7 @@ export async function start(onFirstFrame: () => void) {
       element<HTMLButtonElement>('wardrobe-open').click()
       return
     }
+    if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1360,9 +1401,13 @@ export async function start(onFirstFrame: () => void) {
     })
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     const gloves = attachControllerHands(scene, xr, canvas)
+    xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
     toolkit.connectEquipmentGloves(gloves.setPalette)
+    // Your reflection's arms reach for your own gloves.
+    dressingMirror.reachFor(() => gloves.wrists())
     toolkit.connectFit(value => {
       gloves.setFit(value.hands)
+      gloves.setSize(value.handSize)
       walking = value
       const side = teleportHand(value.walk)
       if (side === teleportSide) return
@@ -1509,6 +1554,7 @@ export async function start(onFirstFrame: () => void) {
           tablet.openWardrobe()
           return
         }
+        if (zone === 'hub' && talkCard.pick(worldHit)) return
         if (desktopScreen.pick(worldHit)) return
         if (current) {
           const hit = scene.pickWithRay(ray)

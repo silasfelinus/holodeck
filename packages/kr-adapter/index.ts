@@ -10,6 +10,8 @@ import { parseCompanionAccount, parseCompanionList } from '../scene-protocol/com
 import type { CompanionAccount, CompanionSlug } from '../scene-protocol/companion-appearance.ts'
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal, WALKTHROUGH_ID } from '../scene-protocol/walkthrough.ts'
 import type { WalkAnswer, WalkAnswerInput, WalkReport, WalkStage, WalkStageInput, WalkState } from '../scene-protocol/walkthrough.ts'
+import { companionTurnFromJob, parseCompanionAsk, parseCompanionChatStatus } from '../scene-protocol/companion-chat.ts'
+import type { CompanionAsk, CompanionChatStatus, CompanionTurn } from '../scene-protocol/companion-chat.ts'
 
 export type Principal = { id: number; admin: boolean }
 export class AvatarAccountError extends Error {
@@ -46,6 +48,12 @@ export interface IdentityAdapter {
   setWalkthroughStage?(bearer: string, stage: WalkStageInput): Promise<WalkStage | null>
   /** Owner-only, on the owner's own press: Kind Robots files the results as one issue for the agents. */
   sendWalkthroughReport?(bearer: string, total: number): Promise<WalkReport>
+  /** Which sisters have a verified local model to answer this family or admin account. */
+  companionChatStatus?(bearer: string): Promise<CompanionChatStatus>
+  /** One turn to Serendipity (standard) or Sabrina (mature); Kind Robots refuses mature for anyone it would not show it to. */
+  askCompanion?(bearer: string, ask: CompanionAsk): Promise<CompanionTurn>
+  /** The reply to one of this account's own turns. */
+  companionReply?(bearer: string, jobId: number): Promise<CompanionTurn>
   /** First active, non-mature Kind Robots location a new room may be anchored to. */
   defaultLocation?(bearer: string): Promise<number | null>
 }
@@ -178,6 +186,34 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
+  // Talking with the sisters: Kind Robots' own Serendipity chat route, the
+  // same one its Serendipity page uses. One fixed path; the body and every
+  // receipt are validated, and a busy or missing model is reported, not retried.
+  async function companionChat(bearer: string, init: { jobId?: number; ask?: CompanionAsk }): Promise<unknown> {
+    if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3)
+      throw new AvatarAccountError('forbidden')
+    const url = new URL('/api/serendipity/chat', origin)
+    if (init.jobId !== undefined) url.searchParams.set('jobId', String(init.jobId))
+    try {
+      const response = await request(url, {
+        method: init.ask ? 'POST' : 'GET',
+        headers: { Authorization: 'Bearer ' + bearer, Accept: 'application/json',
+          ...(init.ask ? { 'Content-Type': 'application/json' } : {}) },
+        ...(init.ask ? { body: JSON.stringify(init.ask) } : {}),
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+      })
+      if (response.status === 401 || response.status === 403 || response.status === 404) throw new AvatarAccountError('forbidden')
+      if (response.status === 409 || response.status === 429) throw new AvatarAccountError('conflict')
+      if (response.status === 400) throw new AvatarAccountError('invalid')
+      if (!response.ok) throw new AvatarAccountError('unavailable')
+      const body = await response.json()
+      if (body?.success !== true || !body.data || typeof body.data !== 'object') throw new AvatarAccountError('unavailable')
+      return body.data
+    } catch (error) {
+      if (error instanceof AvatarAccountError) throw error
+      throw new AvatarAccountError('unavailable')
+    }
+  }
   const checked = <T>(parse: () => T): T => {
     try { return parse() } catch { throw new AvatarAccountError('invalid') }
   }
@@ -223,6 +259,25 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     },
     sendWalkthroughReport: (bearer, total) =>
       walk(bearer, 'POST', '/report', { walkthrough: WALKTHROUGH_ID, total: checked(() => parseWalkTotal(total)) }, parseWalkReport),
+    async companionChatStatus(bearer) {
+      const data = await companionChat(bearer, {}) as { models?: Record<string, unknown> }
+      const models = data.models && typeof data.models === 'object' ? data.models : {}
+      return parseCompanionChatStatus({ standard: typeof models.standard === 'string' && models.standard.length > 0,
+        mature: typeof models.mature === 'string' && models.mature.length > 0 })
+    },
+    async askCompanion(bearer, input) {
+      const ask = checked(() => parseCompanionAsk(input))
+      const data = await companionChat(bearer, { ask }) as { job?: unknown }
+      try { return companionTurnFromJob(data.job) } catch { throw new AvatarAccountError('unavailable') }
+    },
+    async companionReply(bearer, jobId) {
+      if (!Number.isSafeInteger(jobId) || jobId < 1) throw new AvatarAccountError('invalid')
+      const data = await companionChat(bearer, { jobId }) as { job?: unknown }
+      let turn: CompanionTurn
+      try { turn = companionTurnFromJob(data.job) } catch { throw new AvatarAccountError('unavailable') }
+      if (turn.jobId !== jobId) throw new AvatarAccountError('unavailable')
+      return turn
+    },
     companionAvatars: bearer => companions(bearer) as Promise<CompanionAccount[]>,
     // Kind Robots applies its one mature rule (viewerShowsMature) when it
     // lists the sisters: Sabrina is in the list exactly when the account may

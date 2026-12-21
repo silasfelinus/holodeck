@@ -1,5 +1,6 @@
 import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
+import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
@@ -37,7 +38,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -103,7 +104,7 @@ export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
 export type FitTurnAction = `fit-${FitAxis}-${'m' | 'p'}${5 | 15}`
-export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | FitTurnAction
+export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | 'hand-size' | FitTurnAction
 export const FIT_ROW_Y = (row: number) => 214 + row * 54
 export const FIT_STEP_X = (index: number) => 212 + index * 134
 export const FIT_STEP_WIDTH = 122
@@ -117,7 +118,7 @@ export function fitTurn(action: unknown): { axis: FitAxis; degrees: FitStep } | 
   return { axis: match[1] as FitAxis, degrees: (Number(match[3]) * (match[2] === 'm' ? -1 : 1)) as FitStep }
 }
 export function isFitTabletAction(action: unknown): action is FitTabletAction {
-  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || !!fitTurn(action)
+  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || !!fitTurn(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -137,13 +138,15 @@ export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
   'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
   'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'subtitles' | 'private-view' |
-  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval'
+  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval' |
+  'stereo-next' | 'stereo-prev' | 'stereo-swap' | 'stereo-auto' | 'stereo-recenter'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
   volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
   cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number; subtitleLabel: string
   slideshow: boolean; slideRunning: boolean; slideSeconds: number; slideStatus: string
+  stereoLabel: string; stereoSwapped: boolean; stereoStatus: string; stereoImmersive: boolean
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -237,6 +240,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 324, 224, 60)) return 'lib-previous'
     if (inside(272, 324, 224, 60)) return 'lib-toggle'
     if (inside(512, 324, 224, 60)) return 'lib-next'
+    if (inside(572, 200, 164, 36)) return 'media-3d'
     if (inside(32, 404, 224, 56)) return 'library'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
@@ -292,7 +296,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
     if (inside(32, 455, 272, 38)) return 'avatar-subject'
-    if (inside(322, 465, 410, 38)) return 'avatar-pieces'
+    if (inside(322, 465, 196, 38)) return 'avatar-pieces'
+    if (inside(536, 465, 196, 38)) return 'avatar-head'
+    return null
+  }
+  if (page === 'avatar-head') {
+    const slots = Object.keys(HEAD_FEATURES) as HeadSlot[]
+    for (const [i, slot] of slots.entries()) {
+      if (inside(i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48)) return `avatar-head-${slot}`
+    }
+    if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 455, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 455, 224, 48)) return 'avatar-save'
     return null
   }
   if (page === 'avatar-pieces') {
@@ -436,8 +451,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'cinema-zoom'
     if (inside(32, 360, 344, 65)) return 'host-back'
     if (inside(392, 360, 344, 65)) return 'host-forward'
-    if (inside(32, 435, 344, 42)) return 'media'
-    if (inside(392, 435, 344, 42)) return 'media-slideshow'
+    if (inside(32, 435, 224, 42)) return 'media'
+    if (inside(272, 435, 224, 42)) return 'media-slideshow'
+    if (inside(512, 435, 224, 42)) return 'media-3d'
+    return null
+  }
+  if (page === 'media-3d') {
+    if (inside(32, 200, 164, 65)) return 'stereo-prev'
+    if (inside(212, 200, 524, 65)) return 'stereo-next'
+    if (inside(32, 280, 344, 65)) return 'stereo-swap'
+    if (inside(392, 280, 344, 65)) return 'stereo-recenter'
+    if (inside(32, 360, 704, 65)) return 'stereo-auto'
+    if (inside(32, 435, 704, 42)) return 'media-cinema'
     return null
   }
   if (page === 'media-slideshow') {
@@ -464,8 +489,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(566, 158, 170, 46)) return 'comfort'
     for (const [row, axis] of FIT_AXES.entries()) for (const [index, step] of FIT_STEPS.entries())
       if (inside(FIT_STEP_X(index), FIT_ROW_Y(row), FIT_STEP_WIDTH, 46)) return fitTurnAction(axis, step)
-    if (inside(32, 384, 344, 50)) return 'walk-stick'
-    if (inside(392, 384, 344, 50)) return 'walk-speed'
+    if (inside(32, 384, 230, 50)) return 'walk-stick'
+    if (inside(272, 384, 230, 50)) return 'walk-speed'
+    if (inside(512, 384, 224, 50)) return 'hand-size'
     return null
   }
   if (page === 'comfort') {

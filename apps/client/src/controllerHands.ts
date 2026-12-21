@@ -5,6 +5,7 @@ import {
   Scene,
   StandardMaterial,
   TransformNode,
+  Vector3,
   WebXRState,
 } from '@babylonjs/core'
 import type { InstancedMesh, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
@@ -20,6 +21,8 @@ import type { FitAngles } from './xrFit'
 // repository, skeletal hand-tracking claim, network state, collision or
 // selection targets; Unreal's template hands are Unreal-only content.
 type Finger = { joints: TransformNode[]; kind: 'index' | 'grip' | 'thumb' }
+/** The middle of the glove's cuff, in the hand root's own space (fingers along +Z). */
+const WRIST = new Vector3(0, 0, -0.045)
 
 export function attachControllerHands(
   scene: Scene,
@@ -29,7 +32,10 @@ export function attachControllerHands(
   const hands = new Map<WebXRInputSource, { root: TransformNode; fingers: Finger[] }>()
   // How the glove is turned on the controller: this headset's saved fit.
   let fit: FitAngles = DEFAULT_FIT.hands
+  // How big the gloves are drawn: this headset's saved hand size.
+  let size = DEFAULT_FIT.handSize / 100
   function turn(controller: WebXRInputSource, root: TransformNode) {
+    root.scaling.setAll(size)
     const q = fitQuaternion(fit, controller.inputSource.handedness === 'left')
     if (root.rotationQuaternion) root.rotationQuaternion.set(...q)
     else root.rotationQuaternion = new Quaternion(...q)
@@ -185,6 +191,7 @@ export function attachControllerHands(
     accent.dispose()
     delete canvas.dataset.xrEquipmentGloves
     delete canvas.dataset.xrHandFit
+    delete canvas.dataset.xrHandSize
   })
   canvas.dataset.xrHandFit = fitLabel(fit)
   return {
@@ -199,6 +206,27 @@ export function attachControllerHands(
       fit = value
       for (const [controller, hand] of hands) turn(controller, hand.root)
       canvas.dataset.xrHandFit = fitLabel(fit)
+    },
+    /** Draw both gloves at this percent of their modelled size. */
+    setSize(percent: number) {
+      if (disposed || !Number.isFinite(percent) || percent <= 0) return
+      size = percent / 100
+      for (const [controller, hand] of hands) turn(controller, hand.root)
+      canvas.dataset.xrHandSize = String(percent)
+    },
+    /**
+     * Where each tracked glove's wrist is in the world right now (the middle
+     * of its cuff), for the avatar's arms to reach. Untracked hands are left out.
+     */
+    wrists() {
+      const found: { left?: Vector3; right?: Vector3 } = {}
+      for (const [controller, hand] of hands) {
+        const side = controller.inputSource.handedness
+        if ((side !== 'left' && side !== 'right') || !hand.root.isEnabled()) continue
+        hand.root.computeWorldMatrix(true)
+        found[side] = Vector3.TransformCoordinates(WRIST, hand.root.getWorldMatrix())
+      }
+      return found
     },
     /** The hand meshes' roots, for the wrist hint. */
     rootFor(controller: WebXRInputSource) { return hands.get(controller)?.root },
