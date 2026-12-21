@@ -4,6 +4,11 @@ body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, #1d2350 0%, #0
 h1, p { margin: 0; }
 
 /* One screen: a slim top bar, the room filling everything, a dock of big buttons. */
+/* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
+   leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
+.flat-tablet-hidden .stage > details,
+.flat-tablet-hidden #flat-settings { display: none; }
+
 .console { min-height: 100dvh; display: flex; flex-direction: column; padding: clamp(.6rem, 1.6vw, 1.1rem); gap: .7rem; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
 h1 { font-size: clamp(1.3rem, 3vw, 1.9rem); font-weight: 800; }
@@ -250,7 +255,13 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .wardrobe-launch:hover { background: #31545a; }
 .header-actions { flex-wrap: wrap; }
 
-/* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
-   leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
-.flat-tablet-hidden .stage > details,
-.flat-tablet-hidden #flat-settings { display: none; }
+#media-pin-dialog {
+  color: #e9f7ff; background: #102438; border: 1px solid #49738a;
+  border-radius: 1rem; width: min(22rem, calc(100% - 2rem)); padding: 1.2rem;
+}
+#media-pin-dialog::backdrop { background: #02111cbb; }
+#media-pin-dialog output { display: block; letter-spacing: .4em; font-size: 1.4rem; }
+#media-pin-dialog [role="status"] { min-height: 1.25rem; }
+.media-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.media-pin-keys button { min-height: 2.8rem; color: #fff; background: #28566a; border: 1px solid #5b8399; border-radius: .5rem; }
+.media-pin-keys button[data-pin-key="cancel"] { grid-column: 1 / -1; background: #263846; }
