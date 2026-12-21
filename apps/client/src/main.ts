@@ -54,6 +54,7 @@ import { DesktopScreen } from './desktopScreen'
 import type { DesktopPointerSource } from './desktopScreen'
 import { monitorLabel } from './desktopLayout'
 import { SteamClient } from './steamClient'
+import { VaultClient } from './vaultClient'
 import { gameKeysHeld, isSteamTabletAction } from './steamLayout'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
@@ -711,6 +712,17 @@ export async function start(onFirstFrame: () => void) {
     send: command => { desktop.input(command) },
     pointer: () => desktop.pointer,
   })
+  // Unreal vault: Fab packs on the PC not in Holodeck yet (Objects > Assets > Unreal vault).
+  const vault = new VaultClient()
+  toolkit.connectVault({
+    snapshot: () => vault.snapshot(),
+    open: () => { void vault.refresh() },
+    activate: action => vault.activate(action),
+    editSearch: key => vault.editSearch(key),
+    searchDraft: () => vault.searchDraft(),
+  })
+  canvas.dataset.vaultState = 'idle'
+  vault.onChange = () => { const view = vault.snapshot(); canvas.dataset.vaultState = JSON.stringify({ available: view.available, rows: view.rows.length, status: view.status }) }
   // Steam library (t-097): installed games on the PC, played through the desktop.
   const steam = new SteamClient(desktop)
   let steamDraft = ''
@@ -800,7 +812,7 @@ export async function start(onFirstFrame: () => void) {
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); bandRoom.disconnectSongs() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1026,6 +1038,7 @@ export async function start(onFirstFrame: () => void) {
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
+      vault.configure(serviceOrigin(service), roomId, bearer)
       rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
@@ -1344,6 +1357,7 @@ export async function start(onFirstFrame: () => void) {
     cinema.dispose()
     desktop.clear()
     steam.clear()
+    vault.clear()
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()

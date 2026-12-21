@@ -10,7 +10,8 @@ import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
-import type { SteamTabletControls } from './toolkitState'
+import type { SteamTabletControls, VaultTabletControls } from './toolkitState'
+import { VAULT_BACK, VAULT_TABLET_BUTTONS, VAULT_TABLET_ENTRY, isVaultTabletAction, vaultRowRect } from './vaultLayout'
 import {
   Color3,
   DynamicTexture,
@@ -66,7 +67,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     meshRoom = revision
     meshAbort?.abort()
     meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
-    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform') state.page = 'objects'; updateXR(); return }
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'objects'; updateXR(); return }
     void refreshMeshes()
   }
   async function refreshMeshes() {
@@ -82,7 +83,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } catch {
       if (request.signal.aborted) return
       meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
-      if (state.page === 'assets') state.page = 'objects'
+      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'objects'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
   }
   async function transformSelectedMesh(action: MeshTransformAction) {
@@ -118,6 +119,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const view = steam?.snapshot()
     return JSON.stringify([view ? { ...view, slots: view.slots.map(slot => ({ ...slot, cover: !!slot.cover })) } : null, steam?.searchDraft() ?? ''])
   }
+  // Unreal vault: packs on the PC not in Holodeck yet, reached from Assets.
+  let vault: VaultTabletControls | undefined
+  const vaultSignature = () => JSON.stringify([vault?.snapshot() ?? null, vault?.searchDraft() ?? ''])
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Fit and walking: this headset's own mesh corrections and walking stick,
@@ -309,6 +313,42 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
     let lastSteamState = ''
     let steamCheck = 0
+    let lastVaultState = ''
+    let vaultCheck = 0
+    function drawVault(button: TabletButton) {
+      const view = vault?.snapshot()
+      lastVaultState = vaultSignature()
+      context.fillStyle = '#a6c5d8'
+      context.font = '21px sans-serif'
+      context.fillText(view?.status ?? 'Join a private room', 32, 182, 704)
+      if (view?.available) {
+        if (!view.rows.length) {
+          context.fillStyle = '#ffffff'; context.font = '24px sans-serif'
+          context.fillText(view.query ? 'No pack names match "' + view.query + '"' : 'Nothing here', 32, 240, 704)
+        }
+        view.rows.forEach((row, index) => {
+          const rect = vaultRowRect(index)
+          context.fillStyle = row.selected ? '#2f6f8f' : '#1d2c38'
+          context.fillRect(rect.x, rect.y, rect.width, rect.height)
+          context.fillStyle = '#ffffff'; context.font = 'bold 20px sans-serif'
+          context.fillText(row.name, rect.x + 10, rect.y + 27, 400)
+          context.fillStyle = row.selected ? '#e6f4ff' : '#a6c5d8'; context.font = '16px sans-serif'
+          context.fillText(row.label, rect.x + 420, rect.y + 27, rect.width - 430)
+        })
+      }
+      const at = (action: keyof typeof VAULT_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
+        const rect = VAULT_TABLET_BUTTONS[action]
+        button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      }
+      const off = !view?.available
+      at('vault-prev', '◀', false, off || view!.pages < 2)
+      at('vault-filter', view?.filterLabel ?? 'Not imported', false, off)
+      at('vault-search', view?.query ? 'Search: ' + view.query : 'Search…', !!view?.query, off)
+      at('vault-next', view && view.pages > 1 ? (view.page + 1) + '/' + view.pages + ' ▶' : '▶', false, off || view!.pages < 2)
+      at('vault-refresh', 'Refresh', false, !vault)
+      at('vault-import', view?.importLabel ?? 'Import', false, !view?.canImport)
+      button('← Assets', VAULT_BACK.x, VAULT_BACK.y, VAULT_BACK.width, VAULT_BACK.height)
+    }
     function drawSteam(button: TabletButton) {
       const view = steam?.snapshot()
       lastSteamState = steamSignature()
@@ -429,6 +469,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         at('desk-right-click', 'Right click', false, !live)
         at('desk-escape', 'Esc', false, !live)
         at('desk-enter', 'Enter', false, !live)
+      } else if (state.page === 'vault') {
+        drawVault(button)
+      } else if (state.page === 'vault-search') {
+        lastVaultState = vaultSignature()
+        const disabled = !vault?.snapshot().available
+        context.fillStyle = '#a6c5d8'
+        context.font = '23px sans-serif'
+        context.fillText(disabled ? 'Text entry unavailable' : vault?.searchDraft() || 'Type part of a pack name', 32, 185, 510)
+        button('← Vault', 560, 158, 176, 42)
+        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+        button('Space', 32, 422, 168, 50, false, disabled)
+        button('Backspace', 208, 422, 168, 50, false, disabled)
+        button('Clear', 384, 422, 168, 50, false, disabled)
+        button('Search', 560, 422, 176, 50, false, disabled)
       } else if (state.page === 'steam') {
         drawSteam(button)
       } else if (state.page === 'steam-search') {
@@ -564,7 +619,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillText(meshStatus, 32, 177, 704)
         context.fillStyle = '#ffffff'; context.font = 'bold 30px sans-serif'
         context.fillText(item ? (meshIndex + 1) + ' / ' + meshItems.length + ' · ' + item.title : 'No asset selected', 32, 208, 704)
-        button('Refresh assets', 32, 220, 704, 56, false, meshBusy)
+        button('Refresh assets', 32, 220, 344, 56, false, meshBusy)
+        button('Unreal vault ▸', VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height, false, !vault)
         button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
         button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
         button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
@@ -1004,6 +1060,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+      if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
+        vaultCheck = performance.now()
+        if (lastVaultState !== vaultSignature()) draw()
+      }
       if ((state.page === 'steam' || state.page === 'steam-search') && performance.now() - steamCheck > 250) {
         steamCheck = performance.now()
         if (lastSteamState !== steamSignature()) draw()
@@ -1185,6 +1245,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           } else if (state.page === 'media-search' && media?.snapshot()['host-search']) {
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
+          } else if (state.page === 'vault-search' && vault?.snapshot().available) {
+            vault.editSearch(action.slice(7) as MediaSearchKey)
+            if (action === 'search-submit') state.page = 'vault'
           } else if (state.page === 'steam-search' && steam?.snapshot().available) {
             steam.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'steam'
@@ -1195,6 +1258,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (wardrobe) state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
+        } else if (action === 'vault') {
+          if (vault && meshAuthorized) { state.page = 'vault'; vault.open() }
+        } else if (isVaultTabletAction(action)) {
+          if (action === 'vault-search') { if (vault?.snapshot().available) state.page = 'vault-search' }
+          else vault?.activate(action)
         } else if (action === 'steam') {
           if (steam && desktop?.snapshot().canHost) { state.page = 'steam'; steam.open() }
         } else if (isSteamTabletAction(action)) {
@@ -1286,6 +1354,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSteam(controls: SteamTabletControls) { steam = controls; sync() },
+    connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },

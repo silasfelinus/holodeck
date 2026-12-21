@@ -119,3 +119,17 @@ test('--steam turns the Steam library on beside the desktop and only with it', a
     assert.deepEqual([on.HOLODECK_STEAM, on.HOLODECK_STEAM_DIR, on.HOLODECK_DESKTOP], ['1', 'D:\\Steam', '1'])
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
+
+test('--vault names the vault workspace for the tablet list, and off hides it', async () => {
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--vault', 'D:\\holodeck-work']).vault, 'D:\\holodeck-work')
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--vault', 'off']).vault, 'off')
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--vault', 'holodeck-work']), /full path/)
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-vault-'))
+  try {
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
+      rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c' }
+    const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps[0].env }
+    assert.equal((await load('plain.cjs', {})).HOLODECK_VAULT_WORKSPACE, undefined)
+    assert.equal((await load('vault.cjs', { vault: 'D:\\holodeck-work' })).HOLODECK_VAULT_WORKSPACE, 'D:\\holodeck-work')
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})

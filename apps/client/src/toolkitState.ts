@@ -5,6 +5,8 @@ import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
 import { STEAM_TABLET_ENTRY, steamTabletActionAt } from './steamLayout.ts'
+import { VAULT_TABLET_ENTRY, vaultTabletActionAt } from './vaultLayout.ts'
+import type { VaultTabletAction, VaultTabletState } from './vaultLayout.ts'
 import type { SteamTabletAction, SteamTabletState } from './steamLayout.ts'
 import type { DesktopTabletAction, DesktopTabletState } from './desktopLayout.ts'
 import type { DesktopCommand } from '../../../packages/scene-protocol/desktop.ts'
@@ -36,7 +38,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -209,7 +211,14 @@ export type SteamTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type VaultTabletControls = {
+  snapshot(): VaultTabletState
+  open(): void
+  activate(action: VaultTabletAction): void
+  editSearch(key: MediaSearchKey): void
+  searchDraft(): string
+}
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, removableRecent = false): TabletAction | null {
@@ -219,6 +228,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
+  if (page === 'vault') return vaultTabletActionAt(x, y)
   if (page === 'desktop-keys') return null
   if (page === 'library') {
     if (inside(32, 158, 150, 50)) return 'lib-library-prev'
@@ -258,7 +268,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     return null
   }
   if (page === 'assets') {
-    if (inside(32, 220, 704, 56)) return 'asset-refresh'
+    if (inside(32, 220, 344, 56)) return 'asset-refresh'
+    if (inside(VAULT_TABLET_ENTRY.x, VAULT_TABLET_ENTRY.y, VAULT_TABLET_ENTRY.width, VAULT_TABLET_ENTRY.height)) return 'vault'
     if (inside(32, 286, 344, 60)) return 'asset-prev'
     if (inside(392, 286, 344, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
@@ -395,7 +406,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 435, 704, 42)) return 'music-browse'
     return null
   }
-  if (page === 'media-search' || page === 'music-search' || page === 'music-name' || page === 'steam-search') {
+  if (page === 'media-search' || page === 'music-search' || page === 'music-name' || page === 'steam-search' || page === 'vault-search') {
     for (let row = 0; row < MEDIA_SEARCH_ROWS.length; row++) {
       for (let col = 0; col < MEDIA_SEARCH_ROWS[row]!.length; col++) {
         if (inside(32 + 71 * col, 210 + 52 * row, 65, 46))
@@ -406,7 +417,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(208, 422, 168, 50)) return 'search-backspace'
     if (inside(384, 422, 168, 50)) return 'search-clear'
     if (inside(560, 422, 176, 50)) return 'search-submit'
-    if (inside(560, 158, 176, 42)) return page === 'media-search' ? 'media-host' : page === 'music-search' ? 'music-browse' : page === 'steam-search' ? 'steam' : 'music-playlists'
+    if (inside(560, 158, 176, 42)) return page === 'media-search' ? 'media-host' : page === 'music-search' ? 'music-browse' : page === 'steam-search' ? 'steam' : page === 'vault-search' ? 'vault' : 'music-playlists'
     return null
   }
   if (page === 'media-host') {
