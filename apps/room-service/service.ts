@@ -2,6 +2,7 @@ import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previ
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { createServer as httpServer } from 'node:http'
 import { createServer as httpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -44,6 +45,8 @@ import { DesktopHub, DesktopRefusal } from './desktop.ts'
 import type { DesktopConnection, DesktopHost } from './desktop.ts'
 import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
+import type { SteamShelf } from './steam.ts'
+import { parseSteamCoverRequest, parseSteamLaunchRequest, parseSteamQuitRequest } from '../../packages/scene-protocol/steam.ts'
 
 const LIMIT = 1024 * 1024
 type Options = {
@@ -71,6 +74,8 @@ type Options = {
   desktopOrigins?: readonly string[]
   // How long the desktop owner may be missing from their room before it ends.
   desktopGraceMs?: number
+  // Steam library (t-097): games installed on this host, played through the desktop.
+  steam?: SteamShelf
 }
 type PrivatePreview = { baseRoomRevision: number; id: string; revision: number; instanceId: string }
 type Session = { preview?: PrivatePreview; actor: Principal; bearer: string; roomId: string; until: number; appearance?: PlayerAppearance; appearanceCheckedAt?: number }
@@ -167,8 +172,12 @@ export function createRoomService(options: Options) {
   const desktopSockets = new Set<DesktopSocket>()
   let desktopOwnerMissing = 0
   const desktop = options.desktop && desktopOrigins.size
-    ? new DesktopHub(options.desktop, roomId => { for (const peer of roomPeers(roomId)) if (peer.desktopWatch) send(peer, desktopNotice(peer)) })
+    ? new DesktopHub(options.desktop, roomId => { for (const peer of roomPeers(roomId)) if (peer.desktopWatch) send(peer, desktopNotice(peer)) },
+      () => options.steam?.forgetLaunch())
     : undefined
+  // Steam rides the desktop: same origins, same admin, and nothing without it.
+  const steam = desktop ? options.steam : undefined
+  let steamRequests = 0
   function desktopNotice(peer: Peer): DesktopShareNotice {
     const roomId = peer.session!.roomId
     const available = !!desktop && desktopOrigins.has(peer.origin)
@@ -823,7 +832,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -842,6 +851,46 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
       const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2].startsWith('steam-')) {
+        // Steam library: only from the desktop's own addresses, only for a
+        // freshly confirmed Kind Robots admin who is a member of this room.
+        // Starting or closing a game also needs that admin to hold the desktop
+        // and be showing it, so the game is on the room's screen, not hidden.
+        if (!steam || !desktopOrigins.has(origin)) fail('not-found', 'Steam is not switched on at this PC')
+        const fresh = await authenticate(bearer)
+        if (fresh.id !== actor.id || !actor.admin || !fresh.admin) fail('forbidden', 'Admin required')
+        await store(session).read(roomId, actor.id)
+        if (steamRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+        steamRequests++
+        try {
+          const kind = match![2]
+          if (kind === 'steam-library' || kind === 'steam-status') {
+            exact(body, [])
+            respond(res, 200, kind === 'steam-library' ? await steam!.library() : await steam!.status())
+          } else if (kind === 'steam-cover') {
+            const { appId } = (() => { try { return parseSteamCoverRequest(body) } catch { return fail('invalid', 'Invalid game') } })()
+            const path = await steam!.cover(appId)
+            const picture = path ? await readFile(path).catch(() => undefined) : undefined
+            if (!picture || picture.length > 4 * 1024 * 1024 || picture[0] !== 0xff || picture[1] !== 0xd8) fail('not-found', 'No cover')
+            res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' })
+            res.end(picture)
+          } else {
+            if (!desktop!.capturingFor(actor.id)) {
+              if (kind === 'steam-launch') { respond(res, 409, { launched: false, reason: 'no-desktop', running: null, gpu: null }); return }
+              fail('conflict', 'Start the desktop first')
+            }
+            if (kind === 'steam-launch') {
+              const request = (() => { try { return parseSteamLaunchRequest(body) } catch { return fail('invalid', 'Invalid game') } })()
+              const outcome = await steam!.launch(request.appId, request.override)
+              respond(res, outcome.launched ? 200 : 409, outcome)
+            } else {
+              const request = (() => { try { return parseSteamQuitRequest(body) } catch { return fail('invalid', 'Invalid quit') } })()
+              respond(res, 200, await steam!.quit(request.force))
+            }
+          }
+        } finally { steamRequests-- }
+        return
+      }
       if (match![2] === 'character-identity') {
         const cmd = exact(body, ['baseRoomRevision', 'objectId'])
         if (typeof cmd.objectId !== 'string') fail('invalid', 'Invalid character object')

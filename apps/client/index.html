@@ -269,6 +269,21 @@
             <button id="desktop-guests" type="button" disabled>Guests can control: off</button>
           </div>
           <p class="hint">Private to you unless you show it to the room. Guests only watch unless you let them control. Stopping, leaving the room or signing out ends it.</p>
+          <div id="steam-shelf" hidden>
+            <h3>Steam games</h3>
+            <p id="steam-status" class="hint" role="status">Reading the Steam library on the PC…</p>
+            <div class="media-picker">
+              <input id="steam-query" aria-label="Search Steam games" maxlength="40" placeholder="Find a game" />
+              <select id="steam-sort" aria-label="Sort Steam games"><option value="recent">Recently played</option><option value="name">Name</option><option value="size">Size on disk</option></select>
+              <select id="steam-game" aria-label="Steam game" size="6"></select>
+            </div>
+            <div class="media-picker">
+              <button id="steam-play" type="button" disabled>Play</button>
+              <button id="steam-quit" type="button" disabled>Quit game</button>
+              <button id="steam-refresh" type="button">Refresh list</button>
+            </div>
+            <p class="hint">Plays on this PC's own Steam, shown here through the desktop. Steam stays signed in on the PC; Holodeck never asks for it.</p>
+          </div>
         </details>
         <details id="walkthrough-panel" class="walkthrough-panel" hidden><summary>Serendipity test walkthrough</summary>
           <div id="walkthrough-step">
@@ -388,7 +403,7 @@
         <div class="wardrobe__options">
           <h3>Start with a look</h3>
           <div id="wardrobe-presets" class="wardrobe__presets" aria-label="Avatar presets"></div>
-          <div id="wardrobe-pieces" class="wardrobe__presets" aria-label="Costume pieces" hidden></div>
+          <div id="wardrobe-pieces" class="wardrobe__presets" aria-label="Costume pieces"></div>
           <h3>Make it your own</h3>
           <div class="wardrobe__colors">
             <label>Skin <input id="wardrobe-skin" type="color" /></label>

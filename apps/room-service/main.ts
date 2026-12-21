@@ -7,6 +7,7 @@ import { localAudioConverter } from './audio-fallback.ts'
 import { localStreamConverter } from './video-stream.ts'
 import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
 import { fixedDesktopInput, windowsDesktopInput } from './desktop-input.ts'
+import { SteamShelf, windowsSteamHost } from './steam.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -39,6 +40,16 @@ function desktopHost() {
   return { source: ffmpegDesktopSource(binary, { mode, quality: desktopQuality(process.env) }),
     input: synthetic ? fixedDesktopInput() : windowsDesktopInput() }
 }
+// Steam library (t-097): off unless switched on (holodeck-up --steam on), and
+// only together with the desktop, which is how the games reach the room.
+const desktop = desktopHost()
+function steamShelf() {
+  if (process.env.HOLODECK_STEAM !== '1') return undefined
+  if (!desktop || process.platform !== 'win32') throw new Error('The Steam library needs the virtual desktop on a Windows host')
+  const dir = process.env.HOLODECK_STEAM_DIR
+  if (dir && !/^[A-Za-z]:\\/.test(dir)) throw new Error('HOLODECK_STEAM_DIR must be a full Windows path')
+  return new SteamShelf(windowsSteamHost({ steamDir: dir || undefined }))
+}
 // Use a configured local executable or the host's existing FFmpeg, never a
 // remote conversion service. The catalog validates the private cache root.
 const photoPreviews = media?.photoCacheDirectory
@@ -57,7 +68,8 @@ const service = createRoomService({
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).
   videoStreamer: media && process.env.HOLODECK_VIDEO_FFMPEG ? localStreamConverter(process.env.HOLODECK_VIDEO_FFMPEG) : undefined,
   defaultRoomViewers: await defaultRoomViewers(process.env.HOLODECK_MEDIA_CONFIG),
-  desktop: desktopHost(),
+  desktop,
+  steam: steamShelf(),
   desktopOrigins: (process.env.HOLODECK_DESKTOP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
