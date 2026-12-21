@@ -148,7 +148,8 @@ starting `Holodeck desktop:` with FFmpeg's reason.
   secure desktop. They cannot be captured or controlled.
 - No sound from the PC yet.
 - No game controller. That needs a driver install on the PC and is a separate
-  decision (it belongs with the Steam library task).
+  decision. The [Steam library](steam-library.md) adds "game keys" (the Quest
+  sticks and buttons as keyboard keys) instead.
 - Any Kind Robots admin can be the owner, one at a time.
 - Scrolling in VR is on the tablet; the thumbstick stays teleport and turn.
 - The older screen grab can crop wrongly when monitors use different display

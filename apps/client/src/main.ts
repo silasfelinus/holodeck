@@ -52,6 +52,8 @@ import { DesktopClient } from './desktopClient'
 import { DesktopScreen } from './desktopScreen'
 import type { DesktopPointerSource } from './desktopScreen'
 import { monitorLabel } from './desktopLayout'
+import { SteamClient } from './steamClient'
+import { gameKeysHeld, isSteamTabletAction } from './steamLayout'
 import { ModelViewer } from './modelViewer'
 import { VoicePanel } from './voicePanel'
 import { characterGazeTarget, stepCharacterGaze } from './characterGaze'
@@ -60,7 +62,7 @@ import type { PreviewMotion } from './characterPreviewMotion'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
-import { pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
+import { editMediaSearch, pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
@@ -664,7 +666,59 @@ export async function start(onFirstFrame: () => void) {
     send: command => { desktop.input(command) },
     pointer: () => desktop.pointer,
   })
+  // Steam library (t-097): installed games on the PC, played through the desktop.
+  const steam = new SteamClient(desktop)
+  let steamDraft = ''
+  toolkit.connectSteam({
+    snapshot: () => steam.snapshot(),
+    open: () => { void steam.refresh() },
+    activate: action => {
+      if (!isSteamTabletAction(action)) return
+      if (action === 'steam-prev' || action === 'steam-next') steam.turnPage(action === 'steam-next' ? 1 : -1)
+      else if (action === 'steam-sort') steam.nextSort()
+      else if (action === 'steam-play') steam.play()
+      else if (action === 'steam-quit') void steam.quit()
+      else if (action === 'steam-keys') steam.setGameKeys(!steam.gameKeys)
+      else if (action.startsWith('steam-slot-')) steam.selectSlot(Number(action.slice(11)))
+    },
+    editSearch: key => {
+      if (key === 'submit') steam.setQuery(steamDraft)
+      else steamDraft = editMediaSearch(steamDraft, key, 40)
+    },
+    searchDraft: () => steamDraft,
+  })
+  const steamShelfPanel = element('steam-shelf')
+  const steamStatus = element('steam-status')
+  const steamQuery = element<HTMLInputElement>('steam-query')
+  const steamSort = element<HTMLSelectElement>('steam-sort')
+  const steamGame = element<HTMLSelectElement>('steam-game')
+  const steamPlay = element<HTMLButtonElement>('steam-play')
+  const steamQuit = element<HTMLButtonElement>('steam-quit')
+  let steamListed = ''
+  steam.onChange = () => {
+    const view = steam.snapshot()
+    steamStatus.textContent = view.status
+    steamPlay.textContent = view.playLabel
+    steamPlay.disabled = !view.canPlay
+    steamQuit.textContent = view.quitLabel
+    steamQuit.disabled = !view.canQuit
+    const games = steam.shelf().slice(0, 300)
+    const listed = JSON.stringify(games.map(game => game.appId))
+    if (listed !== steamListed) {
+      steamListed = listed
+      steamGame.replaceChildren(...games.map(game => new Option(game.name, String(game.appId))))
+    }
+    steamGame.value = steam.selected === null ? '' : String(steam.selected)
+    canvas.dataset.steamState = JSON.stringify({ available: view.available, games: games.length, playLabel: view.playLabel, canPlay: view.canPlay, canQuit: view.canQuit, status: view.status })
+  }
+  steamQuery.addEventListener('input', () => steam.setQuery(steamQuery.value))
+  steamSort.addEventListener('change', () => { while (steam.sort !== steamSort.value) steam.nextSort() })
+  steamGame.addEventListener('change', () => steam.select(Number(steamGame.value)))
+  steamPlay.addEventListener('click', () => steam.play())
+  steamQuit.addEventListener('click', () => void steam.quit())
+  element<HTMLButtonElement>('steam-refresh').addEventListener('click', () => void steam.refresh())
   const desktopPanel = element<HTMLDetailsElement>('desktop-panel')
+  desktopPanel.addEventListener('toggle', () => { if (desktopPanel.open && !steamShelfPanel.hidden) void steam.refresh() })
   const desktopStatus = element('desktop-status')
   const desktopToggle = element<HTMLButtonElement>('desktop-toggle')
   const desktopMonitor = element<HTMLButtonElement>('desktop-monitor')
@@ -684,6 +738,10 @@ export async function start(onFirstFrame: () => void) {
     desktopGuests.textContent = state.guestControl ? 'Guests can control: on' : 'Guests can control: off'
     desktopGuests.disabled = !state.sharing
     canvas.dataset.desktopState = JSON.stringify({ available: state.available, canHost: state.canHost, running: state.running, sharing: state.sharing, control: state.control })
+    const showSteam = state.available && state.canHost
+    if (showSteam && steamShelfPanel.hidden && desktopPanel.open) void steam.refresh()
+    steamShelfPanel.hidden = !showSteam
+    if (!state.control && steam.gameKeys) steam.setGameKeys(false)
     toolkit.refreshDesktop()
   }
   desktopToggle.addEventListener('click', () => { const state = desktop.snapshot(); if (state.running || state.connected) desktop.stop(); else desktop.start() })
@@ -699,7 +757,7 @@ export async function start(onFirstFrame: () => void) {
     // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
     else if (state === 'denied' || state === 'disconnected') walk.reset()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -948,6 +1006,7 @@ export async function start(onFirstFrame: () => void) {
       music.connect(service, bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
+      steam.configure(serviceOrigin(service), roomId, bearer)
       rememberJoin(storage(), service, roomId)
     } catch {
       sharedMode = false
@@ -1178,6 +1237,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    steam.tick()
     if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
       resetPending = false
@@ -1262,6 +1322,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.dispose()
     cinema.dispose()
     desktop.clear()
+    steam.clear()
     desktopScreen.dispose()
     posterWall.dispose()
     jukebox.dispose()
@@ -1355,7 +1416,7 @@ export async function start(onFirstFrame: () => void) {
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off') return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
         const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
@@ -1397,12 +1458,37 @@ export async function start(onFirstFrame: () => void) {
           const ray = sources.length ? new Ray(Vector3.Zero(), Vector3.Forward(), 20) : desktopRay
           controller.getWorldPointerRayToRef(ray)
           ray.length = 20
-          sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && pad?.buttons[4]?.pressed === true })
+          sources.push({ ray, trigger: pad?.buttons[0]?.pressed === true, secondary: side === 'right' && !steam.gameKeys && pad?.buttons[4]?.pressed === true })
         }
         desktopScreen.xrPoint(sources, () => {
           if (immersive && !cubeArena.active && session.visibilityState === 'visible' && desktopScreen.showing)
             tablet.openDesktopKeyboard()
         })
+      })
+      // Steam game keys: the sticks and a few buttons become keys on the PC,
+      // and teleport and walking step aside until they are switched off.
+      let teleportParked = false
+      const gameKeysFrame = manager.onXRFrameObservable.add(() => {
+        const on = immersive && !cubeArena.active && session.visibilityState === 'visible' && steam.gameKeys && desktopScreen.showing
+        if (on !== teleportParked) {
+          teleportParked = on
+          try {
+            const features = xr.baseExperience.featuresManager
+            if (on) features.detachFeature(WebXRFeatureName.TELEPORTATION)
+            else features.attachFeature(WebXRFeatureName.TELEPORTATION)
+          } catch { /* teleport keeps its last state */ }
+          canvas.dataset.steamGameKeys = on ? 'on' : 'off'
+        }
+        if (!on) { steam.releaseKeys(); return }
+        const pad = (side: 'left' | 'right') => {
+          const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
+          return source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
+        }
+        const left = pad('left'), right = pad('right')
+        steam.holdKeys(gameKeysHeld({
+          left: { x: left?.axes[2] ?? 0, y: left?.axes[3] ?? 0, stick: left?.buttons[3]?.pressed === true },
+          right: { x: right?.axes[2] ?? 0, y: right?.axes[3] ?? 0, stick: right?.buttons[3]?.pressed === true, a: right?.buttons[4]?.pressed === true },
+        }))
       })
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
@@ -1440,6 +1526,8 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
+        manager.onXRFrameObservable.remove(gameKeysFrame)
+        steam.releaseKeys()
         desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)
         session.removeEventListener('inputsourceschange', resetVoice)

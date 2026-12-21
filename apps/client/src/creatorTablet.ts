@@ -7,6 +7,8 @@ import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
+import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
+import type { SteamTabletControls } from './toolkitState'
 import {
   Color3,
   DynamicTexture,
@@ -113,6 +115,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let softLayer: SoftLayer = 'letters'
   let armed = new Set<SoftModifier>()
   const desktopSignature = () => JSON.stringify([desktop?.snapshot() ?? null, softLayer, [...armed]])
+  // Steam library (t-097): a shelf reached from the Desktop page.
+  let steam: SteamTabletControls | undefined
+  const steamSignature = () => {
+    const view = steam?.snapshot()
+    return JSON.stringify([view ? { ...view, slots: view.slots.map(slot => ({ ...slot, cover: !!slot.cover })) } : null, steam?.searchDraft() ?? ''])
+  }
   let sorter: { available(): boolean; launch(): void } | undefined
   let look: LookId = 'original'
   // Fit and walking: this headset's own mesh corrections and walking stick,
@@ -314,6 +322,64 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       texture.update()
     }
 
+    let lastSteamState = ''
+    let steamCheck = 0
+    function drawSteam(button: TabletButton) {
+      const view = steam?.snapshot()
+      lastSteamState = steamSignature()
+      context.fillStyle = '#a6c5d8'
+      context.font = '21px sans-serif'
+      context.fillText(view?.selectedLine && !view.status.startsWith('Asking') && !view.status.startsWith('Starting') ? view.selectedLine : view?.status ?? 'Join a private room', 32, 180, 704)
+      if (!view?.available) return
+      view.slots.forEach((slot, index) => {
+        const rect = steamSlotRect(index)
+        context.fillStyle = slot.selected ? '#65e6cf' : '#28566a'
+        context.fillRect(rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8)
+        if (slot.cover) context.drawImage(slot.cover, rect.x, rect.y, rect.width, rect.height)
+        else {
+          context.fillStyle = '#1b3446'
+          context.fillRect(rect.x, rect.y, rect.width, rect.height)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 17px sans-serif'
+          // The name, word-wrapped, when Steam has no cover picture for it.
+          let line = '', y = rect.y + 30
+          for (const word of slot.name.split(' ')) {
+            if (context.measureText(line + ' ' + word).width > rect.width - 12 && line) { context.fillText(line, rect.x + 6, y, rect.width - 12); line = word; y += 22 }
+            else line = line ? line + ' ' + word : word
+            if (y > rect.y + rect.height - 30) break
+          }
+          if (line && y <= rect.y + rect.height - 30) context.fillText(line, rect.x + 6, y, rect.width - 12)
+        }
+        if (slot.running) {
+          context.fillStyle = 'rgba(16, 36, 56, 0.85)'
+          context.fillRect(rect.x, rect.y + rect.height - 28, rect.width, 28)
+          context.fillStyle = '#65e6cf'
+          context.font = 'bold 17px sans-serif'
+          context.fillText('▶ Playing', rect.x + 8, rect.y + rect.height - 8, rect.width - 16)
+        }
+      })
+      const at = (action: keyof typeof STEAM_TABLET_BUTTONS, label: string, active = false, disabled = false) => {
+        const rect = STEAM_TABLET_BUTTONS[action]
+        button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+      }
+      at('steam-prev', '◀', false, view.pages < 2)
+      at('steam-sort', view.sortLabel)
+      at('steam-search', view.query ? 'Search: ' + view.query : 'Search…', !!view.query)
+      at('steam-next', '▶', false, view.pages < 2)
+      at('steam-play', view.playLabel, view.playLabel === 'Launch anyway', !view.canPlay)
+      at('steam-quit', view.quitLabel, false, !view.canQuit)
+      at('steam-keys', 'Game keys: ' + (view.gameKeys ? 'on' : 'off'), view.gameKeys, !view.gameKeys && !view.canGameKeys)
+      if (view.gameKeys) {
+        context.fillStyle = '#ffd287'
+        context.font = '17px sans-serif'
+        context.fillText(GAME_KEY_HELP, 32, 404, 704)
+      } else if (view.pages > 1) {
+        context.fillStyle = '#a6c5d8'
+        context.font = '17px sans-serif'
+        context.fillText('Page ' + (view.page + 1) + ' of ' + view.pages, 32, 404, 704)
+      }
+    }
+
     type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
     function drawWalkthrough(button: TabletButton) {
       const view = walk?.view()
@@ -435,7 +501,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = 'bold 40px sans-serif'
         context.fillText('HOLODECK / CREATOR', 32, 58, 330)
       }
-      button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop')
+      button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
@@ -447,7 +513,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const live = !!controls?.control
         context.fillStyle = '#a6c5d8'
         context.font = '24px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 186, 704)
+        context.fillText(controls?.status ?? 'Join a private room', 32, 186, 440)
+        button('Steam games ▸', STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height, false, !steam || !controls?.canHost)
         const at = (action: DesktopTabletAction, label: string, active = false, disabled = false) => {
           const rect = DESKTOP_TABLET_BUTTONS[action]
           button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
@@ -462,6 +529,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         at('desk-right-click', 'Right click', false, !live)
         at('desk-escape', 'Esc', false, !live)
         at('desk-enter', 'Enter', false, !live)
+      } else if (state.page === 'steam') {
+        drawSteam(button)
+      } else if (state.page === 'steam-search') {
+        lastSteamState = steamSignature()
+        const disabled = !steam?.snapshot().available
+        context.fillStyle = '#a6c5d8'
+        context.font = '23px sans-serif'
+        context.fillText(disabled ? 'Text entry unavailable' : steam?.searchDraft() || 'Type part of a game name', 32, 185, 510)
+        button('← Games', 560, 158, 176, 42)
+        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
+          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
+        button('Space', 32, 422, 168, 50, false, disabled)
+        button('Backspace', 208, 422, 168, 50, false, disabled)
+        button('Clear', 384, 422, 168, 50, false, disabled)
+        button('Show', 560, 422, 176, 50, false, disabled)
       } else if (state.page === 'walkthrough') {
         drawWalkthrough(button)
       } else if (state.page === 'library') {
@@ -986,6 +1068,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.equipped !== 'tablet') return
       if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
       if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+      if ((state.page === 'steam' || state.page === 'steam-search') && performance.now() - steamCheck > 250) {
+        steamCheck = performance.now()
+        if (lastSteamState !== steamSignature()) draw()
+      }
       if ((state.page === 'desktop' || state.page === 'desktop-keys') && performance.now() - desktopCheck > 250) {
         desktopCheck = performance.now()
         if (lastDesktopState !== desktopSignature()) draw()
@@ -1175,6 +1261,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           } else if (state.page === 'media-search' && media?.snapshot()['host-search']) {
             media.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'media-host'
+          } else if (state.page === 'steam-search' && steam?.snapshot().available) {
+            steam.editSearch(action.slice(7) as MediaSearchKey)
+            if (action === 'search-submit') state.page = 'steam'
           }
         } else if (action === 'avatar-wardrobe') {
           if (wardrobe) { state.page = action; wardrobe.open() }
@@ -1182,6 +1271,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (wardrobe && wardrobe.current().subject !== 'me') state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
+        } else if (action === 'steam') {
+          if (steam && desktop?.snapshot().canHost) { state.page = 'steam'; steam.open() }
+        } else if (isSteamTabletAction(action)) {
+          if (action === 'steam-search') { if (steam?.snapshot().available) state.page = 'steam-search' }
+          else steam?.activate(action)
         } else if (isDesktopTabletAction(action)) {
           const controls = desktop?.snapshot()
           if (action === 'desk-toggle' || action === 'desk-monitor' || action === 'desk-share' || action === 'desk-guests') desktop?.activate(action)
@@ -1280,6 +1374,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
+    connectSteam(controls: SteamTabletControls) { steam = controls; sync() },
+    /** Whether the Steam shelf is open on the tablet now. */
+    steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },

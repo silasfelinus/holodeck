@@ -100,3 +100,22 @@ test('--desktop switches the virtual PC desktop on for the tailnet address and p
     assert.throws(() => findFfmpeg(undefined, () => ({ ok: false, out: 'INFO: Could not find files' })), /needs FFmpeg/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
+
+test('--steam turns the Steam library on beside the desktop and only with it', async () => {
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--steam', 'on']).steam, 'on')
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--steam', 'yes']), /on or off/)
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--steam-dir', 'Steam']), /full path/)
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--steam-dir', 'D:\\Steam'])['steam-dir'], 'D:\\Steam')
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-steam-'))
+  try {
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
+      rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c' }
+    const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps[0].env }
+    const without = await load('no-desktop.cjs', { steam: true })
+    assert.equal(without.HOLODECK_STEAM, undefined, 'no Steam without the desktop')
+    const plain = await load('plain.cjs', { desktopFfmpeg: 'C:\\ffmpeg.exe' })
+    assert.equal(plain.HOLODECK_STEAM, undefined)
+    const on = await load('steam.cjs', { desktopFfmpeg: 'C:\\ffmpeg.exe', steam: true, steamDir: 'D:\\Steam' })
+    assert.deepEqual([on.HOLODECK_STEAM, on.HOLODECK_STEAM_DIR, on.HOLODECK_DESKTOP], ['1', 'D:\\Steam', '1'])
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})
