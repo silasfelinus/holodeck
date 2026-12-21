@@ -44,3 +44,15 @@ return to generic proxies. Updates preserve the same peer ID and pose, and
 late responses cannot affect a disconnected session. The client changes only
 local visual resources. Rejoin also reloads. No real wardrobe meshes, editor,
 or mirror yet. No profile is written by Holodeck. No production or physical headset verification.
+
+## Arms that reach for hands
+
+Owner feedback 2026-12-21: a rig body's arms hung at its sides. A remote
+player's rig now bends both arms so each wrist meets that player's tracked
+controller (the glove's wrist, as the glove sits on a held controller by
+default), with the elbow folding down, out and back (`armReach.ts`,
+`rigReach.ts`). An arm whose hand is not tracked, or a desktop player, rests
+at the side as before. The same reach drives your own reflection in the
+dressing mirror (see [dressing-mirror.md](dressing-mirror.md)). Pure tests
+cover the reach and that the bone turns really place the wrist; how it looks
+on a headset is unverified.
