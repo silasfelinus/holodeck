@@ -32,8 +32,9 @@ jobs:
     # Playwright 1.56 supports Ubuntu 24.04, not the moving latest image.
     runs-on: ubuntu-24.04
     # The browser smoke alone reached ~9.5 minutes on 2026-12-19 once the
-    # continuous space and companions landed; 10 left no room for setup.
-    timeout-minutes: 15
+    # continuous space and companions landed; 10 left no room for setup. By
+    # 2026-12-21 it took ~14 on a slow runner, and 15 cut passing runs short.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
