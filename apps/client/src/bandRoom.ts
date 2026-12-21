@@ -6,19 +6,28 @@
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { autoEvents } from '../../../packages/band/auto.ts'
-import { retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
+import { nextBarStep, retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
+import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, startRecording } from '../../../packages/band/loop.ts'
+import type { LoopRecording } from '../../../packages/band/loop.ts'
 import { DRUM_VOICES, voiceSound } from '../../../packages/band/kits.ts'
 import type { DrumVoice } from '../../../packages/band/kits.ts'
-import { editSong } from '../../../packages/band/edit.ts'
-import { INSTRUMENT_LABELS, defaultSong, parseSong } from '../../../packages/band/song.ts'
+import { editSong, songName } from '../../../packages/band/edit.ts'
+import { INSTRUMENT_LABELS, MAX_LOOP_LAYERS, MIC_EFFECTS, defaultSong, parseSong } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song } from '../../../packages/band/song.ts'
 import { chordAtBar, degreeChord, romanNumeral, ukeShape } from '../../../packages/band/theory.ts'
-import { laneFromStick, laneNotes } from '../../../packages/band/trainer.ts'
+import { laneFromStick, laneNotes, makeChart, runFinished, runResult, startRun, trainerHit, trainerTick } from '../../../packages/band/trainer.ts'
+import type { TrainerLevel, TrainerRun } from '../../../packages/band/trainer.ts'
+import { clampBpm } from '../../../packages/band/clock.ts'
+import type { Transport } from '../../../packages/band/clock.ts'
 import { BandAudio } from './bandAudio.ts'
+import { BandMic, MIC_EFFECT_LABELS } from './bandMic.ts'
+import { BandHighway } from './bandHighway.ts'
+import { BandSongClient } from './bandSongs.ts'
+import type { SongShelf } from '../../../packages/band/shelf.ts'
 import type { HeldNote } from './bandAudio.ts'
 import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
 import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
-import { DRUM_PADS, KEYBED, KEYBED_WIDTH, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, padAt } from './bandStageLayout.ts'
+import { DRUM_PADS, FRONT, KEYBED, KEYBED_WIDTH, LOOPER_PANEL, MIC_HEAD, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, looperButtonAt, padAt } from './bandStageLayout.ts'
 import type { StationId } from './bandStageLayout.ts'
 import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
 
@@ -30,6 +39,7 @@ export type LeadInput = { x: number; y: number; trigger: number; putDown: boolea
 
 const LOOKAHEAD = 0.12
 const SAVE_KEY = 'holodeck-band-song-v1'
+const CURRENT_KEY = 'holodeck-band-song-id-v1'
 const PALETTE = {
   rug: '#1c2342', stand: '#454b59', head: '#efe8d6', rim: '#2f6fd6', white: '#f4f1e8', black: '#1b1b1f', synth: '#cfe0ff',
   wood: '#c98a4b', neck: '#7b4f2b', brass: '#e0b04a', bellows: '#b8323b', flash: '#9fd0ff', label: '#0d1630', accent: '#4f9dff',
@@ -70,6 +80,30 @@ export class BandRoom {
   private readonly ukeChords: Mesh
   private readonly ukeChordTexture: DynamicTexture
   private readonly leads = new Map<'sax' | 'accordion', Mesh>()
+  private readonly micHead: Mesh
+  private readonly micLight: Mesh
+  private readonly micPanel: Mesh
+  private readonly micPanelTexture: DynamicTexture
+  private readonly looperPanel: Mesh
+  private readonly looperTexture: DynamicTexture
+  private readonly mic = new BandMic()
+  private recording: LoopRecording | null = null
+  private looperDrawn = ''
+  /** Where each held live note started, for the looper. */
+  private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
+  private readonly highway: BandHighway
+  /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
+  private trainer: { kind: 'sax' | 'accordion'; level: TrainerLevel; speed: number; loop: boolean; best: Partial<Record<string, number>> } =
+    { kind: 'sax', level: 'easy', speed: 0.75, loop: false, best: {} }
+  private run: TrainerRun | null = null
+  private readonly songs = new BandSongClient()
+  private shelf: SongShelf | null = null
+  private shelfBusy = false
+  private shelfPage = 0
+  private confirmDelete: string | null = null
+  private currentId: string | null = (() => { try { return localStorage.getItem(CURRENT_KEY) } catch { return null } })()
+  private runStart = 0
+  private training = false
   private readonly signs = new Map<StationId, { mesh: Mesh; texture: DynamicTexture; drawn: string }>()
   private playing = false
   private origin = 0
@@ -214,6 +248,41 @@ export class BandRoom {
       this.leads.set(kind, merged)
     }
 
+    // The microphone: a stand with the mic on top (point and pull the trigger to switch it on) and the voice panel below it.
+    const [mx, , mz] = FRONT.mic
+    add('stand', cyl('mic-pole', 0.03, MIC_HEAD.height - 0.1, [mx, (MIC_HEAD.height - 0.1) / 2, mz]))
+    add('stand', cyl('mic-base', 0.36, 0.03, [mx, 0.015, mz]))
+    this.micHead = MeshBuilder.CreateSphere('band-mic-head', { diameter: MIC_HEAD.radius * 2 + 0.04, segments: 12 }, scene)
+    this.micHead.parent = this.root
+    this.micHead.position.copyFromFloats(mx, MIC_HEAD.height, mz)
+    this.micHead.material = surface(scene, 'mic-head', '#9aa3b5', 0.1)
+    this.micLight = MeshBuilder.CreateSphere('band-mic-light', { diameter: 0.05, segments: 8 }, scene)
+    this.micLight.parent = this.root
+    this.micLight.position.copyFromFloats(mx, MIC_HEAD.height - 0.1, mz - 0.03)
+    this.micLight.material = surface(scene, 'mic-light', '#ff4d6d', 1)
+    this.micLight.isPickable = false
+    this.micLight.setEnabled(false)
+    this.micPanelTexture = new DynamicTexture('band-mic-panel', { width: 512, height: 128 }, scene, true)
+    this.textures.push(this.micPanelTexture)
+    this.micPanel = MeshBuilder.CreatePlane('band-mic-panel', { width: 0.8, height: 0.2 }, scene)
+    this.micPanel.parent = this.root
+    this.micPanel.position.copyFromFloats(mx, 1.2, mz + 0.05)
+    this.micPanel.material = this.panelMaterial('mic-panel', this.micPanelTexture)
+    // The looping kit: a desk with a tilted touch panel.
+    const [lx, , lz] = FRONT.looper
+    add('stand', box('looper-desk', [LOOPER_PANEL.width + 0.1, 0.06, 0.5], [lx, LOOPER_PANEL.height0 - 0.1, lz + 0.05]))
+    add('stand', box('looper-leg', [0.08, LOOPER_PANEL.height0 - 0.13, 0.08], [lx, (LOOPER_PANEL.height0 - 0.13) / 2, lz + 0.05]))
+    this.looperTexture = new DynamicTexture('band-looper-panel', { width: 512, height: 256 }, scene, true)
+    this.textures.push(this.looperTexture)
+    this.looperPanel = MeshBuilder.CreatePlane('band-looper-panel', { width: LOOPER_PANEL.width, height: LOOPER_PANEL.height }, scene)
+    this.looperPanel.parent = this.root
+    this.looperPanel.position.copyFromFloats(lx, LOOPER_PANEL.height0, lz + 0.05)
+    // Tilted back like a desk surface, still facing the player.
+    this.looperPanel.rotation.x = LOOPER_PANEL.tilt
+    this.looperPanel.material = this.panelMaterial('looper-panel', this.looperTexture)
+    this.meshes.push(this.micHead, this.micLight, this.micPanel, this.looperPanel)
+    this.highway = new BandHighway(scene, this.root)
+
     for (const [name, group] of statics) {
       const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
       if (!merged) continue
@@ -269,7 +338,23 @@ export class BandRoom {
     this.redraw()
     this.drawUkeChords()
     this.drawSigns()
+    this.drawMicPanel()
+    this.drawLooper()
     canvas.dataset.bandStage = 'ready'
+  }
+
+  /** The band's tempo: slowed while a trainer runs at a practice speed. */
+  private transport(): Transport {
+    const t = this.song.transport
+    return this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+  }
+  private panelMaterial(name: string, texture: DynamicTexture) {
+    const material = new StandardMaterial('band-' + name, this.scene)
+    material.emissiveTexture = texture
+    material.diffuseColor = Color3.Black()
+    material.disableLighting = true
+    material.backFaceCulling = false
+    return material
   }
 
   // ---- What other parts of the page read ----
@@ -293,9 +378,13 @@ export class BandRoom {
     this.song = song
     if (this.playing && before.transport.bpm !== song.transport.bpm) {
       const now = this.audio.now()
-      this.origin = retime(this.origin, now, before.transport, song.transport)
+      const scale = (t: Transport): Transport => this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+      this.origin = retime(this.origin, now, scale(before.transport), scale(song.transport))
       this.scheduledUntil = now
+      // A trainer's notes follow the band's clock: start the run again from the next bar.
+      if (this.run) this.stopTrainer('The tempo changed, so the trainer stopped.')
     }
+    if (this.run && (before.key.root !== song.key.root || before.key.mode !== song.key.mode || before.progression !== song.progression)) this.stopTrainer('The song changed, so the trainer stopped.')
     if (this.playing && before.transport.beatsPerBar !== song.transport.beatsPerBar) {
       // A new meter starts at the next bar line of the new grid.
       this.origin = this.audio.now() + 0.05
@@ -307,6 +396,11 @@ export class BandRoom {
     this.redraw()
     this.drawUkeChords()
     this.drawSigns()
+    this.drawMicPanel()
+    this.drawLooper()
+    const mic = this.part('mic')
+    if (this.mic.live && mic?.kind === 'mic' && this.audio.started) this.mic.setEffect(this.audio.start(), this.audio.bus(mic.id), mic.effect, song.transport.bpm)
+    if (this.mic.live && !mic) this.closeMic()
   }
   private syncLevels() {
     if (!this.audio.started) return
@@ -315,7 +409,16 @@ export class BandRoom {
   private say(status: string) { this.status = status; this.redraw() }
   private currentBar(): number {
     if (!this.playing) return Math.max(0, this.shownBar)
-    return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.song.transport) / stepsPerBar(this.song.transport)))
+    return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.transport()) / stepsPerBar(this.transport())))
+  }
+  /** The band's place in steps, fractional; before Play it is -1. */
+  private position(): number {
+    return this.playing ? stepPosition(this.origin, this.audio.now(), this.transport()) : -1
+  }
+  /** A live note, for the looper while it records. */
+  private capture(part: string, note: number, velocity: number, length = 1) {
+    if (!this.recording || !this.playing) return
+    this.recording = recordNote(this.recording, this.position(), part, note, velocity, length)
   }
   private startAudio() {
     const fresh = !this.audio.started
@@ -325,7 +428,13 @@ export class BandRoom {
 
   // ---- Drawing ----
   private redraw() {
-    this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status }
+    this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status,
+      mic: { available: BandMic.available(), live: this.mic.live },
+      recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null,
+      shelf: { connected: this.songs.connected, busy: this.shelfBusy, songs: (this.shelf?.songs ?? []).map(s => ({ id: s.id, name: s.song.name, savedAt: s.savedAt })),
+        currentId: this.currentId, page: this.shelfPage, confirm: this.confirmDelete },
+      trainer: { kind: this.trainer.kind, level: this.trainer.level, speed: this.trainer.speed, loop: this.trainer.loop, running: this.training,
+        best: this.trainer.best[this.trainer.kind + ':' + this.trainer.level] ?? null } }
     this.layout = screenLayout(this.view)
     const ctx = this.screenTexture.getContext() as CanvasRenderingContext2D
     const { width, height } = SCREEN
@@ -399,8 +508,61 @@ export class BandRoom {
       sign.texture.update(true)
     }
   }
+  private drawMicPanel() {
+    const ctx = this.micPanelTexture.getContext() as CanvasRenderingContext2D
+    const part = this.part('mic')
+    ctx.fillStyle = PALETTE.label
+    ctx.fillRect(0, 0, 512, 128)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    MIC_EFFECTS.forEach((effect, i) => {
+      const x = i * 85 + 4
+      ctx.fillStyle = part?.kind === 'mic' && part.effect === effect ? '#2f6fd6' : '#1d2848'
+      ctx.fillRect(x, 8, 78, 112)
+      ctx.fillStyle = part ? '#f4f7fb' : '#5b6680'
+      ctx.font = 'bold 20px sans-serif'
+      ctx.fillText(MIC_EFFECT_LABELS[effect], x + 39, 64, 74)
+    })
+    this.micPanelTexture.update(true)
+  }
+  private drawLooper() {
+    const part = this.part('looper')
+    const waiting = this.recording ? this.position() < this.recording.startStep : false
+    const key = JSON.stringify([part, this.recording?.looper, waiting])
+    if (key === this.looperDrawn) return
+    this.looperDrawn = key
+    const ctx = this.looperTexture.getContext() as CanvasRenderingContext2D
+    ctx.fillStyle = PALETTE.label
+    ctx.fillRect(0, 0, 512, 256)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    if (!part || part.kind !== 'looper') {
+      ctx.fillStyle = '#7b86a3'; ctx.font = 'bold 30px sans-serif'
+      ctx.fillText('Add the looper on the screen', 256, 128)
+      this.looperTexture.update(true)
+      return
+    }
+    const recording = this.recording?.looper === part.id
+    for (let i = 0; i < 4; i++) {
+      const layer = part.layers[i]
+      const next = !layer && i === part.layers.length
+      const x = i * 128 + 6
+      ctx.fillStyle = layer ? (layer.muted ? '#2a3150' : '#2c9c5a') : next && recording ? (waiting ? '#a06a2c' : '#c0392b') : '#1d2848'
+      ctx.fillRect(x, 8, 116, 146)
+      ctx.fillStyle = '#f4f7fb'
+      ctx.font = 'bold 26px sans-serif'
+      ctx.fillText(layer ? 'Layer ' + (i + 1) : next ? (recording ? (waiting ? 'Ready' : 'Rec') : 'Record') : '—', x + 58, 64, 110)
+      ctx.font = '18px sans-serif'
+      ctx.fillStyle = '#c9d2e8'
+      ctx.fillText(layer ? (layer.muted ? 'muted' : layer.events.length + ' notes') : next ? (recording ? 'press to stop' : 'next bar') : '', x + 58, 112, 110)
+    }
+    ctx.fillStyle = '#1d2848'
+    ctx.fillRect(6, 166, 244, 82); ctx.fillRect(262, 166, 244, 82)
+    ctx.fillStyle = '#f4f7fb'; ctx.font = 'bold 26px sans-serif'
+    ctx.fillText('Length: ' + part.bars + (part.bars === 1 ? ' bar' : ' bars'), 128, 207, 236)
+    ctx.fillText('Clear all', 384, 207, 236)
+    this.looperTexture.update(true)
+  }
   private placePlayhead() {
-    const step = this.playing ? stepAt(this.origin, this.audio.now(), this.song.transport) : -1
+    const step = this.playing ? stepAt(this.origin, this.audio.now(), this.transport()) : -1
     const rect = step >= 0 ? playheadRect(this.view, step) : null
     if (!rect) { this.playhead.setEnabled(false); return }
     const sx = STAGE_SCREEN.width / SCREEN.width, sy = STAGE_SCREEN.height / SCREEN.height
@@ -422,7 +584,7 @@ export class BandRoom {
     if (!part || part.kind !== 'drums') { this.say('The drums are not in this song: add them on the Band tab.'); return }
     this.startAudio()
     this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at ?? this.audio.now(), velocity, part.id)
-    if (at === undefined) this.flashPad(voice)
+    if (at === undefined) { this.flashPad(voice); this.capture(part.id, DRUM_VOICES.indexOf(voice), velocity) }
   }
   private keyNote(station: 'keys' | 'synth', key: number): { part: Instrument; midi: number } | null {
     const part = this.part(station)
@@ -439,6 +601,8 @@ export class BandRoom {
     const note = found.part.kind === 'synth' ? this.audio.synth(found.part.patch, found.midi, at, velocity, found.part.id)
       : found.part.kind === 'keys' ? this.audio.tone(found.part.sound, found.midi, at, velocity, found.part.id) : null
     if (note) this.held.set(source, { note, station, key })
+    this.capture(found.part.id, found.midi, velocity)
+    if (this.recording) this.heldStarts.set(source, { position: this.position(), part: found.part.id, note: found.midi })
     this.lightKeys()
   }
   private stopKey(source: string) {
@@ -446,6 +610,9 @@ export class BandRoom {
     if (!held) return
     held.note.release()
     this.held.delete(source)
+    const start = this.heldStarts.get(source)
+    if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+    this.heldStarts.delete(source)
     this.lightKeys()
   }
   private lightKeys() {
@@ -471,15 +638,17 @@ export class BandRoom {
     const order = direction === 'down' ? strings : [...strings].reverse()
     const start = at ?? this.audio.now()
     order.forEach((midi, i) => this.audio.pluck(midi, start + i * 0.014, velocity * (1 - i * 0.05), part.id))
+    if (at === undefined) for (const midi of strings) this.capture(part.id, midi, velocity, 2)
   }
   private scheduleStep(step: number) {
-    const t = this.song.transport
+    const t = this.transport()
     const at = stepTime(this.origin, step, t)
     const length = stepSeconds(t)
-    if (this.metronome && step % 4 === 0) {
+    if ((this.metronome || (this.training && step < this.runStart)) && step % 4 === 0) {
       const downbeat = step % stepsPerBar(t) === 0
       this.audio.drum('hat', { pitch: downbeat ? 2600 : 1800, decay: 0.03, noise: 0, tone: 1, level: downbeat ? 0.5 : 0.3 }, at, 1, 'metronome')
     }
+    for (const event of loopEventsAt(this.song, step)) this.playLooped(event.part, event.note, event.velocity, event.length, at)
     for (const part of this.song.instruments) {
       if (this.lead && this.lead.part === part.id) continue
       for (const event of autoEvents(this.song, part, step)) {
@@ -502,6 +671,19 @@ export class BandRoom {
       }
     }
   }
+  /** A looped note, played on the instrument that first played it. */
+  private playLooped(partId: string, note: number, velocity: number, lengthSteps: number, at: number) {
+    const part = this.song.instruments.find(i => i.id === partId)
+    if (!part || part.muted) return
+    const end = at + lengthSteps * stepSeconds(this.transport()) * 0.92
+    if (part.kind === 'drums') {
+      const voice = DRUM_VOICES[note]
+      if (voice) this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at, velocity, part.id)
+    } else if (part.kind === 'uke') this.audio.pluck(note, at, velocity, part.id)
+    else if (part.kind === 'synth') this.audio.synth(part.patch, note, at, velocity, part.id).release(end)
+    else if (part.kind === 'keys') this.audio.tone(part.sound, note, at, velocity, part.id).release(end)
+    else if (part.kind === 'sax' || part.kind === 'accordion') this.audio.tone(part.kind, note, at, velocity, part.id).release(end)
+  }
   private play() {
     this.startAudio()
     this.audio.setPart('metronome', 0.8, false)
@@ -512,7 +694,9 @@ export class BandRoom {
     this.say('Playing ' + this.song.name + '.')
   }
   private stop() {
+    if (this.training) { this.stopTrainer(''); return }
     this.playing = false
+    if (this.recording) { this.recording = null; this.heldStarts.clear(); this.drawLooper() }
     this.playhead.setEnabled(false)
     this.say('Stopped.')
   }
@@ -523,11 +707,31 @@ export class BandRoom {
     if (verb === 'play') { this.play(); return }
     if (verb === 'stop') { this.stop(); return }
     if (verb === 'metronome') { this.metronome = !this.metronome; this.startAudio(); this.audio.setPart('metronome', 0.8, false); this.redraw(); return }
-    if (verb === 'tab') { this.view = { ...this.view, tab: a as BandTab }; this.redraw(); return }
+    if (verb === 'tab') {
+      if ((a === 'sax' || a === 'accordion') && !this.training) this.trainer = { ...this.trainer, kind: a }
+      this.view = { ...this.view, tab: a as BandTab }; this.redraw(); return
+    }
     if (verb === 'open') { this.view = { ...this.view, tab: a as BandTab, selected: { ...this.view.selected, [b!.split('-')[0]!]: b } }; this.redraw(); return }
     if (verb === 'select') { this.view = { ...this.view, selected: { ...this.view.selected, [a as InstrumentKind]: b } }; this.redraw(); this.drawSigns(); return }
     if (verb === 'drum-view') { this.view = { ...this.view, drumView: a === 'sounds' ? 'sounds' : 'grid' }; this.redraw(); return }
     if (verb === 'audition') { this.hitDrum(b as DrumVoice, 0.9); return }
+    if (verb === 'mic-toggle') { void this.toggleMic(); return }
+    if (verb === 'trainer-level' && (a === 'easy' || a === 'medium' || a === 'hard')) { this.trainer = { ...this.trainer, level: a }; this.redraw(); return }
+    if (verb === 'trainer-speed' && ['0.5', '0.75', '1'].includes(a!)) { this.trainer = { ...this.trainer, speed: Number(a) }; this.redraw(); return }
+    if (verb === 'trainer-loop') { this.trainer = { ...this.trainer, loop: !this.trainer.loop }; this.redraw(); return }
+    if (verb === 'trainer-start' && (a === 'sax' || a === 'accordion')) { this.startTrainer(a); return }
+    if (verb === 'trainer-stop') { this.stopTrainer('Trainer stopped.'); return }
+    if (verb === 'song-save') { void this.saveSong(false); return }
+    if (verb === 'song-save-new') { void this.saveSong(true); return }
+    if (verb === 'song-new') { this.newSong(); return }
+    if (verb === 'songs-refresh') { void this.refreshShelf(); return }
+    if (verb === 'songs-page') { this.shelfPage = Math.max(0, this.shelfPage + (a === '+' ? 1 : -1)); this.redraw(); return }
+    if (verb === 'song-load') { this.loadSong(a!); return }
+    if (verb === 'song-delete') { this.confirmDelete = a!; this.say('Press Delete it? to remove it from your account for good.'); return }
+    if (verb === 'song-delete-yes') { void this.deleteSong(a!); return }
+    if (this.confirmDelete) this.confirmDelete = null
+    if (verb === 'loop-rec') { this.armLoop(a!); return }
+    if (verb === 'loop-cancel') { this.recording = null; this.heldStarts.clear(); this.say('Recording stopped; nothing was added.'); this.drawLooper(); return }
     if (verb === 'rename') this.view = { ...this.view, nameCounter: this.view.nameCounter + 1 }
     const next = editSong(this.song, action)
     if (next !== this.song) this.set(next)
@@ -543,7 +747,7 @@ export class BandRoom {
 
   // ---- Input ----
   private ours(mesh: AbstractMesh | null | undefined) {
-    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords ||
+    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel ||
       this.keybeds.some(b => b.whites === mesh || b.blacks === mesh) || [...this.leads.values()].includes(mesh as Mesh)
   }
   /** Whether a pick landed on something of the stage: the XR trigger is handled on press, so the click that follows is swallowed. */
@@ -582,6 +786,28 @@ export class BandRoom {
         this.ukeChord = this.ukeChord === degree ? null : degree
         this.drawUkeChords()
         this.say(this.ukeChord ? 'Ukulele holds ' + degreeChord(this.song.key, degree).name + '; press it again to follow the song.' : 'Ukulele follows the song\'s chords.')
+      }
+      return true
+    }
+    if (info.pickedMesh === this.micHead) { void this.toggleMic(); return true }
+    if (info.pickedMesh === this.micPanel) {
+      const uv = info.getTextureCoordinates()
+      const part = this.part('mic')
+      if (uv && part) this.act('mic-effect:' + part.id + ':' + MIC_EFFECTS[Math.min(5, Math.max(0, Math.floor(uv.x * 512 / 85)))])
+      return true
+    }
+    if (info.pickedMesh === this.looperPanel) {
+      const uv = info.getTextureCoordinates()
+      const part = this.part('looper')
+      if (!uv || !part || part.kind !== 'looper') return true
+      const button = looperButtonAt(uv.x, 1 - uv.y)
+      if (button === 4) this.act('loop-bars:' + part.id + ':' + (part.bars === 1 ? 2 : part.bars === 2 ? 4 : 1))
+      else if (button === 5) this.act('loop-clear:' + part.id + ':all')
+      else if (button !== undefined) {
+        const layer = part.layers[button]
+        if (layer) this.act('loop-mute:' + part.id + ':' + layer.id)
+        else if (this.recording?.looper === part.id) this.act('loop-cancel:' + part.id)
+        else if (button === part.layers.length) this.armLoop(part.id)
       }
       return true
     }
@@ -637,11 +863,190 @@ export class BandRoom {
     const lane = laneFromStick(input.x, input.y)
     const midi = laneNotes(this.song.key, lead.kind)[lane]!
     if (input.trigger > 0.08) {
+      if (!lead.note || lane !== lead.lane) {
+        // A new note for the looper: a fresh blow, or a move to another lane while blowing.
+        const source = 'lead'
+        const start = this.heldStarts.get(source)
+        if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+        this.capture(lead.part, midi, Math.min(1, input.trigger))
+        if (this.recording) this.heldStarts.set(source, { position: this.position(), part: lead.part, note: midi })
+        if (this.run && this.trainer.kind === lead.kind) this.run = trainerHit(this.run, lane, this.audio.now())
+      }
       if (!lead.note) lead.note = this.audio.tone(lead.kind, midi, this.audio.now(), Math.min(1, input.trigger), lead.part)
       else if (lane !== lead.lane) lead.note.bend(midi)
       lead.note.level(Math.min(1, 0.2 + input.trigger))
-    } else if (lead.note) { lead.note.release(); lead.note = null }
+    } else if (lead.note) {
+      lead.note.release(); lead.note = null
+      const start = this.heldStarts.get('lead')
+      if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
+      this.heldStarts.delete('lead')
+    }
     lead.lane = lane
+  }
+
+  /** Saved songs follow the signed-in account; the bearer never leaves memory. */
+  connectSongs(origin: string, bearer: string) {
+    this.songs.connect(origin, bearer)
+    this.shelf = null
+    void this.refreshShelf()
+  }
+  disconnectSongs() {
+    this.songs.disconnect()
+    this.shelf = null
+    this.shelfBusy = false
+    this.redraw()
+  }
+  private rememberCurrent(id: string | null) {
+    this.currentId = id
+    try { if (id) localStorage.setItem(CURRENT_KEY, id); else localStorage.removeItem(CURRENT_KEY) } catch { /* optional */ }
+  }
+  private async refreshShelf() {
+    if (!this.songs.connected || this.shelfBusy) return
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.load()
+    this.shelfBusy = false
+    if (answer.ok) { this.shelf = answer.shelf; this.redraw() }
+    else this.say(answer.reason === 'refused' ? 'Your account did not open the saved songs. Sign in again.' : 'Saved songs are not reachable right now.')
+  }
+  private async saveSong(copy: boolean) {
+    if (!this.songs.connected || this.shelfBusy) return
+    if (!this.shelf) { await this.refreshShelf(); if (!this.shelf) return }
+    const over = !copy && this.currentId && this.shelf.songs.some(s => s.id === this.currentId) ? this.currentId : null
+    // A copy gets its own name, so the two can be told apart.
+    const song = copy ? { ...this.song, name: songName(this.view.nameCounter++) } : this.song
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.change({ baseRevision: this.shelf.revision, action: 'save', id: over, song })
+    this.shelfBusy = false
+    if (answer.ok) {
+      this.shelf = answer.shelf
+      this.rememberCurrent(answer.saved)
+      if (copy) this.set(song)
+      this.say('Saved ' + song.name + ' to your account.')
+      return
+    }
+    if (answer.reason === 'conflict') { await this.refreshShelf(); this.say('Another headset saved first. The list is up to date now: save again to keep this one.'); return }
+    this.say(answer.reason === 'full' ? 'Your account holds 24 songs: delete one to save another.' : 'The song did not save. Try again in a moment.')
+  }
+  private loadSong(id: string) {
+    const saved = this.shelf?.songs.find(s => s.id === id)
+    if (!saved) return
+    if (this.training) this.stopTrainer('')
+    this.recording = null
+    this.rememberCurrent(id)
+    this.set(saved.song)
+    this.say('Loaded ' + saved.song.name + '.')
+  }
+  private async deleteSong(id: string) {
+    this.confirmDelete = null
+    if (!this.shelf || this.shelfBusy) return
+    const name = this.shelf.songs.find(s => s.id === id)?.song.name ?? 'the song'
+    this.shelfBusy = true; this.redraw()
+    const answer = await this.songs.change({ baseRevision: this.shelf.revision, action: 'delete', id })
+    this.shelfBusy = false
+    if (answer.ok) {
+      this.shelf = answer.shelf
+      if (this.currentId === id) this.rememberCurrent(null)
+      this.say('Deleted ' + name + ' from your account. The stage still has it until you change it.')
+      return
+    }
+    if (answer.reason === 'conflict') { await this.refreshShelf(); this.say('The list changed on another headset. It is up to date now.'); return }
+    this.say('It did not delete. Try again in a moment.')
+  }
+  private newSong() {
+    if (this.training) this.stopTrainer('')
+    if (this.playing) this.stop()
+    this.recording = null
+    this.rememberCurrent(null)
+    this.set({ ...defaultSong(), name: songName(this.view.nameCounter++) })
+    this.say('A new song with the whole band. Save it when you like it.')
+  }
+  private startTrainer(kind: 'sax' | 'accordion') {
+    const part = this.part(kind)
+    if (!part) { this.say(INSTRUMENT_LABELS[kind] + ' is not in this song: add it on the Band tab.'); return }
+    if (this.lead?.kind !== kind) this.toggleLead(kind, 'right')
+    if (this.lead?.kind !== kind) return
+    this.trainer = { ...this.trainer, kind }
+    this.training = true
+    // Start the band again at the practice speed, with a bar of count-in clicks.
+    this.playing = false
+    this.play()
+    const t = this.transport()
+    this.runStart = stepsPerBar(t)
+    const chart = makeChart(this.song.key, this.song.progression, t, this.trainer.level, kind === 'sax' ? 7 : 11)
+    this.run = startRun(chart, stepTime(this.origin, this.runStart, t), t)
+    this.highway.show(true)
+    this.canvas.dataset.bandTrainer = kind + ':' + this.trainer.level
+    this.say(INSTRUMENT_LABELS[kind] + ' trainer, ' + this.trainer.level + ', ' + Math.round(this.trainer.speed * 100) + '% speed: four clicks, then play the notes as they reach the line.')
+  }
+  private stopTrainer(message: string) {
+    this.training = false
+    this.run = null
+    this.highway.show(false)
+    this.canvas.dataset.bandTrainer = 'off'
+    this.playing = false
+    this.playhead.setEnabled(false)
+    if (this.recording) { this.recording = null; this.heldStarts.clear(); this.drawLooper() }
+    this.say(message || 'Stopped.')
+  }
+  private trainerFrame(now: number) {
+    if (!this.run) return
+    this.run = trainerTick(this.run, now)
+    const title = INSTRUMENT_LABELS[this.trainer.kind] + ' trainer · ' + this.trainer.level + ' · ' + Math.round(this.trainer.speed * 100) + '%'
+    this.highway.update(this.run, now)
+    if (!runFinished(this.run)) { this.highway.draw(this.run, title, ''); return }
+    const result = runResult(this.run)
+    const key = this.trainer.kind + ':' + this.trainer.level
+    const best = Math.max(this.trainer.best[key] ?? 0, this.run.score)
+    this.trainer = { ...this.trainer, best: { ...this.trainer.best, [key]: best } }
+    this.highway.draw(this.run, title, '')
+    if (this.trainer.loop) {
+      // Practice loop: the same chart again from the next pass.
+      const t = this.transport()
+      this.runStart += this.run.chart.bars * stepsPerBar(t)
+      this.run = startRun(this.run.chart, stepTime(this.origin, this.runStart, t), t)
+      this.say('Again: ' + Math.round(result.accuracy * 100) + '% last pass, best score ' + best + '.')
+      return
+    }
+    const finished = this.run
+    this.training = false
+    this.playing = false
+    this.playhead.setEnabled(false)
+    this.canvas.dataset.bandTrainer = 'done:' + result.stars
+    this.run = null
+    this.highway.update(null, now)
+    this.highway.draw(finished, title, '')
+    this.say('Done: ' + '★'.repeat(result.stars) + ' ' + Math.round(result.accuracy * 100) + '% · score ' + finished.score + ' (best ' + best + ').')
+  }
+  private async toggleMic() {
+    const part = this.part('mic')
+    if (this.mic.live) { this.closeMic(); return }
+    if (!part || part.kind !== 'mic') { this.say('The microphone is not in this song: add it on the Band tab.'); return }
+    if (!BandMic.available()) { this.say('This browser offers no microphone here.'); return }
+    if (this.mic.busy) return
+    const context = this.audio.start()
+    this.syncLevels()
+    this.say('Asking the browser for the microphone…')
+    const ok = await this.mic.open(context, this.audio.bus(part.id), part.effect, this.song.transport.bpm)
+    this.canvas.dataset.bandMic = ok ? 'on' : 'off'
+    this.say(ok ? 'Microphone on: ' + MIC_EFFECT_LABELS[part.effect] + '. Nothing is recorded.' : 'The microphone did not open. The browser may have said no; you can allow it in its site settings.')
+  }
+  private closeMic() {
+    if (!this.mic.live) return
+    this.mic.close()
+    this.micLight.setEnabled(false)
+    this.canvas.dataset.bandMic = 'off'
+    this.say('Microphone off.')
+  }
+  private armLoop(looperId: string) {
+    const part = this.song.instruments.find(i => i.id === looperId)
+    if (!part || part.kind !== 'looper') return
+    if (part.layers.length >= MAX_LOOP_LAYERS) { this.say('All four layers are full: clear one first.'); return }
+    if (!this.playing) this.play()
+    const start = nextBarStep(this.origin, this.audio.now() + 0.05, this.transport())
+    this.recording = startRecording(this.song, looperId, start)
+    this.heldStarts.clear()
+    this.say('Recording from the next bar: play anything live.')
+    this.drawLooper()
   }
 
   /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
@@ -692,27 +1097,47 @@ export class BandRoom {
   update(inside: boolean, nearby: boolean) {
     if (inside !== this.inside) {
       this.inside = inside
-      if (!inside) { this.putDown(); for (const source of [...this.held.keys()]) this.stopKey(source) }
+      if (!inside) { if (this.training) this.stopTrainer(''); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
     const now = performance.now()
     for (const flash of this.padFlash.values()) if (flash.until && now > flash.until) { flash.until = 0; flash.mesh.setEnabled(false) }
+    if (this.mic.live) {
+      const level = this.mic.loudness()
+      this.micLight.setEnabled(true)
+      this.micLight.scaling.setAll(0.6 + level * 1.6)
+    }
     if (!this.playing) return
+    if (this.run) this.trainerFrame(this.audio.now())
+    if (!this.playing) return
+    if (this.recording) {
+      const position = this.position()
+      if (recordingDone(this.recording, position)) {
+        const rec = this.recording
+        this.recording = null
+        this.heldStarts.clear()
+        const next = finishRecording(this.song, rec)
+        this.status = next === this.song ? 'Nothing was played, so no layer was added.' : 'Layer added: it plays on every pass.'
+        this.set(next)
+      } else this.drawLooper()
+    }
     const clock = this.audio.now()
     const horizon = clock + LOOKAHEAD
-    for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.song.transport)) this.scheduleStep(step)
+    for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.transport())) this.scheduleStep(step)
     this.scheduledUntil = horizon
-    const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.song.transport) / stepsPerBar(this.song.transport)))
+    const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.transport()) / stepsPerBar(this.transport())))
     if (bar !== this.shownBar) {
       this.shownBar = bar
       this.redraw()
       if (!this.ukeChord) this.drawnKey = ''
     }
-    const key = this.view.tab + ':' + stepAt(this.origin, clock, this.song.transport)
+    const key = this.view.tab + ':' + stepAt(this.origin, clock, this.transport())
     if (key !== this.drawnKey) { this.drawnKey = key; this.placePlayhead() }
   }
 
   dispose() {
+    this.highway.dispose()
+    this.mic.close()
     this.audio.dispose()
     for (const texture of this.textures) texture.dispose()
     for (const mesh of this.meshes) mesh.dispose()

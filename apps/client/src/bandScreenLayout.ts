@@ -9,7 +9,7 @@ import { autoEvents, barPosition, UKE_PATTERNS } from '../../../packages/band/au
 import { MAX_BPM, MAX_SWING, MIN_BPM, STEPS_PER_BEAT } from '../../../packages/band/clock.ts'
 import { DRUM_LABELS, DRUM_PATTERNS, DRUM_PATTERN_IDS, DRUM_VOICES, KITS, KIT_IDS } from '../../../packages/band/kits.ts'
 import {
-  ACCORDION_STYLES, AUTO_KINDS, INSTRUMENT_KINDS, INSTRUMENT_LABELS, KEYS_SOUNDS, KEYS_STYLES, MAX_INSTRUMENTS, SAX_STYLES, SYNTH_PRESETS,
+  ACCORDION_STYLES, AUTO_KINDS, INSTRUMENT_KINDS, INSTRUMENT_LABELS, KEYS_SOUNDS, KEYS_STYLES, MAX_INSTRUMENTS, MAX_LOOP_LAYERS, MIC_EFFECTS, SAX_STYLES, SYNTH_PRESETS,
   SYNTH_STYLES, SYNTH_WAVES, UKE_STRUMS,
 } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song, SynthPart } from '../../../packages/band/song.ts'
@@ -17,11 +17,12 @@ import { NOTE_NAMES, PROGRESSIONS, chordAtBar, keyName, progression, romanNumera
 
 export const SCREEN = { width: 1280, height: 720 } as const
 
-export type BandTab = 'mix' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion'
+export type BandTab = 'mix' | 'songs' | 'song' | 'drums' | 'keys' | 'synth' | 'uke' | 'sax' | 'accordion' | 'mic' | 'looper'
 export const BAND_TABS: { id: BandTab; label: string; kind?: InstrumentKind }[] = [
-  { id: 'mix', label: 'Band' }, { id: 'song', label: 'Song' }, { id: 'drums', label: 'Drums', kind: 'drums' },
+  { id: 'mix', label: 'Band' }, { id: 'songs', label: 'Save' }, { id: 'song', label: 'Song' }, { id: 'drums', label: 'Drums', kind: 'drums' },
   { id: 'keys', label: 'Keys', kind: 'keys' }, { id: 'synth', label: 'Synth', kind: 'synth' }, { id: 'uke', label: 'Ukulele', kind: 'uke' },
   { id: 'sax', label: 'Sax', kind: 'sax' }, { id: 'accordion', label: 'Accordion', kind: 'accordion' },
+  { id: 'mic', label: 'Mic', kind: 'mic' }, { id: 'looper', label: 'Looper', kind: 'looper' },
 ]
 
 export type ScreenButton = {
@@ -48,6 +49,14 @@ export type ScreenView = {
   status: string
   /** Counter for the next generated song name. */
   nameCounter: number
+  /** The microphone: whether this browser has one to offer, and whether it is open. */
+  mic?: { available: boolean; live: boolean }
+  /** The looper that is recording or waiting for the bar line, if any. */
+  recording?: { looper: string; waiting: boolean } | null
+  /** The sax and accordion trainers' settings, and the best score this visit at this level. */
+  /** Songs saved on the Kind Robots account. */
+  shelf?: { connected: boolean; busy: boolean; songs: { id: string; name: string; savedAt: string }[]; currentId: string | null; page: number; confirm: string | null }
+  trainer?: { kind: 'sax' | 'accordion'; level: 'easy' | 'medium' | 'hard'; speed: number; loop: boolean; running: boolean; best: number | null }
 }
 
 const TAB_H = 56, TRANSPORT_Y = 646, CONTENT_Y = 72
@@ -119,6 +128,35 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     texts.push({ text: 'Add', x: 1150, y: CONTENT_Y + 26, size: 26, color: 'accent', align: 'center' })
     const full = song.instruments.length >= MAX_INSTRUMENTS
     INSTRUMENT_KINDS.forEach((kind, i) => buttons.push({ id: 'add:' + kind, label: INSTRUMENT_LABELS[kind], x: 1050, y: CONTENT_Y + 50 + i * 58, w: 200, h: 50, disabled: full }))
+  }
+
+  if (tab === 'songs') {
+    const shelf = view.shelf ?? { connected: false, busy: false, songs: [], currentId: null, page: 0, confirm: null }
+    texts.push({ text: song.name, x: 30, y: CONTENT_Y + 30, size: 34, color: 'bright' })
+    texts.push({ text: shelf.connected ? (shelf.busy ? 'Talking to your account…' : 'Songs on your Kind Robots account: ' + shelf.songs.length + ' of 24.')
+      : 'Sign in to Holodeck to keep songs on your account. Until then this song stays in this headset.', x: 30, y: CONTENT_Y + 68, size: 22, color: 'muted' })
+    const off = !shelf.connected || shelf.busy
+    const current = shelf.songs.some(s => s.id === shelf.currentId)
+    buttons.push({ id: 'song-save', label: current ? 'Save' : 'Save to account', x: 30, y: CONTENT_Y + 96, w: 230, h: 56, style: 'go', disabled: off || (!current && shelf.songs.length >= 24) })
+    buttons.push({ id: 'song-save-new', label: 'Save as a copy', x: 270, y: CONTENT_Y + 96, w: 230, h: 56, disabled: off || !current || shelf.songs.length >= 24 })
+    buttons.push({ id: 'song-new', label: 'New song', x: 510, y: CONTENT_Y + 96, w: 200, h: 56 })
+    buttons.push({ id: 'songs-refresh', label: 'Refresh', x: 720, y: CONTENT_Y + 96, w: 160, h: 56, disabled: off })
+    const pages = Math.max(1, Math.ceil(shelf.songs.length / 6))
+    const page = Math.min(shelf.page, pages - 1)
+    buttons.push({ id: 'songs-page:-', label: '◀', x: 1010, y: CONTENT_Y + 96, w: 70, h: 56, disabled: page <= 0 })
+    texts.push({ text: (page + 1) + ' / ' + pages, x: 1120, y: CONTENT_Y + 124, size: 22, align: 'center' })
+    buttons.push({ id: 'songs-page:+', label: '▶', x: 1160, y: CONTENT_Y + 96, w: 70, h: 56, disabled: page >= pages - 1 })
+    shelf.songs.slice(page * 6, page * 6 + 6).forEach((saved, i) => {
+      const y = CONTENT_Y + 172 + i * 66
+      const here = saved.id === shelf.currentId
+      shapes.push({ x: 24, y: y - 4, w: 1232, h: 60, color: here ? 'bar-now' : 'bar' })
+      texts.push({ text: saved.name + (here ? '  · playing now' : ''), x: 40, y: y + 18, size: 26, color: 'bright' })
+      texts.push({ text: 'Saved ' + saved.savedAt.slice(0, 16).replace('T', ' ') + ' UTC', x: 40, y: y + 42, size: 18, color: 'muted' })
+      buttons.push({ id: 'song-load:' + saved.id, label: 'Load', x: 880, y, w: 160, h: 52, disabled: shelf.busy })
+      const confirming = shelf.confirm === saved.id
+      buttons.push({ id: (confirming ? 'song-delete-yes:' : 'song-delete:') + saved.id, label: confirming ? 'Delete it?' : 'Delete', x: 1050, y, w: 190, h: 52, style: 'danger', disabled: shelf.busy })
+    })
+    if (shelf.connected && !shelf.songs.length && !shelf.busy) texts.push({ text: 'No saved songs yet.', x: 30, y: CONTENT_Y + 200, size: 24, color: 'muted' })
   }
 
   if (tab === 'song') {
@@ -270,8 +308,56 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     const labels = part.kind === 'sax' ? ['Melody', 'Long notes', 'Riff'] : ['Oom-pah', 'Melody', 'Chords']
     texts.push({ text: 'Auto plays', x: 30, y: CONTENT_Y + 90, size: 22, color: 'accent' })
     buttons.push(...row(styles, labels, 160, CONTENT_Y + 66, 200, 48, 8, id => part.style === id, id => kind + '-style:' + part.id + ':' + id))
-    texts.push({ text: 'Play it live: thumbstick picks the note, trigger blows.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
+    texts.push({ text: 'Play it live: pick it up, tilt the right stick to choose a note, pull the trigger to play.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
+    const trainer = view.trainer && view.trainer.kind === kind ? view.trainer : { kind, level: 'easy' as const, speed: 0.75, loop: false, running: false, best: null }
+    const name = kind === 'sax' ? 'Sax hero' : 'Accordion hero'
+    texts.push({ text: name, x: 30, y: CONTENT_Y + 200, size: 26, color: 'accent' })
+    buttons.push(...row(['easy', 'medium', 'hard'], ['Easy', 'Medium', 'Hard'], 220, CONTENT_Y + 176, 124, 48, 6, id => trainer.level === id, id => 'trainer-level:' + id))
+    buttons.push(...row(['0.5', '0.75', '1'], ['50%', '75%', '100%'], 610, CONTENT_Y + 176, 96, 48, 6, id => String(trainer.speed) === id, id => 'trainer-speed:' + id))
+    buttons.push({ id: 'trainer-loop', label: trainer.loop ? 'Loop: on' : 'Loop: off', x: 918, y: CONTENT_Y + 176, w: 130, h: 48, active: trainer.loop })
+    buttons.push({ id: trainer.running ? 'trainer-stop' : 'trainer-start:' + kind, label: trainer.running ? 'Stop' : 'Start', x: 1058, y: CONTENT_Y + 176, w: 190, h: 48, style: 'go', active: trainer.running })
+    texts.push({ text: (trainer.best !== null ? 'Best this visit: ' + trainer.best + ' · ' : '') + 'Notes slide down the board by the stand; play each as it reaches the line.', x: 30, y: CONTENT_Y + 252, size: 20, color: 'muted' })
     roll(part)
+  }
+
+  if (tab === 'mic') {
+    const part = shownPart(view, 'mic')
+    if (part && part.kind === 'mic') {
+      header('mic', part)
+      const mic = view.mic ?? { available: false, live: false }
+      buttons.push({ id: 'mic-toggle', label: mic.live ? 'Microphone on' : 'Turn microphone on', x: 30, y: CONTENT_Y + 70, w: 360, h: 64, style: 'go', active: mic.live, disabled: !mic.available })
+      texts.push({ text: !mic.available ? 'This browser offers no microphone here.' : mic.live ? 'Your voice comes out of the stage speakers. Nothing is recorded.' : 'The browser asks the first time. Nothing is recorded or sent.',
+        x: 420, y: CONTENT_Y + 102, size: 22, color: 'muted' })
+      texts.push({ text: 'Voice', x: 30, y: CONTENT_Y + 190, size: 26, color: 'accent' })
+      buttons.push(...row(MIC_EFFECTS, MIC_EFFECTS.map(title), 30, CONTENT_Y + 214, 190, 64, 12, id => part.effect === id, id => 'mic-effect:' + part.id + ':' + id))
+      texts.push({ text: 'Echo repeats in time with the song. Deep and Chipmunk move your voice down or up.', x: 30, y: CONTENT_Y + 320, size: 22, color: 'muted' })
+    }
+  }
+
+  if (tab === 'looper') {
+    const part = shownPart(view, 'looper')
+    if (part && part.kind === 'looper') {
+      header('looper', part)
+      texts.push({ text: 'Loop length', x: 30, y: CONTENT_Y + 92, size: 24, color: 'accent' })
+      buttons.push(...row(['1', '2', '4'], ['1 bar', '2 bars', '4 bars'], 200, CONTENT_Y + 68, 140, 48, 8, id => String(part.bars) === id, id => 'loop-bars:' + part.id + ':' + id))
+      const rec = view.recording?.looper === part.id ? view.recording : null
+      const full = part.layers.length >= MAX_LOOP_LAYERS
+      buttons.push({ id: rec ? 'loop-cancel:' + part.id : 'loop-rec:' + part.id, label: rec ? (rec.waiting ? 'Waiting for the bar…' : 'Recording…') : full ? 'Four layers: clear one' : 'Record a layer',
+        x: 720, y: CONTENT_Y + 64, w: 360, h: 56, style: 'go', active: !!rec, disabled: !rec && full })
+      buttons.push({ id: 'loop-clear:' + part.id + ':all', label: 'Clear all', x: 1090, y: CONTENT_Y + 64, w: 160, h: 56, style: 'danger', disabled: !part.layers.length })
+      texts.push({ text: 'Record starts on the next bar line and catches every instrument you play live, snapped to the beat.', x: 30, y: CONTENT_Y + 150, size: 21, color: 'muted' })
+      part.layers.forEach((layer, i) => {
+        const y = CONTENT_Y + 180 + i * 84
+        texts.push({ text: 'Layer ' + (i + 1) + ' · ' + layer.events.length + ' notes', x: 30, y: y + 30, size: 26, color: layer.muted ? 'muted' : 'bright' })
+        buttons.push({ id: 'loop-mute:' + part.id + ':' + layer.id, label: layer.muted ? 'Muted' : 'Mute', x: 420, y, w: 140, h: 56, active: layer.muted })
+        buttons.push({ id: 'loop-clear:' + part.id + ':' + layer.id, label: 'Clear', x: 570, y, w: 140, h: 56, style: 'danger' })
+        // The layer's notes along its loop.
+        const span = part.bars * song.transport.beatsPerBar * STEPS_PER_BEAT
+        shapes.push({ x: 730, y: y + 6, w: 520, h: 44, color: 'track' })
+        for (const event of layer.events) shapes.push({ x: 730 + (event.step / span) * 520, y: y + 10, w: Math.max(4, (event.length / span) * 520), h: 36, color: layer.muted ? 'string' : 'note' })
+      })
+      if (!part.layers.length) texts.push({ text: 'No layers yet.', x: 30, y: CONTENT_Y + 220, size: 24, color: 'muted' })
+    }
   }
 
   return { buttons, texts, shapes }
@@ -299,6 +385,13 @@ export function playheadRect(view: Pick<ScreenView, 'tab' | 'song' | 'selected' 
     const bars = progression(view.song.progression).degrees.length
     const w = LANE.w / bars
     return { x: LANE.x + (p.bar % bars) * w, y: LANE.y - 6, w, h: LANE.h + 12 }
+  }
+  if (view.tab === 'looper') {
+    const part = shownPart(view, 'looper')
+    if (!part || part.kind !== 'looper') return null
+    const span = part.bars * p.stepsInBar
+    // Across the layers' lanes: where the loop is in its pass.
+    return { x: 730 + ((step % span) / span) * 520, y: 72 + 180, w: Math.max(4, 520 / span), h: Math.max(60, part.layers.length * 84) }
   }
   if (view.tab === 'keys' || view.tab === 'synth' || view.tab === 'sax' || view.tab === 'accordion') {
     const w = ROLL.w / p.stepsInBar

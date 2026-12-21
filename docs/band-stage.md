@@ -21,6 +21,30 @@ joined to it by an open doorway like the Media Room and Cube World.
   is breath or bellows), and press A to put it down. Teleport and turning are
   paused while one is in hand.
 
+- **Microphone**: point at the mic head and pull the trigger to switch it on;
+  the browser asks for the microphone the first time. Six voices on the
+  panel below it: clean, robot, deep, chipmunk, echo (in time with the song)
+  and radio. Your voice goes from the microphone to the stage speakers and
+  nowhere else: nothing is recorded or sent. It switches off when you press
+  it again, remove it, or walk out of the stage.
+- **Looper**: press the next empty layer on the desk panel. Recording starts
+  on the next bar line and catches every instrument you play live, snapped to
+  the sixteenth-note grid, for one, two or four bars; then the layer plays on
+  every pass. Press a layer to mute it, and Clear all to start again. Up to
+  four layers. Loops keep the notes you played, never sound, so the
+  microphone is never looped.
+
+- **Sax hero and accordion hero**: on the Sax or Accordion tab, choose Easy,
+  Medium or Hard, a practice speed (50, 75 or 100 percent) and Loop, then
+  Start. The instrument goes into your hand, the band plays the backing at
+  that speed after four count-in clicks, and notes slide down the board
+  between the two stands, one lane per note, with the stick direction for
+  each lane under it. Play each note as it reaches the line: Perfect within
+  70 ms, Good within 140 ms. Combos raise a multiplier up to four. At the end
+  the board shows stars, accuracy and best combo; with Loop on, the same
+  chart comes round again. Charts are made from the song's own key and
+  progression (chord tones, one note at a time), so every chart is original.
+
 On a flat screen every instrument answers a mouse click.
 
 ## The programming screen
@@ -37,11 +61,21 @@ with a glowing playhead.
 - Each instrument's own tab: kit, pattern and steps for the drums; sound and
   auto style for the keys; preset, wave, style and patch for the synth;
   strum pattern and chord charts for the ukulele; auto style for the sax and
-  the accordion.
+  the accordion; the voice for the microphone; loop length and layers for the
+  looper.
 
-The song is kept in this browser while you work. Saving and loading songs to
-your Kind Robots account, the looper, the microphone with voice effects and
-the sax and accordion trainers come in the next slices of t-111.
+The song is kept in this browser while you work. The **Save** tab keeps songs
+on your Kind Robots account once you are signed in to Holodeck: Save (over the
+song you loaded), Save as a copy, New song, Load and Delete (pressed twice),
+up to 24 songs. They live in one small file per account in the room
+service's private storage (`.band-songs/` under its root), written
+atomically with a revision, so a second headset saving at the same time is
+told instead of overwritten. Songs hold settings and played notes only.
+
+Room service route: `POST /band/songs`, signed in, with `{ "action": "load" }`
+or `{ "baseRevision", "action": "save", "id" (null for new), "song" }` or
+`{ "baseRevision", "action": "delete", "id" }`. Answers the account's shelf;
+409 for a stale revision or a full shelf.
 
 ## Sound and privacy
 

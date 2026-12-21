@@ -21,6 +21,25 @@ export const STATIONS = {
 } as const
 export type StationId = keyof typeof STATIONS
 
+/** The trainers' highway board, between the sax and accordion stands and a little behind them; `lead` is seconds of notes shown ahead. */
+export const HIGHWAY = { at: [5.05, 1.7, 7.5] as Vec3, width: 1.3, height: 1.5, lead: 2.4 }
+
+/** The microphone stand and the looping desk stand in a front row, either side of the walk in from the door. */
+export const FRONT = {
+  mic: [1.7, 0, 3.3] as Vec3,
+  looper: [-1.7, 0, 3.3] as Vec3,
+} as const
+export const MIC_HEAD = { height: 1.55, radius: 0.06 }
+/** The looper desk's touch panel: four layer buttons, then bars and clear. */
+export const LOOPER_PANEL = { width: 0.9, height: 0.45, height0: 1.02, tilt: 0.7 }
+export const LOOPER_CELLS = 6
+/** Which looper button (0-3 layers, 4 bars, 5 clear) a point on the panel texture is over (u, v from 0 to 1, v down). */
+export function looperButtonAt(u: number, v: number): number | undefined {
+  if (u < 0 || u > 1 || v < 0 || v > 1) return undefined
+  if (v < 0.62) { const i = Math.floor(u * 4); return i >= 0 && i < 4 ? i : undefined }
+  return u < 0.5 ? 4 : 5
+}
+
 /** Drum pads around the drummer: offset from the drum station, pad radius, pad-top height. */
 export const DRUM_PADS: Record<DrumVoice, { at: [number, number]; radius: number; height: number }> = {
   kick: { at: [0, 0.05], radius: 0.24, height: 0.62 },

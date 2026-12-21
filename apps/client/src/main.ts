@@ -795,7 +795,7 @@ export async function start(onFirstFrame: () => void) {
     // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
     else if (state === 'denied' || state === 'disconnected') walk.reset()
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); bandRoom.disconnectSongs() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1057,6 +1057,7 @@ export async function start(onFirstFrame: () => void) {
     try {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
+      bandRoom.connectSongs(serviceOrigin(service), bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)

@@ -1,18 +1,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BAND_WING, bandStagePoint, spaceLayout } from '../apps/client/src/spaceLayout.ts'
-import { DRUM_PADS, KEYBED, KEYBED_WIDTH, STAGE_SCREEN, STATIONS, inStrumZone, isBlack, keyAt, keyCentres, padAt } from '../apps/client/src/bandStageLayout.ts'
+import { DRUM_PADS, FRONT, HIGHWAY, KEYBED, KEYBED_WIDTH, LOOPER_CELLS, STAGE_SCREEN, STATIONS, looperButtonAt, inStrumZone, isBlack, keyAt, keyCentres, padAt } from '../apps/client/src/bandStageLayout.ts'
 import { BAND_TABS, SCREEN, playheadRect, screenActionAt, screenLayout } from '../apps/client/src/bandScreenLayout.ts'
 import type { ScreenView } from '../apps/client/src/bandScreenLayout.ts'
 import { DRUM_VOICES } from '../packages/band/kits.ts'
 import { editSong } from '../packages/band/edit.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import { pluckSamples } from '../packages/band/pluck.ts'
+import { finishRecording, recordNote, startRecording } from '../packages/band/loop.ts'
 
 const inside = (p: number[], margin: number) => p[0]! > BAND_WING.minX + margin && p[0]! < BAND_WING.maxX - margin && p[2]! > BAND_WING.minZ + margin && p[2]! < BAND_WING.maxZ - margin
 
 test('every station, pad and the screen stand inside the Band Stage, clear of each other and of the walk in', () => {
-  for (const [name, at] of Object.entries(STATIONS)) assert.ok(inside(bandStagePoint([at[0], 0, at[2]]), 0.6), name)
+  for (const [name, at] of [...Object.entries(STATIONS), ...Object.entries(FRONT), ['highway', HIGHWAY.at] as const]) assert.ok(inside(bandStagePoint([at[0], 0, at[2]]), 0.6), name)
+  // The front row leaves the walk in from the door clear, and the highway stands between the sax and the accordion.
+  assert.ok(Math.abs(FRONT.mic[0]) > 1 && Math.abs(FRONT.looper[0]) > 1)
+  assert.ok(HIGHWAY.at[0] > STATIONS.sax[0] && HIGHWAY.at[0] < STATIONS.accordion[0] && HIGHWAY.at[2] > STATIONS.sax[2])
+  assert.ok(HIGHWAY.at[1] - HIGHWAY.height / 2 > 0.8)
+  assert.deepEqual([looperButtonAt(0.1, 0.2), looperButtonAt(0.9, 0.5), looperButtonAt(0.2, 0.9), looperButtonAt(0.8, 0.9), looperButtonAt(1.2, 0.5)], [0, 3, 4, 5, undefined])
+  assert.equal(LOOPER_CELLS, 6)
   const screen = bandStagePoint(STAGE_SCREEN.center)
   assert.ok(inside(screen, 0.2) && screen[2] - BAND_WING.minZ < 0.6, 'screen on the far wall')
   assert.ok(STAGE_SCREEN.center[1] - STAGE_SCREEN.height / 2 > 0.9, 'screen clears the instruments')
@@ -57,9 +64,13 @@ const view = (tab: ScreenView['tab'], song = defaultSong(), extra: Partial<Scree
   ({ tab, song, selected: {}, playing: false, metronome: false, bar: 0, drumView: 'grid', status: 'Ready', nameCounter: 0, ...extra })
 
 test('every tab fits the screen, buttons never overlap, and every button does something', () => {
-  const song = editSong(defaultSong(), 'add:drums')
-  for (const tab of BAND_TABS.map(t => t.id)) for (const drumView of ['grid', 'sounds'] as const) {
-    const layout = screenLayout(view(tab, song, { drumView, playing: true }))
+  let song = editSong(defaultSong(), 'add:drums')
+  // Four recorded layers, so the looper tab is at its fullest.
+  for (let i = 0; i < 4; i++) { const r = startRecording(song, 'looper-1', 0)!; song = finishRecording(song, recordNote(r, i, 'drums-1', 0, 1)) }
+  for (const tab of BAND_TABS.map(t => t.id)) for (const drumView of ['grid', 'sounds'] as const) for (const recording of [null, { looper: 'looper-1', waiting: true }]) {
+    const songs = Array.from({ length: 8 }, (_, i) => ({ id: 'song-0000000' + i, name: 'Neon Robots ' + i, savedAt: '2026-12-21T12:00:00.000Z' }))
+    const shelf = { connected: true, busy: false, songs, currentId: 'song-00000001', page: recording ? 1 : 0, confirm: 'song-00000002' }
+    const layout = screenLayout(view(tab, song, { drumView, playing: true, recording, mic: { available: true, live: !!recording }, shelf }))
     assert.ok(layout.buttons.some(b => b.id === 'tab:' + tab && b.active), tab + ' tab is lit')
     for (const b of layout.buttons) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= SCREEN.width && b.y + b.h <= SCREEN.height, tab + ' ' + b.id)
     for (const t of layout.texts) assert.ok(t.y >= 0 && t.y <= SCREEN.height, tab + ' text ' + t.text)
@@ -68,7 +79,7 @@ test('every tab fits the screen, buttons never overlap, and every button does so
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
       assert.ok(!overlap, tab + ': ' + a.id + ' overlaps ' + b.id)
     }
-    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename):?/
+    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename|mic-toggle|loop-rec|loop-cancel|trainer-[a-z]+|songs?-[a-z-]+):?/
     for (const b of layout.buttons) {
       // The option already chosen is lit and pressing it again changes nothing.
       if (ui.test(b.id) || b.disabled || (b.active && b.style !== 'cell')) continue
@@ -86,7 +97,7 @@ test('every tab fits the screen, buttons never overlap, and every button does so
 
 test('the playhead shows the programming as it plays, inside the screen', () => {
   const song = defaultSong()
-  for (const tab of ['drums', 'song', 'keys', 'synth', 'sax', 'accordion'] as const) {
+  for (const tab of ['drums', 'song', 'keys', 'synth', 'sax', 'accordion', 'looper'] as const) {
     for (let step = 0; step < 64; step += 5) {
       const rect = playheadRect(view(tab, song), step)!
       assert.ok(rect, tab)

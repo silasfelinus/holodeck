@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
+import { defaultSong } from '../../../packages/band/song.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
@@ -901,6 +902,35 @@ test('private avatar account route uses only authenticated account and upstream 
     const reset = await post(1, { action: 'save', update: { baseRevision: 1, appearance: null } })
     assert.deepEqual(await reset.json(), { version: 1, revision: 2, appearance: initial })
     assert.equal((await post(2, { action: 'save', update: { baseRevision: 0, appearance: { ...initial, assetId: 'unknown' } } })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('band songs route keeps each account\'s songs apart with revisions (t-111)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-band-songs-'))
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/band/songs', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const song = defaultSong()
+    assert.ok([401, 403].includes((await post(9, { action: 'load' })).status), 'an unknown account')
+    assert.equal((await post(1, { action: 'load' }, 'https://foreign.test')).status, 403)
+    assert.equal((await post(1, { action: 'load', actorId: 2 })).status, 400)
+    assert.deepEqual(await (await post(1, { action: 'load' })).json(), { actorId: 1, version: 1, revision: 0, songs: [] })
+    const saved = await post(1, { baseRevision: 0, action: 'save', id: null, song })
+    assert.equal(saved.status, 200)
+    const shelf = await saved.json()
+    assert.equal(shelf.revision, 1)
+    assert.match(shelf.saved, /^song-[a-z0-9]{8}$/)
+    assert.deepEqual(shelf.songs[0].song, song)
+    assert.equal((await post(1, { baseRevision: 0, action: 'save', id: null, song })).status, 409, 'stale revision')
+    assert.equal((await post(1, { baseRevision: 1, action: 'save', id: null, song: { ...song, name: '' } })).status, 400)
+    assert.equal((await (await post(2, { action: 'load' })).json()).songs.length, 0, 'another account sees none')
+    const gone = await post(1, { baseRevision: 1, action: 'delete', id: shelf.saved })
+    assert.equal((await gone.json()).songs.length, 0)
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
