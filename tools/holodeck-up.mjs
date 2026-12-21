@@ -207,7 +207,7 @@ async function up(options) {
   const importOn = options.import ? options.import === 'on' : previous.import === true
   if (importOn && !vault) throw new Error('The vault converter works on the vault workspace; add  --vault D:\\holodeck-work  (or run with  --import off )')
   const editor = options['unreal-editor'] ?? (typeof previous.unrealEditor === 'string' ? previous.unrealEditor : 'E:\\Games\\UE_5.7\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe')
-  const delivery = options['vault-delivery'] ?? (typeof previous.vaultDelivery === 'string' ? previous.vaultDelivery : 'Z:\\kindrobots\\unreal-private')
+  const delivery = options['vault-delivery'] ?? (typeof previous.vaultDelivery === 'string' ? previous.vaultDelivery : '\\\\100.89.251.10\\pc\\kindrobots\\unreal-private')
   const converter = importOn ? { editor, ledger: join(vault, 'fab-entitlements.json'), delivery } : undefined
   if (converter && !existsSync(converter.editor)) throw new Error('No Unreal editor at ' + converter.editor + '; give its UnrealEditor-Cmd.exe with  --unreal-editor')
   if (converter && !existsSync(converter.ledger)) throw new Error('No licence ledger at ' + converter.ledger + ' (tools/fab-ledger.mjs writes it)')

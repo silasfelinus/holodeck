@@ -41,7 +41,8 @@ file it already writes for the room service and client, with its arguments
 in a list, so no shell or pm2 command line parses them. Defaults: the editor
 `E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe`, the ledger
 `fab-entitlements.json` in the vault workspace and the delivery folder
-`Z:\kindrobots\unreal-private`; change them with `--unreal-editor` and
+`\\100.89.251.10\pc\kindrobots\unreal-private` (Alexandria over Tailscale; a
+mapped Z: drive is not seen by pm2's session); change them with `--unreal-editor` and
 `--vault-delivery`. All of it is remembered on later runs; `--import off`
 leaves it out (then `pm2 delete holodeck-import`).
 

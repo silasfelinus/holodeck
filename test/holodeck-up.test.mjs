@@ -139,6 +139,7 @@ test('--import on puts the vault converter in the pm2 file with its arguments as
   assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--import', 'yes']), /on or off/)
   assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--unreal-editor', 'UnrealEditor-Cmd.exe']), /full path/)
   assert.equal(parseUp(['--media', join('/srv', 'm'), '--vault-delivery', 'Z:\\kindrobots\\unreal-private'])['vault-delivery'], 'Z:\\kindrobots\\unreal-private')
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--vault-delivery', '\\\\100.89.251.10\\pc\\kindrobots\\unreal-private'])['vault-delivery'], '\\\\100.89.251.10\\pc\\kindrobots\\unreal-private')
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-import-'))
   try {
     const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
