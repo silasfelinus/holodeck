@@ -1,4 +1,5 @@
 import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
+import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
 import { AVATAR_COLORS, subjectName, type AvatarWardrobe } from './avatarWardrobe'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 
@@ -35,6 +36,9 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
   const trigger = button<HTMLButtonElement>('open')
   const preview = button<HTMLCanvasElement>('preview')
   const presets = button('presets')
+  const rotate = button<HTMLButtonElement>('rotate')
+  let yaw = 0.18
+  let previewKey = ''
   const controls = AVATAR_COLORS.map(channel => ({ channel, node: button<HTMLInputElement>(channel) }))
   const actions = {
     load: button<HTMLButtonElement>('load'), save: button<HTMLButtonElement>('save'), cancel: button<HTMLButtonElement>('cancel'),
@@ -99,13 +103,16 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
       : view.subject === 'sabrina' ? 'Sabrina · mature-allowed accounts only'
         : view.mode === 'account' ? 'Kind Robots account' : view.mode === 'browser' ? 'This browser only' : 'Connecting…'
     button('title').textContent = view.subject === 'me' ? 'Make it yours' : 'Dress ' + view.name
-    preview.setAttribute('aria-label', 'Illustrated preview of ' + (view.subject === 'me' ? "your avatar's" : view.name + "'s") + ' colors')
+    preview.setAttribute('aria-label', 'Full-body costume preview of ' + (view.subject === 'me' ? 'your avatar' : view.name))
+    rotate.disabled = !view.appearance
     button('scope').textContent = scope
     button('status').textContent = view.status
     const ctx = preview.getContext('2d')
-    if (ctx) {
+    const key = JSON.stringify([view.subject, view.appearance, yaw])
+    if (ctx && key !== previewKey) {
+      previewKey = key
       ctx.clearRect(0, 0, preview.width, preview.height)
-      if (view.appearance) drawAvatarWardrobe(ctx, view.appearance, 0, 0, preview.width)
+      if (view.appearance) drawAvatarGeometry(ctx, view.subject === 'me' ? 'player' : view.subject, view.appearance, yaw, preview.width)
     }
     for (const { channel, node } of controls) {
       node.disabled = !view.ready
@@ -122,6 +129,7 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     actions.save.textContent = view.subject !== 'me' ? 'Save ' + view.name.split(' ')[0] + "'s look" : view.mode === 'account' ? 'Save to account' : 'Save in this browser'
   }
   trigger.addEventListener('click', () => { if (!dialog.open) { dialog.showModal(); wardrobe.open(); render() } })
+  rotate.addEventListener('click', () => { yaw = (yaw + Math.PI / 2) % (Math.PI * 2); render() })
   button('close').addEventListener('click', () => dialog.close())
   for (const { channel, node } of controls) node.addEventListener('input', () => wardrobe.color(channel, node.value))
   for (const [action, node] of Object.entries(actions)) node.addEventListener('click', () => wardrobe.activate(`avatar-${action as keyof typeof actions}`))
