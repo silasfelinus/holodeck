@@ -98,8 +98,7 @@ export function stationLayout(style: StationStyle, centreHeight: number): Statio
     const panelH = SCREEN_H + 0.6
     parts = [
       bezel(0.3, 0.3, 0.18),
-      // Neon top and bottom rails, angled side monitors, a low operator desk
-      // (below the sightline to the screen's bottom edge) and a floor plate.
+      // Neon rails and angled side monitors. Keep the foreground clear for seated viewing.
       { shape: 'box', size: [SCREEN_W + 0.3, 0.05, 0.06], position: [0, SCREEN_H / 2 + 0.17, -0.02], material: 'trim' },
       { shape: 'box', size: [SCREEN_W + 0.3, 0.05, 0.06], position: [0, bottom - 0.17, -0.02], material: 'glow' },
       { shape: 'box', size: [1.2, standHeight, 0.5], position: [0, standY, 0.3], material: 'base' },
@@ -108,10 +107,6 @@ export function stationLayout(style: StationStyle, centreHeight: number): Statio
         { shape: 'box', size: [0.75, panelH - 0.3, 0.02], position: [side * 2.6, 0.1, -0.31], rotation: [0, side * 0.5, 0], material: 'accent' } as StationPart,
         { shape: 'box', size: [0.04, panelH, 0.06], position: [side * 3.1, 0.1, -0.02], rotation: [0, side * 0.5, 0], material: side < 0 ? 'trim' : 'glow' } as StationPart,
       ]),
-      { shape: 'box', size: [3, 0.06, 0.7], position: [0, floor + 0.72, -1.25], material: 'base' },
-      { shape: 'box', size: [3, 0.03, 0.04], position: [0, floor + 0.76, -1.6], material: 'glow' },
-      { shape: 'box', size: [0.12, 0.7, 0.5], position: [-1.3, floor + 0.35, -1.25], material: 'base' },
-      { shape: 'box', size: [0.12, 0.7, 0.5], position: [1.3, floor + 0.35, -1.25], material: 'base' },
       { shape: 'box', size: [5.6, 0.02, 3.4], position: [0, floor + 0.01, -1.6], material: 'base' },
       { shape: 'box', size: [5.6, 0.025, 0.03], position: [0, floor + 0.02, -3.3], material: 'glow' },
     ]

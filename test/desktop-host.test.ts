@@ -324,3 +324,46 @@ test('without a working input helper the desktop is watch-only and says so', asy
   hub.command(owner.conn, { type: 'key', code: 'KeyA', down: true })
   assert.deepEqual(sent, [])
 })
+
+test('editable focus is a one-bit reply only to the active desktop owner', async () => {
+  const { host } = fakeHost()
+  const owner = connection('owner', 1), viewer = connection('viewer', 2)
+  const hub = new DesktopHub(host)
+  let finish!: (editable: boolean) => void
+  let probes = 0
+  host.input.editableFocus = () => { probes++; return new Promise(resolve => { finish = resolve }) }
+  await hub.admit(owner.conn)
+  const cmd = parseDesktopCommand({ type: 'edit-focus', request: 4 })
+  assert.throws(() => parseDesktopCommand({ type: 'edit-focus', request: 4, field: 'address' }))
+  assert.throws(() => parseDesktopEvent({ type: 'desktop-edit-focus', request: 4, editable: 'yes' }))
+  hub.command(owner.conn, cmd)
+  assert.equal(probes, 0, 'the stopped desktop does not read focus')
+  hub.command(owner.conn, { type: 'start', monitor: 0 })
+  hub.command(owner.conn, { type: 'share', on: true })
+  await hub.admit(viewer.conn)
+  hub.command(owner.conn, { type: 'guest-control', on: true })
+  assert.throws(() => hub.command(viewer.conn, cmd), DesktopRefusal, 'even a guest controller does not get focus metadata')
+  hub.command(owner.conn, cmd)
+  hub.command(owner.conn, { type: 'edit-focus', request: 5 })
+  assert.equal(probes, 1)
+  finish(true)
+  await Promise.resolve()
+  const event = { type: 'desktop-edit-focus', request: 4, editable: true }
+  assert.deepEqual(parseDesktopEvent(owner.messages.at(-1)), event)
+  assert.ok(!viewer.messages.some(message => message.type === event.type))
+})
+
+test('an outstanding focus reply is lost when the desktop stops', async () => {
+  const { host } = fakeHost()
+  const owner = connection('owner', 1)
+  const hub = new DesktopHub(host)
+  let finish!: (editable: boolean) => void
+  host.input.editableFocus = () => new Promise(resolve => { finish = resolve })
+  await hub.admit(owner.conn)
+  hub.command(owner.conn, { type: 'start', monitor: 0 })
+  hub.command(owner.conn, { type: 'edit-focus', request: 1 })
+  hub.command(owner.conn, { type: 'stop' })
+  finish(true)
+  await Promise.resolve()
+  assert.ok(!owner.messages.some(message => message.type === 'desktop-edit-focus'))
+})

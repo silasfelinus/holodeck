@@ -99,42 +99,17 @@ export class RecentMedia {
     row.duration = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : row.duration
     this.save(rows)
   }
-  /** Take one item off the list (owner direction 2026-12-20); its resume point goes with it. */
   remove(libraryId: string, itemId: string) {
     const rows = this.list()
     const kept = rows.filter(row => row.libraryId !== libraryId || row.itemId !== itemId)
-    if (kept.length !== rows.length) this.save(kept)
-    return kept.length !== rows.length
+    if (kept.length === rows.length) return false
+    this.save(kept)
+    return true
   }
   clear() { try { this.store?.removeItem(this.key()) } catch { /* storage unavailable */ } }
   private save(rows: RecentEntry[]) {
     try { this.store?.setItem(this.key(), JSON.stringify(rows.slice(0, LIMIT))) } catch { /* storage full or blocked */ }
   }
-}
-
-const MATURE_KEY = 'holodeck.media.mature.v1'
-/**
- * Whether this person has turned mature libraries on in this browser. It only
- * narrows what the room service already allows their account: off (the
- * default) keeps mature libraries out of every directory. Kept per account so
- * a shared headset never carries one person's choice to the next.
- */
-export class MatureChoice {
-  private store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined
-  private account: string
-  constructor(store: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined, account: string) { this.store = store; this.account = account }
-  get() { try { return this.store?.getItem(MATURE_KEY + ':' + this.account) === 'shown' } catch { return false } }
-  set(shown: boolean) {
-    try {
-      if (shown) this.store?.setItem(MATURE_KEY + ':' + this.account, 'shown')
-      else this.store?.removeItem(MATURE_KEY + ':' + this.account)
-    } catch { /* storage blocked: the choice lasts for the session */ }
-  }
-}
-
-/** The libraries a directory lists: mature ones only once this person has turned them on. */
-export function listedLibraries<T extends { mature?: boolean }>(granted: readonly T[], showMature: boolean): T[] {
-  return granted.filter(library => showMature || library.mature !== true)
 }
 
 /** Radarr/Sonarr metadata the room service attaches to Arr-indexed videos. */

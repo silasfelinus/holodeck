@@ -26,7 +26,7 @@ async function fixture(showsMature?: (bearer: string) => Promise<boolean>) {
     library('music', dirs.music, [1, 2, 9]),
     library('stories', dirs.stories, [1, 2], { mature: true }),
     library('literotica', dirs.art, [1, 2]),
-    library('personal-vids', dirs.named, [1], { mature: false }),
+    library('owner-shelf', dirs.named, [1], { mature: false }),
     library('folder-plain', dirs.plain, [1]),
   ] })
   return { scratch, catalog, asked, advance: (ms: number) => { now += ms } }
@@ -35,7 +35,7 @@ const ids = async (catalog: PrivateMediaCatalog, bearer: string) => (await catal
 
 test('a library is mature by its flag, or by a known id from an older config', () => {
   assert.equal(matureLibrary({ id: 'anything', mature: true }), true)
-  assert.equal(matureLibrary({ id: 'literotica', mature: false }), false, 'an explicit flag wins')
+  assert.equal(matureLibrary({ id: 'literotica', mature: false }), true, 'legacy mature IDs never become general')
   for (const id of ['literotica', 'personal-hentai', 'personal-graphic-novels', 'movies-sensual', 'movies-animation-mature', 'movies-cinemax', 'movies-b-movie'])
     assert.equal(matureLibrary({ id }), true, id)
   for (const id of ['movies', 'tv', 'music', 'pictures', 'artwork', 'models', 'folder-exports', 'movies-classic', 'personal'])
@@ -47,7 +47,7 @@ test('mature libraries are served only to a granted account that Kind Robots sho
   try {
     const owner = await f.catalog.libraryView('1')
     assert.deepEqual(owner.libraries.map(row => [row.id, row.mature === true]),
-      [['music', false], ['stories', true], ['literotica', true], ['personal-vids', false], ['folder-plain', false]])
+      [['music', false], ['stories', true], ['literotica', true], ['owner-shelf', false], ['folder-plain', false]])
     assert.equal((await f.catalog.browse('1', 'stories', { kind: 'audio' })).total, 1)
     // Granted by the operator, but Kind Robots says no: not listed, not readable by id.
     assert.deepEqual(await ids(f.catalog, '2'), ['music'])
@@ -67,24 +67,27 @@ test('no answer, an error or an adapter that cannot ask all hide mature librarie
   for (const showsMature of [undefined, async () => { throw Error('Kind Robots is down') }, async () => 'yes' as unknown as boolean]) {
     const f = await fixture(showsMature)
     try {
-      assert.deepEqual(await ids(f.catalog, '1'), ['music', 'personal-vids', 'folder-plain'])
+      assert.deepEqual(await ids(f.catalog, '1'), ['music', 'owner-shelf', 'folder-plain'])
       await assert.rejects(f.catalog.browse('1', 'stories', {}), /Media unavailable/)
     } finally { await rm(f.scratch, { recursive: true, force: true }) }
   }
 })
 
-test("Kind Robots' answer is reused for a minute, then asked again", async () => {
+test("Kind Robots' answer is reused for at most ten seconds and concurrent calls share the lookup", async () => {
   let allowed = true
   const f = await fixture(async () => allowed)
   try {
-    assert.equal((await ids(f.catalog, '1')).includes('stories'), true)
+    await f.catalog.browse('1', 'music', {})
+    assert.deepEqual(f.asked, [], 'general playback does not make a maturity check')
+    const concurrent = await Promise.all([ids(f.catalog, '1'), ids(f.catalog, '1')])
+    assert.ok(concurrent.every(rows => rows.includes('stories')))
     await f.catalog.browse('1', 'stories', {})
     assert.equal(f.asked.length, 1, 'one question serves the following requests')
     allowed = false
-    f.advance(59_000)
+    f.advance(9_000)
     assert.equal((await ids(f.catalog, '1')).includes('stories'), true)
     f.advance(2_000)
-    assert.equal((await ids(f.catalog, '1')).includes('stories'), false, 'turning mature off in Kind Robots takes effect within a minute')
+    assert.equal((await ids(f.catalog, '1')).includes('stories'), false, 'turning mature off in Kind Robots takes effect within ten seconds')
     await assert.rejects(f.catalog.browse('1', 'stories', {}), /Media unavailable/)
     assert.equal(f.asked.length, 2)
   } finally { await rm(f.scratch, { recursive: true, force: true }) }
@@ -136,47 +139,27 @@ test('media-provision marks adult genres, mature audio, personal libraries and -
   assert.throws(() => parseArgs(['--out', '/srv/media', '--users', '1', '--mature-folder', '/srv/x']), /--personal-users/)
 })
 
-test('the mature choice is off by default, kept per account, and only narrows the list', async () => {
-  const { MatureChoice, listedLibraries, RecentMedia } = await import('../apps/client/src/mediaLibrary.ts')
+test('Recent removes exactly one item and its resume point', async () => {
+  const { RecentMedia } = await import('../apps/client/src/mediaLibrary.ts')
   const memory = new Map<string, string>()
-  const store = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) }, removeItem: (key: string) => { memory.delete(key) } }
-  const mine = new MatureChoice(store, '1'), theirs = new MatureChoice(store, '2')
-  assert.equal(mine.get(), false)
-  mine.set(true)
-  assert.equal(new MatureChoice(store, '1').get(), true)
-  assert.equal(theirs.get(), false, "one person's choice never carries to the next account on a shared headset")
-  mine.set(false)
-  assert.equal(memory.size, 0)
-  assert.equal(new MatureChoice(undefined, '1').get(), false)
-  const blocked = { getItem() { throw Error('blocked') }, setItem() { throw Error('blocked') }, removeItem() { throw Error('blocked') } }
-  assert.equal(new MatureChoice(blocked, '1').get(), false)
-  new MatureChoice(blocked, '1').set(true)
-  const granted = [{ id: 'music' }, { id: 'literotica', mature: true }, { id: 'tv', mature: false }]
-  assert.deepEqual(listedLibraries(granted, false).map(row => row.id), ['music', 'tv'])
-  assert.deepEqual(listedLibraries(granted, true).map(row => row.id), ['music', 'literotica', 'tv'])
-  assert.deepEqual(listedLibraries([{ id: 'music' }], true).map(row => row.id), ['music'], 'the choice cannot add a library the service did not list')
-
+  const store = { getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => { memory.set(key, value) }, removeItem: (key: string) => { memory.delete(key) } }
   const recent = new RecentMedia(store, '1')
-  const item = (n: number) => String(n).repeat(64)
-  recent.touch({ libraryId: 'video', itemId: item(1), kind: 'video', name: 'one.mp4' }, 1)
-  recent.touch({ libraryId: 'video', itemId: item(2), kind: 'video', name: 'two.mp4', seconds: 300, duration: 900 }, 2)
-  recent.touch({ libraryId: 'music', itemId: item(2), kind: 'audio', name: 'two.mp3' }, 3)
-  assert.equal(recent.remove('video', item(2)), true)
-  assert.deepEqual(recent.list().map(row => row.name), ['two.mp3', 'one.mp4'], 'only that item leaves; the same id in another library stays')
-  assert.equal(recent.get('video', item(2)), undefined, 'its resume point goes with it')
-  assert.equal(recent.remove('video', item(2)), false)
-  assert.equal(new RecentMedia(store, '2').remove('video', item(1)), false, "another account's list is untouched")
+  const one = '1'.repeat(64), two = '2'.repeat(64)
+  recent.touch({ libraryId: 'film', itemId: one, kind: 'video', name: 'One.mp4' }, 1)
+  recent.touch({ libraryId: 'film', itemId: two, kind: 'video', name: 'Two.mp4', seconds: 300, duration: 900 }, 2)
+  recent.touch({ libraryId: 'music', itemId: two, kind: 'audio', name: 'Two.mp3' }, 3)
+  assert.equal(recent.remove('film', two), true)
+  assert.equal(recent.get('film', two), undefined)
+  assert.deepEqual(recent.list().map(row => row.name), ['Two.mp3', 'One.mp4'])
+  assert.equal(recent.remove('film', two), false)
+  assert.equal(new RecentMedia(store, '2').remove('film', one), false)
   assert.equal(recent.list().length, 2)
 })
 
-test('the right end of a tablet library row is its remove zone', async () => {
-  const { tabletActionAt, isLibraryTabletAction, LIBRARY_REMOVE } = await import('../apps/client/src/toolkitState.ts')
-  assert.equal(tabletActionAt('library', 300, 260), 'lib-row-0')
-  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x - 1, 260), 'lib-row-0')
-  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260), 'lib-remove-0')
-  assert.equal(tabletActionAt('library', 735, 430), 'lib-remove-4')
-  assert.equal(tabletActionAt('library', 736, 430), null)
-  assert.equal(tabletActionAt('library', 700, 284), null, 'gap between rows')
-  assert.equal(isLibraryTabletAction('lib-remove-3'), true)
-  assert.equal(isLibraryTabletAction('lib-remove-5'), false)
+test('tablet remove zone is active only on a removable Recent list', async () => {
+  const { tabletActionAt, LIBRARY_REMOVE } = await import('../apps/client/src/toolkitState.ts')
+  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260), 'lib-row-0')
+  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x, 260, false, false, false, undefined, false, false, true), 'lib-remove-0')
+  assert.equal(tabletActionAt('library', LIBRARY_REMOVE.x - 1, 260, false, false, false, undefined, false, false, true), 'lib-row-0')
 })

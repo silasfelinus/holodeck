@@ -1,3 +1,4 @@
+import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
@@ -401,6 +402,26 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         texture.update()
         return
       }
+      if (state.page === 'library-player') {
+        const lib = library?.tabletSnapshot(), pin = lib?.pin
+        if (pin) {
+          lastLibraryState = JSON.stringify(lib)
+          context.fillStyle = '#102438'
+          context.fillRect(0, 0, 768, 512)
+          context.fillStyle = '#ffffff'
+          context.font = 'bold 38px sans-serif'
+          context.fillText(pin.title, 32, 61)
+          context.font = '32px sans-serif'
+          context.fillText('● '.repeat(pin.digits) + '○ '.repeat(6 - pin.digits), 32, 113)
+          PIN_KEYS.forEach((key, i) => button(key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key, ...pinRect(i), false, pin.busy))
+          button('Cancel', 572, 401, 164, 75)
+          context.fillStyle = '#d3ecfe'
+          context.font = '24px sans-serif'
+          context.fillText(pin.message || 'PIN stays on this device.', 572, 201, 164)
+          texture.update()
+          return
+        }
+      }
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
@@ -467,7 +488,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, lib?.removable ? 470 : 540)
           context.fillStyle = '#a6c5d8'
           context.font = '19px sans-serif'
-          // On Recent the right end of each row takes it off the list.
           const edge = lib?.removable ? LIBRARY_REMOVE.x - 10 : 726
           context.fillText(row.detail, edge - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
           if (lib?.removable) {
@@ -475,7 +495,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             context.fillRect(LIBRARY_REMOVE.x, y, LIBRARY_REMOVE.width, 38)
             context.fillStyle = '#ffd287'
             context.font = 'bold 24px sans-serif'
-            context.fillText('✕', LIBRARY_REMOVE.x + 21, y + 28)
+            context.fillText('×', LIBRARY_REMOVE.x + 21, y + 28)
           }
         })
         if (lib?.available && !lib.rows.length) {
@@ -494,7 +514,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         lastLibraryState = JSON.stringify(lib ?? null)
         context.fillStyle = '#ffffff'
         context.font = 'bold 30px sans-serif'
-        context.fillText(lib?.playing || 'Nothing playing', 32, 213, 704)
+        if (lib?.matureAvailable) {
+          button(lib.matureEnabled ? 'Mature: on' : 'Mature: off', 32, 155, 344, 44, lib.matureEnabled)
+          button(lib.pinLocked ? 'Remove PIN' : 'Set PIN', 392, 155, 344, 44)
+        }
+        context.font = 'bold 30px sans-serif'
+        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 704)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -1027,6 +1052,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         canvas.dataset.xrMic = state ?? 'hidden'
         if (root.isEnabled()) draw()
       },
+      openDesktopKeyboard() {
+        if (!desktop?.snapshot().control || state.equipped === 'clipboard' ||
+            (state.equipped === 'tablet' && state.page === 'desktop-keys')) return
+        state.equip('tablet')
+        state.page = 'desktop-keys'
+        armed.clear()
+        softLayer = 'letters'
+        sync()
+      },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
       select(controller: WebXRInputSource, ray: Ray) {
@@ -1058,6 +1092,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
+        if (state.page === 'library-player' && library?.tabletSnapshot().pin) {
+          let key: MaturePinKey | undefined = x >= 572 && x < 736 && y >= 401 && y < 476 ? 'cancel' : undefined
+          PIN_KEYS.forEach((value, i) => {
+            const [left, top, width, height] = pinRect(i)
+            if (x >= left && x < left + width && y >= top && y < top + height) key = value
+          })
+          if (key) library.tabletActivate(`lib-pin-key-${key}`)
+          sync()
+          return true
+        }
         if (x >= 560 && x < 736 && y >= 18 && y < 72) {
           state.chooseTool('clipboard')
           sync()
@@ -1068,7 +1112,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
         const walking = walk?.view()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh()) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
         if (action === 'walkthrough') {
           state.page = 'walkthrough'
           walk?.open()

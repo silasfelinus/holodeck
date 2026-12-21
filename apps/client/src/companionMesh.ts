@@ -1,0 +1,92 @@
+// Original parametric, low-poly companion preview. Geometry is authored in metres;
+// the same 17-joint humanoid skeleton drives both looks. Not a catalog GLB.
+export type Joint = { name: string; parent: number; at: [number, number, number] }
+export const companionJoints: Joint[] = [
+  { name: 'pelvis', parent: -1, at: [0, 0.89, 0] },
+  { name: 'spine', parent: 0, at: [0, 1.1, 0] },
+  { name: 'chest', parent: 1, at: [0, 1.34, 0] },
+  { name: 'neck', parent: 2, at: [0, 1.51, 0] },
+  { name: 'head', parent: 3, at: [0, 1.59, 0] },
+  ...([-1, 1] as const).flatMap((side, i): Joint[] => {
+    const suffix = side < 0 ? 'L' : 'R', base = 5 + i * 6
+    return [
+      { name: 'upperArm' + suffix, parent: 2, at: [side * 0.205, 1.43, 0] },
+      { name: 'forearm' + suffix, parent: base, at: [side * 0.3, 1.16, 0] },
+      { name: 'hand' + suffix, parent: base + 1, at: [side * 0.34, 0.95, 0] },
+      { name: 'thigh' + suffix, parent: 0, at: [side * 0.105, 0.89, 0] },
+      { name: 'shin' + suffix, parent: base + 3, at: [side * 0.105, 0.47, 0] },
+      { name: 'foot' + suffix, parent: base + 4, at: [side * 0.105, 0.105, 0] },
+    ]
+  }),
+]
+export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white' | 'dark' | 'lip'
+export type Geometry = { positions: number[]; indices: number[]; joints: number[]; weights: number[] }
+type Ring = [x: number, y: number, z: number, rx: number, rz: number, joint: number, other?: number, blend?: number]
+export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Channel, Geometry> {
+  const empty = (): Geometry => ({ positions: [], indices: [], joints: [], weights: [] })
+  const result: Record<Channel, Geometry> = {
+    skin: empty(), hair: empty(), outfit: empty(), gloves: empty(),
+    accent: empty(), white: empty(), dark: empty(), lip: empty(),
+  }
+  function tube(channel: Channel, rings: Ring[], segments = 12) {
+    const g = result[channel], start = g.positions.length / 3
+    for (const [x, y, z, rx, rz, joint, other = joint, blend = 0] of rings) {
+      for (let j = 0; j < segments; j++) {
+        const a = j * Math.PI * 2 / segments
+        g.positions.push(x + Math.cos(a) * rx, y, z + Math.sin(a) * rz)
+        g.joints.push(joint, other, 0, 0); g.weights.push(1 - blend, blend, 0, 0)
+      }
+    }
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < segments; j++) {
+      const a = start + i * segments + j, b = start + i * segments + (j + 1) % segments
+      g.indices.push(a, a + segments, b, b, a + segments, b + segments)
+    }
+  }
+  function oval(channel: Channel, x: number, y: number, z: number, rx: number, ry: number, rz: number, joint: number, segments = 12) {
+    const rings: Ring[] = Array.from({ length: 9 }, (_, i) => {
+      const a = -Math.PI / 2 + i * Math.PI / 8, r = Math.max(0.002, Math.cos(a))
+      return [x, y + Math.sin(a) * ry, z, rx * r, rz * r, joint]
+    })
+    tube(channel, rings, segments)
+  }
+  const sabrina = slug === 'sabrina'
+  // Fitted jacket/dress bodice over trousers; two independently sculpted silhouettes.
+  const width = sabrina ? 1.12 : 1
+  tube('outfit', [[0,.79,0,.001,.001,0],[0,.83,0,.18*width,.12,0],[0,.94,0,.19*width,.115,0],[0,1.08,0,.135*width,.085,1,0,.35],[0,1.22,.012,.16*width,.115,1,2,.35],[0,1.35,.025,.205*width,.125,2],[0,1.43,0,.22,.105,2],[0,1.49,0,.10,.072,3,2,.55],[0,1.50,0,.001,.001,3]])
+  oval('skin', 0, 1.525, 0, .065, .09, .065, 3)
+  tube('skin', [[0,1.53,0,.001,.001,4],[0,1.56,.016,.075,.068,4],[0,1.61,.018,.112,.10,4],[0,1.68,.005,.133,.111,4],[0,1.76,-.005,.13,.106,4],[0,1.82,-.01,.09,.075,4],[0,1.84,-.01,.001,.001,4]], 20)
+  for (const [i, side] of ([-1, 1] as const).entries()) {
+    const arm = 5 + i * 6, thigh = arm + 3
+    oval('skin', side * .13, 1.675, 0, .028, .043, .025, 4)
+    oval('white', side * .049, 1.704, .105, .032, .019, .016, 4)
+    oval('dark', side * .049, 1.704, .118, .013, .016, .008, 4)
+    oval('hair', side * .049, 1.741, .101, .032, .006, .01, 4)
+    tube('outfit', [[side*.34,.96,0,.041,.042,arm+1],[side*.32,1.09,0,.05,.05,arm+1],[side*.30,1.16,0,.056,.054,arm,arm+1,.5],[side*.26,1.31,0,.071,.066,arm],[side*.205,1.43,0,.08,.074,arm],[side*.20,1.48,0,.025,.026,arm]])
+    oval('gloves', side*.35,.913,.008,.046,.079,.028,arm+2)
+    oval('gloves', side*.318,.935,.025,.018,.041,.022,arm+2)
+    tube('dark', [[side*.105,.105,0,.045,.05,thigh+1],[side*.105,.32,0,.055,.06,thigh+1],[side*.105,.47,0,.068,.067,thigh,thigh+1,.5],[side*.105,.66,0,.087,.081,thigh],[side*.105,.87,0,.102,.10,thigh],[side*.105,.94,0,.076,.07,thigh]])
+    oval('gloves',side*.105,.075,.04,.067,.075,.125,thigh+2)
+    if (sabrina) oval('accent',side*.143,1.63,.015,.014,.035,.014,4)
+  }
+  oval('skin',0,1.664,.119,.023,.041,.034,4)
+  oval('lip',0,1.606,.099,.043,.012,.018,4)
+  // Distinctive hair volumes: swept silver waves vs dark side sweep with a white streak.
+  oval('hair',0,1.785,-.051,.147,.129,.122,4,20)
+  if (sabrina) {
+    for (const side of [-1,1]) {
+      oval('hair',side*.115,1.70,-.055,.066,.15,.09,4)
+      oval('hair',side*.125,1.54,-.044,.067,.18,.075,4)
+      oval('hair',side*.095,1.42,-.056,.064,.12,.071,4)
+    }
+    oval('hair',-.06,1.806,.063,.095,.069,.061,4)
+  } else {
+    oval('hair',-.105,1.736,.017,.069,.125,.09,4)
+    oval('hair',.095,1.775,.041,.092,.078,.079,4)
+    oval('white',.077,1.799,.09,.026,.065,.034,4)
+    oval('white',.058,1.861,.009,.025,.045,.079,4)
+  }
+  // Collar trim and a small character-specific pendant.
+  oval('accent',0,1.435,.102,.041,.061,.019,2)
+  oval('accent',0,1.075,.091,.048,.021,.013,1)
+  return result
+}

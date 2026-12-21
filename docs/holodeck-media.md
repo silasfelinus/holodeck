@@ -118,8 +118,6 @@ node tools/media-provision.mjs --out D:\holodeck-media --users <ids> --folder "U
   the same checks as every library (no links, hidden files or paths outside it).
 - `--folder` grants it to `--users`. `--private-folder "Label=path"` grants it
   only to `--personal-users` and shows as *Private · Label*.
-  `--mature-folder "Label=path"` is a private folder of adult material: the
-  same people, and treated as a mature library (below).
 - A plain rerun keeps the custom folders (and their IDs, so Recent and resume
   survive) that the last run wrote. Naming any `--folder` replaces the list;
   `--clear-folders` drops them all.
@@ -237,35 +235,6 @@ library. It exists only when you name who may hear it:
 The tool finds it at `\\<host>\personal\silas\literotica` (next to the `pc`
 share; override with `--personal-share`).
 
-### Mature libraries and the mature switch
-
-Owner direction 2026-12-20. Mature audio, the personal libraries, the adult
-film genres and any `--mature-folder` are **mature libraries**: the tool
-writes `"mature": true` on each, and a config from before the flag is read the
-same way by library id. Three things must all hold before one is listed or
-any of its files is served:
-
-1. the account is in that library's user list (as before);
-2. Kind Robots shows that account mature content: signed in, not a child
-   account, and mature turned on in its own Kind Robots settings. The room
-   service asks Kind Robots and reuses the answer for one minute; no answer
-   reads as no;
-3. the person has turned **Mature** on in Holodeck on that device.
-
-The first two are checked by the room service on every request, so the switch
-can only hide what an account may already see; it can never show a mature
-library to an account that fails either check, and such an account has no
-switch at all. The switch is off by default and remembered per account in the
-browser: the **Mature: hidden / shown** button in the Holodeck Media browser,
-and on the tablet **Library → All libraries → Mature libraries** (also on the
-poster wall's library list). While it is off, mature libraries are missing
-from the library list, Recent, the ◀ ▶ library cycle and the shuffle source;
-turning it off stops anything playing from one.
-
-Rerunning `media-provision` writes the flags; nothing needs re-indexing.
-Watch together already invites only people whose own account may open the
-item's library, so the first two checks apply to shared sessions too.
-
 ### Personal libraries (opt-in)
 
 Owner direction 2026-12-18: the owner's own adult folders under
@@ -329,10 +298,6 @@ every library. The tool refuses otherwise.
   never selected by default and only appears when the room service lists
   that provisioned library for your account. A source change does not
   start audio; press Shuffle to use it. These choices reset on leaving.
-- **Recent** can be pruned: the ✕ on a tile in the browser, or the ✕ at the
-  right end of a row on the tablet's Recent list, takes that one item off the
-  list (and forgets its resume point). The file is untouched and can be opened
-  again from its library.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
   **Library** tab is the same browser: ◀ ▶ switch between Recent and your
   libraries, a row opens a folder, photo (slideshow over its folder), film,
@@ -411,3 +376,27 @@ it, privately, for that viewer only. The now-playing strip says "converted".
   position; the previous one stops. Starting takes a few seconds.
 - One converted film per viewer and at most two conversions at once on the
   host. Stopping, leaving or losing access ends the stream.
+
+### Default-off maturity on each device
+
+Holodeck starts with mature media off. Eligible signed-in users can opt in from
+Holodeck Media or from Library → Playback on the XR tablet. Set PIN adds an
+optional six-digit lock, stored per account in this browser/headset. A refresh
+or sign-out turns the setting off, and turning it off never requires a PIN.
+Hiding mature media also stops its playback. A PIN does not change or replace
+server-side library access; it is an in-app preference, not parental controls
+for the signed-in account, the desktop stream, or other apps.
+
+For a mature library, the room service checks both its explicit list of
+accounts and Kind Robots' own mature-content setting. It reads the authorized
+companion catalog to get that setting (Sabrina is returned only when Kind
+Robots allows mature), and an error or missing answer always means no.
+The result is scoped to the signed-in session and cached for at most ten
+seconds. Holodeck's optional PIN only narrows this authorization. Legacy
+adult genres, personal shelves and Mature Audio are recognized without
+regenerating your configuration. To classify a newly added private folder,
+use `--mature-folder "Label=path"` with `--personal-users`.
+
+To take an item off **Recent**, use the × on its tile or at the right end of
+its row on the XR tablet's Recent list. Its resume point is forgotten, but
+the file and the other Recent entries are untouched.

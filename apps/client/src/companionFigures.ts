@@ -1,23 +1,21 @@
-// Serendipity and Sabrina standing in the room, wearing their saved looks.
-// A placeholder procedural body (the same proportions as a player avatar's
-// fallback body) until the rigged sisters land; colors come only from Kind
-// Robots' saved looks. Signed out: Serendipity in her default look, no
-// Sabrina. Non-pickable and non-colliding, so they never block a doorway or
-// a placement ray. Quest 2 budget: 6 meshes and 5 materials per sister.
-import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode } from '@babylonjs/core'
+// Original skinned companion preview. Each sister uses an independent instance
+// of the same humanoid rig, with her saved wardrobe palette and distinct hair.
+// The catalog-approved portrait rig will replace this preview in t-082.
+import { Bone, Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Skeleton, StandardMaterial, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import { COMPANION_NAMES } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { CompanionAccount, CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import { COMPANION_SPOTS, companionCast } from './companionCast.ts'
+import { buildCompanionMesh, companionJoints } from './companionMesh.ts'
+import type { Channel } from './companionMesh.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 
-type Figure = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial[]; label: DynamicTexture; key: string }
+type Figure = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial[]; label: DynamicTexture; key: string; skeleton: Skeleton; idle: () => void }
 
 export class CompanionFigures {
   private readonly scene: Scene
   private readonly figures = new Map<CompanionSlug, Figure>()
   constructor(scene: Scene) { this.scene = scene }
-  /** Which sisters are standing, for tests and the browser smoke. */
   present(): CompanionSlug[] { return [...this.figures.keys()] }
   update(list: readonly CompanionAccount[] | null) {
     const cast = companionCast(list)
@@ -35,56 +33,72 @@ export class CompanionFigures {
     const scene = this.scene
     const root = new TransformNode('companion-' + slug, scene)
     root.position.copyFromFloats(...COMPANION_SPOTS[slug])
-    root.rotation.y = Math.PI // face the spawn
-    const paint = (channel: string, hex: string) => {
+    root.rotation.y = Math.PI
+    const palette: Record<Channel, string> = {
+      skin: look.skin, hair: look.hair, outfit: look.outfit, gloves: look.gloves,
+      accent: slug === 'sabrina' ? '#e8bf79' : '#49dbc8', white: '#f6eee5', dark: '#25222e', lip: slug === 'sabrina' ? '#a72e46' : '#a96567',
+    }
+    const skeleton = new Skeleton('companion-rig-' + slug, 'companion-rig-' + slug, scene)
+    const bones: Bone[] = []
+    for (const joint of companionJoints) {
+      const parent = joint.parent < 0 ? null : bones[joint.parent]!
+      const offset = joint.parent < 0 ? Vector3.Zero() : Vector3.FromArray(companionJoints[joint.parent]!.at)
+      const local = Vector3.FromArray(joint.at).subtract(offset)
+      bones.push(new Bone(joint.name, skeleton, parent, Matrix.Translation(local.x,local.y,local.z)))
+    }
+    const meshes: Mesh[] = [], materials: StandardMaterial[] = []
+    for (const [channel, geometry] of Object.entries(buildCompanionMesh(slug))) {
       const material = new StandardMaterial('companion-' + slug + '-' + channel, scene)
-      material.diffuseColor = Color3.FromHexString(hex)
-      material.specularColor = new Color3(0.08, 0.08, 0.08)
-      return material
-    }
-    const skin = paint('skin', look.skin), hair = paint('hair', look.hair)
-    const outfit = paint('outfit', look.outfit), gloves = paint('gloves', look.gloves)
-    const meshes: Mesh[] = []
-    const add = (mesh: Mesh, material: StandardMaterial, x: number, y: number, z: number) => {
+      material.diffuseColor = Color3.FromHexString(palette[channel as Channel])
+      material.specularColor = new Color3(.08,.08,.08)
+      material.backFaceCulling = false
+      const mesh = new Mesh('companion-mesh-' + slug + '-' + channel, scene)
       mesh.parent = root
-      mesh.position.set(x, y, z)
-      mesh.material = material
-      mesh.isPickable = false
-      mesh.checkCollisions = false
-      meshes.push(mesh)
-      return mesh
+      const data = new VertexData(), normals: number[] = []
+      VertexData.ComputeNormals(geometry.positions, geometry.indices, normals)
+      data.positions = geometry.positions; data.indices = geometry.indices; data.normals = normals
+      data.applyToMesh(mesh)
+      mesh.setVerticesData(VertexBuffer.MatricesIndicesKind, geometry.joints, false, 4)
+      mesh.setVerticesData(VertexBuffer.MatricesWeightsKind, geometry.weights, false, 4)
+      mesh.numBoneInfluencers = 4
+      mesh.skeleton = skeleton
+      mesh.material = material; mesh.isPickable = false; mesh.checkCollisions = false
+      meshes.push(mesh); materials.push(material)
     }
-    // A standing figure: long coat, head, hair cap, two hands. Slightly
-    // taller than a seated player's fallback so the sisters read as people.
-    const coat = add(MeshBuilder.CreateCapsule('companion-coat-' + slug, { height: 1.32, radius: 0.24, tessellation: 12, subdivisions: 1 }, scene), outfit, 0, 0.82, 0)
-    coat.scaling.set(1, 1, 0.7)
-    add(MeshBuilder.CreateSphere('companion-head-' + slug, { diameter: 0.34, segments: 10 }, scene), skin, 0, 1.66, 0)
-    const cap = add(MeshBuilder.CreateSphere('companion-hair-' + slug, { diameterX: 0.38, diameterY: 0.3, diameterZ: 0.38, segments: 8, slice: 0.55 }, scene), hair, 0, 1.72, 0.015)
-    cap.rotation.x = Math.PI
-    for (const side of [-1, 1]) add(MeshBuilder.CreateBox('companion-hand-' + slug + side, { width: 0.1, height: 0.13, depth: 0.08 }, scene), gloves, side * 0.33, 0.8, 0.02)
-    // Name card above her head, readable from the spawn.
+    // Small resting pose. These are true bone transforms, not detached limbs.
+    bones[5]!.setRotation(new Vector3(0,0,-.06))
+    bones[11]!.setRotation(new Vector3(0,0,.06))
+    bones[4]!.setRotation(new Vector3(0,slug === 'sabrina' ? -.075 : .075,0))
+    let phase = 0
+    const idle = () => {
+      phase = (phase + Math.min(scene.getEngine().getDeltaTime(), 50) / 1000) % (Math.PI * 2 * 10)
+      const breath = Math.sin(phase * 1.5)
+      bones[2]!.setRotation(new Vector3(breath * .012, 0, 0))
+      bones[6]!.setRotation(new Vector3(0, 0, .09 + breath * .018))
+      bones[12]!.setRotation(new Vector3(0, 0, -.09 - breath * .018))
+      bones[4]!.setRotation(new Vector3(0, (slug === 'sabrina' ? -.075 : .075) + Math.sin(phase * .6) * .035, 0))
+    }
+    scene.registerBeforeRender(idle)
     const label = new DynamicTexture('companion-label-' + slug, { width: 512, height: 128 }, scene, true)
     const ctx = label.getContext() as CanvasRenderingContext2D
-    ctx.fillStyle = '#0b1424'
-    ctx.fillRect(0, 0, 512, 128)
-    ctx.fillStyle = look.outfit
-    ctx.fillRect(0, 0, 512, 10)
+    ctx.fillStyle = '#0b1424'; ctx.fillRect(0, 0, 512, 128)
+    ctx.fillStyle = look.outfit; ctx.fillRect(0, 0, 512, 10)
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#f4f7fb'
-    ctx.font = 'bold 56px sans-serif'
-    ctx.fillText(COMPANION_NAMES[slug], 256, 70, 490)
-    label.update(true)
+    ctx.fillStyle = '#f4f7fb'; ctx.font = 'bold 56px sans-serif'
+    ctx.fillText(COMPANION_NAMES[slug], 256, 70, 490); label.update(true)
     const card = new StandardMaterial('companion-' + slug + '-label', scene)
-    card.diffuseTexture = label
-    card.emissiveColor = new Color3(1, 1, 1)
-    card.disableLighting = true
-    card.backFaceCulling = false
-    const plate = add(MeshBuilder.CreatePlane('companion-label-' + slug, { width: 0.9, height: 0.225 }, scene), card, 0, 2.08, 0)
-    plate.billboardMode = Mesh.BILLBOARDMODE_Y
-    return { root, meshes, materials: [skin, hair, outfit, gloves, card], label, key }
+    card.diffuseTexture = label; card.emissiveColor = new Color3(1,1,1)
+    card.disableLighting = true; card.backFaceCulling = false
+    const plate = MeshBuilder.CreatePlane('companion-label-' + slug, { width: .9, height: .225 }, scene)
+    plate.parent = root; plate.position.set(0, 2.08, 0); plate.material = card
+    plate.isPickable = false; plate.checkCollisions = false; plate.billboardMode = Mesh.BILLBOARDMODE_Y
+    meshes.push(plate); materials.push(card)
+    return { root, meshes, materials, label, key, skeleton, idle }
   }
   private dispose(figure: Figure) {
+    this.scene.unregisterBeforeRender(figure.idle)
     for (const mesh of figure.meshes) mesh.dispose()
+    figure.skeleton.dispose()
     for (const material of figure.materials) material.dispose()
     figure.label.dispose()
     figure.root.dispose()

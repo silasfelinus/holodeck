@@ -83,13 +83,21 @@
             <button id="media-browser-shuffle" class="media-browser__shuffle" type="button" disabled>Shuffle play</button>
             <button id="media-browser-shuffle-source" class="media-browser__shuffle" type="button" aria-label="Use mature audio for shuffle" aria-pressed="false" hidden>Music only</button>
             <button id="media-browser-shuffle-continue" class="media-browser__shuffle" type="button" aria-label="Automatically shuffle after this track" aria-pressed="true">Auto-next on</button>
-            <button id="media-browser-mature" class="media-browser__shuffle" type="button" title="Show or hide mature libraries in this browser" aria-pressed="false" hidden>Mature: hidden</button>
+            <button id="media-mature-toggle" class="media-browser__shuffle" type="button" aria-pressed="false" hidden>Mature: off</button>
+            <button id="media-mature-pin" class="media-browser__shuffle" type="button" hidden>Set PIN</button>
             <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Close media library">✕</button>
           </header>
           <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
           <div id="media-browser-grid" class="media-browser__grid" role="list"></div>
           <p id="media-browser-status" class="media-browser__status" role="status"></p>
         </section>
+        <dialog id="media-pin-dialog" aria-labelledby="media-pin-heading">
+          <h2 id="media-pin-heading">Mature media PIN</h2>
+          <p>Only on this browser or headset. Account permissions still apply.</p>
+          <output aria-label="PIN digits entered"></output>
+          <p role="status" aria-live="polite"></p>
+          <div class="media-pin-keys"></div>
+        </dialog>
         <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
           <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
           <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />

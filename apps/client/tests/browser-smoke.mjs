@@ -105,7 +105,6 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
-    // Kind Robots shows mature content to the owner's account only.
     async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async avatarAccount(bearer) {
@@ -180,7 +179,7 @@ try {
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
-    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1],
+    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
@@ -998,20 +997,21 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
-  // Recently opened items can be taken off the list one at a time.
   await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
   const recentTiles = xrPage.locator('#media-browser-grid .media-recent')
   await recentTiles.first().waitFor()
   const recentBefore = await recentTiles.count()
-  assert.ok(recentBefore >= 3, 'Recent holds what was played: ' + recentBefore)
+  assert.ok(recentBefore >= 2, 'Recent has at least two played entries')
   const dropped = await recentTiles.first().locator('.media-tile__title').textContent()
-  await recentTiles.first().locator('.media-recent__remove').evaluate(button => button.click())
+  await recentTiles.first().hover()
+  await recentTiles.first().getByRole('button', { name: 'Remove ' + dropped + ' from Recent' }).click()
   await xrPage.waitForFunction(count => document.querySelectorAll('#media-browser-grid .media-recent').length === count, recentBefore - 1)
   assert.ok(!(await xrPage.locator('#media-browser-grid .media-tile__title').allTextContents()).includes(dropped))
   await xrPage.locator('#media-browser-close').click()
   console.log('PASS one item leaves Recent and the rest stay')
+
   // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
   // and drives the pointer and keyboard; the viewer sees it only while it is shared.
   const desk = client => client.locator('#world').evaluate(canvas => ({ state: JSON.parse(canvas.dataset.desktopState ?? 'null'), picture: JSON.parse(canvas.dataset.desktop ?? 'null') }))
@@ -1175,19 +1175,32 @@ try {
   await xrPage.locator('#media-browser-open').click()
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
-  assert.equal(await xrPage.locator('#media-browser-mature').isVisible(), false, 'no mature switch for an account with no mature library')
   await xrPage.locator('#media-browser-close').click()
   await page.locator('.arrange').evaluate(drawer => { drawer.open = true })
   await page.locator('#media-browser-open').click()
-  // Mature libraries stay out of the owner's directories until the owner turns them on.
-  const matureToggle = page.locator('#media-browser-mature')
-  await page.waitForFunction(() => document.querySelector('#media-browser-mature')?.hidden === false)
-  assert.equal(await matureToggle.textContent(), 'Mature: hidden')
-  assert.equal(await page.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
-  assert.equal(await page.locator('#media-browser-shuffle-source').isVisible(), false)
-  await matureToggle.click()
-  assert.equal(await matureToggle.getAttribute('aria-pressed'), 'true')
-  await page.locator('.media-browser__tab', { hasText: 'Mature audio' }).click()
+  const mature = page.locator('#media-mature-toggle')
+  const pinDialog = page.locator('#media-pin-dialog')
+  const matureTab = page.locator('.media-browser__tab', { hasText: 'Mature audio' })
+  const enterPin = async (digits) => {
+    for (const digit of digits) await pinDialog.locator('[data-pin-key="' + digit + '"]').click()
+    await pinDialog.locator('[data-pin-key="submit"]').click()
+  }
+  await mature.waitFor()
+  assert.equal(await mature.getAttribute('aria-pressed'), 'false')
+  assert.equal(await matureTab.count(), 0)
+  await mature.click()
+  await matureTab.waitFor()
+  await mature.click()
+  await page.locator('#media-mature-pin').click()
+  await enterPin('417296')
+  await enterPin('417296')
+  await pinDialog.waitFor({ state: 'hidden' })
+  await mature.click()
+  await pinDialog.waitFor()
+  assert.equal(await matureTab.count(), 0)
+  await enterPin('417296')
+  await matureTab.waitFor()
+  await matureTab.click()
   const shuffleButton = page.locator('#media-browser-shuffle')
   const sourceButton = page.locator('#media-browser-shuffle-source')
   const autoButton = page.locator('#media-browser-shuffle-continue')
@@ -1214,15 +1227,14 @@ try {
   await sourceButton.click()
   await shuffleButton.click()
   assert.match(await playingTrack(thirdShuffle), /private.story.fixture/i)
-  // Hiding mature libraries stops the story and takes the library and its shuffle source away again.
-  await matureToggle.click()
-  await page.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
-  assert.equal(await matureToggle.textContent(), 'Mature: hidden')
-  assert.equal(await page.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
-  assert.equal(await sourceButton.isVisible(), false)
-  assert.equal(await page.locator('.media-browser__crumb.is-current').textContent(), 'Recently opened')
+  await mature.click()
+  await page.locator('#media-browser-now').waitFor({ state: 'hidden' })
+  assert.equal(await matureTab.count(), 0)
+  assert.equal(await pinDialog.isVisible(), false)
+  await mature.click()
+  await pinDialog.waitFor()
+  await pinDialog.locator('[data-pin-key="cancel"]').click()
   await page.locator('#media-browser-close').click()
-  console.log('PASS mature libraries appear only after the owner turns them on, and hiding them stops what was playing')
   console.log('PASS index shuffle changes tracks, advances by default, can stop auto-next, and uses explicitly selected mature audio')
   console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the

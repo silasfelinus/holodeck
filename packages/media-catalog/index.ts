@@ -1,6 +1,7 @@
 // Private, read-only media catalog. No public file URLs or filesystem paths
 // are returned. Provisioned roots and access policy come from trusted config.
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { matureLibrary } from './maturity.ts'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { lstat, realpath, opendir, open, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises'
 import { constants, type Dirent } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
@@ -119,20 +120,14 @@ function boundedInteger(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
   return value
 }
-// Libraries media-provision wrote before the flag existed: the mature audio
-// stories, the owner's personal folders and the adult film genres.
-const LEGACY_MATURE = /^(?:literotica|personal-[a-z0-9-]+|movies-(?:sensual|animation-mature|cinemax|b-movie))$/
-/** Whether a library holds adult material: its own flag, or a known mature library from an older config. */
-export function matureLibrary(root: { id: string; mature?: boolean }) {
-  return root.mature ?? LEGACY_MATURE.test(root.id)
-}
+export { matureLibrary } from './maturity.ts'
 function publicRoot(root: Root): Library {
   return { id: root.id, label: root.label, kinds: [...root.kinds],
     layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr,
     ...(matureLibrary(root) ? { mature: true as const } : {}) }
 }
 // How long Kind Robots' answer on mature content is reused for one account.
-const MATURE_TTL = 60_000
+const MATURE_TTL = 10_000
 const MATURE_RETRY = 5_000
 
 export class PrivateMediaCatalog {
@@ -402,28 +397,28 @@ export class PrivateMediaCatalog {
       .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
   }
 
-  // Each call checks the caller again; `mature` is Kind Robots' own decision
-  // for that account, asked only for someone granted a mature library.
   async #principal(bearer: string) {
     const actor = await this.#identity.identify(bearer)
     if (!actor || !validUser(actor.id)) forbidden()
-    const granted = this.#roots.some(root => this.#granted(root, actor) && matureLibrary(root))
-    return { ...actor, mature: granted && await this.#showsMature(bearer, actor.id) }
+    return actor
   }
 
-  #matureAnswers = new Map<number, { value: boolean; until: number }>()
+  #matureAnswers = new Map<string, { result: Promise<boolean>; until: number }>()
   async #showsMature(bearer: string, actorId: number) {
-    const known = this.#matureAnswers.get(actorId)
-    if (known && known.until > this.#now()) return known.value
-    let value = false, settled = false
-    try {
-      // No answer, an error or an adapter that cannot ask all read as "no".
-      value = await this.#identity.showsMature?.(bearer) === true
-      settled = true
-    } catch { /* closed */ }
-    if (this.#matureAnswers.size > 1000) this.#matureAnswers.clear()
-    this.#matureAnswers.set(actorId, { value, until: this.#now() + (settled ? MATURE_TTL : MATURE_RETRY) })
-    return value
+    // Check identity before using this private session-scoped cache. Multiple
+    // range reads can share an in-flight lookup; a different JWT cannot.
+    const key = actorId + ':' + createHash('sha256').update(bearer).digest('hex')
+    const known = this.#matureAnswers.get(key)
+    if (known && known.until > this.#now()) return known.result
+    if (this.#matureAnswers.size >= 256) this.#matureAnswers.clear()
+    const result = (async () => {
+      try { return await this.#identity.showsMature?.(bearer) === true }
+      catch { return false }
+    })()
+    const entry = { result, until: this.#now() + MATURE_TTL }
+    this.#matureAnswers.set(key, entry)
+    void result.then(allowed => { if (!allowed) entry.until = this.#now() + MATURE_RETRY })
+    return result
   }
 
   #granted(root: Root, actor: { id: number }) {
@@ -431,13 +426,14 @@ export class PrivateMediaCatalog {
       root.allowedUserIds.includes(actor.id)
   }
 
-  #allowed(root: Root, actor: { id: number; mature: boolean }) {
-    return this.#granted(root, actor) && (actor.mature || !matureLibrary(root))
+  async #allowed(bearer: string, root: Root, actor: { id: number }) {
+    return this.#granted(root, actor) && (!matureLibrary(root) || await this.#showsMature(bearer, actor.id))
   }
 
   async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {
     const actor = await this.#principal(bearer)
-    return { actorId: actor.id, libraries: this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot) }
+    const allowed = await Promise.all(this.#roots.map(root => this.#allowed(bearer, root, actor)))
+    return { actorId: actor.id, libraries: this.#roots.filter((_root, index) => allowed[index]).map(publicRoot) }
   }
 
   async libraries(bearer: string): Promise<Library[]> {
@@ -447,7 +443,7 @@ export class PrivateMediaCatalog {
   async #root(bearer: string, id: string, expectedActorId?: number) {
     const actor = await this.#principal(bearer)
     const root = this.#roots.find(r => r.id === id)
-    if (!root || !this.#allowed(root, actor) || (expectedActorId !== undefined && actor.id !== expectedActorId)) forbidden()
+    if (!root || (expectedActorId !== undefined && actor.id !== expectedActorId) || !await this.#allowed(bearer, root, actor)) forbidden()
     return root
   }
 
@@ -726,7 +722,7 @@ export class PrivateMediaCatalog {
     const allowed = new Set<string>()
     for (const [libraryId, ids] of byLibrary) {
       const root = this.#roots.find(row => row.id === libraryId)
-      if (!root || !this.#allowed(root, actor) || !root.kinds.includes('audio')) continue
+      if (!root || !root.kinds.includes('audio') || !await this.#allowed(bearer, root, actor)) continue
       const catalog = await this.#scan(root)
       await this.#root(bearer, libraryId, actorId)
       for (const id of ids) {

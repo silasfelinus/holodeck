@@ -1,3 +1,4 @@
+import { MatureMedia } from './matureMedia'
 import { MediaPlayback } from './mediaPlayback'
 import { serviceOrigin } from './roomConnection'
 import { defaultMusicPreferences, preferenceKey, readMusicPreferences, saveMusicPreferences } from './musicPreferences'
@@ -96,7 +97,27 @@ export class MusicPanel {
   private shuffle = element<HTMLInputElement>('shuffle')
   private repeat = element<HTMLSelectElement>('repeat')
 
-  constructor() {
+  constructor(private maturity: MatureMedia) {
+    let wasEnabled = false, catalogVersion = -1
+    maturity.subscribe(() => {
+      const toggleChanged = wasEnabled !== maturity.enabled
+      if (!toggleChanged && catalogVersion === maturity.catalogVersion) return
+      wasEnabled = maturity.enabled; catalogVersion = maturity.catalogVersion
+      if (!this.available || !this.credentials) return
+      if (!maturity.allows(this.libraries.value)) {
+        this.libraries.replaceChildren(new Option('Library', ''))
+        this.resetFolders()
+      }
+      if (this.queue.some(track => !maturity.allows(track.library))) {
+        const playing = this.queue[this.cursor]
+        if (playing && !maturity.allows(playing.library)) this.stop()
+        this.queue = this.queue.filter(track => maturity.allows(track.library))
+        this.cursor = playing ? this.queue.indexOf(playing) : -1
+        this.visited.clear(); this.renderQueue()
+      }
+      if (this.playlistView) this.showPlaylists(this.playlistView, this.playlistSelect.value)
+      if (toggleChanged) void this.loadLibraries(true)
+    })
     this.preferenceLoad.addEventListener('click', () => { void this.syncPreferences(false) })
     this.preferenceSave.addEventListener('click', () => { void this.syncPreferences(true) })
     this.playlistSelect.addEventListener('change', () => this.controls())
@@ -426,25 +447,30 @@ export class MusicPanel {
     return response.json()
   }
 
-  private async loadLibraries() {
+  private async loadLibraries(visibilityOnly = false) {
     const generation = ++this.browseGeneration
     try {
       const data = await this.get('/media/libraries')
       if (generation !== this.browseGeneration || !this.available) return
       if (!Number.isSafeInteger(data.actorId) || data.actorId <= 0 || !this.credentials) throw Error('Invalid account')
+      this.maturity.learn(this.credentials.origin, data.actorId, data.libraries)
       const key = preferenceKey(this.credentials.origin, data.actorId)
       let settings = { ...defaultMusicPreferences }
       try { settings = readMusicPreferences(localStorage, key) } catch { /* No persistent browser storage. */ }
-      this.applyPreferences(settings)
-      this.preferencesKey = key
-      this.actorId = data.actorId
-      void this.syncPreferences(false)
-      void this.refreshPlaylists(false)
+      if (!visibilityOnly) {
+        this.applyPreferences(settings)
+        this.preferencesKey = key
+        this.actorId = data.actorId
+        void this.syncPreferences(false)
+        void this.refreshPlaylists(false)
+      }
       const rows: Library[] = Array.isArray(data.libraries) ? data.libraries.filter((row: Library) =>
         row && libraryId.test(row.id) && typeof row.label === 'string' &&
-        Array.isArray(row.kinds) && row.kinds.includes('audio')) : []
+        Array.isArray(row.kinds) && row.kinds.includes('audio') && this.maturity.allows(row.id)) : []
       rows.sort((a, b) => Number(b.id === 'music') - Number(a.id === 'music'))
+      const selected = this.libraries.value
       this.libraries.replaceChildren(...rows.map(row => new Option(row.label, row.id)))
+      if (rows.some(row => row.id === selected)) this.libraries.value = selected
       if (!rows.length) { this.message('No authorized music libraries'); this.controls(); return }
       this.resetFolders()
       await this.loadFolders(false)
@@ -488,9 +514,10 @@ export class MusicPanel {
 
   private showPlaylists(view: PlaylistView, selected: string) {
     this.playlistView = view
+    const availableLists = view.playlists.filter(row => row.tracks.every(track => this.maturity.allows(track.libraryId)))
     this.playlistSelect.replaceChildren(new Option('Saved playlists', ''),
-      ...view.playlists.map(row => new Option(row.name + ' (' + row.tracks.length + ')', row.id)))
-    this.playlistSelect.value = view.playlists.some(row => row.id === selected) ? selected : ''
+      ...availableLists.map(row => new Option(row.name + ' (' + row.tracks.length + ')', row.id)))
+    this.playlistSelect.value = availableLists.some(row => row.id === selected) ? selected : ''
     this.playlistStatus.textContent = view.hasHiddenTracks
       ? 'Some saved tracks are inaccessible. Loading is allowed; saving is disabled to preserve them.'
       : 'Private playlists · loading never starts playback'
@@ -508,7 +535,7 @@ export class MusicPanel {
       this.showPlaylists(view, selected)
       if (load) {
         const list = view.playlists.find(row => row.id === selected)
-        if (!list) throw Error('Playlist unavailable')
+        if (!list || list.tracks.some(track => !this.maturity.allows(track.libraryId))) throw Error('Playlist unavailable')
         if (queue.length !== this.queue.length || queue.some((track, i) => track !== this.queue[i])) {
           this.playlistStatus.textContent = 'Queue changed while loading; try again'
           return
@@ -749,7 +776,7 @@ export class MusicPanel {
   private async start(index: number, compatible = false) {
     const track = this.queue[index]
     const credentials = this.credentials
-    if (!track || !credentials || !this.available) return
+    if (!track || !credentials || !this.available || !this.maturity.allows(track.library)) return
     this.stop()
     const generation = this.generation
     this.pending = true; this.cursor = index; this.visited.add(index); this.renderQueue()

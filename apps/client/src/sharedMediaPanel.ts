@@ -1,3 +1,4 @@
+import { MatureMedia } from './matureMedia'
 import { editMediaSearch } from './toolkitState'
 import type { CinemaFrame } from './cinemaScreen'
 import { RoomAudioMix, DEFAULT_ROOM_VOLUME, roomVolume } from './roomAudioMix'
@@ -126,7 +127,19 @@ export class SharedMediaPanel {
   private target = el<HTMLSelectElement>('target')
   private refreshTargets = el<HTMLButtonElement>('targets-refresh')
 
-  constructor(send: (command: MediaCommand) => boolean) {
+  constructor(send: (command: MediaCommand) => boolean, private maturity: MatureMedia) {
+    let wasEnabled = false, catalogVersion = -1
+    maturity.subscribe(() => {
+      const toggleChanged = wasEnabled !== maturity.enabled
+      if (!toggleChanged && catalogVersion === maturity.catalogVersion) return
+      wasEnabled = maturity.enabled; catalogVersion = maturity.catalogVersion
+      if (this.state && !maturity.allows(this.state.item.libraryId)) this.mediaFailure('Mature media is off on this device')
+      if (this.privateKind && !maturity.allows(this.privateLibrary)) this.closePrivate()
+      if (this.self) {
+        if (!maturity.allows(this.libraries.value)) this.items.replaceChildren(new Option('Select media', ''))
+        if (toggleChanged) void this.loadLibraries()
+      }
+    })
     this.send = send
     this.video.crossOrigin = 'use-credentials'
     this.image.crossOrigin = 'use-credentials'
@@ -145,7 +158,7 @@ export class SharedMediaPanel {
     this.more.addEventListener('click', () => { void this.browse(true) })
     this.items.addEventListener('change', () => this.controls())
     this.create.addEventListener('click', () => {
-      if (this.create.disabled || !this.canHost || !slug.test(this.libraries.value) || !opaque.test(this.items.value)) return
+      if (this.create.disabled || !this.canHost || !this.maturity.allows(this.libraries.value) || !slug.test(this.libraries.value) || !opaque.test(this.items.value)) return
       this.accepted = true; this.pending = true
       if (this.kind.value === 'image') {
         // The host's loaded photo results become the shared slideshow.
@@ -416,7 +429,7 @@ export class SharedMediaPanel {
     const origin = serviceOrigin(endpoint)
     if (origin.startsWith('https:')) this.auth = { origin, bearer }
   }
-  disconnect() { this.reset(); this.auth = undefined }
+  disconnect() { this.reset(); this.auth = undefined; this.maturity.bind() }
   reset() {
     this.clearMedia()
     this.self = undefined; this.canHost = false
@@ -510,6 +523,10 @@ export class SharedMediaPanel {
     } else if (event.type === 'media-state') {
       if (!this.accepted || (this.state && this.state.sessionId !== event.sessionId)) return
       if (this.state && event.revision < this.state.revision) return
+      if (!this.maturity.allows(event.item.libraryId)) {
+        this.send({ type: 'media-leave', sessionId: event.sessionId })
+        this.clearMedia(); this.message('Mature media is off on this device'); return
+      }
       const previous = this.state
       const first = !previous
       if (first || event.revision !== previous?.revision) this.clearTargets()
@@ -541,16 +558,19 @@ export class SharedMediaPanel {
     try {
       const data = await this.get('/media/libraries')
       if (epoch !== this.browseEpoch) return
+      this.maturity.learn(this.auth?.origin, data.actorId, data.libraries)
+      const selected = this.libraries.value
       this.libraries.replaceChildren(...(Array.isArray(data.libraries) ? data.libraries : [])
-        .filter((row: { id: string; label: string }) => row && slug.test(row.id) && typeof row.label === 'string')
+        .filter((row: { id: string; label: string }) => row && slug.test(row.id) && typeof row.label === 'string' && this.maturity.allows(row.id))
         .map((row: { id: string; label: string }) => new Option(row.label, row.id)))
+      if (Array.from(this.libraries.options).some(option => option.value === selected)) this.libraries.value = selected
       await this.browse(false)
     } catch { if (epoch === this.browseEpoch) this.message('Media libraries unavailable') }
     this.controls()
   }
   private async browse(append: boolean) {
     const epoch = ++this.browseEpoch
-    if (!this.self || this.kindNow() || this.pending || !slug.test(this.libraries.value)) return
+    if (!this.self || this.kindNow() || this.pending || !this.maturity.allows(this.libraries.value) || !slug.test(this.libraries.value)) return
     this.browsePending = true
     if (!append) { this.offset = 0; this.revision = undefined; this.items.replaceChildren(new Option('Select media', '')) }
     else if (this.nextOffset !== null) this.offset = this.nextOffset
@@ -702,7 +722,7 @@ export class SharedMediaPanel {
   }
   private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false) {
     const auth = this.auth
-    if (!auth || !this.self || this.state || this.pending || !slug.test(library) || !opaque.test(item)) return false
+    if (!auth || !this.self || this.state || this.pending || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
       this.slideLibrary = library
       this.slideItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 500)

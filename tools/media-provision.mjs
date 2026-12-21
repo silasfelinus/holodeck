@@ -403,9 +403,7 @@ async function main() {
   // Validate with the room service's own startup loader, then count what each
   // library actually holds using an operator-local identity (no network).
   // Counts run as a user the library is actually granted to.
-  // The operator's own check reads every library, mature ones included.
-  const identity = { identify: async bearer => /^operator-check:\d+$/.test(bearer) ? { id: Number(bearer.slice(15)), admin: true } : null, authorize: async () => false,
-    showsMature: async () => true }
+  const identity = { identify: async bearer => /^operator-check:\d+$/.test(bearer) ? { id: Number(bearer.slice(15)), admin: true } : null, authorize: async () => false, showsMature: async () => true }
   const room = join(out, '.room-check')
   const catalog = await loadMediaCatalog({ configPath, keyPath, roomRoot: room, tlsEnabled: true, identity })
   if (!(catalog instanceof PrivateMediaCatalog)) throw new Error('Room service would not load this configuration')
