@@ -6,6 +6,7 @@ import type { SharedMediaPanel } from './sharedMediaPanel'
 import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
+import { modelPicture } from './modelPicture'
 import { timeLabel } from './mediaTransport'
 import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
@@ -438,7 +439,9 @@ export class MediaBrowser {
       if (item.kind === 'model') {
         const ext = modelExtension(item.name)
         const label = (ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name
-        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', hue: posterHue(item.id), open: () => void this.showModel(library.id, item, label) })
+        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', hue: posterHue(item.id),
+          art: this.cachedArt('model:' + item.id, () => this.modelArt(library.id, item)),
+          open: () => void this.showModel(library.id, item, label) })
       } else {
         const title = item.kind === 'video' ? videoTitle(item.name, item.video) : item.kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
         const resume = item.kind !== 'image' && resumePoint(this.recent.get(library.id, item.id)) > 0
@@ -682,11 +685,41 @@ export class MediaBrowser {
     const title = stem.replace(/[._-]+/g, ' ').trim() || item.name
     const art = node('span', 'media-tile__art')
     art.append(node('span', 'media-tile__marquee', '3D · ' + title))
+    this.watchModelPicture(art, library, item)
     tile.append(art, node('span', 'media-tile__title', title),
       node('span', 'media-tile__detail', (ext ?? '').slice(1).toUpperCase() + ' · ' + (item.bytes / 1024 / 1024).toFixed(item.bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'))
     tile.title = 'Show ' + title + ' in the room'
     tile.addEventListener('click', () => void this.showModel(library, item, title))
     return tile
+  }
+
+  // A picture of the model on its tile, drawn from the file once it scrolls into view.
+  private modelPictures?: IntersectionObserver
+  private watchModelPicture(art: HTMLElement, library: string, item: Item) {
+    const show = (url: string | undefined) => {
+      if (!url || !art.isConnected) return
+      const img = node('img', 'media-tile__thumb')
+      img.alt = ''; img.decoding = 'async'; img.style.objectFit = 'contain'; img.src = url
+      art.replaceChildren(img)
+    }
+    const kept = this.thumbs.get('model:' + item.id)
+    if (kept) { show(kept); return }
+    if (!('IntersectionObserver' in window)) return
+    this.modelPictures ??= new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        this.modelPictures?.unobserve(entry.target)
+        ;(entry.target as HTMLElement & { draw?: () => void }).draw?.()
+      }
+    }, { root: this.grid, rootMargin: '200px' })
+    ;(art as HTMLElement & { draw?: () => void }).draw = () => void this.modelArt(library, item).then(show)
+    this.modelPictures.observe(art)
+  }
+
+  private async modelArt(library: string, item: Item) {
+    const access = this.panel.catalogAccess()
+    if (!access || !this.maturity.allows(library)) return
+    const blob = await modelPicture(access, { library, item: item.id, name: item.name, bytes: item.bytes })
+    return blob ? this.remember('model:' + item.id, blob) : undefined
   }
 
   private async showModel(library: string, item: Item, title: string) {
