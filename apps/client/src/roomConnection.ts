@@ -40,10 +40,13 @@ export function serviceOrigin(value: string): string {
 
 export class RoomConnection {
   private socket?: WebSocket
+  private desktopTold?: WebSocket
   private timer?: number
   private abort?: AbortController
   private generation = 0
   private failures = 0
+  /** The room service is up, but Kind Robots is not answering it, so it cannot let anyone in. */
+  waitingForKindRobots = false
   private revision = 0
   private sequence = 0
   private lastPoseAt = 0
@@ -69,10 +72,15 @@ export class RoomConnection {
   readonly companionChat = new CompanionChatClient(() => this.accountScope())
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
   onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
-  /** Ask the room service to keep this page told about the virtual PC desktop. */
+  /**
+   * Ask the room service to keep this page told about the virtual PC desktop.
+   * Once told, this socket stays told: asking again on every scene revision
+   * kept it busy, and the player's next move could be answered "try again".
+   */
   watchDesktop() {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
+    if (this.desktopTold === ws) return true
     ws.send(JSON.stringify({ type: 'desktop-watch' }))
     return true
   }
@@ -474,6 +482,7 @@ export class RoomConnection {
     this.disconnect()
     this.credentials = { origin, room, bearer }
     this.failures = 0
+    this.waitingForKindRobots = false
     void this.open(this.generation)
   }
 
@@ -522,7 +531,10 @@ export class RoomConnection {
     this.update(null)
     this.revision = 0
     this.sequence = 0
-    if (++this.failures > 5) {
+    // While only Kind Robots is missing, keep asking every eight seconds:
+    // the player should come back without taking the headset off.
+    if (this.waitingForKindRobots) this.failures = Math.min(this.failures + 1, 5)
+    else if (++this.failures > 5) {
       this.disconnect()
       return
     }
@@ -543,6 +555,7 @@ export class RoomConnection {
     const controller = new AbortController()
     this.abort = controller
     let timeout = window.setTimeout(() => controller.abort(), 15000)
+    this.waitingForKindRobots = false
     try {
       const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/ticket', {
         method: 'POST',
@@ -552,6 +565,11 @@ export class RoomConnection {
       })
       if (generation !== this.generation) return
       if ([401, 403, 404].includes(response.status)) { this.deny(); return }
+      if (response.status === 503) {
+        const reason = await response.json().catch(() => null)
+        if (generation !== this.generation) return
+        this.waitingForKindRobots = reason?.waitingFor === 'kind-robots'
+      }
       if (!response.ok) throw new Error('Room service unavailable')
       const body = await response.json()
       if (generation !== this.generation) return
@@ -630,6 +648,7 @@ export class RoomConnection {
           if (data.type === 'desktop-share') {
             const notice = parseDesktopShare(data)
             if (!this.revision || notice.roomId !== credentials.room) throw new Error('Cross-room desktop notice')
+            this.desktopTold = ws
             this.onDesktopShare(notice)
             return
           }

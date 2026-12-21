@@ -120,8 +120,14 @@ switch-over command. Not covered by CI (Windows only).
   Server keeps the existing bearer in memory for authorization only, while
   the socket is open. Every heartbeat (15 seconds) that passes the full access
   check renews the socket session, so a connected player stays in the room. A
-  failed check closes the socket (1008) at once, and so does five minutes
-  without a passed check; the client then needs a fresh ticket.
+  refused check closes the socket (1008) at once. When Kind Robots gives no
+  answer (timeout, network or proxy error, server error) the player stays for
+  at most five minutes after their last passed check, then the socket closes
+  the same way. Until then every command, new scene, media read and ticket is
+  still checked and withheld without an answer. A ticket request answers 503
+  with `waitingFor: "kind-robots"`, and the client shows "Kind Robots is not
+  answering" and keeps trying, instead of "Access denied". The virtual desktop
+  keeps no such allowance: any check that does not pass ends it.
 - Receive {"type":"snapshot","snapshot":{...}} on join or {"type":"sync"}.
   {"type":"commit","edit":{baseRevision,name,access,scene}} and
   {"type":"restore","revision":1,"baseRevision":2} mutate only the bound
