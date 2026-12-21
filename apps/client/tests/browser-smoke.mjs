@@ -23,6 +23,23 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { guestMediaHost } from '../guest-media-host.mjs'
 import { verifyArcade } from './arcade-preview.mjs'
 
+// Prints each change of the room status line, so a dropped room connection
+// shows up in the log next to whichever step fails after it.
+async function watchRoomStatus(target, name) {
+  target.on('console', message => { if (message.text().startsWith('[room status] ')) console.log(name + ' ' + message.text()) })
+  await target.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => {
+      const status = document.getElementById('status')
+      if (!status) return
+      let last = ''
+      new MutationObserver(() => {
+        if (status.textContent === last) return
+        last = status.textContent
+        console.log('[room status] ' + new Date().toISOString().slice(11, 23) + ' ' + last)
+      }).observe(status, { childList: true, characterData: true, subtree: true })
+    })
+  })
+}
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const scratch = await mkdtemp(join(tmpdir(), 'holodeck-smoke-'))
 const keyPath = join(scratch, 'key.pem')
@@ -318,6 +335,7 @@ try {
   await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
+  await watchRoomStatus(page, 'desktop')
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   let releaseRenderer
@@ -690,6 +708,7 @@ try {
     })()
   ` })
   const xrPage = await xrContext.newPage()
+  await watchRoomStatus(xrPage, 'quest')
   const xrErrors = []
   xrPage.on('pageerror', error => xrErrors.push(error.message))
   const xrConsoleErrors = []
