@@ -9,6 +9,7 @@ import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import { timeLabel } from './mediaTransport'
 import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
+import { isMatureLibrary, MatureMedia, PIN_KEYS, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
 import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
@@ -97,7 +98,15 @@ export class MediaBrowser {
   private shuffleHistory: string[] = []
   private playEpoch = 0
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
-  private libraries: Library[] = []
+  private catalog: Library[] = []
+  private get libraries() { return this.catalog.filter(row => this.maturity.allows(row.id)) }
+  private recentRows() { return this.recent.list().filter(row => this.maturity.allows(row.libraryId)) }
+  private get hasMatureMedia() { return this.catalog.some(row => isMatureLibrary(row.id)) }
+  private matureButton = document.querySelector<HTMLButtonElement>('#media-mature-toggle')!
+  private pinButton = document.querySelector<HTMLButtonElement>('#media-mature-pin')!
+  private pinDialog = document.querySelector<HTMLDialogElement>('#media-pin-dialog')!
+  private wasMature = false
+  private pendingLibrary?: string
   private view?: View
   private epoch = 0
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
@@ -116,8 +125,23 @@ export class MediaBrowser {
   private tabletTried = false
   private rowsCache?: { view: View; rows: SurfaceRow[] }
 
-  constructor(panel: SharedMediaPanel) {
+  constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
+    this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
+    this.pinButton.addEventListener('click', () => maturity.manage('flat'))
+    this.pinDialog.addEventListener('cancel', event => { event.preventDefault(); maturity.cancel() })
+    this.pinDialog.addEventListener('keydown', event => {
+      const key = /^[0-9]$/.test(event.key) ? event.key : event.key === 'Backspace' ? 'clear' : null
+      if (key) { event.preventDefault(); void maturity.key('flat', key as MaturePinKey) }
+    })
+    for (const key of [...PIN_KEYS, 'cancel'] as const) {
+      const button = node('button', '', key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key === 'cancel' ? 'Cancel' : key)
+      button.type = 'button'; button.dataset.pinKey = key
+      if (key === 'clear') button.setAttribute('aria-label', 'Delete last digit')
+      button.addEventListener('click', () => void maturity.key('flat', key))
+      this.pinDialog.querySelector('.media-pin-keys')!.append(button)
+    }
+    maturity.subscribe(() => this.renderMaturity())
     panel.onPrivateProgress((library, item, seconds, duration) => this.recent.progress(library, item, seconds, duration))
     this.launcher.addEventListener('click', () => { if (this.root.hidden) void this.open(); else this.close() })
     document.getElementById('media-browser-close')!.addEventListener('click', () => this.close())
@@ -159,7 +183,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.libraries = []; this.view = undefined; this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.view = undefined; this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -169,7 +193,7 @@ export class MediaBrowser {
     this.root.hidden = false
     this.launcher.setAttribute('aria-expanded', 'true')
     this.renderNow()
-    if (!this.libraries.length) await this.loadLibraries()
+    if (!this.catalog.length) await this.loadLibraries()
     else this.render()
     this.search.focus({ preventScroll: true })
   }
@@ -191,7 +215,10 @@ export class MediaBrowser {
   }
 
   private loadLibraries() {
-    this.loading ??= this.fetchLibraries().finally(() => { this.loading = undefined })
+    if (!this.loading) {
+      const request = this.fetchLibraries().finally(() => { if (this.loading === request) this.loading = undefined })
+      this.loading = request
+    }
     return this.loading
   }
 
@@ -202,19 +229,22 @@ export class MediaBrowser {
       const data = await this.get('/media/libraries')
       if (epoch !== this.epoch) return
       if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
-      this.libraries = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
+      this.catalog = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
         row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
         row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'))
         .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
           layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
+      this.maturity.bind(this.panel.catalogAccess()?.origin, data.actorId)
+      this.renderNow()
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
-      const recent = this.recent.list()
+      const recent = this.recentRows()
       if (recent.length) { this.view = { recent: true }; this.render() }
       else await this.openLibrary(this.libraries[0]!)
     } catch { if (epoch === this.epoch) this.renderEmpty('Media libraries are unavailable. Check the room service media setup.') }
   }
 
   private async openLibrary(library: Library) {
+    if (!this.maturity.allows(library.id)) return
     const epoch = ++this.epoch
     this.view = { library, trail: [], folders: [], items: [], query: '' }
     this.search.value = ''
@@ -229,6 +259,7 @@ export class MediaBrowser {
   }
 
   private async openFolder(library: Library, trail: Crumb[], epoch = ++this.epoch) {
+    if (!this.maturity.allows(library.id)) return
     const folder = trail[trail.length - 1]!
     this.say('Loading ' + folder.name + '…')
     try {
@@ -311,7 +342,7 @@ export class MediaBrowser {
     const view = this.view
     if (!view) return
     if ('recent' in view) {
-      const rows = this.recent.list()
+      const rows = this.recentRows()
       if (!rows.length) { this.renderEmpty('Nothing played yet. Pick a film or a photo album to begin.'); return }
       this.say(rows.length + ' recently opened')
       for (const row of rows) this.grid.append(this.recentTile(row))
@@ -351,7 +382,7 @@ export class MediaBrowser {
 
   private buildTabletRows(view: View): SurfaceRow[] {
     const posters = (library: string) => !!this.libraries.find(row => row.id === library)?.posters
-    if ('recent' in view) return this.recent.list().map(row => {
+    if ('recent' in view) return this.recentRows().map(row => {
       const kind = row.kind as LibraryRow['kind']
       const title = kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind, hue: posterHue(row.itemId),
@@ -412,7 +443,7 @@ export class MediaBrowser {
 
   private surfaceSnapshot(pager: Pager, size: number): WallState {
     const available = !this.launcher.disabled
-    if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
+    if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
     if (this.view !== pager.view) { pager.view = this.view; pager.page = 0; pager.shelves = false }
     const shelves = pager.shelves || !this.view
     const rows = !available ? [] : shelves ? this.shelfRows() : this.tabletRows()
@@ -433,11 +464,16 @@ export class MediaBrowser {
       playing: playing || (model ? '3D · ' + model.source.name : ''),
       transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
       shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
+      matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
+      pinLocked: this.maturity.locked, pin: this.maturity.view('tablet'),
     }
   }
 
   private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
     if (this.launcher.disabled) return
+    if (typeof action === 'string' && action.startsWith('lib-pin-key-')) { void this.maturity.key('tablet', action.slice(12) as MaturePinKey); return }
+    if (action === 'lib-mature') { if (this.hasMatureMedia) this.maturity.toggle('tablet'); return }
+    if (action === 'lib-pin') { if (this.hasMatureMedia) this.maturity.manage('tablet'); return }
     const view = this.view
     const shelves = pager.shelves || !view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
@@ -472,7 +508,7 @@ export class MediaBrowser {
   /** The in-room jukebox: what music is playing and its transport. */
   jukeboxSnapshot() {
     const available = !this.launcher.disabled
-    if (available && !this.libraries.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
+    if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
     const now = this.panel.privateNow()
     const playing = now?.kind === 'audio'
     return { available, music: this.libraries.some(row => row.kinds.includes('audio')), playing, running: playing && now.running,
@@ -610,6 +646,7 @@ export class MediaBrowser {
   }
 
   private async showModel(library: string, item: Item, title: string) {
+    if (!this.maturity.allows(library)) return
     const access = this.panel.catalogAccess()
     if (!this.models || !access) { this.say('3D models open once you are in a private room.'); return }
     if (item.bytes > MAX_MODEL_BYTES) { this.say(title + ' is too large to open here.'); return }
@@ -706,7 +743,7 @@ export class MediaBrowser {
       const path = '/media/libraries/' + library.id + '/items?'
       const params = new URLSearchParams({ kind: 'audio', limit: '1' })
       const first = await this.get(path + params)
-      if (epoch !== this.playEpoch) return
+      if (epoch !== this.playEpoch || !this.maturity.allows(library.id)) return
       if (!Number.isSafeInteger(first.total) || first.total < 1 || !opaque.test(first.revision))
         { this.say('No tracks to shuffle in this library.'); return }
       params.set('revision', first.revision)
@@ -721,7 +758,7 @@ export class MediaBrowser {
         const alternate = Math.floor(Math.random() * (first.total - 1))
         raw = await at(alternate < pick ? alternate : alternate + 1)
       }
-      if (epoch !== this.playEpoch || !this.panel.canBrowse()) return
+      if (epoch !== this.playEpoch || !this.panel.canBrowse() || !this.maturity.allows(library.id)) return
       if (raw?.id === exclude) { this.say('No other track in this library.'); return }
       const items: Item[] = []
       if (raw?.kind === 'audio') this.accept(raw, items)
@@ -765,6 +802,7 @@ export class MediaBrowser {
   }
 
   private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true, shuffled = false) {
+    if (!this.maturity.allows(library)) return
     if (!shuffled) this.resetShuffle()
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
@@ -772,8 +810,10 @@ export class MediaBrowser {
     const entry = this.recent.get(library, item)
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
+    this.pendingLibrary = library
     const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0)
     if (play !== this.playEpoch) return
+    this.pendingLibrary = undefined
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
     if (kind !== 'image') this.panel.activate('play')
     this.renderNow()
@@ -807,10 +847,50 @@ export class MediaBrowser {
     this.renderNow()
   }
 
+  private renderMaturity() {
+    const pin = this.maturity.view('flat')
+    if (pin) {
+      this.pinDialog.querySelector('h2')!.textContent = pin.title
+      this.pinDialog.querySelector('output')!.textContent = '●'.repeat(pin.digits) + '○'.repeat(6 - pin.digits)
+      this.pinDialog.querySelector('[role="status"]')!.textContent = pin.message
+      for (const button of this.pinDialog.querySelectorAll<HTMLButtonElement>('button:not([data-pin-key="cancel"])')) button.disabled = pin.busy
+      if (!this.pinDialog.open) this.pinDialog.showModal()
+    } else if (this.pinDialog.open) this.pinDialog.close()
+    const enabled = this.maturity.enabled
+    if (this.wasMature !== enabled) {
+      this.wasMature = enabled
+      this.rowsCache = undefined
+      if (!enabled) {
+        this.matureShuffle = false
+        this.resetShuffle()
+        const pending = this.pendingLibrary
+        const now = this.panel.privateNow()?.library
+        if ((pending && isMatureLibrary(pending)) || (now && isMatureLibrary(now))) {
+          this.pendingLibrary = undefined
+          this.playEpoch++
+          this.panel.closePrivate()
+        }
+        if (this.models?.shown && isMatureLibrary(this.models.shown.source.library)) this.models.close()
+        if (this.view && 'library' in this.view && isMatureLibrary(this.view.library.id)) {
+          this.epoch++
+          this.search.value = ''
+          this.view = { recent: true }
+        }
+        this.clearThumbs()
+      }
+      this.render()
+    }
+    this.renderNow()
+  }
+
   private renderNow() {
     const now = this.panel.privateNow()
     const model = this.models?.shown
     const transport = this.transportState()
+    this.matureButton.hidden = this.pinButton.hidden = !this.hasMatureMedia || !this.maturity.ready
+    this.matureButton.textContent = this.maturity.enabled ? 'Mature: on' : 'Mature: off'
+    this.matureButton.setAttribute('aria-pressed', String(this.maturity.enabled))
+    this.pinButton.textContent = this.maturity.locked ? 'Remove PIN' : 'Set PIN'
     this.shuffle.disabled = !this.canShuffle()
     this.shuffleSource.hidden = !this.hasMatureShuffle()
     this.shuffleSource.disabled = this.shuffling
@@ -883,7 +963,7 @@ export class MediaBrowser {
 
   private async posterImage(library: string, kind: 'items' | 'folders', id: string) {
     const access = this.panel.catalogAccess()
-    if (!access) return
+    if (!access || !this.maturity.allows(library)) return
     try {
       const res = await fetch(access.origin + '/media/libraries/' + library + '/' + kind + '/' + id + '/poster', {
         headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) })
@@ -905,7 +985,7 @@ export class MediaBrowser {
 
   private async thumbnail(library: string, item: Pick<Item, 'id' | 'bytes'>) {
     const access = this.panel.catalogAccess()
-    if (!access) return
+    if (!access || !this.maturity.allows(library)) return
     try {
       const parts: Blob[] = []
       for (let start = 0; start < item.bytes; start += CHUNK) {
