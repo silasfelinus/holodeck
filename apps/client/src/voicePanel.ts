@@ -24,6 +24,8 @@ export class VoicePanel {
   private xrGate = new XRVoiceGate()
   private generation = 0
   private joining = false
+  // Why voice last ended, kept on screen until the next join (later peer events must not wipe it).
+  private ended = ''
   private stream?: MediaStream
   private self?: string
   private remotes = new Map<string, Remote>()
@@ -185,6 +187,7 @@ export class VoicePanel {
     this.panel.dataset.connected = String(connected)
     this.panel.dataset.joined = String(!!this.self)
     if (message) this.status.textContent = message
+    else if (this.ended && !this.joining && !this.self && this.available) this.status.textContent = this.ended
     else if (!this.available) this.status.textContent = 'Join a private room first'
     else if (this.joining) this.status.textContent = 'Requesting microphone and room consent…'
     else if (this.self) this.status.textContent = connected + ' voice peer(s) connected · hold to talk'
@@ -241,6 +244,7 @@ export class VoicePanel {
       this.update('Secure browser microphone/WebRTC required'); return
     }
     this.joining = true
+    this.ended = ''
     const generation = ++this.generation
     this.update()
     try {
@@ -392,7 +396,7 @@ export class VoicePanel {
     if (active && notify) this.send({ type: 'voice-leave' })
     this.update()
   }
-  error(code: string) { this.stop(true); this.update('Voice unavailable: ' + code) }
+  error(code: string) { this.stop(true); this.ended = 'Voice unavailable: ' + code; this.update(this.ended) }
   receive(event: VoiceEvent | null) {
     if (!event) { this.stop(false); return }
     if (!this.stream || !this.available) return
