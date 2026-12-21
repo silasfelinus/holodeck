@@ -659,6 +659,21 @@ export async function start(onFirstFrame: () => void) {
   })
   // Private 3D playback opens inside the Media Room, right of its entrance.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
+  // Owner feedback 2026-12-21: a model opened from the tablet or browser stands
+  // on the floor about 1.6 m in front of whoever opened it, wherever they are.
+  mediaBrowser.setModelSpot(() => {
+    const viewer = scene.activeCamera
+    if (!viewer) return undefined
+    const eye = viewer.globalPosition
+    const forward = viewer.getDirection(Vector3.Forward())
+    forward.y = 0
+    if (forward.lengthSquared() < 1e-4) return undefined
+    forward.normalize()
+    const spot = eye.add(forward.scale(1.6))
+    const below = scene.pickWithRay(new Ray(new Vector3(spot.x, eye.y + 0.5, spot.z), new Vector3(0, -1, 0), 8), mesh => floors.includes(mesh as (typeof floors)[number]))
+    spot.y = below?.hit && below.pickedPoint ? below.pickedPoint.y : Math.max(0, eye.y - 1.6)
+    return spot
+  })
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
