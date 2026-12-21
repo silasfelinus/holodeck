@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import { defaultSong } from '../../../packages/band/song.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -79,9 +79,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number, heartbeatMs = 1000) {
   const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 1000, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -223,6 +223,50 @@ test('a lapsed socket session closes for a reconnect instead of answering forbid
     await until(() => again.messages.find(m => m.type === 'snapshot'), 'a fresh ticket rejoins')
     again.ws.close()
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a connected player stays in the room with voice on well past five minutes, until access ends', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-session-stays-'))
+  // The real five-minute session limit, with a fast heartbeat and only the
+  // clock moved: twelve minutes pass while the same two sockets stay open.
+  const run = await launch(root, undefined, undefined, undefined, undefined, 50)
+  mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const viewer = await run.connect(await run.ticket(3))
+    await until(() => revision(owner, 1) && revision(viewer, 1), 'both joined')
+    owner.send({ type: 'voice-join' })
+    await until(() => owner.messages.find(m => m.type === 'voice-roster'), 'owner voice')
+    viewer.send({ type: 'voice-join' })
+    const roster = await until(() => viewer.messages.find(m => m.type === 'voice-roster' && m.peers.length === 1), 'viewer voice')
+    for (let minute = 1; minute <= 12; minute++) {
+      mock.timers.tick(60_000)
+      await new Promise(resolve => setTimeout(resolve, 200)) // several heartbeats
+      assert.equal(owner.ws.readyState, WebSocket.OPEN, 'owner still connected at minute ' + minute)
+      assert.equal(viewer.ws.readyState, WebSocket.OPEN, 'viewer still connected at minute ' + minute)
+    }
+    assert.equal(owner.messages.some(m => m.type === 'voice-left' || m.type === 'error'), false, 'nobody left voice')
+    // Both sessions still work, not just the sockets: a command and a voice signal.
+    const before = owner.messages.filter(m => m.type === 'snapshot').length
+    owner.send({ type: 'sync' })
+    await until(() => owner.messages.filter(m => m.type === 'snapshot').length > before, 'command after twelve minutes')
+    const [from, to, toId] = roster.self < roster.peers[0] ? [viewer, owner, roster.peers[0]] : [owner, viewer, roster.self]
+    from.send({ type: 'voice-signal', to: toId, signal: { kind: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } })
+    await until(() => to.messages.find(m => m.type === 'voice-signal'), 'voice after twelve minutes')
+    // Staying connected never outlives access: a signed-out or disabled account goes at the next heartbeat.
+    const closed = once(viewer.ws, 'close')
+    active.delete(3)
+    const [code] = await closed
+    assert.equal(code, 1008)
+    await until(() => owner.messages.find(m => m.type === 'voice-left' && m.peerId === roster.self), 'voice departure told')
+    assert.equal(owner.ws.readyState, WebSocket.OPEN)
+  } finally {
+    active.add(3)
+    mock.timers.reset()
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('adapter rejects nonhuman credentials, nonfamily users and unimplemented assets', async () => {
