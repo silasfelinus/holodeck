@@ -1,3 +1,4 @@
+import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
@@ -67,16 +68,17 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  TransportAction | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean
+  matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
   shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|row-[0-4])$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -215,6 +217,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     return null
   }
   if (page === 'library-player') {
+    if (inside(32, 155, 344, 44)) return 'lib-mature'
+    if (inside(392, 155, 344, 44)) return 'lib-pin'
     if (inside(32, 324, 224, 60)) return 'lib-previous'
     if (inside(272, 324, 224, 60)) return 'lib-toggle'
     if (inside(512, 324, 224, 60)) return 'lib-next'

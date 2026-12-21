@@ -376,3 +376,13 @@ it, privately, for that viewer only. The now-playing strip says "converted".
   position; the previous one stops. Starting takes a few seconds.
 - One converted film per viewer and at most two conversions at once on the
   host. Stopping, leaving or losing access ends the stream.
+
+### Default-off maturity on each device
+
+Holodeck starts with mature media off. Eligible signed-in users can opt in from
+Holodeck Media or from Library → Playback on the XR tablet. Set PIN adds an
+optional six-digit lock, stored per account in this browser/headset. A refresh
+or sign-out turns the setting off, and turning it off never requires a PIN.
+Hiding mature media also stops its playback. A PIN does not change or replace
+server-side library access; it is an in-app preference, not parental controls
+for the signed-in account, the desktop stream, or other apps.
