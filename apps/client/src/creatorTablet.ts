@@ -525,7 +525,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(playing?.running ? 'Pause' : 'Play', 272, 324, 224, 60, false, !playing?.toggle)
         button(playing?.kind === 'video' ? '+15 seconds' : 'Next', 512, 324, 224, 60, false, !playing?.next)
         button('← Library', 32, 404, 224, 56)
-        button('Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
+        button(lib?.shuffleLabel ?? 'Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
         button('Stop', 512, 404, 224, 56, false, !lib?.playing)
         if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
         button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
@@ -1038,6 +1038,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Consume tablet hits before room-object placement. The holding
     // controller cannot activate its own tablet by pointing through it.
     return {
+      openWardrobe() {
+        if (!wardrobe) return
+        state.equip('tablet')
+        state.page = 'avatar-wardrobe'
+        wardrobe.open()
+        sync()
+      },
       setMicStatus(state: MicState | null) {
         if (mic === state) return
         mic = state

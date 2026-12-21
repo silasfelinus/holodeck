@@ -148,7 +148,7 @@ export class LaunchHub {
       this.addSign(portal)
     }
 
-    // Shown where the picture goes until a private room is joined.
+    // A guest can open public shelves without joining a private room.
     this.mediaSign = MeshBuilder.CreatePlane('media-room-sign', { width: wing.mediaSign.size[0], height: wing.mediaSign.size[1] }, scene)
     this.mediaSign.position.copyFromFloats(...wing.mediaSign.position)
     const mediaSignMaterial = new StandardMaterial('media-room-sign', scene)
@@ -168,7 +168,7 @@ export class LaunchHub {
     ctx.fillText('MEDIA ROOM', 512, 130, 960)
     ctx.fillStyle = accent
     ctx.font = '50px sans-serif'
-    ;['Your films, photos, music and 3D are private.', 'Sign in with Kind Robots on the Holodeck page', 'and they open here. You can stay in the room.']
+    ;['Browse the public shelves.', 'Enjoy public art and Classic Shuffle.', 'Sign in for family playback.']
       .forEach((line, i) => ctx.fillText(line, 512, 262 + i * 70, 960))
     mediaSignTexture.update(true)
     mediaSignMaterial.emissiveTexture = mediaSignTexture
