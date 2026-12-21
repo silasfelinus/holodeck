@@ -45,8 +45,7 @@ export function parseAvatarUpdate(value: unknown): AvatarUpdate {
   return { baseRevision, appearance: row.appearance === null ? null : parsePlayerAppearance(row.appearance) }
 }
 export function parseAccountAppearance(value: unknown): PlayerAppearance {
-  const appearance = parseAvatarAccount(value).appearance
-  // Peer player bodies are still the palette-only fallback.
-  const { body, skin, hair, outfit, gloves } = appearance
-  return { body, skin, hair, outfit, gloves }
+  // The strict parser allows only public-safe colors and built-in costume IDs.
+  // Account identity and revision never travel with room presence.
+  return parseAvatarAccount(value).appearance
 }

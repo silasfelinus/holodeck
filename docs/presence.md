@@ -29,12 +29,14 @@ stale interaction leases following a committed move.
 
 After verifying room access, the room service reads the joining account's fixed
 Kind Robots `/api/users/me/holodeck-avatar` endpoint with its existing human
-credential. Only the strictly validated v1 body and four color fields are kept
+credential. Only the strictly validated v1 body, four color fields and optional allowlisted starter costume slots are kept
 in the ephemeral ticket/session and sent beside that peer's pose. No account ID,
 profile revision, URLs, private fields or client-supplied appearance is published.
-The client colors its existing head/controller proxy and adds a simple hair cap
-and outfit collar; unavailable or invalid account data retains generic proxies.
-Materials and child meshes are disposed on departure or style replacement.
+The client uses the same skinned costume rig as the owner’s dressing mirror and
+companions for valid account appearances. Unavailable/invalid data retains generic
+proxies. Tracked controller markers remain separate from resting rig hands; full
+arm tracking is not implemented. The rig and its materials are disposed on departure
+or style replacement.
 After successful heartbeat authorization the service refreshes subscribed
 players' own appearances at most once every 30 seconds per session (four
 concurrent background reads maximum); network failure or malformed receipts
