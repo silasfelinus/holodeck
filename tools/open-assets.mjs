@@ -5,7 +5,7 @@
 //
 //   node tools/open-assets.mjs --media D:\holodeck-media
 //   node tools/open-assets.mjs --media D:\holodeck-media --only poly-haven
-//   node tools/open-assets.mjs --to "\\192.168.7.172\pc\kindrobots\3d-assets"
+//   node tools/open-assets.mjs --to "\\100.89.251.10\pc\kindrobots\3d-assets"
 //   node tools/open-assets.mjs --list
 //
 // Sources are fixed here, never taken from the command line:
@@ -357,7 +357,7 @@ export function unreachable(folder, why, options = {}) {
   const lines = ['The 3D assets folder is not reachable: ' + folder + ' (' + why.reason + ')']
   if (network && why.code !== 'ENOENT')
     lines.push('Windows cannot open that network share from this session. Check it with: Test-Path ' + folder.replace(/[\\/][^\\/]*$/, '') + ' and net use.',
-      'If a mapped drive reaches the same share, name the folder on it instead, for example: node tools/open-assets.mjs --to Z:\\kindrobots\\3d-assets')
+      'If Alexandria answers on its Tailscale address, name the folder there instead, for example: node tools/open-assets.mjs --to \\\\100.89.251.10\\pc\\kindrobots\\3d-assets')
   else if (options.media) lines.push('Give the 3D assets folder directly with --to <folder> if it lives somewhere else.')
   return lines.join('\n')
 }

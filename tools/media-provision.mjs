@@ -6,8 +6,8 @@
 // file paths beyond the library roots, never changes the share.
 //
 //   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2
-//   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --share \\192.168.7.172\pc --only movies,tv,pictures
-//   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --folder "Unreal exports=\\192.168.7.172\pc\unreal\exports"
+//   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --share \\192.168.7.172\pc --only movies,tv,pictures   (home address instead of Tailscale)
+//   node tools/media-provision.mjs --out D:\holodeck-media --users 1,2 --folder "Unreal exports=\\100.89.251.10\pc\unreal\exports"
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises'
@@ -123,7 +123,9 @@ export function personalShare(share) {
 }
 
 export function parseArgs(argv) {
-  const options = { share: '\\\\192.168.7.172\\pc', only: undefined, out: undefined, users: undefined, check: true, 'kr-origin': 'https://kindrobots.org' }
+  // Owner direction 2026-12-21: reach Alexandria over Tailscale. The home
+  // address stopped answering Ferngrotto, and every library went with it.
+  const options = { share: '\\\\100.89.251.10\\pc', only: undefined, out: undefined, users: undefined, check: true, 'kr-origin': 'https://kindrobots.org' }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
