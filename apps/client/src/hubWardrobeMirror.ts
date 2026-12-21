@@ -1,8 +1,8 @@
-import { Color3, DynamicTexture, Matrix, MeshBuilder, MirrorTexture, Plane, StandardMaterial, Vector3 } from '@babylonjs/core'
+import { Color3, DynamicTexture, FreeCamera, MeshBuilder, RenderTargetTexture, StandardMaterial, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
 import { AVATAR_PRESETS } from './avatarWardrobe'
 import type { AvatarWardrobe } from './avatarWardrobe'
-import { followViewer, magnifyMatrix, mirrorRefresh, mirrorRenderRate, WARDROBE_MIRROR } from './hubWardrobeLayout'
+import { followViewer, glassCamera, mirrorRefresh, WARDROBE_MIRROR } from './hubWardrobeLayout'
 import type { Follow } from './hubWardrobeLayout'
 import { reachArms } from './rigReach'
 import type { Wrists } from './rigReach'
@@ -10,18 +10,19 @@ import { buildRigBody, lookHead, RIG_EYES } from './rigBody'
 import type { RigBody } from './rigBody'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 
-// A local dressing mirror that really reflects: the hub around you, the
-// sisters, and you, in your own body on the shared costume rig, wearing the
-// look the maker holds right now (unsaved edits included, so you can try
-// things on). Your body exists only for the reflection; nobody else sees it
-// here, and only explicitly saved looks reach the account or the room.
+// A local dressing mirror: the hub around you, the sisters, and you, in your
+// own body on the shared costume rig, wearing the look the maker holds right
+// now (unsaved edits included, so you can try things on). Your body exists
+// only for the glass; nobody else sees it here, and only explicitly saved
+// looks reach the account or the room.
 //
-// Owner feedback 2026-12-21 (Quest): the glass was wobbly, showed no
-// magnification, and your reflection's arms hung at its sides. Now each eye
-// draws its own reflection up close (and one eye's every third frame further
-// off), the image is gently magnified about the line from your eye into the
-// glass, the body settles instead of resizing and spinning with every head
-// move, and its arms reach for your gloves.
+// Owner feedback 2026-12-21 (Quest): a true per-eye reflection wobbled, and a
+// magnifier made it worse. Owner direction the same day: make it act like a
+// mirror looks, not like a mirror acts. So the glass now shows a picture from
+// a fixed camera at the glass looking out at you, flipped left to right like
+// a mirror, drawn once a frame for both eyes. It does not shift as your head
+// moves. Your body there settles instead of resizing or spinning with every
+// head move, and its arms reach for your gloves.
 export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) {
   const { position, width, height } = WARDROBE_MIRROR
   const canvas = scene.getEngine().getRenderingCanvas()
@@ -35,26 +36,30 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
 
   const face = MeshBuilder.CreatePlane('hub-wardrobe-mirror', { width, height }, scene)
   face.position.copyFromFloats(position[0], position[1], position[2] - .08)
-  const reflection = new MirrorTexture('hub-wardrobe-reflection', { width: 512, height: 768 }, scene, false)
-  // Babylon's mirror plane faces away from the viewer: it clips what is behind the glass.
-  reflection.mirrorPlane = Plane.FromPositionAndNormal(face.position, new Vector3(0, 0, 1))
-  reflection.level = .94
+  // A flat picture on the glass, not a reflection: drawn by its own camera,
+  // shown unlit, and flipped left to right (the plane is mirrored in x) so
+  // your raised right hand appears on the right, as in a mirror.
+  const shot = glassCamera()
+  const previousCamera = scene.activeCamera
+  const lens = new FreeCamera('hub-wardrobe-lens', Vector3.FromArray(shot.position), scene, false)
+  if (scene.activeCamera === lens) scene.activeCamera = previousCamera
+  lens.fov = shot.fov
+  lens.minZ = shot.near
+  lens.maxZ = shot.far
+  lens.setTarget(Vector3.FromArray(shot.target))
+  const reflection = new RenderTargetTexture('hub-wardrobe-picture', { width: 512, height: 768 }, scene, false)
+  reflection.activeCamera = lens
   reflection.refreshRate = 0
-  // Magnify: stretch the reflected world sideways about the current eye's
-  // line into the glass, after Babylon's own mirror view (added before this).
-  const stretch = new Matrix(), magnified = new Matrix()
-  reflection.onBeforeRenderObservable.add(() => {
-    const eye = scene.activeCamera?.globalPosition
-    if (!eye) return
-    Matrix.FromArrayToRef(magnifyMatrix(eye.x, eye.y), 0, stretch)
-    stretch.multiplyToRef(scene.getViewMatrix(), magnified)
-    scene.setTransformMatrix(magnified, scene.getProjectionMatrix())
-  })
+  // A scene-level target draws once a frame, before the eyes, for both of them.
+  scene.customRenderTargets.push(reflection)
+  face.scaling.x = -1
   const glass = new StandardMaterial('hub-wardrobe-glass-material', scene)
-  glass.diffuseColor = new Color3(.02, .035, .04)
+  glass.diffuseColor = Color3.Black()
   glass.specularColor = Color3.Black()
-  glass.emissiveColor = new Color3(.015, .025, .03)
-  glass.reflectionTexture = reflection
+  glass.emissiveTexture = reflection
+  glass.emissiveColor = new Color3(.94, .94, .94)
+  glass.disableLighting = true
+  glass.backFaceCulling = false
   face.material = glass
 
   // A small sign above the glass says what selecting it does.
@@ -130,8 +135,7 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     if (!camera) return
     const head = camera.globalPosition
     camera.getDirectionToRef(Vector3.Forward(), forward)
-    const frames = mirrorRefresh([head.x, head.y, head.z], [forward.x, forward.y, forward.z])
-    const rate = mirrorRenderRate(frames, camera.rigCameras.length || 1)
+    const rate = mirrorRefresh([head.x, head.y, head.z], [forward.x, forward.y, forward.z])
     if (rate !== reflection.refreshRate) reflection.refreshRate = rate
     if (!rate || !body) { follow = null; return }
     if (!askedForLook) { askedForLook = true; wardrobe.loadMine() }
@@ -146,7 +150,7 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     if (reaching !== realGloves && canvas) canvas.dataset.mirrorReaching = String(reaching)
     realGloves = reaching
   })
-  scene.onDisposeObservable.addOnce(() => { detach(); scene.onBeforeRenderObservable.remove(place); body?.dispose() })
+  scene.onDisposeObservable.addOnce(() => { detach(); scene.onBeforeRenderObservable.remove(place); body?.dispose(); scene.customRenderTargets.splice(scene.customRenderTargets.indexOf(reflection) >>> 0, 1); reflection.dispose(); lens.dispose() })
   return {
     /** Where your gloves are, for your reflection's arms (VR only; flat mode keeps arms at rest). */
     reachFor(wrists: () => Wrists) { reach = wrists },
