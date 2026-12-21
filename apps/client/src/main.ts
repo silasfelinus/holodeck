@@ -82,10 +82,13 @@ import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { BandRoom } from './bandRoom'
+import { GalleryRoom } from './galleryRoom'
+import { GalleryMedia } from './galleryMedia'
+import { createGalleryPanel } from './galleryPanel'
 import type { BandTip } from './bandRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
-import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import { GALLERY_ARRIVAL, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
@@ -469,6 +472,10 @@ export async function start(onFirstFrame: () => void) {
       // A deep stage blue.
       scene.clearColor = new Color4(0.02, 0.035, 0.1, 1)
       ambient.intensity = 0.9
+    } else if (zone === 'infinite-gallery') {
+      // The void around the Wall of Wonders: the screens are the light.
+      scene.clearColor = new Color4(0.008, 0.01, 0.028, 1)
+      ambient.intensity = 0.45
     } else {
       scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
       ambient.intensity = 0.8
@@ -650,8 +657,36 @@ export async function start(onFirstFrame: () => void) {
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
     element<HTMLButtonElement>('media-browser-open').hidden = !available
-    if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available) }
+    if (available !== mediaBrowserAvailable) {
+      mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
+      galleryMedia.forgetPools(); galleryRoom.refreshMedia(); galleryPanel.accessChanged()
+    }
   }, 500)
+  // The Infinite Gallery (t-032): its own destination, reached from the dock, the tablet and its lectern.
+  const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
+  const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, () => leaveGallery())
+  floors.push(galleryRoom.floor)
+  // Mature-media changes (also every library load elsewhere): the gallery asks again only while someone is in it.
+  maturity.subscribe(() => { galleryMedia.forgetPools(); if (galleryRoom.inside) { galleryMedia.clearImages(); galleryRoom.refreshMedia() } })
+  // Set once a VR session can start: the same position write a controller teleport makes, keeping the headset's height.
+  let xrMove: ((to: Vector3) => void) | undefined
+  function standAt(to: [number, number, number], target: [number, number, number]) {
+    if (cubeArena.active) return
+    if (immersive) { xrMove?.(new Vector3(...to)); return }
+    heldMove = 0
+    camera.cameraDirection.set(0, 0, 0)
+    camera.cameraRotation.set(0, 0)
+    camera.movement.resetPanVelocity()
+    camera.movement.resetRotationVelocity()
+    camera.rotationQuaternion = null
+    camera.position.set(...to)
+    camera.setTarget(new Vector3(...target))
+  }
+  function goGallery() { standAt(GALLERY_ARRIVAL.position, GALLERY_ARRIVAL.target); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
+  function leaveGallery() { standAt(HUB_SPAWN.position, HUB_SPAWN.target) }
+  const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, goGallery, leaveGallery)
+  const galleryEnter = element<HTMLButtonElement>('gallery-enter')
+  galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
@@ -903,6 +938,7 @@ export async function start(onFirstFrame: () => void) {
   }
   sorter.addEventListener('click', () => { void launchSorter() })
   toolkit.connectSorter({ available: sorterAvailable, launch: () => { void launchSorter() } })
+  toolkit.connectGallery({ inside: () => zone === 'infinite-gallery', go: () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery() } })
   chatForm.addEventListener('submit', event => {
     event.preventDefault()
     try {
@@ -1023,6 +1059,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
+    if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1319,6 +1356,9 @@ export async function start(onFirstFrame: () => void) {
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
+    galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps())
+    const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
+    if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
@@ -1354,6 +1394,7 @@ export async function start(onFirstFrame: () => void) {
     cubeArena.dispose()
     cubeRoom.dispose()
     bandRoom.dispose()
+    galleryRoom.dispose()
     cinema.dispose()
     desktop.clear()
     steam.clear()
@@ -1557,6 +1598,7 @@ export async function start(onFirstFrame: () => void) {
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
         if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
+        if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
@@ -1663,6 +1705,11 @@ export async function start(onFirstFrame: () => void) {
     }
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
+    }
+    xrMove = to => {
+      if (xr.baseExperience.state !== WebXRState.IN_XR) return
+      xr.baseExperience.camera.position.x = to.x
+      xr.baseExperience.camera.position.z = to.z
     }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true

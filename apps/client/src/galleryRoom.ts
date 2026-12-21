@@ -1,0 +1,666 @@
+// The Infinite Gallery (t-032 Phase 1): the programmable screen engine shown
+// as the Wall of Wonders. One plane per screen, each with its own still
+// texture sized to its tier; live videos draw into one shared texture per
+// decoder, so a synchronized group of twelve screens costs one decoder and one
+// upload. Screens over the video budget keep a still and say why. Everything
+// shown comes through GalleryMedia's authorized catalog reads; nothing is
+// sent to the room or other visitors (private viewing only in Phase 1).
+import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
+import { defaultGalleryConfig, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS } from '../../../packages/gallery-core/screens.ts'
+import type { GalleryConfig, GalleryScreen, GalleryTier } from '../../../packages/gallery-core/screens.ts'
+import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
+import type { ScreenPose, WallLayout } from '../../../packages/gallery-core/wall.ts'
+import { planDecoders } from '../../../packages/gallery-core/budget.ts'
+import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
+import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
+import type { ScreenShow } from '../../../packages/gallery-core/programs.ts'
+import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
+import { GalleryDenied, GalleryMedia, VideoDecoderSlot } from './galleryMedia'
+import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, nextSoundFocus } from './galleryBoardLayout'
+import type { BoardAction } from './galleryBoardLayout'
+import { GALLERY_SPACE, galleryPoint } from './spaceLayout'
+import { pagePoint } from './posterWall'
+
+type Vec3 = [number, number, number]
+const PIXELS: Record<GalleryTier, number> = { giant: 1024, midsize: 640, small: 384, auxiliary: 256 }
+const TINT: Record<GalleryTier, string> = { giant: '#ff5fa2', midsize: '#46bfbd', small: '#ffd23f', auxiliary: '#9b6bff' }
+const VIDEO_FPS: Record<GalleryTier, number> = { giant: 30, midsize: 24, small: 15, auxiliary: 12 }
+const STORE_KEY = 'holodeck:gallery-config'
+const MAX_IMAGE_LOADS = 4
+const POOL_REFRESH = 120_000
+
+type View = {
+  screen: GalleryScreen; pose: ScreenPose
+  mesh: Mesh; material: StandardMaterial; still: DynamicTexture
+  width: number; height: number
+  /** What the still texture shows now, and what is on its way. */
+  drawn: string; wanted: string
+  fade?: { bitmap: ImageBitmap; step: number; next: number }
+}
+type Decoder = {
+  key: string; slot: VideoDecoderSlot; texture: DynamicTexture; width: number; height: number; tier: GalleryTier
+  item: string; serial: number; opening: boolean; drawnAt: number; ready: boolean
+  failures: number; retryAt: number
+}
+export type GalleryDiagnostics = {
+  screens: number; placed: number; unplaced: number; videoCapable: number
+  videosRequested: number; videosLive: number; videosSuspended: number
+  textureMB: number; imagesLoading: number; fps: number; columns: number; sweep: number
+}
+
+function now() { return Math.floor(performance.timeOrigin + performance.now()) }
+function containRect(w: number, h: number, W: number, H: number) {
+  const s = Math.min(W / w, H / h)
+  return { x: (W - w * s) / 2, y: (H - h * s) / 2, width: w * s, height: h * s }
+}
+
+export class GalleryRoom {
+  readonly root: TransformNode
+  readonly floor: Mesh
+  #scene: Scene
+  #canvas: HTMLCanvasElement
+  #media: GalleryMedia
+  #config: GalleryConfig
+  #runner: GalleryProgramRunner
+  #layout!: WallLayout
+  #views = new Map<string, View>()
+  #built = false
+  #frames?: Mesh
+  #decoders = new Map<string, Decoder>()
+  #live = new Set<string>()
+  #plannedAt = -Infinity
+  #tickedAt = 0
+  #pools = new Map<string, { requested: number; signature: string }>()
+  #loads = 0
+  #inside = false
+  #board: Mesh
+  #boardTexture: DynamicTexture
+  #boardDrawn = ''
+  #pressed?: { action: BoardAction; until: number }
+  #portal: AbstractMesh[] = []
+  #static: Mesh[] = []
+  #materials: StandardMaterial[] = []
+  #listeners = new Set<() => void>()
+  #saved: { id: string; name: string; config: GalleryConfig }[] = []
+  #savedIndex = 0
+  #savedRevision = 0
+  #savedHidden = false
+  #savedState: 'idle' | 'loading' | 'ready' | 'unavailable' = 'idle'
+  #fps = 0
+  #diagnostics: GalleryDiagnostics
+  #leave: () => void
+
+  constructor(scene: Scene, canvas: HTMLCanvasElement, media: GalleryMedia, leave: () => void) {
+    this.#scene = scene; this.#canvas = canvas; this.#media = media; this.#leave = leave
+    this.root = new TransformNode('infinite-gallery', scene)
+    this.root.position.copyFromFloats(...GALLERY_SPACE.origin)
+    this.#config = this.#restore()
+    this.#runner = new GalleryProgramRunner(this.#config, 20261221, now())
+    const surface = (name: string, hex: string, glow = 0) => {
+      const m = new StandardMaterial('gallery-' + name, scene)
+      m.diffuseColor = Color3.FromHexString(hex)
+      m.specularColor = new Color3(0.05, 0.05, 0.05)
+      if (glow) m.emissiveColor = Color3.FromHexString(hex).scale(glow)
+      this.#materials.push(m)
+      return m
+    }
+    // An open floor in the void with two faint rings; teleport and placement picks land on it.
+    this.floor = MeshBuilder.CreateDisc('walkable-floor-infinite-gallery', { radius: GALLERY_SPACE.floorRadius, tessellation: 64 }, scene)
+    this.floor.rotation.x = Math.PI / 2
+    this.floor.position.copyFromFloats(...GALLERY_SPACE.origin)
+    this.floor.material = surface('floor', '#0d0f1f')
+    ;(this.floor.material as StandardMaterial).emissiveColor = Color3.FromHexString('#06070f')
+    this.floor.checkCollisions = true
+    const rings = [6, 18].map(r => {
+      const ring = MeshBuilder.CreateTorus('gallery-ring', { diameter: r * 2, thickness: 0.05, tessellation: 96 }, scene)
+      ring.position.copyFromFloats(...galleryPoint([0, 0.02, 0]))
+      return ring
+    })
+    const merged = Mesh.MergeMeshes(rings, true, true, undefined, false, false)
+    if (merged) { merged.name = 'gallery-rings'; merged.material = surface('ring', '#46bfbd', 0.8); merged.isPickable = false; this.#static.push(merged) }
+    // The way back: a glowing arch behind the arrival spot.
+    const arch = MeshBuilder.CreateTorus('gallery-portal', { diameter: 2.6, thickness: 0.12, tessellation: 48 }, scene)
+    arch.rotation.x = Math.PI / 2
+    arch.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
+    arch.material = surface('portal', '#ffdca3', 0.9)
+    const membrane = MeshBuilder.CreateDisc('gallery-portal-membrane', { radius: 1.25, tessellation: 48, sideOrientation: Mesh.DOUBLESIDE }, scene)
+    membrane.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
+    const signTexture = new DynamicTexture('gallery-portal-sign', { width: 512, height: 512 }, scene, true)
+    signTexture.drawText('Back to', null, 230, 'bold 72px sans-serif', '#ffdca3', '#16182e', true, false)
+    signTexture.drawText('the hub', null, 320, 'bold 72px sans-serif', '#ffdca3', null, true, true)
+    const signMaterial = surface('portal-sign', '#000000')
+    signMaterial.diffuseColor = Color3.Black(); signMaterial.disableLighting = true
+    signMaterial.emissiveTexture = signTexture
+    signMaterial.backFaceCulling = false
+    membrane.material = signMaterial
+    this.#portal = [arch, membrane]
+    // The lectern board at the viewing spot, tipped up toward a standing visitor.
+    this.#board = MeshBuilder.CreatePlane('gallery-board', { width: BOARD.metres[0], height: BOARD.metres[1] }, scene)
+    this.#board.position.copyFromFloats(...galleryPoint([0, 1.22, 1.6]))
+    this.#board.rotation.x = 0.85
+    this.#boardTexture = new DynamicTexture('gallery-board', { width: BOARD.width, height: BOARD.height }, scene, true)
+    const boardMaterial = surface('board', '#000000')
+    boardMaterial.diffuseColor = Color3.Black(); boardMaterial.disableLighting = true
+    boardMaterial.emissiveTexture = this.#boardTexture
+    boardMaterial.backFaceCulling = false
+    this.#board.material = boardMaterial
+    for (const mesh of [this.floor, ...this.#static, arch, membrane, this.#board]) mesh.checkCollisions = mesh === this.floor
+    this.#diagnostics = this.#emptyDiagnostics()
+    // Screens are built on the first visit, so the hub's start-up never pays for them.
+    this.#setEnabled(false)
+    canvas.dataset.infiniteGallery = 'ready'
+  }
+
+  #emptyDiagnostics(): GalleryDiagnostics {
+    return { screens: 0, placed: 0, unplaced: 0, videoCapable: 0, videosRequested: 0, videosLive: 0, videosSuspended: 0, textureMB: 0, imagesLoading: 0, fps: 0, columns: 0, sweep: 0 }
+  }
+  #restore(): GalleryConfig {
+    try {
+      const raw = localStorage.getItem(STORE_KEY)
+      if (raw) return parseGalleryConfig(JSON.parse(raw))
+    } catch { /* an old or damaged copy: start from the default */ }
+    return defaultGalleryConfig(navigator.userAgent.includes('OculusBrowser') ? 'quest2' : 'desktop')
+  }
+  #store() { try { localStorage.setItem(STORE_KEY, JSON.stringify(this.#config)) } catch { /* private mode: kept until the page closes */ } }
+
+  get config(): GalleryConfig { return this.#config }
+  get inside() { return this.#inside }
+  get runner() { return this.#runner }
+  get diagnostics() { return this.#diagnostics }
+  get saved() { return { list: this.#saved.map(g => ({ id: g.id, name: g.name })), index: this.#savedIndex, state: this.#savedState, hidden: this.#savedHidden } }
+  subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
+  #changed() { for (const l of this.#listeners) l() }
+
+  /** Apply a new configuration; the mosaic is rebuilt only when its shape changed. */
+  setConfig(next: GalleryConfig) {
+    const config = parseGalleryConfig(structuredClone(next))
+    const shape = (c: GalleryConfig) => JSON.stringify([c.tiers, c.wall, c.overrides, c.layout, c.groups.map(g => g.members)])
+    const rebuild = shape(config) !== shape(this.#config)
+    this.#config = config
+    this.#runner.configure(config, now())
+    this.#pools.clear()
+    if (rebuild && this.#built) this.#build()
+    else for (const view of this.#views.values()) view.wanted = ''
+    this.#plannedAt = -Infinity
+    this.#store()
+    this.#changed()
+  }
+
+  /** Access or mature-media settings changed: ask the catalog again and redraw, keeping the same wall. */
+  refreshMedia() {
+    this.#pools.clear()
+    for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
+    this.#live.clear()
+    for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
+    this.#plannedAt = -Infinity
+    // The saved list is asked for only while someone is in the gallery or has its panel open.
+    this.#savedState = 'idle'
+    if (this.#inside) void this.#loadSaved()
+  }
+
+  #build() {
+    this.#built = true
+    for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
+    this.#views.clear()
+    this.#frames?.dispose()
+    const screens = galleryScreens(this.#config)
+    this.#layout = wallOfWonders(this.#config, screens)
+    const bezels: Mesh[] = []
+    const byId = new Map(screens.map(s => [s.id, s]))
+    for (const pose of this.#layout.poses) {
+      const screen = byId.get(pose.id)!
+      const mesh = MeshBuilder.CreatePlane('gallery-screen-' + pose.id, { width: pose.width, height: pose.height }, this.#scene)
+      mesh.parent = this.root
+      mesh.position.copyFromFloats(...pose.position)
+      mesh.rotation.set(-pose.pitch, pose.yaw, 0)
+      mesh.isPickable = true
+      mesh.checkCollisions = false
+      const aspect = pose.width / pose.height
+      const width = PIXELS[screen.tier], height = Math.max(64, Math.round(width / aspect))
+      // Mipmapped: stills change every few seconds at most, and small far screens would shimmer without.
+      const still = new DynamicTexture('gallery-still-' + pose.id, { width, height }, this.#scene, true)
+      const material = new StandardMaterial('gallery-surface-' + pose.id, this.#scene)
+      material.disableLighting = true
+      material.diffuseColor = Color3.Black(); material.specularColor = Color3.Black(); material.emissiveColor = Color3.Black()
+      material.backFaceCulling = false
+      material.emissiveTexture = still
+      mesh.material = material
+      this.#views.set(pose.id, { screen, pose, mesh, material, still, width, height, drawn: '', wanted: '' })
+      // A slim dark bezel just behind the picture.
+      const bezel = MeshBuilder.CreateBox('gallery-bezel', { width: pose.width + 0.1, height: pose.height + 0.1, depth: 0.06 }, this.#scene)
+      bezel.position.copyFromFloats(...pose.position)
+      bezel.rotation.set(-pose.pitch, pose.yaw, 0)
+      bezel.locallyTranslate(new Vector3(0, 0, 0.05))
+      bezels.push(bezel)
+    }
+    const frames = bezels.length ? Mesh.MergeMeshes(bezels, true, true, undefined, false, false) : null
+    if (frames) {
+      frames.name = 'gallery-bezels'; frames.parent = this.root; frames.isPickable = false; frames.checkCollisions = false
+      const m = new StandardMaterial('gallery-bezel', this.#scene)
+      m.diffuseColor = Color3.FromHexString('#1b1d33'); m.emissiveColor = Color3.FromHexString('#0b0c18'); m.specularColor = new Color3(0.2, 0.2, 0.25)
+      frames.material = m
+      this.#frames = frames
+    }
+    for (const decoder of [...this.#decoders.values()]) this.#dropDecoder(decoder)
+    this.#live.clear()
+    this.#plannedAt = -Infinity
+    const data = this.#canvas.dataset
+    data.galleryScreens = String(screens.length)
+    data.galleryPlaced = String(this.#layout.poses.length)
+    data.galleryUnplaced = String(this.#layout.unplaced.length)
+    data.galleryLayout = this.#config.layout
+    data.galleryColumns = String(this.#layout.columns)
+    this.#setEnabled(this.#inside)
+  }
+
+  #setEnabled(on: boolean) {
+    if (!this.#built) on = false
+    this.root.setEnabled(on)
+    this.#frames?.setEnabled(on)
+    for (const mesh of [...this.#static, ...this.#portal, this.#board]) mesh.setEnabled(on)
+  }
+
+  // ----- per frame -----
+  update(inside: boolean, camera: Vector3 | undefined, fps: number) {
+    this.#fps = fps
+    if (inside !== this.#inside) {
+      this.#inside = inside
+      this.#setEnabled(inside)
+      this.#canvas.dataset.galleryInside = String(inside)
+      if (!inside) this.#releaseAll()
+      else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
+      this.#changed()
+    }
+    if (!inside) return
+    const t = now()
+    // Slideshow deadlines are seconds apart: four checks a second are plenty.
+    if (t - this.#tickedAt >= 250) { this.#tickedAt = t; this.#runner.tick(t); this.#refreshPools(t) }
+    for (const view of this.#views.values()) this.#updateView(view)
+    if (performance.now() - this.#plannedAt > 500) { this.#plannedAt = performance.now(); this.#planVideos(camera) }
+    for (const decoder of this.#decoders.values()) this.#drawDecoder(decoder)
+    this.#drawBoard()
+    // Where the board's "Next on all" button falls on the page, for the browser smoke.
+    const next = BOARD_BUTTONS.find(b => b.action === 'next')!
+    const local = new Vector3(((next.x + next.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], (0.5 - (next.y + next.height / 2) / BOARD.height) * BOARD.metres[1], 0)
+    this.#canvas.dataset.galleryNextPoint = pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local)
+  }
+
+  #refreshPools(t: number) {
+    for (const want of this.#runner.wants()) {
+      const signature = want.kind + JSON.stringify(want.folders)
+      const seen = this.#pools.get(want.group)
+      if (seen && seen.signature === signature && t - seen.requested < POOL_REFRESH) continue
+      this.#pools.set(want.group, { requested: t, signature })
+      if (!this.#media.available) { this.#runner.setStatus(want.group, 'loading'); continue }
+      this.#media.items(want.folders, want.kind).then(items => {
+        if (this.#pools.get(want.group)?.signature === signature) this.#runner.setPool(want.group, items, now())
+      }, error => {
+        if (this.#pools.get(want.group)?.signature !== signature) return
+        this.#runner.setStatus(want.group, error instanceof GalleryDenied ? 'denied' : 'loading')
+        // Ask again soon if the service was only busy.
+        if (!(error instanceof GalleryDenied)) this.#pools.set(want.group, { requested: t - POOL_REFRESH + 15_000, signature })
+      })
+    }
+  }
+
+  #showKey(show: ScreenShow) {
+    if (show.kind === 'image') return 'image:' + show.item.libraryId + ':' + show.item.itemId
+    if (show.kind === 'video') return 'video:' + show.key + ':' + show.item.itemId + ':' + show.serial
+    if (show.kind === 'waiting') return 'waiting:' + show.status + ':' + this.#media.available
+    return show.kind
+  }
+
+  #updateView(view: View) {
+    const show = this.#runner.show(view.screen.id)
+    const key = this.#showKey(show)
+    if (show.kind === 'video') {
+      const decoder = this.#decoders.get(show.key)
+      const live = this.#live.has(show.key) && decoder?.ready && decoder.item === show.item.libraryId + ':' + show.item.itemId
+      if (live) { if (view.material.emissiveTexture !== decoder!.texture) view.material.emissiveTexture = decoder!.texture; return }
+      if (view.material.emissiveTexture !== view.still) view.material.emissiveTexture = view.still
+      const waitKey = this.#live.has(show.key) ? 'video-starting' : 'video-budget'
+      if (view.drawn !== waitKey) this.#card(view, waitKey === 'video-starting' ? 'Starting video…' : 'Video waits for a free player', waitKey === 'video-starting' ? '' : 'Budget ' + this.#config.performance.maxVideos + ' live videos', waitKey)
+      return
+    }
+    if (view.material.emissiveTexture !== view.still) view.material.emissiveTexture = view.still
+    if (view.fade) this.#stepFade(view)
+    if (key === view.drawn || key === view.wanted) return
+    view.wanted = key
+    if (show.kind === 'pattern') this.#pattern(view)
+    else if (show.kind === 'off') this.#card(view, '', '', key, '#000000')
+    else if (show.kind === 'waiting') {
+      const text = !this.#media.available ? ['Join a private room', 'to show your folders'] :
+        show.status === 'denied' ? ['Not available', 'on this device'] : show.status === 'empty' ? ['Nothing to show', 'in these folders'] : ['Loading…', '']
+      this.#card(view, text[0]!, text[1]!, key)
+    } else if (show.kind === 'image') this.#loadImage(view, show.item, key)
+  }
+
+  #loadImage(view: View, item: GalleryImage, key: string) {
+    if (this.#loads >= MAX_IMAGE_LOADS) { view.wanted = ''; return }
+    this.#loads++
+    const large = view.screen.tier === 'giant' || view.screen.tier === 'midsize'
+    void this.#media.image(item, large).then(bitmap => {
+      if (view.wanted !== key || !this.#views.has(view.screen.id)) return
+      if (!bitmap) { this.#card(view, 'Picture unavailable', '', key); return }
+      view.fade = { bitmap, step: 0, next: 0 }
+      view.drawn = key
+      this.#stepFade(view)
+    }).finally(() => { this.#loads-- })
+  }
+  /** A short crossfade: four uploads over a quarter of a second, never cropped. */
+  #stepFade(view: View) {
+    const fade = view.fade!
+    const t = performance.now()
+    if (t < fade.next) return
+    fade.step++
+    fade.next = t + 60
+    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
+    const r = containRect(fade.bitmap.width, fade.bitmap.height, view.width, view.height)
+    ctx.globalAlpha = fade.step >= 4 ? 1 : 0.35
+    if (fade.step >= 4) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, view.width, view.height) }
+    try { ctx.drawImage(fade.bitmap, r.x, r.y, r.width, r.height) } catch { /* closed by the cache */ }
+    ctx.globalAlpha = 1
+    view.still.update()
+    if (fade.step >= 4) view.fade = undefined
+  }
+  #card(view: View, title: string, detail: string, key: string, background = '#0c0e1d') {
+    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
+    ctx.fillStyle = background; ctx.fillRect(0, 0, view.width, view.height)
+    if (title) {
+      ctx.fillStyle = '#d6d8f0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      const size = Math.max(14, Math.round(view.height / 9))
+      ctx.font = '600 ' + size + 'px sans-serif'
+      ctx.fillText(title, view.width / 2, view.height / 2 - (detail ? size * 0.7 : 0), view.width - 20)
+      if (detail) { ctx.font = Math.round(size * 0.75) + 'px sans-serif'; ctx.fillStyle = '#9aa0c8'; ctx.fillText(detail, view.width / 2, view.height / 2 + size * 0.7, view.width - 20) }
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
+    }
+    view.still.update()
+    view.drawn = key; view.wanted = key
+  }
+  /** Test pattern: which screen this is, so a layout can be checked before any media is chosen. */
+  #pattern(view: View) {
+    const { width: W, height: H } = view
+    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
+    const tint = TINT[view.screen.tier]
+    const g = ctx.createLinearGradient(0, 0, W, H)
+    g.addColorStop(0, '#10122a'); g.addColorStop(1, '#1d1238')
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+    const bars = ['#ff5fa2', '#ff7a59', '#ffd23f', '#5fd35f', '#46bfbd', '#4f9dff', '#9b6bff']
+    bars.forEach((c, i) => { ctx.fillStyle = c; ctx.globalAlpha = 0.85; ctx.fillRect(i * W / bars.length, H * 0.78, W / bars.length + 1, H * 0.1) })
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = tint; ctx.lineWidth = Math.max(2, W / 160); ctx.strokeRect(ctx.lineWidth, ctx.lineWidth, W - 2 * ctx.lineWidth, H - 2 * ctx.lineWidth)
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.font = '700 ' + Math.round(H / 4) + 'px sans-serif'
+    ctx.fillText(TIER_SPEC[view.screen.tier].label[0]! + (view.screen.index + 1), W / 2, H * 0.36, W - 16)
+    ctx.font = Math.round(H / 11) + 'px sans-serif'; ctx.fillStyle = tint
+    ctx.fillText(TIER_SPEC[view.screen.tier].label + ' screen' + (view.screen.group ? ' · ' + view.screen.group : ''), W / 2, H * 0.62, W - 16)
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
+    view.still.update()
+    view.drawn = view.wanted = 'pattern'
+  }
+
+  // ----- video decoders -----
+  #planVideos(camera: Vector3 | undefined) {
+    const candidates: DecoderCandidate[] = []
+    const shows = new Map<string, { show: Extract<ScreenShow, { kind: 'video' }>; view: View }>()
+    const cam = this.#scene.activeCamera
+    for (const view of this.#views.values()) {
+      const show = this.#runner.show(view.screen.id)
+      if (show.kind !== 'video') continue
+      if (!shows.has(show.key)) shows.set(show.key, { show, view })
+      else if (TIER_SPEC[view.screen.tier].cells > TIER_SPEC[shows.get(show.key)!.view.screen.tier].cells) shows.set(show.key, { show, view })
+      const at = view.mesh.getAbsolutePosition()
+      candidates.push({
+        screen: view.screen.id, key: show.key, area: view.pose.width * view.pose.height,
+        distance: camera ? Vector3.Distance(camera, at) : 10, visible: cam ? cam.isInFrustum(view.mesh) : true, videoFirst: view.screen.videoFirst,
+      })
+    }
+    const plan = planDecoders(candidates, this.#media.available ? this.#config.performance.maxVideos : 0, this.#live)
+    this.#live = new Set(plan.live)
+    for (const [key, decoder] of [...this.#decoders]) if (!this.#live.has(key)) this.#dropDecoder(decoder)
+    for (const key of plan.live) {
+      const { show, view } = shows.get(key)!
+      const item = show.item.libraryId + ':' + show.item.itemId
+      let decoder = this.#decoders.get(key)
+      if (!decoder) {
+        const slot = this.#media.decoder()
+        if (!slot) continue
+        const tier = view.screen.tier
+        const width = Math.min(PIXELS[tier], 1024), height = Math.max(64, Math.round(width * view.pose.height / view.pose.width))
+        decoder = { key, slot, texture: new DynamicTexture('gallery-video-' + key, { width, height }, this.#scene, false), width, height, tier,
+          item: '', serial: -1, opening: false, drawnAt: 0, ready: false, failures: 0, retryAt: 0 }
+        const d = decoder
+        slot.video.addEventListener('ended', () => { if (this.#decoders.get(key) === d) { this.#runner.videoEnded(key, now()); this.#plannedAt = -Infinity } })
+        slot.video.addEventListener('error', () => { if (this.#decoders.get(key) === d && d.item) this.#videoFailed(d) })
+        this.#decoders.set(key, decoder)
+      }
+      this.#applyAudio(decoder)
+      if ((decoder.item !== item || decoder.serial !== show.serial) && !decoder.opening && performance.now() >= decoder.retryAt) {
+        const d = decoder
+        d.opening = true; d.ready = false; d.item = item; d.serial = show.serial
+        const fixed = this.#config.groups.find(g => g.id === show.group)?.program.kind === 'fixed'
+        d.slot.open(show.item, fixed).then(() => { d.failures = 0 }, () => this.#videoFailed(d)).finally(() => { d.opening = false })
+      }
+    }
+    const data = this.#canvas.dataset
+    data.galleryVideosRequested = String(plan.requested)
+    data.galleryVideosLive = String([...this.#decoders.values()].filter(d => d.ready).length)
+    this.#diagnose(plan.requested, plan.suspended.length)
+  }
+  #videoFailed(d: Decoder) {
+    d.ready = false
+    d.failures++
+    // Skip to the next video; after repeated failures, rest the player for a while.
+    if (d.failures >= 3) { d.retryAt = performance.now() + 30_000; d.failures = 0 }
+    this.#runner.videoEnded(d.key, now())
+    this.#plannedAt = -Infinity
+  }
+  #groupOf(key: string) {
+    if (key.startsWith('group:')) return this.#config.groups.find(g => g.id === key.slice(6))
+    const show = this.#runner.show(key.slice(7))
+    return 'group' in show ? this.#config.groups.find(g => g.id === show.group) : undefined
+  }
+  #applyAudio(d: Decoder) {
+    const audio = this.#groupOf(d.key)?.audio ?? { muted: true, volume: 0 }
+    d.slot.video.muted = audio.muted
+    d.slot.video.volume = audio.volume
+  }
+  #drawDecoder(d: Decoder) {
+    const video = d.slot.video
+    if (d.opening || video.readyState < 2 || video.videoWidth <= 0) return
+    const t = performance.now()
+    if (t - d.drawnAt < 1000 / VIDEO_FPS[d.tier]) return
+    d.drawnAt = t
+    const ctx = d.texture.getContext() as unknown as CanvasRenderingContext2D
+    const r = containRect(video.videoWidth, video.videoHeight, d.width, d.height)
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, d.width, d.height)
+    try { ctx.drawImage(video, r.x, r.y, r.width, r.height); d.texture.update(); d.ready = true } catch { /* not ready this frame */ }
+  }
+  #dropDecoder(d: Decoder) {
+    this.#decoders.delete(d.key)
+    for (const view of this.#views.values()) if (view.material.emissiveTexture === d.texture) { view.material.emissiveTexture = view.still; view.drawn = '' }
+    void d.slot.stop()
+    d.texture.dispose()
+  }
+  #releaseAll() {
+    for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
+    this.#live.clear()
+    this.#media.clearImages()
+    for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
+  }
+  #diagnose(requested: number, suspended: number) {
+    const pixels = [...this.#views.values()].reduce((sum, v) => sum + v.width * v.height, 0) + [...this.#decoders.values()].reduce((sum, d) => sum + d.width * d.height, 0)
+    this.#diagnostics = {
+      screens: galleryScreens(this.#config).length, placed: this.#layout.poses.length, unplaced: this.#layout.unplaced.length,
+      videoCapable: [...this.#views.values()].filter(v => v.screen.videoFirst).length,
+      videosRequested: requested, videosLive: [...this.#decoders.values()].filter(d => d.ready).length, videosSuspended: suspended,
+      textureMB: Math.round(pixels * 4 / 1024 / 1024 * 10) / 10, imagesLoading: this.#loads, fps: Math.round(this.#fps),
+      columns: this.#layout.columns, sweep: Math.round(this.#layout.sweep),
+    }
+    this.#canvas.dataset.galleryTextureMb = String(this.#diagnostics.textureMB)
+    this.#changed()
+  }
+
+  // ----- controls (board, panel and tablet share these) -----
+  setFleet(index: number) {
+    const preset = FLEET_PRESETS[index]
+    if (!preset) return
+    const next = structuredClone(this.#config)
+    for (const tier of Object.keys(preset.counts) as GalleryTier[]) next.tiers[tier].count = preset.counts[tier]
+    this.setConfig(next)
+  }
+  pauseAll() {
+    const paused = !this.allPaused()
+    for (const g of this.#config.groups) this.#runner.pause(g.id, paused, now())
+    for (const d of this.#decoders.values()) { if (paused) d.slot.video.pause(); else void d.slot.video.play().catch(() => {}) }
+    this.#changed()
+  }
+  allPaused() { return this.#config.groups.length > 0 && this.#config.groups.every(g => this.#runner.paused(g.id)) }
+  nextAll() { for (const g of this.#config.groups) this.#runner.next(g.id, now()); this.#plannedAt = -Infinity; this.#changed() }
+  reshuffleAll() { for (const g of this.#config.groups) this.#runner.reshuffle(g.id, now()); this.#plannedAt = -Infinity; this.#changed() }
+  cycleSound() {
+    const target = nextSoundFocus(this.#config.groups.map(g => ({ id: g.id, muted: g.audio.muted })))
+    let next = structuredClone(this.#config)
+    if (target === null) for (const g of next.groups) g.audio.muted = true
+    else next = setGroupAudio({ ...next, audio: { focus: true } }, target, { muted: false })
+    next.audio.focus = this.#config.audio.focus
+    this.setConfig(next)
+    for (const d of this.#decoders.values()) this.#applyAudio(d)
+  }
+  nudgeWall(field: 'curvature' | 'distance', step: number) {
+    const next = structuredClone(this.#config)
+    const [min, max] = WALL_LIMITS[field]
+    next.wall[field] = Math.round(Math.min(max, Math.max(min, next.wall[field] + step)) * 1000) / 1000
+    this.setConfig(next)
+  }
+  soundLabel() {
+    const on = this.#config.groups.find(g => !g.audio.muted)
+    return on ? 'Sound: ' + on.name : 'Sound: all muted'
+  }
+
+  // ----- saved configurations -----
+  async #loadSaved() {
+    if (this.#savedState === 'loading' || !this.#media.available) { if (!this.#media.available) this.#savedState = 'unavailable'; return }
+    this.#savedState = 'loading'
+    try {
+      const data = await this.#media.loadSaved()
+      this.#saved = data.galleries; this.#savedRevision = data.revision; this.#savedHidden = data.hasHiddenGalleries
+      this.#savedIndex = Math.min(this.#savedIndex, Math.max(0, this.#saved.length - 1))
+      this.#savedState = 'ready'
+    } catch { this.#savedState = 'unavailable' }
+    this.#changed()
+  }
+  refreshSaved() { this.#savedState = 'idle'; return this.#loadSaved() }
+  selectSaved(step: number) {
+    if (!this.#saved.length) return
+    this.#savedIndex = (this.#savedIndex + step + this.#saved.length) % this.#saved.length
+    this.#changed()
+  }
+  loadSaved(id?: string) {
+    const gallery = id ? this.#saved.find(g => g.id === id) : this.#saved[this.#savedIndex]
+    if (gallery) this.setConfig(gallery.config)
+  }
+  /** Save the wall as it is now under a name: a new entry, or overwrite the one with that name. */
+  async saveAs(name: string) {
+    const trimmed = name.trim().slice(0, 80)
+    if (!trimmed) throw Error('Name the configuration first')
+    const existing = this.#saved.find(g => g.name.toLowerCase() === trimmed.toLowerCase())
+    const entry = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, config: structuredClone(this.#config) }
+    const galleries = existing ? this.#saved.map(g => g === existing ? entry : g) : [...this.#saved, entry]
+    await this.#commit(galleries)
+    this.#savedIndex = this.#saved.findIndex(g => g.id === entry.id)
+    this.#changed()
+  }
+  async deleteSaved(id: string) { await this.#commit(this.#saved.filter(g => g.id !== id)) }
+  async #commit(galleries: { id: string; name: string; config: GalleryConfig }[]) {
+    try {
+      const data = await this.#media.storeSaved(this.#savedRevision, galleries)
+      this.#saved = data.galleries; this.#savedRevision = data.revision; this.#savedHidden = data.hasHiddenGalleries
+    } catch (error) {
+      // Someone else (another tab or headset) saved first: show theirs, then let the visitor try again.
+      await this.refreshSaved()
+      throw error
+    } finally { this.#changed() }
+  }
+
+  // ----- board -----
+  #drawBoard() {
+    const saved = this.#saved[this.#savedIndex]
+    const d = this.#diagnostics
+    const pressed = this.#pressed && performance.now() < this.#pressed.until ? this.#pressed.action : ''
+    const counts = this.#config.tiers
+    const fleet = FLEET_PRESETS.findIndex(p => (Object.keys(p.counts) as GalleryTier[]).every(t => p.counts[t] === counts[t].count))
+    const labels: Record<string, string> = {
+      pause: this.allPaused() ? 'Resume' : 'Pause all', next: 'Next on all', reshuffle: 'Reshuffle', leave: 'Back to the hub',
+      sound: this.soundLabel(), 'curve-less': 'Flatter', 'curve-more': 'Curvier', nearer: 'Nearer', farther: 'Farther',
+      'saved-prev': '◀', 'saved-next': '▶', 'saved-load': saved ? 'Load ' + saved.name : this.#savedState === 'unavailable' ? 'Saved: sign in' : 'No saved walls',
+    }
+    FLEET_PRESETS.forEach((p, i) => { labels['fleet-' + i] = p.label + ' screens' })
+    const status = d.placed + ' screens · ' + d.videosLive + '/' + this.#config.performance.maxVideos + ' videos live' +
+      (d.videosSuspended ? ' · ' + d.videosSuspended + ' waiting' : '') + ' · ' + d.textureMB + ' MB · ' + d.fps + ' fps'
+    const key = JSON.stringify([labels, pressed, fleet, status])
+    if (key === this.#boardDrawn) return
+    this.#boardDrawn = key
+    const ctx = this.#boardTexture.getContext() as unknown as CanvasRenderingContext2D
+    ctx.fillStyle = '#121427'; ctx.fillRect(0, 0, BOARD.width, BOARD.height)
+    ctx.fillStyle = '#ffdca3'; ctx.font = '700 40px sans-serif'; ctx.fillText('Infinite Gallery · Wall of Wonders', 24, 58)
+    for (const b of BOARD_BUTTONS) {
+      const active = b.action === 'fleet-' + fleet || b.action === pressed
+      ctx.fillStyle = active ? '#46bfbd' : '#23264a'
+      ctx.beginPath(); ctx.roundRect(b.x, b.y, b.width, b.height, 12); ctx.fill()
+      ctx.fillStyle = active ? '#0b0c18' : '#e8e9ff'
+      ctx.font = '600 ' + (b.height > 66 ? 30 : 26) + 'px sans-serif'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(labels[b.action] ?? b.action, b.x + b.width / 2, b.y + b.height / 2, b.width - 12)
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
+    }
+    ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
+    ctx.fillText(status, 24, 400, BOARD.width - 48)
+    ctx.fillText('Desktop panel and saved walls: Infinite Gallery in the flat page sidebar', 24, 446, BOARD.width - 48)
+    this.#boardTexture.update()
+    this.#canvas.dataset.galleryBoard = 'drawn'
+  }
+  activate(action: BoardAction) {
+    this.#pressed = { action, until: performance.now() + 300 }
+    if (action.startsWith('fleet-')) this.setFleet(Number(action.slice(6)))
+    else if (action === 'pause') this.pauseAll()
+    else if (action === 'next') this.nextAll()
+    else if (action === 'reshuffle') this.reshuffleAll()
+    else if (action === 'sound') this.cycleSound()
+    else if (action === 'curve-less') this.nudgeWall('curvature', -0.15)
+    else if (action === 'curve-more') this.nudgeWall('curvature', 0.15)
+    else if (action === 'nearer') this.nudgeWall('distance', -2)
+    else if (action === 'farther') this.nudgeWall('distance', 2)
+    else if (action === 'saved-prev') this.selectSaved(-1)
+    else if (action === 'saved-next') this.selectSaved(1)
+    else if (action === 'saved-load') this.loadSaved()
+    else if (action === 'leave') this.#leave()
+    this.#canvas.dataset.galleryLastAction = action
+  }
+  pick(info: PickingInfo | null | undefined) {
+    if (!this.#inside || !info?.hit) return false
+    if (this.#portal.includes(info.pickedMesh!)) { this.#leave(); return true }
+    if (info.pickedMesh !== this.#board) return false
+    const uv = info.getTextureCoordinates()
+    const action = uv ? boardActionAt(uv.x * BOARD.width, (1 - uv.y) * BOARD.height) : null
+    if (action) this.activate(action)
+    return true
+  }
+  pickRay(ray: Ray) {
+    if (!this.#inside) return false
+    return this.pick(this.#scene.pickWithRay(ray, mesh => mesh === this.#board || this.#portal.includes(mesh)))
+  }
+  /** Board centre in world metres, for the browser smoke and desktop focus. */
+  boardPoint(): Vec3 { const p = this.#board.getAbsolutePosition(); return [p.x, p.y, p.z] }
+
+  dispose() {
+    this.#releaseAll()
+    for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
+    this.#frames?.dispose()
+    for (const m of [this.floor, ...this.#static, ...this.#portal, this.#board]) m.dispose()
+    this.#boardTexture.dispose()
+    for (const m of this.#materials) m.dispose()
+    this.root.dispose()
+  }
+}

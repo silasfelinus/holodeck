@@ -123,6 +123,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let vault: VaultTabletControls | undefined
   const vaultSignature = () => JSON.stringify([vault?.snapshot() ?? null, vault?.searchDraft() ?? ''])
   let sorter: { available(): boolean; launch(): void } | undefined
+  let gallery: { inside(): boolean; go(): void } | undefined
+  let drawnGallery = false
   let look: LookId = 'original'
   // Fit and walking: this headset's own mesh corrections and walking stick,
   // read once and saved on every change (no room or account state).
@@ -603,8 +605,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Hand: ' + state.hand, 32, 330, 344, 50)
         button('Grip: ' + state.gripPlacement, 392, 330, 344, 50)
         drawnSorter = sorter?.available() === true
-        if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 64)
-        if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 64)
+        if (drawnSorter) button('Art Sorter ↗', 32, 400, artwork.available ? 344 : 704, 50)
+        if (artwork.available) button('Artwork collections', drawnSorter ? 392 : 32, 400, drawnSorter ? 344 : 704, 50)
+        drawnGallery = gallery?.inside() === true
+        button(drawnGallery ? 'Back to the hub' : 'Infinite Gallery ▸', 32, 458, 704, 46, drawnGallery)
       } else if (state.page === 'asset-transform') {
         context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
         context.fillText(state.selectedObject || 'Select a room asset', 32, 185, 704)
@@ -1058,7 +1062,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       canvas.dataset.xrTabletHolder = controller.inputSource.handedness
       canvas.dataset.xrTool = state.equipped
       if (state.equipped !== 'tablet') return
-      if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
+      if (state.page === 'comfort' && (drawnSorter !== (sorter?.available() === true) || drawnGallery !== (gallery?.inside() === true))) draw()
       if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
       if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
         vaultCheck = performance.now()
@@ -1310,6 +1314,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (characterActionEnabled(action, characters?.snapshot())) characters?.activate(action)
         }
         else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
+        else if (action === 'gallery') gallery?.go()
         else if (isMusicTabletAction(action)) music?.activate(action)
         else if (action) media?.activate(action)
         sync()
@@ -1358,6 +1363,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return state.equipped === 'tablet' && (state.page === 'steam' || state.page === 'steam-search') },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
+    connectGallery(controls: { inside(): boolean; go(): void }) { gallery = controls; sync() },
     connectArtCollections(load: (signal: AbortSignal) => Promise<ArtCollectionChoice[]>) { loadArtCollections = load },
     setArtRoom(revision: number) { if (artwork.setRoom(revision)) { closeArtwork(); sync() } },
     setObjects(ids: readonly string[]) {

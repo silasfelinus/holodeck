@@ -27,7 +27,7 @@ test('empty and undersized sets, revocation even for pinned paused frame, bounde
  const e=new GalleryTimeline([],0,3,0);assert.ok(e.snapshot().frames.every(f=>f.image===null&&f.due===null))
  const a=new GalleryTimeline(images.slice(0,1),1,3,0);a.pin(0,true,1);a.pause(true,2)
  const after=a.refresh([],3);assert.ok(after.frames.every(f=>f.image===null&&!f.pinned))
- assert.throws(()=>new GalleryTimeline(images,1,13,0));assert.throws(()=>galleryImages([{libraryId:'../x',itemId:id(1)}]))
+ assert.throws(()=>new GalleryTimeline(images,1,257,0));assert.equal(new GalleryTimeline(images,1,200,0).snapshot().frames.length,200);assert.throws(()=>galleryImages([{libraryId:'../x',itemId:id(1)}]))
  assert.throws(()=>a.tick(1))
 })
 test('catalog uses authorized paginated folder selections and rejects revision drift or denied access',async()=>{

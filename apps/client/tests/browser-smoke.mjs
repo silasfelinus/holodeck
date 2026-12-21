@@ -434,6 +434,42 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+  // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
+  // default 36-screen Wall of Wonders and a lectern board that a click works.
+  assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
+  assert.equal(await canvas.getAttribute('data-gallery-screens'), null, 'no screens are built before the first visit')
+  await page.locator('#gallery-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
+  assert.equal(await canvas.getAttribute('data-gallery-screens'), '36')
+  assert.equal(await canvas.getAttribute('data-gallery-placed'), '36')
+  assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
+  assert.equal(await page.locator('#gallery-enter').textContent(), 'Back to the hub')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.notDeepEqual(await canvas.screenshot(), initial, 'the gallery renders its own scene')
+  // The dock's open drawers sit over the lower canvas on the smoke's small viewport: fold them while in the gallery.
+  const drawers = await page.evaluate(() => [...document.querySelectorAll('details[data-drawer]')].map(d => { const was = d.open; d.open = false; return was }))
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
+  await canvas.click({ position: { x: nextX, y: nextY } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
+  // A hundred screens from the desktop panel, then back to the default.
+  await page.locator('#gallery-panel > summary').click()
+  for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
+  await page.locator('#gallery-apply-fleet').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {
+    console.log('gallery panel:', await page.locator('#gallery-status').textContent(), await page.evaluate(() => ['giant', 'midsize', 'small', 'auxiliary'].map(t => document.querySelector('#gallery-count-' + t)?.value).join('/')), 'placed', await canvas.getAttribute('data-gallery-placed'))
+    throw error
+  })
+  assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
+  for (const [tier, count] of [['midsize', '3'], ['small', '12'], ['auxiliary', '20']]) await page.locator('#gallery-count-' + tier).fill(count)
+  await page.locator('#gallery-apply-fleet').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
+  await page.locator('#gallery-panel > summary').click()
+  await page.locator('#gallery-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
+  await page.evaluate(open => document.querySelectorAll('details[data-drawer]').forEach((d, i) => { d.open = open[i] }), drawers)
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.

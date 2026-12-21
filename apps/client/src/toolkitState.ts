@@ -218,7 +218,7 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, removableRecent = false): TabletAction | null {
@@ -511,8 +511,10 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 270, 344, 50)) return 'haptics'
     if (inside(32, 330, 344, 50)) return 'tablet-hand'
     if (inside(392, 330, 344, 50)) return 'grip-placement'
-    if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 64)) return 'art-sorter'
-    if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 64)) return 'artwork'
+    if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 50)) return 'art-sorter'
+    if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 50)) return 'artwork'
+    // The Infinite Gallery (t-032): there and back from anywhere.
+    if (inside(32, 458, 704, 46)) return 'gallery'
     return null
   }
   if (inside(32, 275, 344, 68)) return 'previous'

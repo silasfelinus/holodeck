@@ -4,7 +4,8 @@ export type GalleryImage = { libraryId: string; itemId: string }
 export type GalleryFrame = { image: GalleryImage | null; due: number | null; pinned: boolean }
 export type GallerySettings = { minSeconds: number; maxSeconds: number; staticMode: boolean }
 export const MAX_GALLERY_IMAGES = 4000
-export const MAX_GALLERY_FRAMES = 12
+// Was 12 (t-032 first slice); the Infinite Gallery screen engine drives up to 200 screens.
+export const MAX_GALLERY_FRAMES = 256
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 const key = (image: GalleryImage) => image.libraryId + ':' + image.itemId
@@ -20,7 +21,7 @@ export function galleryImages(input: readonly GalleryImage[]): GalleryImage[] {
 }
 function settings(value: GallerySettings): GallerySettings {
   if (!Number.isInteger(value.minSeconds) || !Number.isInteger(value.maxSeconds) ||
-      value.minSeconds < 5 || value.maxSeconds > 3600 || value.minSeconds > value.maxSeconds ||
+      value.minSeconds < 3 || value.maxSeconds > 3600 || value.minSeconds > value.maxSeconds ||
       typeof value.staticMode !== 'boolean') throw Error('Invalid gallery dwell')
   return { ...value }
 }
