@@ -14,7 +14,10 @@ type Figure = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial
 export class CompanionFigures {
   private readonly scene: Scene
   private readonly figures = new Map<CompanionSlug, Figure>()
+  private talking: CompanionSlug | null = null
   constructor(scene: Scene) { this.scene = scene }
+  /** The sister now speaking a reply nods along; null stops her. */
+  speaking(slug: CompanionSlug | null) { this.talking = slug }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
   update(list: readonly CompanionAccount[] | null) {
     const cast = companionCast(list)
@@ -46,7 +49,8 @@ export class CompanionFigures {
       bones[2]!.setRotation(new Vector3(breath * .012, 0, 0))
       bones[6]!.setRotation(new Vector3(0, 0, .09 + breath * .018))
       bones[12]!.setRotation(new Vector3(0, 0, -.09 - breath * .018))
-      bones[4]!.setRotation(new Vector3(0, (slug === 'sabrina' ? -.075 : .075) + Math.sin(phase * .6) * .035, 0))
+      const nod = this.talking === slug ? Math.sin(phase * 6.5) * .045 : 0
+      bones[4]!.setRotation(new Vector3(nod, (slug === 'sabrina' ? -.075 : .075) + Math.sin(phase * .6) * .035, 0))
     }
     scene.registerBeforeRender(idle)
     const label = new DynamicTexture('companion-label-' + slug, { width: 512, height: 128 }, scene, true)
