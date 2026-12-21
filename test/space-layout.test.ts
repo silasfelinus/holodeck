@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HUB, HUB_BUDGET, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
 import {
-  CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
+  BAND_STAGE, BAND_WING, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
 } from '../apps/client/src/spaceLayout.ts'
 import type { WingBounds } from '../apps/client/src/spaceLayout.ts'
 import { cinemaScreenPose } from '../apps/client/src/cinemaLayout.ts'
@@ -72,9 +72,27 @@ test('the Cube World stage faces away from the hall with room for targets', () =
   assert.ok(CUBE_STAGE.depth >= 9.5, 'scenery behind the targets')
 })
 
+test('the Band Stage opens behind the spawn, clear of the other wings, with room for a band', () => {
+  assert.ok(Math.abs(BAND_WING.maxZ - (HUB.center[2] - OUTER)) < 0.001, 'Band Stage, south')
+  assert.ok(BAND_WING.maxZ + BAND_WING.wallThickness < MEDIA_WING.minZ - MEDIA_WING.wallThickness)
+  assert.ok(BAND_WING.maxX + BAND_WING.wallThickness < CUBE_WING.minX - CUBE_WING.wallThickness)
+  assert.ok((BAND_WING.maxX - BAND_WING.minX) * (BAND_WING.maxZ - BAND_WING.minZ) >= 140, 'at least 140 square metres')
+  assert.equal(HUB_SIDES['band-stage'], 4)
+  // Stage-local: walking in faces south; the walker's right is west.
+  const entry = bandStagePoint([0, 0, 0])
+  assert.ok(Math.abs(entry[2] - BAND_WING.maxZ) < 0.01 && Math.abs(entry[0]) < 0.01)
+  const ahead = bandStagePoint([0, 1, 5]), right = bandStagePoint([1, 0, 0])
+  assert.ok(ahead[2] < entry[2] - 4.99 && ahead[1] === 1)
+  assert.ok(right[0] < -0.99, 'right of the entrance is west')
+  assert.equal(BAND_STAGE.depth, 11)
+  assert.equal(spaceZone(bandStagePoint([0, 1.65, 2])), 'band-stage')
+  assert.equal(spaceZone(HUB_SPAWN.position), 'hub', 'the spawn stays in the hub')
+})
+
 for (const [name, bounds, side, spot] of [
   ['Media Room', MEDIA_WING, 0, world(MEDIA_ENTRY_POSE.position)],
   ['Cube World', CUBE_WING, 2, CUBE_STAGE.pad],
+  ['Band Stage', BAND_WING, 4, bandStagePoint([0, 1.65, 2.5])],
 ] as const) {
   test(name + ': the doorway is open and walkable, and the floors meet under it', () => {
     const yaw = side * Math.PI / 4
@@ -94,7 +112,7 @@ for (const [name, bounds, side, spot] of [
     assert.ok(floor.width >= Math.min(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ))
     // Walking through still reports the doorway; standing at the room's spot does not.
     const doorway = at(HUB.apothem - 0.5)
-    assert.equal(portalAt(doorway, hub.portals), side === 0 ? 'media-room' : 'cube-world')
+    assert.equal(portalAt(doorway, hub.portals), side === 0 ? 'media-room' : side === 2 ? 'cube-world' : 'band-stage')
     assert.equal(portalAt(spot, hub.portals), undefined)
     assert.equal(spaceZone(doorway), 'hub', 'the doorway inside the hall wall is the hub')
   })
@@ -105,11 +123,13 @@ for (const [name, bounds, side, spot] of [
     const t = bounds.wallThickness / 2
     const hubHalf = OUTER * Math.tan(Math.PI / HUB.sides)
     const along = (from: number, to: number, fn: (v: number) => void) => { for (let v = from + 0.05; v < to; v += 0.25) fn(v) }
-    if (side === 0) {
+    if (side === 0 || side === 4) {
+      // North wing: far wall at maxZ, returns at minZ; south wing the other way round.
+      const far = side === 0 ? bounds.maxZ + t : bounds.minZ - t, near = side === 0 ? bounds.minZ - t : bounds.maxZ + t
       along(bounds.minZ, bounds.maxZ, z => assert.ok(blocked(bounds.minX - t, z) && blocked(bounds.maxX + t, z), 'side walls at z ' + z))
       along(bounds.minX, bounds.maxX, x => {
-        assert.ok(blocked(x, bounds.maxZ + t), 'far wall at x ' + x)
-        if (Math.abs(x - HUB.center[0]) > hubHalf) assert.ok(blocked(x, bounds.minZ - t), 'near return at x ' + x)
+        assert.ok(blocked(x, far), 'far wall at x ' + x)
+        if (Math.abs(x - HUB.center[0]) > hubHalf) assert.ok(blocked(x, near), 'near return at x ' + x)
       })
     } else {
       along(bounds.minX, bounds.maxX, x => assert.ok(blocked(x, bounds.minZ - t) && blocked(x, bounds.maxZ + t), 'side walls at x ' + x))
@@ -128,6 +148,9 @@ test('zones: each room\'s rules start past its doorway', () => {
   assert.equal(spaceZone([CUBE_WING.minX - 0.2, 1.65, HUB.center[2]]), 'hub', 'standing in the Cube World doorway')
   assert.equal(spaceZone([CUBE_WING.minX + 0.1, 1.65, HUB.center[2]]), 'cube-world')
   assert.equal(spaceZone([CUBE_WING.maxX - 0.1, 1.65, CUBE_WING.maxZ - 0.1]), 'cube-world')
+  assert.equal(spaceZone([0, 1.65, BAND_WING.maxZ + 0.2]), 'hub', 'standing in the Band Stage doorway')
+  assert.equal(spaceZone([0, 1.65, BAND_WING.maxZ - 0.1]), 'band-stage')
+  assert.equal(spaceZone([BAND_WING.minX + 0.1, 1.65, BAND_WING.minZ + 0.1]), 'band-stage')
   assert.equal(spaceZone([HUB.center[0], 1.65, HUB.center[2]]), 'hub')
   assert.equal(spaceZone([0, 1.65, 40]), 'hub', 'anywhere else keeps the hub rules')
   for (const part of space.parts) assert.ok(part.position[1] - part.size[1] / 2 > -0.01, 'nothing below the floor')

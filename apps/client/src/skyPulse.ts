@@ -116,8 +116,10 @@ export function createSkyPulse(options: {
   /** The shared media element's spatial graph analyser, when that graph is attached. */
   roomAnalyser: () => AnalyserNode | undefined
   trims: PulseTrim[]
+  /** The Band Stage's own sound while the band plays (t-111): its analyser and clock. */
+  band?: () => { node: AnalyserNode; position: number } | null
 }) {
-  const { scene, canvas, sky, ambient, music, video, roomAnalyser, trims } = options
+  const { scene, canvas, sky, ambient, music, video, roomAnalyser, trims, band } = options
   const analyser = new PulseAnalyser()
   const guard = new FlashGuard()
   const ripples = new FloorRipples(scene)
@@ -128,17 +130,20 @@ export function createSkyPulse(options: {
   let ambientBase = ambient.intensity
   let ambientWritten = ambient.intensity
   let trimLevel = -1
-  let listening: 'music' | 'video' | null = null
+  let listening: 'music' | 'video' | 'band' | null = null
   let bpm: number | null = null
   const rippleColor = new Color3(0.6, 0.9, 1)
 
-  function pick(): { element: HTMLMediaElement; kind: 'music' | 'video'; node: AnalyserNode | undefined } | null {
+  function pick(): { position: number; kind: 'music' | 'video' | 'band'; node: AnalyserNode | undefined } | null {
     const follow = sky.resolved().follow
     if (audible(video)) {
       const kind = video.videoWidth > 0 ? 'video' : 'music'
-      if (follow[kind]) return { element: video, kind, node: roomAnalyser() ?? videoTap?.analyser() }
+      if (follow[kind]) return { position: video.currentTime, kind, node: roomAnalyser() ?? videoTap?.analyser() }
     }
-    if (audible(music) && follow.music) return { element: music, kind: 'music', node: musicTap?.analyser() }
+    if (audible(music) && follow.music) return { position: music.currentTime, kind: 'music', node: musicTap?.analyser() }
+    // The band counts as music.
+    const playing = follow.music ? band?.() : null
+    if (playing) return { position: playing.position, kind: 'band', node: playing.node }
     return null
   }
 
@@ -149,7 +154,7 @@ export function createSkyPulse(options: {
       if (!resolved.visible) return ''
       if (!resolved.reactive) return resolved.reduced ? 'Not reacting to sound: reduced effects' : 'Not reacting to sound'
       if (!listening) return 'Reacting to sound when something plays'
-      return 'Following the ' + (listening === 'video' ? 'film' : 'music') + (bpm ? ' · about ' + Math.round(bpm) + ' beats a minute' : '')
+      return 'Following the ' + (listening === 'video' ? 'film' : listening === 'band' ? 'band' : 'music') + (bpm ? ' · about ' + Math.round(bpm) + ' beats a minute' : '')
     },
     update(deltaMs: number) {
       const now = performance.now()
@@ -164,7 +169,7 @@ export function createSkyPulse(options: {
         spectrum = buffer
         sampleRate = source.node.context.sampleRate
       }
-      const position = source?.element.currentTime ?? 0
+      const position = source?.position ?? 0
       const state = analyser.update({ spectrum, sampleRate, nowMs: now, position, offsetMs: sky.settings().beatOffsetMs })
       const nextListening = spectrum ? source!.kind : null
       if (nextListening !== listening || state.bpm !== bpm) {

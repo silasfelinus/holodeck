@@ -85,6 +85,8 @@ import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
+import { BandRoom } from './bandRoom'
+import type { BandTip } from './bandRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
 import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
@@ -171,6 +173,9 @@ export async function start(onFirstFrame: () => void) {
   const floors = hub.floors
   // Cube World's studio, in the wing east of the hall.
   const cubeRoom = new CubeRoom(scene, canvas)
+  // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).
+  let bandHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
+  const bandRoom = new BandRoom(scene, canvas, (side, strength) => bandHaptic(side, strength))
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
   void placeCatalogProp(scene, new Vector3(...HUB_THRONE_SPOT))
@@ -467,6 +472,10 @@ export async function start(onFirstFrame: () => void) {
       // The Cubic Broadcasting Network studio's own violet.
       scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
       ambient.intensity = 1
+    } else if (zone === 'band-stage') {
+      // A deep stage blue.
+      scene.clearColor = new Color4(0.02, 0.035, 0.1, 1)
+      ambient.intensity = 0.9
     } else {
       scene.clearColor = new Color4(0.045, 0.075, 0.13, 1)
       ambient.intensity = 0.8
@@ -673,7 +682,8 @@ export async function start(onFirstFrame: () => void) {
   const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
-    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station] })
+    roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
+    band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
   const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
   toolkit.connectSky(skyPanel)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
@@ -1036,6 +1046,8 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
+    // In the headset the trigger press already played it; the click that follows is swallowed.
+    if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
@@ -1327,6 +1339,7 @@ export async function start(onFirstFrame: () => void) {
     if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
+    bandRoom.update(zone === 'band-stage', zone === 'hub')
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
@@ -1361,6 +1374,7 @@ export async function start(onFirstFrame: () => void) {
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()
+    bandRoom.dispose()
     cinema.dispose()
     desktop.clear()
     steam.clear()
@@ -1563,16 +1577,79 @@ export async function start(onFirstFrame: () => void) {
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
         if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
+        // Played on the trigger press (selectstart), not on its release.
+        if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
         handlePlacementPick(scene.pickWithRay(ray, mesh => floors.includes(mesh as (typeof floors)[number]) || meshes.includes(mesh)))
       }
       session.addEventListener('select', select)
+      // The Band Stage plays the moment the trigger goes down, and a held key lets go with it.
+      const bandPress = (event: XRInputSourceEvent) => {
+        if (!immersive || zone !== 'band-stage' || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+        const side = event.inputSource.handedness
+        if (!controller || (side !== 'left' && side !== 'right') || tablet.holding(controller)) return
+        // The right trigger is the sax's breath while it is in hand.
+        if (side === 'right' && bandRoom.leadActive) return
+        const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+        controller.getWorldPointerRayToRef(ray)
+        ray.length = 20
+        bandRoom.pressRay(ray, side)
+      }
+      const bandRelease = (event: XRInputSourceEvent) => {
+        const side = event.inputSource.handedness
+        if (side === 'left' || side === 'right') bandRoom.release(side)
+      }
+      session.addEventListener('selectstart', bandPress)
+      session.addEventListener('selectend', bandRelease)
+      bandHaptic = (side, strength) => {
+        if (canvas.dataset.toolHaptics !== 'true') return
+        const source = Array.from(session.inputSources).find(input => input.handedness === side)
+        const actuator = (source?.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]
+        try { void actuator?.pulse?.(Math.min(1, strength), 18) } catch { /* no rumble on this controller */ }
+      }
+      // Controller tips strike drum pads, touch keys and swipe the ukulele; a lead instrument in hand takes the right stick.
+      let bandTeleportParked = false
+      let bandPutDownHeld = false
+      const bandFrame = manager.onXRFrameObservable.add(() => {
+        const inStage = immersive && zone === 'band-stage' && session.visibilityState === 'visible'
+        if (inStage) {
+          const tips: BandTip[] = []
+          for (const controller of xr.input.controllers) {
+            const side = controller.inputSource.handedness
+            if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
+            tips.push({ side, position: controller.pointer.absolutePosition })
+          }
+          bandRoom.touch(tips)
+        }
+        const lead = inStage && bandRoom.leadActive
+        if (lead !== bandTeleportParked) {
+          bandTeleportParked = lead
+          try {
+            const features = xr.baseExperience.featuresManager
+            if (lead) features.detachFeature(WebXRFeatureName.TELEPORTATION)
+            else features.attachFeature(WebXRFeatureName.TELEPORTATION)
+          } catch { /* teleport keeps its last state */ }
+        }
+        if (!lead) { bandPutDownHeld = false; return }
+        const right = Array.from(session.inputSources).find(input => input.handedness === 'right' && input.targetRayMode === 'tracked-pointer')
+        const pad = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad : undefined
+        const a = pad?.buttons[4]?.pressed === true
+        bandRoom.leadInput({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, trigger: pad?.buttons[0]?.value ?? 0, putDown: a && !bandPutDownHeld })
+        bandPutDownHeld = a
+      })
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
         manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         manager.onXRFrameObservable.remove(gameKeysFrame)
+        manager.onXRFrameObservable.remove(bandFrame)
+        session.removeEventListener('selectstart', bandPress)
+        session.removeEventListener('selectend', bandRelease)
+        bandRoom.release('left'); bandRoom.release('right')
+        bandRoom.leadInput({ x: 0, y: 0, trigger: 0, putDown: true })
+        bandHaptic = () => {}
         steam.releaseKeys()
         desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)

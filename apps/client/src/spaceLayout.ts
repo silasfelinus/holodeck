@@ -7,7 +7,8 @@
 // joined private room keeps its own coordinates: the wing is built around the
 // place a default room's spawn, screen, jukebox and poster wall already
 // occupy, so nothing about a joined room moves. The Cube World wing stands
-// east of the hub, to the right of the spawn. Pure data, unit tested;
+// east of the hub, to the right of the spawn. The Band Stage wing stands
+// south of the hub, behind the spawn. Pure data, unit tested;
 // launchHub.ts merges these parts with the hall's own.
 import { HUB } from './launchHubLayout.ts'
 import type { HubMaterial, HubPart } from './launchHubLayout.ts'
@@ -22,6 +23,8 @@ const OUTER = HUB.apothem + HUB.wallThickness
 type Wing = { side: number; half: number; depth: number; accent: HubMaterial }
 const MEDIA: Wing = { side: 0, half: 6.5, depth: 7.6, accent: 'accent-media-room' }
 const CUBE: Wing = { side: 2, half: 6, depth: 12.7, accent: 'accent-cube-world' }
+/** Room for a whole band (owner direction 2026-12-21: "We might need more space"). */
+const BAND: Wing = { side: 4, half: 7, depth: 11, accent: 'accent-band-stage' }
 const wingYaw = (wing: Wing) => wing.side * (2 * Math.PI / HUB.sides)
 
 /** World point `radial` metres out from the hall's centre along a wing's direction, `tangent` metres to its right. */
@@ -31,7 +34,7 @@ function place(wing: Wing, radial: number, tangent: number, y: number): Vec3 {
 }
 
 export type WingBounds = { minX: number; maxX: number; minZ: number; maxZ: number; wallHeight: number; wallThickness: number }
-/** A wing's interior in Babylon world metres. Wings stand on the hall's north and east sides, so they are axis-aligned. */
+/** A wing's interior in Babylon world metres. Wings stand on the hall's north, east and south sides, so they are axis-aligned. */
 function bounds(wing: Wing): WingBounds {
   const a = place(wing, OUTER, -wing.half, 0), b = place(wing, OUTER + wing.depth, wing.half, 0)
   return {
@@ -41,6 +44,7 @@ function bounds(wing: Wing): WingBounds {
 }
 export const MEDIA_WING = bounds(MEDIA)
 export const CUBE_WING = bounds(CUBE)
+export const BAND_WING = bounds(BAND)
 
 /**
  * Where a default room's spawn stands (room-service `defaultRoomDraft`:
@@ -64,7 +68,16 @@ export function cubeStagePoint(local: Vec3): Vec3 {
   return [x, round(local[1]), z]
 }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world'
+/**
+ * The Band Stage: stage-local x is to the right of someone who walks in from
+ * the hall (west), z runs from the doorway to the far wall (south), y is up.
+ */
+export const BAND_STAGE = { yaw: round(wingYaw(BAND)), depth: BAND.depth, halfWidth: BAND.half }
+export function bandStagePoint(local: Vec3): Vec3 {
+  return place(BAND, OUTER + local[2], local[0], local[1])
+}
+
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -77,6 +90,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
+  if (z < BAND_WING.maxZ && within(BAND_WING, x, z)) return 'band-stage'
   return 'hub'
 }
 
@@ -121,12 +135,12 @@ function wingFloor(wing: Wing, name: string): WingFloor {
 }
 
 export function spaceLayout(): SpaceLayout {
-  const parts = [...wingParts(MEDIA), ...wingParts(CUBE)]
+  const parts = [...wingParts(MEDIA), ...wingParts(CUBE), ...wingParts(BAND)]
   // A low glowing band along the Media Room's far wall, as on the hall's plain wall.
   parts.push({ shape: 'box', size: [round(2 * MEDIA.half - 1), 0.08, 0.06], position: place(MEDIA, OUTER + MEDIA.depth - 0.03, 0, 1.1), material: 'glow', collision: false })
   return {
     parts,
-    floors: [wingFloor(MEDIA, 'walkable-floor-media-room'), wingFloor(CUBE, 'walkable-floor-cube-world')],
+    floors: [wingFloor(MEDIA, 'walkable-floor-media-room'), wingFloor(CUBE, 'walkable-floor-cube-world'), wingFloor(BAND, 'walkable-floor-band-stage')],
     mediaSign: { position: [0, MEDIA_ENTRY_POSE.position[1], -0.06], size: [3.4, 1.7] },
   }
 }

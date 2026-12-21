@@ -443,8 +443,18 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
-  // The Media Room's and Cube World's doorways stand open, so the hall has two membranes fewer than it has rooms.
+  // The Media Room's, Cube World's and the Band Stage's doorways stand open, so the hall has three membranes fewer than it has rooms.
   assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
+  // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
+  assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
+  await page.keyboard.down('s')
+  try {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'band-stage', undefined, { timeout: 10000 })
+  } finally {
+    await page.keyboard.up('s')
+  }
+  await page.locator('#reset').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
