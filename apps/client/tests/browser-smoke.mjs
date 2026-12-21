@@ -2096,8 +2096,20 @@ try {
   const quest3Height = async height => quest3Page.waitForFunction(y => Math.abs(Number(document.querySelector('#world')?.dataset.xrPoseY) - y) < 0.05, height, { timeout: 10000 })
     .catch(async () => assert.fail('Headset at ' + await quest3Pose() + ', expected a height of ' + height))
   await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'floating-dreamscape'; select.dispatchEvent(new Event('change')) })
-  await quest3Click('#gallery-enter')
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36' && document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 20000 })
+  // A small fleet: software rendering draws every screen for both eyes, and the unit suite covers the full ones.
+  await quest3Page.evaluate(() => {
+    for (const [tier, count] of [['midsize', '1'], ['small', '1'], ['auxiliary', '1']]) document.querySelector('#gallery-count-' + tier).value = count
+    document.querySelector('#gallery-apply-fleet').click()
+  })
+  // The way in is the gate in the hub hall (owner direction 2026-12-21): step up to it and the gallery opens, still in VR.
+  await quest3Page.evaluate(([gateX, gateZ]) => {
+    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
+    position.x += gateX - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - gateZ
+  }, [HUB.center[0] + Math.sin(-Math.PI / 8) * 6.5, HUB.center[2] + Math.cos(Math.PI / 8) * 6.5])
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '4' && document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('The gate did not open in the headset at ' + await quest3Pose() + ', placed ' + await quest3World.getAttribute('data-gallery-placed')))
+  assert.equal(await quest3World.getAttribute('data-hub-destination'), 'infinite-gallery')
+  assert.equal(await quest3Page.locator('#enter').textContent(), 'Exit VR')
   await quest3Height(eyes)
   const still = await quest3Pose()
   await quest3Page.evaluate(async () => {
@@ -2115,22 +2127,7 @@ try {
   await quest3Click('#gallery-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
-  // Inside the headset the way in is the gate in the hall: step up to it and the gallery opens, still in VR.
-  const gateStep = await quest3Page.evaluate(([gateX, gateZ]) => {
-    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
-    const step = [gateX - Number(d.xrPoseX), Number(d.xrPoseZ) - gateZ]
-    position.x += step[0]; position.z += step[1]
-    return step
-  }, [HUB.center[0] + Math.sin(-Math.PI / 8) * 6.5, HUB.center[2] + Math.cos(Math.PI / 8) * 6.5])
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
-    .catch(async () => assert.fail('The gate did not open in the headset at ' + await quest3Pose()))
-  assert.equal(await quest3World.getAttribute('data-hub-destination'), 'infinite-gallery')
-  assert.equal(await quest3Page.locator('#enter').textContent(), 'Exit VR')
-  await quest3Click('#gallery-enter')
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
-  await quest3Height(eyes)
-  console.log('PASS emulated Quest 3 enters the Infinite Gallery through its gate in the hub hall, gate step ' + gateStep)
-  console.log('PASS emulated Quest 3 stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
+  console.log('PASS emulated Quest 3 enters by the hub gate, stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
   assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')
