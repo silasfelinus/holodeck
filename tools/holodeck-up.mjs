@@ -6,6 +6,8 @@
 //   (optional) add  --desktop on  to switch the virtual PC desktop on,  --desktop off  to switch it off
 //   (optional) add  --steam on  to list and start your Steam games from inside Holodeck (needs --desktop on)
 //   (optional) add  --vault D:\holodeck-work  to list your Unreal vault packs on the tablet (Objects > Assets > Unreal vault),  --vault off  to hide it
+//   (optional) add  --import on  with --vault to run the vault converter under pm2 (holodeck-import), so Import on the tablet converts packs
+//              (--unreal-editor and --vault-delivery change its UnrealEditor-Cmd.exe and private delivery folder)
 //
 // "up" needs no credentials. It gets this machine's own Tailscale HTTPS
 // certificate, installs dependencies if missing, and runs the room service
@@ -30,14 +32,14 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const KR = 'https://kindrobots.org'
 
 export function parseUp(argv) {
-  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined, desktop: undefined, ffmpeg: undefined, steam: undefined, 'steam-dir': undefined, vault: undefined }
+  const options = { command: 'up', media: undefined, rooms: undefined, port: 8787, 'client-port': 5173, 'public-host': undefined, desktop: undefined, ffmpeg: undefined, steam: undefined, 'steam-dir': undefined, vault: undefined, import: undefined, 'unreal-editor': undefined, 'vault-delivery': undefined }
   const rest = [...argv]
   if (rest[0] === 'room' || rest[0] === 'up') options.command = rest.shift()
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i], value = rest[i + 1]
-    if (!['--media', '--rooms', '--port', '--client-port', '--public-host', '--desktop', '--ffmpeg', '--steam', '--steam-dir', '--vault'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
+    if (!['--media', '--rooms', '--port', '--client-port', '--public-host', '--desktop', '--ffmpeg', '--steam', '--steam-dir', '--vault', '--import', '--unreal-editor', '--vault-delivery'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     if (flag === '--public-host') { (options['public-host'] ??= []).push(value.trim().toLowerCase()); continue }
-    options[flag.slice(2)] = flag.endsWith('port') ? Number(value) : value
+    options[flag.slice(2)] = flag === '--port' || flag === '--client-port' ? Number(value) : value
   }
   if (options['public-host']) options['public-host'] = publicHosts(options['public-host'])
   if (!options.media || !isAbsolute(options.media)) throw new Error('--media must be the absolute folder media-provision wrote (e.g. D:\\holodeck-media)')
@@ -49,6 +51,9 @@ export function parseUp(argv) {
   if (options.steam !== undefined && !['on', 'off'].includes(options.steam)) throw new Error('--steam must be on or off')
   if (options['steam-dir'] !== undefined && !/^[A-Za-z]:\\/.test(options['steam-dir'])) throw new Error('--steam-dir must be the full path of your Steam folder (e.g. C:\\Program Files (x86)\\Steam)')
   if (options.vault !== undefined && options.vault !== 'off' && !/^([A-Za-z]:\\|\/)/.test(options.vault)) throw new Error('--vault must be the full path of the vault workspace (e.g. D:\\holodeck-work) or off')
+  if (options.import !== undefined && !['on', 'off'].includes(options.import)) throw new Error('--import must be on or off')
+  for (const name of ['unreal-editor', 'vault-delivery'])
+    if (options[name] !== undefined && !/^([A-Za-z]:\\|\\\\|\/)/.test(options[name])) throw new Error('--' + name + ' must be a full path')
   if (options.ffmpeg !== undefined && !isAbsolute(options.ffmpeg)) throw new Error('--ffmpeg must be the full path of ffmpeg (e.g. C:\\ffmpeg\\bin\\ffmpeg.exe)')
   return options
 }
@@ -84,7 +89,7 @@ function clientEnv(name, port, hosts) {
 }
 
 /** pm2 file for the room service and the client. Paths only, no secrets. */
-export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', steam = false, steamDir = '', vault = '', clientBuild }) {
+export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', steam = false, steamDir = '', vault = '', converter = undefined, clientBuild }) {
   const text = value => JSON.stringify(value)
   const tls = { HOLODECK_TLS_KEY: key, HOLODECK_TLS_CERT: cert }
   const origins = ['https://' + name + ':' + clientPort, ...publicHosts.map(host => 'https://' + host)]
@@ -101,6 +106,10 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
         ...(vault ? { HOLODECK_VAULT_WORKSPACE: vault } : {}) } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
       cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media') } },
+    // Vault converter: drains the tablet's Import requests. Arguments go in a list,
+    // so no shell or pm2 command line ever parses them.
+    ...(vault && converter ? [{ name: 'holodeck-import', script: join(repo, 'tools', 'unreal-vault.mjs'), cwd: repo, interpreter: node, windowsHide: true,
+      args: ['watch', 'latest', vault, converter.editor, converter.ledger, converter.delivery] }] : []),
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
 }
@@ -194,6 +203,14 @@ async function up(options) {
   // The vault list stays as it was last set.
   const vault = options.vault === 'off' ? '' : options.vault ?? (typeof previous.vault === 'string' ? previous.vault : '')
   if (vault && !existsSync(vault)) throw new Error('No vault workspace at ' + vault + ' (the folder tools/asset-intake.mjs scan wrote into)')
+  // The vault converter stays as it was last set too, and needs the vault.
+  const importOn = options.import ? options.import === 'on' : previous.import === true
+  if (importOn && !vault) throw new Error('The vault converter works on the vault workspace; add  --vault D:\\holodeck-work  (or run with  --import off )')
+  const editor = options['unreal-editor'] ?? (typeof previous.unrealEditor === 'string' ? previous.unrealEditor : 'E:\\Games\\UE_5.7\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe')
+  const delivery = options['vault-delivery'] ?? (typeof previous.vaultDelivery === 'string' ? previous.vaultDelivery : 'Z:\\kindrobots\\unreal-private')
+  const converter = importOn ? { editor, ledger: join(vault, 'fab-entitlements.json'), delivery } : undefined
+  if (converter && !existsSync(converter.editor)) throw new Error('No Unreal editor at ' + converter.editor + '; give its UnrealEditor-Cmd.exe with  --unreal-editor')
+  if (converter && !existsSync(converter.ledger)) throw new Error('No licence ledger at ' + converter.ledger + ' (tools/fab-ledger.mjs writes it)')
   // Build into a fresh directory: the current process can keep serving its
   // unchanged assets if compilation fails or while this release is prepared.
   const clientBuild = join(options.media, 'client-builds', randomUUID())
@@ -205,7 +222,7 @@ async function up(options) {
     throw new Error('Client build failed; the running client was not restarted:\n' + built.out.trim().split('\n').slice(-12).join('\n'))
   const file = join(options.media, 'holodeck.config.cjs')
   await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
-    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, clientBuild }))
+    rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, converter, clientBuild }))
   const started = run('pm2', ['startOrRestart', file, '--update-env'])
   if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
   run('pm2', ['save'])
@@ -216,7 +233,7 @@ async function up(options) {
     await new Promise(done => setTimeout(done, 2000))
     healthy = await fetch(room + '/health', { signal: AbortSignal.timeout(4000) }).then(res => res.ok, () => false)
   }
-  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg, steam: steamOn, steamDir, vault }, null, 2) + '\n')
+  await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg, steam: steamOn, steamDir, vault, import: importOn, unrealEditor: editor, vaultDelivery: delivery }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
     console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
@@ -232,6 +249,8 @@ async function up(options) {
   console.log(desktopOn ? 'Virtual desktop: ON, at ' + [client, ...hosts.map(host => 'https://' + host)].join(' and ') + ' for Kind Robots admins. Switch it off with  --desktop off' : 'Virtual desktop: off  (switch it on with  --desktop on)')
   console.log(steamOn ? 'Steam library: ON. Your installed games are on the tablet under Desktop > Steam games. Switch it off with  --steam off' : 'Steam library: off  (switch it on with  --steam on )')
   console.log(vault ? 'Unreal vault: ON. Packs not imported yet are on the tablet under Objects > Assets > Unreal vault. Hide it with  --vault off' : 'Unreal vault: off  (show it on the tablet with  --vault D:\\holodeck-work )')
+  if (vault) console.log(importOn ? 'Vault converter: ON (pm2 holodeck-import). Import on the tablet converts packs when the GPU is free. Stop it with  --import off  then  pm2 delete holodeck-import'
+    : 'Vault converter: off  (run it with  --import on  so Import on the tablet converts packs)')
   console.log('Open the client, expand "Join a room" and sign in with your Kind Robots username and password.')
   console.log('The device stays signed in and rejoins your room; the first admin sign-in makes one if you have none.')
 }

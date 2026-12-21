@@ -133,3 +133,23 @@ test('--vault names the vault workspace for the tablet list, and off hides it', 
     assert.equal((await load('vault.cjs', { vault: 'D:\\holodeck-work' })).HOLODECK_VAULT_WORKSPACE, 'D:\\holodeck-work')
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
+
+test('--import on puts the vault converter in the pm2 file with its arguments as a list', async () => {
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--import', 'on']).import, 'on')
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--import', 'yes']), /on or off/)
+  assert.throws(() => parseUp(['--media', join('/srv', 'm'), '--unreal-editor', 'UnrealEditor-Cmd.exe']), /full path/)
+  assert.equal(parseUp(['--media', join('/srv', 'm'), '--vault-delivery', 'Z:\\kindrobots\\unreal-private'])['vault-delivery'], 'Z:\\kindrobots\\unreal-private')
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-import-'))
+  try {
+    const settings = { node: 'C:\\node\\node.exe', name: 'pc.tail1.ts.net', ip: '100.70.1.2', port: 8787, clientPort: 5173, clientBuild: 'built-client',
+      rooms: 'D:\\holodeck-rooms', media: 'D:\\holodeck-media', key: 'D:\\k', cert: 'D:\\c' }
+    const load = async (name, extra) => { const file = join(scratch, name); await writeFile(file, ecosystem({ ...settings, ...extra })); return createRequire(import.meta.url)(file).apps }
+    const converter = { editor: 'E:\\UE\\UnrealEditor-Cmd.exe', ledger: 'D:\\holodeck-work\\fab-entitlements.json', delivery: 'Z:\\kindrobots\\unreal-private' }
+    assert.equal((await load('vault-only.cjs', { vault: 'D:\\holodeck-work' })).length, 2)
+    assert.equal((await load('no-vault.cjs', { converter })).length, 2, 'no converter without the vault')
+    const apps = await load('import.cjs', { vault: 'D:\\holodeck-work', converter })
+    const worker = apps.find(app => app.name === 'holodeck-import')
+    assert.ok(worker.script.endsWith(join('tools', 'unreal-vault.mjs')))
+    assert.deepEqual(worker.args, ['watch', 'latest', 'D:\\holodeck-work', converter.editor, converter.ledger, converter.delivery])
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})

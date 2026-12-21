@@ -29,30 +29,30 @@ host metadata, not a public catalog.
 
 ## One-time host setup
 
-Run once on Ferngrotto from the existing Holodeck checkout, using the existing
-PM2 installation and actual private paths from the working vault command:
+Let holodeck-up run the converter beside the room service, from the existing
+Holodeck checkout on Ferngrotto:
 
 ```powershell
-cd D:\code\holodeck
-git pull
-pm2 start tools/unreal-vault.mjs --name holodeck-import --interpreter node --args "watch latest D:\holodeck-work E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe D:\holodeck-work\fab-entitlements.json Z:\kindrobots\unreal-private"
-pm2 save
-pm2 logs holodeck-import --lines 5 --nostream
+node tools/holodeck-up.mjs --media D:\holodeck-media --desktop on --steam on --vault D:\holodeck-work --import on
 ```
 
-Pass the arguments with `--args "..."`, not after a bare `--`: Windows
-PowerShell drops a bare `--` before pm2 sees it, so pm2 reads `watch` as a
-second script ("Script not found: ...\watch") and starts holodeck-import with
-no arguments. If that happened, `pm2 delete holodeck-import` first. `latest`
-follows the newest inventory scan. An idle queue logs `"status":"idle"`; an
-unreachable delivery folder logs `"status":"waiting"` with the reason and is
-retried every minute without costing any pack an attempt.
+It adds `holodeck-import` (`unreal-vault.mjs watch latest ...`) to the pm2
+file it already writes for the room service and client, with its arguments
+in a list, so no shell or pm2 command line parses them. Defaults: the editor
+`E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe`, the ledger
+`fab-entitlements.json` in the vault workspace and the delivery folder
+`Z:\kindrobots\unreal-private`; change them with `--unreal-editor` and
+`--vault-delivery`. All of it is remembered on later runs; `--import off`
+leaves it out (then `pm2 delete holodeck-import`).
 
-The example inventory, editor and delivery path must match the existing host
-configuration. Start in the ordinary signed-in Windows session that already
-has access to Alexandria. Existing PM2 startup/resurrection handles restarts.
-Do not install a second converter. If the lock has ambiguous ownership (for
-example a crash before writing the owner record), it intentionally fails
+Do not start it by hand with `pm2 start ... -- watch ...` in PowerShell:
+PowerShell drops the bare `--`, so pm2 reads `watch` as a second script
+("Script not found: ...\watch"), and pm2 has no `--args` command-line option.
+An idle queue logs `"status":"idle"`; an unreachable delivery folder logs
+`"status":"waiting"` with the reason and is retried every minute without
+costing any pack an attempt. Start in the ordinary signed-in Windows session
+that already has access to Alexandria. If the lock has ambiguous ownership
+(for example a crash before writing the owner record), it intentionally fails
 closed until the host operator verifies no converter is running.
 
 ## On the tablet: packs not imported yet
