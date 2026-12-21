@@ -468,6 +468,9 @@ try {
   assert.equal(await page.locator('#gallery-enter').textContent(), 'Back to the hub')
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.notDeepEqual(await canvas.screenshot(), initial, 'the gallery renders its own scene')
+  // The dock's open drawers sit over the lower canvas on the smoke's small viewport: fold them while in the gallery.
+  const drawers = await page.evaluate(() => [...document.querySelectorAll('details[data-drawer]')].map(d => { const was = d.open; d.open = false; return was }))
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
@@ -484,6 +487,7 @@ try {
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
+  await page.evaluate(open => document.querySelectorAll('details[data-drawer]').forEach((d, i) => { d.open = open[i] }), drawers)
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
