@@ -1,3 +1,4 @@
+import { guestMediaHost } from './guest-media-host.mjs'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -82,7 +83,11 @@ export default defineConfig({
     __HOLODECK_COMMIT__: JSON.stringify(started),
     __HOLODECK_PUBLIC_HOSTS__: JSON.stringify(HOLODECK_ROOM_PROXY ? publicHosts : []),
   },
-  plugins: [buildStamp()],
+  plugins: [buildStamp(), {
+    name: 'holodeck-guest-media',
+    configureServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
+    configurePreviewServer(server) { server.middlewares.use(guestMediaHost(process.env.HOLODECK_GUEST_MEDIA_DIR)) },
+  }],
   server: {
     ...secure,
     ...(allowedHosts.length ? { allowedHosts } : {}),

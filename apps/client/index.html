@@ -16,7 +16,8 @@
         </div>
         <div class="header-actions">
           <button id="wardrobe-open" disabled class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
-          <button id="media-browser-open" class="media-launch" type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
+          <button id="guest-media-open" class="media-launch" type="button" aria-controls="guest-media">Browse Media</button>
+          <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
         </div>
       </header>
@@ -75,6 +76,30 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <dialog id="guest-media" aria-labelledby="guest-media-title">
+          <header class="guest-media__head">
+            <div><h2 id="guest-media-title">Media Room</h2><p>Browse the shelves. Public art and Classic Shuffle are free to play.</p></div>
+            <button id="guest-media-close" type="button" aria-label="Close Media Room">✕</button>
+          </header>
+          <div class="guest-media__actions">
+            <button id="guest-media-shuffle" type="button" disabled>▶ Classic Shuffle</button>
+            <button id="guest-media-stop" type="button" hidden>Stop</button>
+            <button id="guest-media-signin" type="button">Family sign-in</button>
+          </div>
+          <p id="guest-media-status" role="status"></p>
+          <video id="guest-media-film" controls playsinline preload="metadata" hidden></video>
+          <img id="guest-media-art" alt="" hidden>
+          <details id="guest-media-rights" hidden><summary>About this edition</summary><a id="guest-media-source" target="_blank" rel="noopener noreferrer">Rights source</a></details>
+          <div class="guest-media__actions">
+            <select id="guest-media-shelves" aria-label="Shelf"></select>
+            <input id="guest-media-search" type="search" maxlength="100" placeholder="Find a title" aria-label="Find a title">
+          </div>
+          <ul id="guest-media-grid"></ul>
+          <div class="guest-media__actions">
+            <button id="guest-media-prev" type="button" disabled>Previous page</button>
+            <button id="guest-media-next" type="button" disabled>Next page</button>
+          </div>
+        </dialog>
         <section id="media-browser" class="media-browser" hidden aria-label="Holodeck Media library">
           <header class="media-browser__top">
             <p class="media-browser__brand">HOLODECK <span>MEDIA</span></p>
