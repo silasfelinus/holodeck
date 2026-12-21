@@ -1,9 +1,10 @@
 // Strict mirror of Kind Robots' public-safe v1 procedural appearance.
 // Only these fields may cross the room boundary; account/revision metadata stays private.
+import { parseHeadFeatures, type HeadFeatures } from './head-features.ts'
 import { parseStarterPieces, type StarterPieces } from './starter-costume.ts'
 
 export type PlayerAppearance = {
-  body: 'default'; skin: string; hair: string; outfit: string; gloves: string; pieces?: StarterPieces
+  body: 'default'; skin: string; hair: string; outfit: string; gloves: string; pieces?: StarterPieces; head?: HeadFeatures
 }
 function exact(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -18,11 +19,13 @@ function color(value: unknown): string {
 export function parsePlayerAppearance(value: unknown): PlayerAppearance {
   const keys = ['body', 'skin', 'hair', 'outfit', 'gloves']
   if (value && typeof value === 'object' && Object.hasOwn(value, 'pieces')) keys.push('pieces')
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'head')) keys.push('head')
   const row = exact(value, keys)
   if (row.body !== 'default') throw Error('Unsupported player body')
   return { body: 'default', skin: color(row.skin), hair: color(row.hair),
     outfit: color(row.outfit), gloves: color(row.gloves),
-    ...(Object.hasOwn(row, 'pieces') ? { pieces: parseStarterPieces(row.pieces) } : {}) }
+    ...(Object.hasOwn(row, 'pieces') ? { pieces: parseStarterPieces(row.pieces) } : {}),
+    ...(Object.hasOwn(row, 'head') ? { head: parseHeadFeatures(row.head) } : {}) }
 }
 // Account-only receipt and update. Neither revision nor reset instruction
 // belongs in presence; only parseAccountAppearance's projection is public.
@@ -45,8 +48,7 @@ export function parseAvatarUpdate(value: unknown): AvatarUpdate {
   return { baseRevision, appearance: row.appearance === null ? null : parsePlayerAppearance(row.appearance) }
 }
 export function parseAccountAppearance(value: unknown): PlayerAppearance {
-  const appearance = parseAvatarAccount(value).appearance
-  // Peer player bodies are still the palette-only fallback.
-  const { body, skin, hair, outfit, gloves } = appearance
-  return { body, skin, hair, outfit, gloves }
+  // The strict parser allows only public-safe colors and built-in costume IDs.
+  // Account identity and revision never travel with room presence.
+  return parseAvatarAccount(value).appearance
 }

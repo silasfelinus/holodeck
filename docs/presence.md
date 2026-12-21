@@ -29,12 +29,14 @@ stale interaction leases following a committed move.
 
 After verifying room access, the room service reads the joining account's fixed
 Kind Robots `/api/users/me/holodeck-avatar` endpoint with its existing human
-credential. Only the strictly validated v1 body and four color fields are kept
+credential. Only the strictly validated v1 body, four color fields and optional allowlisted starter costume slots are kept
 in the ephemeral ticket/session and sent beside that peer's pose. No account ID,
 profile revision, URLs, private fields or client-supplied appearance is published.
-The client colors its existing head/controller proxy and adds a simple hair cap
-and outfit collar; unavailable or invalid account data retains generic proxies.
-Materials and child meshes are disposed on departure or style replacement.
+The client uses the same skinned costume rig as the owner’s dressing mirror and
+companions for valid account appearances. Unavailable/invalid data retains generic
+proxies. Tracked controller markers remain separate from resting rig hands; full
+arm tracking is not implemented. The rig and its materials are disposed on departure
+or style replacement.
 After successful heartbeat authorization the service refreshes subscribed
 players' own appearances at most once every 30 seconds per session (four
 concurrent background reads maximum); network failure or malformed receipts
@@ -42,3 +44,15 @@ return to generic proxies. Updates preserve the same peer ID and pose, and
 late responses cannot affect a disconnected session. The client changes only
 local visual resources. Rejoin also reloads. No real wardrobe meshes, editor,
 or mirror yet. No profile is written by Holodeck. No production or physical headset verification.
+
+## Arms that reach for hands
+
+Owner feedback 2026-12-21: a rig body's arms hung at its sides. A remote
+player's rig now bends both arms so each wrist meets that player's tracked
+controller (the glove's wrist, as the glove sits on a held controller by
+default), with the elbow folding down, out and back (`armReach.ts`,
+`rigReach.ts`). An arm whose hand is not tracked, or a desktop player, rests
+at the side as before. The same reach drives your own reflection in the
+dressing mirror (see [dressing-mirror.md](dressing-mirror.md)). Pure tests
+cover the reach and that the bone turns really place the wrist; how it looks
+on a headset is unverified.

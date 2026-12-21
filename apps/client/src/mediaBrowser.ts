@@ -876,7 +876,7 @@ export class MediaBrowser {
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
     this.pendingLibrary = library
-    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0)
+    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0, name)
     if (play !== this.playEpoch) return
     this.pendingLibrary = undefined
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }

@@ -321,6 +321,10 @@ every library. The tool refuses otherwise.
 - A library over 250,000 files and folders reports "could not be indexed".
   Split it with `--only` or narrower folders.
 
+## 3D and 180°/360° video
+
+Side by side and top and bottom 3D, and 180°/360° video, play from the same libraries; see [3D and 180°/360° video](stereo-video.md).
+
 ## Subtitles
 
 A video's sidecar subtitle files show up as a **CC** button in the

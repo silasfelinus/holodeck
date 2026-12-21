@@ -117,6 +117,7 @@ try {
   const ROOM = '13d1ce24-2894-4fb7-a527-858a63c613fc'
   const roomRoot = join(scratch, 'rooms')
   let viewerSkin = '#abcdef'
+  let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const walkAnswers = [], walkStages = []
@@ -161,7 +162,7 @@ try {
     async playerAppearance(bearer) {
       if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
       return { body: 'default', skin: viewerSkin,
-        hair: '#654321', outfit: '#347b81', gloves: '#263746' }
+        hair: '#654321', outfit: '#347b81', gloves: '#263746', ...(viewerPieces ? { pieces: viewerPieces } : {}) }
     },
   }
   const mediaRoot = join(scratch, 'media')
@@ -763,6 +764,10 @@ try {
     await client.waitForFunction(() => document.querySelector('#world')?.dataset.remotePlayers === '1')
   }
   for (const client of [page, xrPage]) await client.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
+  viewerPieces = { top: 'tailcoat', bottom: 'skirt', footwear: 'boots', headwear: 'top-hat' }
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.remoteHats === '1')
+  viewerPieces = { ...viewerPieces, headwear: 'none' }
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.remoteHats === '0')
   const beforeStyle = Number(await page.locator('#world').getAttribute('data-avatar-style-updates'))
   viewerSkin = '#fedcba'
   await page.waitForFunction(before => Number(document.querySelector('#world')?.dataset.avatarStyleUpdates) > before, beforeStyle)
@@ -773,7 +778,7 @@ try {
   viewerSkin = '#abcdef'
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
   console.log('PASS live account avatar refresh, generic fallback and recovery without reconnect')
-  console.log('PASS desktop and Quest clients see each other and styled procedural proxies in the same room')
+  console.log('PASS desktop and Quest clients see each other and shared costume rigs in the same room')
   await page.locator('.shared-media-panel summary').click()
   await xrPage.locator('.shared-media-panel summary').click()
   await page.locator('#shared-media-item').selectOption(track)

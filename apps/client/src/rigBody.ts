@@ -8,19 +8,11 @@ import { buildCompanionMesh, companionJoints } from './companionMesh.ts'
 import type { Channel } from './companionMesh.ts'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
 
-export type RigKind = 'serendipity' | 'sabrina' | 'player'
+import { rigPalette, type RigKind } from './rigPalette.ts'
+export { rigPalette, type RigKind } from './rigPalette.ts'
 /** Eye height of the rig in metres (the eye ovals in companionMesh). */
 export const RIG_EYES = 1.704
 export const RIG_HEAD = 4
-
-export function rigPalette(kind: RigKind, look: PlayerAppearance): Record<Channel, string> {
-  return {
-    skin: look.skin, hair: look.hair, outfit: look.outfit, gloves: look.gloves,
-    accent: kind === 'sabrina' ? '#e8bf79' : kind === 'serendipity' ? '#49dbc8' : '#d8c49a',
-    white: '#f6eee5', dark: '#25222e', lip: kind === 'sabrina' ? '#a72e46' : '#a96567',
-    bottom: '#25222e', footwear: look.gloves, headwear: look.outfit,
-  }
-}
 
 export type RigBody = { root: TransformNode; meshes: Mesh[]; materials: StandardMaterial[]; skeleton: Skeleton; bones: Bone[]; dispose(): void }
 
@@ -36,7 +28,7 @@ export function buildRigBody(scene: Scene, name: string, kind: RigKind, look: Pl
     bones.push(new Bone(joint.name, skeleton, parent, Matrix.Translation(local.x, local.y, local.z)))
   }
   const meshes: Mesh[] = [], materials: StandardMaterial[] = []
-  for (const [channel, geometry] of Object.entries(buildCompanionMesh(kind, look.pieces))) {
+  for (const [channel, geometry] of Object.entries(buildCompanionMesh(kind, look.pieces, look.head))) {
     if (!geometry.positions.length) continue
     const material = new StandardMaterial(name + '-' + channel, scene)
     material.diffuseColor = Color3.FromHexString(palette[channel as Channel])
