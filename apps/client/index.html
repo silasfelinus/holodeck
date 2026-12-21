@@ -398,13 +398,15 @@
       <div class="wardrobe__body">
         <div class="wardrobe__portrait">
           <canvas id="wardrobe-preview" width="360" height="360" role="img" aria-label="Full-body costume preview"></canvas>
-          <button id="wardrobe-rotate" type="button">Rotate preview</button>
+          <div><button id="wardrobe-rotate" type="button">Rotate preview</button> <button id="wardrobe-zoom" type="button">Zoom face</button></div>
           <strong id="wardrobe-scope"></strong>
         </div>
         <div class="wardrobe__options">
           <h3>Start with a look</h3>
           <div id="wardrobe-presets" class="wardrobe__presets" aria-label="Avatar presets"></div>
           <div id="wardrobe-pieces" class="wardrobe__presets" aria-label="Costume pieces"></div>
+          <h3>Hair and face</h3>
+          <div id="wardrobe-head" class="wardrobe__colors" aria-label="Head features"></div>
           <h3>Make it your own</h3>
           <div class="wardrobe__colors">
             <label>Skin <input id="wardrobe-skin" type="color" /></label>

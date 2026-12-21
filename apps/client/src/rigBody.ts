@@ -28,7 +28,7 @@ export function buildRigBody(scene: Scene, name: string, kind: RigKind, look: Pl
     bones.push(new Bone(joint.name, skeleton, parent, Matrix.Translation(local.x, local.y, local.z)))
   }
   const meshes: Mesh[] = [], materials: StandardMaterial[] = []
-  for (const [channel, geometry] of Object.entries(buildCompanionMesh(kind, look.pieces))) {
+  for (const [channel, geometry] of Object.entries(buildCompanionMesh(kind, look.pieces, look.head))) {
     if (!geometry.positions.length) continue
     const material = new StandardMaterial(name + '-' + channel, scene)
     material.diffuseColor = Color3.FromHexString(palette[channel as Channel])

@@ -1,5 +1,6 @@
 import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
+import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
@@ -37,7 +38,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -295,7 +296,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
     if (inside(32, 455, 272, 38)) return 'avatar-subject'
-    if (inside(322, 465, 410, 38)) return 'avatar-pieces'
+    if (inside(322, 465, 196, 38)) return 'avatar-pieces'
+    if (inside(536, 465, 196, 38)) return 'avatar-head'
+    return null
+  }
+  if (page === 'avatar-head') {
+    const slots = Object.keys(HEAD_FEATURES) as HeadSlot[]
+    for (const [i, slot] of slots.entries()) {
+      if (inside(i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48)) return `avatar-head-${slot}`
+    }
+    if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 455, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 455, 224, 48)) return 'avatar-save'
     return null
   }
   if (page === 'avatar-pieces') {
