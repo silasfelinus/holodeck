@@ -58,6 +58,14 @@ teleports you between rooms, and nothing closes the page or the VR session.
   stays plain. Destinations, clockwise from straight ahead:
   Media Room, Arcade Hall, Cube World, Space Couch, (spawn wall), Tarot Room,
   Hub Styles, Kind Robots World. The last five are not built; their signs say so.
+- **The Infinite Gallery's gate** (owner direction 2026-12-21) stands free in the
+  hall between the Media Room and Kind Robots World routes, in place of one
+  planter, because all eight walls are taken. It opens like any doorway, moves
+  the visitor to the gallery's own space, and returns them in front of it
+  (`HUB_GATE`, `hubGateReturn`). Its frame uses the hall's glow and its sign and
+  picture are one texture, so the hall stays at its 40 draw-call budget. The
+  dressing mirror stands 0.4 m further left so it does not hide the gate from
+  the spawn. A new destination needs its way in here, inside the hall.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).

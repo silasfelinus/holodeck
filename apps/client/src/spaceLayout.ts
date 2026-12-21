@@ -80,8 +80,9 @@ export function bandStagePoint(local: Vec3): Vec3 {
 /**
  * The Infinite Gallery (t-032, owner roadmap 2026-12-21): a separate
  * destination rather than a wing, because every wall of the hall already has
- * a doorway. It stands far to the west on its own open floor; the tablet,
- * the flat page's dock and its own lectern move visitors there and back.
+ * a doorway. It stands far to the west on its own open floor; the gate in the
+ * hall (HUB_GATE) leads there, and the tablet, the flat page's dock and its
+ * own lectern move visitors there and back.
  * Gallery-local x is to the right of a visitor facing the wall, z toward the
  * wall (north), y up; the viewing spot is the local origin.
  */

@@ -9,8 +9,16 @@ come.
 
 ## Getting there
 
-All eight walls of the hall already have a doorway, so the gallery stands on
-its own open floor far to the west. Three ways in and out:
+**From inside the hub** (owner direction 2026-12-21: "Link should be inside the
+holodeck hub, not only reachable outside for testing"): a lit gate stands in
+the hall, ahead of the spawn and left of the Media Room doorway. Walk into it,
+click it from within 6 m, or point a controller at it and pull the trigger, on
+the flat page and in the headset. Leaving puts you back in the hall in front of
+the gate. Every wall of the hall already has a doorway, so the gate is
+free-standing and the gallery itself is on its own open floor far to the west:
+stepping through moves you there at once, without closing the page or ending VR.
+
+There are also shortcuts, and ways back:
 
 - **Flat page:** the **Infinite Gallery** button in the dock (it reads
   **Back to the hub** while you are there).
@@ -19,7 +27,7 @@ its own open floor far to the west. Three ways in and out:
 - **In the gallery:** the glowing arch behind the arrival spot, or **Back to the
   hub** on the lectern board.
 
-A hub doorway, shared sessions and teleport destinations are Phase 6.
+Shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
