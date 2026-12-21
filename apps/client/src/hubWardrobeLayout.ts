@@ -41,22 +41,35 @@ export function mirrorRefresh(head: Vec3, forward: Vec3, face = WARDROBE_MIRROR.
 }
 
 /**
- * The glass shows a picture of the room taken from the glass itself, looking
- * out at you, flipped left to right so it reads like a mirror (owner
- * direction 2026-12-21: "not acting like a mirror acts, but acting like a
- * mirror looks"). The camera never moves with your head, so nothing in the
- * glass can swim or wobble. A vertical field of view of about 54 degrees
- * shows a person standing a metre or two away from head to knee.
+ * One eye's view into the dressing mirror, the way VR mirrors are usually
+ * drawn (owner direction 2026-12-21: "Isn't there a common process for vr
+ * mirrors?"): a camera at that eye's reflection behind the glass, facing back
+ * into the room (Babylon yaw pi), with an off-centre frustum whose edges are
+ * exactly the glass and whose near plane is the glass. Drawn into its own
+ * texture and laid on the glass with plain texture coordinates (the glass
+ * mesh mirrored in x), it shows that eye precisely what a mirror would, with
+ * nothing behind the glass. Each eye gets its own; both together give depth.
+ * `glass` is the centre of the mirror face; the face's normal points to -Z,
+ * toward the room. The projection is a row-major Babylon matrix (row vectors,
+ * left-handed, depth -1..1 or 0..1 with `halfZ`).
  */
-export function glassCamera(face = WARDROBE_MIRROR.position, frontOfGlass = .08) {
-  const z = face[2] - frontOfGlass - .03
-  return {
-    position: [face[0], 1.5, z] as [number, number, number],
-    target: [face[0], 1.42, z - 1] as [number, number, number],
-    fov: .94,
-    near: .05,
-    far: 30,
-  }
+export function mirrorEye(eye: Vec3, glass: Vec3, width: number, height: number, far = 30, halfZ = false) {
+  const position: [number, number, number] = [eye[0], eye[1], 2 * glass[2] - eye[2]]
+  const n = position[2] - glass[2]
+  if (!(n > 1e-3)) return undefined
+  // Camera space after a half turn: x is -world x, y is world y, z is -world z.
+  const left = -(glass[0] + width / 2 - position[0]), right = -(glass[0] - width / 2 - position[0])
+  const bottom = glass[1] - height / 2 - position[1], top = glass[1] + height / 2 - position[1]
+  const f = Math.max(far, n + 1)
+  const c = halfZ ? f / (f - n) : (f + n) / (f - n)
+  const d = halfZ ? -f * n / (f - n) : -2 * f * n / (f - n)
+  const projection = [
+    2 * n / (right - left), 0, 0, 0,
+    0, 2 * n / (top - bottom), 0, 0,
+    -(right + left) / (right - left), -(top + bottom) / (top - bottom), c, 1,
+    0, 0, d, 0,
+  ]
+  return { position, near: n, far: f, projection }
 }
 
 export type Follow = { yaw: number; scale: number }
