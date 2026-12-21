@@ -18,8 +18,8 @@ colour). Owner then asked for the common process for VR mirrors.
   the reflection real depth. The faces are mirrored in x and shown unlit, so
   the picture lands on the glass with plain texture coordinates, with nothing
   in screen space to drift. Flat mode draws one view on the left face. Up close
-  both redraw every frame; across the hall the eyes take turns, one drawing
-  every third frame between them; and not at all
+  both redraw every frame; across the hall each eye redraws every third frame,
+  the two eyes on different frames; and not at all
   from behind, beyond 9 m or facing away (`mirrorRefresh`).
 - **No magnifier.** Removed.
 - **Your body settles.** Its size settles over a few seconds instead of

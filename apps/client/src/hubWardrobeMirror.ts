@@ -180,12 +180,11 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     const drawLeft = rate > 0 && aim(0, leftEye.globalPosition)
     const drawRight = rate > 0 && !!rightEye && aim(1, rightEye.globalPosition)
     if (!drawLeft && !drawRight) rate = 0
-    // Which pictures draw this frame. Up close both eyes every frame. Further
-    // off the eyes take turns, one drawing every `rate` frames between them
-    // (each eye every 2 x rate), the same cost as the single reflection before.
+    // Which pictures draw this frame. Up close both eyes every frame; further
+    // off each eye every `rate` frames, the two eyes on different frames, so
+    // the glass never costs more than one extra drawing a frame from afar.
     frameCount++
-    const period = rate * 2
-    const due = (eye: number) => rate === 1 || (frameCount + eye * rate) % period === 0
+    const due = (eye: number) => rate === 1 || (frameCount + eye * Math.floor(rate / 2)) % rate === 0
     drawing(0, drawLeft && due(0))
     drawing(1, drawRight && due(1))
     eyes[1]!.glassMesh.setEnabled(!!rightEye)
