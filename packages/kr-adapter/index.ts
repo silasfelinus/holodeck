@@ -31,6 +31,11 @@ export interface IdentityAdapter {
   saveAvatarAccount?(bearer: string, update: AvatarUpdate): Promise<AvatarAccount>
   /** The sisters' shared looks this account may see; Kind Robots leaves Sabrina out unless mature is allowed. */
   companionAvatars?(bearer: string): Promise<CompanionAccount[]>
+  /**
+   * Kind Robots' own decision that this account may be shown mature content:
+   * signed in, not a child account, and opted in there. False when unsure.
+   */
+  showsMature?(bearer: string): Promise<boolean>
   /** Owner-only: dress one sister. */
   saveCompanionAvatar?(bearer: string, slug: CompanionSlug, update: AvatarUpdate): Promise<CompanionAccount>
   /** Owner-only: the Serendipity test walkthrough's saved answers and current step. */
@@ -219,6 +224,14 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
     sendWalkthroughReport: (bearer, total) =>
       walk(bearer, 'POST', '/report', { walkthrough: WALKTHROUGH_ID, total: checked(() => parseWalkTotal(total)) }, parseWalkReport),
     companionAvatars: bearer => companions(bearer) as Promise<CompanionAccount[]>,
+    // Kind Robots applies its one mature rule (viewerShowsMature) when it
+    // lists the sisters: Sabrina is in the list exactly when the account may
+    // be shown mature content. That list is the only place the decision is
+    // exposed to a human session today, so it is read from there.
+    async showsMature(bearer) {
+      try { return (await companions(bearer) as CompanionAccount[]).some(row => row.slug === 'sabrina') }
+      catch { return false }
+    },
     saveCompanionAvatar: (bearer, slug, update) => companions(bearer, slug, update) as Promise<CompanionAccount>,
     async artCollections(bearer) {
       if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw Error('Artwork catalog unavailable')

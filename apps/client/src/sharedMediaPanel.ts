@@ -128,15 +128,16 @@ export class SharedMediaPanel {
   private refreshTargets = el<HTMLButtonElement>('targets-refresh')
 
   constructor(send: (command: MediaCommand) => boolean, private maturity: MatureMedia) {
-    let wasEnabled = false
+    let wasEnabled = false, catalogVersion = -1
     maturity.subscribe(() => {
-      if (wasEnabled === maturity.enabled) return
-      wasEnabled = maturity.enabled
+      const toggleChanged = wasEnabled !== maturity.enabled
+      if (!toggleChanged && catalogVersion === maturity.catalogVersion) return
+      wasEnabled = maturity.enabled; catalogVersion = maturity.catalogVersion
       if (this.state && !maturity.allows(this.state.item.libraryId)) this.mediaFailure('Mature media is off on this device')
       if (this.privateKind && !maturity.allows(this.privateLibrary)) this.closePrivate()
       if (this.self) {
         if (!maturity.allows(this.libraries.value)) this.items.replaceChildren(new Option('Select media', ''))
-        void this.loadLibraries()
+        if (toggleChanged) void this.loadLibraries()
       }
     })
     this.send = send
@@ -557,6 +558,7 @@ export class SharedMediaPanel {
     try {
       const data = await this.get('/media/libraries')
       if (epoch !== this.browseEpoch) return
+      this.maturity.learn(this.auth?.origin, data.actorId, data.libraries)
       const selected = this.libraries.value
       this.libraries.replaceChildren(...(Array.isArray(data.libraries) ? data.libraries : [])
         .filter((row: { id: string; label: string }) => row && slug.test(row.id) && typeof row.label === 'string' && this.maturity.allows(row.id))

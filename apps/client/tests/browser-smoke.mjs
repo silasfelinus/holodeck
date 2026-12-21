@@ -126,6 +126,7 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async avatarAccount(bearer) {
       if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
@@ -199,7 +200,7 @@ try {
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
-    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1],
+    { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
@@ -1058,6 +1059,21 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
+  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
+  const recentTiles = xrPage.locator('#media-browser-grid .media-recent')
+  await recentTiles.first().waitFor()
+  const recentBefore = await recentTiles.count()
+  assert.ok(recentBefore >= 2, 'Recent has at least two played entries')
+  const dropped = await recentTiles.first().locator('.media-tile__title').textContent()
+  await recentTiles.first().hover()
+  await recentTiles.first().getByRole('button', { name: 'Remove ' + dropped + ' from Recent' }).click()
+  await xrPage.waitForFunction(count => document.querySelectorAll('#media-browser-grid .media-recent').length === count, recentBefore - 1)
+  assert.ok(!(await xrPage.locator('#media-browser-grid .media-tile__title').allTextContents()).includes(dropped))
+  await xrPage.locator('#media-browser-close').click()
+  console.log('PASS one item leaves Recent and the rest stay')
+
   // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
   // and drives the pointer and keyboard; the viewer sees it only while it is shared.
   const desk = client => client.locator('#world').evaluate(canvas => ({ state: JSON.parse(canvas.dataset.desktopState ?? 'null'), picture: JSON.parse(canvas.dataset.desktop ?? 'null') }))

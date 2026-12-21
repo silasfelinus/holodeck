@@ -1,6 +1,7 @@
 // Private, read-only media catalog. No public file URLs or filesystem paths
 // are returned. Provisioned roots and access policy come from trusted config.
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { matureLibrary } from './maturity.ts'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { lstat, realpath, opendir, open, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises'
 import { constants, type Dirent } from 'node:fs'
 import { mediaMime, parseMediaRange, MediaAccessError } from './delivery.ts'
@@ -37,12 +38,17 @@ type RootConfig = {
   // contract is available. Only explicitly reviewed general media is eligible.
   classification: 'reviewed-general' | 'restricted'
   kinds: Kind[]
+  // Adult material (owner direction 2026-12-20). A mature library is listed
+  // and served only to an allowed user whose Kind Robots account may be shown
+  // mature content, and clients keep it out of directories until that person
+  // turns mature on. Absent: see `matureLibrary`.
+  mature?: boolean
   // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
   // the share folder the service's library maps to (e.g. ...\pc\movies);
   // this root may be that folder or a folder inside it.
   arr?: { service: ArrService; url: string; key: string; base: string }
 }
-type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; mature?: true }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
   document?: DocumentInfo }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
@@ -114,10 +120,15 @@ function boundedInteger(value: number, min: number, max: number) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid media catalog bounds')
   return value
 }
+export { matureLibrary } from './maturity.ts'
 function publicRoot(root: Root): Library {
   return { id: root.id, label: root.label, kinds: [...root.kinds],
-    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr }
+    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr,
+    ...(matureLibrary(root) ? { mature: true as const } : {}) }
 }
+// How long Kind Robots' answer on mature content is reused for one account.
+const MATURE_TTL = 10_000
+const MATURE_RETRY = 5_000
 
 export class PrivateMediaCatalog {
   #identity: IdentityAdapter
@@ -184,6 +195,7 @@ export class PrivateMediaCatalog {
           typeof value.root !== 'string' || !isAbsolute(value.root) ||
           typeof value.enabled !== 'boolean' ||
           !['reviewed-general', 'restricted'].includes(value.classification) ||
+          (value.mature !== undefined && typeof value.mature !== 'boolean') ||
           !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
           !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
         throw new Error('Invalid private media library')
@@ -391,14 +403,37 @@ export class PrivateMediaCatalog {
     return actor
   }
 
-  #allowed(root: Root, actor: { id: number }) {
+  #matureAnswers = new Map<string, { result: Promise<boolean>; until: number }>()
+  async #showsMature(bearer: string, actorId: number) {
+    // Check identity before using this private session-scoped cache. Multiple
+    // range reads can share an in-flight lookup; a different JWT cannot.
+    const key = actorId + ':' + createHash('sha256').update(bearer).digest('hex')
+    const known = this.#matureAnswers.get(key)
+    if (known && known.until > this.#now()) return known.result
+    if (this.#matureAnswers.size >= 256) this.#matureAnswers.clear()
+    const result = (async () => {
+      try { return await this.#identity.showsMature?.(bearer) === true }
+      catch { return false }
+    })()
+    const entry = { result, until: this.#now() + MATURE_TTL }
+    this.#matureAnswers.set(key, entry)
+    void result.then(allowed => { if (!allowed) entry.until = this.#now() + MATURE_RETRY })
+    return result
+  }
+
+  #granted(root: Root, actor: { id: number }) {
     return root.enabled && root.classification === 'reviewed-general' &&
       root.allowedUserIds.includes(actor.id)
   }
 
+  async #allowed(bearer: string, root: Root, actor: { id: number }) {
+    return this.#granted(root, actor) && (!matureLibrary(root) || await this.#showsMature(bearer, actor.id))
+  }
+
   async libraryView(bearer: string): Promise<{ actorId: number; libraries: Library[] }> {
     const actor = await this.#principal(bearer)
-    return { actorId: actor.id, libraries: this.#roots.filter(r => this.#allowed(r, actor)).map(publicRoot) }
+    const allowed = await Promise.all(this.#roots.map(root => this.#allowed(bearer, root, actor)))
+    return { actorId: actor.id, libraries: this.#roots.filter((_root, index) => allowed[index]).map(publicRoot) }
   }
 
   async libraries(bearer: string): Promise<Library[]> {
@@ -408,7 +443,7 @@ export class PrivateMediaCatalog {
   async #root(bearer: string, id: string, expectedActorId?: number) {
     const actor = await this.#principal(bearer)
     const root = this.#roots.find(r => r.id === id)
-    if (!root || !this.#allowed(root, actor) || (expectedActorId !== undefined && actor.id !== expectedActorId)) forbidden()
+    if (!root || (expectedActorId !== undefined && actor.id !== expectedActorId) || !await this.#allowed(bearer, root, actor)) forbidden()
     return root
   }
 
@@ -687,7 +722,7 @@ export class PrivateMediaCatalog {
     const allowed = new Set<string>()
     for (const [libraryId, ids] of byLibrary) {
       const root = this.#roots.find(row => row.id === libraryId)
-      if (!root || !this.#allowed(root, actor) || !root.kinds.includes('audio')) continue
+      if (!root || !root.kinds.includes('audio') || !await this.#allowed(bearer, root, actor)) continue
       const catalog = await this.#scan(root)
       await this.#root(bearer, libraryId, actorId)
       for (const id of ids) {

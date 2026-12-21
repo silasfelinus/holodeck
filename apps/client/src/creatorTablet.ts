@@ -19,7 +19,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
@@ -486,10 +486,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillRect(32, y, 704, 38)
           context.fillStyle = '#ffffff'
           context.font = 'bold 25px sans-serif'
-          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, 540)
+          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, lib?.removable ? 470 : 540)
           context.fillStyle = '#a6c5d8'
           context.font = '19px sans-serif'
-          context.fillText(row.detail, 726 - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
+          const edge = lib?.removable ? LIBRARY_REMOVE.x - 10 : 726
+          context.fillText(row.detail, edge - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
+          if (lib?.removable) {
+            context.fillStyle = '#1c3a4a'
+            context.fillRect(LIBRARY_REMOVE.x, y, LIBRARY_REMOVE.width, 38)
+            context.fillStyle = '#ffd287'
+            context.font = 'bold 24px sans-serif'
+            context.fillText('×', LIBRARY_REMOVE.x + 21, y + 28)
+          }
         })
         if (lib?.available && !lib.rows.length) {
           context.fillStyle = '#a6c5d8'
@@ -1127,7 +1135,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
         const walking = walk?.view()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh()) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
         if (action === 'walkthrough') {
           state.page = 'walkthrough'
           walk?.open()

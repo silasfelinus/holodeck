@@ -9,7 +9,7 @@ import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import { timeLabel } from './mediaTransport'
 import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
-import { isMatureLibrary, MatureMedia, PIN_KEYS, type MaturePinKey } from './matureMedia'
+import { MatureMedia, PIN_KEYS, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
 import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
@@ -101,11 +101,12 @@ export class MediaBrowser {
   private catalog: Library[] = []
   private get libraries() { return this.catalog.filter(row => this.maturity.allows(row.id)) }
   private recentRows() { return this.recent.list().filter(row => this.maturity.allows(row.libraryId)) }
-  private get hasMatureMedia() { return this.catalog.some(row => isMatureLibrary(row.id)) }
+  private get hasMatureMedia() { return this.catalog.some(row => this.maturity.isMature(row.id) && this.maturity.hasLibrary(row.id)) }
   private matureButton = document.querySelector<HTMLButtonElement>('#media-mature-toggle')!
   private pinButton = document.querySelector<HTMLButtonElement>('#media-mature-pin')!
   private pinDialog = document.querySelector<HTMLDialogElement>('#media-pin-dialog')!
   private wasMature = false
+  private catalogVersion = -1
   private pendingLibrary?: string
   private view?: View
   private epoch = 0
@@ -234,7 +235,7 @@ export class MediaBrowser {
         row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'))
         .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
           layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
-      this.maturity.bind(this.panel.catalogAccess()?.origin, data.actorId)
+      this.maturity.learn(this.panel.catalogAccess()?.origin, data.actorId, data.libraries)
       this.renderNow()
       if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
       const recent = this.recentRows()
@@ -434,6 +435,12 @@ export class MediaBrowser {
   }
 
   tabletActivate(action: LibraryTabletAction) {
+    const remove = /^lib-remove-([0-4])$/.exec(action)
+    if (remove) {
+      const row = this.recentShown(this.tabletPager) ? this.recentRows()[this.tabletPager.page * LIBRARY_ROWS + Number(remove[1])] : undefined
+      if (row) this.forget(row)
+      return
+    }
     this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, action.startsWith('lib-row-') ? Number(action.slice(8)) : action as PagerAction)
   }
 
@@ -464,6 +471,7 @@ export class MediaBrowser {
       playing: playing || (model ? '3D · ' + model.source.name : ''),
       transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
       shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
+      removable: available && this.recentShown(pager),
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked, pin: this.maturity.view('tablet'),
     }
@@ -689,7 +697,28 @@ export class MediaBrowser {
     return list
   }
 
+  private recentShown(pager: Pager) {
+    return !pager.shelves && !!this.view && 'recent' in this.view
+  }
+
+  private forget(row: RecentEntry) {
+    if (!this.recent.remove(row.libraryId, row.itemId)) return
+    this.rowsCache = undefined
+    if (this.view && 'recent' in this.view) this.render()
+  }
+
   private recentTile(row: RecentEntry) {
+    const cell = node('div', 'media-recent')
+    const tile = this.recentPlayTile(row)
+    const remove = node('button', 'media-recent__remove', '×')
+    remove.type = 'button'
+    remove.setAttribute('aria-label', 'Remove ' + (tile.querySelector('.media-tile__title')?.textContent ?? 'this') + ' from Recent')
+    remove.addEventListener('click', () => this.forget(row))
+    cell.append(tile, remove)
+    return cell
+  }
+
+  private recentPlayTile(row: RecentEntry) {
     if (row.kind === 'audio') {
       const tile = node('button', 'media-tile media-tile--audio')
       tile.type = 'button'
@@ -857,28 +886,29 @@ export class MediaBrowser {
       if (!this.pinDialog.open) this.pinDialog.showModal()
     } else if (this.pinDialog.open) this.pinDialog.close()
     const enabled = this.maturity.enabled
-    if (this.wasMature !== enabled) {
+    if (this.wasMature !== enabled || this.catalogVersion !== this.maturity.catalogVersion) {
       this.wasMature = enabled
+      this.catalogVersion = this.maturity.catalogVersion
       this.rowsCache = undefined
-      if (!enabled) {
+      if (!this.maturity.allows(MATURE_MUSIC)) {
         this.matureShuffle = false
         this.resetShuffle()
-        const pending = this.pendingLibrary
-        const now = this.panel.privateNow()?.library
-        if ((pending && isMatureLibrary(pending)) || (now && isMatureLibrary(now))) {
-          this.pendingLibrary = undefined
-          this.playEpoch++
-          this.panel.closePrivate()
-        }
-        if (this.models?.shown && isMatureLibrary(this.models.shown.source.library)) this.models.close()
-        if (this.view && 'library' in this.view && isMatureLibrary(this.view.library.id)) {
-          this.epoch++
-          this.search.value = ''
-          this.view = { recent: true }
-        }
-        this.clearThumbs()
       }
-      this.render()
+      const pending = this.pendingLibrary
+      const now = this.panel.privateNow()?.library
+      if ((pending && !this.maturity.allows(pending)) || (now && !this.maturity.allows(now))) {
+        this.pendingLibrary = undefined
+        this.playEpoch++
+        this.panel.closePrivate()
+      }
+      if (this.models?.shown && !this.maturity.allows(this.models.shown.source.library)) this.models.close()
+      if (this.view && 'library' in this.view && !this.maturity.allows(this.view.library.id)) {
+        this.epoch++
+        this.search.value = ''
+        this.view = { recent: true }
+      }
+      this.clearThumbs()
+      if (this.view) this.render()
     }
     this.renderNow()
   }

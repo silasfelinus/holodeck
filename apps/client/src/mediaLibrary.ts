@@ -99,6 +99,13 @@ export class RecentMedia {
     row.duration = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : row.duration
     this.save(rows)
   }
+  remove(libraryId: string, itemId: string) {
+    const rows = this.list()
+    const kept = rows.filter(row => row.libraryId !== libraryId || row.itemId !== itemId)
+    if (kept.length === rows.length) return false
+    this.save(kept)
+    return true
+  }
   clear() { try { this.store?.removeItem(this.key()) } catch { /* storage unavailable */ } }
   private save(rows: RecentEntry[]) {
     try { this.store?.setItem(this.key(), JSON.stringify(rows.slice(0, LIMIT))) } catch { /* storage full or blocked */ }

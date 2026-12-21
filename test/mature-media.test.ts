@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { MatureMedia, isMatureLibrary, type MaturePinKey } from '../apps/client/src/matureMedia.ts'
 
 const origin = 'https://media.invalid'
+const rows = [{ id: 'music' }, { id: 'literotica' }, { id: 'folder-review', mature: true }]
 const fakeStorage = () => {
   const rows = new Map<string, string>()
   return { rows, getItem: (key: string) => rows.get(key) ?? null, setItem: (key: string, value: string) => rows.set(key, value),
@@ -15,7 +16,7 @@ async function submit(gate: MatureMedia, surface: 'flat' | 'tablet', digits = '0
 test('mature media is always off on arrival and optional PIN applies only to turning on', async () => {
   const storage = fakeStorage()
   const gate = new MatureMedia(() => storage as unknown as Storage)
-  gate.bind(origin, 2)
+  gate.learn(origin, 2, rows)
   assert.equal(gate.enabled, false)
   assert.equal(gate.allows('music'), true)
   assert.equal(gate.allows('literotica'), false)
@@ -28,7 +29,7 @@ test('mature media is always off on arrival and optional PIN applies only to tur
   assert.equal(gate.enabled, false)
   assert.match([...storage.rows.values()][0]!, /^[a-f\d]{32}:[a-f\d]{64}$/)
   const reloaded = new MatureMedia(() => storage as unknown as Storage)
-  reloaded.bind(origin, 2)
+  reloaded.learn(origin, 2, rows)
   assert.equal(reloaded.enabled, false)
   assert.equal(reloaded.locked, true)
   reloaded.toggle('tablet')
@@ -53,7 +54,7 @@ test('an incorrect PIN and cancellation keep mature media hidden; changing the P
   const storage = fakeStorage()
   const gate = new MatureMedia(() => storage as unknown as Storage)
   const other = new MatureMedia(() => storage as unknown as Storage)
-  gate.bind(origin, 2); other.bind(origin, 2)
+  gate.learn(origin, 2, rows); other.learn(origin, 2, rows)
   other.toggle('flat')
   gate.manage('tablet')
   await submit(gate, 'tablet')
@@ -69,4 +70,21 @@ test('an incorrect PIN and cancellation keep mature media hidden; changing the P
   assert.equal(other.view('flat'), undefined)
   assert.equal(isMatureLibrary('movies-animation-mature'), true)
   assert.equal(isMatureLibrary('movies'), false)
+})
+
+test('server-flagged mature folders and stale unlisted IDs are hidden; removing entitlement relocks', () => {
+  const gate = new MatureMedia(() => fakeStorage() as unknown as Storage)
+  gate.learn(origin, 2, rows)
+  assert.equal(gate.allows('folder-review'), false)
+  assert.equal(gate.allows('not-granted'), false)
+  gate.toggle('flat')
+  assert.equal(gate.allows('folder-review'), true)
+  assert.equal(gate.allows('not-granted'), false)
+  gate.learn(origin, 2, [{ id: 'music' }])
+  assert.equal(gate.enabled, false)
+  assert.equal(gate.allows('folder-review'), false)
+  assert.equal(gate.allows('music'), true)
+  gate.learn(origin, 3, rows)
+  assert.equal(gate.enabled, false)
+  assert.equal(gate.allows('folder-review'), false)
 })
