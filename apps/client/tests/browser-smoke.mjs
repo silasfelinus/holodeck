@@ -457,7 +457,10 @@ try {
   await page.locator('#gallery-panel > summary').click()
   for (const [tier, count] of [['midsize', '4'], ['small', '32'], ['auxiliary', '63']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '100', undefined, { timeout: 10000 }).catch(async error => {
+    console.log('gallery panel:', await page.locator('#gallery-status').textContent(), await page.evaluate(() => ['giant', 'midsize', 'small', 'auxiliary'].map(t => document.querySelector('#gallery-count-' + t)?.value).join('/')), 'placed', await canvas.getAttribute('data-gallery-placed'))
+    throw error
+  })
   assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
   for (const [tier, count] of [['midsize', '3'], ['small', '12'], ['auxiliary', '20']]) await page.locator('#gallery-count-' + tier).fill(count)
   await page.locator('#gallery-apply-fleet').click()

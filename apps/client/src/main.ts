@@ -658,14 +658,14 @@ export async function start(onFirstFrame: () => void) {
     element<HTMLButtonElement>('media-browser-open').hidden = !available
     if (available !== mediaBrowserAvailable) {
       mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
-      galleryMedia.forgetPools(); galleryRoom.setConfig(galleryRoom.config); galleryPanel.accessChanged()
+      galleryMedia.forgetPools(); galleryRoom.refreshMedia(); galleryPanel.accessChanged()
     }
   }, 500)
   // The Infinite Gallery (t-032): its own destination, reached from the dock, the tablet and its lectern.
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, () => leaveGallery())
   floors.push(galleryRoom.floor)
-  maturity.subscribe(() => { galleryMedia.clearImages(); galleryMedia.forgetPools(); galleryRoom.setConfig(galleryRoom.config) })
+  maturity.subscribe(() => { galleryMedia.clearImages(); galleryMedia.forgetPools(); galleryRoom.refreshMedia() })
   // Set once a VR session can start: the same position write a controller teleport makes, keeping the headset's height.
   let xrMove: ((to: Vector3) => void) | undefined
   function standAt(to: [number, number, number], target: [number, number, number]) {

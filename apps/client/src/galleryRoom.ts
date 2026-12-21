@@ -187,6 +187,16 @@ export class GalleryRoom {
     this.#changed()
   }
 
+  /** Access or mature-media settings changed: ask the catalog again and redraw, keeping the same wall. */
+  refreshMedia() {
+    this.#pools.clear()
+    for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
+    this.#live.clear()
+    for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
+    this.#plannedAt = -Infinity
+    void this.refreshSaved()
+  }
+
   #build() {
     this.#built = true
     for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }

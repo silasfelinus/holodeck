@@ -105,6 +105,10 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
 
   root.append(status, travel, diagnostics, fleet, wall, groups, perf, saved)
 
+  // Fields edited since the last Apply keep what was typed until it is applied or the panel reopens.
+  const dirty = new Set<EventTarget>()
+  root.addEventListener('input', event => { if (event.target) dirty.add(event.target) })
+  const keep = (el: HTMLElement) => dirty.has(el) || document.activeElement === el
   let selected = 0
   let editFolders: GalleryFolder[] = []
   let libraries: LibraryChoice[] = []
@@ -112,6 +116,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const say = (text: string) => { status.textContent = text }
   const current = (): GalleryConfig => structuredClone(room.config)
   const apply = (config: GalleryConfig, done: string) => {
+    dirty.clear()
     try { room.setConfig(config); say(done) } catch (error) { say('Not applied: ' + (error as Error).message) }
   }
   const group = () => room.config.groups[selected]
@@ -120,10 +125,10 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     const c = room.config
     for (const tier of GALLERY_TIERS) {
       const count = counts.get(tier)!, aspect = aspects.get(tier)!
-      if (document.activeElement !== count) count.value = String(c.tiers[tier].count)
-      aspect.value = c.tiers[tier].aspect
+      if (!keep(count)) count.value = String(c.tiers[tier].count)
+      if (!keep(aspect)) aspect.value = c.tiers[tier].aspect
     }
-    for (const [key, input] of wallInputs) if (document.activeElement !== input) input.value = String(c.wall[key])
+    for (const [key, input] of wallInputs) if (!keep(input)) input.value = String(c.wall[key])
     if (selected >= c.groups.length) selected = Math.max(0, c.groups.length - 1)
     groupSelect.replaceChildren(...c.groups.map((g, i) => new Option(g.name, String(i))))
     groupSelect.value = String(selected)
@@ -283,7 +288,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
     else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
-  root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { fill(); void loadLibraries(); void room.refreshSaved() } })
+  root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { dirty.clear(); fill(); void loadLibraries(); void room.refreshSaved() } })
   fill(); drawDiagnostics()
   return {
     /** The private room was joined or left: catalog access changed. */
