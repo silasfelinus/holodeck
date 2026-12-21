@@ -1,5 +1,5 @@
 import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
-import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
+import { PIN_KEYS, PIN_MIN, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
@@ -479,7 +479,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.font = 'bold 38px sans-serif'
           context.fillText(pin.title, 32, 61)
           context.font = '32px sans-serif'
-          context.fillText('● '.repeat(pin.digits) + '○ '.repeat(6 - pin.digits), 32, 113)
+          context.fillText('● '.repeat(pin.digits) + '○ '.repeat(Math.max(0, PIN_MIN - pin.digits)), 32, 113)
           PIN_KEYS.forEach((key, i) => button(key === 'clear' ? '⌫' : key === 'submit' ? 'Confirm' : key, ...pinRect(i), false, pin.busy))
           button('Cancel', 572, 401, 164, 75)
           context.fillStyle = '#d3ecfe'
