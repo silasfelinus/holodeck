@@ -19,6 +19,7 @@ import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
+import { guestMediaHost } from '../guest-media-host.mjs'
 import { verifyArcade } from './arcade-preview.mjs'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
@@ -53,7 +54,27 @@ try {
     '.js': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
   }
+  const guestRoot = join(scratch, 'guest-media')
+  await mkdir(join(guestRoot, 'Classic'), { recursive: true })
+  await mkdir(join(guestRoot, 'Art'))
+  const publicPolicy = { visibility: 'public', maturity: 'general', rights: 'https://example.invalid/synthetic-edition' }
+  const classics = ['first-fixture', 'second-fixture']
+  for (const id of classics) execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
+    'testsrc2=size=160x90:rate=12', '-t', '4', '-an', '-c:v', 'libvpx',
+    join(guestRoot, 'Classic', id + '.webm')])
+  execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=blue:s=64x48',
+    '-frames:v', '1', '-threads', '1', join(guestRoot, 'Art', 'public-fixture.webp')])
+  await writeFile(join(guestRoot, 'catalog.json'), JSON.stringify({ version: 1, entries: [
+    ...classics.map(id => ({ ...publicPolicy, id, title: id, shelf: 'Classic', kind: 'video', play: 'classic', format: 'webm' })),
+    { ...publicPolicy, id: 'public-fixture', title: 'Public fixture art', shelf: 'Public Art', kind: 'image', play: 'art' },
+    { ...publicPolicy, id: 'listing-fixture', title: 'Listing only', shelf: 'Films', kind: 'video' },
+  ] }))
+  const serveGuest = guestMediaHost(guestRoot)
   server = createServer({ key, cert }, async (request, response) => {
+    if (request.url.startsWith('/guest-media/')) {
+      await serveGuest(request, response, () => { response.writeHead(404).end() })
+      return
+    }
     const pathname = new URL(request.url, 'https://127.0.0.1').pathname
     const file = resolve(dist, pathname === '/' ? 'index.html' : '.' + pathname)
     if (!file.startsWith(resolve(dist) + sep)) {
@@ -257,6 +278,30 @@ try {
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   await context.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
+  // Use the same signed-out entry point a phone or desktop viewer sees.
+  const guest = await context.newPage()
+  await guest.setViewportSize({ width: 390, height: 844 })
+  await guest.goto(origin, { waitUntil: 'load' })
+  await guest.locator('#guest-media-open').click()
+  const guestDialog = guest.locator('#guest-media')
+  const listing = guestDialog.locator('li', { hasText: 'Listing only' })
+  await listing.waitFor()
+  assert.equal(await listing.getByRole('button').count(), 0)
+  assert.match(await listing.textContent(), /Browse only/)
+  assert.equal(await guest.locator('#media-browser-open').isVisible(), false)
+  await guestDialog.getByRole('button', { name: 'View art' }).click()
+  await guest.waitForFunction(() => document.querySelector('#guest-media-art')?.naturalWidth > 0)
+  await guestDialog.getByRole('button', { name: 'Classic Shuffle' }).click()
+  const activeFilm = guest.locator('#guest-media-film')
+  await guest.waitForFunction(() => document.querySelector('#guest-media-film')?.currentTime > .05)
+  const firstFilm = await activeFilm.getAttribute('src')
+  await guestDialog.getByRole('button', { name: 'Classic Shuffle' }).click()
+  await guest.waitForFunction(first => document.querySelector('#guest-media-film')?.getAttribute('src') !== first &&
+    document.querySelector('#guest-media-film')?.currentTime > .05, firstFilm)
+  await guestDialog.getByRole('button', { name: 'Stop' }).click()
+  await activeFilm.waitFor({ state: 'hidden' })
+  await guest.close()
+  console.log('PASS signed-out guest catalog, browse-only title, public art and Classic Shuffle')
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
   await verifyArcade(context, origin)
   const preview = await context.newPage()
@@ -356,6 +401,23 @@ try {
   await page.locator('#sky-enabled').evaluate(button => button.click())
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'day')
   const canvas = page.locator('#world')
+  const toggle = page.locator('#flat-tablet-toggle')
+  await toggle.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  assert.equal(await page.locator('#flat-music').isVisible(), false)
+  assert.equal(await page.locator('#flat-settings').isVisible(), false)
+  assert.equal(await page.locator('#world').isVisible(), true)
+  // Click the actual in-world dressing mirror from the arrival pose. The
+  // Babylon UniversalCamera default vertical field of view is 0.8 radians.
+  const bounds = await canvas.boundingBox()
+  const focal = bounds.height / (2 * Math.tan(.4))
+  await canvas.click({ position: { x: bounds.width / 2 - 2 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
+  await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
+  await page.locator('#wardrobe-close').click()
+  await toggle.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(await page.locator('#flat-music').isVisible(), true)
+  assert.equal(await page.locator('#flat-settings').isVisible(), true)
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')
   await page.locator('#tool-look').selectOption('monochrome')

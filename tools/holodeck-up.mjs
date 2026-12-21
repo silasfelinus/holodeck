@@ -91,7 +91,7 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts) } },
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media') } },
   ]
   return '// Written by tools/holodeck-up.mjs. Rerun that tool instead of editing.\nmodule.exports = { apps: ' + text(apps) + ' }\n'
 }

@@ -9,6 +9,7 @@ import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
 import type { WalkFault } from './walkthrough'
 import { wireWalkthroughPanel } from './walkthroughPanel'
 import type { WalkGo } from './walkthroughScript'
+import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso } from './playerBodyPreview'
 import {
   Color3,
@@ -40,6 +41,7 @@ import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { GuestMedia } from './guestMedia'
 import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
@@ -614,12 +616,17 @@ export async function start(onFirstFrame: () => void) {
   const music = new MusicPanel(maturity)
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
+  const guestMedia = new GuestMedia(() => {
+    const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
+    if (drawer) { drawer.open = true; drawer.querySelector('summary')?.focus() }
+  })
   // Private 3D playback opens inside the Media Room, right of its entrance.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
-    if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available) }
+    element<HTMLButtonElement>('media-browser-open').hidden = !available
+    if (available !== mediaBrowserAvailable) { mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available) }
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
@@ -627,7 +634,11 @@ export async function start(onFirstFrame: () => void) {
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
-  toolkit.connectLibrary(mediaBrowser)
+  toolkit.connectLibrary({
+    tabletSnapshot: () => (mediaBrowserAvailable ? mediaBrowser : guestMedia).tabletSnapshot(),
+    tabletActivate: action => (mediaBrowserAvailable ? mediaBrowser : guestMedia).tabletActivate(action),
+    seekFraction: fraction => (mediaBrowserAvailable ? mediaBrowser : guestMedia).seekFraction(fraction),
+  })
   // Music pulse (t-105): follows the music player and the shared media element, on this client only.
   const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
@@ -683,7 +694,7 @@ export async function start(onFirstFrame: () => void) {
   const connection = new RoomConnection(renderShared, state => {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
-    if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false) }
+    if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
     // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
     else if (state === 'denied' || state === 'disconnected') walk.reset()
@@ -767,6 +778,15 @@ export async function start(onFirstFrame: () => void) {
     const view = walk.view()
     canvas.dataset.walkthrough = view.status
     if (view.fault !== walkFault) { walkFault = view.fault; showBuild() }
+  })
+  const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
+  const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
+  const consoleRoot = flatTablet.closest('.console')!
+  flatTablet.disabled = false
+  flatTablet.addEventListener('click', () => {
+    const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
+    flatTablet.setAttribute('aria-expanded', String(!hidden))
+    flatTablet.textContent = hidden ? 'Show tablet' : 'Hide tablet'
   })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
@@ -911,6 +931,10 @@ export async function start(onFirstFrame: () => void) {
   scene.onPointerObservable.add(info => {
     if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
+    if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
+      element<HTMLButtonElement>('wardrobe-open').click()
+      return
+    }
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1134,18 +1158,17 @@ export async function start(onFirstFrame: () => void) {
     if (cubeArena.active) return
     canvas.dataset.hubDestination = destination.id
     if (destination.mode === 'room') {
-      // The doorway stands open and the room is right there. Walking through
-      // only offers sign-in, on the flat page, when no room is joined yet.
-      if (sharedMode || immersive) return
+      // Walk into the same room in either mode. The public lobby never requests a token.
+      if (mediaBrowserAvailable) return
       // The media room's VR entry belongs to the room-access work; a listener
       // that handles this event calls preventDefault() and takes over.
       const handled = !window.dispatchEvent(new CustomEvent('holodeck:enter-room', {
         cancelable: true, detail: { destination: destination.id },
       }))
       if (handled) return
-      const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
-      if (drawer) drawer.open = true
-      hubStatus.textContent = 'Media Room: sign in under Join a room'
+      if (immersive) toolkit.showPage('library')
+      else guestMedia.open()
+      hubStatus.textContent = 'Media Room: browse public shelves or sign in for family playback'
       return
     }
     // Cube World's doorway stands open onto its studio: walking in is entering.
@@ -1188,10 +1211,10 @@ export async function start(onFirstFrame: () => void) {
       preview.yaw = stepCharacterGaze(preview.yaw, characterGazeTarget(local.x, local.z, distance), engine.getDeltaTime())
       preview.head.rotation.y = preview.yaw
     }
-    const cinemaFrame = sharedMedia.cinemaFrame()
+    const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
     // The Media Room keeps its screen station, switched off, before a room is joined.
     cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
-    hub.setMediaJoined(!!current)
+    hub.setMediaJoined(!!current || !!cinemaFrame)
     // The desktop picture takes the screen while it runs; the poster wall steps aside as it does for a film.
     desktopScreen.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId)
     posterWall.update(cubeArena.active ? undefined : current?.scene.spawn, current?.roomId, !!cinemaFrame || desktopScreen.showing, performance.now())
@@ -1395,7 +1418,12 @@ export async function start(onFirstFrame: () => void) {
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
         if (tablet.select(controller, ray)) return
-        if (desktopScreen.pick(scene.pickWithRay(ray))) return
+        const worldHit = scene.pickWithRay(ray)
+        if (zone === 'hub' && dressingMirror.pick(worldHit, ray.origin, HUB_CLICK_REACH)) {
+          tablet.openWardrobe()
+          return
+        }
+        if (desktopScreen.pick(worldHit)) return
         if (current) {
           const hit = scene.pickWithRay(ray)
           if (posterWall.pick(hit) || jukebox.pick(hit)) return
