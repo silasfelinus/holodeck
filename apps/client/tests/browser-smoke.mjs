@@ -529,6 +529,8 @@ try {
   const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
   await canvas.click({ position: { x: lightX, y: lightY } })
   await galleryBecomes('galleryPerch', 'right')
+  // The spot's name changes at once, the published camera position on the next frame.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   // Held keys only lean inside the ring: flight is off until it is chosen.
   const leanFrom = Number(await canvas.getAttribute('data-camera-z'))
   await canvas.focus()

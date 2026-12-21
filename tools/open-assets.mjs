@@ -29,6 +29,7 @@ const USER_AGENT = 'HolodeckOpenAssets/1.0'
 const MODELS = ALEXANDRIA_LIBRARIES.find(library => library.id === 'models')
 const MAX_MODEL_BYTES = 256 * 1024 ** 2 // the media catalogue's own ceiling for a model
 const POLY_HAVEN_LIMIT = 20 * 1024 ** 2
+const PREVIEW_BYTES = 2 * 1024 ** 2
 
 export const SETS = {
   eidoverse: { label: 'Eidoverse', license: 'CC0-1.0' },
@@ -78,6 +79,17 @@ export function eidoverseModels(inventory) {
     files.push({ name, path: entry.path, bytes: entry.bytes, blob: entry.sourceBlobSha })
   }
   if (!files.length) throw new Error('Eidoverse inventory lists no models')
+  // Upstream's own preview render of a model, saved beside it as <model>_preview.jpg:
+  // the Library shows it as that model's picture (no download of a large model needed).
+  for (const entry of inventory.entries) {
+    if (entry?.kind !== 'preview' || entry.status !== 'curation-candidate') continue
+    const name = typeof entry.path === 'string' ? entry.path.split('/').pop() : ''
+    const model = files.find(file => file.name === name.replace(/_preview\.jpg$/, '.glb'))
+    if (!/^eidoverse\/assets\/models\/[A-Za-z0-9_.-]+_preview\.jpg$/.test(entry.path) || !model || model.preview ||
+        !Number.isSafeInteger(entry.bytes) || entry.bytes < 4 || entry.bytes > PREVIEW_BYTES ||
+        typeof entry.sourceBlobSha !== 'string' || !/^[a-f0-9]{40}$/.test(entry.sourceBlobSha)) throw new Error('Invalid Eidoverse inventory entry')
+    model.preview = { name, path: entry.path, bytes: entry.bytes, blob: entry.sourceBlobSha }
+  }
   return { repository: inventory.repository, commit: inventory.treeSha, files }
 }
 
@@ -192,7 +204,15 @@ export async function fetchEidoverse(folder, inventory, { request = fetch, log =
         sha256 = await fetchModel(source, file, folder, request)
         fetched++
       }
-      done.push({ name: file.name, bytes: file.bytes, sha256, sourceBlobSha: file.blob, triangles: triangles(join(folder, file.name)) })
+      let picture
+      if (file.preview) {
+        // A missing picture never holds back its model; the model still shows a drawn one when small enough.
+        try {
+          if (!await existingMatches(join(folder, file.preview.name), file.preview)) await fetchModel(source, file.preview, folder, request)
+          picture = file.preview.name
+        } catch (error) { log('  no picture for ' + file.name + ': ' + (error instanceof Error ? error.message : String(error))) }
+      }
+      done.push({ name: file.name, bytes: file.bytes, sha256, sourceBlobSha: file.blob, triangles: triangles(join(folder, file.name)), ...picture ? { picture } : {} })
     } catch (error) {
       failed.push(file.name + ': ' + (error instanceof Error ? error.message : String(error)))
     }
@@ -321,6 +341,27 @@ export async function addLibrary(media, config, raw, entry, afterId = 'artwork')
   }
 }
 
+/** Whether a folder can be used, and if not, the system's own reason. */
+async function reach(folder) {
+  try {
+    const info = await stat(folder)
+    return info.isDirectory() ? { ok: true } : { ok: false, reason: 'it is a file, not a folder' }
+  } catch (error) {
+    const code = error?.code ?? 'error'
+    return { ok: false, missing: code === 'ENOENT', code, reason: code + (error?.message ? ': ' + String(error.message).split('\n')[0].slice(0, 200) : '') }
+  }
+}
+
+export function unreachable(folder, why, options = {}) {
+  const network = /^\\\\[^\\]+\\/.test(folder) || /^\/\/[^/]+\//.test(folder)
+  const lines = ['The 3D assets folder is not reachable: ' + folder + ' (' + why.reason + ')']
+  if (network && why.code !== 'ENOENT')
+    lines.push('Windows cannot open that network share from this session. Check it with: Test-Path ' + folder.replace(/[\\/][^\\/]*$/, '') + ' and net use.',
+      'If a mapped drive reaches the same share, name the folder on it instead, for example: node tools/open-assets.mjs --to Z:\\kindrobots\\3d-assets')
+  else if (options.media) lines.push('Give the 3D assets folder directly with --to <folder> if it lives somewhere else.')
+  return lines.join('\n')
+}
+
 export async function run(options, { request = fetch, log = console.log, inventoryPath = join(repo, 'docs', 'eidoverse-source-inventory.json') } = {}) {
   const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
   if (options.list) {
@@ -340,11 +381,14 @@ export async function run(options, { request = fetch, log = console.log, invento
     folder = target.folder
     pending = target.add
   }
-  if (pending) {
-    // Only create the folder beside an existing kindrobots folder, never a new tree.
-    if (!(await stat(dirname(folder)).catch(() => null))?.isDirectory()) throw new Error('Cannot reach ' + dirname(folder) + ' to create the 3D assets folder')
-    await mkdir(folder, { recursive: true })
-  } else if (!(await stat(folder).catch(() => null))?.isDirectory()) throw new Error('The 3D assets folder is not reachable: ' + folder)
+  // Create the 3D assets folder itself when it is missing, but only beside a
+  // kindrobots folder that is already there, never a new tree.
+  const here = await reach(folder)
+  if (here.missing) {
+    const parent = await reach(dirname(folder))
+    if (!parent.ok) throw new Error(unreachable(dirname(folder), parent, options))
+    await mkdir(folder)
+  } else if (!here.ok) throw new Error(unreachable(folder, here, options))
   log('3D assets folder: ' + folder)
   const results = {}
   if (options.only.includes('eidoverse')) {

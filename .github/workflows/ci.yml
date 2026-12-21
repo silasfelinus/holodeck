@@ -33,7 +33,9 @@ jobs:
     runs-on: ubuntu-24.04
     # The browser smoke alone reached ~9.5 minutes on 2026-12-19 once the
     # continuous space and companions landed; 10 left no room for setup.
-    timeout-minutes: 15
+    # On 2026-12-21 the same smoke took 11 to 15 minutes depending on the
+    # runner, and two pull requests were cut off at 15 with nothing failing.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

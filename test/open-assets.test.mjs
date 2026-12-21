@@ -77,6 +77,7 @@ test('the recorded Eidoverse inventory yields its CC0 models only, with safe uni
   const inventory = JSON.parse(await readFile(fileURLToPath(new URL('../docs/eidoverse-source-inventory.json', import.meta.url)), 'utf8'))
   const source = eidoverseModels(inventory)
   assert.equal(source.files.length, 59)
+  assert.equal(source.files.filter(file => file.preview).length, 58, 'every model but the corn cob has an upstream picture')
   assert.equal(new Set(source.files.map(file => file.name)).size, 59)
   assert.ok(source.files.every(file => /^[A-Za-z0-9_.-]+\.glb$/.test(file.name) && /^[a-f0-9]{40}$/.test(file.blob)), 'avatars and animations are not models')
   assert.match(source.commit, /^[a-f0-9]{40}$/)
@@ -125,6 +126,28 @@ test('Eidoverse models are kept only when size and Git blob hash match, and a re
     assert.deepEqual([third.fetched, third.failed], [1, []])
     assert.ok((await readFile(join(folder, 'crate_small.glb'))).equals(files['crate_small.glb']))
     assert.equal((await fetchEidoverse(folder, inventory, { request: network({ files }).request, log: quiet, maxBytes: 10 })).skipped.length, 3)
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('an Eidoverse model\'s upstream preview picture is fetched beside it, and a missing picture never fails the model', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-open-assets-'))
+  try {
+    const folder = join(scratch, 'Eidoverse')
+    const { files, inventory } = upstream(['crate_small', 'fern_statue'])
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9])
+    files['crate_small_preview.jpg'] = jpg
+    files['fern_statue_preview.jpg'] = jpg
+    inventory.entries.push({ path: 'eidoverse/assets/models/crate_small_preview.jpg', sourceBlobSha: blob(jpg), bytes: jpg.length, kind: 'preview', status: 'curation-candidate' },
+      { path: 'eidoverse/assets/models/fern_statue_preview.jpg', sourceBlobSha: 'f'.repeat(40), bytes: jpg.length, kind: 'preview', status: 'curation-candidate' })
+    const lines = []
+    const result = await fetchEidoverse(folder, inventory, { request: network({ files }).request, log: line => lines.push(line) })
+    assert.deepEqual([result.present, result.failed], [2, []])
+    assert.deepEqual((await readdir(folder)).sort(), ['crate_small.glb', 'crate_small_preview.jpg', 'fern_statue.glb', 'receipt.json'])
+    assert.match(lines.join('\n'), /no picture for fern_statue\.glb: Size or hash does not match the inventory/)
+    const receipt = JSON.parse(await readFile(join(folder, 'receipt.json'), 'utf8'))
+    assert.deepEqual(receipt.files.map(file => file.picture ?? null), ['crate_small_preview.jpg', null])
+    // A picture whose model is not in the inventory is refused outright.
+    assert.throws(() => eidoverseModels({ ...inventory, entries: [...inventory.entries, { path: 'eidoverse/assets/models/other_preview.jpg', sourceBlobSha: blob(jpg), bytes: 9, kind: 'preview', status: 'curation-candidate' }] }), /Invalid Eidoverse inventory entry/)
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
 
@@ -198,7 +221,11 @@ test('one run fills the 3D assets library, adds it to a media setup that lacked 
     assert.match(again.join('\n'), /Eidoverse\s+2 of 2 models in place \(0 fetched now\)/)
     assert.doesNotMatch(again.join('\n'), /pm2 restart/)
     // An unreachable share is reported, and a failed fetch asks for a rerun.
-    await assert.rejects(run(parseArgs(['--to', join(scratch, 'nowhere')]), { request: network({ files }).request, log: quiet, inventoryPath }), /not reachable/)
+    await assert.rejects(run(parseArgs(['--to', join(scratch, 'nowhere', '3d-assets')]), { request: network({ files }).request, log: quiet, inventoryPath }),
+      /The 3D assets folder is not reachable: .*nowhere \(ENOENT/)
+    // A missing 3D assets folder beside a reachable one is created rather than refused.
+    await rm(join(share, 'kindrobots', '3d-assets'), { recursive: true })
+    assert.equal((await run(parseArgs(['--to', join(share, 'kindrobots', '3d-assets'), '--only', 'eidoverse']), { request: network({ files }).request, log: quiet, inventoryPath })).ok, true)
     const failing = await run(parseArgs(['--to', join(share, 'kindrobots', '3d-assets'), '--only', 'poly-haven']), { request: network({ polyHaven: [] }).request, log: line => again.push(line), inventoryPath })
     assert.equal(failing.ok, false)
     assert.match(again.join('\n'), /could not fetch fern_02: Source answered 404/)

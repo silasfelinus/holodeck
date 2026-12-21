@@ -26,10 +26,15 @@ const appearanceOverrides = new Map<number, string>()
 const costumeOverrides = new Map<number, { top: string; bottom: string; footwear: string; headwear: string }>()
 const runtimeBytes = Buffer.from('verified runtime fixture')
 const runtimeSha = createHash('sha256').update(runtimeBytes).digest('hex')
+// While set, Kind Robots does not answer the accounts it returns a fault for.
+let silence: ((actor: number) => Response | Error | undefined) | undefined
 const mockFetch: typeof fetch = async (input, init) => {
   const url = new URL(String(input))
   assert.equal(url.origin, 'https://kr.example.test')
   assert.equal(init?.redirect, 'error')
+  const fault = silence?.(Number(new Headers(init?.headers).get('authorization')?.split('.').at(-1)))
+  if (fault instanceof Error) throw fault
+  if (fault) return fault
   if (url.pathname === '/api/art/meshes') return Response.json({ success: true, data: [
     { id: 77, title: 'Fixture sculpture', runtime: { bytes: runtimeBytes.length, sha256: runtimeSha, triangles: 12 } },
   ] })
@@ -106,8 +111,8 @@ async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () 
   return { service, base, post, ticket, connect }
 }
 async function until<T>(predicate: () => T | undefined, message: string): Promise<T> {
-  const deadline = Date.now() + 5000
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + 5000 // some tests hold Date still
+  while (performance.now() < deadline) {
     const result = predicate()
     if (result !== undefined && result !== false) return result
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -262,6 +267,102 @@ test('a connected player stays in the room with voice on well past five minutes,
     await until(() => owner.messages.find(m => m.type === 'voice-left' && m.peerId === roster.self), 'voice departure told')
     assert.equal(owner.ws.readyState, WebSocket.OPEN)
   } finally {
+    active.add(3)
+    mock.timers.reset()
+    await run.service.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a check Kind Robots does not answer keeps everyone in for five minutes at most; a refusal still ends the visit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-no-answer-'))
+  const files = join(root, 'media'), rooms = join(root, 'rooms')
+  await mkdir(files); await mkdir(rooms)
+  await writeFile(join(files, 'sound.mp3'), 'ID3fixture')
+  const media = await PrivateMediaCatalog.create({ identity: kindRobotsAdapter('https://kr.example.test', mockFetch), idKey: Buffer.alloc(32, 31),
+    roots: [{ id: 'music', label: 'Music', root: files, enabled: true, allowedUserIds: [1, 3],
+      classification: 'reviewed-general', kinds: ['audio'] }] })
+  const track = (await media.browse(identity(1), 'music')).items[0]!
+  const run = await launch(rooms, media, undefined, undefined, undefined, 50)
+  const heartbeats = () => new Promise(resolve => setTimeout(resolve, 250))
+  mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1))
+    const viewer = await run.connect(await run.ticket(3))
+    await until(() => revision(owner, 1) && revision(viewer, 1), 'both joined')
+    owner.send({ type: 'voice-join' })
+    await until(() => owner.messages.find(m => m.type === 'voice-roster'), 'owner voice')
+    viewer.send({ type: 'voice-join' })
+    await until(() => viewer.messages.find(m => m.type === 'voice-roster' && m.peers.length === 1), 'viewer voice')
+    owner.send({ type: 'media-create', item: { libraryId: 'music', itemId: track.id } })
+    const { sessionId } = await until(() => viewer.messages.find(m => m.type === 'media-invite'), 'media invitation')
+    viewer.send({ type: 'media-join', sessionId })
+    await until(() => viewer.messages.find(m => m.type === 'media-state'), 'watching together')
+
+    // Every shape of silence: no network, a proxy page, a restarting container's
+    // plain 404, a server fault, a database fault reported as 400, broken JSON.
+    const faults: (() => Response | Error)[] = [
+      () => new TypeError('fetch failed'),
+      () => new Response('<h1>Bad gateway</h1>', { status: 502 }),
+      () => new Response('404 page not found', { status: 404, headers: { 'Content-Type': 'text/plain' } }),
+      () => Response.json({ success: false }, { status: 500 }),
+      () => Response.json({ success: false }, { status: 400 }),
+      () => new Response('<html>', { status: 200 }),
+    ]
+    for (const fault of faults) {
+      silence = fault
+      await heartbeats()
+      assert.equal(owner.ws.readyState, WebSocket.OPEN, 'owner stays')
+      assert.equal(viewer.ws.readyState, WebSocket.OPEN, 'viewer stays')
+    }
+    for (const peer of [owner, viewer])
+      assert.equal(peer.messages.some(m => m.type === 'voice-left' || m.type === 'media-ended' || m.type === 'error'), false, 'voice and media carry on')
+    // Staying is all that silence allows: commands and new admissions wait.
+    owner.send({ type: 'commit', edit: edit(revision(owner, 1), 'Unchecked') })
+    await until(() => owner.messages.find(m => m.type === 'error' && m.code === 'unavailable'), 'unchecked command refused')
+    const waiting = await run.post('/rooms/' + ROOM + '/ticket', 1)
+    assert.equal(waiting.status, 503, 'not a refusal')
+    assert.deepEqual(await waiting.json(), { error: 'unavailable', waitingFor: 'kind-robots' })
+
+    // Silence about one player: the new scene waits for their next passed check.
+    silence = actor => actor === 3 ? new TypeError('fetch failed') : undefined
+    owner.send({ type: 'commit', edit: edit(revision(owner, 1), 'Second') })
+    await until(() => revision(owner, 2), 'owner sees the change')
+    await heartbeats()
+    assert.equal(revision(viewer, 2), undefined, 'nothing new without a passed check')
+    assert.equal(viewer.ws.readyState, WebSocket.OPEN)
+    silence = undefined
+    await until(() => revision(viewer, 2), 'the next heartbeat brings it')
+    await heartbeats()
+
+    // The limit: five minutes since the last passed check, then the visit ends.
+    silence = () => new TypeError('fetch failed')
+    await heartbeats()
+    mock.timers.tick(4 * 60_000)
+    await heartbeats()
+    assert.equal(owner.ws.readyState, WebSocket.OPEN, 'still in at four minutes')
+    assert.equal(viewer.ws.readyState, WebSocket.OPEN, 'still in at four minutes')
+    const ended = [once(owner.ws, 'close'), once(viewer.ws, 'close')]
+    mock.timers.tick(61_000)
+    for (const [code] of await Promise.all(ended)) assert.equal(code, 1008)
+    assert.equal((await run.post('/rooms/' + ROOM + '/ticket', 1)).status, 503, 'rejoining waits, never "denied"')
+    silence = undefined
+
+    // Back again; a real no ends the visit at the next heartbeat, with no grace,
+    // even straight after a missed check.
+    const again = await run.connect(await run.ticket(3))
+    await until(() => revision(again, 2), 'rejoined')
+    silence = () => new TypeError('fetch failed')
+    await heartbeats()
+    assert.equal(again.ws.readyState, WebSocket.OPEN)
+    const refused = once(again.ws, 'close')
+    active.delete(3)
+    silence = undefined
+    assert.equal((await refused)[0], 1008)
+    assert.equal((await run.post('/rooms/' + ROOM + '/ticket', 3)).status, 403, 'a refusal still reads as one')
+  } finally {
+    silence = undefined
     active.add(3)
     mock.timers.reset()
     await run.service.close()

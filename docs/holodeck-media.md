@@ -176,6 +176,8 @@ node tools/open-assets.mjs --media D:\holodeck-media
   `painted_wooden_bench`, `planter_pot_clay`), packed into single GLBs after
   every source file matches Poly Haven's own size and MD5.
 
+Eidoverse's own preview render of each model is saved beside it as
+`<model>_preview.jpg` and shown as that model's picture ([model pictures](model-pictures.md)).
 Each folder gets a `receipt.json` with the source, licence and SHA-256 of every
 file. A rerun fetches only what is missing or damaged; `--only poly-haven`
 picks a set, `--max-mb 32` leaves out larger Eidoverse models, `--list` shows
@@ -185,7 +187,11 @@ If the media setup has no 3D assets library yet (the folder did not exist when
 adds the library for the same users, and asks for `pm2 restart holodeck-room`.
 
 On the tablet: Library, All libraries, 3D assets, then the Eidoverse or Poly
-Haven folder. A model opens for that viewer alone, at real size. These are
+Haven folder. Pressing a model shows its picture and details, and **Place in
+front of me** puts it on the floor ahead of you, for you alone, at real size.
+If the folder cannot be reached, the tool prints Windows' own reason; a share
+that refuses this PC's saved sign-in can still be reached through a mapped
+drive with `--to Z:\kindrobots\3d-assets`. These are
 private playback items. Placing a model in a room for everyone still goes
 through the Kind Robots mesh catalogue ([tablet asset gallery](tablet-asset-gallery.md)),
 which needs an approved copy of 10,000 triangles or fewer; most of these are
