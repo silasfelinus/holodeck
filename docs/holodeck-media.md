@@ -321,6 +321,10 @@ every library. The tool refuses otherwise.
 - A library over 250,000 files and folders reports "could not be indexed".
   Split it with `--only` or narrower folders.
 
+## 3D and 180°/360° video
+
+Side by side and top and bottom 3D, and 180°/360° video, play from the same libraries; see [3D and 180°/360° video](stereo-video.md).
+
 ## Subtitles
 
 A video's sidecar subtitle files show up as a **CC** button in the
@@ -436,3 +440,32 @@ publish uses `shelf:"Public Art", kind:"image", play:"art"` and
 `guest-media/Art/<id>.webp`, with its rights/source record. Use actual copies
 rather than symlinks, junctions, or hardlinks, and never point the guest drop
 at a private directory. A Classic genre label alone is not rights evidence.
+
+
+### Private photo derivatives
+
+With a provisioned persistent index, the room service stores generated JPEGs
+under its validated local index directory in `photo-previews-v1` (outside all
+library roots). Gallery tiles request a maximum 360px thumbnail, not original
+file ranges. Private and shared playback grants prefer a maximum 1600px preview;
+the cinema controls offer **Original quality** for an explicit full image.
+Unsupported conversion falls back to authorized original playback.
+
+The converter uses `HOLODECK_IMAGE_FFMPEG`, the configured video or desktop
+FFmpeg, or the host's existing `ffmpeg` on PATH. It has separate single-job
+thumbnail and preview lanes, fixed pixel and byte budgets, a 15-second encoder
+deadline and a 512 MiB / 4000-file derivative limit. It never changes original
+files. Every cache hit revalidates the source fingerprint and current viewer
+authorization; URLs alone do not grant access. Playback previews additionally
+require the existing cookie-authenticated grant and shared scope when applicable.
+A missing index or unavailable converter leaves thumbnails ungenerated rather
+than downloading the originals to make them in the browser.
+
+After a private slideshow preview loads, the browser may request warming of
+only the next image. This POST delivers no image bytes and creates no playback
+grant; it uses the same live authorization and source-version checks as
+ordinary photo delivery. The server allows one speculative conversion globally,
+with a 500 ms minimum interval, 8 MiB source cap, and 10 second best-effort
+deadline. Clicking or closing a photo cancels speculative work; an already
+in-flight share read may finish, but subsequent reads and conversion stop.
+Unknown or unsupported source types retain the normal original playback path.

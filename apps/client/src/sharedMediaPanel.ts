@@ -12,6 +12,9 @@ import { MediaClock, correction } from './mediaClock'
 import { SubtitleTracks } from './subtitles'
 import { mediaPosition } from '../../../packages/scene-protocol/media'
 import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packages/scene-protocol/media'
+import { FLAT_VIDEO, STEREO_PRESETS, StereoChoices, chooseMode, isImmersive, isFlatVideo, presetLabel, stepPreset } from './stereoVideo'
+import type { StereoMode, StereoSource } from './stereoVideo'
+import { httpRangeReader, probeStereo } from './stereoMetadata'
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
@@ -25,6 +28,9 @@ function cycle(select: HTMLSelectElement, direction: -1 | 1) {
   select.value = options[next]!.value
   select.dispatchEvent(new Event('change'))
 }
+
+function safeStorage() { try { return window.localStorage } catch { return undefined } }
+const STEREO_BY_ID = new Map(STEREO_PRESETS.map(preset => [preset.id as string, { layout: preset.layout, projection: preset.projection, swap: false } as StereoMode]))
 
 export class SharedMediaPanel {
   private send: (command: MediaCommand) => boolean
@@ -79,10 +85,28 @@ export class SharedMediaPanel {
   private fit = el<HTMLButtonElement>('cinema-fit')
   private zoom = el<HTMLButtonElement>('cinema-zoom')
   private fullscreen = el<HTMLButtonElement>('cinema-fullscreen')
+  private photoQuality = document.createElement('button')
+  private photoOriginal?: string
+  private photoPreview?: string
+  private photoWarm?: AbortController
+  private photoWarmedEpoch = -1
   private subtitleButton = el<HTMLButtonElement>('subtitles')
   private subtitles = new SubtitleTracks(this.video, path => this.get(path), () => this.controls())
   private cinemaStatus = el('cinema-status')
   private cinemaFit: 'contain' | 'cover' = 'contain'
+  // 3D and 180°/360° video (t-030): the viewer's pick per film, kept on this
+  // device; otherwise the file's own 3D description; otherwise a title hint.
+  private stereoChoices = new StereoChoices(safeStorage())
+  private stereoKey = ''
+  private stereoTitle = ''
+  private stereoFile?: StereoMode
+  private stereoNote = ''
+  private stereoMode: StereoMode = FLAT_VIDEO
+  private stereoSource: StereoSource = 'none'
+  private stereoEpoch = 0
+  private stereoSelect = el<HTMLSelectElement>('stereo')
+  private stereoSwap = el<HTMLButtonElement>('stereo-swap')
+  private recenterListener?: () => void
   private cinemaZoom = 1
   private status = el('status')
   private title = el('title')
@@ -245,7 +269,23 @@ export class SharedMediaPanel {
       }
       this.mediaFailure('Media unavailable or unsupported')
     })
-    this.image.addEventListener('error', () => { if (this.playback) this.mediaFailure('Image unavailable') })
+    this.image.addEventListener('error', () => {
+      if (!this.playback) return
+      if (this.photoOriginal && this.photoPreview && this.image.src === this.photoPreview) {
+        // An unsupported input codec or busy converter must not break playback.
+        this.image.src = this.photoOriginal; this.controls(); return
+      }
+      this.mediaFailure('Image unavailable')
+    })
+    this.photoQuality.type = 'button'
+    this.photoQuality.hidden = true
+    this.photoQuality.id = 'shared-media-photo-quality'
+    this.zoom.after(this.photoQuality)
+    this.photoQuality.addEventListener('click', () => {
+      if (!this.playback || !this.photoOriginal || !this.photoPreview) return
+      this.image.src = this.image.src === this.photoPreview ? this.photoOriginal : this.photoPreview
+      this.controls()
+    })
     this.video.addEventListener('ended', () => {
       if (this.isHost() && this.state?.playing) this.control('pause')
       if (this.privateAudio && this.audioEndListener?.()) return
@@ -256,6 +296,12 @@ export class SharedMediaPanel {
     this.fit.addEventListener('click', () => { this.cinemaFit = this.cinemaFit === 'contain' ? 'cover' : 'contain'; this.controls() })
     this.zoom.addEventListener('click', () => { this.cinemaZoom = this.cinemaZoom === 2 ? 1 : this.cinemaZoom + 0.5; this.controls() })
     this.subtitleButton.addEventListener('click', () => { if (!this.subtitleButton.disabled) void this.subtitles.cycle() })
+    this.stereoSelect.addEventListener('change', () => {
+      const value = this.stereoSelect.value
+      if (value === 'auto') this.pickStereo(undefined)
+      else { const mode = STEREO_BY_ID.get(value); if (mode) this.pickStereo({ ...mode, swap: mode.layout === 'mono' ? false : this.stereoMode.swap }) }
+    })
+    this.stereoSwap.addEventListener('click', () => { if (!this.stereoSwap.disabled) this.pickStereo({ ...this.stereoMode, swap: !this.stereoMode.swap }) })
     this.fullscreen.addEventListener('click', () => {
       const node = this.kindNow() === 'image' ? this.image : this.video
       if (!this.fullscreen.disabled) void node.requestFullscreen().catch(() => { this.cinemaStatus.textContent = 'Fullscreen unavailable' })
@@ -278,7 +324,7 @@ export class SharedMediaPanel {
       this.resumeAt = 0
       this.controls()
     })
-    this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide() })
+    this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide(); this.warmNextPhoto() })
     this.controls()
   }
   cinemaFrame(): CinemaFrame | undefined {
@@ -287,7 +333,7 @@ export class SharedMediaPanel {
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom,
-        caption: this.subtitles.caption(this.mediaTime()) || undefined }
+        caption: this.subtitles.caption(this.mediaTime()) || undefined, stereo: this.privateAudio ? undefined : this.stereoMode }
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
@@ -302,6 +348,7 @@ export class SharedMediaPanel {
       cinema: this.cinema.checked, cinemaFit: this.cinemaFit, cinemaZoom: this.cinemaZoom,
       'cinema-toggle': !this.cinema.disabled, 'cinema-fit': !this.fit.disabled, 'cinema-zoom': !this.zoom.disabled,
       subtitles: !this.subtitleButton.disabled, subtitleLabel: this.subtitles.label,
+      ...this.stereoSnapshot(),
       spatial: this.spatial.checked, spatialStatus: this.spatialStatus.textContent ?? '',
       'room-spatial': !this.spatial.disabled,
       selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
@@ -341,6 +388,10 @@ export class SharedMediaPanel {
     else if (action === 'cinema-fit') this.fit.click()
     else if (action === 'cinema-zoom') this.zoom.click()
     else if (action === 'subtitles') this.subtitleButton.click()
+    else if (action === 'stereo-next' || action === 'stereo-prev') this.pickStereo(stepPreset(this.stereoMode, action === 'stereo-next' ? 1 : -1))
+    else if (action === 'stereo-swap') this.stereoSwap.click()
+    else if (action === 'stereo-auto') this.pickStereo(undefined)
+    else if (action === 'stereo-recenter') this.recenterListener?.()
     else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
     else if (action === 'host-library') cycle(this.libraries, 1)
     else if (action === 'host-kind') cycle(this.kind, 1)
@@ -447,6 +498,7 @@ export class SharedMediaPanel {
     this.controls()
   }
   private clearMedia() {
+    this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
@@ -459,8 +511,10 @@ export class SharedMediaPanel {
     this.subtitles.clear()
     this.video.pause(); this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
+    this.photoOriginal = this.photoPreview = undefined
     this.video.hidden = this.image.hidden = true
     this.cinema.checked = false; this.cinemaFit = 'contain'; this.cinemaZoom = 1
+    this.resetStereo()
     if (document.fullscreenElement === this.video || document.fullscreenElement === this.image) void document.exitFullscreen().catch(() => {})
     const playback = this.playback
     this.playback = undefined
@@ -640,12 +694,15 @@ export class SharedMediaPanel {
     this.cinema.disabled = !visual
     this.fit.disabled = this.zoom.disabled = !visual || !this.cinema.checked
     this.fullscreen.disabled = !visual || !document.fullscreenEnabled
+    this.photoQuality.hidden = !visual || this.kindNow() !== 'image' || !this.photoPreview
+    this.photoQuality.textContent = this.image.src === this.photoPreview ? 'Original quality' : 'Screen preview'
     this.fit.textContent = 'Fit: ' + this.cinemaFit
     this.zoom.textContent = 'Zoom: ' + this.cinemaZoom + '×'
     // Guarded: SubtitleTracks reports changes through controls() as it is set up.
     const subtitles = this.subtitles
     this.subtitleButton.disabled = !subtitles || !(this.kindNow() === 'video' && !this.privateAudio && !!this.playback && subtitles.available)
     this.subtitleButton.textContent = 'Subtitles: ' + (subtitles?.label ?? 'Off')
+    this.stereoControls()
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
     const photoLoaded = !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
@@ -669,9 +726,10 @@ export class SharedMediaPanel {
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
   /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
-  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0) {
+  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '') {
     if (!this.canBrowse()) return false
     if (this.privateKind) this.clearMedia()
+    this.stereoTitle = kind === 'video' ? title.slice(0, 300) : ''
     this.resumeAt = kind !== 'image' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
     const audio = kind === 'audio'
     if (audio) {
@@ -690,6 +748,68 @@ export class SharedMediaPanel {
     return opened
   }
   /** Close any private viewing started here or from the browser. */
+  /** Called when the viewer asks to turn 180°/360° video to face them. */
+  onRecenter(listener: () => void) { this.recenterListener = listener }
+  private resetStereo() {
+    this.stereoEpoch++
+    this.stereoKey = ''; this.stereoTitle = ''; this.stereoFile = undefined; this.stereoNote = ''
+    this.stereoMode = FLAT_VIDEO; this.stereoSource = 'none'
+  }
+  /** Settles the format for a film just opened, then reads its own 3D tags. */
+  private startStereo(key: string, read: ReturnType<typeof httpRangeReader>) {
+    const epoch = ++this.stereoEpoch
+    this.stereoKey = key; this.stereoFile = undefined; this.stereoNote = 'Reading the file’s 3D info…'
+    this.applyStereo()
+    void probeStereo(read).then(result => {
+      if (epoch !== this.stereoEpoch) return
+      if ('found' in result) { const { source: _source, ...mode } = result.found; this.stereoFile = mode; this.stereoNote = 'File says ' + presetLabel(mode) }
+      else if ('unsupported' in result) this.stereoNote = result.unsupported + ' · not supported yet'
+      else this.stereoNote = 'No 3D info in the file'
+      this.applyStereo()
+    }, () => { if (epoch === this.stereoEpoch) { this.stereoNote = 'Could not read the file’s 3D info'; this.applyStereo() } })
+  }
+  private applyStereo() {
+    const chosen = chooseMode(this.stereoKey ? this.stereoChoices.get(this.stereoKey) : undefined, this.stereoFile, this.stereoTitle)
+    this.stereoMode = chosen.mode; this.stereoSource = chosen.source
+    // 3D needs the in-room screen: turn it on for a film that is 3D or 180°/360°.
+    if (!isFlatVideo(this.stereoMode) && !this.cinema.disabled && !this.cinema.checked) this.cinema.checked = true
+    this.controls()
+  }
+  /** `undefined` forgets the pick and goes back to the file's own info. */
+  private pickStereo(mode: StereoMode | undefined) {
+    if (!this.stereoAvailable()) return
+    if (this.stereoKey) this.stereoChoices.set(this.stereoKey, mode)
+    if (!this.stereoKey && mode) { this.stereoMode = mode; this.stereoSource = 'saved'; this.controls(); return }
+    this.applyStereo()
+  }
+  private stereoAvailable() { return this.kindNow() === 'video' && !this.privateAudio && !!this.playback && !this.pending }
+  private stereoStatus() {
+    const from = this.stereoSource === 'saved' ? 'Your pick for this film' : this.stereoSource === 'file' ? 'From the file' :
+      this.stereoSource === 'title' ? 'Guessed from the title' : 'Flat video'
+    return from + (this.stereoNote && this.stereoSource !== 'file' ? ' · ' + this.stereoNote : '')
+  }
+  private stereoSnapshot() {
+    const available = this.stereoAvailable()
+    return { stereoLabel: presetLabel(this.stereoMode), stereoSwapped: this.stereoMode.swap, stereoStatus: available ? this.stereoStatus() : 'Play a video to choose its 3D format',
+      stereoImmersive: isImmersive(this.stereoMode),
+      'stereo-next': available, 'stereo-prev': available, 'stereo-swap': available && this.stereoMode.layout !== 'mono',
+      'stereo-auto': available && this.stereoSource === 'saved', 'stereo-recenter': available && isImmersive(this.stereoMode) && !!this.recenterListener }
+  }
+  private stereoControls() {
+    const select = this.stereoSelect, swap = this.stereoSwap
+    if (!select || !swap) return
+    if (select.options.length === 0) {
+      select.append(new Option('3D: from file', 'auto'))
+      for (const [id, mode] of STEREO_BY_ID) select.append(new Option(presetLabel(mode), id))
+    }
+    const available = this.stereoAvailable()
+    select.disabled = !available
+    select.value = this.stereoSource === 'saved' ? [...STEREO_BY_ID].find(([, mode]) => mode.layout === this.stereoMode.layout && mode.projection === this.stereoMode.projection)?.[0] ?? 'auto' : 'auto'
+    select.options[0]!.textContent = '3D: ' + (available ? (this.stereoSource === 'saved' ? 'back to file' : presetLabel(this.stereoMode)) + ' (auto)' : 'off')
+    select.title = available ? this.stereoStatus() : ''
+    swap.disabled = !available || this.stereoMode.layout === 'mono'
+    swap.textContent = this.stereoMode.swap ? 'Eyes: swapped' : 'Eyes: normal'
+  }
   closePrivate() { if (this.privateKind) { const invite = this.invitation; this.clearMedia(); this.invitation = invite; this.controls() } }
   /** Private playback position reports for resume, at most every few seconds. */
   onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
@@ -749,8 +869,11 @@ export class SharedMediaPanel {
       }
       this.convertTried = !grant.convertible
       this.playback = playback; this.pending = false
-      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
-      else { this.video.hidden = false; this.video.src = grant.url; if (!audio) void this.subtitles.load(library, item) }
+      if (kind === 'image') { this.showPhoto(grant) }
+      else {
+        this.video.hidden = false; this.video.src = grant.url
+        if (!audio) { void this.subtitles.load(library, item); this.startStereo(library + ':' + item, httpRangeReader(grant.url, { credentials: 'include' })) }
+      }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       // Music sounds from the jukebox. If the browser will not start the audio graph it stays plain stereo.
       if (audio && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
@@ -784,6 +907,9 @@ export class SharedMediaPanel {
       this.resumeAt = 0
       this.video.hidden = false; this.video.src = stream.streamUrl(this.streamOffset)
       void this.subtitles.load(library, item).then(() => this.subtitles.offset(this.streamOffset))
+      // The conversion drops 3D tags, so read them from the original file.
+      this.startStereo(library + ':' + item, httpRangeReader(auth.origin + '/media/libraries/' + library + '/items/' + item + '/content',
+        { credentials: 'include', headers: { Authorization: 'Bearer ' + auth.bearer } }))
       this.controls(); this.scheduleRenew(epoch, playback, stream.expiresAt)
       this.message('Private viewing · converted on the room service')
       return true
@@ -814,6 +940,7 @@ export class SharedMediaPanel {
     }
     const auth = this.auth
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
+    this.photoWarm?.abort(); this.photoWarm = undefined
     const epoch = ++this.epoch
     window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
     const previous = this.playback
@@ -833,11 +960,38 @@ export class SharedMediaPanel {
         return
       }
       this.playback = playback; this.pending = false
-      this.image.hidden = false; this.image.src = grant.url
+      this.showPhoto(grant)
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private photo · no room invitation')
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
   }
+  private warmNextPhoto() {
+    const auth = this.auth
+    const library = this.slideLibrary
+    if (!auth || this.privateKind !== 'image' || this.pending || !this.playback ||
+        !this.photoPreview || this.image.src !== this.photoPreview || this.photoWarmedEpoch === this.epoch ||
+        this.slideItems.length < 2 || !this.maturity.allows(library) || !slug.test(library)) return
+    const item = this.slideItems[(this.slideIndex + 1) % this.slideItems.length]!
+    if (!opaque.test(item)) return
+    this.photoWarmedEpoch = this.epoch
+    this.photoWarm?.abort()
+    const controller = new AbortController()
+    this.photoWarm = controller
+    // No additional playback grant, image transfer, or browser blob cache.
+    void fetch(auth.origin + '/media/libraries/' + library + '/items/' + item + '/preview-warm', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + auth.bearer },
+      credentials: 'omit', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+    }).then(response => { if (response.body) void response.body.cancel().catch(() => {}) })
+      .catch(() => {}).finally(() => { if (this.photoWarm === controller) this.photoWarm = undefined })
+  }
+  private showPhoto(grant: { url: string; previewUrl?: string }) {
+    this.photoOriginal = grant.url
+    this.photoPreview = grant.previewUrl
+    this.image.hidden = false
+    this.image.src = grant.previewUrl ?? grant.url
+  }
+
   /** Shared slideshow step: drop the previous photo's grant and load the new one. */
   private showSharedPhoto(sessionId: string) {
     window.clearTimeout(this.renew); window.clearTimeout(this.slideTimer)
@@ -861,10 +1015,13 @@ export class SharedMediaPanel {
         await playback.close().catch(() => {}); if (epoch === this.epoch) this.mediaFailure('Unsupported media codec'); return
       }
       this.playback = playback
-      if (kind === 'image') { this.image.hidden = false; this.image.src = grant.url }
+      if (kind === 'image') { this.showPhoto(grant) }
       else {
         this.video.hidden = false; this.video.src = grant.url
-        if (kind === 'video' && this.state) void this.subtitles.load(this.state.item.libraryId, this.state.item.itemId)
+        if (kind === 'video' && this.state) {
+          void this.subtitles.load(this.state.item.libraryId, this.state.item.itemId)
+          this.startStereo(this.state.item.libraryId + ':' + this.state.item.itemId, httpRangeReader(grant.url, { credentials: 'include' }))
+        }
       }
       this.controls()
       this.scheduleRenew(epoch, playback, grant.expiresAt)

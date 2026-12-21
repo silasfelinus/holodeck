@@ -1,3 +1,4 @@
+import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { MediaAccessError, MediaRangeError } from '../../packages/media-catalog/delivery.ts'
@@ -14,7 +15,7 @@ function number(value: string | null, fallback: number) {
   return Number(value)
 }
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
-    res: ServerResponse, bearer: string) {
+    res: ServerResponse, bearer: string, previews?: PhotoPreviewCache) {
   try {
     const raw = req.url ?? ''
     if (!raw.startsWith('/media/') || raw.length > 1024) { json(res, 404, { error: 'not-found' }); return }
@@ -22,6 +23,19 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     // Match the raw pathname too; do not allow URL normalization to hide
     // dot segments or encoded path separators.
     if (url.pathname !== raw.split('?')[0] || url.hash) throw new MediaAccessError()
+    if (req.method === 'POST') {
+      const warm = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/preview-warm$/.exec(url.pathname)
+      if (!warm || url.search || !previews) { json(res, 404, { error: 'not-found' }); return }
+      const controller = new AbortController()
+      const cancel = () => controller.abort()
+      res.once('close', cancel)
+      try {
+        if (res.destroyed) return
+        await previews.warm(catalog, bearer, warm[1]!, warm[2]!, controller.signal)
+        if (!res.destroyed) json(res, 200, { warmed: true })
+      } finally { res.off('close', cancel) }
+      return
+    }
     if (url.pathname === '/media/libraries' && !url.search) {
       json(res, 200, await catalog.libraryView(bearer)); return
     }
@@ -55,6 +69,17 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         kind: kind ?? undefined, folderId: url.searchParams.get('folderId') ?? undefined,
         recursive: recursive === null ? undefined : recursive === 'true',
         query: url.searchParams.get('query') ?? undefined, revision }))
+      return
+    }
+    const photo = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/thumbnail$/.exec(url.pathname)
+    if (photo && !url.search) {
+      if (!previews) { json(res, 404, { error: 'not-found' }); return }
+      const data = await previews.get(catalog, bearer, photo[1]!, photo[2]!, 'thumbnail')
+      if (res.destroyed) return
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox" })
+      res.end(data)
       return
     }
     const poster = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:items|folders)\/([0-9a-f]{64})\/poster$/.exec(url.pathname)

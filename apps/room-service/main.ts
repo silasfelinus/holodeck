@@ -1,3 +1,4 @@
+import { PhotoPreviewCache, localPhotoConverter } from '../../packages/media-catalog/photo-previews.ts'
 import { readFile } from 'node:fs/promises'
 import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
@@ -49,10 +50,19 @@ function steamShelf() {
   if (dir && !/^[A-Za-z]:\\/.test(dir)) throw new Error('HOLODECK_STEAM_DIR must be a full Windows path')
   return new SteamShelf(windowsSteamHost({ steamDir: dir || undefined }))
 }
+// Use a configured local executable or the host's existing FFmpeg, never a
+// remote conversion service. The catalog validates the private cache root.
+const photoPreviews = media?.photoCacheDirectory
+  ? await PhotoPreviewCache.create(media.photoCacheDirectory, localPhotoConverter(
+      process.env.HOLODECK_IMAGE_FFMPEG || process.env.HOLODECK_VIDEO_FFMPEG ||
+      process.env.HOLODECK_DESKTOP_FFMPEG || 'ffmpeg')).catch(() => {
+        console.warn('Photo preview cache unavailable'); return undefined
+      })
+  : undefined
 const service = createRoomService({
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
-  identity, tls, media,
+  identity, tls, media, photoPreviews,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).

@@ -37,8 +37,7 @@ type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]
 
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
-const CHUNK = 4 * 1024 * 1024
-const THUMB_MAX_BYTES = 16 * 1024 * 1024
+const THUMB_MAX_BYTES = 64 * 1024 * 1024
 const PAGE = 100
 const MAX_ENTRIES = 600
 // A genre shelf lists every film beneath it; Alexandria's largest is a few thousand.
@@ -877,7 +876,7 @@ export class MediaBrowser {
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
     this.pendingLibrary = library
-    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0)
+    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0, name)
     if (play !== this.playEpoch) return
     this.pendingLibrary = undefined
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
@@ -1014,10 +1013,10 @@ export class MediaBrowser {
     }
   }
 
-  // Photo thumbnails: bounded authorized range reads, decoded and downscaled
+  // Photo thumbnails: small authorized server-generated JPEGs
   // in the browser, kept as in-memory object URLs for this session only.
   private pump() {
-    while (this.thumbActive < 2 && this.thumbQueue.length) {
+    while (this.thumbActive < 1 && this.thumbQueue.length) {
       const job = this.thumbQueue.shift()!
       const key = (job.poster ? 'poster:' : '') + job.item.id
       if (!job.img.isConnected || this.thumbs.has(key)) { if (this.thumbs.has(key)) job.img.src = this.thumbs.get(key)!; continue }
@@ -1054,25 +1053,14 @@ export class MediaBrowser {
     const access = this.panel.catalogAccess()
     if (!access || !this.maturity.allows(library)) return
     try {
-      const parts: Blob[] = []
-      for (let start = 0; start < item.bytes; start += CHUNK) {
-        const end = Math.min(item.bytes, start + CHUNK) - 1
-        const res = await fetch(access.origin + '/media/libraries/' + library + '/items/' + item.id + '/content', {
-          headers: { Authorization: 'Bearer ' + access.bearer, Range: 'bytes=' + start + '-' + end },
-          credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
-        if (res.status !== 206 && res.status !== 200) return
-        const type = res.headers.get('Content-Type') ?? ''
-        if (!type.startsWith('image/')) return
-        parts.push(await res.blob())
-        if (res.status === 200) break
-      }
-      const bitmap = await createImageBitmap(new Blob(parts), { resizeWidth: 360, resizeQuality: 'medium' })
-      const canvas = document.createElement('canvas')
-      canvas.width = bitmap.width; canvas.height = bitmap.height
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
-      bitmap.close()
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82))
-      if (!blob) return
+      const res = await fetch(access.origin + '/media/libraries/' + library + '/items/' + item.id + '/thumbnail', {
+        headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit',
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
+      if (!res.ok || res.headers.get('Content-Type') !== 'image/jpeg') return
+      const blob = await res.blob()
+      const current = this.panel.catalogAccess()
+      if (!current || current.origin !== access.origin || current.bearer !== access.bearer ||
+          !this.maturity.allows(library) || blob.size > 2 * 1024 * 1024) return
       return this.remember(item.id, blob)
     } catch { return undefined }
   }
