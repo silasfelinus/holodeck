@@ -54,6 +54,8 @@ export type ScreenView = {
   /** The looper that is recording or waiting for the bar line, if any. */
   recording?: { looper: string; waiting: boolean } | null
   /** The sax and accordion trainers' settings, and the best score this visit at this level. */
+  /** The lead instrument in the player's hand, if any. */
+  holding?: 'sax' | 'accordion' | null
   /** Songs saved on the Kind Robots account. */
   shelf?: { connected: boolean; busy: boolean; songs: { id: string; name: string; savedAt: string }[]; currentId: string | null; page: number; confirm: string | null }
   trainer?: { kind: 'sax' | 'accordion'; level: 'easy' | 'medium' | 'hard'; speed: number; loop: boolean; running: boolean; best: number | null }
@@ -308,7 +310,9 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     const labels = part.kind === 'sax' ? ['Melody', 'Long notes', 'Riff'] : ['Oom-pah', 'Melody', 'Chords']
     texts.push({ text: 'Auto plays', x: 30, y: CONTENT_Y + 90, size: 22, color: 'accent' })
     buttons.push(...row(styles, labels, 160, CONTENT_Y + 66, 200, 48, 8, id => part.style === id, id => kind + '-style:' + part.id + ':' + id))
-    texts.push({ text: 'Play it live: pick it up, tilt the right stick to choose a note, pull the trigger to play.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
+    const held = view.holding === kind
+    buttons.push({ id: held ? 'put-down' : 'pick-up:' + kind, label: held ? 'Put it down' : 'Pick it up', x: 900, y: CONTENT_Y + 66, w: 350, h: 48, style: 'go', active: held })
+    texts.push({ text: 'Live: right stick chooses the note, trigger plays. A, or the trigger at its stand, puts it down.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
     const trainer = view.trainer && view.trainer.kind === kind ? view.trainer : { kind, level: 'easy' as const, speed: 0.75, loop: false, running: false, best: null }
     const name = kind === 'sax' ? 'Sax hero' : 'Accordion hero'
     texts.push({ text: name, x: 30, y: CONTENT_Y + 200, size: 26, color: 'accent' })

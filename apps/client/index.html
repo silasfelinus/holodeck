@@ -15,10 +15,11 @@
           <h1 id="room-title">Kind Robots launch hub</h1>
         </div>
         <div class="header-actions">
-          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel walkthrough-panel flat-arrange flat-settings">Hide tablet</button>
+          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
           <button id="wardrobe-open" disabled class="wardrobe-launch" type="button" aria-haspopup="dialog">My avatar</button>
           <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
           <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
+          <button id="holodeck-return" type="button" hidden>← Back to Holodeck</button>
           <span class="status" id="status" role="status">Starting local renderer</span>
         </div>
       </header>
@@ -111,7 +112,7 @@
             <button id="media-browser-shuffle-continue" class="media-browser__shuffle" type="button" aria-label="Automatically shuffle after this track" aria-pressed="true">Auto-next on</button>
             <button id="media-mature-toggle" class="media-browser__shuffle" type="button" aria-pressed="false" hidden>Mature: off</button>
             <button id="media-mature-pin" class="media-browser__shuffle" type="button" hidden>Set PIN</button>
-            <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Close media library">✕</button>
+            <button id="media-browser-close" class="media-browser__close" type="button" aria-label="Back to Holodeck">← Holodeck</button>
           </header>
           <nav id="media-browser-rail" class="media-browser__rail" aria-label="Libraries"></nav>
           <div id="media-browser-grid" class="media-browser__grid" role="list"></div>
@@ -286,41 +287,6 @@
             <p class="hint">Plays on this PC's own Steam, shown here through the desktop. Steam stays signed in on the PC; Holodeck never asks for it.</p>
           </div>
         </details>
-        <details id="walkthrough-panel" class="walkthrough-panel" hidden><summary>Serendipity test walkthrough</summary>
-          <div id="walkthrough-step">
-            <p id="walkthrough-progress" class="hint" role="status"></p>
-            <h3 id="walkthrough-title"></h3>
-            <p id="walkthrough-text"></p>
-            <p id="walkthrough-ask"><strong></strong></p>
-            <label for="walkthrough-note">Note (optional, saved with your answer)</label>
-            <textarea id="walkthrough-note" rows="2" maxlength="500" autocomplete="off" placeholder="Anything worth telling the agents about this step"></textarea>
-            <div class="media-picker">
-              <button id="walkthrough-pass" type="button">Works</button>
-              <select id="walkthrough-reason" aria-label="What went wrong"></select>
-              <button id="walkthrough-problem" type="button">Problem</button>
-              <button id="walkthrough-skip" type="button">Skip</button>
-            </div>
-            <div class="media-picker">
-              <button id="walkthrough-back" type="button">Back</button>
-              <button id="walkthrough-go" type="button">Set the stage</button>
-              <button id="walkthrough-results-open" type="button">Results</button>
-              <button id="walkthrough-next" type="button">Next</button>
-            </div>
-          </div>
-          <div id="walkthrough-results" hidden>
-            <p id="walkthrough-counts"></p>
-            <ul id="walkthrough-problems"></ul>
-            <div class="media-picker">
-              <button id="walkthrough-first-open" type="button">First unanswered</button>
-              <button id="walkthrough-send" type="button">Send to the agents</button>
-              <button id="walkthrough-steps" type="button">Back to the steps</button>
-            </div>
-            <p class="hint">Send to the agents files one issue on the public Kind Robots repository, with your answers and notes. It asks you to press twice.</p>
-            <a id="walkthrough-report" target="_blank" rel="noopener" hidden>Open the results issue</a>
-          </div>
-          <p id="walkthrough-message" class="hint" role="status"></p>
-          <p class="hint">Each answer saves to your Kind Robots account the moment you press it. The Serendipity page follows the step you are on.</p>
-        </details>
         <details id="flat-arrange" class="arrange" data-drawer><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
@@ -361,8 +327,6 @@
         </div>
         <details id="flat-settings" class="settings" data-drawer><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
-          <label>Held tool <select id="tool-choice"><option value="tablet">Creator tablet</option><option value="clipboard">Private clipboard</option></select></label>
-          <details id="tool-clipboard"><summary>Private notes</summary><label for="tool-notes">Session-only notes</label><textarea id="tool-notes" rows="3" autocomplete="off" spellcheck="false" maxlength="1200" placeholder="Notes to read in VR"></textarea><button id="tool-notes-clear" type="button" disabled>Clear notes</button><p class="hint">Local memory only. Cleared when leaving the room or reconnecting; not sent to other players.</p></details>
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
           <button id="tool-snap" type="button">Snap turn: 30°</button>

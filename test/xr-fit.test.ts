@@ -115,7 +115,7 @@ test('the Fit and walking page: targets, twelve turn buttons, walking and the wa
   assert.equal(tabletActionAt('fit', 300, 180), 'fit-tablet')
   assert.equal(tabletActionAt('fit', 470, 180), 'fit-reset')
   assert.equal(tabletActionAt('fit', 650, 180), 'comfort')
-  assert.equal(tabletActionAt('fit', 100, 100), 'comfort', 'tabs stay live')
+  assert.equal(tabletActionAt('fit', 400, 100), 'comfort', 'tabs stay live')
   const seen = new Set<string>()
   for (const [row, axis] of (['pitch', 'yaw', 'roll'] as const).entries()) for (const [index, degrees] of ([-15, -5, 5, 15] as const).entries()) {
     const action = tabletActionAt('fit', FIT_STEP_X(index) + 60, FIT_ROW_Y(row) + 20)
