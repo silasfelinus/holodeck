@@ -1,0 +1,72 @@
+import { test } from 'node:test'
+import { strict as assert } from 'node:assert'
+import { MatureMedia, isMatureLibrary, type MaturePinKey } from '../apps/client/src/matureMedia.ts'
+
+const origin = 'https://media.invalid'
+const fakeStorage = () => {
+  const rows = new Map<string, string>()
+  return { rows, getItem: (key: string) => rows.get(key) ?? null, setItem: (key: string, value: string) => rows.set(key, value),
+    removeItem: (key: string) => rows.delete(key) }
+}
+async function submit(gate: MatureMedia, surface: 'flat' | 'tablet', digits = '038451') {
+  for (const digit of digits) await gate.key(surface, digit as MaturePinKey)
+  await gate.key(surface, 'submit')
+}
+test('mature media is always off on arrival and optional PIN applies only to turning on', async () => {
+  const storage = fakeStorage()
+  const gate = new MatureMedia(() => storage as unknown as Storage)
+  gate.bind(origin, 2)
+  assert.equal(gate.enabled, false)
+  assert.equal(gate.allows('music'), true)
+  assert.equal(gate.allows('literotica'), false)
+  gate.toggle('flat')
+  assert.equal(gate.allows('literotica'), true)
+  gate.manage('tablet')
+  await submit(gate, 'tablet')
+  await submit(gate, 'tablet')
+  assert.equal(gate.locked, true)
+  assert.equal(gate.enabled, false)
+  assert.match([...storage.rows.values()][0]!, /^[a-f\d]{32}:[a-f\d]{64}$/)
+  const reloaded = new MatureMedia(() => storage as unknown as Storage)
+  reloaded.bind(origin, 2)
+  assert.equal(reloaded.enabled, false)
+  assert.equal(reloaded.locked, true)
+  reloaded.toggle('tablet')
+  await submit(reloaded, 'flat')
+  assert.equal(reloaded.enabled, false)
+  await submit(reloaded, 'tablet')
+  assert.equal(reloaded.enabled, true)
+  reloaded.toggle('tablet')
+  assert.equal(reloaded.enabled, false)
+  assert.equal(reloaded.view('tablet'), undefined)
+  reloaded.manage('flat')
+  await submit(reloaded, 'flat')
+  assert.equal(reloaded.locked, false)
+  assert.equal(reloaded.enabled, false)
+  reloaded.toggle('flat')
+  assert.equal(reloaded.enabled, true)
+  reloaded.bind(origin, 3)
+  assert.equal(reloaded.enabled, false)
+  assert.equal(reloaded.locked, false)
+})
+test('an incorrect PIN and cancellation keep mature media hidden; changing the PIN in another tab relocks', async () => {
+  const storage = fakeStorage()
+  const gate = new MatureMedia(() => storage as unknown as Storage)
+  const other = new MatureMedia(() => storage as unknown as Storage)
+  gate.bind(origin, 2); other.bind(origin, 2)
+  other.toggle('flat')
+  gate.manage('tablet')
+  await submit(gate, 'tablet')
+  await submit(gate, 'tablet')
+  other.refresh()
+  assert.equal(other.enabled, false)
+  other.toggle('flat')
+  await submit(other, 'flat', '000000')
+  assert.equal(other.enabled, false)
+  assert.equal(other.view('flat')?.message, 'Incorrect PIN.')
+  await other.key('flat', 'cancel')
+  assert.equal(other.enabled, false)
+  assert.equal(other.view('flat'), undefined)
+  assert.equal(isMatureLibrary('movies-animation-mature'), true)
+  assert.equal(isMatureLibrary('movies'), false)
+})

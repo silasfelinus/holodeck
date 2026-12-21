@@ -249,3 +249,14 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .wardrobe-launch { padding: .6rem .9rem; border-radius: 999px; border: 1px solid #82cdb366; color: #ccf0de; background: #243d43; font-weight: 700; white-space: nowrap; }
 .wardrobe-launch:hover { background: #31545a; }
 .header-actions { flex-wrap: wrap; }
+
+#media-pin-dialog {
+  color: #e9f7ff; background: #102438; border: 1px solid #49738a;
+  border-radius: 1rem; width: min(22rem, calc(100% - 2rem)); padding: 1.2rem;
+}
+#media-pin-dialog::backdrop { background: #02111cbb; }
+#media-pin-dialog output { display: block; letter-spacing: .4em; font-size: 1.4rem; }
+#media-pin-dialog [role="status"] { min-height: 1.25rem; }
+.media-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.media-pin-keys button { min-height: 2.8rem; color: #fff; background: #28566a; border: 1px solid #5b8399; border-radius: .5rem; }
+.media-pin-keys button[data-pin-key="cancel"] { grid-column: 1 / -1; background: #263846; }
