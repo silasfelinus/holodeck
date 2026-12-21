@@ -741,6 +741,10 @@ export class HeroStage {
 
   /** Every frame while the visitor is on the Band Stage. */
   update(inside: boolean, delta: number) {
+    // Away from the room it is not drawn at all; the doorway shows it a few steps before you walk in.
+    const eye = this.scene.activeCamera?.globalPosition
+    const near = inside || (!!eye && Vector3.DistanceSquared(eye, this.root.absolutePosition) < 49)
+    if (near !== this.root.isEnabled(false)) this.root.setEnabled(near)
     if (!inside) { if (this.run) this.stop(); return }
     // One sound is worked out per frame, so the first press never drops frames for long.
     if (this.preparing && this.preparing.next().done) this.preparing = null
