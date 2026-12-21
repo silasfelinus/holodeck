@@ -507,7 +507,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       button('Notes', 560, 18, 176, 54)
       drawMic(79)
-      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow'
+      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d'
       TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
@@ -605,7 +605,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           button(lib.pinLocked ? 'Remove PIN' : 'Set PIN', 392, 155, 344, 44)
         }
         context.font = 'bold 30px sans-serif'
-        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 704)
+        const video = playing?.kind === 'video'
+        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 528)
+        button('3D ▸', 572, 200, 164, 36, false, !video)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -826,8 +828,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Zoom: ' + (controls?.cinemaZoom ?? 1) + '×', 392, 280, 344, 65, false, !controls?.['cinema-zoom'])
         button('−15s', 32, 360, 344, 65, false, !controls?.['host-back'])
         button('+15s', 392, 360, 344, 65, false, !controls?.['host-forward'])
-        button('← Shared media', 32, 435, 344, 42)
-        button('Photo slideshow', 392, 435, 344, 42)
+        button('← Shared media', 32, 435, 224, 42)
+        button('Photo slideshow', 272, 435, 224, 42)
+        button('3D video ▸', 512, 435, 224, 42, !!controls && controls.stereoLabel !== '2D (off)')
+      } else if (state.page === 'media-3d') {
+        // 3D and 180°/360° formats (t-030): the file's own info is used
+        // unless the viewer picks; the pick is kept per film on this headset.
+        const controls = media?.snapshot()
+        lastMediaState = JSON.stringify(controls ?? null)
+        context.fillStyle = '#a6c5d8'
+        context.font = '22px sans-serif'
+        context.fillText(controls?.stereoStatus ?? 'Play a video to choose its 3D format', 32, 185, 704)
+        button('◀', 32, 200, 164, 65, false, !controls?.['stereo-prev'])
+        button(controls?.stereoLabel ?? '2D (off)', 212, 200, 524, 65, !!controls && controls.stereoLabel !== '2D (off)', !controls?.['stereo-next'])
+        button(controls?.stereoSwapped ? 'Eyes: swapped' : 'Eyes: normal', 32, 280, 344, 65, controls?.stereoSwapped, !controls?.['stereo-swap'])
+        button('Recenter view', 392, 280, 344, 65, false, !controls?.['stereo-recenter'])
+        button('Use the file’s own 3D info', 32, 360, 704, 65, false, !controls?.['stereo-auto'])
+        button('← Cinema', 32, 435, 704, 42)
       } else if (state.page === 'media-slideshow') {
         const controls = media?.snapshot()
         lastMediaState = JSON.stringify(controls ?? null)
@@ -1104,7 +1121,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         libraryCheck = performance.now()
         if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
       }
-      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
+      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
       if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
@@ -1312,7 +1329,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow' || action === 'media-3d') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))

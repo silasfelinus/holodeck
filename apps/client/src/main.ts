@@ -36,7 +36,7 @@ import {
   WebXRSessionManager,
   WebXRState,
 } from '@babylonjs/core'
-import type { AbstractMesh } from '@babylonjs/core'
+import type { AbstractMesh, Node } from '@babylonjs/core'
 import { chatText } from '../../../packages/scene-protocol/chat'
 import type { ChatMessage } from '../../../packages/scene-protocol/chat'
 import { RoomConnection, serviceOrigin } from './roomConnection'
@@ -652,7 +652,15 @@ export async function start(onFirstFrame: () => void) {
   }, 500)
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
-  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus')
+  // Inside 180°/360° video only the hands, tablet, help card and captions stay
+  // visible (t-030); the XR session fills in its controllers once it starts.
+  let xrOverlayRoots: () => Node[] = () => []
+  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', () => {
+    const roots: Node[] = xrOverlayRoots()
+    for (const name of ['private-tool-tablet', 'xr-help']) { const node = scene.getNodeByName(name); if (node) roots.push(node) }
+    return roots
+  })
+  sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
@@ -1393,6 +1401,7 @@ export async function start(onFirstFrame: () => void) {
     })
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     const gloves = attachControllerHands(scene, xr, canvas)
+    xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
     toolkit.connectEquipmentGloves(gloves.setPalette)
     // Your reflection's arms reach for your own gloves.
     dressingMirror.reachFor(() => gloves.wrists())

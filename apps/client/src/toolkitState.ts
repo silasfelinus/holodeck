@@ -38,7 +38,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -138,13 +138,15 @@ export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' |
   'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
   'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
   'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'subtitles' | 'private-view' |
-  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval'
+  'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval' |
+  'stereo-next' | 'stereo-prev' | 'stereo-swap' | 'stereo-auto' | 'stereo-recenter'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
   status: string; muted: boolean; selection: string; library: string; kind: string
   hosting: boolean; target: string; searchDraft: string
   volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
   cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number; subtitleLabel: string
   slideshow: boolean; slideRunning: boolean; slideSeconds: number; slideStatus: string
+  stereoLabel: string; stereoSwapped: boolean; stereoStatus: string; stereoImmersive: boolean
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
@@ -238,6 +240,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 324, 224, 60)) return 'lib-previous'
     if (inside(272, 324, 224, 60)) return 'lib-toggle'
     if (inside(512, 324, 224, 60)) return 'lib-next'
+    if (inside(572, 200, 164, 36)) return 'media-3d'
     if (inside(32, 404, 224, 56)) return 'library'
     if (inside(272, 404, 224, 56)) return 'lib-shuffle'
     if (inside(512, 404, 224, 56)) return 'lib-stop'
@@ -448,8 +451,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 280, 344, 65)) return 'cinema-zoom'
     if (inside(32, 360, 344, 65)) return 'host-back'
     if (inside(392, 360, 344, 65)) return 'host-forward'
-    if (inside(32, 435, 344, 42)) return 'media'
-    if (inside(392, 435, 344, 42)) return 'media-slideshow'
+    if (inside(32, 435, 224, 42)) return 'media'
+    if (inside(272, 435, 224, 42)) return 'media-slideshow'
+    if (inside(512, 435, 224, 42)) return 'media-3d'
+    return null
+  }
+  if (page === 'media-3d') {
+    if (inside(32, 200, 164, 65)) return 'stereo-prev'
+    if (inside(212, 200, 524, 65)) return 'stereo-next'
+    if (inside(32, 280, 344, 65)) return 'stereo-swap'
+    if (inside(392, 280, 344, 65)) return 'stereo-recenter'
+    if (inside(32, 360, 704, 65)) return 'stereo-auto'
+    if (inside(32, 435, 704, 42)) return 'media-cinema'
     return null
   }
   if (page === 'media-slideshow') {
