@@ -49,10 +49,16 @@ export class DesktopHub {
   private generation = 0
   private lastFocus = -Infinity
 
-  constructor(host: DesktopHost, shareChanged: (roomId: string, sharing: boolean) => void = () => {}) {
+  private readonly ownerEnded: () => void
+
+  constructor(host: DesktopHost, shareChanged: (roomId: string, sharing: boolean) => void = () => {}, ownerEnded: () => void = () => {}) {
     this.host = host
     this.shareChanged = shareChanged
+    this.ownerEnded = ownerEnded
   }
+
+  /** Whether this account holds the desktop and its picture is being captured now. */
+  capturingFor(actorId: number) { return this.running && this.owner?.conn.actorId === actorId }
 
   ownerSession() { return this.owner ? { actorId: this.owner.conn.actorId, roomId: this.owner.conn.roomId } : undefined }
   /** Whether the owner is showing the desktop to this room right now. */
@@ -104,6 +110,7 @@ export class DesktopHub {
     this.note = ''
     this.generation++
     this.host.input.close()
+    this.ownerEnded()
     if (notify) { entry.conn.send({ type: 'desktop-ended', reason }); entry.conn.close() }
   }
 

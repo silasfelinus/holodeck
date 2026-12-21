@@ -9,6 +9,8 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { kindRobotsAdapter } from '../../../packages/kr-adapter/index.ts'
 import { createRoomService } from '../service.ts'
+import { SteamShelf } from '../steam.ts'
+import type { SteamFiles, SteamHost } from '../steam.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
 
 const origin = 'http://127.0.0.1:3000'
@@ -1216,3 +1218,90 @@ test('virtual desktop is absent unless the host switches it on', async () => {
   } finally { await run.service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+
+test('Steam library: admin-only from the desktop origins, and a game starts only while that admin is showing the desktop', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-steam-'))
+  const open = 'https://public.example.test'
+  const steamDir = join(root, 'Steam')
+  const library = join(steamDir, 'steamapps')
+  const files: Record<string, string> = {
+    [join(library, 'libraryfolders.vdf')]: '"libraryfolders" { "0" { "path" "' + steamDir.replace(/\\/g, '\\\\') + '" } }',
+    [join(library, 'appmanifest_620.acf')]: '"AppState" { "appid" "620" "name" "Portal 2" "StateFlags" "4" "installdir" "Portal 2" "SizeOnDisk" "12000000000" "LastPlayed" "1760000000" }',
+  }
+  const fakeFiles: SteamFiles = {
+    async readText(path) { return files[path] },
+    async list(path) { return path === library ? ['appmanifest_620.acf', 'libraryfolders.vdf'] : [] },
+    async modified() { return 0 },
+    async exists() { return false },
+  }
+  const calls: string[] = []
+  let running: number | null = null
+  const host: SteamHost = {
+    async steamDir() { return steamDir },
+    async runningAppId() { return running },
+    async launch(_dir, appId) { calls.push('launch ' + appId) },
+    async quit(dir, force) { calls.push('quit ' + (dir.endsWith('Portal 2') ? 'portal' : dir) + ' ' + force); running = null; return 2 },
+    async gpu() { return { load: { memoryPercent: 20, utilization: 5 }, busy: false } },
+  }
+  const captures: { stopped: boolean }[] = []
+  const desktop = {
+    source: { start() { const capture = { stopped: false }; captures.push(capture); return { stop() { capture.stopped = true } } } },
+    input: { async layout() { return { virtual: { x: 0, y: 0, width: 1920, height: 1080 }, monitors: [{ x: 0, y: 0, width: 1920, height: 1080, primary: true }] } },
+      ready: () => true, move() {}, button() {}, wheel() {}, key() {}, text() {}, releaseAll() {}, close() {} },
+  }
+  const service = createRoomService({ root, origins: [origin, open], identity: kindRobotsAdapter('https://kr.example.test', mockFetch),
+    heartbeatMs: 100, desktop, desktopOrigins: [origin], desktopGraceMs: 300, steam: new SteamShelf(host, { files: fakeFiles }) })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const post = (path: string, actor: number, body: unknown = {}, from = origin) => fetch(base + '/rooms/' + ROOM + '/' + path, { method: 'POST',
+    headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  try {
+    assert.equal((await fetch(base + '/rooms', { method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(1), 'Content-Type': 'application/json' }, body: JSON.stringify(draft()) })).status, 201)
+    // Not from a public name, not for family or non-member accounts, and only the exact bodies.
+    assert.equal((await post('steam-library', 1, {}, open)).status, 404)
+    assert.equal((await post('steam-library', 2)).status, 403)
+    assert.equal((await post('steam-library', 4)).status, 403)
+    assert.equal((await post('steam-library', 1, { path: 'C:\\' })).status, 400)
+    const listed = await (await post('steam-library', 1)).json()
+    assert.deepEqual(listed, { games: [{ appId: 620, name: 'Portal 2', sizeBytes: 12000000000, lastPlayed: 1760000000, cover: false }], running: null, launching: null })
+    assert.equal(JSON.stringify(listed).includes('steamapps'), false, 'no host paths reach the client')
+    assert.equal((await post('steam-cover', 1, { appId: 620 })).status, 404)
+
+    // Starting a game needs the desktop running for this admin, so it shows in the room.
+    const refused = await post('steam-launch', 1, { appId: 620, override: false })
+    assert.deepEqual([refused.status, await refused.json()], [409, { launched: false, reason: 'no-desktop', running: null, gpu: null }])
+    assert.equal((await post('steam-quit', 1, { force: false })).status, 409)
+    assert.equal((await post('steam-launch', 2, { appId: 620, override: false })).status, 403)
+    assert.deepEqual(calls, [])
+
+    const grant = await (await post('desktop-ticket', 1)).json()
+    const owner = new WebSocket(base.replace('http:', 'ws:') + '/desktop', { origin })
+    const messages: any[] = []
+    owner.on('message', (raw, binary) => { if (!binary) messages.push(JSON.parse(raw.toString())) })
+    owner.on('error', () => {})
+    await once(owner, 'open')
+    owner.send(JSON.stringify({ type: 'desktop-join', ticket: grant.ticket }))
+    await until(() => messages.find(m => m.type === 'desktop-state'), 'owner state')
+    owner.send(JSON.stringify({ type: 'start', monitor: 0 }))
+    await until(() => captures.length === 1, 'capture started')
+
+    assert.equal((await post('steam-launch', 1, { appId: 999, override: false })).status, 409)
+    assert.equal((await post('steam-launch', 1, { appId: '620; calc', override: false })).status, 400)
+    const started = await post('steam-launch', 1, { appId: 620, override: false })
+    assert.deepEqual([started.status, await started.json()], [200, { launched: true, appId: 620 }])
+    assert.deepEqual(calls, ['launch 620'])
+    assert.deepEqual(await (await post('steam-status', 1)).json(), { running: null, launching: 620 })
+    running = 620
+    assert.deepEqual(await (await post('steam-status', 1)).json(), { running: 620, launching: null })
+    assert.deepEqual(await (await post('steam-quit', 1, { force: true })).json(), { quit: true, appId: 620, processes: 2 })
+    assert.deepEqual(calls, ['launch 620', 'quit portal true'])
+
+    // A launch still in flight is forgotten when the desktop ends; the game itself is left alone.
+    assert.equal((await post('steam-launch', 1, { appId: 620, override: false })).status, 200)
+    owner.close()
+    await until(() => captures[0]!.stopped || undefined, 'desktop ended')
+    assert.deepEqual(await (await post('steam-status', 1)).json(), { running: null, launching: null })
+    assert.deepEqual(calls, ['launch 620', 'quit portal true', 'launch 620'])
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
