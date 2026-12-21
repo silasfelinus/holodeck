@@ -1,0 +1,721 @@
+// The Band Stage (owner direction 2026-12-21): a room south of the launch hub
+// with working instruments that all play off one beat. Each can be played
+// live (hit a pad, touch a key, point and pull the trigger) or set to auto,
+// and the programming screen on the far wall sets and shows it all. Sound is
+// made in the headset (bandAudio.ts); nothing is sent to the server.
+import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
+import { autoEvents } from '../../../packages/band/auto.ts'
+import { retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
+import { DRUM_VOICES, voiceSound } from '../../../packages/band/kits.ts'
+import type { DrumVoice } from '../../../packages/band/kits.ts'
+import { editSong } from '../../../packages/band/edit.ts'
+import { INSTRUMENT_LABELS, defaultSong, parseSong } from '../../../packages/band/song.ts'
+import type { Instrument, InstrumentKind, Song } from '../../../packages/band/song.ts'
+import { chordAtBar, degreeChord, romanNumeral, ukeShape } from '../../../packages/band/theory.ts'
+import { laneFromStick, laneNotes } from '../../../packages/band/trainer.ts'
+import { BandAudio } from './bandAudio.ts'
+import type { HeldNote } from './bandAudio.ts'
+import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
+import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
+import { DRUM_PADS, KEYBED, KEYBED_WIDTH, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, padAt } from './bandStageLayout.ts'
+import type { StationId } from './bandStageLayout.ts'
+import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
+
+type Vec3 = [number, number, number]
+type Side = 'left' | 'right'
+export type BandTip = { side: Side; position: Vector3 }
+/** The right controller while a lead instrument (sax or accordion) is in hand. */
+export type LeadInput = { x: number; y: number; trigger: number; putDown: boolean }
+
+const LOOKAHEAD = 0.12
+const SAVE_KEY = 'holodeck-band-song-v1'
+const PALETTE = {
+  rug: '#1c2342', stand: '#454b59', head: '#efe8d6', rim: '#2f6fd6', white: '#f4f1e8', black: '#1b1b1f', synth: '#cfe0ff',
+  wood: '#c98a4b', neck: '#7b4f2b', brass: '#e0b04a', bellows: '#b8323b', flash: '#9fd0ff', label: '#0d1630', accent: '#4f9dff',
+} as const
+
+function surface(scene: Scene, name: string, hex: string, glow = 0) {
+  const material = new StandardMaterial('band-' + name, scene)
+  material.diffuseColor = Color3.FromHexString(hex)
+  material.specularColor = new Color3(0.15, 0.15, 0.15)
+  if (glow) material.emissiveColor = Color3.FromHexString(hex).scale(glow)
+  return material
+}
+
+function loadSong(): Song {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY)
+    if (raw) return parseSong(JSON.parse(raw))
+  } catch { /* a bad or missing save starts the default band */ }
+  return defaultSong()
+}
+
+export class BandRoom {
+  private readonly audio = new BandAudio()
+  private readonly root: TransformNode
+  private readonly toLocal = Matrix.Identity()
+  private readonly meshes: AbstractMesh[] = []
+  private readonly textures: DynamicTexture[] = []
+  private song: Song = loadSong()
+  private view: ScreenView
+  private layout: ScreenLayout
+  private readonly screen: Mesh
+  private readonly screenTexture: DynamicTexture
+  private readonly playhead: Mesh
+  private readonly pads: Mesh
+  private readonly padFlash = new Map<DrumVoice, { mesh: Mesh; until: number }>()
+  private readonly keybeds: { station: 'keys' | 'synth'; corner: Vec3; whites: Mesh; blacks: Mesh; lit: Mesh[] }[] = []
+  private readonly uke: Mesh
+  private readonly ukeChords: Mesh
+  private readonly ukeChordTexture: DynamicTexture
+  private readonly leads = new Map<'sax' | 'accordion', Mesh>()
+  private readonly signs = new Map<StationId, { mesh: Mesh; texture: DynamicTexture; drawn: string }>()
+  private playing = false
+  private origin = 0
+  private scheduledUntil = 0
+  private metronome = false
+  private shownBar = -1
+  private drawnKey = ''
+  /** Live notes held by a touch or a trigger, by source. */
+  private readonly held = new Map<string, { note: HeldNote; station: 'keys' | 'synth'; key: number }>()
+  private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
+  private readonly lastPadHit = new Map<string, number>()
+  private ukeChord: number | null = null
+  private lead: { kind: 'sax' | 'accordion'; part: string; lane: number; note: HeldNote | null } | null = null
+  private inside = false
+  private status = 'Press Play, or play any instrument.'
+
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly haptic: (side: Side, strength: number) => void = () => {}) {
+    this.root = new TransformNode('band-stage', scene)
+    this.root.position.copyFromFloats(...bandStagePoint([0, 0, 0]))
+    this.root.rotation.y = BAND_STAGE.yaw
+    this.root.computeWorldMatrix(true)
+    this.root.getWorldMatrix().invertToRef(this.toLocal)
+    this.view = { tab: 'mix', song: this.song, selected: {}, playing: false, metronome: false, bar: 0, drumView: 'grid', status: this.status, nameCounter: Math.floor(Math.random() * 144) }
+    this.layout = screenLayout(this.view)
+
+    const statics = new Map<string, { hex: string; glow: number; meshes: Mesh[] }>()
+    const add = (material: keyof typeof PALETTE, mesh: Mesh, glow = 0) => {
+      mesh.parent = this.root
+      const group = statics.get(material) ?? { hex: PALETTE[material], glow, meshes: [] }
+      group.meshes.push(mesh)
+      statics.set(material, group)
+    }
+    const box = (name: string, size: Vec3, at: Vec3) => {
+      const mesh = MeshBuilder.CreateBox('band-' + name, { width: size[0], height: size[1], depth: size[2] }, scene)
+      mesh.position.copyFromFloats(...at)
+      return mesh
+    }
+    const cyl = (name: string, diameter: number, height: number, at: Vec3) => {
+      const mesh = MeshBuilder.CreateCylinder('band-' + name, { diameter, height, tessellation: 20 }, scene)
+      mesh.position.copyFromFloats(...at)
+      return mesh
+    }
+    // A stage rug under the instruments, and a low riser line in front of the screen.
+    add('rug', box('rug', [13, 0.02, 3.4], [0.45, 0.011, 6.1]))
+    add('accent', box('screen-trim', [STAGE_SCREEN.width + 0.24, 0.08, 0.06], [0, STAGE_SCREEN.center[1] - STAGE_SCREEN.height / 2 - 0.08, STAGE_SCREEN.center[2]]), 0.6)
+
+    // Drums: pads on stands, played by striking down with a controller or pointing and pulling the trigger.
+    const [dx, , dz] = STATIONS.drums
+    const padMeshes: Mesh[] = []
+    for (const voice of DRUM_VOICES) {
+      const pad = DRUM_PADS[voice]
+      const at: Vec3 = [dx + pad.at[0], pad.height, dz + pad.at[1]]
+      const head = cyl('pad-' + voice, pad.radius * 2, 0.05, [at[0], at[1] - 0.025, at[2]])
+      head.parent = this.root
+      padMeshes.push(head)
+      add('rim', cyl('rim-' + voice, pad.radius * 2 + 0.04, 0.035, [at[0], at[1] - 0.05, at[2]]))
+      add('stand', cyl('stand-' + voice, 0.04, at[1] - 0.06, [at[0], (at[1] - 0.06) / 2, at[2]]))
+      const flash = cyl('flash-' + voice, pad.radius * 2 - 0.02, 0.01, [at[0], at[1] + 0.006, at[2]])
+      flash.parent = this.root
+      flash.material = surface(scene, 'pad-flash-' + voice, PALETTE.flash, 1)
+      flash.isPickable = false
+      flash.setEnabled(false)
+      this.padFlash.set(voice, { mesh: flash, until: 0 })
+      this.meshes.push(flash)
+    }
+    this.pads = Mesh.MergeMeshes(padMeshes, true, true, undefined, false, false)!
+    this.pads.name = 'band-drum-pads'
+    this.pads.material = surface(scene, 'pads', PALETTE.head)
+    this.pads.isPickable = true
+    this.meshes.push(this.pads)
+
+    // Keyboard and synth: two-octave keybeds on stands.
+    for (const station of ['keys', 'synth'] as const) {
+      const [sx, , sz] = STATIONS[station]
+      const corner: Vec3 = [sx - KEYBED_WIDTH / 2, KEYBED.height, sz - KEYBED.whiteDepth / 2]
+      add('stand', box(station + '-case', [KEYBED_WIDTH + 0.12, 0.08, KEYBED.whiteDepth + 0.12], [sx, KEYBED.height - 0.06, sz + 0.02]))
+      add('stand', box(station + '-leg-l', [0.05, KEYBED.height - 0.1, 0.05], [sx - KEYBED_WIDTH / 2 + 0.05, (KEYBED.height - 0.1) / 2, sz]))
+      add('stand', box(station + '-leg-r', [0.05, KEYBED.height - 0.1, 0.05], [sx + KEYBED_WIDTH / 2 - 0.05, (KEYBED.height - 0.1) / 2, sz]))
+      if (station === 'synth') add('accent', box('synth-panel', [KEYBED_WIDTH + 0.12, 0.1, 0.06], [sx, KEYBED.height + 0.04, sz + KEYBED.whiteDepth / 2 + 0.05]), 0.5)
+      const whiteMeshes: Mesh[] = [], blackMeshes: Mesh[] = []
+      keyCentres().forEach(k => {
+        if (k.black) blackMeshes.push(box('key', [KEYBED.blackWidth, 0.03, KEYBED.blackDepth], [corner[0] + k.x, corner[1] + 0.018, corner[2] + KEYBED.whiteDepth - KEYBED.blackDepth / 2]))
+        else whiteMeshes.push(box('key', [KEYBED.whiteWidth - 0.004, 0.02, KEYBED.whiteDepth], [corner[0] + k.x, corner[1], corner[2] + KEYBED.whiteDepth / 2]))
+      })
+      for (const m of [...whiteMeshes, ...blackMeshes]) m.parent = this.root
+      const whites = Mesh.MergeMeshes(whiteMeshes, true, true, undefined, false, false)!
+      const blacks = Mesh.MergeMeshes(blackMeshes, true, true, undefined, false, false)!
+      whites.name = 'band-' + station + '-whites'; blacks.name = 'band-' + station + '-blacks'
+      whites.material = surface(scene, station + '-whites', station === 'synth' ? PALETTE.synth : PALETTE.white)
+      blacks.material = surface(scene, station + '-blacks', PALETTE.black)
+      const lit = Array.from({ length: 6 }, () => {
+        const m = box('key-lit', [KEYBED.whiteWidth - 0.008, 0.005, KEYBED.whiteDepth * 0.6], [0, 0, 0])
+        m.parent = this.root
+        m.material = surface(scene, 'key-lit', PALETTE.flash, 1)
+        m.isPickable = false
+        m.setEnabled(false)
+        this.meshes.push(m)
+        return m
+      })
+      this.meshes.push(whites, blacks)
+      this.keybeds.push({ station, corner, whites, blacks, lit })
+    }
+
+    // Ukulele on a stand, a strum zone over its sound hole, and a chord panel.
+    const [ux, , uz] = STATIONS.uke
+    const body = MeshBuilder.CreateSphere('band-uke-body', { diameterX: 0.3, diameterY: 0.42, diameterZ: 0.09, segments: 12 }, scene)
+    body.position.copyFromFloats(ux, UKE_STRUM.at[1] - 0.04, uz + 0.06)
+    add('wood', body)
+    add('neck', box('uke-neck', [0.05, 0.42, 0.03], [ux, UKE_STRUM.at[1] + 0.36, uz + 0.06]))
+    add('stand', cyl('uke-stand', 0.04, 0.95, [ux, 0.475, uz + 0.12]))
+    this.uke = box('uke-strum', [...UKE_STRUM.size] as Vec3, [ux + UKE_STRUM.at[0], UKE_STRUM.at[1], uz + UKE_STRUM.at[2]])
+    this.uke.parent = this.root
+    this.uke.visibility = 0.001
+    this.meshes.push(this.uke)
+    this.ukeChordTexture = new DynamicTexture('band-uke-chords', { width: 512, height: 128 }, scene, true)
+    this.textures.push(this.ukeChordTexture)
+    this.ukeChords = MeshBuilder.CreatePlane('band-uke-chords', { width: 0.8, height: 0.2 }, scene)
+    this.ukeChords.parent = this.root
+    this.ukeChords.position.copyFromFloats(ux, 1.55, uz + 0.1)
+    const chordMaterial = new StandardMaterial('band-uke-chords', scene)
+    chordMaterial.emissiveTexture = this.ukeChordTexture
+    chordMaterial.diffuseColor = Color3.Black()
+    chordMaterial.disableLighting = true
+    this.ukeChords.material = chordMaterial
+    this.meshes.push(this.ukeChords)
+
+    // Sax and accordion on stands: point and pull the trigger to pick one up.
+    const [ax, , az] = STATIONS.sax
+    const sax = [cyl('sax-tube', 0.07, 0.55, [ax, 1.15, az]), cyl('sax-bell', 0.16, 0.12, [ax + 0.06, 0.88, az]), cyl('sax-neck', 0.03, 0.2, [ax - 0.04, 1.48, az])]
+    for (const m of sax) m.parent = this.root
+    add('stand', cyl('sax-stand', 0.05, 0.8, [ax, 0.4, az + 0.1]))
+    const [cx, , cz] = STATIONS.accordion
+    const accordion = [box('accordion-bellows', [0.34, 0.3, 0.2], [cx, 1.1, cz]), box('accordion-keys', [0.06, 0.32, 0.22], [cx - 0.2, 1.1, cz]), box('accordion-buttons', [0.06, 0.32, 0.22], [cx + 0.2, 1.1, cz])]
+    for (const m of accordion) m.parent = this.root
+    add('stand', cyl('accordion-stand', 0.05, 0.92, [cx, 0.46, cz + 0.1]))
+    for (const [kind, parts, hex] of [['sax', sax, PALETTE.brass], ['accordion', accordion, PALETTE.bellows]] as const) {
+      const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, false)!
+      merged.name = 'band-' + kind
+      merged.material = surface(scene, kind, hex, 0.1)
+      merged.isPickable = true
+      this.meshes.push(merged)
+      this.leads.set(kind, merged)
+    }
+
+    for (const [name, group] of statics) {
+      const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
+      if (!merged) continue
+      merged.name = 'band-static-' + name
+      merged.material = surface(scene, name, group.hex, group.glow)
+      merged.isPickable = false
+      this.meshes.push(merged)
+    }
+
+    // Station signs.
+    for (const station of Object.keys(STATIONS) as StationId[]) {
+      const texture = new DynamicTexture('band-sign-' + station, { width: 512, height: 96 }, scene, true)
+      const mesh = MeshBuilder.CreatePlane('band-sign-' + station, { width: 1.1, height: 0.2 }, scene)
+      mesh.parent = this.root
+      const [x, , z] = STATIONS[station]
+      mesh.position.copyFromFloats(x, 1.95, z + 0.35)
+      const material = new StandardMaterial('band-sign-' + station, scene)
+      material.emissiveTexture = texture
+      material.diffuseColor = Color3.Black()
+      material.disableLighting = true
+      mesh.material = material
+      mesh.isPickable = false
+      this.signs.set(station, { mesh, texture, drawn: '' })
+      this.textures.push(texture)
+      this.meshes.push(mesh)
+    }
+
+    // The programming screen and its playhead.
+    this.screenTexture = new DynamicTexture('band-screen', { width: SCREEN.width, height: SCREEN.height }, scene, true)
+    this.textures.push(this.screenTexture)
+    this.screen = MeshBuilder.CreatePlane('band-screen', { width: STAGE_SCREEN.width, height: STAGE_SCREEN.height }, scene)
+    this.screen.parent = this.root
+    this.screen.position.copyFromFloats(...STAGE_SCREEN.center)
+    const screenMaterial = new StandardMaterial('band-screen', scene)
+    screenMaterial.emissiveTexture = this.screenTexture
+    screenMaterial.diffuseColor = Color3.Black()
+    screenMaterial.disableLighting = true
+    this.screen.material = screenMaterial
+    this.screen.isPickable = true
+    this.playhead = MeshBuilder.CreatePlane('band-playhead', { width: 1, height: 1 }, scene)
+    this.playhead.parent = this.screen
+    this.playhead.position.z = -0.01
+    const playheadMaterial = new StandardMaterial('band-playhead', scene)
+    playheadMaterial.emissiveColor = Color3.FromHexString(PALETTE.flash)
+    playheadMaterial.diffuseColor = Color3.Black()
+    playheadMaterial.disableLighting = true
+    playheadMaterial.alpha = 0.28
+    this.playhead.material = playheadMaterial
+    this.playhead.isPickable = false
+    this.playhead.setEnabled(false)
+    this.meshes.push(this.screen, this.playhead)
+    for (const mesh of this.meshes) mesh.checkCollisions = false
+    this.redraw()
+    this.drawUkeChords()
+    this.drawSigns()
+    canvas.dataset.bandStage = 'ready'
+  }
+
+  // ---- What other parts of the page read ----
+  get leadActive() { return this.lead !== null }
+  get isPlaying() { return this.playing }
+  /** The band's sound for the sky's music pulse, while anything plays. */
+  pulseSource(): { node: AnalyserNode; position: number } | null {
+    const node = this.audio.analyser()
+    if (!node || !this.audio.running) return null
+    return { node, position: this.audio.now() }
+  }
+
+  // ---- Helpers ----
+  private part(kind: InstrumentKind): Instrument | undefined { return shownPart(this.view, kind) }
+  private local(world: Vector3): Vec3 {
+    const v = Vector3.TransformCoordinates(world, this.toLocal)
+    return [v.x, v.y, v.z]
+  }
+  private set(song: Song) {
+    const before = this.song
+    this.song = song
+    if (this.playing && before.transport.bpm !== song.transport.bpm) {
+      const now = this.audio.now()
+      this.origin = retime(this.origin, now, before.transport, song.transport)
+      this.scheduledUntil = now
+    }
+    if (this.playing && before.transport.beatsPerBar !== song.transport.beatsPerBar) {
+      // A new meter starts at the next bar line of the new grid.
+      this.origin = this.audio.now() + 0.05
+      this.scheduledUntil = this.origin - 0.001
+    }
+    for (const part of before.instruments) if (!song.instruments.some(p => p.id === part.id)) this.audio.dropPart(part.id)
+    this.syncLevels()
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(song)) } catch { /* storage is optional */ }
+    this.redraw()
+    this.drawUkeChords()
+    this.drawSigns()
+  }
+  private syncLevels() {
+    if (!this.audio.started) return
+    for (const part of this.song.instruments) this.audio.setPart(part.id, part.volume, part.muted)
+  }
+  private say(status: string) { this.status = status; this.redraw() }
+  private currentBar(): number {
+    if (!this.playing) return Math.max(0, this.shownBar)
+    return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.song.transport) / stepsPerBar(this.song.transport)))
+  }
+  private startAudio() {
+    const fresh = !this.audio.started
+    this.audio.start()
+    if (fresh) { this.syncLevels(); this.canvas.dataset.bandAudio = 'on' }
+  }
+
+  // ---- Drawing ----
+  private redraw() {
+    this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status }
+    this.layout = screenLayout(this.view)
+    const ctx = this.screenTexture.getContext() as CanvasRenderingContext2D
+    const { width, height } = SCREEN
+    ctx.fillStyle = '#0a1022'
+    ctx.fillRect(0, 0, width, height)
+    const color = { muted: '#8f9bb8', accent: '#7fb8ff', bright: '#f4f7fb' } as const
+    const fills = { note: '#7fd1ff', bar: '#1b2950', 'bar-now': '#2f4f9a', string: '#55617f', dot: '#ffd166', meter: '#4f9dff', track: '#141d38' } as const
+    for (const s of this.layout.shapes) { ctx.fillStyle = fills[s.color]; ctx.fillRect(s.x, s.y, s.w, s.h) }
+    ctx.textBaseline = 'middle'
+    for (const b of this.layout.buttons) {
+      if (b.style === 'cell') {
+        ctx.fillStyle = (b.value ?? 0) >= 0.9 ? '#ffb347' : (b.value ?? 0) > 0 ? '#a06a2c' : b.active ? '#23305a' : '#18213f'
+        ctx.fillRect(b.x, b.y, b.w, b.h)
+        continue
+      }
+      ctx.fillStyle = b.disabled ? '#141b30' : b.active ? (b.style === 'go' ? '#2c9c5a' : '#2f6fd6') : b.style === 'danger' ? '#4a1d2a' : b.style === 'go' ? '#1f5f3a' : '#1d2848'
+      ctx.fillRect(b.x, b.y, b.w, b.h)
+      ctx.strokeStyle = b.active ? '#9fd0ff' : '#33416b'
+      ctx.lineWidth = 2
+      ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2)
+      ctx.fillStyle = b.disabled ? '#5b6680' : '#f4f7fb'
+      ctx.textAlign = 'center'
+      ctx.font = (b.style === 'tab' ? 'bold 22px' : b.h >= 60 ? 'bold 28px' : '21px') + ' sans-serif'
+      ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 8)
+    }
+    for (const t of this.layout.texts) {
+      ctx.fillStyle = color[t.color ?? 'bright']
+      ctx.textAlign = t.align ?? 'left'
+      ctx.font = (t.size >= 30 ? 'bold ' : '') + t.size + 'px sans-serif'
+      ctx.fillText(t.text, t.x, t.y, 1240)
+    }
+    this.screenTexture.update(true)
+    this.canvas.dataset.bandTab = this.view.tab
+    this.canvas.dataset.bandPlaying = String(this.playing)
+    this.canvas.dataset.bandSong = JSON.stringify({ bpm: this.song.transport.bpm, key: this.song.key, progression: this.song.progression,
+      parts: this.song.instruments.map(i => i.id + ':' + i.mode + (i.muted ? ':muted' : '')) })
+  }
+  private drawUkeChords() {
+    const ctx = this.ukeChordTexture.getContext() as CanvasRenderingContext2D
+    ctx.fillStyle = PALETTE.label
+    ctx.fillRect(0, 0, 512, 128)
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    for (let degree = 1; degree <= 6; degree++) {
+      const x = (degree - 1) * 85 + 4
+      ctx.fillStyle = this.ukeChord === degree ? '#2f6fd6' : '#1d2848'
+      ctx.fillRect(x, 8, 78, 112)
+      ctx.fillStyle = '#f4f7fb'
+      ctx.font = 'bold 30px sans-serif'
+      ctx.fillText(degreeChord(this.song.key, degree).name, x + 39, 50, 74)
+      ctx.fillStyle = '#8f9bb8'
+      ctx.font = '22px sans-serif'
+      ctx.fillText(romanNumeral(this.song.key, degree), x + 39, 92)
+    }
+    this.ukeChordTexture.update(true)
+  }
+  private drawSigns() {
+    const label: Record<StationId, InstrumentKind> = { drums: 'drums', keys: 'keys', synth: 'synth', uke: 'uke', sax: 'sax', accordion: 'accordion' }
+    for (const [station, sign] of this.signs) {
+      const part = this.part(label[station])
+      const holding = this.lead?.kind === station
+      const text = !part ? INSTRUMENT_LABELS[label[station]] + ' · add it on the screen' : INSTRUMENT_LABELS[label[station]] + (holding ? ' · in your hand' : part.mode === 'auto' ? ' · auto' : ' · live') + (part.muted ? ' · muted' : '')
+      if (text === sign.drawn) continue
+      sign.drawn = text
+      const ctx = sign.texture.getContext() as CanvasRenderingContext2D
+      ctx.fillStyle = PALETTE.label
+      ctx.fillRect(0, 0, 512, 96)
+      ctx.fillStyle = part ? '#f4f7fb' : '#7b86a3'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.font = 'bold 34px sans-serif'
+      ctx.fillText(text, 256, 50, 496)
+      sign.texture.update(true)
+    }
+  }
+  private placePlayhead() {
+    const step = this.playing ? stepAt(this.origin, this.audio.now(), this.song.transport) : -1
+    const rect = step >= 0 ? playheadRect(this.view, step) : null
+    if (!rect) { this.playhead.setEnabled(false); return }
+    const sx = STAGE_SCREEN.width / SCREEN.width, sy = STAGE_SCREEN.height / SCREEN.height
+    this.playhead.setEnabled(true)
+    this.playhead.scaling.set(rect.w * sx, rect.h * sy, 1)
+    this.playhead.position.x = (rect.x + rect.w / 2) * sx - STAGE_SCREEN.width / 2
+    this.playhead.position.y = STAGE_SCREEN.height / 2 - (rect.y + rect.h / 2) * sy
+  }
+
+  // ---- Playing sounds ----
+  private flashPad(voice: DrumVoice) {
+    const flash = this.padFlash.get(voice)
+    if (!flash) return
+    flash.until = performance.now() + 110
+    flash.mesh.setEnabled(true)
+  }
+  private hitDrum(voice: DrumVoice, velocity: number, at?: number) {
+    const part = this.part('drums')
+    if (!part || part.kind !== 'drums') { this.say('The drums are not in this song: add them on the Band tab.'); return }
+    this.startAudio()
+    this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at ?? this.audio.now(), velocity, part.id)
+    if (at === undefined) this.flashPad(voice)
+  }
+  private keyNote(station: 'keys' | 'synth', key: number): { part: Instrument; midi: number } | null {
+    const part = this.part(station)
+    if (!part || (part.kind !== 'keys' && part.kind !== 'synth')) return null
+    const base = 12 * (part.kind === 'keys' ? part.octave : part.octave + 1)
+    return { part, midi: base + key }
+  }
+  private startKey(source: string, station: 'keys' | 'synth', key: number, velocity: number) {
+    const found = this.keyNote(station, key)
+    if (!found) { this.say(INSTRUMENT_LABELS[station] + ' is not in this song: add it on the Band tab.'); return }
+    this.startAudio()
+    this.stopKey(source)
+    const at = this.audio.now()
+    const note = found.part.kind === 'synth' ? this.audio.synth(found.part.patch, found.midi, at, velocity, found.part.id)
+      : found.part.kind === 'keys' ? this.audio.tone(found.part.sound, found.midi, at, velocity, found.part.id) : null
+    if (note) this.held.set(source, { note, station, key })
+    this.lightKeys()
+  }
+  private stopKey(source: string) {
+    const held = this.held.get(source)
+    if (!held) return
+    held.note.release()
+    this.held.delete(source)
+    this.lightKeys()
+  }
+  private lightKeys() {
+    const keys = keyCentres()
+    for (const bed of this.keybeds) {
+      const pressed = [...this.held.values()].filter(h => h.station === bed.station).map(h => h.key)
+      bed.lit.forEach((mesh, i) => {
+        const key = pressed[i]
+        if (key === undefined) { mesh.setEnabled(false); return }
+        const k = keys[key]!
+        mesh.setEnabled(true)
+        mesh.position.copyFromFloats(bed.corner[0] + k.x, bed.corner[1] + (k.black ? 0.036 : 0.013), bed.corner[2] + (k.black ? KEYBED.whiteDepth - KEYBED.blackDepth / 2 : KEYBED.whiteDepth * 0.35))
+        mesh.scaling.x = k.black ? KEYBED.blackWidth / KEYBED.whiteWidth : 1
+      })
+    }
+  }
+  private strum(direction: 'down' | 'up', velocity: number, at?: number, notes?: number[], part = this.part('uke')) {
+    if (!part || part.kind !== 'uke') { this.say('The ukulele is not in this song: add it on the Band tab.'); return }
+    this.startAudio()
+    const bar = this.currentBar()
+    const chord = this.ukeChord ? degreeChord(this.song.key, this.ukeChord) : chordAtBar(this.song.key, this.song.progression, bar)
+    const strings = notes ?? ukeShape(chord).notes
+    const order = direction === 'down' ? strings : [...strings].reverse()
+    const start = at ?? this.audio.now()
+    order.forEach((midi, i) => this.audio.pluck(midi, start + i * 0.014, velocity * (1 - i * 0.05), part.id))
+  }
+  private scheduleStep(step: number) {
+    const t = this.song.transport
+    const at = stepTime(this.origin, step, t)
+    const length = stepSeconds(t)
+    if (this.metronome && step % 4 === 0) {
+      const downbeat = step % stepsPerBar(t) === 0
+      this.audio.drum('hat', { pitch: downbeat ? 2600 : 1800, decay: 0.03, noise: 0, tone: 1, level: downbeat ? 0.5 : 0.3 }, at, 1, 'metronome')
+    }
+    for (const part of this.song.instruments) {
+      if (this.lead && this.lead.part === part.id) continue
+      for (const event of autoEvents(this.song, part, step)) {
+        if (event.voice) {
+          if (part.kind === 'drums') this.audio.drum(event.voice, voiceSound(part.kit, event.voice, part.tweaks[event.voice]), at, event.velocity, part.id)
+          continue
+        }
+        if (part.kind === 'uke') {
+          if (event.strum) this.strum(event.strum, event.velocity, at, event.notes, part)
+          else for (const midi of event.notes) this.audio.pluck(midi, at, event.velocity, part.id)
+          continue
+        }
+        const end = at + event.length * length * 0.92
+        for (const midi of event.notes) {
+          const note = part.kind === 'synth' ? this.audio.synth(part.patch, midi, at, event.velocity, part.id)
+            : part.kind === 'keys' ? this.audio.tone(part.sound, midi, at, event.velocity, part.id)
+            : part.kind === 'sax' || part.kind === 'accordion' ? this.audio.tone(part.kind, midi, at, event.velocity, part.id) : null
+          note?.release(end)
+        }
+      }
+    }
+  }
+  private play() {
+    this.startAudio()
+    this.audio.setPart('metronome', 0.8, false)
+    this.playing = true
+    this.origin = this.audio.now() + 0.08
+    this.scheduledUntil = this.origin - 0.001
+    this.shownBar = 0
+    this.say('Playing ' + this.song.name + '.')
+  }
+  private stop() {
+    this.playing = false
+    this.playhead.setEnabled(false)
+    this.say('Stopped.')
+  }
+
+  // ---- The screen ----
+  private act(action: string) {
+    const [verb, a, b] = action.split(':')
+    if (verb === 'play') { this.play(); return }
+    if (verb === 'stop') { this.stop(); return }
+    if (verb === 'metronome') { this.metronome = !this.metronome; this.startAudio(); this.audio.setPart('metronome', 0.8, false); this.redraw(); return }
+    if (verb === 'tab') { this.view = { ...this.view, tab: a as BandTab }; this.redraw(); return }
+    if (verb === 'open') { this.view = { ...this.view, tab: a as BandTab, selected: { ...this.view.selected, [b!.split('-')[0]!]: b } }; this.redraw(); return }
+    if (verb === 'select') { this.view = { ...this.view, selected: { ...this.view.selected, [a as InstrumentKind]: b } }; this.redraw(); this.drawSigns(); return }
+    if (verb === 'drum-view') { this.view = { ...this.view, drumView: a === 'sounds' ? 'sounds' : 'grid' }; this.redraw(); return }
+    if (verb === 'audition') { this.hitDrum(b as DrumVoice, 0.9); return }
+    if (verb === 'rename') this.view = { ...this.view, nameCounter: this.view.nameCounter + 1 }
+    const next = editSong(this.song, action)
+    if (next !== this.song) this.set(next)
+  }
+  private screenHit(info: PickingInfo | null | undefined): boolean {
+    if (!info?.hit || info.pickedMesh !== this.screen) return false
+    const uv = info.getTextureCoordinates()
+    if (!uv) return true
+    const action = screenActionAt(this.layout, uv.x * SCREEN.width, (1 - uv.y) * SCREEN.height)
+    if (action) { this.startAudio(); this.act(action) }
+    return true
+  }
+
+  // ---- Input ----
+  private ours(mesh: AbstractMesh | null | undefined) {
+    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords ||
+      this.keybeds.some(b => b.whites === mesh || b.blacks === mesh) || [...this.leads.values()].includes(mesh as Mesh)
+  }
+  /** Whether a pick landed on something of the stage: the XR trigger is handled on press, so the click that follows is swallowed. */
+  claims(info: PickingInfo | null | undefined) { return !!info?.hit && this.ours(info.pickedMesh) }
+  hitsRay(ray: Ray) { return this.claims(this.scene.pickWithRay(ray, mesh => this.ours(mesh))) }
+
+  /** A trigger press or a mouse click on the stage; `source` names the hand, so a held key lets go with it. */
+  press(info: PickingInfo | null | undefined, source: string): boolean {
+    if (!info?.hit || !this.ours(info.pickedMesh)) return false
+    if (this.screenHit(info)) return true
+    const point = info.pickedPoint
+    if (!point) return true
+    const local = this.local(point)
+    if (info.pickedMesh === this.pads) {
+      // The pad nearest the hit: pads never overlap.
+      let best: DrumVoice = 'kick', distance = Infinity
+      for (const voice of DRUM_VOICES) {
+        const pad = DRUM_PADS[voice]
+        const d = Math.hypot(local[0] - (STATIONS.drums[0] + pad.at[0]), local[2] - (STATIONS.drums[2] + pad.at[1]))
+        if (d < distance) { distance = d; best = voice }
+      }
+      this.hitDrum(best, 0.85)
+      return true
+    }
+    for (const bed of this.keybeds) {
+      if (info.pickedMesh !== bed.whites && info.pickedMesh !== bed.blacks) continue
+      const key = keyAt(local[0] - bed.corner[0], local[2] - bed.corner[2])
+      if (key !== undefined) this.startKey(source, bed.station, key, 0.8)
+      return true
+    }
+    if (info.pickedMesh === this.uke) { this.strum('down', 0.8); return true }
+    if (info.pickedMesh === this.ukeChords) {
+      const uv = info.getTextureCoordinates()
+      if (uv) {
+        const degree = Math.min(6, Math.max(1, Math.floor(uv.x * 512 / 85) + 1))
+        this.ukeChord = this.ukeChord === degree ? null : degree
+        this.drawUkeChords()
+        this.say(this.ukeChord ? 'Ukulele holds ' + degreeChord(this.song.key, degree).name + '; press it again to follow the song.' : 'Ukulele follows the song\'s chords.')
+      }
+      return true
+    }
+    for (const [kind, mesh] of this.leads) {
+      if (info.pickedMesh !== mesh) continue
+      this.toggleLead(kind, source)
+      return true
+    }
+    return true
+  }
+  release(source: string) { this.stopKey(source) }
+  pick(info: PickingInfo | null | undefined): boolean {
+    const handled = this.press(info, 'mouse')
+    // A mouse click on a key plays a short note.
+    if (handled && this.held.has('mouse')) setTimeout(() => this.stopKey('mouse'), 320)
+    return handled
+  }
+  pressRay(ray: Ray, side: Side) { return this.press(this.scene.pickWithRay(ray, mesh => this.ours(mesh)), side) }
+
+  private toggleLead(kind: 'sax' | 'accordion', source: string) {
+    if (this.lead?.kind === kind) { this.putDown(); return }
+    const part = this.part(kind)
+    if (!part) { this.say(INSTRUMENT_LABELS[kind] + ' is not in this song: add it on the Band tab.'); return }
+    if (source === 'mouse') {
+      // On a flat screen there is no thumbstick: one note to hear it.
+      this.startAudio()
+      const note = this.audio.tone(kind, laneNotes(this.song.key, kind)[0]!, this.audio.now(), 0.7, part.id)
+      note.release(this.audio.now() + 0.5)
+      return
+    }
+    this.putDown()
+    this.startAudio()
+    this.lead = { kind, part: part.id, lane: 0, note: null }
+    this.leads.get(kind)!.setEnabled(false)
+    this.canvas.dataset.bandLead = kind
+    this.say(INSTRUMENT_LABELS[kind] + ' in hand: tilt the right stick to pick a note, pull the trigger to play, A to put it down.')
+    this.drawSigns()
+  }
+  private putDown() {
+    if (!this.lead) return
+    this.lead.note?.release()
+    this.leads.get(this.lead.kind)?.setEnabled(true)
+    this.lead = null
+    this.canvas.dataset.bandLead = 'none'
+    this.say('Put down.')
+    this.drawSigns()
+  }
+  /** The right controller while holding the sax or accordion: stick picks the lane, trigger pressure is the breath or bellows. */
+  leadInput(input: LeadInput) {
+    const lead = this.lead
+    if (!lead) return
+    if (input.putDown) { this.putDown(); return }
+    const lane = laneFromStick(input.x, input.y)
+    const midi = laneNotes(this.song.key, lead.kind)[lane]!
+    if (input.trigger > 0.08) {
+      if (!lead.note) lead.note = this.audio.tone(lead.kind, midi, this.audio.now(), Math.min(1, input.trigger), lead.part)
+      else if (lane !== lead.lane) lead.note.bend(midi)
+      lead.note.level(Math.min(1, 0.2 + input.trigger))
+    } else if (lead.note) { lead.note.release(); lead.note = null }
+    lead.lane = lane
+  }
+
+  /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
+  touch(tips: BandTip[]) {
+    if (!this.inside) return
+    const now = performance.now()
+    for (const tip of tips) {
+      const local = this.local(tip.position)
+      const last = this.lastTip.get(tip.side)
+      this.lastTip.set(tip.side, { local, at: now })
+      if (!last || now - last.at > 100) continue
+      const dt = Math.max(1, now - last.at) / 1000
+      const vy = (local[1] - last.local[1]) / dt
+      // Drums: moving down into a pad face from above.
+      const voice = padAt(local)
+      if (voice && vy < -0.35 && !padAt(last.local)) {
+        const key = tip.side + voice
+        if (now - (this.lastPadHit.get(key) ?? 0) > 70) {
+          this.lastPadHit.set(key, now)
+          const velocity = Math.min(1, 0.2 + (-vy - 0.35) / 2.6)
+          this.hitDrum(voice, velocity)
+          this.haptic(tip.side, 0.25 + velocity * 0.5)
+        }
+      }
+      // Keys: a tip resting on a key holds it.
+      const source = 'touch-' + tip.side
+      let touching: { station: 'keys' | 'synth'; key: number } | null = null
+      for (const bed of this.keybeds) {
+        const y = local[1] - bed.corner[1]
+        if (y < -0.03 || y > 0.035) continue
+        const key = keyAt(local[0] - bed.corner[0], local[2] - bed.corner[2])
+        if (key !== undefined) touching = { station: bed.station, key }
+      }
+      const held = this.held.get(source)
+      if (touching && (!held || held.key !== touching.key || held.station !== touching.station)) {
+        this.startKey(source, touching.station, touching.key, 0.75)
+        this.haptic(tip.side, 0.2)
+      } else if (!touching && held) this.stopKey(source)
+      // Ukulele: a swipe through the strum zone strums the chord in that direction.
+      if (inStrumZone(local) !== inStrumZone(last.local) && Math.abs(vy) > 0.5) {
+        this.strum(vy < 0 ? 'down' : 'up', Math.min(1, 0.3 + Math.abs(vy) / 4))
+        this.haptic(tip.side, 0.3)
+      }
+    }
+  }
+
+  /** Every frame: schedule the band ahead of the clock, move the playhead, fade with distance. */
+  update(inside: boolean, nearby: boolean) {
+    if (inside !== this.inside) {
+      this.inside = inside
+      if (!inside) { this.putDown(); for (const source of [...this.held.keys()]) this.stopKey(source) }
+      this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
+    }
+    const now = performance.now()
+    for (const flash of this.padFlash.values()) if (flash.until && now > flash.until) { flash.until = 0; flash.mesh.setEnabled(false) }
+    if (!this.playing) return
+    const clock = this.audio.now()
+    const horizon = clock + LOOKAHEAD
+    for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.song.transport)) this.scheduleStep(step)
+    this.scheduledUntil = horizon
+    const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.song.transport) / stepsPerBar(this.song.transport)))
+    if (bar !== this.shownBar) {
+      this.shownBar = bar
+      this.redraw()
+      if (!this.ukeChord) this.drawnKey = ''
+    }
+    const key = this.view.tab + ':' + stepAt(this.origin, clock, this.song.transport)
+    if (key !== this.drawnKey) { this.drawnKey = key; this.placePlayhead() }
+  }
+
+  dispose() {
+    this.audio.dispose()
+    for (const texture of this.textures) texture.dispose()
+    for (const mesh of this.meshes) mesh.dispose()
+    this.root.dispose()
+  }
+}

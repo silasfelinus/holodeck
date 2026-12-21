@@ -1,18 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, hubDestination, hubDoorNotice, hubLayout, hubOrbit, portalAt,
+  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubDestination, hubDoorNotice, hubLayout, hubOrbit, portalAt,
 } from '../apps/client/src/launchHubLayout.ts'
 
 const layout = hubLayout()
 
-test('one doorway per room, each on its own side, none behind the spawn', () => {
+test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
-  assert.ok(!sides.includes(4), 'side 4 is the wall behind the spawn')
+  // Side 4 is the wall behind the spawn: no door to click there, only the Band Stage's open doorway.
+  assert.equal(HUB_SIDES['band-stage'], 4)
+  assert.ok(HUB_WALK_IN.has('band-stage'))
   assert.equal(HUB_SIDES['media-room'], 0, 'the Media Room is straight ahead of the spawn')
   assert.equal(layout.portals.length, HUB_DESTINATIONS.length)
   // Flat previews are offered as links only to the client's own fixed preview routes.
@@ -37,7 +39,8 @@ test('the hall stays inside the Quest 2 budget', () => {
   assert.ok(layout.parts.length <= HUB_BUDGET.parts, 'parts ' + layout.parts.length)
   const groups = new Set(layout.parts.map(p => p.material + p.collision))
   // Merged groups + membranes + signs + title + orbit markers ≈ draw calls.
-  const draws = groups.size + layout.portals.length * 2 + 1 + hubOrbit(0).length + 1
+  // Walk-in doorways have a sign and no membrane.
+  const draws = groups.size + layout.portals.length * 2 - HUB_WALK_IN.size + 1 + hubOrbit(0).length + 1
   assert.ok(draws <= 40, 'draw calls ' + draws)
   assert.ok(new Set(layout.parts.map(p => p.material)).size <= HUB_BUDGET.materials)
   for (const color of Object.values(layout.colors)) assert.match(color, /^#[0-9a-f]{6}$/)
@@ -60,7 +63,8 @@ test('the spawn and the walk to the core are clear', () => {
   assert.ok(layout.parts.some(p => p.collision && blocks(p, sx, HUB.center[2])), 'the core console is solid')
   assert.equal(portalAt(HUB_SPAWN.position, layout.portals), undefined)
   // Clicking the canvas to focus it from the spawn or the core never opens a door on desktop.
-  for (const portal of layout.portals) {
+  // Walk-in doorways have nothing to click.
+  for (const portal of layout.portals.filter(p => !HUB_WALK_IN.has(p.destination.id))) {
     for (const from of [HUB_SPAWN.position, [HUB.center[0], 1.65, HUB.center[2]]]) {
       assert.ok(Math.hypot(portal.membrane[0] - from[0]!, portal.membrane[2] - from[2]!) > HUB_CLICK_REACH, portal.destination.id)
     }
@@ -95,6 +99,7 @@ test('a doorway never closes the page or the VR session: unbuilt rooms say so', 
   for (const immersive of [false, true]) {
     assert.equal(hubDoorNotice(door('media-room'), immersive), undefined)
     assert.equal(hubDoorNotice(door('cube-world'), immersive), undefined)
+    assert.equal(hubDoorNotice(door('band-stage'), immersive), undefined)
   }
   // Every sign says up front which rooms are not built.
   for (const d of HUB_DESTINATIONS) {
