@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-port.ts'
-import { HUB_SPAWN } from '../src/launchHubLayout.ts'
+import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
 import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint } from '../src/spaceLayout.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -412,7 +412,7 @@ try {
   // Babylon UniversalCamera default vertical field of view is 0.8 radians.
   const bounds = await canvas.boundingBox()
   const focal = bounds.height / (2 * Math.tan(.4))
-  await canvas.click({ position: { x: bounds.width / 2 - 2 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
+  await canvas.click({ position: { x: bounds.width / 2 - 2.4 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
   await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
   await page.locator('#wardrobe-close').click()
   await toggle.click()
@@ -441,7 +441,7 @@ try {
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
   // The Media Room's, Cube World's and the Band Stage's doorways stand open, so the hall has three membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -456,6 +456,36 @@ try {
   // default 36-screen Wall of Wonders and a lectern board that a click works.
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
   assert.equal(await canvas.getAttribute('data-gallery-screens'), null, 'no screens are built before the first visit')
+  // The way in is inside the hall (owner direction 2026-12-21): walk from the spawn, round the core, into the gallery's gate.
+  // One-frame taps up to each corner, so a slow runner's long frames cannot carry the walk past it.
+  const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+  const walkTo = async (axis, target, more, less) => {
+    const at = async () => Number(await canvas.getAttribute('data-camera-' + axis))
+    for (let tap = 0; tap < 40; tap++) {
+      const from = await at()
+      if (Math.abs(from - target) < 0.5) return
+      const key = from < target ? more : less
+      await page.keyboard.down(key)
+      await frames(1)
+      await page.keyboard.up(key)
+      for (let last = NaN; last !== await at();) { last = await at(); await frames(3) }
+    }
+    assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
+  }
+  await canvas.focus()
+  // Past the dressing mirror on the left, across in front of the core, then straight in.
+  await walkTo('z', HUB_SPAWN.position[2] + 4.7, 'w', 's')
+  await walkTo('x', HUB.center[0] - 2.7, 'd', 'a')
+  await page.keyboard.down('w')
+  try {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 15000 })
+  } finally { await page.keyboard.up('w') }
+  assert.equal(await canvas.getAttribute('data-hub-destination'), 'infinite-gallery')
+  // Leaving steps back out of the gate; the dock's shortcut then arrives at rest, with the lectern board in view.
+  await page.locator('#gallery-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await frames(3)
+  assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
@@ -734,7 +764,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -2066,8 +2096,20 @@ try {
   const quest3Height = async height => quest3Page.waitForFunction(y => Math.abs(Number(document.querySelector('#world')?.dataset.xrPoseY) - y) < 0.05, height, { timeout: 10000 })
     .catch(async () => assert.fail('Headset at ' + await quest3Pose() + ', expected a height of ' + height))
   await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'floating-dreamscape'; select.dispatchEvent(new Event('change')) })
-  await quest3Click('#gallery-enter')
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36' && document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 20000 })
+  // A small fleet: software rendering draws every screen for both eyes, and the unit suite covers the full ones.
+  await quest3Page.evaluate(() => {
+    for (const [tier, count] of [['midsize', '1'], ['small', '1'], ['auxiliary', '1']]) document.querySelector('#gallery-count-' + tier).value = count
+    document.querySelector('#gallery-apply-fleet').click()
+  })
+  // The way in is the gate in the hub hall (owner direction 2026-12-21): step up to it and the gallery opens, still in VR.
+  await quest3Page.evaluate(([gateX, gateZ]) => {
+    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
+    position.x += gateX - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - gateZ
+  }, [HUB.center[0] + Math.sin(-Math.PI / 8) * 6.5, HUB.center[2] + Math.cos(Math.PI / 8) * 6.5])
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '4' && document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('The gate did not open in the headset at ' + await quest3Pose() + ', placed ' + await quest3World.getAttribute('data-gallery-placed')))
+  assert.equal(await quest3World.getAttribute('data-hub-destination'), 'infinite-gallery')
+  assert.equal(await quest3Page.locator('#enter').textContent(), 'Exit VR')
   await quest3Height(eyes)
   const still = await quest3Pose()
   await quest3Page.evaluate(async () => {
@@ -2085,7 +2127,7 @@ try {
   await quest3Click('#gallery-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
-  console.log('PASS emulated Quest 3 stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
+  console.log('PASS emulated Quest 3 enters by the hub gate, stands, moves between heights and flies in the Floating Dreamscape, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
   assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')

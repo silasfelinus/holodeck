@@ -21,15 +21,18 @@ export class ModelViewer {
   private anchor: Vector3
   private container?: AssetContainer
   private epoch = 0
-  shown?: { source: ModelSource; triangles: number; meshes: number; scale: number }
+  shown?: { source: ModelSource; triangles: number; meshes: number; scale: number; size: [number, number, number] }
 
   constructor(scene: Scene, anchor: Vector3) {
     this.scene = scene
     this.anchor = anchor.clone()
   }
 
-  /** Load and show one model in place of any previous one. False when it cannot be read or parsed here. */
-  async open(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch) {
+  /**
+   * Load and show one model in place of any previous one, standing on `at`
+   * (default: the viewer's fixed spot). False when it cannot be read or parsed here.
+   */
+  async open(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch, at?: Vector3) {
     const epoch = ++this.epoch
     this.close(false)
     const ext = modelExtension(source.name)
@@ -48,13 +51,15 @@ export class ModelViewer {
       const scale = modelScale(max.subtract(min))
       if (scale === undefined) { container.dispose(); return false }
       const centre = min.add(max).scale(0.5)
+      const anchor = at ?? this.anchor
       for (const root of roots) {
         root.scaling.scaleInPlace(scale)
-        root.position.addInPlace(new Vector3(this.anchor.x - centre.x * scale, this.anchor.y - min.y * scale, this.anchor.z - centre.z * scale))
+        root.position.addInPlace(new Vector3(anchor.x - centre.x * scale, anchor.y - min.y * scale, anchor.z - centre.z * scale))
       }
       const triangles = container.meshes.reduce((sum, mesh) => sum + Math.floor((mesh.getTotalIndices() || mesh.getTotalVertices()) / 3), 0)
       this.container = container
-      this.shown = { source, triangles, meshes: container.meshes.length, scale }
+      const size = max.subtract(min).scale(scale)
+      this.shown = { source, triangles, meshes: container.meshes.length, scale, size: [size.x, size.y, size.z] }
       return true
     } catch {
       if (epoch === this.epoch) this.close(false)

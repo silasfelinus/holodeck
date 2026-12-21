@@ -46,6 +46,10 @@ resolves to `E:/Blender Foundation/Blender 5.2/portable/config`. The Alexandria
 UNC root `//192.168.7.172/pc/kindrobots` is reachable (Test-Path True); this
 is not a write/ACL or atomic publication test.
 
+Update 2026-12-21: that home address stopped answering Ferngrotto. Owner
+direction: reach Alexandria over Tailscale at `//100.89.251.10/pc` (and
+`/personal`); the setup tools now default to it.
+
 All generation and expensive processing must happen on D: (local ComfyUI
 output, mesh conversion, texture baking, Blender scratch and completed staging).
 Never run inference, bake, render or operate on mutable working files directly

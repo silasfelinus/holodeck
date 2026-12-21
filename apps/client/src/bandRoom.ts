@@ -30,6 +30,8 @@ import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
 import { DRUM_PADS, FRONT, KEYBED, KEYBED_WIDTH, LOOPER_PANEL, MIC_HEAD, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, looperButtonAt, padAt } from './bandStageLayout.ts'
 import type { StationId } from './bandStageLayout.ts'
 import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
+import { HeroStage } from './heroStage.ts'
+import type { OwnTrack } from './heroStage.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -95,6 +97,9 @@ export class BandRoom {
   /** Where each held live note started, for the looper. */
   private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
   private readonly highway: BandHighway
+  private readonly hero: HeroStage
+  /** The track open in Music, for playing the cowbell along to; main.ts connects it. */
+  ownTrack: { current(): OwnTrack | null; pause(): void } = { current: () => null, pause: () => {} }
   /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
   private trainer: { kind: 'sax' | 'accordion'; level: TrainerLevel; speed: number; loop: boolean; best: Partial<Record<string, number>> } =
     { kind: 'sax', level: 'easy', speed: 0.75, loop: false, best: {} }
@@ -285,6 +290,13 @@ export class BandRoom {
     this.looperPanel.material = this.panelMaterial('looper-panel', this.looperTexture)
     this.meshes.push(this.micHead, this.micLight, this.micPanel, this.looperPanel)
     this.highway = new BandHighway(scene, this.root)
+    this.hero = new HeroStage(scene, this.root, canvas, {
+      context: () => { this.startAudio(); return this.audio.start() },
+      hush: () => { if (this.playing) this.stop() },
+      haptic: (side, strength) => this.haptic(side, strength),
+      track: () => this.ownTrack.current(),
+      pauseMusic: () => this.ownTrack.pause(),
+    })
 
     // In-hand copies: small enough to hold, pointing away from the palm, with a reminder of the controls.
     const hint = new DynamicTexture('band-hand-hint', { width: 512, height: 128 }, scene, true)
@@ -399,10 +411,10 @@ export class BandRoom {
 
   // ---- What other parts of the page read ----
   get leadActive() { return this.lead !== null }
-  get isPlaying() { return this.playing }
+  get isPlaying() { return this.playing || this.hero.playing }
   /** The band's sound for the sky's music pulse, while anything plays. */
   pulseSource(): { node: AnalyserNode; position: number } | null {
-    const node = this.audio.analyser()
+    const node = this.hero.analyser() ?? this.audio.analyser()
     if (!node || !this.audio.running) return null
     return { node, position: this.audio.now() }
   }
@@ -726,6 +738,7 @@ export class BandRoom {
     else if (part.kind === 'sax' || part.kind === 'accordion') this.audio.tone(part.kind, note, at, velocity, part.id).release(end)
   }
   private play() {
+    this.hero.stop()
     this.startAudio()
     this.audio.setPart('metronome', 0.8, false)
     this.playing = true
@@ -790,7 +803,7 @@ export class BandRoom {
 
   // ---- Input ----
   private ours(mesh: AbstractMesh | null | undefined) {
-    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel ||
+    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel || this.hero.ours(mesh) ||
       this.keybeds.some(b => b.whites === mesh || b.blacks === mesh) || [...this.leads.values()].includes(mesh as Mesh)
   }
   /** Whether a pick landed on something of the stage: the XR trigger is handled on press, so the click that follows is swallowed. */
@@ -800,6 +813,7 @@ export class BandRoom {
   /** A trigger press or a mouse click on the stage; `source` names the hand, so a held key lets go with it. */
   press(info: PickingInfo | null | undefined, source: string): boolean {
     if (!info?.hit || !this.ours(info.pickedMesh)) return false
+    if (this.hero.ours(info.pickedMesh)) { this.hero.press(info, source === 'left' || source === 'right' ? source : null); return true }
     if (this.screenHit(info)) return true
     const point = info.pickedPoint
     if (!point) return true
@@ -1123,6 +1137,7 @@ export class BandRoom {
   /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
   touch(tips: BandTip[]) {
     if (!this.inside) return
+    this.hero.touch(tips)
     const now = performance.now()
     for (const tip of tips) {
       const local = this.local(tip.position)
@@ -1171,6 +1186,7 @@ export class BandRoom {
       if (!inside) { if (this.training) this.stopTrainer(''); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
+    this.hero.update(inside, Math.min(0.1, this.scene.getEngine().getDeltaTime() / 1000))
     const now = performance.now()
     for (const flash of this.padFlash.values()) if (flash.until && now > flash.until) { flash.until = 0; flash.mesh.setEnabled(false) }
     if (this.mic.live) {
@@ -1208,6 +1224,7 @@ export class BandRoom {
 
   dispose() {
     for (const mesh of this.inHand.values()) mesh.parent = null
+    this.hero.dispose()
     this.highway.dispose()
     this.mic.close()
     this.audio.dispose()

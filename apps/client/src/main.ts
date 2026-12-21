@@ -88,7 +88,7 @@ import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
 import type { BandTip } from './bandRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
-import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
+import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
 import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -651,6 +651,7 @@ export async function start(onFirstFrame: () => void) {
   const maturity = new MatureMedia()
   window.addEventListener('storage', event => { if (!event.key || event.key.startsWith('holodeck:mature-pin:')) maturity.refresh() })
   const music = new MusicPanel(maturity)
+  bandRoom.ownTrack = { current: () => music.openTrack, pause: () => music.pausePlayback() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
   const guestMedia = new GuestMedia(() => {
@@ -659,6 +660,21 @@ export async function start(onFirstFrame: () => void) {
   })
   // Private 3D playback opens inside the Media Room, right of its entrance.
   mediaBrowser.setModelViewer(new ModelViewer(scene, new Vector3(...MEDIA_MODEL_SPOT)))
+  // Owner feedback 2026-12-21: a model opened from the tablet or browser stands
+  // on the floor about 1.6 m in front of whoever opened it, wherever they are.
+  mediaBrowser.setModelSpot(() => {
+    const viewer = scene.activeCamera
+    if (!viewer) return undefined
+    const eye = viewer.globalPosition
+    const forward = viewer.getDirection(Vector3.Forward())
+    forward.y = 0
+    if (forward.lengthSquared() < 1e-4) return undefined
+    forward.normalize()
+    const spot = eye.add(forward.scale(1.6))
+    const below = scene.pickWithRay(new Ray(new Vector3(spot.x, eye.y + 0.5, spot.z), new Vector3(0, -1, 0), 8), mesh => floors.includes(mesh as (typeof floors)[number]))
+    spot.y = below?.hit && below.pickedPoint ? below.pickedPoint.y : Math.max(0, eye.y - 1.6)
+    return spot
+  })
   let mediaBrowserAvailable = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
@@ -668,7 +684,7 @@ export async function start(onFirstFrame: () => void) {
       galleryMedia.forgetPools(); galleryRoom.refreshMedia(); galleryPanel.accessChanged()
     }
   }, 500)
-  // The Infinite Gallery (t-032): its own destination, reached from the dock, the tablet and its lectern.
+  // The Infinite Gallery (t-032): its own destination, reached through its gate in the hub hall, and from the dock and the tablet.
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
@@ -700,9 +716,11 @@ export async function start(onFirstFrame: () => void) {
     camera.position.set(...to)
     camera.setTarget(new Vector3(...target))
   }
-  function goGallery() { const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
-  function leaveGallery() { standAt(HUB_SPAWN.position, HUB_SPAWN.target) }
-  const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, goGallery, leaveGallery)
+  /** Someone who came through the hall's gate steps back out of it; from the dock or tablet they return to the hub's start. */
+  let throughGate = false
+  function goGallery(gate = false) { if (zone !== 'infinite-gallery') throughGate = gate; const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
+  function leaveGallery() { const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target) }
+  const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
@@ -1317,6 +1335,7 @@ export async function start(onFirstFrame: () => void) {
       hubStatus.textContent = 'Media Room: browse public shelves or sign in for family playback'
       return
     }
+    if (destination.mode === 'gallery') { goGallery(true); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
@@ -1392,6 +1411,7 @@ export async function start(onFirstFrame: () => void) {
       sharedMedia.updateMix(voice.speechActive())
       connection.sendPose(pose)
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
+    canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)

@@ -53,7 +53,9 @@ type RootConfig = {
 }
 type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; mature?: true }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
-  document?: DocumentInfo }
+  document?: DocumentInfo
+  /** A 3D model's own picture: the item ID of `<model>_preview.<image>` or `<model>.<image>` beside it. */
+  picture?: string }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
@@ -61,7 +63,9 @@ type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
   folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
-  checked?: boolean }
+  checked?: boolean
+  /** A model's picture: readable by its ID, not listed as a photo of its own. */
+  hidden?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Snapshot-local derived lookups. Weak keys release old revisions when the
 // snapshot cache evicts them; the signed disk format remains unchanged.
@@ -121,6 +125,23 @@ function deniedName(name: string) {
     /^(?:secrets?|credentials?|tokens?|keys?|config|configs|appdata|node_modules|system volume information|\$recycle\.bin)$/i.test(name)
 }
 function forbidden(): never { throw new MediaAccessError() }
+// A picture saved beside a 3D model (as tools/open-assets.mjs saves Eidoverse's
+// own preview renders) becomes that model's picture instead of a photo row.
+export function attachModelPictures(rows: Pick<Indexed, 'item' | 'directory' | 'hidden'>[]) {
+  const pictures = new Map<string, Pick<Indexed, 'item' | 'directory' | 'hidden'>>()
+  for (const row of rows) if (row.item.kind === 'image') {
+    const stem = row.item.name.slice(0, -extname(row.item.name).length).toLowerCase()
+    const key = row.directory + '/' + stem
+    if (!pictures.has(key)) pictures.set(key, row)
+  }
+  for (const row of rows) if (row.item.kind === 'model') {
+    const stem = row.item.name.slice(0, -extname(row.item.name).length).toLowerCase()
+    const picture = pictures.get(row.directory + '/' + stem + '_preview') ?? pictures.get(row.directory + '/' + stem)
+    if (!picture) continue
+    row.item.picture = picture.item.id
+    picture.hidden = true
+  }
+}
 // Holodeck's private intake stores each staged asset as
 // <sha256>/model.<ext> beside one source-<sha256>.json receipt. Show the
 // asset's original file name from that receipt instead of a hash folder.
@@ -314,7 +335,7 @@ export class PrivateMediaCatalog {
     if (data.shape !== this.#shape(root) || !Array.isArray(data.rows) || !Array.isArray(data.folders) ||
         typeof data.builtAt !== 'number' || data.rows.length + data.folders.length > this.#maxEntries + 1) return undefined
     const rows = data.rows as Indexed[]
-    return { builtAt: data.builtAt, value: { items: rows.map(row => row.item), byId: new Map(rows.map(row => [row.item.id, row])),
+    return { builtAt: data.builtAt, value: { items: rows.filter(row => !row.hidden).map(row => row.item), byId: new Map(rows.map(row => [row.item.id, row])),
       folders: data.folders, folderPaths: new Map(data.folderPaths), covers: new Map(data.covers),
       revision: data.revision, visited: data.visited, skipped: data.skipped } }
   }
@@ -693,11 +714,12 @@ export class PrivateMediaCatalog {
         skipped += items.length - kept.length
         items.splice(0, items.length, ...kept)
       }
+      attachModelPictures(items)
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
       for (const row of items) digest.update(JSON.stringify([row.item, row.dev, row.ino, row.mtimeMs]))
-      return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
+      return { items: items.filter(row => !row.hidden).map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers: new Map(),
         folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: visited + 1, skipped }
     }
   }

@@ -12,8 +12,9 @@ import type { TransportState } from './mediaTransport'
 import type { JukeboxAction } from './jukeboxLayout'
 import { MatureMedia, PIN_KEYS, PIN_MIN, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
+import type { Vector3 } from '@babylonjs/core'
 import { LIBRARY_ROWS } from './toolkitState'
-import type { LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
+import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
 
 type Kind = 'image' | 'video' | 'audio' | 'model'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
@@ -25,14 +26,30 @@ const GENERAL_MUSIC = 'music'
 const MATURE_MUSIC = 'literotica'
 
 type Music = { title?: string; artist?: string; album?: string }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music }
+const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'
+
+/** A model's picture saved beside it: a small image file, read whole through the same authorized content route. */
+async function savedPicture(access: { origin: string; bearer: string }, library: string, item: string) {
+  try {
+    const res = await fetch(access.origin + '/media/libraries/' + library + '/items/' + item + '/content', {
+      headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
+    if (!res.ok || !(res.headers.get('Content-Type') ?? '').startsWith('image/')) return undefined
+    const blob = await res.blob()
+    return blob.size > 0 && blob.size <= 2 * 1024 * 1024 ? blob : undefined
+  } catch { return undefined }
+}
+
+// `picture`: a 3D model's own picture, an image item beside it (see attachModelPictures in the catalog).
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music; picture?: string }
 type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
 // The tablet and the in-room poster wall each page through the same rows.
 // `shelves`: this surface shows the list of libraries (the top level above each library's root).
 type Pager = { page: number; view?: View; shelves?: boolean }
 type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
-export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: () => Promise<string | undefined> }
+export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: (() => Promise<string | undefined>) & { key?: string }
+  /** The tablet shows a model's details first; other surfaces open it straight away. */
+  select?: () => void }
 export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
 type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
 
@@ -127,6 +144,11 @@ export class MediaBrowser {
   private wallPager: Pager = { page: 0 }
   private tabletTried = false
   private rowsCache?: { view: View; rows: SurfaceRow[] }
+  // The 3D model chosen on the tablet, and pictures the tablet has asked for.
+  private chosen?: { library: string; item: Item; label: string; folder: string; status: string }
+  private asked = new Set<string>()
+  private drawing = new Set<string>()
+  private modelSpot?: () => Vector3 | undefined
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
@@ -182,6 +204,8 @@ export class MediaBrowser {
 
   /** The local 3D viewer that opens model items; without one they are listed but cannot open. */
   setModelViewer(viewer: ModelViewer) { this.models = viewer }
+  /** Where "Place in front of me" puts a model: on the floor ahead of the viewer, or undefined for the viewer's own spot. */
+  setModelSpot(spot: () => Vector3 | undefined) { this.modelSpot = spot }
   get modelOpen() { return !!this.models?.shown }
   closeModel() { this.models?.close(); this.renderNow() }
 
@@ -191,7 +215,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.advanceNavigation(); this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.view = undefined; this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.advanceNavigation(); this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.view = undefined; this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
   }
 
   get visible() { return !this.root.hidden }
@@ -420,7 +444,7 @@ export class MediaBrowser {
   }
 
   private cachedArt(key: string, load: () => Promise<string | undefined>) {
-    return async () => this.thumbs.get(key) ?? await load()
+    return Object.assign(async () => this.thumbs.get(key) ?? await load(), { key })
   }
 
   private buildTabletRows(view: View): SurfaceRow[] {
@@ -446,7 +470,8 @@ export class MediaBrowser {
         const label = (ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name
         rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', hue: posterHue(item.id),
           art: this.cachedArt('model:' + item.id, () => this.modelArt(library.id, item)),
-          open: () => void this.showModel(library.id, item, label) })
+          open: () => void this.showModel(library.id, item, label),
+          select: () => this.chooseModel(library.id, item, label, trail.slice(1).map(crumb => crumb.name).join(' / ')) })
       } else {
         const title = item.kind === 'video' ? videoTitle(item.name, item.video) : item.kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
         const resume = item.kind !== 'image' && resumePoint(this.recent.get(library.id, item.id)) > 0
@@ -475,10 +500,69 @@ export class MediaBrowser {
 
   tabletSnapshot(): LibraryTabletState {
     const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
-    return { ...state, rows: state.rows.map(({ label, detail, kind }) => ({ label, detail, kind })) }
+    if (this.chosen && !this.maturity.allows(this.chosen.library)) this.chosen = undefined
+    const rows = state.rows.map(({ label, detail, kind, art }) => {
+      const key = art?.key
+      // Ask for each shown row's picture once; models are drawn one at a time behind the scenes.
+      if (art && key && !this.thumbs.has(key) && !this.asked.has(key)) {
+        this.asked.add(key)
+        void art().catch(() => undefined)
+      }
+      const picture = key ? this.thumbs.get(key) : undefined
+      return picture ? { label, detail, kind, picture } : { label, detail, kind }
+    })
+    return { ...state, rows, model: this.modelDetail() }
+  }
+
+  /** The tablet's details page for the chosen model: its picture, facts and whether it stands in the room now. */
+  private modelDetail(): LibraryModelDetail | undefined {
+    const chosen = this.chosen
+    if (!chosen) return undefined
+    const { item } = chosen
+    const ext = modelExtension(item.name)
+    const open = this.models?.shown
+    const shown = open && open.source.item === item.id ? open : undefined
+    const key = 'model:' + item.id
+    if (!this.thumbs.has(key) && !this.asked.has(key)) {
+      this.asked.add(key)
+      this.drawing.add(key)
+      void this.modelArt(chosen.library, item).catch(() => undefined).finally(() => this.drawing.delete(key))
+    }
+    const lines = [(ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes)]
+    if (chosen.folder) lines.push('In ' + chosen.folder)
+    if (shown) lines.push(shown.triangles.toLocaleString('en-US') + ' triangles · ' + shown.size.map(n => n.toFixed(n < 10 ? 2 : 1)).join(' × ') + ' m' +
+      (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
+    else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
+    const picture = this.thumbs.get(key)
+    return { label: chosen.label, lines, picture, drawing: !picture && this.drawing.has(key), shown: !!shown, status: chosen.status }
+  }
+
+  private chooseModel(library: string, item: Item, label: string, folder: string) {
+    this.chosen = { library, item, label, folder, status: '' }
+  }
+
+  /** Put the chosen model on the floor in front of the viewer (or move it there again). */
+  private async placeChosen() {
+    const chosen = this.chosen
+    if (!chosen || !this.maturity.allows(chosen.library)) return
+    const access = this.panel.catalogAccess()
+    if (!this.models || !access) { chosen.status = 'Join a private room to place models.'; return }
+    if (chosen.item.bytes > MAX_MODEL_BYTES) { chosen.status = 'This model is too large to open here.'; return }
+    chosen.status = 'Loading…'
+    const shown = await this.models.open(access, { library: chosen.library, item: chosen.item.id, name: chosen.item.name, bytes: chosen.item.bytes }, fetch, this.modelSpot?.())
+    if (this.chosen !== chosen) return
+    chosen.status = shown ? 'In front of you. Only you can see it.' : 'Could not open this model here. It may need converting, or your access changed.'
+    this.renderNow()
   }
 
   tabletActivate(action: LibraryTabletAction) {
+    if (action === 'lib-model-back') { this.chosen = undefined; return }
+    if (action === 'lib-model-place') { void this.placeChosen(); return }
+    if (action === 'lib-model-remove') {
+      const models = this.models, chosen = this.chosen
+      if (models && chosen && models.shown?.source.item === chosen.item.id) { models.close(); chosen.status = 'Removed.'; this.renderNow() }
+      return
+    }
     const remove = /^lib-remove-([0-4])$/.exec(action)
     if (remove) {
       const row = this.recentShown(this.tabletPager) ? this.recentRows()[this.tabletPager.page * LIBRARY_ROWS + Number(remove[1])] : undefined
@@ -553,7 +637,8 @@ export class MediaBrowser {
     else if (typeof action === 'number') {
       const row = (shelves ? this.shelfRows() : this.tabletRows())[pager.page * size + action]
       if (shelves) pager.shelves = false
-      row?.open()
+      if (pager === this.tabletPager && row?.select) row.select()
+      else row?.open()
     }
   }
 
@@ -723,6 +808,11 @@ export class MediaBrowser {
   private async modelArt(library: string, item: Item) {
     const access = this.panel.catalogAccess()
     if (!access || !this.maturity.allows(library)) return
+    if (item.picture) {
+      const saved = await savedPicture(access, library, item.picture)
+      const current = this.panel.catalogAccess()
+      if (saved && current?.bearer === access.bearer && this.maturity.allows(library)) return this.remember('model:' + item.id, saved)
+    }
     const blob = await modelPicture(access, { library, item: item.id, name: item.name, bytes: item.bytes })
     return blob ? this.remember('model:' + item.id, blob) : undefined
   }
@@ -733,7 +823,7 @@ export class MediaBrowser {
     if (!this.models || !access) { this.say('3D models open once you are in a private room.'); return }
     if (item.bytes > MAX_MODEL_BYTES) { this.say(title + ' is too large to open here.'); return }
     this.say('Loading ' + title + '…')
-    const shown = await this.models.open(access, { library, item: item.id, name: item.name, bytes: item.bytes })
+    const shown = await this.models.open(access, { library, item: item.id, name: item.name, bytes: item.bytes }, fetch, this.modelSpot?.())
     if (!shown) { this.say('Could not open ' + title + '. It may need conversion (a .gltf with separate files, for example) or your access changed.'); return }
     this.renderNow()
     this.close()
@@ -1107,6 +1197,6 @@ export class MediaBrowser {
 
   private clearThumbs() {
     for (const url of this.thumbs.values()) URL.revokeObjectURL(url)
-    this.thumbs.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
+    this.thumbs.clear(); this.names.clear(); this.videos.clear(); this.music.clear(); this.asked.clear()
   }
 }

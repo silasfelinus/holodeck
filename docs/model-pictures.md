@@ -18,5 +18,31 @@ of the model on the VR tablet's Library rows and on the flat browser's tiles.
   Drawing pictures on the server, so every device gets them without reading
   the file, is a later step.
 
+## Pictures saved beside a model, and the tablet (2026-12-21)
+
+Owner report 2026-12-21: "No pictures on anything, and clicking the objects
+does not give us info, picture, option to spawn at a location". The VR tablet's
+Library rows had never drawn the pictures; only the flat browser tiles and the
+in-room poster wall did.
+
+- An image beside a model named `<model>_preview.<jpg|png|webp|…>` or
+  `<model>.<image>` is that model's picture (`attachModelPictures` in the media
+  catalog). It is read through the same authorized content route and is not
+  listed as a photo of its own. `tools/open-assets.mjs` saves Eidoverse's own
+  preview renders this way (58 of 59 models; the corn cob has none), so large
+  models get a picture without being downloaded to a headset.
+- Models without one are still drawn in the hidden canvas when 12 MB or smaller.
+- The tablet's Library rows show each picture once it has loaded.
+- Pressing a model on the tablet opens its details instead of loading it: the
+  picture, format and size, its folder, and after placing it the triangle count
+  and size in metres. **Place in front of me** puts it on the floor about 1.6 m
+  ahead of you, wherever you stand; **Move in front of me** moves it there again;
+  **Remove** takes it away; **Back** returns to the list. Only you see it. The
+  flat browser's tiles also place the model in front of you now, instead of in
+  the Media Room.
+- Placing a model for everyone in a room is the Objects > Assets catalogue
+  ([tablet asset gallery](tablet-asset-gallery.md)), which needs a reviewed
+  runtime copy of 10,000 triangles or fewer.
+
 Unverified on a physical Quest: how long the first pictures take and whether
 the brief pause is noticeable in VR.

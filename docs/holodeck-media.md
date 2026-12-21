@@ -88,7 +88,7 @@ room-service host (Node 24):
 node tools/media-provision.mjs --out D:\holodeck-media --users <your KR user id>,<Kate's KR user id>
 ```
 
-Over Tailscale pass `--share \\100.89.251.10\pc`. By default it looks under `\\192.168.7.172\pc` for `movies`, `tv`,
+By default it reaches Alexandria over Tailscale, at `\\100.89.251.10\pc` (owner direction 2026-12-21; pass `--share \\192.168.7.172\pc` for the home address). It looks there for `movies`, `tv`,
 `musicvideos`, `pictures`, `kindrobots\images`, `kindrobots\3d-assets` (3D
 assets, which holds the house kit) and `music` (owner direction
 2026-12-16: selective general roots, not all of `pc` or `personal`). Folders
@@ -109,7 +109,7 @@ folder you grant, not only the libraries above. Add one with `--folder`, as
 many times as you like (up to 16):
 
 ```
-node tools/media-provision.mjs --out D:\holodeck-media --users <ids> --folder "Unreal exports=\\192.168.7.172\pc\unreal\exports" --folder "D:\Scans"
+node tools/media-provision.mjs --out D:\holodeck-media --users <ids> --folder "Unreal exports=\\100.89.251.10\pc\unreal\exports" --folder "D:\Scans"
 ```
 
 - `Label=path` names the library; a bare path is named after its last folder.
@@ -176,6 +176,8 @@ node tools/open-assets.mjs --media D:\holodeck-media
   `painted_wooden_bench`, `planter_pot_clay`), packed into single GLBs after
   every source file matches Poly Haven's own size and MD5.
 
+Eidoverse's own preview render of each model is saved beside it as
+`<model>_preview.jpg` and shown as that model's picture ([model pictures](model-pictures.md)).
 Each folder gets a `receipt.json` with the source, licence and SHA-256 of every
 file. A rerun fetches only what is missing or damaged; `--only poly-haven`
 picks a set, `--max-mb 32` leaves out larger Eidoverse models, `--list` shows
@@ -185,7 +187,11 @@ If the media setup has no 3D assets library yet (the folder did not exist when
 adds the library for the same users, and asks for `pm2 restart holodeck-room`.
 
 On the tablet: Library, All libraries, 3D assets, then the Eidoverse or Poly
-Haven folder. A model opens for that viewer alone, at real size. These are
+Haven folder. Pressing a model shows its picture and details, and **Place in
+front of me** puts it on the floor ahead of you, for you alone, at real size.
+If the folder cannot be reached, the tool prints Windows' own reason; if the
+home address stops answering, name the folder on the Tailscale address with
+`--to \\100.89.251.10\pc\kindrobots\3d-assets`. These are
 private playback items. Placing a model in a room for everyone still goes
 through the Kind Robots mesh catalogue ([tablet asset gallery](tablet-asset-gallery.md)),
 which needs an approved copy of 10,000 triangles or fewer; most of these are

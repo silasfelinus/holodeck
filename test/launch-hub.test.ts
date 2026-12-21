@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubDestination, hubDoorNotice, hubLayout, hubOrbit, portalAt,
+  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_GATE, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubAccent, hubDestination, hubDoorNotice, hubGateReturn, hubLayout, hubOrbit, portalAt,
 } from '../apps/client/src/launchHubLayout.ts'
+import { WARDROBE_MIRROR } from '../apps/client/src/hubWardrobeLayout.ts'
 
 const layout = hubLayout()
 
 test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world', 'infinite-gallery'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
@@ -25,7 +26,8 @@ test('one doorway per room, each on its own side; only an open walk-in room behi
 
 test('portals sit in the walls and face the core', () => {
   const [cx, , cz] = HUB.center
-  for (const portal of layout.portals) {
+  assert.deepEqual(layout.portals.filter(p => p.freestanding).map(p => p.destination.id), ['infinite-gallery'])
+  for (const portal of layout.portals.filter(p => !p.freestanding)) {
     const dx = portal.membrane[0] - cx, dz = portal.membrane[2] - cz
     assert.ok(Math.abs(Math.hypot(dx, dz) - (HUB.apothem + HUB.wallThickness / 2)) < 0.01, portal.destination.id)
     // Babylon planes face local -z; rotated by yaw that normal is -(sin, cos): towards the centre.
@@ -39,8 +41,8 @@ test('the hall stays inside the Quest 2 budget', () => {
   assert.ok(layout.parts.length <= HUB_BUDGET.parts, 'parts ' + layout.parts.length)
   const groups = new Set(layout.parts.map(p => p.material + p.collision))
   // Merged groups + membranes + signs + title + orbit markers ≈ draw calls.
-  // Walk-in doorways have a sign and no membrane.
-  const draws = groups.size + layout.portals.length * 2 - HUB_WALK_IN.size + 1 + hubOrbit(0).length + 1
+  // Walk-in doorways have a sign and no membrane; the gallery gate's sign is part of its membrane.
+  const draws = groups.size + layout.portals.length * 2 - HUB_WALK_IN.size - layout.portals.filter(p => p.freestanding).length + 1 + hubOrbit(0).length + 1
   assert.ok(draws <= 40, 'draw calls ' + draws)
   assert.ok(new Set(layout.parts.map(p => p.material)).size <= HUB_BUDGET.materials)
   for (const color of Object.values(layout.colors)) assert.match(color, /^#[0-9a-f]{6}$/)
@@ -88,6 +90,57 @@ test('walking into any doorway is noticed, built or not', () => {
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
 })
 
+test('the Infinite Gallery is entered from inside the hall, through its own gate', () => {
+  // Owner direction 2026-12-21: "Link should be inside the holodeck hub, not only reachable outside for testing."
+  const gate = layout.portals.find(p => p.destination.id === 'infinite-gallery')!
+  assert.equal(gate.destination.mode, 'gallery')
+  assert.equal(hubDoorNotice(gate.destination), undefined, 'it opens; it never says not built')
+  const [cx, , cz] = HUB.center
+  const radialOf = (p: readonly number[]) => Math.sin(gate.yaw) * (p[0]! - cx) + Math.cos(gate.yaw) * (p[2]! - cz)
+  assert.ok(Math.abs(radialOf(gate.membrane) - HUB_GATE.radial) < 0.01)
+  // Ahead of the spawn: inside a flat page's view without turning, and nothing solid stands in the straight walk there.
+  const [sx, , sz] = HUB_SPAWN.position
+  const bearing = Math.atan2(gate.membrane[0] - sx, gate.membrane[2] - sz)
+  assert.ok(Math.abs(bearing) < 0.35, 'bearing ' + bearing)
+  const solid = layout.parts.filter(p => p.collision)
+  const blockedAt = (x: number, z: number, parts = solid) => parts.find(part => {
+    const yaw = part.rotation?.[1] ?? 0, dx = x - part.position[0], dz = z - part.position[2]
+    return Math.abs(Math.cos(yaw) * dx - Math.sin(yaw) * dz) < part.size[0] / 2 + 0.32 && Math.abs(Math.sin(yaw) * dx + Math.cos(yaw) * dz) < part.size[2] / 2 + 0.32
+  })
+  let entered: string | undefined
+  for (let t = 0; t <= 1 && !entered; t += 0.01) {
+    const at: [number, number, number] = [sx + (gate.membrane[0] - sx) * t, 1.65, sz + (gate.membrane[2] - sz) * t]
+    assert.equal(blockedAt(at[0], at[2]), undefined, 'blocked at ' + at)
+    entered = portalAt(at, layout.portals)
+  }
+  assert.equal(entered, 'infinite-gallery')
+  // The dressing mirror, frame included, neither hides the gate from the spawn nor stands in that walk.
+  const [mx, , mz] = WARDROBE_MIRROR.position, mirrorEdge = mx + WARDROBE_MIRROR.width / 2 + 0.09
+  const gateEdge = Math.min(...[-1, 1].map(s => {
+    const t = s * (HUB_GATE.width / 2 + HUB_GATE.post)
+    return Math.atan2(gate.membrane[0] + Math.cos(gate.yaw) * t - sx, gate.membrane[2] - Math.sin(gate.yaw) * t - sz)
+  }))
+  assert.ok(Math.atan2(mirrorEdge - sx, mz - sz) < gateEdge, 'the mirror covers the gate')
+  assert.ok(sx + (gate.membrane[0] - sx) * (mz - sz) / (gate.membrane[2] - sz) - 0.32 > mirrorEdge, 'the mirror stands in the way')
+  // Coming back out stands clear of the gate, so it does not open again at once, and clear of everything solid.
+  const back = hubGateReturn()
+  assert.equal(portalAt(back.position, layout.portals), undefined)
+  assert.equal(blockedAt(back.position[0], back.position[2]), undefined)
+  // From behind it is only a wall.
+  assert.equal(portalAt([cx + Math.sin(gate.yaw) * (HUB_GATE.radial + 0.6), 1.65, cz + Math.cos(gate.yaw) * (HUB_GATE.radial + 0.6)], layout.portals), undefined)
+  // It leaves the approach to every other doorway open.
+  const gateParts = solid.filter(p => p.rotation && Math.abs(p.rotation[1] - gate.yaw) < 0.001)
+  assert.equal(gateParts.length, 3)
+  for (const portal of layout.portals.filter(p => p !== gate)) {
+    for (let radial = HUB.daisRadius; radial < HUB.apothem; radial += 0.1) for (const tangent of [-1, 0, 1]) {
+      const x = cx + Math.sin(portal.yaw) * radial + Math.cos(portal.yaw) * tangent, z = cz + Math.cos(portal.yaw) * radial - Math.sin(portal.yaw) * tangent
+      assert.equal(blockedAt(x, z, gateParts), undefined, portal.destination.id)
+    }
+  }
+  assert.equal(hubAccent('infinite-gallery'), 'glow')
+  assert.equal(hubAccent('arcade'), 'accent-arcade')
+})
+
 test('a doorway never closes the page or the VR session: unbuilt rooms say so', () => {
   const door = (id: string) => hubDestination(id)!
   for (const immersive of [false, true]) {
@@ -116,7 +169,7 @@ test('orbit markers circle the halo ring', () => {
 
 test('atrium planter footprints preserve every radial doorway approach', () => {
   const planters = layout.parts.filter(part => part.material === 'soil')
-  assert.equal(planters.length, 8)
+  assert.equal(planters.length, 7, 'the gallery gate stands in place of the eighth')
   for (const portal of layout.portals) {
     for (const part of planters) {
       const dx = part.position[0] - HUB.center[0], dz = part.position[2] - HUB.center[2]
