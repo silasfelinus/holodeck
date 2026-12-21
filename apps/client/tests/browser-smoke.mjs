@@ -1008,10 +1008,14 @@ try {
   await xrPage.unroute(photoListing)
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-photos.png') })
   // The image's first pixels must come from the granted derivative endpoint.
+  const neighborWarmed = xrPage.waitForResponse(response => response.url().endsWith('/preview-warm') && response.request().method() === 'POST')
   await xrPage.locator('.media-tile--photo').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
     /^Photo 1 of 2 · slideshow every 10s$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''))
   await xrPage.waitForFunction(() => { const img = document.querySelector('#shared-media-image'); return img?.complete && img.naturalWidth > 0 && img.src.endsWith('/preview') })
+  const warmResponse = await neighborWarmed
+  assert.equal(warmResponse.status(), 200)
+  assert.match(warmResponse.headers()['content-type'], /application\/json/)
   await xrPage.locator('#media-browser-next').click()
   await xrPage.waitForFunction(() => /^Photo 2 of 2/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') &&
     document.querySelector('#shared-media-image')?.complete)

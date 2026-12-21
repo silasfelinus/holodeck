@@ -84,3 +84,46 @@ test('a stalled thumbnail cannot occupy the clicked-photo conversion lane', asyn
     } finally { release(); await pending }
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
+
+test('warming is private, bounded, reusable and preemptible by a clicked photo', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'holodeck-photo-warm-'))
+  try {
+    const jpg = Buffer.from([255, 216, 255, 217])
+    let conversions = 0, reads = 0
+    let entered!: () => void
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const reader = { async readRange(bearer: string, _library: string, item: string, range?: string) {
+      if (bearer !== 'owner') throw new MediaAccessError()
+      const last = range === 'bytes=0-0' ? 0 : 3
+      if (last > 0) reads++
+      return { data: jpg.subarray(0, last + 1), mime: 'image/jpeg',
+        size: item === 'large' ? 9 * 1024 ** 2 : 4, version: item, start: 0, end: last, partial: true }
+    } }
+    const cache = await PhotoPreviewCache.create(directory, async (_data, _mime, _variant, signal) => {
+      conversions++
+      if (conversions === 2) {
+        entered()
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      }
+      return jpg
+    })
+    const signal = new AbortController().signal
+    await cache.warm(reader, 'owner', 'photos', 'next', signal)
+    assert.deepEqual(await cache.get(reader, 'owner', 'photos', 'next', 'preview'), jpg)
+    assert.equal(conversions, 1); assert.equal(reads, 1)
+    await assert.rejects(cache.get(reader, 'guest', 'photos', 'next', 'preview'), MediaAccessError)
+    await new Promise(resolve => setTimeout(resolve, 510))
+    const pending = cache.warm(reader, 'owner', 'photos', 'slow', signal)
+    const cancelled = assert.rejects(pending)
+    await started
+    await assert.rejects(cache.warm(reader, 'owner', 'photos', 'other', signal), /busy/)
+    assert.deepEqual(await cache.get(reader, 'owner', 'photos', 'clicked', 'preview'), jpg)
+    await cancelled
+    assert.equal((await readdir(join(directory, 'photo-previews-v1'))).length, 2)
+    await new Promise(resolve => setTimeout(resolve, 510))
+    await assert.rejects(cache.warm(reader, 'owner', 'photos', 'large', signal), MediaAccessError)
+    assert.equal(reads, 3)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})

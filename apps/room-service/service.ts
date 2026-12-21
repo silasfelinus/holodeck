@@ -156,6 +156,7 @@ export function createRoomService(options: Options) {
   let requests = 0
   let mediaRequests = 0
   let previewRequests = 0
+  let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
   let avatarAccountRequests = 0
@@ -772,6 +773,16 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }
+      return
+    }
+    if (req.method === 'POST' && /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/items\/[0-9a-f]{64}\/preview-warm$/.test(url) && options.media && !closing) {
+      if (warmingRequests >= 1) { respond(res, 503, { error: 'busy' }); return }
+      warmingRequests++
+      try { await handleMediaRequest(options.media, req, res, bearerOf(req), options.photoPreviews) }
+      catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { warmingRequests-- }
       return
     }
     if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {

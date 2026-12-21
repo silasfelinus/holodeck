@@ -23,6 +23,19 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     // Match the raw pathname too; do not allow URL normalization to hide
     // dot segments or encoded path separators.
     if (url.pathname !== raw.split('?')[0] || url.hash) throw new MediaAccessError()
+    if (req.method === 'POST') {
+      const warm = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/preview-warm$/.exec(url.pathname)
+      if (!warm || url.search || !previews) { json(res, 404, { error: 'not-found' }); return }
+      const controller = new AbortController()
+      const cancel = () => controller.abort()
+      res.once('close', cancel)
+      try {
+        if (res.destroyed) return
+        await previews.warm(catalog, bearer, warm[1]!, warm[2]!, controller.signal)
+        if (!res.destroyed) json(res, 200, { warmed: true })
+      } finally { res.off('close', cancel) }
+      return
+    }
     if (url.pathname === '/media/libraries' && !url.search) {
       json(res, 200, await catalog.libraryView(bearer)); return
     }

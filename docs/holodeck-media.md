@@ -456,3 +456,12 @@ authorization; URLs alone do not grant access. Playback previews additionally
 require the existing cookie-authenticated grant and shared scope when applicable.
 A missing index or unavailable converter leaves thumbnails ungenerated rather
 than downloading the originals to make them in the browser.
+
+After a private slideshow preview loads, the browser may request warming of
+only the next image. This POST delivers no image bytes and creates no playback
+grant; it uses the same live authorization and source-version checks as
+ordinary photo delivery. The server allows one speculative conversion globally,
+with a 500 ms minimum interval, 8 MiB source cap, and 10 second best-effort
+deadline. Clicking or closing a photo cancels speculative work; an already
+in-flight share read may finish, but subsequent reads and conversion stop.
+Unknown or unsupported source types retain the normal original playback path.

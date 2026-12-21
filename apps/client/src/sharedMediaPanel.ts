@@ -82,6 +82,8 @@ export class SharedMediaPanel {
   private photoQuality = document.createElement('button')
   private photoOriginal?: string
   private photoPreview?: string
+  private photoWarm?: AbortController
+  private photoWarmedEpoch = -1
   private subtitleButton = el<HTMLButtonElement>('subtitles')
   private subtitles = new SubtitleTracks(this.video, path => this.get(path), () => this.controls())
   private cinemaStatus = el('cinema-status')
@@ -297,7 +299,7 @@ export class SharedMediaPanel {
       this.resumeAt = 0
       this.controls()
     })
-    this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide() })
+    this.image.addEventListener('load', () => { this.controls(); this.scheduleSlide(); this.warmNextPhoto() })
     this.controls()
   }
   cinemaFrame(): CinemaFrame | undefined {
@@ -466,6 +468,7 @@ export class SharedMediaPanel {
     this.controls()
   }
   private clearMedia() {
+    this.photoWarm?.abort(); this.photoWarm = undefined
     this.epoch++
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
@@ -836,6 +839,7 @@ export class SharedMediaPanel {
     }
     const auth = this.auth
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
+    this.photoWarm?.abort(); this.photoWarm = undefined
     const epoch = ++this.epoch
     window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
     const previous = this.playback
@@ -859,6 +863,26 @@ export class SharedMediaPanel {
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       this.message('Private photo · no room invitation')
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
+  }
+  private warmNextPhoto() {
+    const auth = this.auth
+    const library = this.slideLibrary
+    if (!auth || this.privateKind !== 'image' || this.pending || !this.playback ||
+        !this.photoPreview || this.image.src !== this.photoPreview || this.photoWarmedEpoch === this.epoch ||
+        this.slideItems.length < 2 || !this.maturity.allows(library) || !slug.test(library)) return
+    const item = this.slideItems[(this.slideIndex + 1) % this.slideItems.length]!
+    if (!opaque.test(item)) return
+    this.photoWarmedEpoch = this.epoch
+    this.photoWarm?.abort()
+    const controller = new AbortController()
+    this.photoWarm = controller
+    // No additional playback grant, image transfer, or browser blob cache.
+    void fetch(auth.origin + '/media/libraries/' + library + '/items/' + item + '/preview-warm', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + auth.bearer },
+      credentials: 'omit', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+    }).then(response => { if (response.body) void response.body.cancel().catch(() => {}) })
+      .catch(() => {}).finally(() => { if (this.photoWarm === controller) this.photoWarm = undefined })
   }
   private showPhoto(grant: { url: string; previewUrl?: string }) {
     this.photoOriginal = grant.url

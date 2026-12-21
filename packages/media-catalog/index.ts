@@ -527,6 +527,10 @@ export class PrivateMediaCatalog {
       const visit = async (directory: string, entry: Dirent, depth: number, folderId: string, intakeName?: string) => {
         if (++visited > this.#maxEntries) fail(new Error('Media catalog exceeds indexing limit'))
         if (deniedName(entry.name) || entry.isSymbolicLink()) return
+        const kind = formats[extname(entry.name).toLowerCase()]
+        // A known ordinary file of an irrelevant type cannot contribute to
+        // this library. Avoid an SMB stat; unknown dirent types remain checked.
+        if (entry.isFile() && (!kind || !root.kinds.includes(kind))) return
         const target = join(directory, entry.name)
         if (this.#nestedBoundary(root, target)) return
         // An entry the share cannot name back to itself (Samba 8.3 mangling of
@@ -542,7 +546,6 @@ export class PrivateMediaCatalog {
           await walk(target, depth + 1, folderId)
           return
         }
-        const kind = formats[extname(entry.name).toLowerCase()]
         if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
             info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) return
         if (!await io(() => verified(target))) return

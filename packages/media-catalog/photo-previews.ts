@@ -12,6 +12,7 @@ export type PhotoVariant = 'thumbnail' | 'preview'
 type Reader = Pick<PrivateMediaCatalog, 'readRange'>
 type Converter = (source: Buffer, mime: string, variant: PhotoVariant, signal: AbortSignal) => Promise<Buffer>
 const MAX_SOURCE = 64 * 1024 ** 2
+const MAX_WARM_SOURCE = 8 * 1024 ** 2
 const MAX_OUTPUT = 2 * 1024 ** 2
 const MAX_CACHE = 512 * 1024 ** 2
 const MAX_FILES = 4000
@@ -57,7 +58,10 @@ export function localPhotoConverter(binary: string): Converter {
 
 export class PhotoPreviewCache {
   // Reserve one lane for clicked photos, independent of thumbnail work.
-  #active = new Map<PhotoVariant, { key: string; result: Promise<Buffer> }>()
+  #active = new Map<PhotoVariant | 'warm', { key: string; result: Promise<Buffer> }>()
+  #warming?: AbortController
+  #interactive = 0
+  #nextWarm = 0
   #entries = new Map<string, number>()
   #bytes = 0
   #directory: string
@@ -115,34 +119,62 @@ export class PhotoPreviewCache {
     } catch { return undefined }
   }
 
+  // Speculative work returns no media bytes to the requester. One global
+  // warming job, no queue, and a lower source-byte ceiling.
+  async warm(catalog: Reader, bearer: string, library: string, item: string, signal: AbortSignal) {
+    if (signal.aborted || this.#warming || this.#interactive > 0 || Date.now() < this.#nextWarm)
+      throw Error('Photo preview busy')
+    const controller = new AbortController()
+    this.#warming = controller
+    this.#nextWarm = Date.now() + 500
+    try {
+      await this.#retrieve(catalog, bearer, library, item, 'preview', undefined, undefined,
+        AbortSignal.any([controller.signal, signal, AbortSignal.timeout(10_000)]))
+    } finally { if (this.#warming === controller) this.#warming = undefined }
+  }
+
   async get(catalog: Reader, bearer: string, library: string, item: string, variant: PhotoVariant,
       actorId?: number, expectedVersion?: string) {
+    if (variant === 'preview') { this.#interactive++; this.#warming?.abort() }
+    try { return await this.#retrieve(catalog, bearer, library, item, variant, actorId, expectedVersion) }
+    finally { if (variant === 'preview') this.#interactive-- }
+  }
+
+  async #retrieve(catalog: Reader, bearer: string, library: string, item: string, variant: PhotoVariant,
+      actorId?: number, expectedVersion?: string, speculative?: AbortSignal) {
     if (variant !== 'thumbnail' && variant !== 'preview') throw new MediaAccessError()
+    const lane = speculative ? 'warm' : variant
+    speculative?.throwIfAborted()
     const initial = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
-    if (!Object.hasOwn(formats, initial.mime) || initial.size > MAX_SOURCE || initial.size <= 0 ||
+    if (!Object.hasOwn(formats, initial.mime) || initial.size > (speculative ? MAX_WARM_SOURCE : MAX_SOURCE) || initial.size <= 0 ||
         (expectedVersion !== undefined && initial.version !== expectedVersion)) throw new MediaAccessError()
+    speculative?.throwIfAborted()
     const key = createHash('sha256').update(initial.version + ':' + variant).digest('hex') + '.jpg'
     let data = await this.#read(key)
     if (!data) {
-      const active = this.#active.get(variant)
+      const active = this.#active.get(lane)
       if (active && active.key !== key) throw Error('Photo preview busy')
       if (!active) {
         const work = (async () => {
           const source = Buffer.alloc(initial.size)
           for (let start = 0; start < initial.size; start += MAX_MEDIA_CHUNK) {
+            speculative?.throwIfAborted()
             const end = Math.min(start + MAX_MEDIA_CHUNK, initial.size) - 1
             const part = await catalog.readRange(bearer, library, item, 'bytes=' + start + '-' + end, actorId)
             if (part.version !== initial.version || part.mime !== initial.mime || part.size !== initial.size ||
                 part.start !== start || part.end !== end || part.data.length !== end - start + 1) throw new MediaAccessError()
             part.data.copy(source, start)
           }
-          const result = await this.#convert(source, initial.mime, variant, AbortSignal.timeout(15000))
+          speculative?.throwIfAborted()
+          const result = await this.#convert(source, initial.mime, variant, speculative ?? AbortSignal.timeout(15000))
+          speculative?.throwIfAborted()
           if (result.length > MAX_OUTPUT || !jpeg(result)) throw Error('Photo conversion unavailable')
           if (await realpath(this.#directory) !== this.#directory) throw Error('Invalid photo cache location')
           const path = join(this.#directory, key), temp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
           try {
             const file = await open(temp, 'wx', 0o600)
             try { await file.writeFile(result) } finally { await file.close() }
+            speculative?.throwIfAborted()
             await rename(temp, path)
             this.#bytes -= this.#entries.get(key) ?? 0
             this.#entries.set(key, result.length); this.#bytes += result.length
@@ -150,11 +182,12 @@ export class PhotoPreviewCache {
           } finally { await unlink(temp).catch(() => {}) }
           return result
         })()
-        this.#active.set(variant, { key, result: work })
-        work.finally(() => { if (this.#active.get(variant)?.result === work) this.#active.delete(variant) }).catch(() => {})
+        this.#active.set(lane, { key, result: work })
+        work.finally(() => { if (this.#active.get(lane)?.result === work) this.#active.delete(lane) }).catch(() => {})
       }
-      data = await this.#active.get(variant)!.result
+      data = await this.#active.get(lane)!.result
     }
+    speculative?.throwIfAborted()
     const current = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
     if (current.version !== initial.version || current.mime !== initial.mime || current.size !== initial.size) throw new MediaAccessError()
     return data
