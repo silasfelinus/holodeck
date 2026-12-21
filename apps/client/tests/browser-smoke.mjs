@@ -120,7 +120,6 @@ try {
   let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
-  const walkAnswers = [], walkStages = []
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
@@ -139,26 +138,6 @@ try {
       if (update.baseRevision !== ownerAvatar.revision) throw new AvatarAccountError('conflict')
       return ownerAvatar = { version: 1, revision: ownerAvatar.revision + 1, appearance: update.appearance ?? initialAvatar }
     },
-    // The owner's test walkthrough, as Kind Robots would keep it.
-    async walkthrough(bearer) {
-      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
-      return { walkthrough: 'serendipity-unlocks', version: 1, answers: [...new Map(walkAnswers.map(answer => [answer.stepId, answer])).values()], stage: null }
-    },
-    async saveWalkthroughAnswer(bearer, input) {
-      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
-      const { walkthrough: _id, ...answer } = input
-      const saved = { ...answer, answeredAt: new Date().toISOString() }
-      walkAnswers.push(saved)
-      return saved
-    },
-    async setWalkthroughStage(bearer, stage) {
-      if (bearer !== 'mock.jwt.owner') throw new AvatarAccountError('forbidden')
-      walkStages.push(stage.stepId)
-      if (stage.stepId === null) return null
-      const { walkthrough: _id, ...rest } = stage
-      return { ...rest, at: new Date().toISOString() }
-    },
-    async sendWalkthroughReport() { throw new AvatarAccountError('unavailable') },
     async playerAppearance(bearer) {
       if (bearer === 'mock.jwt.owner') return ownerAvatar.appearance
       return { body: 'default', skin: viewerSkin,
@@ -336,7 +315,7 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, { answers: walkAnswers, stages: walkStages })
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   const errors = []
@@ -978,6 +957,36 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime < 0.2)
   await xrPage.locator('#media-browser-toggle').click()
   await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.3)
+  // An immersive film can return this viewer to the room without leaving
+  // their room session, stopping playback, or overwriting its 3D preference.
+  await xrPage.locator('.shared-media-panel summary').click()
+  await xrPage.locator('#shared-media-stereo').selectOption('360')
+  await xrPage.locator('.shared-media-panel summary').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaImmersive === 'true')
+  const beforeReturn = await xrPage.locator('#world').getAttribute('data-room-revision')
+  await xrPage.locator('#holodeck-return').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-room-revision'), beforeReturn)
+  assert.ok(await xrPage.locator('#holodeck-return').isHidden())
+  assert.equal(await xrPage.locator('#shared-media-video').evaluate(video => video.paused), false)
+  assert.equal(await xrPage.locator('#shared-media-stereo').inputValue(), '360')
+  // Reusing the video element for a different-sized stream can fire resize
+  // after the stereo texture is gone. No listener may touch its disposed engine.
+  const resizeErrors = await xrPage.locator('#shared-media-video').evaluate(video => {
+    const errors = []
+    const onError = event => errors.push(event.message)
+    window.addEventListener('error', onError)
+    try { video.dispatchEvent(new Event('resize')) }
+    finally { window.removeEventListener('error', onError) }
+    return errors
+  })
+  assert.deepEqual(resizeErrors, [], 'a released 3D view must not listen for video resize')
+
+  await xrPage.locator('.shared-media-panel summary').click()
+  await xrPage.locator('#shared-media-stereo').selectOption('auto')
+  await xrPage.locator('#shared-media-cinema').setChecked(true)
+  await xrPage.locator('.shared-media-panel summary').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
   // Subtitles: off by default, one press shows the sidecar track on the
   // in-room screen and as an escaped native track, a second press turns it off.
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-captions')?.hidden === false)
@@ -1626,19 +1635,14 @@ try {
   await xrPage.locator('#tool-snap').click()
   await xrPage.locator('#tool-snap').click()
   assert.equal(await xrPage.locator('#world').getAttribute('data-snap-angle'), '30')
-  await xrPage.locator('#tool-clipboard summary').click()
-  await xrPage.locator('#tool-notes').fill('Private synthetic clipboard note')
-  assert.equal(await xrPage.locator('#tool-notes').inputValue(), 'Private synthetic clipboard note')
-  assert.equal(await page.locator('#tool-notes').inputValue(), '')
-  await xrPage.locator('#tool-clipboard summary').click()
   await xrPage.locator('#tool-equipment').selectOption('storybook-cottage')
   assert.equal(await xrPage.locator('#world').getAttribute('data-equipment-style'), 'storybook-cottage')
   assert.equal(await page.locator('#world').getAttribute('data-equipment-style'), 'kind-robots-nexus')
+  assert.equal(await xrPage.locator('#tool-clipboard, #tool-choice, #walkthrough-panel').count(), 0)
   const xrEnter = xrPage.locator('#enter')
   console.log('PASS isolated Quest 2 emulator installed')
   await xrPage.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   for (let cycle = 0; cycle < 2; cycle++) {
-    await xrPage.locator('#tool-choice').selectOption(cycle === 0 ? 'clipboard' : 'tablet')
     await xrEnter.click()
     await xrPage.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
     await xrPage.waitForFunction(() => Number(document.querySelector('#world')?.dataset.xrFrames) >= 5)
@@ -1659,8 +1663,9 @@ try {
       await new Promise(resolve => setTimeout(resolve, 100))
       controller.updateButtonValue('squeeze', 0)
     })
-    await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, cycle === 0 ? 'clipboard' : 'tablet')
-    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), cycle === 0 ? '#d9ad64' : '#79563e')
+    await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, 'tablet')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'library-player')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), '#79563e')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     // The emulator's immersive canvas intercepts real DOM pointer events.
     // Invoke the same local control to verify its effect on the held mesh.

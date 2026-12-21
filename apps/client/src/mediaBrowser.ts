@@ -155,7 +155,10 @@ export class MediaBrowser {
     this.toggle.addEventListener('click', () => this.transport('toggle'))
     this.interval.addEventListener('click', () => this.panel.activate('slide-interval'))
     this.captions.addEventListener('click', () => { this.panel.activate('subtitles'); this.renderNow() })
-    this.stop.addEventListener('click', () => this.stopPlaying())
+    this.stop.addEventListener('click', () => {
+      if (this.stop.hasAttribute('data-return')) { this.closeModel(); document.getElementById('world')?.focus({ preventScroll: true }) }
+      else this.stopPlaying()
+    })
     this.scrub.addEventListener('change', () => this.seekFraction(this.scrub.valueAsNumber / 1000))
     this.shuffle.addEventListener('click', () => { void this.shufflePlay() })
     this.shuffleSource.addEventListener('click', () => this.toggleShuffleSource())
@@ -179,6 +182,8 @@ export class MediaBrowser {
 
   /** The local 3D viewer that opens model items; without one they are listed but cannot open. */
   setModelViewer(viewer: ModelViewer) { this.models = viewer }
+  get modelOpen() { return !!this.models?.shown }
+  closeModel() { this.models?.close(); this.renderNow() }
 
   /** Enabled once a private room connection grants catalog access. */
   setAvailable(available: boolean) {
@@ -1004,6 +1009,8 @@ export class MediaBrowser {
       this.scrub.value = String(1000 * transport.position / transport.duration)
     this.scrub.setAttribute('aria-valuetext', transport?.duration ? timeLabel(transport.position) + ' of ' + timeLabel(transport.duration) : '')
     this.now.hidden = !now && !model
+    this.stop.textContent = !now && model ? '← Back to Holodeck' : 'Stop'
+    this.stop.toggleAttribute('data-return', !now && !!model)
     if (!now && model) {
       const ext = modelExtension(model.source.name)
       this.nowTitle.textContent = (ext ? model.source.name.slice(0, -ext.length) : model.source.name).replace(/[._-]+/g, ' ').trim()

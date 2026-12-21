@@ -8,11 +8,6 @@ import { CompanionTalk } from './companionTalk'
 import { createCompanionTalkCard } from './companionTalkCard'
 import { CompanionEars } from './companionEars'
 import { CompanionVoice } from './companionVoice'
-import { COMPANION_SPOTS } from './companionCast'
-import { Walkthrough, WALK_FAULT_NOTE } from './walkthrough'
-import type { WalkFault } from './walkthrough'
-import { wireWalkthroughPanel } from './walkthroughPanel'
-import type { WalkGo } from './walkthroughScript'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
 import { previewTorso, peerRigPose } from './playerBodyPreview'
 import { buildRigBody, lookHead, RIG_EYES } from './rigBody'
@@ -114,12 +109,9 @@ export async function start(onFirstFrame: () => void) {
   })
   const scene = new Scene(engine)
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
-  // The stamp also says when the owner's walkthrough could not load, and why:
-  // in the headset a missing tablet button gives no reason by itself.
-  let walkFault: WalkFault | null = null
   const showBuild = () => {
     const stamp = document.getElementById('build-stamp')
-    if (stamp) { stamp.textContent = build.note + (walkFault ? ' · ' + WALK_FAULT_NOTE[walkFault] : ''); stamp.dataset.stale = String(build.stale) }
+    if (stamp) { stamp.textContent = build.note; stamp.dataset.stale = String(build.stale) }
   }
   void loadBuild().then(info => {
     build = info
@@ -554,7 +546,7 @@ export async function start(onFirstFrame: () => void) {
     for (const light of lights.splice(0)) light.dispose()
     for (const mat of sharedMaterials.splice(0)) mat.dispose()
     if (!snapshot) {
-      toolkit.clearPrivateNotes()
+      toolkit.reset()
       chatInput.disabled = chatSend.disabled = true
       chatStatus.textContent = 'Join a private room to chat'
       // A room that drops, is left or is withheld empties the Media Room. The
@@ -673,10 +665,25 @@ export async function start(onFirstFrame: () => void) {
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
   toolkit.connectMusic(music)
+  toolkit.connectReturn(() => sharedMedia.insideCinema || mediaBrowser.modelOpen, () => {
+    if (sharedMedia.insideCinema) sharedMedia.returnToRoom()
+    else mediaBrowser.closeModel()
+  })
+  const librarySurface = () => mediaBrowserAvailable ? mediaBrowser : guestMedia
   toolkit.connectLibrary({
-    tabletSnapshot: () => (mediaBrowserAvailable ? mediaBrowser : guestMedia).tabletSnapshot(),
-    tabletActivate: action => (mediaBrowserAvailable ? mediaBrowser : guestMedia).tabletActivate(action),
-    seekFraction: fraction => (mediaBrowserAvailable ? mediaBrowser : guestMedia).seekFraction(fraction),
+    tabletSnapshot: () => {
+      const lib = librarySurface().tabletSnapshot()
+      const room = !lib.playing && sharedMedia.roomTransport()
+      return { ...lib, ...(room || {}) }
+    },
+    tabletActivate: action => {
+      if (!librarySurface().tabletSnapshot().playing && sharedMedia.activateRoomTransport(action)) return
+      librarySurface().tabletActivate(action)
+    },
+    seekFraction: fraction => {
+      if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
+      else librarySurface().seekFraction(fraction)
+    },
   })
   // Music pulse (t-105): follows the music player and the shared media element, on this client only.
   const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
@@ -791,9 +798,7 @@ export async function start(onFirstFrame: () => void) {
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
-    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}); void walk.refresh() }
-    // A reconnect keeps the walkthrough's place and any unsent answers; leaving or a refusal clears them.
-    else if (state === 'denied' || state === 'disconnected') walk.reset()
+    if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); bandRoom.disconnectSongs() }
     else music.setAvailable(state === 'connected')
@@ -847,46 +852,6 @@ export async function start(onFirstFrame: () => void) {
   showCompanions()
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
-  // The owner's Serendipity test walkthrough: a tablet page in the headset and
-  // a panel on the flat page, over one shared state. "Set the stage" opens
-  // the page a step works on, or stands the owner where the step happens.
-  let xrMove: ((to: Vector3) => void) | undefined
-  function walkGo(go: WalkGo) {
-    if (cubeArena.active) return
-    if (go.spot === 'media-room') {
-      const pose = current?.scene.spawn ?? MEDIA_ENTRY_POSE
-      if (immersive) xrMove?.(position(pose.position))
-      else spawn(pose)
-    } else if (go.spot === 'sisters') {
-      // Three metres in front of wherever the sisters stand; they face that way.
-      const a = COMPANION_SPOTS.serendipity, b = COMPANION_SPOTS.sabrina
-      const between = new Vector3((a[0] + b[0]) / 2, 1.65, (a[2] + b[2]) / 2)
-      const stand = new Vector3(between.x, 1.65, between.z - 3)
-      if (immersive) xrMove?.(stand)
-      else { spawn(); camera.position.copyFrom(stand); camera.setTarget(between) }
-    }
-    if (!go.open) return
-    if (immersive) { toolkit.showPage(go.open, go.subject); return }
-    if (go.open === 'avatar-wardrobe') {
-      element<HTMLButtonElement>('wardrobe-open').click()
-      if (go.subject) wardrobe.setSubject(go.subject)
-    } else if (go.open === 'library') {
-      const launcher = element<HTMLButtonElement>('media-browser-open')
-      if (!launcher.disabled && launcher.getAttribute('aria-expanded') !== 'true') launcher.click()
-    } else if (!desktopPanel.hidden) desktopPanel.open = true
-  }
-  const walk = new Walkthrough(connection.walkthrough, {
-    build: () => /^[A-Za-z0-9._-]{1,40}$/.test(build.sha) ? build.sha : 'unknown',
-    device: () => immersive ? 'xr' : 'desktop',
-    go: walkGo,
-  })
-  toolkit.connectWalkthrough(walk)
-  wireWalkthroughPanel(walk)
-  walk.listen(() => {
-    const view = walk.view()
-    canvas.dataset.walkthrough = view.status
-    if (view.fault !== walkFault) { walkFault = view.fault; showBuild() }
-  })
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
   const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
   const consoleRoot = flatTablet.closest('.console')!
@@ -1279,7 +1244,7 @@ export async function start(onFirstFrame: () => void) {
         cancelable: true, detail: { destination: destination.id },
       }))
       if (handled) return
-      if (immersive) toolkit.showPage('library')
+      if (immersive) toolkit.showLibrary()
       else guestMedia.open()
       hubStatus.textContent = 'Media Room: browse public shelves or sign in for family playback'
       return
@@ -1683,13 +1648,6 @@ export async function start(onFirstFrame: () => void) {
     }
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
-    }
-    // A walkthrough step may stand the owner somewhere, on their own press:
-    // the same position write the controller teleport makes, keeping their height.
-    xrMove = to => {
-      if (xr.baseExperience.state !== WebXRState.IN_XR) return
-      xr.baseExperience.camera.position.x = to.x
-      xr.baseExperience.camera.position.z = to.z
     }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true

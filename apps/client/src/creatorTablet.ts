@@ -23,7 +23,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
@@ -37,11 +37,6 @@ import { DEFAULT_STATION, STATION_STYLES, isStationStyle, nextStationStyle, stat
 import type { StationStyle } from './mediaStationLayout'
 import type { ArtCollectionChoice } from './artCollectionState'
 import type { MicState } from './micState'
-import { isWalkAction, walkAnswerLabel, WALK_BUTTONS, WALK_ENTRY } from './walkthrough'
-import type { Walkthrough, WalkAction } from './walkthrough'
-import { WALK_LINES, WALK_OTHER_REASON, wrapWalkText } from './walkthroughScript'
-import type { WalkOpen } from './walkthroughScript'
-import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
@@ -56,6 +51,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
+  let canReturn = () => false
+  let returnToHolodeck = () => {}
   let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
   let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
   let meshItems: MeshChoice[] = []
@@ -110,8 +107,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
-  // The owner's Serendipity test walkthrough (absent for everyone else).
-  let walk: Walkthrough | undefined
   // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
   let desktop: DesktopTabletControls | undefined
   let softLayer: SoftLayer = 'letters'
@@ -151,9 +146,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   const lookSelect = document.querySelector<HTMLSelectElement>('#tool-look')!
   const hand = document.querySelector<HTMLSelectElement>('#tool-hand')!
-  const tool = document.querySelector<HTMLSelectElement>('#tool-choice')!
-  const notes = document.querySelector<HTMLTextAreaElement>('#tool-notes')!
-  const clearNotes = document.querySelector<HTMLButtonElement>('#tool-notes-clear')!
   const snap = document.querySelector<HTMLButtonElement>('#tool-snap')!
   const size = document.querySelector<HTMLButtonElement>('#tool-size')!
   const placement = document.querySelector<HTMLButtonElement>('#tool-grip-placement')!
@@ -194,10 +186,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     applyStation(station)
     lookSelect.value = look
     applyLook(look)
-    tool.value = state.preferredTool
-    canvas.dataset.toolChoice = state.preferredTool
-    if (notes.value !== state.clipboardText) notes.value = state.clipboardText
-    clearNotes.disabled = !state.clipboardText
     hand.value = state.hand
     canvas.dataset.toolHand = state.hand
     canvas.dataset.tabletSize = state.tabletSize
@@ -219,13 +207,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (isLookId(lookSelect.value)) look = lookSelect.value
     sync()
   })
-  tool.addEventListener('change', () => {
-    if (isToolId(tool.value)) state.chooseTool(tool.value)
-    sync()
-  })
-  notes.maxLength = CLIPBOARD_LIMIT
-  notes.addEventListener('input', () => { state.setClipboard(notes.value); sync() })
-  clearNotes.addEventListener('click', () => { state.setClipboard(''); sync() })
   hand.addEventListener('change', () => {
     state.setHand(hand.value === 'right' ? 'right' : 'left')
     sync()
@@ -291,7 +272,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         unavailable: 'Mic unavailable · Check microphone',
       }
       context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
-      if (state.equipped === 'clipboard') context.fillStyle = mic === 'live' ? '#962f28' : '#354559'
       context.font = 'bold 21px sans-serif'
       context.fillText(labels[mic], 32, y, 500)
     }
@@ -300,6 +280,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let drawnSorter = false
     let lastMusicState = ''
     let lastLibraryState = ''
+    let lastReturn = false
     let lastSkyState = ''
     let libraryCheck = 0
     let lastDesktopState = ''
@@ -325,6 +306,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       texture.update()
     }
 
+    type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
     let lastSteamState = ''
     let steamCheck = 0
     function drawSteam(button: TabletButton) {
@@ -383,94 +365,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
 
-    type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
-    function drawWalkthrough(button: TabletButton) {
-      const view = walk?.view()
-      context.fillStyle = '#a6c5d8'
-      context.font = '21px sans-serif'
-      if (!view?.available) {
-        context.fillText(view?.status === 'loading' ? 'Opening your walkthrough…' : 'The walkthrough opens for the owner, in a joined room.', 32, 190, 704)
-        return
-      }
-      const at = (action: WalkAction, label: string, active = false, disabled = false) => {
-        const rect = WALK_BUTTONS[view.screen][action]
-        if (rect) button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
-      }
-      if (view.screen === 'results') {
-        const { pass, problem, skip, left } = view.counts
-        context.fillText('Every answer is already saved to Kind Robots.', 32, 180, 704)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 28px sans-serif'
-        context.fillText(pass + ' work · ' + problem + ' problem' + (problem === 1 ? '' : 's') + ' · ' + skip + ' skipped · ' + left + ' left', 32, 216, 704)
-        context.fillStyle = '#ffd287'
-        context.font = '22px sans-serif'
-        const shown = view.problems.length > 4 ? 3 : 4
-        view.problems.slice(0, shown).forEach((entry, index) =>
-          context.fillText('Problem: ' + entry.title + (entry.choice ? ' · ' + entry.choice : ''), 32, 250 + index * 27, 704))
-        if (view.problems.length > shown) context.fillText('and ' + (view.problems.length - shown) + ' more problems', 32, 250 + shown * 27, 704)
-        context.fillStyle = '#a6c5d8'
-        context.fillText(view.message || (view.sendArmed ? 'Press again to file one issue on the Kind Robots repository.' : view.unsent ? view.unsent + ' answer' + (view.unsent === 1 ? '' : 's') + ' still saving…' : ''), 32, 364, 704)
-        at('walk-first-open', left ? 'First unanswered' : 'Back to step 1')
-        at('walk-send', view.sending ? 'Sending…' : view.sendArmed ? 'Yes, send them' : 'Send to the agents', view.sendArmed, view.sending || view.unsent > 0 || left === view.total)
-        at('walk-steps', '← Steps')
-        return
-      }
-      if (view.screen === 'reasons') {
-        context.fillText('What went wrong? · ' + view.step.title, 32, 186, 704)
-        view.step.problems.forEach((reason, index) => at(('walk-reason-' + index) as WalkAction, reason))
-        at('walk-reason-3', WALK_OTHER_REASON)
-        at('walk-cancel', '← Back to the step')
-        return
-      }
-      context.fillText('Step ' + (view.index + 1) + ' of ' + view.total + ' · ' + view.part, 32, 180, 440)
-      const saved = walkAnswerLabel(view.answer)
-      context.fillStyle = view.answer?.verdict === 'problem' ? '#ffd287' : view.answer ? '#8fe3a5' : '#a6c5d8'
-      context.fillText(saved, 736 - Math.min(250, context.measureText(saved).width), 180, 250)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 30px sans-serif'
-      context.fillText(view.step.title, 32, 214, 704)
-      context.fillStyle = '#d8eadc'
-      context.font = '23px sans-serif'
-      wrapWalkText(view.step.text).slice(0, WALK_LINES).forEach((text, index) => context.fillText(text, 32, 246 + index * 28, 704))
-      context.fillStyle = '#ffd287'
-      context.font = 'bold 24px sans-serif'
-      context.fillText(view.message || view.step.ask, 32, 364, 704)
-      at('walk-pass', 'Works', view.answer?.verdict === 'pass')
-      at('walk-problem', 'Problem', view.answer?.verdict === 'problem')
-      at('walk-skip', 'Skip', view.answer?.verdict === 'skip')
-      at('walk-back', '◀', false, view.index === 0)
-      at('walk-go', view.step.go?.label ?? 'Nothing to set up', false, !view.step.go)
-      at('walk-results', 'Results')
-      at('walk-next', '▶')
-    }
-
     function draw() {
+      canvas.dataset.xrTabletPage = state.page
       const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
         context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
         context.fillRect(x, y, width, height)
         context.fillStyle = '#ffffff'
         context.font = 'bold 31px sans-serif'
         context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
-      }
-      if (state.equipped === 'clipboard') {
-        context.fillStyle = '#e9e1ce'
-        context.fillRect(0, 0, 768, 512)
-        context.fillStyle = '#25364a'
-        context.font = 'bold 37px sans-serif'
-        context.fillText('PRIVATE / NOTES', 32, 58)
-        button('Tablet', 560, 18, 176, 54)
-        drawMic(92)
-        context.font = '30px sans-serif'
-        const pages = state.clipboardPages
-        const lines = pages[state.clipboardPage] ?? []
-        if (!state.clipboardText) context.fillText('Type notes in the flat toolkit panel.', 32, 152, 704)
-        else lines.forEach((line, i) => context.fillText(line, 32, 130 + i * 40, 704))
-        context.font = '24px sans-serif'
-        context.fillText('Page ' + (state.clipboardPage + 1) + ' / ' + pages.length + ' · local only', 32, 417)
-        button('Previous', 32, 430, 344, 50, false, state.clipboardPage === 0)
-        button('Next', 392, 430, 344, 50, false, state.clipboardPage === pages.length - 1)
-        texture.update()
-        return
       }
       if (state.page === 'library-player') {
         const lib = library?.tabletSnapshot(), pin = lib?.pin
@@ -495,20 +397,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
-      const walking = walk?.view()
-      if (walking?.available) {
-        // For the owner the title gives way to the walkthrough's entry.
-        button('Walkthrough · ' + (walking.total - walking.counts.left) + '/' + walking.total, WALK_ENTRY.x, WALK_ENTRY.y, WALK_ENTRY.width, WALK_ENTRY.height, state.page === 'walkthrough')
-      } else {
-        context.fillStyle = '#65e6cf'
-        context.font = 'bold 40px sans-serif'
-        context.fillText('HOLODECK / CREATOR', 32, 58, 330)
-      }
+      context.fillStyle = '#65e6cf'
+      context.font = 'bold 40px sans-serif'
+      context.fillText('HOLODECK', 32, 58, 245)
+      lastReturn = canReturn()
+      if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
-      button('Notes', 560, 18, 176, 54)
       drawMic(79)
       const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'media' ? mediaPage : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'library' && state.page === 'library-player') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'library-player' ? mediaPage || state.page === tab : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -547,8 +444,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Backspace', 208, 422, 168, 50, false, disabled)
         button('Clear', 384, 422, 168, 50, false, disabled)
         button('Show', 560, 422, 176, 50, false, disabled)
-      } else if (state.page === 'walkthrough') {
-        drawWalkthrough(button)
       } else if (state.page === 'library') {
         const lib = library?.tabletSnapshot()
         lastLibraryState = JSON.stringify(lib ?? null)
@@ -606,8 +501,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         }
         context.font = 'bold 30px sans-serif'
         const video = playing?.kind === 'video'
-        context.fillText(lib?.playing || 'Nothing playing', 32, 237, 528)
-        button('3D ▸', 572, 200, 164, 36, false, !video)
+        button('3D ▸', 572, 206, 164, 42, false, !video)
+        context.fillText(lib?.playing || 'Nothing playing', 32, 234, 528)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -620,9 +515,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(playing?.kind === 'video' ? '−15 seconds' : 'Previous', 32, 324, 224, 60, false, !playing?.previous)
         button(playing?.running ? 'Pause' : 'Play', 272, 324, 224, 60, false, !playing?.toggle)
         button(playing?.kind === 'video' ? '+15 seconds' : 'Next', 512, 324, 224, 60, false, !playing?.next)
-        button('← Library', 32, 404, 224, 56)
+        button('Room media ▸', 32, 404, 224, 56)
         button(lib?.shuffleLabel ?? 'Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
-        button('Stop', 512, 404, 224, 56, false, !lib?.playing)
+        button(lib?.room && !lib.roomHost ? 'Leave viewing' : 'Stop', 512, 404, 224, 56, false, !lib?.playing)
         if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
         button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
       } else if (state.page === 'fit') {
@@ -1025,6 +920,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       root.parent = null
       holder = undefined
       canvas.dataset.xrTool = 'none'
+      delete canvas.dataset.xrTabletPage
       delete canvas.dataset.xrTabletHolder
       delete canvas.dataset.xrTabletFacing
       facingChecked = false
@@ -1038,7 +934,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
 
     updateXR = () => {
       const palette = equipment.current.palette
-      body.diffuseColor = Color3.FromHexString(state.equipped === 'clipboard' ? palette.trim : palette.base)
+      body.diffuseColor = Color3.FromHexString(palette.base)
       canvas.dataset.xrEquipmentShell = body.diffuseColor.toHexString().toLowerCase()
       root.scaling.setAll(TABLET_SCALE[state.tabletSize])
       Quaternion.FromArrayToRef(fitQuaternion(fit.tablet), 0, tabletFit)
@@ -1116,6 +1012,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         desktopCheck = performance.now()
         if (lastDesktopState !== desktopSignature()) draw()
       }
+      if (lastReturn !== canReturn() && state.page !== 'desktop-keys' &&
+          (state.page !== 'library-player' || !library?.tabletSnapshot().pin)) draw()
       // The library listing can be long; compare it a few times a second, not every frame.
       if ((state.page === 'library' || state.page === 'library-player') && performance.now() - libraryCheck > 250) {
         libraryCheck = performance.now()
@@ -1202,7 +1100,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (root.isEnabled()) draw()
       },
       openDesktopKeyboard() {
-        if (!desktop?.snapshot().control || state.equipped === 'clipboard' ||
+        if (!desktop?.snapshot().control ||
             (state.equipped === 'tablet' && state.page === 'desktop-keys')) return
         state.equip('tablet')
         state.page = 'desktop-keys'
@@ -1219,14 +1117,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const uv = hit.getTextureCoordinates()
         const x = uv ? uv.x * 768 : -1
         const y = uv ? (1 - uv.y) * 512 : -1
-        if (state.equipped === 'clipboard') {
-          const action = clipboardActionAt(x, y)
-          if (action === 'tablet') state.chooseTool('tablet')
-          else if (action === 'previous') state.pageClipboard(-1)
-          else if (action === 'next') state.pageClipboard(1)
-          sync()
-          return true
-        }
         if (state.page === 'desktop-keys') {
           // The keyboard covers the whole tablet face, header included.
           const key = desktopKeyAt(softLayer, x, y)
@@ -1251,8 +1141,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           sync()
           return true
         }
-        if (x >= 560 && x < 736 && y >= 18 && y < 72) {
-          state.chooseTool('clipboard')
+        if (isTabletReturn(x, y) && canReturn()) {
+          returnToHolodeck()
+          state.page = 'library-player'
           sync()
           return true
         }
@@ -1260,15 +1151,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const walking = walk?.view()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
-        if (action === 'walkthrough') {
-          state.page = 'walkthrough'
-          walk?.open()
-        } else if (isWalkAction(action)) {
-          walk?.activate(action)
-          void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
-        } else if (action === 'asset-transform') {
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
+        if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
         } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
         else if (action === 'assets') {
@@ -1379,7 +1263,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     fit: () => fit,
     /** The saved media station style now, and every later change. */
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
-    clearPrivateNotes() { state.setClipboard(''); state.stow(); sync() },
+    reset() { state.stow(); state.page = 'library-player'; sync() },
+    connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
     connectCharacters(controls: CharacterTabletControls) { characters = controls; updateXR() },
     refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
@@ -1397,22 +1282,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
-    connectWalkthrough(value: Walkthrough) {
-      walk = value
-      // The entry's count and the step page both follow the walkthrough.
-      value.listen(() => { if (state.equipped === 'tablet') updateXR() })
-      sync()
-    },
-    /** A walkthrough step sets its stage: show the tablet page it works on, and whose look is open. */
-    showPage(page: WalkOpen, subject?: CompanionSlug) {
-      if (page === 'avatar-wardrobe') {
-        if (!wardrobe) return
-        wardrobe.open()
-        if (subject) wardrobe.setSubject(subject)
-      }
-      state.page = page
-      sync()
-    },
+    showLibrary() { state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && state.equipped === 'tablet') updateXR() },
     connectSteam(controls: SteamTabletControls) { steam = controls; sync() },
