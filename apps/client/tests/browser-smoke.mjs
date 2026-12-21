@@ -459,18 +459,22 @@ try {
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
   assert.equal(await canvas.getAttribute('data-gallery-screens'), null, 'no screens are built before the first visit')
   // The way in is inside the hall (owner direction 2026-12-21): walk from the spawn, round the core, into the gallery's gate.
-  // One-frame taps up to each corner, so a slow runner's long frames cannot carry the walk past it.
+  // Short taps up to each corner, one frame to begin with, so a slow runner's long frames cannot carry the walk
+  // past it; on a fast runner one frame hardly moves, so the taps lengthen until they do.
   const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
   const walkTo = async (axis, target, more, less) => {
     const at = async () => Number(await canvas.getAttribute('data-camera-' + axis))
+    let hold = 1
     for (let tap = 0; tap < 40; tap++) {
       const from = await at()
       if (Math.abs(from - target) < 0.5) return
       const key = from < target ? more : less
       await page.keyboard.down(key)
-      await frames(1)
+      await frames(hold)
       await page.keyboard.up(key)
       for (let last = NaN; last !== await at();) { last = await at(); await frames(3) }
+      const moved = Math.abs(await at() - from)
+      hold = moved < 0.2 ? Math.min(12, hold * 2) : moved > 0.6 ? 1 : hold
     }
     assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
   }
