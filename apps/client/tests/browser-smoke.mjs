@@ -2143,9 +2143,11 @@ try {
       const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, d = document.querySelector('#world').dataset
       const right = device.controllers.right
       const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
-      right.position.set(device.position.x, device.position.y, device.position.z)
+      // Held out in front of the right shoulder. Exactly at the head, Babylon projects the hand to infinity and its pointer event throws.
+      const hand = [0.15, -0.25, 0.3]
       // Babylon's left-handed scene to the emulator's right-handed space.
-      const x = target[0] - Number(d.xrPoseX), y = target[1] - Number(d.xrPoseY), z = target[2] - Number(d.xrPoseZ)
+      right.position.set(device.position.x + hand[0], device.position.y + hand[1], device.position.z - hand[2])
+      const x = target[0] - Number(d.xrPoseX) - hand[0], y = target[1] - Number(d.xrPoseY) - hand[1], z = target[2] - Number(d.xrPoseZ) - hand[2]
       const yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z))
       right.quaternion.set(Math.cos(yaw / 2) * Math.sin(pitch / 2), Math.sin(yaw / 2) * Math.cos(pitch / 2), -Math.sin(yaw / 2) * Math.sin(pitch / 2), Math.cos(yaw / 2) * Math.cos(pitch / 2))
       await frames(3)
@@ -2154,7 +2156,7 @@ try {
     }, target)
   }
   const quest3Becomes = (name, value) => quest3Page.waitForFunction(([name, value]) => document.querySelector('#world')?.dataset[name] === value, [name, value], { timeout: 15000 })
-    .catch(async () => assert.fail('Headset gallery: ' + name + ' is not ' + value + ', ' + JSON.stringify(await quest3Page.evaluate(() => ({ ...document.querySelector('#world').dataset })))))
+    .catch(async () => assert.fail('Headset gallery: ' + name + ' is not ' + value + ', page errors ' + JSON.stringify(quest3Errors) + ', ' + JSON.stringify(await quest3Page.evaluate(() => ({ ...document.querySelector('#world').dataset })))))
   await quest3Point(galleryPoint([0, DREAM_EYE + 0.5, 7]))
   await quest3Becomes('galleryTabletScreen', 'giant-0')
   assert.equal(await quest3World.getAttribute('data-gallery-tablet-page'), 'screen')
