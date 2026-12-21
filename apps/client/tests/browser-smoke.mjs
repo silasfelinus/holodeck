@@ -1559,7 +1559,20 @@ try {
     await xrPage.evaluate(async ({ x, z }) => {
       const device = window.__holodeckTestDevice
       const controller = device.controllers.right
+      const session = window.__holodeckTestSession
       const world = document.querySelector('#world').dataset
+      const frames = count => new Promise((resolve, reject) => {
+        let pending
+        const deadline = setTimeout(() => {
+          session.cancelAnimationFrame(pending)
+          reject(new Error('Quest emulator did not render the controller input'))
+        }, 8000)
+        const tick = () => {
+          if (--count > 0) pending = session.requestAnimationFrame(tick)
+          else { clearTimeout(deadline); resolve() }
+        }
+        pending = session.requestAnimationFrame(tick)
+      })
       // Convert the desired Babylon LH floor coordinates into the emulator's
       // RH tracking origin relative to the current headset translation.
       controller.position.set(
@@ -1568,10 +1581,13 @@ try {
         device.position.z - z + Number(world.xrPoseZ),
       )
       controller.quaternion.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)
-      await new Promise(resolve => setTimeout(resolve, 250))
+      // IWER samples gamepad and pointer poses on XR frames. Fixed wall-clock
+      // sleeps can both elapse between frames on a loaded software renderer.
+      await frames(2)
       controller.updateButtonValue('trigger', 1)
-      await new Promise(resolve => setTimeout(resolve, 250))
-      controller.updateButtonValue('trigger', 0)
+      try { await frames(2) }
+      finally { controller.updateButtonValue('trigger', 0) }
+      await frames(2)
     }, { x, z })
   }
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-haptics'), 'false')
@@ -1700,7 +1716,17 @@ try {
       await triggerAt(1, 0)
       await xrPage.waitForFunction(() => document.querySelector('#move-object')?.value === 'npc')
       await triggerAt(3, -1)
-      await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move confirmed')
+      try {
+        await xrPage.waitForFunction(() => document.querySelector('#move-status')?.textContent === 'Move confirmed')
+      } catch (error) {
+        console.error('Quest placement diagnostic', await xrPage.evaluate(() => ({
+          status: document.querySelector('#move-status')?.textContent,
+          selected: document.querySelector('#move-object')?.value,
+          revision: document.querySelector('#world')?.dataset.roomRevision,
+          tool: document.querySelector('#world')?.dataset.xrTool,
+        })))
+        throw error
+      }
       for (const client of [page, xrPage]) {
         await client.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '3')
       }
