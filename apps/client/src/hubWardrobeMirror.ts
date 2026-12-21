@@ -171,7 +171,7 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     // In VR each eye's camera follows that eye; flat mode has one view and uses the left glass.
     const rig = camera.rigCameras.length >= 2 ? camera.rigCameras : []
     const leftEye = rig.find(eye => !eye.isRightCamera) ?? camera, rightEye = rig.find(eye => eye.isRightCamera)
-    leftEye.computeWorldMatrix(true); rightEye?.computeWorldMatrix(true)
+    leftEye.computeWorldMatrix(); rightEye?.computeWorldMatrix()
     const drawLeft = rate > 0 && aim(0, leftEye.globalPosition)
     const drawRight = rate > 0 && !!rightEye && aim(1, rightEye.globalPosition)
     if (!drawLeft && !drawRight) rate = 0
