@@ -10,7 +10,9 @@ import type { WalkFault } from './walkthrough'
 import { wireWalkthroughPanel } from './walkthroughPanel'
 import type { WalkGo } from './walkthroughScript'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
-import { previewTorso } from './playerBodyPreview'
+import { previewTorso, peerRigPose } from './playerBodyPreview'
+import { buildRigBody, lookHead, RIG_EYES } from './rigBody'
+import type { RigBody } from './rigBody'
 import {
   Color3,
   Color4,
@@ -266,8 +268,7 @@ export async function start(onFirstFrame: () => void) {
     right: import('@babylonjs/core').AbstractMesh
     target: PlayerPose
     sequence: number
-    ownedMaterials: StandardMaterial[]
-    accessories: import('@babylonjs/core').AbstractMesh[]
+    rig: RigBody | null
     appearanceKey: string
   }
   let avatarStyleUpdates = 0
@@ -276,26 +277,15 @@ export async function start(onFirstFrame: () => void) {
     const key = JSON.stringify(appearance ?? null)
     if (avatar.appearanceKey === key) return false
     avatar.appearanceKey = key
-    for (const accessory of avatar.accessories.splice(0)) accessory.dispose()
-    avatar.head.material = peerMaterial
-    avatar.torso.material = defaultOutfit
     avatar.left.material = avatar.right.material = handMaterial
-    for (const owned of avatar.ownedMaterials.splice(0)) owned.dispose()
-    if (!appearance) return true
-    const make = (part: string, color: string) => {
-      const owned = material('peer-' + part + '-' + id, color)
-      avatar.ownedMaterials.push(owned)
-      return owned
+    avatar.rig?.dispose()
+    avatar.rig = appearance ? buildRigBody(scene, 'peer-rig-' + id, 'player', appearance) : null
+    avatar.head.isVisible = avatar.torso.isVisible = !avatar.rig
+    // Retain independently tracked controller markers, painted to match the rig.
+    if (avatar.rig) {
+      const gloves = avatar.rig.meshes.find(mesh => mesh.name.endsWith('-gloves'))?.material
+      if (gloves) avatar.left.material = avatar.right.material = gloves
     }
-    avatar.head.material = make('skin', appearance.skin)
-    avatar.left.material = avatar.right.material = make('gloves', appearance.gloves)
-    const hair = MeshBuilder.CreateSphere('peer-hair-' + id, { diameter: 0.37, segments: 10, slice: 0.5 }, scene)
-    hair.parent = avatar.head; hair.position.y = 0.025; hair.isPickable = false
-    hair.material = make('hair', appearance.hair)
-    const collar = MeshBuilder.CreateTorus('peer-collar-' + id, { diameter: 0.26, thickness: 0.07, tessellation: 12 }, scene)
-    collar.parent = avatar.head; collar.position.y = -0.2; collar.isPickable = false
-    collar.material = avatar.torso.material = make('outfit', appearance.outfit)
-    avatar.accessories.push(hair, collar)
     return true
   }
   function updatePresence(frame: PresenceFrame | null) {
@@ -303,7 +293,7 @@ export async function start(onFirstFrame: () => void) {
     for (const [id, avatar] of avatars) {
       if (!present.has(id)) {
         avatar.head.dispose(); avatar.left.dispose(); avatar.right.dispose(); avatar.torso.dispose()
-        for (const owned of avatar.ownedMaterials) owned.dispose()
+        avatar.rig?.dispose()
         avatars.delete(id)
       }
     }
@@ -312,6 +302,7 @@ export async function start(onFirstFrame: () => void) {
       if (!avatar) {
         const torso = MeshBuilder.CreateCapsule('peer-torso-' + player.id, { height: 0.63, radius: 0.23, tessellation: 12, subdivisions: 1 }, scene)
         torso.scaling.set(1, 1, 0.68)
+        torso.material = defaultOutfit
         torso.isPickable = false; torso.checkCollisions = false
         const head = MeshBuilder.CreateSphere('peer-head-' + player.id, { diameter: 0.36, segments: 10 }, scene)
         const left = MeshBuilder.CreateBox('peer-left-' + player.id, { size: 0.12 }, scene)
@@ -320,6 +311,7 @@ export async function start(onFirstFrame: () => void) {
           mesh.isPickable = false
           mesh.rotationQuaternion = Quaternion.Identity()
         }
+        head.material = peerMaterial
         head.position.copyFrom(position(player.pose.head.position))
         head.rotationQuaternion!.copyFrom(rotation(player.pose.head.rotation))
         const initialBody = previewTorso(head.position, head.rotationQuaternion!, 0)
@@ -327,7 +319,7 @@ export async function start(onFirstFrame: () => void) {
         torso.rotation.y = initialBody.yaw
         left.setEnabled(false); right.setEnabled(false)
         avatar = { torso, torsoYaw: initialBody.yaw, head, left, right, target: player.pose, sequence: player.sequence,
-          ownedMaterials: [], accessories: [], appearanceKey: '' }
+          rig: null, appearanceKey: '' }
         applyAvatarStyle(avatar, player.id, player.appearance)
         avatars.set(player.id, avatar)
       } else {
@@ -340,7 +332,9 @@ export async function start(onFirstFrame: () => void) {
       }
     }
     canvas.dataset.remotePlayers = String(avatars.size)
-    canvas.dataset.styledPlayers = String([...avatars.values()].filter(avatar => avatar.ownedMaterials.length === 4).length)
+    canvas.dataset.styledPlayers = String([...avatars.values()].filter(avatar => avatar.rig).length)
+    canvas.dataset.remoteHats = String([...avatars.values()].filter(avatar =>
+      avatar.rig?.meshes.some(mesh => mesh.name.endsWith('-headwear'))).length)
     canvas.dataset.avatarStyleUpdates = String(avatarStyleUpdates)
     canvas.dataset.remoteHands = String([...avatars.values()].reduce((count, avatar) =>
       count + Number(avatar.target.left !== null) + Number(avatar.target.right !== null), 0))
@@ -360,6 +354,12 @@ export async function start(onFirstFrame: () => void) {
       avatar.torsoYaw = body.yaw
       avatar.torso.position.set(body.position.x, body.position.y, body.position.z)
       avatar.torso.rotation.y = body.yaw
+      if (avatar.rig) {
+        const pose = peerRigPose(avatar.head.position, avatar.head.rotationQuaternion!, body.yaw, RIG_EYES)
+        avatar.rig.root.position.set(pose.position.x, pose.position.y, pose.position.z)
+        avatar.rig.root.rotation.y = body.yaw
+        lookHead(avatar.rig, pose.pitch, 0)
+      }
       apply(avatar.left, avatar.target.left)
       apply(avatar.right, avatar.target.right)
     }

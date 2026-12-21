@@ -16,6 +16,15 @@ test('only sanitized appearance crosses the account boundary', () => {
   assert.throws(() => parseAccountAppearance({ ...receipt, version: 2 }))
   assert.throws(() => parseAccountAppearance({ ...receipt, revision: -1 }))
 })
+test('saved public costume IDs survive projection and reject unknown or spoofed pieces', () => {
+  const pieces = { top: 'tailcoat', bottom: 'skirt', footwear: 'boots', headwear: 'top-hat' }
+  const projected = parseAccountAppearance({ ...receipt, appearance: { ...appearance, pieces } })
+  assert.deepEqual(projected.pieces, pieces)
+  assert.equal(Object.hasOwn(projected, 'revision'), false)
+  assert.deepEqual(parsePresenceFrame({ ...frame, players: [{ ...peer, appearance: projected }] }).players[0]?.appearance, projected)
+  assert.throws(() => parseAccountAppearance({ ...receipt, appearance: { ...appearance, pieces: { ...pieces, headwear: 'https://evil.test/hat' } } }))
+  assert.throws(() => parsePoseUpdate({ type: 'pose', revision: 1, sequence: 1, pose, appearance: projected }))
+})
 test('legacy presence works, server appearance is strict, client pose cannot set it', () => {
   assert.deepEqual(parsePresenceFrame(frame), frame)
   const styled = parsePresenceFrame({ ...frame, players: [{ ...peer, appearance }] })

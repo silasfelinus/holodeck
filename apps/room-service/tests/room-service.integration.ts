@@ -21,6 +21,7 @@ const active = new Set([1, 2, 3, 4])
 const allowed = new Set([1, 2, 3, 4])
 const allowedCharacters = new Set([1, 2, 3, 4])
 const appearanceOverrides = new Map<number, string>()
+const costumeOverrides = new Map<number, { top: string; bottom: string; footwear: string; headwear: string }>()
 const runtimeBytes = Buffer.from('verified runtime fixture')
 const runtimeSha = createHash('sha256').update(runtimeBytes).digest('hex')
 const mockFetch: typeof fetch = async (input, init) => {
@@ -54,7 +55,8 @@ const mockFetch: typeof fetch = async (input, init) => {
   } })
   if (url.pathname === '/api/users/me/holodeck-avatar') return Response.json({ success: true, data: {
     version: 1, revision: actor, appearance: { body: 'default', skin: appearanceOverrides.get(actor) ?? (actor === 2 ? '#abcdef' : '#123456'),
-      hair: '#123456', outfit: '#456789', gloves: '#abcdef' },
+      hair: '#123456', outfit: '#456789', gloves: '#abcdef',
+      ...(costumeOverrides.has(actor) ? { pieces: costumeOverrides.get(actor) } : {}) },
   } })
   if (url.pathname === '/api/characters/9' && allowed.has(actor) && allowedCharacters.has(actor)) return Response.json({ success: true, data: { id: 9, name: 'Fixture character', isActive: true, isMature: false, personality: 'Private fixture' } })
   if (url.pathname === '/api/dreams' && url.searchParams.get('dreamType') === 'LOCATION') return Response.json({ success: true, data: [
@@ -313,6 +315,11 @@ test('live account appearance refresh keeps peer identity and withholds malforme
       send()
       const first = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#abcdef')), 'initial appearance')
       const id = first.players[0].id
+      const pieces = { top: 'tailcoat', bottom: 'skirt', footwear: 'boots', headwear: 'top-hat' }
+      costumeOverrides.set(2, pieces)
+      const costumed = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.pieces?.headwear === 'top-hat')), 'live costume refresh')
+      assert.equal(costumed.players[0].id, id)
+      assert.deepEqual(costumed.players[0].appearance.pieces, pieces)
       appearanceOverrides.set(2, '#fedcba')
       const updated = await until(() => a.messages.find(m => m.type === 'presence' && m.players.some(p => p.appearance?.skin === '#fedcba')), 'live appearance')
       assert.equal(updated.players[0].id, id)
@@ -321,6 +328,7 @@ test('live account appearance refresh keeps peer identity and withholds malforme
       assert.deepEqual(Object.keys(fallback.players[0]).sort(), ['id', 'pose', 'sequence'])
     } finally { clearInterval(tracking) }
   } finally {
+    costumeOverrides.delete(2)
     appearanceOverrides.delete(2)
     await run.service.close()
     await rm(root, { recursive: true, force: true })
