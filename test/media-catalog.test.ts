@@ -285,3 +285,31 @@ test('M4A tags use the private catalog artist and album search', async () => {
     await assert.rejects(catalog.browse('2', 'music', { query: 'kind choir' }), /Media unavailable/)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+
+test('folder lookup preserves stable pages, filtering, revision and access after refresh', async () => {
+  const f = await fixture()
+  let now = 1000
+  try {
+    for (let i = 0; i < 120; i++) await writeFile(join(f.pc, 'art', 'photo-' + String(i).padStart(3, '0') + '.png'), 'fixture')
+    await mkdir(join(f.pc, 'art', 'child'))
+    await writeFile(join(f.pc, 'art', 'child', 'nested.png'), 'fixture')
+    const catalog = await PrivateMediaCatalog.create({ ...f.options, snapshotMs: 1000, now: () => now })
+    const folders = await catalog.folders('2', 'pc')
+    const art = folders.folders.find(x => x.name === 'art')!
+    const first = await catalog.browse('2', 'pc', { folderId: art.id, limit: 100 })
+    const second = await catalog.browse('2', 'pc', { folderId: art.id, limit: 100, offset: first.nextOffset!, revision: first.revision })
+    assert.equal(first.total, 122)
+    assert.equal(second.items.length, 22)
+    assert.equal(new Set([...first.items, ...second.items].map(i => i.id)).size, 122)
+    assert.equal((await catalog.folders('2', 'pc', 0, 100, first.revision, art.id)).folders[0]?.name, 'child')
+    assert.equal((await catalog.browse('2', 'pc', { folderId: art.id, query: 'photo-119', kind: 'image' })).total, 1)
+    assert.equal((await catalog.browse('2', 'pc', { folderId: art.id, recursive: true })).total, 123)
+    await writeFile(join(f.pc, 'art', 'new.png'), 'fixture')
+    now += 1001
+    await assert.rejects(catalog.browse('2', 'pc', { folderId: art.id, revision: first.revision }), /Media index changed/)
+    assert.equal((await catalog.browse('2', 'pc', { folderId: art.id })).total, 123)
+    f.live.delete(2)
+    await assert.rejects(catalog.browse('2', 'pc', { folderId: art.id }), /Media unavailable/)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})

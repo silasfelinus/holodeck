@@ -60,6 +60,28 @@ type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
   checked?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
+// Snapshot-local derived lookups. Weak keys release old revisions when the
+// snapshot cache evicts them; the signed disk format remains unchanged.
+type FolderLookup = { items: Map<string, Item[]>; children: Map<string | null, Folder[]> }
+const folderLookups = new WeakMap<Catalog, FolderLookup>()
+function folderLookup(catalog: Catalog): FolderLookup {
+  const existing = folderLookups.get(catalog)
+  if (existing) return existing
+  const result: FolderLookup = { items: new Map(), children: new Map() }
+  for (const item of catalog.items) {
+    const list = result.items.get(item.folder)
+    if (list) list.push(item)
+    else result.items.set(item.folder, [item])
+  }
+  for (const folder of catalog.folders) {
+    const list = result.children.get(folder.parentId)
+    if (list) list.push(folder)
+    else result.children.set(folder.parentId, [folder])
+  }
+  folderLookups.set(catalog, result)
+  return result
+}
+
 // Concurrent share operations while indexing (directory listings and stats; tag reads).
 const SCAN_IO = 24
 const LIVE_WALK_TTL_MS = 60_000
@@ -761,7 +783,10 @@ export class PrivateMediaCatalog {
     const folderPath = options.folderId === undefined ? undefined : catalog.folderPaths.get(options.folderId)
     if (options.folderId !== undefined && folderPath === undefined) forbidden()
     const query = options.query?.normalize('NFKC').toLowerCase().trim()
-    const items = catalog.items.filter(item => {
+    const candidates = options.folderId !== undefined && !options.recursive
+      ? folderLookup(catalog).items.get(options.folderId) ?? []
+      : catalog.items
+    const items = (!options.kind && !options.groupBy && !query && !options.recursive) ? candidates : candidates.filter(item => {
       if (options.kind && item.kind !== options.kind) return false
       if (options.groupBy && this.#musicGroup(root, item, options.groupBy)?.id !== options.groupId) return false
       if (query && ![item.name, item.metadata?.title, item.metadata?.artist, item.metadata?.album]
@@ -910,8 +935,9 @@ export class PrivateMediaCatalog {
     if (revision !== undefined && revision !== catalog.revision) throw new MediaRevisionError()
     if (parentId !== undefined && parentId !== 'root' && (!opaqueId(parentId) || !catalog.folderPaths.has(parentId))) forbidden()
     const folders = parentId === undefined ? catalog.folders :
-      catalog.folders.filter(row => row.parentId === (parentId === 'root' ? null : parentId))
+      folderLookup(catalog).children.get(parentId === 'root' ? null : parentId) ?? []
     return { revision: catalog.revision, folders: folders.slice(offset, offset + limit),
       nextOffset: offset + limit < folders.length ? offset + limit : null }
   }
 }
+

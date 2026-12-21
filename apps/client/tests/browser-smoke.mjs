@@ -981,12 +981,29 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status === 403, browserVideoUrl)
-  await xrPage.locator('#media-browser-open').click()
-  await xrPage.locator('.media-browser__tab', { hasText: 'Photos' }).click()
+  // Split the two-photo fixture into pages and hold page two. Navigation
+  // must show the first result without waiting for the remaining entries.
+  let releasePhotoPage
+  const photoPageGate = new Promise(resolve => { releasePhotoPage = resolve })
+  const photoListing = '**/media/libraries/photos/items?*'
+  await xrPage.route(photoListing, async route => {
+    const url = new URL(route.request().url())
+    if (!url.searchParams.has('folderId')) return route.continue()
+    if (url.searchParams.get('offset') === '0') url.searchParams.set('limit', '1')
+    else await photoPageGate
+    // Keep this request in Chromium, which trusts the test fixture's TLS pin.
+    await route.continue({ url: url.toString() })
+  })
+  try {
+    await xrPage.locator('#media-browser-open').click()
+    await xrPage.locator('.media-browser__tab', { hasText: 'Photos' }).click()
+    await xrPage.waitForFunction(() => document.querySelectorAll('.media-tile--photo').length === 1)
+  } finally { releasePhotoPage() }
   await xrPage.waitForFunction(() => {
     const thumbs = [...document.querySelectorAll('.media-tile--photo .media-tile__thumb')]
     return thumbs.length === 2 && thumbs.every(img => img.complete && img.naturalWidth > 0)
   })
+  await xrPage.unroute(photoListing)
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-photos.png') })
   await xrPage.locator('.media-tile--photo').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
