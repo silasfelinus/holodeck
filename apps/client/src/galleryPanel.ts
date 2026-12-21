@@ -288,7 +288,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
     else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
-  root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { dirty.clear(); fill(); void loadLibraries(); void room.refreshSaved() } })
+  root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { fill(); void loadLibraries(); void room.refreshSaved() } })
   fill(); drawDiagnostics()
   return {
     /** The private room was joined or left: catalog access changed. */
