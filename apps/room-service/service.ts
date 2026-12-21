@@ -1446,9 +1446,10 @@ export function createRoomService(options: Options) {
         const session = peer.session
         await serialize(session.roomId, async () => {
           if (peer.closed) return
-          // A socket session lasts five minutes, then the client reconnects with
-          // a fresh ticket. Close it like the heartbeat does, never answer with
-          // "forbidden", which the client must read as access withdrawn.
+          // The heartbeat renews a session on every passed access check, so this
+          // one went five minutes without any. Close it for a fresh ticket like
+          // the heartbeat does, never answer with "forbidden", which the client
+          // must read as access withdrawn.
           if (session.until <= Date.now()) { drop(peer); return }
           const db = await refresh(session)
           if (session.preview) {
@@ -1605,9 +1606,15 @@ export function createRoomService(options: Options) {
       peer.checking = true
       void serialize(session.roomId, async () => {
         try {
+          // Each passed check of the account, its role and this room's access
+          // renews the session, so a connected player is never dropped for
+          // staying. Any failed check still drops the peer at once (below).
+          const checkedAt = Date.now()
           const db = await refresh(session)
-          if (session.preview) { await previewFrame(session, db); return }
-          snapshot(peer, await db.read(session.roomId, session.actor.id), 'revision')
+          if (session.preview) { await previewFrame(session, db); session.until = checkedAt + sessionMs; return }
+          const current = await db.read(session.roomId, session.actor.id)
+          session.until = checkedAt + sessionMs
+          snapshot(peer, current, 'revision')
           maybeRefreshAppearance(peer, session)
           const media = sharedMedia.get(session.roomId)
           if (media && media.members.has(peer.id) && !await mediaAuthorized(peer, media, media.state.hostPeerId === peer.id)) {
