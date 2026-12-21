@@ -69,9 +69,7 @@ Players now share the sisters' 17-joint skinned costume rig
 silhouette: plain short hair, no character streak or earring). The same
 starter costume pieces (top, bottom, footwear, headwear) are open to "You" in
 the maker, flat dialog and VR tablet; they save with your look in Kind Robots
-(the account payload already accepts `pieces`). Peers still see the
-palette-only proxies: room presence keeps stripping `pieces` until peer
-bodies move to the rig too.
+(the account payload already accepts `pieces`). Room peers now wear the same saved geometry; presence includes only allowlisted appearance IDs.
 
 The hub's dressing mirror is now a real reflection (a 512×768
 `MirrorTexture` on the glass), not a drawn portrait. It reflects the meshes
@@ -85,3 +83,17 @@ frame across the hall, and keeps its last picture from behind, beyond 9 m or
 when you face away (`mirrorRefresh`). Pure tests cover the player mesh,
 placement and refresh rule; real headset rendering and frame rate are
 unverified.
+
+## Modular head features
+
+The optional `head` field in the existing v1 appearance contains allowlisted
+hairstyle, eyes, brows, nose, mouth, facial hair and iris options. Older saved
+looks retain their signature hairstyle with no data migration. The flat maker
+has direct selectors and a rotatable close-up; the VR tablet has a Head & face
+page with cycling controls. Every choice is applied to the shared head-joint
+geometry and palette, including the private mirror, companion bodies and saved
+peer appearance. Hair and facial hair use the existing hair color. No new
+identity, asset catalog, storage or unrestricted model paths are introduced.
+The existing account revision check, browser guest save and companion maturity
+and ownership boundaries still apply. Physical headset fit and appearance are
+not yet verified.

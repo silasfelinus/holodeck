@@ -2,7 +2,9 @@ import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scen
 import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
-import { isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
+import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
+import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
@@ -718,9 +720,28 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
         button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
-        if (view?.subject) button('Costume pieces ▸', 322, 465, 410, 38, false, !view.ready)
+        if (view?.subject) {
+          button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
+          button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+        }
         // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
         if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
+      } else if (state.page === 'avatar-head') {
+        const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
+        context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+        context.fillText('Head & face · ' + (view?.name ?? ''), 32, 189, 704)
+        if (view?.appearance) {
+          context.save(); context.beginPath(); context.rect(32, 202, 254, 227); context.clip()
+          context.translate(32, 195)
+          drawAvatarGeometry(context as unknown as CanvasRenderingContext2D, view.subject === 'me' ? 'player' : view.subject, view.appearance, .12, 254, true)
+          context.restore()
+        }
+        ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
+          button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
+        })
+        button('← Wardrobe', 32, 455, 224, 48)
+        button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
+        button('Save look', 512, 455, 224, 48, false, !view?.canSave)
       } else if (state.page === 'avatar-pieces') {
         const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
         const ready = !!view?.ready
@@ -1267,7 +1288,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (action === 'avatar-wardrobe') {
           if (wardrobe) { state.page = action; wardrobe.open() }
-        } else if (action === 'avatar-pieces') {
+        } else if (action === 'avatar-pieces' || action === 'avatar-head') {
           if (wardrobe) state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
@@ -1351,7 +1372,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces') && state.equipped === 'tablet') updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && state.equipped === 'tablet') updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
