@@ -63,9 +63,14 @@ The same list without the headset:
 
 ```powershell
 node tools/unreal-vault.mjs unimported 'D:\holodeck-work'          # every pack not imported yet
-node tools/unreal-vault.mjs unimported 'D:\holodeck-work' music    # only names containing "music"
+node tools/unreal-vault.mjs unimported 'D:\holodeck-work' music    # packs named "music", or holding a file named "music"
 node tools/unreal-vault.mjs queue latest 'D:\holodeck-work' PACK_ID
 ```
+
+The command first prints how many packs and files the scan holds and how many
+are imported, so an empty search result is never mistaken for an empty or
+unreadable scan. With a search word it also looks at the file names inside each
+pack (from the scan report), and shows the matching file under "found inside".
 
 Every vault command that takes `VAULT_INVENTORY` also takes `latest`.
 "Not imported" means the converter has not finished the pack with delivered
@@ -74,3 +79,38 @@ purchases that were never downloaded are invisible to Ferngrotto (no purchase
 records, see t-088). The list does not promote delivered candidates into the approved runtime
 catalog; that requires the existing review and runtime delivery gates.
 
+
+## Converted packs in the 3D library (admin-only)
+
+Converted models land as private candidates under
+`<private>\unreal-candidates\<sha256>\` with no readable names. To open them
+in VR, `tools/unreal-library.mjs` copies every model whose licence record still
+allows it to `<private>\unreal-library\<Pack>\<Asset>.glb` (pack folder name
+from the delivery receipt, asset name from its Unreal object), preferring a
+valid Quest-ready `runtime-v1` copy from `tools/unreal-runtime-prepare.mjs`.
+It then records that folder in `media-config.json` as the library
+**3D assets · Unreal vault**, `adminOnly: true`: only Kind Robots admins among
+the people who have the 3D assets library see or open it.
+
+```powershell
+node tools/unreal-library.mjs --media D:\holodeck-media --private Z:\kindrobots\unreal-private --work D:\holodeck-work
+pm2 restart holodeck-room
+```
+
+The restart is needed only the first time (when it says it added the library).
+After that the `holodeck-import` watcher refreshes the library by itself after
+every pack it converts, and the room service re-reads a library this size
+within a minute. On the tablet: **Library > All libraries > 3D assets · Unreal
+vault**, one folder per pack. This is single-viewer playback, like the other
+media libraries; placing a model in a room still goes through the reviewed
+catalogue.
+
+- Quest 2 budget: originals over 32 MB or 250,000 triangles stay out
+  (`--max-mb`, `--max-triangles`), and the command says how many.
+- Copies are made once and checked by digest; a rerun copies only what is new
+  or changed. A copy whose licence record is withdrawn is removed again, but
+  only while its bytes are the ones this tool wrote. A file someone else put in
+  the library is never overwritten (the model gets a second name). The source
+  candidates are never changed.
+- `media-provision.mjs` keeps the library on a rerun while its folder is
+  reachable.

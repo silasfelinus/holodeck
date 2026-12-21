@@ -292,12 +292,20 @@ export async function fetchPolyHaven(folder, { request = fetch, log = console.lo
   return { total: Object.keys(assets).length, present: done.length, fetched, failed, skipped: [] }
 }
 
-/** Record the 3D assets library in the media setup; put the old file back if the room service would refuse the new one. */
-async function addLibrary(media, config, raw, entry) {
-  if (config.roots.length >= 32) throw new Error('The media setup already has 32 libraries')
+/**
+ * Record a library in the media setup (after `afterId` when present); put the
+ * old file back if the room service would refuse the new one. An entry whose id
+ * is already there replaces it in place.
+ */
+export async function addLibrary(media, config, raw, entry, afterId = 'artwork') {
   const roots = [...config.roots]
-  const after = roots.findIndex(root => root?.id === 'artwork')
-  roots.splice(after < 0 ? roots.length : after + 1, 0, entry)
+  const existing = roots.findIndex(root => root?.id === entry.id)
+  if (existing >= 0) roots.splice(existing, 1, entry)
+  else {
+    if (config.roots.length >= 32) throw new Error('The media setup already has 32 libraries')
+    const after = roots.findIndex(root => root?.id === afterId)
+    roots.splice(after < 0 ? roots.length : after + 1, 0, entry)
+  }
   const configPath = join(media, 'media-config.json'), temp = configPath + '.tmp-' + process.pid
   await writeFile(temp, JSON.stringify({ ...config, roots }, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
   await rename(temp, configPath)
@@ -309,7 +317,7 @@ async function addLibrary(media, config, raw, entry) {
   } catch {
     await writeFile(temp, raw, { flag: 'wx', mode: 0o600 })
     await rename(temp, configPath)
-    throw new Error('The room service would not load the media setup with the 3D assets library added; the setup was left as it was. Rerun media-provision instead.')
+    throw new Error('The room service would not load the media setup with the ' + entry.label + ' library added; the setup was left as it was. Rerun media-provision instead.')
   }
 }
 

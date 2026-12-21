@@ -43,6 +43,9 @@ type RootConfig = {
   // mature content, and clients keep it out of directories until that person
   // turns mature on. Absent: see `matureLibrary`.
   mature?: boolean
+  // Kind Robots admins only (owner direction 2026-12-21: converted Unreal
+  // vault packs). An allowed user must also be an admin on every request.
+  adminOnly?: boolean
   // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
   // the share folder the service's library maps to (e.g. ...\pc\movies);
   // this root may be that folder or a folder inside it.
@@ -218,6 +221,7 @@ export class PrivateMediaCatalog {
           typeof value.enabled !== 'boolean' ||
           !['reviewed-general', 'restricted'].includes(value.classification) ||
           (value.mature !== undefined && typeof value.mature !== 'boolean') ||
+          (value.adminOnly !== undefined && typeof value.adminOnly !== 'boolean') ||
           !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
           !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
         throw new Error('Invalid private media library')
@@ -446,12 +450,12 @@ export class PrivateMediaCatalog {
     return result
   }
 
-  #granted(root: Root, actor: { id: number }) {
+  #granted(root: Root, actor: { id: number; admin?: boolean }) {
     return root.enabled && root.classification === 'reviewed-general' &&
-      root.allowedUserIds.includes(actor.id)
+      root.allowedUserIds.includes(actor.id) && (root.adminOnly !== true || actor.admin === true)
   }
 
-  async #allowed(bearer: string, root: Root, actor: { id: number }) {
+  async #allowed(bearer: string, root: Root, actor: { id: number; admin?: boolean }) {
     return this.#granted(root, actor) && (!matureLibrary(root) || await this.#showsMature(bearer, actor.id))
   }
 

@@ -28,7 +28,7 @@ function readJson(path) {
 function samePath(a, b) {
   return typeof a === 'string' && typeof b === 'string' && relative(resolve(a), resolve(b)) === ''
 }
-function authorizedSources(folder, metrics, ledger) {
+export function authorizedSources(folder, metrics, ledger) {
   const result = []
   for (const name of readdirSync(folder).filter(name => /^source-[a-f0-9]{64}\.json$/.test(name)).sort()) {
     try {
@@ -51,12 +51,12 @@ function authorizedSources(folder, metrics, ledger) {
         req.entitlement?.reference === entry.entitlement.reference &&
         typeof req.objectPath === 'string' && req.objectPath.startsWith('/Game/' + entry.mount + '/'),
       'Candidate provenance or entitlement no longer matches')
-      result.push({ receipt: name, receiptSha256: sha256, objectPath: req.objectPath })
+      result.push({ receipt: name, receiptSha256: sha256, objectPath: req.objectPath, source })
     } catch { /* Another independently entitled provenance may still be valid. */ }
   }
   return result
 }
-function validateRuntime(folder, sourceSha256) {
+export function validateRuntime(folder, sourceSha256) {
   const { row, sha256 } = readJson(join(folder, 'receipt.json'))
   const stats = row.metrics, artifact = row.artifact
   check(row.schemaVersion === 1 && row.status === 'runtime-candidate' &&
