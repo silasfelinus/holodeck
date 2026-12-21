@@ -3,7 +3,7 @@
 // Holodeck's 3D library, as a private library only Kind Robots admins see
 // (owner direction 2026-12-21: "3D assets · Unreal vault").
 //
-//   node tools/unreal-library.mjs --media D:\holodeck-media --private Z:\kindrobots\unreal-private --work D:\holodeck-work
+//   node tools/unreal-library.mjs --media D:\holodeck-media --private \\100.89.251.10\pc\kindrobots\unreal-private --work D:\holodeck-work
 //
 // The converter (tools/unreal-vault.mjs) writes each model once, by content
 // digest, to <private>\unreal-candidates\<sha256>\model.glb beside one receipt
@@ -224,7 +224,7 @@ export function parseArgs(argv) {
   }
   const absolute = path => typeof path === 'string' && (isAbsolute(path) || /^([A-Za-z]:\\|\\\\)/.test(path))
   if (!absolute(options.media)) throw new Error('Give --media <the folder media-provision wrote, e.g. D:\\holodeck-media>')
-  if (!absolute(options.private)) throw new Error('Give --private <the converter\'s private folder, e.g. Z:\\kindrobots\\unreal-private>')
+  if (!absolute(options.private)) throw new Error('Give --private <the converter\'s private folder, e.g. \\\\100.89.251.10\\pc\\kindrobots\\unreal-private>')
   if (!options.ledger) {
     if (!absolute(options.work)) throw new Error('Give --work <the vault workspace, e.g. D:\\holodeck-work> (or --ledger <fab-entitlements.json>)')
     options.ledger = join(options.work, 'fab-entitlements.json')

@@ -394,7 +394,7 @@ Individual interrupted items still need partial-item resume.
 One rerunnable command walks every pack in the vault inventory:
 
 ~~~powershell
-node .\tools\unreal-vault.mjs 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\fab-entitlements.json' 'Z:\kindrobots\unreal-private'
+node .\tools\unreal-vault.mjs 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\fab-entitlements.json' '\\100.89.251.10\pc\kindrobots\unreal-private'
 ~~~
 
 Optional trailing `MAX_PACKS MAX_HOURS` (defaults 50 and 8). For each Fab pack

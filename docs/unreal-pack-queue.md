@@ -103,7 +103,7 @@ It then records that folder in `media-config.json` as the library
 the people who have the 3D assets library see or open it.
 
 ```powershell
-node tools/unreal-library.mjs --media D:\holodeck-media --private Z:\kindrobots\unreal-private --work D:\holodeck-work
+node tools/unreal-library.mjs --media D:\holodeck-media --private \\100.89.251.10\pc\kindrobots\unreal-private --work D:\holodeck-work
 pm2 restart holodeck-room
 ```
 
