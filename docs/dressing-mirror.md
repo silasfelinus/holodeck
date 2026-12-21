@@ -1,22 +1,25 @@
-# Dressing mirror: a picture that looks like a mirror
+# Dressing mirror: one reflection per eye
 
 Owner feedback from Quest tests on 2026-12-21: the hub's dressing mirror was
-"really funky, like wobbly", the body in it had its arms limp at its sides,
-and a magnifier added the same morning made the glass "even more funky".
-Owner direction the same day: make it act "like a mirror looks", not "like a
-mirror acts".
+"really funky, like wobbly", the body in it had its arms limp at its sides, a
+magnifier made the glass "even more funky", and a fixed-camera picture came
+out all white (its unlit glass added the picture on top of a near-white base
+colour). Owner then asked for the common process for VR mirrors.
 
-## What the glass shows now
+## How the glass is drawn now
 
-- **A picture, not a reflection.** A fixed camera at the glass looks out into
-  the hub (`glassCamera`: about eye height, a 54° view that shows a person a
-  metre or two away from head to knee) and draws into a 512×768 texture shown
-  unlit on the glass, flipped left to right so your raised right hand appears
-  on the right, as in a mirror. It is a scene-level render target, drawn once
-  a frame before both eyes, so both eyes see the same flat picture. It does
-  not change with where your head is, so nothing in it can swim. Up close it
-  redraws every frame, across the hall every third frame, and not at all from
-  behind, beyond 9 m or facing away (`mirrorRefresh`).
+- **The usual VR mirror.** For each eye, a camera stands at that eye's
+  reflection behind the glass and faces back into the room, with an
+  off-centre frustum whose edges are exactly the glass and whose near plane is
+  the glass itself (`mirrorEye`, unit tested against where a real mirror shows
+  each point). It draws into its own 512×768 texture before the eyes render.
+  The glass has one face per eye, on the per-eye layers the stereo video
+  screen uses, so each eye sees only its own reflection; together they give
+  the reflection real depth. The faces are mirrored in x and shown unlit, so
+  the picture lands on the glass with plain texture coordinates, with nothing
+  in screen space to drift. Flat mode draws one view on the left face. Up close
+  both redraw every frame, across the hall every third frame, and not at all
+  from behind, beyond 9 m or facing away (`mirrorRefresh`).
 - **No magnifier.** Removed.
 - **Your body settles.** Its size settles over a few seconds instead of
   following your head height every frame, and the body turns after the head,
@@ -37,9 +40,10 @@ transform added on top) shows as the image sliding against the frame as you
 move: wobble. The first version redrew every third eye turn across the hall,
 so the eyes alternated pictures. The magnifier stretched each eye's picture
 about that eye's own line into the glass, so every small head movement moved
-the stretch centre and the two eyes disagreed even more. A fixed camera
-avoids the whole class of problem; the cost is that the glass has no depth and
-does not change angle as you walk past it.
+the stretch centre and the two eyes disagreed even more. Drawing each eye
+from its own reflected position with a frustum fitted to the glass, and
+laying the result on the glass by texture coordinates, avoids that class of
+problem.
 
-Unit tests cover the camera placement, the settling body and the arm reach.
+Unit tests cover each eye's mirror view, the settling body and the arm reach.
 Not yet tried on a physical Quest.
