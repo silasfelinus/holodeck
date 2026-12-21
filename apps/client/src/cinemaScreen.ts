@@ -67,7 +67,7 @@ export class CinemaScreen {
     this.source=undefined;this.revision=undefined;this.fit=undefined;this.zoom=undefined;this.caption=undefined;this.time=-1;this.last=-Infinity
     this.mesh.setEnabled(false)
     this.canvas.dataset.cinemaVisible='false'
-    this.stereo.hide();delete this.canvas.dataset.cinemaStereo
+    this.stereo.hide();delete this.canvas.dataset.cinemaStereo;this.canvas.dataset.cinemaImmersive="false"
   }
   update(frame: CinemaFrame | undefined,spawn: Pose | undefined,room: string | undefined,now: number) {
     if(room!==this.room){this.clear();this.room=room}

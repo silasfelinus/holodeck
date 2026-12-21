@@ -52,7 +52,7 @@ export const DESKTOP_TABLET_BUTTONS: Record<DesktopTabletAction, Rect> = {
   'desk-enter': { x: 512, y: 416, width: 224, height: 56 },
 }
 /** The header button that opens the desktop page from any tablet page. */
-export const DESKTOP_TABLET_ENTRY: Rect = { x: 376, y: 18, width: 172, height: 54 }
+export const DESKTOP_TABLET_ENTRY: Rect = { x: 296, y: 18, width: 154, height: 54 }
 const inside = (rect: Rect, x: number, y: number) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 export function desktopTabletActionAt(x: number, y: number): DesktopTabletAction | null {
   for (const [action, rect] of Object.entries(DESKTOP_TABLET_BUTTONS)) if (inside(rect, x, y)) return action as DesktopTabletAction

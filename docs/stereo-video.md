@@ -37,8 +37,8 @@ guessed; Apple spatial video plays in 3D once converted to side by side.
 
 ## Controls
 
-- **Tablet:** Media > Cinema > **3D video ▸**, or **3D ▸** on the Library
-  player while a film plays. ◀ and the format button step through the list;
+- **Tablet:** **Playback** opens first. Play, pause, skip, scrub, or stop here.
+  Choose **3D ▸** while a film plays to change its format. ◀ and the format button step through the list;
   **Eyes**, **Recenter view** (180°/360°: turn the picture to face where you
   look) and **Use the file's own 3D info** (forget your pick).
 - **Desktop:** the 3D menu and Eyes button next to Subtitles. A flat browser
@@ -47,7 +47,10 @@ guessed; Apple spatial video plays in 3D once converted to side by side.
 Choosing a 3D format turns the in-room cinema screen on. In 180°/360° video
 the room is hidden; your hands, the tablet, the help card and subtitles stay
 visible. In a shared room session each viewer picks their own format; the
-playback clock stays shared, gaze is never shared.
+playback clock stays shared, gaze is never shared. **Back to Holodeck** at the
+top of the tablet or browser hides your immersive projection without ending
+the room session, stopping playback, or changing the film’s saved format.
+Re-enable the in-room cinema or pick the format again to return to the video.
 
 ## Quest 2 notes (not yet measured on a headset)
 

@@ -6,8 +6,9 @@ import { SpatialRoomAudio, roomSpeakerPosition, spatialRoomMix } from './spatial
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
 import type { MediaSearchKey } from './toolkitState'
 import { MediaPlayback } from './mediaPlayback'
-import type { MediaTabletAction, MediaTabletState } from './toolkitState'
+import type { LibraryTabletAction, MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
+import type { TransportState } from './mediaTransport'
 import { MediaClock, correction } from './mediaClock'
 import { SubtitleTracks } from './subtitles'
 import { mediaPosition } from '../../../packages/scene-protocol/media'
@@ -101,6 +102,8 @@ export class SharedMediaPanel {
   private stereoTitle = ''
   private stereoFile?: StereoMode
   private stereoNote = ''
+  private leftCinema = false
+  private backToRoom = document.querySelector<HTMLButtonElement>('#holodeck-return')!
   private stereoMode: StereoMode = FLAT_VIDEO
   private stereoSource: StereoSource = 'none'
   private stereoEpoch = 0
@@ -292,7 +295,14 @@ export class SharedMediaPanel {
       if (this.privateAudio && this.trackIndex < this.trackItems.length - 1) { void this.stepTrack(1); return }
       this.message('End of media')
     })
-    this.cinema.addEventListener('change', () => this.controls())
+    this.backToRoom.addEventListener('click', () => {
+      this.returnToRoom()
+      document.getElementById('world')?.focus({ preventScroll: true })
+    })
+    this.cinema.addEventListener('change', () => {
+      this.leftCinema = !this.cinema.checked
+      this.controls()
+    })
     this.fit.addEventListener('click', () => { this.cinemaFit = this.cinemaFit === 'contain' ? 'cover' : 'contain'; this.controls() })
     this.zoom.addEventListener('click', () => { this.cinemaZoom = this.cinemaZoom === 2 ? 1 : this.cinemaZoom + 0.5; this.controls() })
     this.subtitleButton.addEventListener('click', () => { if (!this.subtitleButton.disabled) void this.subtitles.cycle() })
@@ -334,6 +344,51 @@ export class SharedMediaPanel {
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom,
         caption: this.subtitles.caption(this.mediaTime()) || undefined, stereo: this.privateAudio ? undefined : this.stereoMode }
+  }
+  get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
+  returnToRoom() {
+    if (!this.insideCinema) return
+    // Leave only this viewer's projection, not XR or the shared film. A
+    // late metadata response must not turn the sphere back on.
+    this.leftCinema = true
+    this.cinema.checked = false
+    this.controls()
+  }
+
+  roomTransport(): { playing: string; transport: TransportState; room: true; roomHost: boolean } | undefined {
+    const state = this.state
+    if (this.privateKind || !state || !this.accepted) return
+    const host = this.isHost()
+    const now = this.clock.now(performance.now())
+    const duration = state.kind === 'video' && host && now !== undefined && Number.isFinite(this.video.duration)
+      ? Math.min(86400, this.video.duration) : 0
+    const slides = state.kind === 'image' && !this.slideAuto.disabled
+    return {
+      playing: this.title.textContent || 'Room media', room: true, roomHost: host,
+      transport: { kind: state.kind, running: state.kind === 'image' ? this.slideRunning : state.playing,
+        previous: slides || duration > 0, next: slides || duration > 0, toggle: slides || (host && state.kind === 'video'),
+        position: duration && now !== undefined ? Math.min(duration, Math.floor(mediaPosition(state, now))) : 0, duration },
+    }
+  }
+
+  activateRoomTransport(action: LibraryTabletAction) {
+    const view = this.roomTransport()
+    if (!view) return false
+    const { transport } = view
+    if (action === 'lib-stop') this.activate('leave')
+    else if (action === 'lib-toggle') {
+      if (transport.toggle) this.activate(transport.kind === 'image' ? 'slide-auto' : transport.running ? 'pause' : 'play')
+    } else if (action === 'lib-previous' || action === 'lib-next') {
+      const back = action === 'lib-previous'
+      if (transport[back ? 'previous' : 'next'])
+        this.activate(transport.kind === 'image' ? back ? 'slide-previous' : 'slide-next' : back ? 'host-back' : 'host-forward')
+    } else return false
+    return true
+  }
+
+  seekRoomFraction(fraction: number) {
+    const duration = this.roomTransport()?.transport.duration
+    if (duration && Number.isFinite(fraction) && fraction >= 0 && fraction <= 1) this.control('seek', fraction * duration)
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
@@ -703,6 +758,7 @@ export class SharedMediaPanel {
     this.subtitleButton.disabled = !subtitles || !(this.kindNow() === 'video' && !this.privateAudio && !!this.playback && subtitles.available)
     this.subtitleButton.textContent = 'Subtitles: ' + (subtitles?.label ?? 'Off')
     this.stereoControls()
+    this.backToRoom.hidden = !this.insideCinema
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
     const photoLoaded = !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
@@ -753,6 +809,7 @@ export class SharedMediaPanel {
   private resetStereo() {
     this.stereoEpoch++
     this.stereoKey = ''; this.stereoTitle = ''; this.stereoFile = undefined; this.stereoNote = ''
+    this.leftCinema = false
     this.stereoMode = FLAT_VIDEO; this.stereoSource = 'none'
   }
   /** Settles the format for a film just opened, then reads its own 3D tags. */
@@ -772,12 +829,13 @@ export class SharedMediaPanel {
     const chosen = chooseMode(this.stereoKey ? this.stereoChoices.get(this.stereoKey) : undefined, this.stereoFile, this.stereoTitle)
     this.stereoMode = chosen.mode; this.stereoSource = chosen.source
     // 3D needs the in-room screen: turn it on for a film that is 3D or 180°/360°.
-    if (!isFlatVideo(this.stereoMode) && !this.cinema.disabled && !this.cinema.checked) this.cinema.checked = true
+    if (!this.leftCinema && !isFlatVideo(this.stereoMode) && !this.cinema.disabled && !this.cinema.checked) this.cinema.checked = true
     this.controls()
   }
   /** `undefined` forgets the pick and goes back to the file's own info. */
   private pickStereo(mode: StereoMode | undefined) {
     if (!this.stereoAvailable()) return
+    this.leftCinema = false
     if (this.stereoKey) this.stereoChoices.set(this.stereoKey, mode)
     if (!this.stereoKey && mode) { this.stereoMode = mode; this.stereoSource = 'saved'; this.controls(); return }
     this.applyStereo()

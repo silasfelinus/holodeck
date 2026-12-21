@@ -46,7 +46,31 @@ Do not install a second converter. If the lock has ambiguous ownership (for
 example a crash before writing the owner record), it intentionally fails
 closed until the host operator verifies no converter is running.
 
-This does not expose a tablet HTTP endpoint.
-It also does not promote delivered candidates into the approved runtime
+## On the tablet: packs not imported yet
+
+`holodeck-up --vault D:\holodeck-work` (remembered on later runs, `--vault off`
+hides it) shows the vault on the tablet under **Objects > Assets > Unreal
+vault**, for Kind Robots admins who are members of the room. The room service
+runs `unreal-vault.mjs list latest WORKSPACE` in its own process, so it reads
+the newest `vault-inventory-*.json` and the converter's state, and lists every
+pack with one line: imported, queued, held and why, or not imported yet.
+Filters: Not imported, Queued, All packs; search matches every word of a pack
+name. **Import** sends only the chosen canonical pack id through
+`queue latest WORKSPACE ID`; the PM2 `holodeck-import` watcher above does the
+conversion when the PC is free. Held and gave-up packs cannot be queued.
+
+The same list without the headset:
+
+```powershell
+node tools/unreal-vault.mjs unimported 'D:\holodeck-work'          # every pack not imported yet
+node tools/unreal-vault.mjs unimported 'D:\holodeck-work' music    # only names containing "music"
+node tools/unreal-vault.mjs queue latest 'D:\holodeck-work' PACK_ID
+```
+
+Every vault command that takes `VAULT_INVENTORY` also takes `latest`.
+"Not imported" means the converter has not finished the pack with delivered
+models. It covers packs already downloaded into the Fab vault folder; Fab
+purchases that were never downloaded are invisible to Ferngrotto (no purchase
+records, see t-088). The list does not promote delivered candidates into the approved runtime
 catalog; that requires the existing review and runtime delivery gates.
 

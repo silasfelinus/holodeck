@@ -167,7 +167,7 @@ export class StereoVideoView {
   private ensureTexture(video: HTMLVideoElement) {
     const size = video.videoWidth + 'x' + video.videoHeight
     if (this.texture && this.source === video && this.sourceSize === size) return
-    this.texture?.dispose()
+    this.releaseTexture()
     // Babylon would reset the element's CORS mode to anonymous; the media
     // element needs its credentialed mode, so keep it as it was.
     const cors = video.crossOrigin
@@ -250,11 +250,22 @@ export class StereoVideoView {
     camera.layerMask = mask
     this.masks.delete(camera)
   }
+  private releaseTexture() {
+    const texture = this.texture
+    if (!texture) return
+    // Babylon 9.39 leaves this listener attached for independent video sources.
+    // Detach it without opting into Babylon's disposal path that pauses playback.
+    const resize = (texture as unknown as { _resizeInternalTexture?: EventListener })._resizeInternalTexture
+    if (resize) texture.video.removeEventListener('resize', resize)
+    this.material.emissiveTexture = null
+    texture.dispose()
+    this.texture = undefined; this.source = undefined; this.sourceSize = ''
+  }
   hide() {
     if (this.shown) { this.shown.left.setEnabled(false); this.shown.right.setEnabled(false) }
     this.shown = undefined; this.mode = undefined; this.uvKey = ''
     this.captionMesh.setEnabled(false)
-    if (this.texture) { this.material.emissiveTexture = null; this.texture.dispose(); this.texture = undefined; this.source = undefined; this.sourceSize = '' }
+    this.releaseTexture()
   }
   dispose() {
     this.hide()

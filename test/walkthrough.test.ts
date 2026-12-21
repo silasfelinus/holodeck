@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Walkthrough, WalkTransportError, isWalkAction, walkActionAt, WALK_BUTTONS, WALK_ENTRY, WALK_RETRY_MS } from '../apps/client/src/walkthrough.ts'
+import { Walkthrough, WalkTransportError, isWalkAction, walkActionAt, WALK_RETRY_MS } from '../apps/client/src/walkthrough.ts'
 import type { WalkTransport } from '../apps/client/src/walkthrough.ts'
 import { WalkthroughClient } from '../apps/client/src/walkthroughClient.ts'
 import { WALK_LINE, WALK_LINES, WALK_SCRIPT_VERSION, WALK_STEPS, wrapWalkText } from '../apps/client/src/walkthroughScript.ts'
-import { tabletActionAt } from '../apps/client/src/toolkitState.ts'
 import { kindRobotsAdapter } from '../packages/kr-adapter/index.ts'
 import { parseWalkAnswerInput, parseWalkReport, parseWalkStageInput, parseWalkState, WALK_PANELS, WALKTHROUGH_ID } from '../packages/scene-protocol/walkthrough.ts'
 import type { WalkAnswer, WalkAnswerInput, WalkStageInput } from '../packages/scene-protocol/walkthrough.ts'
@@ -186,14 +185,7 @@ test('an account that is not the owner never gets the walkthrough', async () => 
   assert.equal(walk.view().answer, null)
 })
 
-test('the tablet offers the walkthrough only to the owner, on its own page', () => {
-  const entry = [WALK_ENTRY.x + 10, WALK_ENTRY.y + 10] as const
-  assert.equal(tabletActionAt('comfort', ...entry), null, 'the title is not a button for anyone else')
-  assert.equal(tabletActionAt('comfort', ...entry, false, false, false, 'step'), 'walkthrough')
-  const pass = WALK_BUTTONS.step['walk-pass']!
-  assert.equal(tabletActionAt('walkthrough', pass.x + 5, pass.y + 5, false, false, false, 'step'), 'walk-pass')
-  assert.equal(tabletActionAt('walkthrough', pass.x + 5, pass.y + 5), null)
-  assert.equal(tabletActionAt('walkthrough', 40, 100, false, false, false, 'step'), 'comfort', 'the tabs still work')
+test('archived walkthrough responses preserve their finite action mapping', () => {
   assert.equal(walkActionAt('reasons', 100, 390), 'walk-reason-3')
   assert.equal(walkActionAt('results', 500, 400), 'walk-send')
   assert.equal(walkActionAt('step', 400, 300), null, 'no action over the step text')
