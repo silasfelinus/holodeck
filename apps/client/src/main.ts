@@ -666,7 +666,8 @@ export async function start(onFirstFrame: () => void) {
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, () => leaveGallery())
   floors.push(galleryRoom.floor)
-  maturity.subscribe(() => { galleryMedia.clearImages(); galleryMedia.forgetPools(); galleryRoom.refreshMedia() })
+  // Mature-media changes (also every library load elsewhere): the gallery asks again only while someone is in it.
+  maturity.subscribe(() => { galleryMedia.forgetPools(); if (galleryRoom.inside) { galleryMedia.clearImages(); galleryRoom.refreshMedia() } })
   // Set once a VR session can start: the same position write a controller teleport makes, keeping the headset's height.
   let xrMove: ((to: Vector3) => void) | undefined
   function standAt(to: [number, number, number], target: [number, number, number]) {

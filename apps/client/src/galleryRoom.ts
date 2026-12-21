@@ -194,7 +194,9 @@ export class GalleryRoom {
     this.#live.clear()
     for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
     this.#plannedAt = -Infinity
-    void this.refreshSaved()
+    // The saved list is asked for only while someone is in the gallery or has its panel open.
+    this.#savedState = 'idle'
+    if (this.#inside) void this.#loadSaved()
   }
 
   #build() {

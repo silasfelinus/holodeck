@@ -292,6 +292,6 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   fill(); drawDiagnostics()
   return {
     /** The private room was joined or left: catalog access changed. */
-    accessChanged() { void loadLibraries(); void room.refreshSaved(); fill() },
+    accessChanged() { if ((root as HTMLDetailsElement).open) { void loadLibraries(); void room.refreshSaved(); fill() } },
   }
 }
