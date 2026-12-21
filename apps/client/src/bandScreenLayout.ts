@@ -53,6 +53,8 @@ export type ScreenView = {
   mic?: { available: boolean; live: boolean }
   /** The looper that is recording or waiting for the bar line, if any. */
   recording?: { looper: string; waiting: boolean } | null
+  /** The sax and accordion trainers' settings, and the best score this visit at this level. */
+  trainer?: { kind: 'sax' | 'accordion'; level: 'easy' | 'medium' | 'hard'; speed: number; loop: boolean; running: boolean; best: number | null }
 }
 
 const TAB_H = 56, TRANSPORT_Y = 646, CONTENT_Y = 72
@@ -275,7 +277,15 @@ export function screenLayout(view: ScreenView): ScreenLayout {
     const labels = part.kind === 'sax' ? ['Melody', 'Long notes', 'Riff'] : ['Oom-pah', 'Melody', 'Chords']
     texts.push({ text: 'Auto plays', x: 30, y: CONTENT_Y + 90, size: 22, color: 'accent' })
     buttons.push(...row(styles, labels, 160, CONTENT_Y + 66, 200, 48, 8, id => part.style === id, id => kind + '-style:' + part.id + ':' + id))
-    texts.push({ text: 'Play it live: thumbstick picks the note, trigger blows.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
+    texts.push({ text: 'Play it live: pick it up, tilt the right stick to choose a note, pull the trigger to play.', x: 30, y: CONTENT_Y + 150, size: 22, color: 'muted' })
+    const trainer = view.trainer && view.trainer.kind === kind ? view.trainer : { kind, level: 'easy' as const, speed: 0.75, loop: false, running: false, best: null }
+    const name = kind === 'sax' ? 'Sax hero' : 'Accordion hero'
+    texts.push({ text: name, x: 30, y: CONTENT_Y + 200, size: 26, color: 'accent' })
+    buttons.push(...row(['easy', 'medium', 'hard'], ['Easy', 'Medium', 'Hard'], 220, CONTENT_Y + 176, 124, 48, 6, id => trainer.level === id, id => 'trainer-level:' + id))
+    buttons.push(...row(['0.5', '0.75', '1'], ['50%', '75%', '100%'], 610, CONTENT_Y + 176, 96, 48, 6, id => String(trainer.speed) === id, id => 'trainer-speed:' + id))
+    buttons.push({ id: 'trainer-loop', label: trainer.loop ? 'Loop: on' : 'Loop: off', x: 918, y: CONTENT_Y + 176, w: 130, h: 48, active: trainer.loop })
+    buttons.push({ id: trainer.running ? 'trainer-stop' : 'trainer-start:' + kind, label: trainer.running ? 'Stop' : 'Start', x: 1058, y: CONTENT_Y + 176, w: 190, h: 48, style: 'go', active: trainer.running })
+    texts.push({ text: (trainer.best !== null ? 'Best this visit: ' + trainer.best + ' · ' : '') + 'Notes slide down the board by the stand; play each as it reaches the line.', x: 30, y: CONTENT_Y + 252, size: 20, color: 'muted' })
     roll(part)
   }
 

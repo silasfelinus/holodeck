@@ -15,9 +15,13 @@ import { editSong } from '../../../packages/band/edit.ts'
 import { INSTRUMENT_LABELS, MAX_LOOP_LAYERS, MIC_EFFECTS, defaultSong, parseSong } from '../../../packages/band/song.ts'
 import type { Instrument, InstrumentKind, Song } from '../../../packages/band/song.ts'
 import { chordAtBar, degreeChord, romanNumeral, ukeShape } from '../../../packages/band/theory.ts'
-import { laneFromStick, laneNotes } from '../../../packages/band/trainer.ts'
+import { laneFromStick, laneNotes, makeChart, runFinished, runResult, startRun, trainerHit, trainerTick } from '../../../packages/band/trainer.ts'
+import type { TrainerLevel, TrainerRun } from '../../../packages/band/trainer.ts'
+import { clampBpm } from '../../../packages/band/clock.ts'
+import type { Transport } from '../../../packages/band/clock.ts'
 import { BandAudio } from './bandAudio.ts'
 import { BandMic, MIC_EFFECT_LABELS } from './bandMic.ts'
+import { BandHighway } from './bandHighway.ts'
 import type { HeldNote } from './bandAudio.ts'
 import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
 import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
@@ -84,6 +88,13 @@ export class BandRoom {
   private looperDrawn = ''
   /** Where each held live note started, for the looper. */
   private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
+  private readonly highway: BandHighway
+  /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
+  private trainer: { kind: 'sax' | 'accordion'; level: TrainerLevel; speed: number; loop: boolean; best: Partial<Record<string, number>> } =
+    { kind: 'sax', level: 'easy', speed: 0.75, loop: false, best: {} }
+  private run: TrainerRun | null = null
+  private runStart = 0
+  private training = false
   private readonly signs = new Map<StationId, { mesh: Mesh; texture: DynamicTexture; drawn: string }>()
   private playing = false
   private origin = 0
@@ -261,6 +272,7 @@ export class BandRoom {
     this.looperPanel.rotation.x = LOOPER_PANEL.tilt
     this.looperPanel.material = this.panelMaterial('looper-panel', this.looperTexture)
     this.meshes.push(this.micHead, this.micLight, this.micPanel, this.looperPanel)
+    this.highway = new BandHighway(scene, this.root)
 
     for (const [name, group] of statics) {
       const merged = Mesh.MergeMeshes(group.meshes, true, true, undefined, false, false)
@@ -322,6 +334,11 @@ export class BandRoom {
     canvas.dataset.bandStage = 'ready'
   }
 
+  /** The band's tempo: slowed while a trainer runs at a practice speed. */
+  private transport(): Transport {
+    const t = this.song.transport
+    return this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+  }
   private panelMaterial(name: string, texture: DynamicTexture) {
     const material = new StandardMaterial('band-' + name, this.scene)
     material.emissiveTexture = texture
@@ -352,9 +369,13 @@ export class BandRoom {
     this.song = song
     if (this.playing && before.transport.bpm !== song.transport.bpm) {
       const now = this.audio.now()
-      this.origin = retime(this.origin, now, before.transport, song.transport)
+      const scale = (t: Transport): Transport => this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+      this.origin = retime(this.origin, now, scale(before.transport), scale(song.transport))
       this.scheduledUntil = now
+      // A trainer's notes follow the band's clock: start the run again from the next bar.
+      if (this.run) this.stopTrainer('The tempo changed, so the trainer stopped.')
     }
+    if (this.run && (before.key.root !== song.key.root || before.key.mode !== song.key.mode || before.progression !== song.progression)) this.stopTrainer('The song changed, so the trainer stopped.')
     if (this.playing && before.transport.beatsPerBar !== song.transport.beatsPerBar) {
       // A new meter starts at the next bar line of the new grid.
       this.origin = this.audio.now() + 0.05
@@ -379,11 +400,11 @@ export class BandRoom {
   private say(status: string) { this.status = status; this.redraw() }
   private currentBar(): number {
     if (!this.playing) return Math.max(0, this.shownBar)
-    return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.song.transport) / stepsPerBar(this.song.transport)))
+    return Math.max(0, Math.floor(stepAt(this.origin, this.audio.now(), this.transport()) / stepsPerBar(this.transport())))
   }
   /** The band's place in steps, fractional; before Play it is -1. */
   private position(): number {
-    return this.playing ? stepPosition(this.origin, this.audio.now(), this.song.transport) : -1
+    return this.playing ? stepPosition(this.origin, this.audio.now(), this.transport()) : -1
   }
   /** A live note, for the looper while it records. */
   private capture(part: string, note: number, velocity: number, length = 1) {
@@ -400,7 +421,9 @@ export class BandRoom {
   private redraw() {
     this.view = { ...this.view, song: this.song, playing: this.playing, metronome: this.metronome, bar: this.currentBar(), status: this.status,
       mic: { available: BandMic.available(), live: this.mic.live },
-      recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null }
+      recording: this.recording ? { looper: this.recording.looper, waiting: this.position() < this.recording.startStep } : null,
+      trainer: { kind: this.trainer.kind, level: this.trainer.level, speed: this.trainer.speed, loop: this.trainer.loop, running: this.training,
+        best: this.trainer.best[this.trainer.kind + ':' + this.trainer.level] ?? null } }
     this.layout = screenLayout(this.view)
     const ctx = this.screenTexture.getContext() as CanvasRenderingContext2D
     const { width, height } = SCREEN
@@ -528,7 +551,7 @@ export class BandRoom {
     this.looperTexture.update(true)
   }
   private placePlayhead() {
-    const step = this.playing ? stepAt(this.origin, this.audio.now(), this.song.transport) : -1
+    const step = this.playing ? stepAt(this.origin, this.audio.now(), this.transport()) : -1
     const rect = step >= 0 ? playheadRect(this.view, step) : null
     if (!rect) { this.playhead.setEnabled(false); return }
     const sx = STAGE_SCREEN.width / SCREEN.width, sy = STAGE_SCREEN.height / SCREEN.height
@@ -607,10 +630,10 @@ export class BandRoom {
     if (at === undefined) for (const midi of strings) this.capture(part.id, midi, velocity, 2)
   }
   private scheduleStep(step: number) {
-    const t = this.song.transport
+    const t = this.transport()
     const at = stepTime(this.origin, step, t)
     const length = stepSeconds(t)
-    if (this.metronome && step % 4 === 0) {
+    if ((this.metronome || (this.training && step < this.runStart)) && step % 4 === 0) {
       const downbeat = step % stepsPerBar(t) === 0
       this.audio.drum('hat', { pitch: downbeat ? 2600 : 1800, decay: 0.03, noise: 0, tone: 1, level: downbeat ? 0.5 : 0.3 }, at, 1, 'metronome')
     }
@@ -641,7 +664,7 @@ export class BandRoom {
   private playLooped(partId: string, note: number, velocity: number, lengthSteps: number, at: number) {
     const part = this.song.instruments.find(i => i.id === partId)
     if (!part || part.muted) return
-    const end = at + lengthSteps * stepSeconds(this.song.transport) * 0.92
+    const end = at + lengthSteps * stepSeconds(this.transport()) * 0.92
     if (part.kind === 'drums') {
       const voice = DRUM_VOICES[note]
       if (voice) this.audio.drum(voice, voiceSound(part.kit, voice, part.tweaks[voice]), at, velocity, part.id)
@@ -660,6 +683,7 @@ export class BandRoom {
     this.say('Playing ' + this.song.name + '.')
   }
   private stop() {
+    if (this.training) { this.stopTrainer(''); return }
     this.playing = false
     if (this.recording) { this.recording = null; this.heldStarts.clear(); this.drawLooper() }
     this.playhead.setEnabled(false)
@@ -672,12 +696,20 @@ export class BandRoom {
     if (verb === 'play') { this.play(); return }
     if (verb === 'stop') { this.stop(); return }
     if (verb === 'metronome') { this.metronome = !this.metronome; this.startAudio(); this.audio.setPart('metronome', 0.8, false); this.redraw(); return }
-    if (verb === 'tab') { this.view = { ...this.view, tab: a as BandTab }; this.redraw(); return }
+    if (verb === 'tab') {
+      if ((a === 'sax' || a === 'accordion') && !this.training) this.trainer = { ...this.trainer, kind: a }
+      this.view = { ...this.view, tab: a as BandTab }; this.redraw(); return
+    }
     if (verb === 'open') { this.view = { ...this.view, tab: a as BandTab, selected: { ...this.view.selected, [b!.split('-')[0]!]: b } }; this.redraw(); return }
     if (verb === 'select') { this.view = { ...this.view, selected: { ...this.view.selected, [a as InstrumentKind]: b } }; this.redraw(); this.drawSigns(); return }
     if (verb === 'drum-view') { this.view = { ...this.view, drumView: a === 'sounds' ? 'sounds' : 'grid' }; this.redraw(); return }
     if (verb === 'audition') { this.hitDrum(b as DrumVoice, 0.9); return }
     if (verb === 'mic-toggle') { void this.toggleMic(); return }
+    if (verb === 'trainer-level' && (a === 'easy' || a === 'medium' || a === 'hard')) { this.trainer = { ...this.trainer, level: a }; this.redraw(); return }
+    if (verb === 'trainer-speed' && ['0.5', '0.75', '1'].includes(a!)) { this.trainer = { ...this.trainer, speed: Number(a) }; this.redraw(); return }
+    if (verb === 'trainer-loop') { this.trainer = { ...this.trainer, loop: !this.trainer.loop }; this.redraw(); return }
+    if (verb === 'trainer-start' && (a === 'sax' || a === 'accordion')) { this.startTrainer(a); return }
+    if (verb === 'trainer-stop') { this.stopTrainer('Trainer stopped.'); return }
     if (verb === 'loop-rec') { this.armLoop(a!); return }
     if (verb === 'loop-cancel') { this.recording = null; this.heldStarts.clear(); this.say('Recording stopped; nothing was added.'); this.drawLooper(); return }
     if (verb === 'rename') this.view = { ...this.view, nameCounter: this.view.nameCounter + 1 }
@@ -818,6 +850,7 @@ export class BandRoom {
         if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
         this.capture(lead.part, midi, Math.min(1, input.trigger))
         if (this.recording) this.heldStarts.set(source, { position: this.position(), part: lead.part, note: midi })
+        if (this.run && this.trainer.kind === lead.kind) this.run = trainerHit(this.run, lane, this.audio.now())
       }
       if (!lead.note) lead.note = this.audio.tone(lead.kind, midi, this.audio.now(), Math.min(1, input.trigger), lead.part)
       else if (lane !== lead.lane) lead.note.bend(midi)
@@ -831,6 +864,63 @@ export class BandRoom {
     lead.lane = lane
   }
 
+  private startTrainer(kind: 'sax' | 'accordion') {
+    const part = this.part(kind)
+    if (!part) { this.say(INSTRUMENT_LABELS[kind] + ' is not in this song: add it on the Band tab.'); return }
+    if (this.lead?.kind !== kind) this.toggleLead(kind, 'right')
+    if (this.lead?.kind !== kind) return
+    this.trainer = { ...this.trainer, kind }
+    this.training = true
+    // Start the band again at the practice speed, with a bar of count-in clicks.
+    this.playing = false
+    this.play()
+    const t = this.transport()
+    this.runStart = stepsPerBar(t)
+    const chart = makeChart(this.song.key, this.song.progression, t, this.trainer.level, kind === 'sax' ? 7 : 11)
+    this.run = startRun(chart, stepTime(this.origin, this.runStart, t), t)
+    this.highway.show(true)
+    this.canvas.dataset.bandTrainer = kind + ':' + this.trainer.level
+    this.say(INSTRUMENT_LABELS[kind] + ' trainer, ' + this.trainer.level + ', ' + Math.round(this.trainer.speed * 100) + '% speed: four clicks, then play the notes as they reach the line.')
+  }
+  private stopTrainer(message: string) {
+    this.training = false
+    this.run = null
+    this.highway.show(false)
+    this.canvas.dataset.bandTrainer = 'off'
+    this.playing = false
+    this.playhead.setEnabled(false)
+    if (this.recording) { this.recording = null; this.heldStarts.clear(); this.drawLooper() }
+    this.say(message || 'Stopped.')
+  }
+  private trainerFrame(now: number) {
+    if (!this.run) return
+    this.run = trainerTick(this.run, now)
+    const title = INSTRUMENT_LABELS[this.trainer.kind] + ' trainer · ' + this.trainer.level + ' · ' + Math.round(this.trainer.speed * 100) + '%'
+    this.highway.update(this.run, now)
+    if (!runFinished(this.run)) { this.highway.draw(this.run, title, ''); return }
+    const result = runResult(this.run)
+    const key = this.trainer.kind + ':' + this.trainer.level
+    const best = Math.max(this.trainer.best[key] ?? 0, this.run.score)
+    this.trainer = { ...this.trainer, best: { ...this.trainer.best, [key]: best } }
+    this.highway.draw(this.run, title, '')
+    if (this.trainer.loop) {
+      // Practice loop: the same chart again from the next pass.
+      const t = this.transport()
+      this.runStart += this.run.chart.bars * stepsPerBar(t)
+      this.run = startRun(this.run.chart, stepTime(this.origin, this.runStart, t), t)
+      this.say('Again: ' + Math.round(result.accuracy * 100) + '% last pass, best score ' + best + '.')
+      return
+    }
+    const finished = this.run
+    this.training = false
+    this.playing = false
+    this.playhead.setEnabled(false)
+    this.canvas.dataset.bandTrainer = 'done:' + result.stars
+    this.run = null
+    this.highway.update(null, now)
+    this.highway.draw(finished, title, '')
+    this.say('Done: ' + '★'.repeat(result.stars) + ' ' + Math.round(result.accuracy * 100) + '% · score ' + finished.score + ' (best ' + best + ').')
+  }
   private async toggleMic() {
     const part = this.part('mic')
     if (this.mic.live) { this.closeMic(); return }
@@ -856,7 +946,7 @@ export class BandRoom {
     if (!part || part.kind !== 'looper') return
     if (part.layers.length >= MAX_LOOP_LAYERS) { this.say('All four layers are full: clear one first.'); return }
     if (!this.playing) this.play()
-    const start = nextBarStep(this.origin, this.audio.now() + 0.05, this.song.transport)
+    const start = nextBarStep(this.origin, this.audio.now() + 0.05, this.transport())
     this.recording = startRecording(this.song, looperId, start)
     this.heldStarts.clear()
     this.say('Recording from the next bar: play anything live.')
@@ -911,7 +1001,7 @@ export class BandRoom {
   update(inside: boolean, nearby: boolean) {
     if (inside !== this.inside) {
       this.inside = inside
-      if (!inside) { this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
+      if (!inside) { if (this.training) this.stopTrainer(''); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
     const now = performance.now()
@@ -921,6 +1011,8 @@ export class BandRoom {
       this.micLight.setEnabled(true)
       this.micLight.scaling.setAll(0.6 + level * 1.6)
     }
+    if (!this.playing) return
+    if (this.run) this.trainerFrame(this.audio.now())
     if (!this.playing) return
     if (this.recording) {
       const position = this.position()
@@ -935,19 +1027,20 @@ export class BandRoom {
     }
     const clock = this.audio.now()
     const horizon = clock + LOOKAHEAD
-    for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.song.transport)) this.scheduleStep(step)
+    for (const step of stepsDue(this.origin, this.scheduledUntil, horizon, this.transport())) this.scheduleStep(step)
     this.scheduledUntil = horizon
-    const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.song.transport) / stepsPerBar(this.song.transport)))
+    const bar = Math.max(0, Math.floor(stepPosition(this.origin, clock, this.transport()) / stepsPerBar(this.transport())))
     if (bar !== this.shownBar) {
       this.shownBar = bar
       this.redraw()
       if (!this.ukeChord) this.drawnKey = ''
     }
-    const key = this.view.tab + ':' + stepAt(this.origin, clock, this.song.transport)
+    const key = this.view.tab + ':' + stepAt(this.origin, clock, this.transport())
     if (key !== this.drawnKey) { this.drawnKey = key; this.placePlayhead() }
   }
 
   dispose() {
+    this.highway.dispose()
     this.mic.close()
     this.audio.dispose()
     for (const texture of this.textures) texture.dispose()

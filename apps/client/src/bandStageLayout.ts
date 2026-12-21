@@ -21,6 +21,9 @@ export const STATIONS = {
 } as const
 export type StationId = keyof typeof STATIONS
 
+/** The trainers' highway board, between the sax and accordion stands and a little behind them; `lead` is seconds of notes shown ahead. */
+export const HIGHWAY = { at: [5.05, 1.7, 7.5] as Vec3, width: 1.3, height: 1.5, lead: 2.4 }
+
 /** The microphone stand and the looping desk stand in a front row, either side of the walk in from the door. */
 export const FRONT = {
   mic: [1.7, 0, 3.3] as Vec3,

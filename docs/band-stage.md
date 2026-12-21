@@ -34,6 +34,17 @@ joined to it by an open doorway like the Media Room and Cube World.
   four layers. Loops keep the notes you played, never sound, so the
   microphone is never looped.
 
+- **Sax hero and accordion hero**: on the Sax or Accordion tab, choose Easy,
+  Medium or Hard, a practice speed (50, 75 or 100 percent) and Loop, then
+  Start. The instrument goes into your hand, the band plays the backing at
+  that speed after four count-in clicks, and notes slide down the board
+  between the two stands, one lane per note, with the stick direction for
+  each lane under it. Play each note as it reaches the line: Perfect within
+  70 ms, Good within 140 ms. Combos raise a multiplier up to four. At the end
+  the board shows stars, accuracy and best combo; with Loop on, the same
+  chart comes round again. Charts are made from the song's own key and
+  progression (chord tones, one note at a time), so every chart is original.
+
 On a flat screen every instrument answers a mouse click.
 
 ## The programming screen
@@ -54,8 +65,7 @@ with a glowing playhead.
   looper.
 
 The song is kept in this browser while you work. Saving and loading songs to
-your Kind Robots account and the sax and accordion trainers come in the next
-slices of t-111.
+your Kind Robots account comes in the next slice of t-111.
 
 ## Sound and privacy
 
