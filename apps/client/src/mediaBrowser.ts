@@ -18,6 +18,7 @@ type Kind = 'image' | 'video' | 'audio' | 'model'
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
 type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
+type FolderBatch = { revision: string; nextOffset?: number | null; folders?: Folder[]; items?: Item[] }
 const GENERAL_MUSIC = 'music'
 const MATURE_MUSIC = 'literotica'
 
@@ -249,17 +250,17 @@ export class MediaBrowser {
       let revision: string | undefined
       let folderOffset: number | null = 0, itemOffset: number | null = 0
       let first = true
-      const page = (kind: 'folders' | 'items', offset: number) => {
+      const page = (kind: 'folders' | 'items', offset: number): Promise<FolderBatch> => {
         const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE) })
         if (kind === 'folders') params.set('parentId', folder.id)
         else { params.set('folderId', folder.id); params.set('recursive', String(flat)) }
         if (revision) params.set('revision', revision)
         return this.get('/media/libraries/' + library.id + '/' + kind + '?' + params, controller.signal)
       }
-      const next = (data: { nextOffset?: number }, offset: number) =>
-        Number.isSafeInteger(data.nextOffset) && data.nextOffset! > offset ? data.nextOffset! : null
+      const next = (data: FolderBatch, offset: number) =>
+        typeof data.nextOffset === 'number' && Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
       while (folderOffset !== null || itemOffset !== null) {
-        const [folderPage, itemPage] = await Promise.all([
+        const [folderPage, itemPage]: [FolderBatch | undefined, FolderBatch | undefined] = await Promise.all([
           folderOffset === null ? undefined : page('folders', folderOffset),
           itemOffset === null ? undefined : page('items', itemOffset),
         ])
