@@ -1,8 +1,6 @@
-// This is a device-local viewing preference, not account authorization.
-// These IDs are the existing provisioner's explicitly mature media shelves.
-const restricted = new Set(['literotica', 'movies-sensual', 'movies-animation-mature', 'movies-cinemax', 'movies-b-movie',
-  'personal-graphic-novels', 'personal-graphic-archive'])
-export const isMatureLibrary = (id: string) => restricted.has(id)
+import { matureLibrary } from '../../../packages/media-catalog/maturity.ts'
+// The server owns the authorized catalog; this gate only narrows visibility.
+export const isMatureLibrary = (id: string) => matureLibrary({ id })
 const sixDigits = /^\d{6}$/
 const verifierPattern = /^[0-9a-f]{32}:[0-9a-f]{64}$/
 const hex = (value: Uint8Array) => Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -29,6 +27,8 @@ export class MatureMedia {
   private busy = false
   private message = ''
   private listeners = new Set<() => void>()
+  private catalog = new Map<string, boolean>()
+  private version = 0
   private readonly getStorage: () => Storage
   constructor(getStorage = () => localStorage) { this.getStorage = getStorage }
   subscribe(listener: () => void) { this.listeners.add(listener) }
@@ -38,6 +38,7 @@ export class MatureMedia {
     const scope = origin && Number.isSafeInteger(actor) && actor! > 0 ? 'holodeck:mature-pin:v1:' + origin + ':' + actor : ''
     if (scope === this.scope) return
     this.scope = scope
+    this.catalog.clear(); this.version++
     this.visible = false
     this.record = null
     this.storage = undefined
@@ -69,7 +70,22 @@ export class MatureMedia {
   get enabled() { return this.visible }
   get ready() { return !!this.scope && !this.broken }
   get locked() { return this.record !== null }
-  allows(id: string) { return !isMatureLibrary(id) || this.enabled }
+  learn(origin: string | undefined, actor: unknown, rows: unknown) {
+    if (!origin || typeof actor !== 'number' || !Number.isSafeInteger(actor) || actor < 1 || !Array.isArray(rows)) return
+    this.bind(origin, actor)
+    const next = new Map<string, boolean>()
+    for (const row of rows) if (row && typeof row.id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(row.id))
+      next.set(row.id, matureLibrary({ id: row.id, mature: row.mature === true }))
+    if (next.size === this.catalog.size && [...next].every(([id, mature]) => this.catalog.get(id) === mature)) return
+    this.catalog = next
+    this.version++
+    if (![...next.values()].includes(true)) { this.visible = false; this.cancel() }
+    else this.emit()
+  }
+  get catalogVersion() { return this.version }
+  hasLibrary(id: string) { return this.catalog.has(id) }
+  isMature(id: string) { return this.catalog.get(id) === true || isMatureLibrary(id) }
+  allows(id: string) { return this.catalog.has(id) && (!this.isMature(id) || this.enabled) }
   view(surface: 'flat' | 'tablet') {
     if (!this.mode || this.surface !== surface) return
     return { title: this.mode === 'unlock' ? 'Unlock mature media' : this.mode === 'remove' ? 'Remove PIN' :

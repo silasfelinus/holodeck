@@ -1,3 +1,4 @@
+import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { PIN_KEYS, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
@@ -18,7 +19,7 @@ import {
   WebXRState,
 } from '@babylonjs/core'
 import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
@@ -485,10 +486,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillRect(32, y, 704, 38)
           context.fillStyle = '#ffffff'
           context.font = 'bold 25px sans-serif'
-          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, 540)
+          context.fillText(glyph[row.kind] + '  ' + row.label, 46, y + 28, lib?.removable ? 470 : 540)
           context.fillStyle = '#a6c5d8'
           context.font = '19px sans-serif'
-          context.fillText(row.detail, 726 - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
+          const edge = lib?.removable ? LIBRARY_REMOVE.x - 10 : 726
+          context.fillText(row.detail, edge - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
+          if (lib?.removable) {
+            context.fillStyle = '#1c3a4a'
+            context.fillRect(LIBRARY_REMOVE.x, y, LIBRARY_REMOVE.width, 38)
+            context.fillStyle = '#ffd287'
+            context.font = 'bold 24px sans-serif'
+            context.fillText('×', LIBRARY_REMOVE.x + 21, y + 28)
+          }
         })
         if (lib?.available && !lib.rows.length) {
           context.fillStyle = '#a6c5d8'
@@ -627,8 +636,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Reload', 322, 348, 196, 48, false, !view || view.busy)
         button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
         button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
+        if (view?.subject && view.subject !== 'me') button('Costume pieces ▸', 322, 465, 410, 38, false, !view.ready)
         // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
         if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
+      } else if (state.page === 'avatar-pieces') {
+        const view = wardrobe?.current(), pieces = view?.appearance?.pieces ?? DEFAULT_STARTER_PIECES
+        const ready = !!view?.ready && view.subject !== 'me'
+        context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+        context.fillText('Costume pieces · ' + (view?.name ?? ''), 32, 189, 704)
+        ;(['top', 'bottom', 'footwear', 'headwear'] as StarterSlot[]).forEach((slot, i) => {
+          const x = i % 2 === 0 ? 32 : 392, y = i < 2 ? 212 : 294
+          button(slot + ': ' + pieces[slot], x, y, 344, 66, false, !ready)
+        })
+        context.fillStyle = '#a6c5d8'; context.font = '20px sans-serif'
+        context.fillText(view?.status || '', 32, 398, 704)
+        button('← Wardrobe', 32, 435, 224, 48)
+        button('Undo', 272, 435, 224, 48, false, !view?.canCancel)
+        button('Save look', 512, 435, 224, 48, false, !view?.canSave)
       } else if (state.page === 'sky') {
         const controls = sky?.snapshot()
         lastSkyState = JSON.stringify(controls ?? null)
@@ -1111,7 +1135,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
         const walking = walk?.view()
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh()) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, walking?.available ? walking.screen : undefined, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true) : null
         if (action === 'walkthrough') {
           state.page = 'walkthrough'
           walk?.open()
@@ -1154,6 +1178,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (action === 'avatar-wardrobe') {
           if (wardrobe) { state.page = action; wardrobe.open() }
+        } else if (action === 'avatar-pieces') {
+          if (wardrobe && wardrobe.current().subject !== 'me') state.page = action
         } else if (isAvatarAction(action)) {
           wardrobe?.activate(action)
         } else if (isDesktopTabletAction(action)) {
@@ -1231,7 +1257,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if (state.page === 'avatar-wardrobe' && state.equipped === 'tablet') updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces') && state.equipped === 'tablet') updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
@@ -1267,5 +1293,3 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     },
   }
 }
-
-

@@ -108,7 +108,8 @@ export function previousFolders(config) {
   const rows = []
   for (const root of Array.isArray(config?.roots) ? config.roots : [])
     if (typeof root?.id === 'string' && root.id.startsWith('folder-') && typeof root.root === 'string' && typeof root.label === 'string')
-      rows.push({ label: root.label.replace(/^Private · /, ''), path: root.root, private: root.label.startsWith('Private · '), id: root.id })
+      rows.push({ label: root.label.replace(/^Private · /, ''), path: root.root, private: root.label.startsWith('Private · '), id: root.id,
+        ...(root.mature === true ? { mature: true } : {}) })
   return rows
 }
 
@@ -127,9 +128,11 @@ export function parseArgs(argv) {
     const flag = argv[i], value = argv[i + 1]
     if (flag === '--no-check') { options.check = false; continue }
     if (flag === '--clear-folders') { options['clear-folders'] = true; continue }
-    if (flag === '--folder' || flag === '--private-folder') {
+    // --mature-folder is a private folder of adult material: the same people,
+    // and hidden from directories until they turn mature on.
+    if (flag === '--folder' || flag === '--private-folder' || flag === '--mature-folder') {
       if (value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
-      ;(options.folders ??= []).push({ ...parseFolder(value, flag), private: flag === '--private-folder' }); i++; continue
+      ;(options.folders ??= []).push({ ...parseFolder(value, flag), private: flag !== '--folder', ...(flag === '--mature-folder' ? { mature: true } : {}) }); i++; continue
     }
     if (!['--out', '--users', '--share', '--only', '--kr-origin', '--appdata', '--radarr', '--sonarr', '--radarr-key-file', '--sonarr-key-file', '--literotica-users', '--personal-users', '--personal-share'].includes(flag) || value === undefined) throw new Error('Unknown or incomplete option: ' + flag)
     options[flag.slice(2)] = value; i++
@@ -144,7 +147,7 @@ export function parseArgs(argv) {
     options[flag] = [...new Set(listeners)]
   }
   if ((options.folders?.length ?? 0) > MAX_CUSTOM_FOLDERS) throw new Error('At most ' + MAX_CUSTOM_FOLDERS + ' custom folders')
-  if (options.folders?.some(row => row.private) && !options['personal-users']) throw new Error('--private-folder needs --personal-users to say who may open it')
+  if (options.folders?.some(row => row.private) && !options['personal-users']) throw new Error('--private-folder and --mature-folder need --personal-users to say who may open them')
   const known = ALEXANDRIA_LIBRARIES.map(l => l.id)
   options.only = options.only ? String(options.only).split(',').map(x => x.trim()).filter(Boolean) : known
   if (options.only.some(id => !known.includes(id))) throw new Error('--only accepts ' + known.join(', '))
@@ -168,14 +171,14 @@ export async function buildConfig(options, exists = async path => (await stat(pa
       const nested = join(root, folder)
       if (!(await exists(nested))) continue
       roots.push({ id: library.id + '-' + folder.replace(/_/g, '-'), label: library.label + ' · ' + label,
-        root: nested, enabled: true, allowedUserIds: options.adults ?? options.users, classification: 'reviewed-general', kinds: library.kinds, ...source })
+        root: nested, enabled: true, allowedUserIds: options.adults ?? options.users, classification: 'reviewed-general', kinds: library.kinds, mature: true, ...source })
     }
   }
   if (options['literotica-users']) {
     const base = options['personal-share'] ?? personalShare(options.share)
     const root = base && join(base, ...LITEROTICA.folder)
     if (root && await exists(root)) roots.push({ id: LITEROTICA.id, label: LITEROTICA.label, root, enabled: true,
-      allowedUserIds: options['literotica-users'], classification: 'reviewed-general', kinds: LITEROTICA.kinds })
+      allowedUserIds: options['literotica-users'], classification: 'reviewed-general', kinds: LITEROTICA.kinds, mature: true })
     else skipped.push(LITEROTICA.label)
   }
   let personalOther = []
@@ -183,7 +186,7 @@ export async function buildConfig(options, exists = async path => (await stat(pa
     const base = options['personal-share'] ?? personalShare(options.share)
     const personal = base ? await personalLibraries(base, list) : { found: [], missing: PERSONAL.map(row => row.label), other: [] }
     for (const library of personal.found) roots.push({ id: library.id, label: library.label, root: library.root, enabled: true,
-      allowedUserIds: options['personal-users'], classification: 'reviewed-general', kinds: library.kinds })
+      allowedUserIds: options['personal-users'], classification: 'reviewed-general', kinds: library.kinds, mature: true })
     skipped.push(...personal.missing)
     personalOther = personal.other
   }
@@ -194,7 +197,8 @@ export async function buildConfig(options, exists = async path => (await stat(pa
       throw new Error(folder.path + ' is already a library; pick a different folder')
     const id = folder.id && /^folder-[a-z0-9-]{1,56}$/.test(folder.id) && !taken.has(folder.id) ? (taken.add(folder.id), folder.id) : folderId(folder.path, taken)
     roots.push({ id, label: (folder.private ? 'Private · ' : '') + folder.label, root: folder.path, enabled: true,
-      allowedUserIds: folder.private ? options['personal-users'] : options.users, classification: 'reviewed-general', kinds: [...ALL_KINDS] })
+      allowedUserIds: folder.private ? options['personal-users'] : options.users, classification: 'reviewed-general', kinds: [...ALL_KINDS],
+      ...(folder.mature ? { mature: true } : {}) })
   }
   return { config: { schemaVersion: 1, roots, maxEntries: 250000, maxCachedEntries: 500000 }, skipped, personalOther }
 }
@@ -399,7 +403,7 @@ async function main() {
   // Validate with the room service's own startup loader, then count what each
   // library actually holds using an operator-local identity (no network).
   // Counts run as a user the library is actually granted to.
-  const identity = { identify: async bearer => /^operator-check:\d+$/.test(bearer) ? { id: Number(bearer.slice(15)), admin: true } : null, authorize: async () => false }
+  const identity = { identify: async bearer => /^operator-check:\d+$/.test(bearer) ? { id: Number(bearer.slice(15)), admin: true } : null, authorize: async () => false, showsMature: async () => true }
   const room = join(out, '.room-check')
   const catalog = await loadMediaCatalog({ configPath, keyPath, roomRoot: room, tlsEnabled: true, identity })
   if (!(catalog instanceof PrivateMediaCatalog)) throw new Error('Room service would not load this configuration')

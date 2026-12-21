@@ -98,10 +98,11 @@ export class MusicPanel {
   private repeat = element<HTMLSelectElement>('repeat')
 
   constructor(private maturity: MatureMedia) {
-    let wasEnabled = false
+    let wasEnabled = false, catalogVersion = -1
     maturity.subscribe(() => {
-      if (wasEnabled === maturity.enabled) return
-      wasEnabled = maturity.enabled
+      const toggleChanged = wasEnabled !== maturity.enabled
+      if (!toggleChanged && catalogVersion === maturity.catalogVersion) return
+      wasEnabled = maturity.enabled; catalogVersion = maturity.catalogVersion
       if (!this.available || !this.credentials) return
       if (!maturity.allows(this.libraries.value)) {
         this.libraries.replaceChildren(new Option('Library', ''))
@@ -115,7 +116,7 @@ export class MusicPanel {
         this.visited.clear(); this.renderQueue()
       }
       if (this.playlistView) this.showPlaylists(this.playlistView, this.playlistSelect.value)
-      void this.loadLibraries(true)
+      if (toggleChanged) void this.loadLibraries(true)
     })
     this.preferenceLoad.addEventListener('click', () => { void this.syncPreferences(false) })
     this.preferenceSave.addEventListener('click', () => { void this.syncPreferences(true) })
@@ -452,6 +453,7 @@ export class MusicPanel {
       const data = await this.get('/media/libraries')
       if (generation !== this.browseGeneration || !this.available) return
       if (!Number.isSafeInteger(data.actorId) || data.actorId <= 0 || !this.credentials) throw Error('Invalid account')
+      this.maturity.learn(this.credentials.origin, data.actorId, data.libraries)
       const key = preferenceKey(this.credentials.origin, data.actorId)
       let settings = { ...defaultMusicPreferences }
       try { settings = readMusicPreferences(localStorage, key) } catch { /* No persistent browser storage. */ }

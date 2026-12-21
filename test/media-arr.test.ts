@@ -9,7 +9,8 @@ import { anchoredSegments } from '../packages/media-catalog/arr.ts'
 const KEY = 'a'.repeat(32)
 const mp4 = Buffer.concat([Buffer.from('00000018667479706d703432', 'hex'), Buffer.alloc(40, 1)])
 const jpeg = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(60, 2)])
-const identity = { async identify(bearer: string) { return bearer === 'silas' ? { id: 1, admin: true } : bearer === 'kid' ? { id: 9, admin: false } : null }, async authorize() { return false } }
+const identity = { async identify(bearer: string) { return bearer === 'silas' ? { id: 1, admin: true } : bearer === 'kid' ? { id: 9, admin: false } : null }, async authorize() { return false },
+  async showsMature(bearer: string) { return bearer === 'silas' } }
 
 test('container paths anchor on the library folder segment', () => {
   assert.deepEqual(anchoredSegments('/data/movies/classic/12 angry men (1957)/f.mkv', 'movies'), ['classic', '12 angry men (1957)', 'f.mkv'])

@@ -1,3 +1,4 @@
+import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { AVATAR_COLORS, subjectName, type AvatarWardrobe } from './avatarWardrobe'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 
@@ -19,6 +20,12 @@ export function drawAvatarWardrobe(ctx: CanvasRenderingContext2D, appearance: Pl
   for (const eye of [88, 113]) fill('#17252e', () => ctx.arc(eye, 70, 3, 0, Math.PI * 2))
   fill(appearance.gloves, () => { ctx.roundRect(34, 125, 25, 33, 10); ctx.roundRect(141, 125, 25, 33, 10) })
   fill('#eadc9c', () => ctx.roundRect(110, 121, 14, 5, 2))
+  const pieces = appearance.pieces ?? DEFAULT_STARTER_PIECES
+  if (pieces.headwear === 'beret') fill(appearance.outfit, () => ctx.ellipse(95, 34, 45, 13, -.12, 0, Math.PI * 2))
+  if (pieces.headwear === 'top-hat') {
+    fill(appearance.outfit, () => ctx.roundRect(70, 11, 60, 27, 4))
+    fill(appearance.outfit, () => ctx.ellipse(100, 39, 49, 6, 0, 0, Math.PI * 2))
+  }
   ctx.restore()
 }
 
@@ -33,6 +40,12 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     load: button<HTMLButtonElement>('load'), save: button<HTMLButtonElement>('save'), cancel: button<HTMLButtonElement>('cancel'),
   }
   const subjects = button('subjects')
+  const pieces = button('pieces')
+  const pieceButtons = (Object.keys(STARTER_COSTUME) as StarterSlot[]).map(slot => {
+    const tile = document.createElement('button'); tile.type = 'button'
+    tile.addEventListener('click', () => wardrobe.cyclePiece(slot)); pieces.append(tile)
+    return { slot, tile }
+  })
   let presetSubject = ''
   let presetButtons: HTMLButtonElement[] = []
   // Each subject (you or a sister) has her own row of starting looks.
@@ -76,6 +89,12 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe) {
     buildSubjects()
     buildPresets()
     const view = wardrobe.current()
+    pieces.hidden = view.subject === 'me'
+    pieces.style.display = pieces.hidden ? 'none' : ''
+    for (const { slot, tile } of pieceButtons) {
+      tile.disabled = !view.ready || view.subject === 'me'
+      tile.textContent = slot + ': ' + (view.appearance?.pieces ?? DEFAULT_STARTER_PIECES)[slot]
+    }
     const scope = view.subject === 'serendipity' ? 'Serendipity · everyone sees this look'
       : view.subject === 'sabrina' ? 'Sabrina · mature-allowed accounts only'
         : view.mode === 'account' ? 'Kind Robots account' : view.mode === 'browser' ? 'This browser only' : 'Connecting…'

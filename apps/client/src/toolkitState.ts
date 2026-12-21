@@ -35,7 +35,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
+export type TabletPage = 'desktop' | 'desktop-keys' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'sky' | 'sky-pulse' | 'walkthrough' | 'assets' | 'asset-transform' | 'fit'
 export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
   'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
 export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
@@ -67,18 +67,21 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // The Holodeck Media library on the tablet: the same folders, photos, films,
 // tracks and 3D models as the desktop browser, five rows at a time.
 export const LIBRARY_ROWS = 5
+export const LIBRARY_REMOVE = { x: 676, width: 60 } as const
 export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
   TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
+  | 'lib-remove-0' | 'lib-remove-1' | 'lib-remove-2' | 'lib-remove-3' | 'lib-remove-4'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
   page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean; shuffleLabel?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
+  removable?: boolean
   shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|row-[0-4])$/.test(action)
+  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|(?:row|remove)-[0-4])$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -195,7 +198,7 @@ export type TabletAction = MeshTransformAction | DesktopTabletAction | AvatarAct
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 // `walk` is set only for the owner, once Kind Robots has opened the test
 // walkthrough to this account: its entry takes the place of the tablet's title.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen, assetsAvailable = false, selectedMesh = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, walk?: WalkScreen, assetsAvailable = false, selectedMesh = false, removableRecent = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
@@ -209,7 +212,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(586, 158, 150, 50)) return 'lib-library-next'
     if (inside(196, 160, 180, 42)) return 'library-player'
     if (inside(392, 160, 180, 42)) return 'looks'
-    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38)) return ('lib-row-' + row) as LibraryTabletAction
+    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38))
+      return ((removableRecent && x >= LIBRARY_REMOVE.x ? 'lib-remove-' : 'lib-row-') + row) as LibraryTabletAction
     if (inside(32, 456, 164, 44)) return 'lib-up'
     if (inside(212, 456, 164, 44)) return 'lib-page-prev'
     if (inside(392, 456, 164, 44)) return 'lib-page-next'
@@ -277,6 +281,17 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(536, 348, 196, 48)) return 'avatar-cancel'
     if (inside(322, 409, 410, 48)) return 'avatar-save'
     if (inside(32, 455, 272, 38)) return 'avatar-subject'
+    if (inside(322, 465, 410, 38)) return 'avatar-pieces'
+    return null
+  }
+  if (page === 'avatar-pieces') {
+    if (inside(32, 212, 344, 66)) return 'avatar-piece-top'
+    if (inside(392, 212, 344, 66)) return 'avatar-piece-bottom'
+    if (inside(32, 294, 344, 66)) return 'avatar-piece-footwear'
+    if (inside(392, 294, 344, 66)) return 'avatar-piece-headwear'
+    if (inside(32, 435, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 435, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 435, 224, 48)) return 'avatar-save'
     return null
   }
   if (page === 'sky') {
@@ -579,5 +594,3 @@ export class Toolkit {
     this.snapAngle = this.snapAngle === 15 ? 30 : this.snapAngle === 30 ? 45 : 15
   }
 }
-
-

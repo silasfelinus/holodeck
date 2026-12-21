@@ -101,6 +101,32 @@ test('tablet switches whose look is open without moving the existing controls', 
   assert.equal(tabletActionAt('avatar-wardrobe', 600, 435), 'avatar-save')
 })
 
+test('sister geometry slots survive palette changes, save, and undo independently', async () => {
+  const { roster, writes } = harness([card('serendipity', true), card('sabrina', true)])
+  const player = new AvatarDraft({ available: () => true, load: async () => ({ version: 1, revision: 0, appearance: look('#000000') }), save: async () => { throw Error('no player write') } })
+  const wardrobe = new AvatarWardrobe(player, () => undefined, roster)
+  wardrobe.setMode('account')
+  await roster.refresh()
+  wardrobe.setSubject('sabrina')
+  await new Promise(resolve => setImmediate(resolve))
+  wardrobe.cyclePiece('top')
+  wardrobe.cyclePiece('headwear')
+  const pieces = { top: 'tunic', bottom: 'trousers', footwear: 'shoes', headwear: 'beret' }
+  assert.deepEqual(wardrobe.current().appearance?.pieces, pieces)
+  wardrobe.choose(2)
+  assert.deepEqual(wardrobe.current().appearance?.pieces, pieces)
+  wardrobe.activate('avatar-save')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(writes.length, 1)
+  assert.deepEqual(companionCast(roster.companions())[1]!.appearance.pieces, pieces)
+  wardrobe.cyclePiece('bottom')
+  wardrobe.activate('avatar-cancel')
+  assert.deepEqual(wardrobe.current().appearance?.pieces, pieces)
+  wardrobe.setSubject('me')
+  wardrobe.cyclePiece('top')
+  assert.equal(wardrobe.current().appearance?.pieces, undefined)
+})
+
 test('dressing mirror and both companion figures are in sight of the launch hub arrival, not the media room', () => {
   const [x, , z] = HUB_SPAWN.position
   for (const spot of [WARDROBE_MIRROR.position, ...Object.values(COMPANION_SPOTS)]) {

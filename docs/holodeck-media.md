@@ -387,6 +387,20 @@ Hiding mature media also stops its playback. A PIN does not change or replace
 server-side library access; it is an in-app preference, not parental controls
 for the signed-in account, the desktop stream, or other apps.
 
+For a mature library, the room service checks both its explicit list of
+accounts and Kind Robots' own mature-content setting. It reads the authorized
+companion catalog to get that setting (Sabrina is returned only when Kind
+Robots allows mature), and an error or missing answer always means no.
+The result is scoped to the signed-in session and cached for at most ten
+seconds. Holodeck's optional PIN only narrows this authorization. Legacy
+adult genres, personal shelves and Mature Audio are recognized without
+regenerating your configuration. To classify a newly added private folder,
+use `--mature-folder "Label=path"` with `--personal-users`.
+
+To take an item off **Recent**, use the × on its tile or at the right end of
+its row on the XR tablet's Recent list. Its resume point is forgotten, but
+the file and the other Recent entries are untouched.
+
 ### Public Media Room lobby
 
 Guests (including signed-in viewers without Family/Admin authorization) can

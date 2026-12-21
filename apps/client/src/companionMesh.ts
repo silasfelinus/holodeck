@@ -1,3 +1,5 @@
+import { DEFAULT_STARTER_PIECES, type StarterPieces } from '../../../packages/scene-protocol/starter-costume.ts'
+
 // Original parametric, low-poly companion preview. Geometry is authored in metres;
 // the same 17-joint humanoid skeleton drives both looks. Not a catalog GLB.
 export type Joint = { name: string; parent: number; at: [number, number, number] }
@@ -19,14 +21,14 @@ export const companionJoints: Joint[] = [
     ]
   }),
 ]
-export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white' | 'dark' | 'lip'
+export type Channel = 'skin' | 'hair' | 'outfit' | 'gloves' | 'accent' | 'white' | 'dark' | 'lip' | 'bottom' | 'footwear' | 'headwear'
 export type Geometry = { positions: number[]; indices: number[]; joints: number[]; weights: number[] }
 type Ring = [x: number, y: number, z: number, rx: number, rz: number, joint: number, other?: number, blend?: number]
-export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Channel, Geometry> {
+export function buildCompanionMesh(slug: 'serendipity' | 'sabrina', pieces: StarterPieces = DEFAULT_STARTER_PIECES): Record<Channel, Geometry> {
   const empty = (): Geometry => ({ positions: [], indices: [], joints: [], weights: [] })
   const result: Record<Channel, Geometry> = {
     skin: empty(), hair: empty(), outfit: empty(), gloves: empty(),
-    accent: empty(), white: empty(), dark: empty(), lip: empty(),
+    accent: empty(), white: empty(), dark: empty(), lip: empty(), bottom: empty(), footwear: empty(), headwear: empty(),
   }
   function tube(channel: Channel, rings: Ring[], segments = 12) {
     const g = result[channel], start = g.positions.length / 3
@@ -53,6 +55,18 @@ export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Chan
   // Fitted jacket/dress bodice over trousers; two independently sculpted silhouettes.
   const width = sabrina ? 1.12 : 1
   tube('outfit', [[0,.79,0,.001,.001,0],[0,.83,0,.18*width,.12,0],[0,.94,0,.19*width,.115,0],[0,1.08,0,.135*width,.085,1,0,.35],[0,1.22,.012,.16*width,.115,1,2,.35],[0,1.35,.025,.205*width,.125,2],[0,1.43,0,.22,.105,2],[0,1.49,0,.10,.072,3,2,.55],[0,1.50,0,.001,.001,3]])
+  if (pieces.top === 'tunic') {
+    // A flared long hem, independent of trousers/skirt, weighted at waist.
+    tube('outfit', [[0,.70,0,.23*width,.14,0],[0,.80,0,.21*width,.13,0],[0,.94,0,.192*width,.117,0],[0,1.08,0,.14*width,.09,1,0,.35]])
+  } else if (pieces.top === 'tailcoat') {
+    for (const side of [-1,1]) {
+      tube('outfit', [[side*.095,.56,-.09,.018,.012,0],[side*.095,.70,-.075,.086,.045,0],[side*.09,.88,-.05,.10,.07,0],[side*.075,1.03,-.018,.085,.075,1,0,.4]])
+      oval('accent', side*.125,1.39,.077,.04,.085,.022,2)
+    }
+  }
+  if (pieces.bottom === 'skirt') {
+    tube('bottom', [[0,.49,0,.29*width,.21,0],[0,.57,0,.27*width,.19,0],[0,.75,0,.21*width,.15,0],[0,.89,0,.192*width,.12,0],[0,.94,0,.18*width,.11,0]])
+  }
   oval('skin', 0, 1.525, 0, .065, .09, .065, 3)
   tube('skin', [[0,1.53,0,.001,.001,4],[0,1.56,.016,.075,.068,4],[0,1.61,.018,.112,.10,4],[0,1.68,.005,.133,.111,4],[0,1.76,-.005,.13,.106,4],[0,1.82,-.01,.09,.075,4],[0,1.84,-.01,.001,.001,4]], 20)
   for (const [i, side] of ([-1, 1] as const).entries()) {
@@ -64,8 +78,12 @@ export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Chan
     tube('outfit', [[side*.34,.96,0,.041,.042,arm+1],[side*.32,1.09,0,.05,.05,arm+1],[side*.30,1.16,0,.056,.054,arm,arm+1,.5],[side*.26,1.31,0,.071,.066,arm],[side*.205,1.43,0,.08,.074,arm],[side*.20,1.48,0,.025,.026,arm]])
     oval('gloves', side*.35,.913,.008,.046,.079,.028,arm+2)
     oval('gloves', side*.318,.935,.025,.018,.041,.022,arm+2)
-    tube('dark', [[side*.105,.105,0,.045,.05,thigh+1],[side*.105,.32,0,.055,.06,thigh+1],[side*.105,.47,0,.068,.067,thigh,thigh+1,.5],[side*.105,.66,0,.087,.081,thigh],[side*.105,.87,0,.102,.10,thigh],[side*.105,.94,0,.076,.07,thigh]])
-    oval('gloves',side*.105,.075,.04,.067,.075,.125,thigh+2)
+    tube('bottom', [[side*.105,.105,0,.045,.05,thigh+1],[side*.105,.32,0,.055,.06,thigh+1],[side*.105,.47,0,.068,.067,thigh,thigh+1,.5],[side*.105,.66,0,.087,.081,thigh],[side*.105,.87,0,.102,.10,thigh],[side*.105,.94,0,.076,.07,thigh]])
+    oval('footwear',side*.105,.075,.04,.067,.075,.125,thigh+2)
+    if (pieces.footwear === 'boots') {
+      tube('footwear', [[side*.105,.105,0,.064,.07,thigh+2],[side*.105,.17,0,.069,.067,thigh+1,thigh+2,.5],[side*.105,.32,0,.075,.074,thigh+1],[side*.105,.43,0,.078,.074,thigh+1]])
+      oval('accent',side*.105,.407,.067,.04,.018,.012,thigh+1)
+    }
     if (sabrina) oval('accent',side*.143,1.63,.015,.014,.035,.014,4)
   }
   oval('skin',0,1.664,.119,.023,.041,.034,4)
@@ -84,6 +102,14 @@ export function buildCompanionMesh(slug: 'serendipity' | 'sabrina'): Record<Chan
     oval('hair',.095,1.775,.041,.092,.078,.079,4)
     oval('white',.077,1.799,.09,.026,.065,.034,4)
     oval('white',.058,1.861,.009,.025,.045,.079,4)
+  }
+  if (pieces.headwear === 'beret') {
+    oval('headwear',-.035,1.889,-.012,.179,.057,.15,4,20)
+    oval('headwear',-.035,1.949,-.012,.012,.024,.012,4)
+  } else if (pieces.headwear === 'top-hat') {
+    oval('headwear',0,1.867,-.008,.192,.021,.176,4,20)
+    tube('headwear', [[0,1.86,-.008,.122,.116,4],[0,1.96,-.008,.118,.112,4],[0,2.02,-.008,.134,.126,4],[0,2.03,-.008,.001,.001,4]],20)
+    tube('accent', [[0,1.879,-.008,.125,.119,4],[0,1.91,-.008,.123,.117,4]],20)
   }
   // Collar trim and a small character-specific pendant.
   oval('accent',0,1.435,.102,.041,.061,.019,2)
