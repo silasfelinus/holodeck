@@ -1,10 +1,10 @@
-// The Infinite Gallery's desktop panel (t-032 Phase 1): the whole screen
-// engine on the flat page. Screen counts and shapes, the Wall of Wonders
-// settings, groups and their programs (folders, timing, sync, audio), the
+// The Infinite Gallery's desktop panel (t-032): the whole screen engine on
+// the flat page. Layout and environment, screen counts and shapes, the Wall of
+// Wonders and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
 // video budget, saved walls and the live diagnostics. The headset uses the
 // lectern board in the gallery until the gallery tablet (roadmap Phase 4).
-import { defaultGalleryConfig, ASPECTS, GALLERY_TIERS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, parseScreenId } from '../../../packages/gallery-core/screens'
-import type { Aspect, GalleryConfig, GalleryGroup, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
+import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, parseScreenId, withLayout } from '../../../packages/gallery-core/screens'
+import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
 import type { GalleryRoom } from './galleryRoom'
 import type { FolderChoice, GalleryMedia, LibraryChoice } from './galleryMedia'
@@ -13,6 +13,10 @@ const WALL_FIELDS: { key: keyof WallSettings; label: string; step: number }[] = 
   { key: 'rows', label: 'Rows', step: 1 }, { key: 'columns', label: 'Columns', step: 1 }, { key: 'cell', label: 'Cell width (m)', step: 0.1 },
   { key: 'spacing', label: 'Spacing (m)', step: 0.02 }, { key: 'curvature', label: 'Curvature (0 flat, 1 round you)', step: 0.05 },
   { key: 'distance', label: 'Viewing distance (m)', step: 0.5 }, { key: 'elevation', label: 'Lowest edge (m)', step: 0.05 },
+]
+const DREAM_FIELDS: { key: 'distance' | 'scale' | 'density'; label: string; step: number }[] = [
+  { key: 'distance', label: 'Distance (m)', step: 0.5 }, { key: 'scale', label: 'Screen size (1 is normal)', step: 0.1 },
+  { key: 'density', label: 'Density (0 spread out, 1 close together)', step: 0.1 },
 ]
 const PROGRAMS: { kind: GalleryProgram['kind']; label: string }[] = [
   { kind: 'pattern', label: 'Test pattern' }, { kind: 'slideshow', label: 'Slideshow' }, { kind: 'videos', label: 'Random videos' }, { kind: 'off', label: 'Off' },
@@ -47,8 +51,31 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const applyFleet = el('button', { type: 'button', id: 'gallery-apply-fleet', textContent: 'Apply screens' })
   fleet.append(applyFleet)
 
+  // Where the gallery is: both apply as soon as they are chosen.
+  const layout = el('select', { id: 'gallery-layout' }), environment = el('select', { id: 'gallery-environment' })
+  for (const l of GALLERY_LAYOUTS) layout.add(new Option(LAYOUT_LABELS[l], l))
+  for (const e of GALLERY_ENVIRONMENTS) environment.add(new Option(ENVIRONMENT_LABELS[e], e))
+  const effects = el('input', { type: 'checkbox', id: 'gallery-effects' })
+  const place = el('fieldset', {}, el('legend', { textContent: 'Layout and surroundings' }), labelled('Layout', layout), labelled('Around you', environment), labelled('Moving scenery', effects))
+
+  const arrangement = el('select', { id: 'gallery-arrangement' })
+  for (const a of ARRANGEMENTS) arrangement.add(new Option(ARRANGEMENT_LABELS[a], a))
+  const dreamInputs = new Map<typeof DREAM_FIELDS[number]['key'], HTMLInputElement>()
+  const dream = el('fieldset', { id: 'gallery-dream' }, el('legend', { textContent: 'Floating Dreamscape' }), labelled('Arrangement', arrangement))
+  for (const f of DREAM_FIELDS) {
+    const [min, max] = DREAMSCAPE_LIMITS[f.key]
+    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(f.step), id: 'gallery-dream-' + f.key })
+    dreamInputs.set(f.key, input)
+    dream.append(labelled(f.label, input))
+  }
+  const applyDream = el('button', { type: 'button', id: 'gallery-apply-dream', textContent: 'Apply arrangement' })
+  const flight = el('input', { type: 'checkbox', id: 'gallery-flight' })
+  const spot = el('button', { type: 'button', id: 'gallery-spot', textContent: 'Next spot' })
+  dream.append(applyDream, labelled('Flight', flight), spot,
+    el('p', { className: 'hint', textContent: 'There is no floor. Click a floating light to stand there, or switch on Flight and use W A S D to fly where you look.' }))
+
   const wallInputs = new Map<keyof WallSettings, HTMLInputElement>()
-  const wall = el('fieldset', {}, el('legend', { textContent: 'Wall of Wonders' }))
+  const wall = el('fieldset', { id: 'gallery-wall' }, el('legend', { textContent: 'Wall of Wonders' }))
   for (const f of WALL_FIELDS) {
     const [min, max] = WALL_LIMITS[f.key]
     const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(f.step), id: 'gallery-wall-' + f.key })
@@ -103,7 +130,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const saved = el('fieldset', {}, el('legend', { textContent: 'Saved walls' }), el('div', { className: 'gallery-row' }, saveName, save),
     el('div', { className: 'gallery-row' }, savedSelect, load, remove), reset, savedStatus)
 
-  root.append(status, travel, diagnostics, fleet, wall, groups, perf, saved)
+  root.append(status, travel, diagnostics, place, fleet, wall, dream, groups, perf, saved)
 
   // Fields edited since the last Apply keep what was typed until it is applied or the panel reopens.
   const dirty = new Set<EventTarget>()
@@ -129,6 +156,13 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
       if (!keep(aspect)) aspect.value = c.tiers[tier].aspect
     }
     for (const [key, input] of wallInputs) if (!keep(input)) input.value = String(c.wall[key])
+    for (const [key, input] of dreamInputs) if (!keep(input)) input.value = String(c.dreamscape[key])
+    layout.value = c.layout; environment.value = c.environment; effects.checked = c.effects
+    arrangement.value = c.dreamscape.arrangement; flight.checked = c.dreamscape.flight
+    // Only the chosen layout's own settings.
+    wall.hidden = c.layout !== 'wall-of-wonders'; dream.hidden = c.layout !== 'floating-dreamscape'
+    // The Dreamscape has nothing to float in without an environment.
+    for (const option of environment.options) option.disabled = option.value === 'void' && c.layout === 'floating-dreamscape'
     if (selected >= c.groups.length) selected = Math.max(0, c.groups.length - 1)
     groupSelect.replaceChildren(...c.groups.map((g, i) => new Option(g.name, String(i))))
     groupSelect.value = String(selected)
@@ -161,9 +195,9 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   function drawDiagnostics() {
     const d = room.diagnostics
-    diagnostics.textContent = d.placed + ' of ' + d.screens + ' screens placed' + (d.unplaced ? ' (' + d.unplaced + ' have no room: add rows or columns)' : '') +
+    diagnostics.textContent = d.placed + ' of ' + d.screens + ' screens placed' + (d.unplaced ? ' (' + d.unplaced + ' have no room: ' + (room.dreaming ? 'use fewer or smaller screens' : 'add rows or columns') + ')' : '') +
       ' · ' + d.videoCapable + ' video-first · videos ' + d.videosLive + ' live of ' + d.videosRequested + ' wanted, budget ' + room.config.performance.maxVideos +
-      ' · textures about ' + d.textureMB + ' MB · ' + d.fps + ' fps · ' + d.columns + ' columns, ' + d.sweep + '° sweep'
+      ' · textures about ' + d.textureMB + ' MB · ' + d.fps + ' fps · ' + d.note
   }
   function drawFolders() {
     folderList.replaceChildren(...editFolders.map((f, i) => {
@@ -216,6 +250,17 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     for (const [key, input] of wallInputs) c.wall[key] = Number(input.value)
     apply(c, 'Wall updated')
   })
+  layout.addEventListener('change', () => { const l = layout.value as GalleryLayout; apply(withLayout(current(), l), LAYOUT_LABELS[l]) })
+  environment.addEventListener('change', () => { const c = current(); c.environment = environment.value as GalleryEnvironment; apply(c, ENVIRONMENT_LABELS[c.environment]) })
+  effects.addEventListener('change', () => { const c = current(); c.effects = effects.checked; apply(c, effects.checked ? 'The scenery moves' : 'The scenery holds still') })
+  arrangement.addEventListener('change', () => { const c = current(); c.dreamscape.arrangement = arrangement.value as Arrangement; apply(c, ARRANGEMENT_LABELS[c.dreamscape.arrangement]) })
+  applyDream.addEventListener('click', () => {
+    const c = current()
+    for (const [key, input] of dreamInputs) c.dreamscape[key] = Number(input.value)
+    apply(c, 'Arrangement updated')
+  })
+  flight.addEventListener('change', () => { const c = current(); c.dreamscape.flight = flight.checked; apply(c, flight.checked ? 'Flight on: W A S D flies where you look' : 'Flight off') })
+  spot.addEventListener('click', () => room.nextPerch())
   applyGroup.addEventListener('click', () => {
     const c = current(), g = c.groups[selected]
     if (!g) return

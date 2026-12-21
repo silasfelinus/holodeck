@@ -83,12 +83,13 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
+import { applyGalleryLighting } from './galleryEnvironment'
 import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
 import type { BandTip } from './bandRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN } from './launchHubLayout'
-import { GALLERY_ARRIVAL, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
@@ -460,6 +461,9 @@ export async function start(onFirstFrame: () => void) {
     // sky at the doorway (t-105); the flat colours below show when the sky is off.
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
+    // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
+    roomSky.cover(zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void')
+    ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
       scene.clearColor = new Color4(bg.r, bg.g, bg.b, 1)
@@ -472,6 +476,8 @@ export async function start(onFirstFrame: () => void) {
       // A deep stage blue.
       scene.clearColor = new Color4(0.02, 0.035, 0.1, 1)
       ambient.intensity = 0.9
+    } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
+      // One of the gallery's environments: its light is set.
     } else if (zone === 'infinite-gallery') {
       // The void around the Wall of Wonders: the screens are the light.
       scene.clearColor = new Color4(0.008, 0.01, 0.028, 1)
@@ -664,15 +670,27 @@ export async function start(onFirstFrame: () => void) {
   }, 500)
   // The Infinite Gallery (t-032): its own destination, reached from the dock, the tablet and its lectern.
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
-  const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, () => leaveGallery())
+  const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
+    leave: () => leaveGallery(),
+    stand: (to, target, floor) => standAt(to, target, floor),
+    // The Floating Dreamscape swaps the gallery's floor for a few rings of light; a headset's teleport follows.
+    surfaces: (before, after) => {
+      for (const mesh of before) { teleportSurfaces?.removeFloorMesh(mesh); const i = floors.indexOf(mesh as (typeof floors)[number]); if (i >= 0) floors.splice(i, 1) }
+      for (const mesh of after) { teleportSurfaces?.addFloorMesh(mesh); if (!floors.includes(mesh as (typeof floors)[number])) floors.push(mesh as (typeof floors)[number]) }
+    },
+    look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
+  })
   floors.push(galleryRoom.floor)
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive) galleryRoom.hold(camera.position, false) })
+  /** The headset's teleport, once VR is ready. */
+  let teleportSurfaces: { addFloorMesh(mesh: AbstractMesh): void; removeFloorMesh(mesh: AbstractMesh): void } | undefined
   // Mature-media changes (also every library load elsewhere): the gallery asks again only while someone is in it.
   maturity.subscribe(() => { galleryMedia.forgetPools(); if (galleryRoom.inside) { galleryMedia.clearImages(); galleryRoom.refreshMedia() } })
   // Set once a VR session can start: the same position write a controller teleport makes, keeping the headset's height.
-  let xrMove: ((to: Vector3) => void) | undefined
-  function standAt(to: [number, number, number], target: [number, number, number]) {
+  let xrMove: ((to: Vector3, floor: number) => void) | undefined
+  function standAt(to: [number, number, number], target: [number, number, number], floor = 0) {
     if (cubeArena.active) return
-    if (immersive) { xrMove?.(new Vector3(...to)); return }
+    if (immersive) { xrMove?.(new Vector3(...to), floor); return }
     heldMove = 0
     camera.cameraDirection.set(0, 0, 0)
     camera.cameraRotation.set(0, 0)
@@ -682,7 +700,7 @@ export async function start(onFirstFrame: () => void) {
     camera.position.set(...to)
     camera.setTarget(new Vector3(...target))
   }
-  function goGallery() { standAt(GALLERY_ARRIVAL.position, GALLERY_ARRIVAL.target); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
+  function goGallery() { const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
   function leaveGallery() { standAt(HUB_SPAWN.position, HUB_SPAWN.target) }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, goGallery, leaveGallery)
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
@@ -1356,7 +1374,7 @@ export async function start(onFirstFrame: () => void) {
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
-    galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps())
+    galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
     skyPulse.update(engine.getDeltaTime())
@@ -1435,6 +1453,9 @@ export async function start(onFirstFrame: () => void) {
       ...(teleportSide ? { teleportationOptions: { forceHandedness: teleportSide } } : {}),
     })
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
+    teleportSurfaces = xr.teleportation
+    // A move to another height waits for the next tracked frame, where the headset's own height can be read.
+    let floorPending: number | undefined
     const gloves = attachControllerHands(scene, xr, canvas)
     xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
     toolkit.connectEquipmentGloves(gloves.setPalette)
@@ -1495,6 +1516,11 @@ export async function start(onFirstFrame: () => void) {
         voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
       })
+      const floorFrame = manager.onXRFrameObservable.add(() => {
+        if (floorPending === undefined) return
+        const height = xr.baseExperience.camera.realWorldHeight
+        if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
+      })
       const walkFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys) return
         const source = Array.from(session.inputSources).find(input =>
@@ -1503,6 +1529,10 @@ export async function start(onFirstFrame: () => void) {
         if (!pad || pad.axes.length < 4) return
         const head = xr.baseExperience.camera
         head.getDirectionToRef(AHEAD, heading)
+        // The Floating Dreamscape has no floor to walk on: the stick flies if that is switched on, and otherwise does nothing.
+        const movement = zone === 'infinite-gallery' ? galleryRoom.movement : 'walk'
+        if (movement === 'still') return
+        if (movement === 'fly') { galleryRoom.fly(head.position, { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }, heading, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000); return }
         const step = walkStep({ x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }, [heading.x, heading.z],
           WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
         if (!step.x && !step.z) return
@@ -1663,6 +1693,8 @@ export async function start(onFirstFrame: () => void) {
       })
       session.addEventListener('end', () => {
         manager.onXRFrameObservable.remove(voiceFrame)
+        manager.onXRFrameObservable.remove(floorFrame)
+        floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
@@ -1706,10 +1738,11 @@ export async function start(onFirstFrame: () => void) {
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }
-    xrMove = to => {
+    xrMove = (to, floor) => {
       if (xr.baseExperience.state !== WebXRState.IN_XR) return
       xr.baseExperience.camera.position.x = to.x
       xr.baseExperience.camera.position.z = to.z
+      floorPending = floor
     }
     finishXRForSorter = async () => {
       if (xr.baseExperience.state === WebXRState.NOT_IN_XR) return true

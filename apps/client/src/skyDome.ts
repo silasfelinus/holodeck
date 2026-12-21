@@ -17,7 +17,7 @@ const SEGMENTS = 48
 const RADIUS = 900
 
 /** u is longitude 0..1, v is latitude 0 (straight down) .. 1 (straight up): the mapping skyShader expects. */
-function domeData() {
+export function domeData(radius = RADIUS) {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = []
   for (let ring = 0; ring <= RINGS; ring++) {
     const v = ring / RINGS
@@ -25,7 +25,7 @@ function domeData() {
     for (let segment = 0; segment <= SEGMENTS; segment++) {
       const u = segment / SEGMENTS
       const lon = u * Math.PI * 2
-      positions.push(RADIUS * Math.cos(lat) * Math.cos(lon), RADIUS * Math.sin(lat), RADIUS * Math.cos(lat) * Math.sin(lon))
+      positions.push(radius * Math.cos(lat) * Math.cos(lon), radius * Math.sin(lat), radius * Math.cos(lat) * Math.sin(lon))
       uvs.push(u, v)
     }
   }
