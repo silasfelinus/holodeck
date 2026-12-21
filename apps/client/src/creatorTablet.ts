@@ -24,7 +24,7 @@ import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@baby
 import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, clipboardActionAt, CLIPBOARD_LIMIT, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE } from './toolkitState'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
-import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -182,6 +182,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     canvas.dataset.xrFitHands = fitLabel(fit.hands)
     canvas.dataset.xrFitTablet = fitLabel(fit.tablet)
     canvas.dataset.xrWalk = fit.walk + '/' + fit.speed
+    canvas.dataset.xrHandSize = String(fit.handSize)
     walkStick.textContent = 'Walk stick: ' + fit.walk
     walkSpeed.textContent = 'Walk speed: ' + fit.speed
     walkSpeed.disabled = fit.walk === 'off'
@@ -633,8 +634,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
           FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
         })
-        button(fit.walk === 'off' ? 'Walk stick: off' : 'Walk stick: ' + fit.walk, 32, 384, 344, 50, fit.walk !== 'off')
-        button('Walk speed: ' + fit.speed, 392, 384, 344, 50, false, fit.walk === 'off')
+        button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 230, 50, fit.walk !== 'off')
+        button('Speed: ' + fit.speed, 272, 384, 230, 50, false, fit.walk === 'off')
+        button('Hand size: ' + fit.handSize + '%', 512, 384, 224, 50)
         context.fillStyle = '#a6c5d8'
         context.font = '22px sans-serif'
         context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
@@ -1300,6 +1302,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           else if (action === 'fit-hands' || action === 'fit-tablet') fitTarget = action === 'fit-hands' ? 'hands' : 'tablet'
           else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
           else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
+          else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
           else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
           // A turned tablet re-reports whether it still faces the viewer.
           facingChecked = false

@@ -103,7 +103,7 @@ export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
 export type FitTurnAction = `fit-${FitAxis}-${'m' | 'p'}${5 | 15}`
-export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | FitTurnAction
+export type FitTabletAction = 'fit-hands' | 'fit-tablet' | 'fit-reset' | 'walk-stick' | 'walk-speed' | 'hand-size' | FitTurnAction
 export const FIT_ROW_Y = (row: number) => 214 + row * 54
 export const FIT_STEP_X = (index: number) => 212 + index * 134
 export const FIT_STEP_WIDTH = 122
@@ -117,7 +117,7 @@ export function fitTurn(action: unknown): { axis: FitAxis; degrees: FitStep } | 
   return { axis: match[1] as FitAxis, degrees: (Number(match[3]) * (match[2] === 'm' ? -1 : 1)) as FitStep }
 }
 export function isFitTabletAction(action: unknown): action is FitTabletAction {
-  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || !!fitTurn(action)
+  return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || !!fitTurn(action)
 }
 // Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
 // play/pause and next for private media. Right B stays hold-to-talk.
@@ -464,8 +464,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(566, 158, 170, 46)) return 'comfort'
     for (const [row, axis] of FIT_AXES.entries()) for (const [index, step] of FIT_STEPS.entries())
       if (inside(FIT_STEP_X(index), FIT_ROW_Y(row), FIT_STEP_WIDTH, 46)) return fitTurnAction(axis, step)
-    if (inside(32, 384, 344, 50)) return 'walk-stick'
-    if (inside(392, 384, 344, 50)) return 'walk-speed'
+    if (inside(32, 384, 230, 50)) return 'walk-stick'
+    if (inside(272, 384, 230, 50)) return 'walk-speed'
+    if (inside(512, 384, 224, 50)) return 'hand-size'
     return null
   }
   if (page === 'comfort') {

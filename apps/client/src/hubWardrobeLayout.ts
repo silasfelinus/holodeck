@@ -39,3 +39,65 @@ export function mirrorRefresh(head: Vec3, forward: Vec3, face = WARDROBE_MIRROR.
   if (facing < .1) return 0
   return distance < 3.5 ? 1 : 3
 }
+
+/**
+ * How much bigger you look in the dressing mirror (owner direction
+ * 2026-12-21: some magnification, not a lot). Things in the glass grow
+ * around the point straight ahead of your eyes, like a gentle make-up mirror.
+ */
+export const MIRROR_MAGNIFY = 1.25
+
+/**
+ * The reflected world's sideways stretch about the line from your eye
+ * straight into the glass: x and y (the glass's own directions) grow by
+ * `amount` around the eye, depth stays. A row-major Babylon matrix (row
+ * vectors), applied before the reflection's view. Because it is fixed to that
+ * line and not to where you look, turning your head does not slide the image.
+ */
+export function magnifyMatrix(eyeX: number, eyeY: number, amount = MIRROR_MAGNIFY): number[] {
+  return [
+    amount, 0, 0, 0,
+    0, amount, 0, 0,
+    0, 0, 1, 0,
+    eyeX * (1 - amount), eyeY * (1 - amount), 0, 1,
+  ]
+}
+
+/**
+ * How often the reflection texture redraws, counted the way Babylon counts:
+ * once per eye. Up close each eye draws its own reflection every frame, so
+ * both eyes agree. Further off it redraws every third frame from the same eye
+ * each time; never every third eye, which alternated left and right pictures
+ * and made the glass shimmer.
+ */
+export function mirrorRenderRate(frames: number, cameras: number) {
+  if (frames <= 0) return 0
+  if (frames === 1) return 1
+  return frames * Math.max(1, Math.round(cameras))
+}
+
+export type Follow = { yaw: number; scale: number }
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+/**
+ * Your reflected body, steadied: it still stands under your head with its
+ * eyes at yours, but its size settles slowly (leaning in or nodding no longer
+ * makes it grow and shrink) and the body turns after the head the way a
+ * person's does, the head bone taking up the difference (up to a neck's
+ * worth). `previous` is the last frame's result, or null to start fresh.
+ */
+export function followViewer(previous: Follow | null, head: Vec3, forward: Vec3, modelEyes: number, seconds: number, eyeForward = .11) {
+  const target = bodyForViewer(head, forward, modelEyes, eyeForward)
+  const dt = Math.max(0, Math.min(Number.isFinite(seconds) ? seconds : 0, .25))
+  const flat = Math.hypot(forward[0], forward[2])
+  let yaw = previous?.yaw ?? target.yaw, scale = previous?.scale ?? target.scale
+  // Looking nearly straight up or down has no bearing: keep the body's.
+  if (flat > .15) yaw = wrapAngle(yaw + wrapAngle(target.yaw - yaw) * (1 - Math.exp(-dt / .45)))
+  scale += (target.scale - scale) * (1 - Math.exp(-dt / 2.5))
+  let headYaw = flat > .15 ? wrapAngle(target.yaw - yaw) : 0
+  if (Math.abs(headYaw) > .9) { yaw = wrapAngle(yaw + headYaw - Math.sign(headYaw) * .9); headYaw = Math.sign(headYaw) * .9 }
+  const ahead = eyeForward * scale
+  return {
+    position: [head[0] - Math.sin(target.yaw) * ahead, head[1] - modelEyes * scale, head[2] - Math.cos(target.yaw) * ahead] as [number, number, number],
+    yaw, headYaw, pitch: target.pitch, scale,
+  }
+}

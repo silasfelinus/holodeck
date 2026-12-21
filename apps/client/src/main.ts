@@ -68,7 +68,8 @@ import { editMediaSearch, pulseToolkitFeedback, quickMediaPresses } from './tool
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
-import { slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import { DEFAULT_FIT, fitQuaternion, slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
+import { reachArms } from './rigReach'
 import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
@@ -362,7 +363,22 @@ export async function start(onFirstFrame: () => void) {
       }
       apply(avatar.left, avatar.target.left)
       apply(avatar.right, avatar.target.right)
+      // Their rig's arms reach for their tracked hands instead of hanging at its sides.
+      if (avatar.rig) reachArms(avatar.rig, { left: peerWrist(avatar.left, true), right: peerWrist(avatar.right, false) })
     }
+  }
+  // Where a remote player's glove wrist is: their controller pose, back along
+  // the glove as it is turned on a held controller by default.
+  const peerFit = { left: Quaternion.FromArray(fitQuaternion(DEFAULT_FIT.hands, true)), right: Quaternion.FromArray(fitQuaternion(DEFAULT_FIT.hands)) }
+  const peerWrists = new WeakMap<object, Vector3>()
+  function peerWrist(hand: Avatar['left'], left: boolean) {
+    if (!hand.isEnabled() || !hand.rotationQuaternion) return null
+    const wrist = peerWrists.get(hand) ?? new Vector3()
+    peerWrists.set(hand, wrist)
+    wrist.set(0, 0, -.045 * DEFAULT_FIT.handSize / 100)
+    wrist.applyRotationQuaternionInPlace(left ? peerFit.left : peerFit.right)
+    wrist.applyRotationQuaternionInPlace(hand.rotationQuaternion)
+    return wrist.addInPlace(hand.position)
   }
   const toPose = (p: Vector3, q: Quaternion): Pose => ({
     position: [p.x, p.y, -p.z],
@@ -1361,8 +1377,11 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     const gloves = attachControllerHands(scene, xr, canvas)
     toolkit.connectEquipmentGloves(gloves.setPalette)
+    // Your reflection's arms reach for your own gloves.
+    dressingMirror.reachFor(() => gloves.wrists())
     toolkit.connectFit(value => {
       gloves.setFit(value.hands)
+      gloves.setSize(value.handSize)
       walking = value
       const side = teleportHand(value.walk)
       if (side === teleportSide) return
