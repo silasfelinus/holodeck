@@ -1590,8 +1590,6 @@ export async function start(onFirstFrame: () => void) {
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
         const side = event.inputSource.handedness
         if (!controller || (side !== 'left' && side !== 'right') || tablet.holding(controller)) return
-        // The right trigger is the sax's breath while it is in hand.
-        if (side === 'right' && bandRoom.leadActive) return
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
@@ -1624,6 +1622,9 @@ export async function start(onFirstFrame: () => void) {
           bandRoom.touch(tips)
         }
         const lead = inStage && bandRoom.leadActive
+        // The held sax or accordion rides on the right controller.
+        const rightController = xr.input.controllers.find(input => input.inputSource.handedness === 'right' && input.inputSource.targetRayMode === 'tracked-pointer')
+        bandRoom.holdIn(lead ? rightController?.grip ?? rightController?.pointer ?? null : null)
         if (lead !== bandTeleportParked) {
           bandTeleportParked = lead
           try {

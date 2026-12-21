@@ -79,7 +79,7 @@ test('every tab fits the screen, buttons never overlap, and every button does so
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
       assert.ok(!overlap, tab + ': ' + a.id + ' overlaps ' + b.id)
     }
-    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename|mic-toggle|loop-rec|loop-cancel|trainer-[a-z]+|songs?-[a-z-]+):?/
+    const ui = /^(tab|play|stop|metronome|open|select|drum-view|audition|rename|mic-toggle|loop-rec|loop-cancel|trainer-[a-z]+|songs?-[a-z-]+|put-down|pick-up):?/
     for (const b of layout.buttons) {
       // The option already chosen is lit and pressing it again changes nothing.
       if (ui.test(b.id) || b.disabled || (b.active && b.style !== 'cell')) continue
