@@ -119,9 +119,9 @@ export default defineConfig({
           })
         },
       },
-      // The recordings made for Triangle Hero: Nam Edition. They are kept with
+      // The orchestra and the voices of Triangle Hero: Nam Edition. They are kept with
       // Kind Robots' other audio: on its media share, or as delivered with the app.
-      '^/kr-sound/(share|app)/[a-z]+-[0-9a-f]{8}\\.mp3$': {
+      '^/kr-sound/(share|app)/(voices/)?[a-z0-9-]+-[0-9a-f]{8}\\.mp3$': {
         target: KR_ORIGIN,
         changeOrigin: true,
         secure: true,

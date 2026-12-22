@@ -18,6 +18,7 @@ import { NightOrchestra, soundFrom } from '../../../packages/hero/nam/recordings
 import { NightShow } from '../../../packages/hero/nam/show.ts'
 import type { PopTone, StrikeLook } from '../../../packages/hero/nam/show.ts'
 import { NamSynth } from '../../../packages/hero/nam/sound.ts'
+import { NightVoices, VOICE_LEVEL, VOICE_RATE, speakerOf, speakerPan } from '../../../packages/hero/nam/voices.ts'
 import { nightReview } from '../../../packages/hero/nam/words.ts'
 import { TRIANGLE_AT, TRIANGLE_BARS, nearestBar, triangleStrike } from './heroStageLayout.ts'
 import { MOVE_WORDS, NIGHT_BOARDS, VOLLEY_SECONDS, flight, headPose, triangleAt, volley, waterLevel } from './heroNightLayout.ts'
@@ -50,6 +51,7 @@ const POOL = 14
 const ROUNDS = 4
 const WARN = 1.6
 const SEATING = 9000
+const loadSound = soundFrom(['/kr-sound/share/', '/kr-sound/app/'])
 const DISPLAY = 'Georgia, "Times New Roman", serif'
 const FLAT_KEYS: Record<string, BodyMove> = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'duck', ArrowDown: 'duck' }
 const FLAT_STRIKES: Record<string, number> = { KeyJ: 0, KeyK: 1, KeyL: 2, Space: 1 }
@@ -76,6 +78,8 @@ export class HeroNight {
   private synth: NamSynth | null = null
   private clock: StageClock | null = null
   private orchestra: NightOrchestra | null = null
+  private readonly voices = new NightVoices(loadSound)
+  private visits = -1
   /** Set while the first recording is being unpacked; after this moment the synthesizer goes on instead. */
   private seatedBy = 0
   private work: Iterator<number>[] = []
@@ -208,7 +212,7 @@ export class HeroNight {
     this.synth.setLevels(0.75, 1, 0.7)
     this.clock = new LightClock(context, this.synth)
     this.work = [this.world.prepare(), this.synth.prepareNight()]
-    const orchestra = this.orchestra = new NightOrchestra(context, soundFrom(['/kr-sound/share/', '/kr-sound/app/']))
+    const orchestra = this.orchestra = new NightOrchestra(context, loadSound)
     this.seat()
     void orchestra.gather(MOVEMENTS.map(movement => movement.id))
   }
@@ -220,10 +224,11 @@ export class HeroNight {
     void this.orchestra!.prepare(first).then(() => { this.seatedBy = 0 })
   }
   /** Gets the night ready while the player is still choosing. */
-  prepare() { this.wake(); this.hooks.picture('act-1') }
+  prepare() { this.wake(); this.hooks.picture('act-1'); void this.voices.prepare(this.visits + 1) }
   get preparing() { return this.work.length > 0 }
 
   start(level: HeroLevel, gentle: boolean) {
+    void this.voices.prepare(++this.visits)
     const again = !!this.synth
     this.wake()
     if (again) this.seat()
@@ -302,8 +307,11 @@ export class HeroNight {
     this.world.show('hall')
   }
 
-  // ---- Sully ----
+  // ---- Voices ----
   private speak(line: FriendLine): number {
+    const who = speakerOf(line.id), take = this.voices.find(line.id)
+    if (take) return this.synth!.speak(take, VOICE_RATE, line.level * VOICE_LEVEL, speakerPan(who))
+    // A recording that never came is read by the device, under its caption.
     const seconds = spokenSeconds(line.text, line.speed)
     if (typeof speechSynthesis === 'undefined') return seconds
     // Only a voice that lives on the device: nothing is sent anywhere to be spoken.
@@ -314,7 +322,7 @@ export class HeroNight {
     words.voice = voices.find(voice => /guy|davis|andrew|\bmale|daniel|fred|aaron/i.test(voice.name)) ?? voices[0]!
     words.volume = Math.min(1, line.level * (1 - 0.45 * line.hush))
     words.rate = line.speed * 1.05
-    words.pitch = 0.8
+    words.pitch = { sully: 0.85, herman: 0.7, announcer: 0.5 }[who]
     this.synth!.duckMusic(true)
     words.onend = words.onerror = () => this.synth?.duckMusic(false)
     speechSynthesis.speak(words)
