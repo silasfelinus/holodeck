@@ -181,18 +181,23 @@ and never stored.
   the tablet comes up on its controls, whether or not it was in hand.
 - **Headset, the gallery tablet** (`galleryTablet.ts`, drawn by
   `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
-  the gallery, and **Gallery ▸** in its header is there on every other page.
-  - *Layout and screens*, with *Shapes and spacing*: everything the panel has.
-  - *Surroundings*: the environment and its moving scenery.
-  - *Folders and groups*: each group's program, folders, timing, together or not,
-    sound, volume, pause, next, reshuffle, rename and remove.
-  - *Pick a screen*: a map of the wall as seen from the viewing spot. A screen's own
-    page has its program, folders, timing, keep, next, sound, volume, group,
-    size and shape. *Put in a group* also makes a new one.
-  - *Playback and sound*: all groups at once.
-  - *Performance*: frame rate, screens, videos, picture memory and the video
-    budget. The full panel and the benchmarks are Phase 5.
-  - *Saved setups*: open, undo, save, save as (typed on the tablet), rename, delete.
+  the gallery. Four pages, by owner direction (2026-12-21, after a first version had
+  fifteen), with the tablet's whole face to themselves; **Main tablet ▸** leads to
+  everything else, and **Gallery ▸** in the header there leads back.
+  - *Home*: layout, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
+    next, sound, saved setups and the way back to the hub.
+  - *What plays*: for the screen pointed at, the screens of its size (or its custom
+    group), or every screen. Slideshow, videos or off, folders, how often pictures
+    change, next and sound; for one screen also keep this one, size and *Play what the
+    others do*. A screen set on its own keeps its choice when the rest change, until
+    *Include* brings it back.
+  - *Folders*: browse and add, subfolders always included.
+  - *Saved setups*: one press opens, undo, save, save as new (it names itself after
+    the first folder it shows, or the layout), delete with a second press.
+  - Only in the desktop panel: counts and shapes by size, wall spacing, custom groups,
+    exact slideshow times, together or independent, volume, subfolders left out,
+    the video budget, diagnostics, and typing or changing a setup's name. The full
+    performance panel is Phase 5.
 - **Headset, the lectern board** at the viewing spot: 16 / 36 / 64 / 100 screens,
   sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings,
   motion, saved walls, back to the hub; flatter or curvier on the wall;

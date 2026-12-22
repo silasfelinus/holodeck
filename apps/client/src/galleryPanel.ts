@@ -2,7 +2,7 @@
 // the flat page. Layout and environment, screen counts and shapes, the Wall of
 // Wonders and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
 // one screen at a time, the video budget, saved setups and the live diagnostics.
-// The headset has the same controls on the gallery tablet (galleryTablet.ts).
+// The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
 import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, parseScreenId, withLayout } from '../../../packages/gallery-core/screens'
 import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
 import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
