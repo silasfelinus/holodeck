@@ -5,7 +5,6 @@
 //
 // Owner direction 2026-12-21: "they don't need to show the image files in the
 // folders, just one link for each asset, mostly image".
-import { extname } from 'node:path'
 import { modelLibrary } from './category.ts'
 
 export type GalleryKind = 'audio' | 'video' | 'image' | 'model' | 'document'
@@ -31,10 +30,14 @@ type Source<I> = { items: I[]; folders: GalleryFolder[]; posters: boolean; layou
   /** A folder's own cover picture, such as an album's cover.jpg. */
   cover?: (folderId: string) => string | undefined }
 
+// The page type-checks against this file too, so it stays free of Node.
+const extname = (name: string) => { const at = name.lastIndexOf('.'); return at > 0 ? name.slice(at) : '' }
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const stemOf = (name: string) => name.slice(0, name.length - extname(name).length)
 const plain = (text: string) => text.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
 const FORMAT_ORDER = ['.glb', '.gltf', '.fbx', '.obj', '.stl']
+/** Lists this long get a strip of letters to jump by. */
+export const LONG_LIST = 60
 const GENERIC = /^(?:model|scene|mesh|asset|untitled|source|index|output|object|export|root)[-_ ]?\d*$/i
 const LOD = /[-_. ]lod[-_ ]?\d+$/i
 const texture = /(?:^|[-_. ])(?:diff(?:use)?|albedo|base[-_ ]?colou?r|colou?r|nor(?:mal)?|nrm|rough(?:ness)?|metal(?:lic|ness)?|ao|arm|orm|disp(?:lacement)?|height|spec(?:ular)?|gloss(?:iness)?|mask|opacity|alpha|emi(?:t|ssive|ssion)|bump|uvs?|tex(?:ture)?s?)(?:[-_. ]?(?:gl|dx|\d+k?))*$/i
@@ -195,12 +198,12 @@ export class Gallery<I extends GalleryItem> {
     const first = keyed.findIndex(row => row.folder === 1)
     keyed.forEach((row, at) => {
       // The jump strip follows whichever run is long enough to need one.
-      if (first > 60 ? row.folder !== 0 : row.folder === 0 && first >= 0) return
+      if (first >= LONG_LIST ? row.folder !== 0 : row.folder === 0 && first >= 0) return
       const head = row.name.normalize('NFKD').charAt(0).toUpperCase()
       const label = /[A-Z]/.test(head) ? head : '#'
       if (!letters.some(known => known.label === label)) letters.push({ label, at })
     })
-    return { tiles: keyed.map(row => row.tile), letters: letters.length > 3 ? letters : [] }
+    return { tiles: keyed.map(row => row.tile), letters: keyed.length >= LONG_LIST && letters.length > 3 ? letters : [] }
   }
 
   list(id: string): GalleryList<I> {
@@ -233,7 +236,7 @@ export class Gallery<I extends GalleryItem> {
     if (words.length) {
       for (const folder of this.#folders.values()) if (folder.parentId !== null && this.#count(folder.id) > 0 && match(plain(folder.name))) add(this.#tile(folder))
       for (const items of this.#items.values()) for (const item of items)
-        if (match(plain(item.name), item.video?.title, item.metadata?.title, item.metadata?.artist, item.metadata?.album)) add({ type: 'item', item, art: this.itemArt(item) })
+        if (match(plain(stemOf(item.name)), item.video?.title, item.video?.show, item.metadata?.title, item.metadata?.artist, item.metadata?.album)) add({ type: 'item', item, art: this.itemArt(item) })
     }
     const list = this.#arrange(tiles)
     if (this.#lists.size >= 64) this.#lists.delete(this.#lists.keys().next().value!)

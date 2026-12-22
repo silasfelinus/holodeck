@@ -1,7 +1,9 @@
-// Holodeck Media: a visual library browser over the existing authorized
-// catalog (/media/libraries, /folders, /items, /content). Opening an item
-// hands it to SharedMediaPanel's private viewing, which owns playback grants,
-// renewal, cleanup and the in-room cinema screen. No second pipeline.
+// Holodeck Media: the authorized catalog as pictures (owner direction
+// 2026-12-21). It opens on categories, then shows large tiles in a long
+// scrolling gallery that fetches only what is near the view. The page, the
+// tablet and the poster wall are three views of this one browser. Opening an
+// item hands it to SharedMediaPanel's private viewing, which owns playback
+// grants, renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
 import { audioTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
@@ -15,51 +17,49 @@ import type { ModelViewer } from './modelViewer'
 import type { Vector3 } from '@babylonjs/core'
 import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
+import { LibraryFeed } from './libraryFeed'
+import type { FeedPage } from './libraryFeed'
+import { LibraryArt, artRef } from './libraryArt'
+import type { ArtRef } from './libraryArt'
+import { LibraryPage, node } from './libraryPage'
+import type { TileShape } from './libraryGrid'
+import { categoriesOf, categoryPicture } from './libraryCategories'
+import type { CategoryShelf } from './libraryCategories'
+import type { GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
+import { libraryCategory } from '../../../packages/media-catalog/category'
+import type { CategoryId } from '../../../packages/media-catalog/category'
 
-type Kind = 'image' | 'video' | 'audio' | 'model'
+export type Kind = 'image' | 'video' | 'audio' | 'model'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
 // Sonarr-backed ones 'series'; both carry real titles and server posters.
-type Library = { id: string; label: string; kinds: Kind[]; layout?: 'files' | 'films' | 'series'; posters?: boolean }
-type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
-type FolderBatch = { revision: string; nextOffset?: number | null; folders?: Folder[]; items?: Item[] }
+export type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId }
 const GENERAL_MUSIC = 'music'
 const MATURE_MUSIC = 'literotica'
+/** What this client can open; books and comics in one file are for Serendipity's reader. */
+const SHOW = 'image,video,audio,model'
 
 type Music = { title?: string; artist?: string; album?: string }
 const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'
 
-/** A model's picture saved beside it: a small image file, read whole through the same authorized content route. */
-async function savedPicture(access: { origin: string; bearer: string }, library: string, item: string) {
-  try {
-    const res = await fetch(access.origin + '/media/libraries/' + library + '/items/' + item + '/content', {
-      headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
-    if (!res.ok || !(res.headers.get('Content-Type') ?? '').startsWith('image/')) return undefined
-    const blob = await res.blob()
-    return blob.size > 0 && blob.size <= 2 * 1024 * 1024 ? blob : undefined
-  } catch { return undefined }
-}
-
-// `picture`: a 3D model's own picture, an image item beside it (see attachModelPictures in the catalog).
+// `picture`: the picture saved beside an item (see attachModelPictures in the catalog).
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music; picture?: string }
-type Job = { library: string; item: Pick<Item, 'id' | 'bytes'>; img: HTMLImageElement; poster?: 'items' | 'folders' }
 type Crumb = { id: string; name: string }
-// The tablet and the in-room poster wall each page through the same rows.
-// `shelves`: this surface shows the list of libraries (the top level above each library's root).
-type Pager = { page: number; view?: View; shelves?: boolean }
+type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: GalleryArt } | { type: 'item'; item: Item; title?: string; art?: GalleryArt }
+/** One picture tile, the same object on every surface that shows it. */
+export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => void; art?: ArtRef
+  /** The tablet and wall show a model's details first; the page opens it straight away. */
+  select?: () => void; remove?: () => void; progress?: number; resume?: boolean; category?: CategoryId; number?: number }
+/** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
+export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
+  letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
+type Pager = { page: number; view?: View }
 type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
-export type SurfaceRow = LibraryRow & { open: () => void; hue: number; art?: (() => Promise<string | undefined>) & { key?: string }
-  /** The tablet shows a model's details first; other surfaces open it straight away. */
-  select?: () => void }
 export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
-type View = { library: Library; trail: Crumb[]; folders: Folder[]; items: Item[]; query: string; revision?: string } | { recent: true }
+type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
+type View = { at: 'home' } | { at: 'recent' } | { at: 'category'; id: CategoryId } | LibraryView
 
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
-const THUMB_MAX_BYTES = 64 * 1024 * 1024
-const PAGE = 100
-const MAX_ENTRIES = 600
-// A genre shelf lists every film beneath it; Alexandria's largest is a few thousand.
-const MAX_FILMS = 4000
 
 function text(value: unknown, max = 200) { return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined }
 function whole(value: unknown, max: number) { return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= max ? value as number : undefined }
@@ -81,20 +81,12 @@ function cleanVideo(raw: unknown): Video | undefined {
 }
 
 
-function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag)
-  if (className) element.className = className
-  if (text) element.textContent = text
-  return element
-}
-
 export class MediaBrowser {
   private panel: SharedMediaPanel
   private root = document.getElementById('media-browser') as HTMLElement
   private launcher = document.getElementById('media-browser-open') as HTMLButtonElement
   private rail = document.getElementById('media-browser-rail') as HTMLElement
   private crumbs = document.getElementById('media-browser-crumbs') as HTMLElement
-  private grid = document.getElementById('media-browser-grid') as HTMLElement
   private status = document.getElementById('media-browser-status') as HTMLElement
   private search = document.getElementById('media-browser-search') as HTMLInputElement
   private now = document.getElementById('media-browser-now') as HTMLElement
@@ -118,6 +110,7 @@ export class MediaBrowser {
   private stop = document.getElementById('media-browser-stop') as HTMLButtonElement
   private catalog: Library[] = []
   private get libraries() { return this.catalog.filter(row => this.maturity.allows(row.id)) }
+  private get categories() { return categoriesOf(this.libraries) }
   private recentRows() { return this.recent.list().filter(row => this.maturity.allows(row.libraryId)) }
   private get hasMatureMedia() { return this.catalog.some(row => this.maturity.isMature(row.id) && this.maturity.hasLibrary(row.id)) }
   private matureButton = document.querySelector<HTMLButtonElement>('#media-mature-toggle')!
@@ -128,30 +121,31 @@ export class MediaBrowser {
   private pendingLibrary?: string
   private view?: View
   private epoch = 0
-  private folderLoad?: AbortController
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
   private names = new Map<string, string>()
   private videos = new Map<string, Video>()
   private music = new Map<string, Music>()
-  private thumbs = new Map<string, string>()
-  private thumbQueue: Job[] = []
-  private thumbActive = 0
-  private observer?: IntersectionObserver
+  private covers = new Map<string, { art?: ArtRef; count?: number } | 'asked'>()
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
   private tabletPager: Pager = { page: 0 }
   private wallPager: Pager = { page: 0 }
   private tabletTried = false
-  private rowsCache?: { view: View; rows: SurfaceRow[] }
-  // The 3D model chosen on the tablet, and pictures the tablet has asked for.
-  private chosen?: { library: string; item: Item; label: string; folder: string; status: string }
-  private asked = new Set<string>()
+  private sourceCache?: { view: View; version: number; source: TileSource }
+  private version = 0
+  private pictures: LibraryArt
+  private page: LibraryPage
+  // The 3D model chosen on the tablet.
+  private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef }
   private drawing = new Set<string>()
   private modelSpot?: () => Vector3 | undefined
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
+    this.pictures = new LibraryArt(() => panel.catalogAccess(), library => maturity.allows(library), (access, ref) =>
+      ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
+    this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.pictures)
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
     this.pinButton.addEventListener('click', () => maturity.manage('flat'))
     this.pinDialog.addEventListener('cancel', event => { event.preventDefault(); maturity.cancel() })
@@ -191,14 +185,6 @@ export class MediaBrowser {
       void this.shufflePlay()
       return true
     })
-    if ('IntersectionObserver' in window) this.observer = new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        const img = entry.target as HTMLImageElement
-        this.observer?.unobserve(img)
-        const job = (img as HTMLImageElement & { job?: Job }).job
-        if (job) { this.thumbQueue.push(job); this.pump() }
-      }
-    }, { root: this.grid, rootMargin: '200px' })
     this.setAvailable(false)
   }
 
@@ -215,7 +201,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.advanceNavigation(); this.tabletTried = false; this.rowsCache = undefined; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.view = undefined; this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.clearThumbs() }
+    if (!available) { this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.forgetPictures() }
   }
 
   get visible() { return !this.root.hidden }
@@ -226,18 +212,19 @@ export class MediaBrowser {
     this.launcher.setAttribute('aria-expanded', 'true')
     this.renderNow()
     if (!this.catalog.length) await this.loadLibraries()
-    else this.render()
+    else {
+      // Resume points may have moved since these tiles were made.
+      if (this.view?.at === 'library') this.view.rows.clear()
+      this.version++
+      this.render()
+    }
     this.search.focus({ preventScroll: true })
   }
 
   close() {
     this.root.hidden = true
     this.launcher.setAttribute('aria-expanded', 'false')
-  }
-
-  private advanceNavigation() {
-    this.folderLoad?.abort()
-    return ++this.epoch
+    this.page.clear()
   }
 
   private async get(path: string, signal?: AbortSignal) {
@@ -261,255 +248,263 @@ export class MediaBrowser {
   }
 
   private async fetchLibraries() {
-    const epoch = this.advanceNavigation()
+    const epoch = ++this.epoch
     this.say('Opening your libraries…')
     try {
       const data = await this.get('/media/libraries')
       if (epoch !== this.epoch) return
       if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
-      this.catalog = (Array.isArray(data.libraries) ? data.libraries : []).filter((row: Library) =>
-        row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) &&
-        row.kinds.some(kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'))
-        .map((row: Library) => ({ id: row.id, label: row.label, kinds: row.kinds,
-          layout: row.layout === 'films' || row.layout === 'series' ? row.layout : 'files', posters: row.posters === true }))
+      this.catalog = cleanLibraries(data.libraries)
       this.maturity.learn(this.panel.catalogAccess()?.origin, data.actorId, data.libraries)
       this.renderNow()
-      if (!this.libraries.length) { this.renderRail(); this.renderEmpty('No movie, television, music or photo libraries are shared with you yet.'); return }
-      const recent = this.recentRows()
-      if (recent.length) { this.view = { recent: true }; this.render() }
-      else await this.openLibrary(this.libraries[0]!)
-    } catch { if (epoch === this.epoch) this.renderEmpty('Media libraries are unavailable. Check the room service media setup.') }
+      this.show({ at: 'home' })
+    } catch { if (epoch === this.epoch) { this.say('Media libraries are unavailable. Check the room service media setup.'); this.render() } }
   }
 
-  private async openLibrary(library: Library) {
-    if (!this.maturity.allows(library.id)) return
-    const epoch = this.advanceNavigation()
-    this.view = { library, trail: [], folders: [], items: [], query: '' }
+  /** Put a view up on every surface. */
+  private show(view: View | undefined) {
+    if (this.view?.at === 'library' && this.view !== view) this.view.feed.close()
+    this.view = view
+    this.version++
+    this.render()
+  }
+
+  private openCategory(id: CategoryId) {
+    this.epoch++
+    const shelf = this.categories.find(row => row.id === id)
+    if (!shelf) return
     this.search.value = ''
-    this.render(); this.say('Loading ' + library.label + '…')
-    try {
-      const data = await this.get('/media/libraries/' + library.id + '/folders?parentId=root&limit=1')
-      if (epoch !== this.epoch) return
-      const top = Array.isArray(data.folders) ? data.folders[0] : undefined
-      if (!top || !opaque.test(top.id)) throw Error('Invalid catalog')
-      await this.openFolder(library, [{ id: top.id, name: library.label }], epoch)
-    } catch (error) { if (epoch === this.epoch) this.failed(error) }
+    if (shelf.libraries.length === 1) this.openLibrary(shelf.libraries[0]!)
+    else this.show({ at: 'category', id })
   }
 
-  private async openFolder(library: Library, trail: Crumb[], epoch = this.advanceNavigation()) {
+  private openLibrary(library: Library, folder?: Crumb, trail: Crumb[] = [], query = '') {
     if (!this.maturity.allows(library.id)) return
-    const folder = trail[trail.length - 1]!
-    const controller = new AbortController()
-    this.folderLoad?.abort()
-    this.folderLoad = controller
-    this.say('Loading ' + folder.name + '…')
-    try {
-      const folders: Folder[] = [], items: Item[] = []
-      // Inside a film genre, show the films themselves rather than one folder per film.
-      const flat = library.layout === 'films' && trail.length > 1
-      const limit = flat ? MAX_FILMS : MAX_ENTRIES
-      let revision: string | undefined
-      let folderOffset: number | null = 0, itemOffset: number | null = 0
-      let first = true
-      const page = (kind: 'folders' | 'items', offset: number): Promise<FolderBatch> => {
-        const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE) })
-        if (kind === 'folders') params.set('parentId', folder.id)
-        else { params.set('folderId', folder.id); params.set('recursive', String(flat)) }
-        if (revision) params.set('revision', revision)
-        return this.get('/media/libraries/' + library.id + '/' + kind + '?' + params, controller.signal)
-      }
-      const next = (data: FolderBatch, offset: number) =>
-        typeof data.nextOffset === 'number' && Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
-      while (folderOffset !== null || itemOffset !== null) {
-        const [folderPage, itemPage]: [FolderBatch | undefined, FolderBatch | undefined] = await Promise.all([
-          folderOffset === null ? undefined : page('folders', folderOffset),
-          itemOffset === null ? undefined : page('items', itemOffset),
-        ])
-        if (epoch !== this.epoch || controller.signal.aborted) return
-        for (const data of [folderPage, itemPage]) if (data) {
-          if (!opaque.test(data.revision)) throw Error('Invalid catalog')
-          if (revision && revision !== data.revision) throw Object.assign(Error('changed'), { changed: true })
-          revision = data.revision
-        }
-        if (folderPage && folderOffset !== null) {
-          for (const row of Array.isArray(folderPage.folders) ? folderPage.folders : [])
-            if (row && opaque.test(row.id) && typeof row.name === 'string' && !(flat && row.poster === true))
-              folders.push({ id: row.id, name: row.name, parentId: row.parentId ?? null, poster: row.poster === true })
-          folderOffset = folders.length < MAX_ENTRIES ? next(folderPage, folderOffset) : null
-        }
-        if (itemPage && itemOffset !== null) {
-          for (const row of Array.isArray(itemPage.items) ? itemPage.items : []) this.accept(row, items)
-          itemOffset = items.length < limit ? next(itemPage, itemOffset) : null
-        }
-        // Display the first results immediately; batch the remaining bounded
-        // pages into a final update, avoiding repeated texture/DOM churn.
-        if (first || (folderOffset === null && itemOffset === null)) {
-          const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
-          const order = (item: Item) => item.kind === 'video' ? videoTitle(item.name, item.video).title.replace(/^(the|a|an)\s+/i, '') : item.name
-          const orderedItems = [...items].sort((a, b) => order(a).localeCompare(order(b), undefined, { numeric: true, sensitivity: 'base' }) || a.name.localeCompare(b.name))
-          const previous = this.view, scroll = this.grid.scrollTop
-          this.view = { library, trail, folders: orderedFolders, items: orderedItems, query: '', revision }
-          if (!first) for (const pager of [this.tabletPager, this.wallPager]) if (pager.view === previous) pager.view = this.view
-          this.render()
-          if (!first) this.grid.scrollTop = scroll
-          if (folderOffset !== null || itemOffset !== null) this.say('Showing first results · loading more…')
-          first = false
-        }
-      }
-    } catch (error) {
-      if (epoch === this.epoch && !controller.signal.aborted) this.failed(error)
-    } finally {
-      if (this.folderLoad === controller) this.folderLoad = undefined
-      controller.abort()
-    }
+    const epoch = ++this.epoch
+    if (!query) this.search.value = ''
+    let view: LibraryView
+    const feed = new LibraryFeed<RawTile>(async (offset, limit, revision, signal) => {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(limit), show: SHOW })
+      if (folder) params.set('folderId', folder.id)
+      if (query) params.set('query', query)
+      if (revision) params.set('revision', revision)
+      const data = await this.get('/media/libraries/' + library.id + '/gallery?' + params, signal)
+      if (!opaque.test(data.revision) || !Number.isSafeInteger(data.total) || !Array.isArray(data.tiles)) throw Error('Invalid catalog')
+      if (offset === 0 && Array.isArray(data.trail)) view.trail = cleanTrail(data.trail)
+      return { revision: data.revision, total: data.total, letters: cleanLetters(data.letters),
+        tiles: data.tiles.map((tile: unknown) => this.accept(tile)) } as FeedPage<RawTile>
+    }, () => {
+      if (this.view !== view) return
+      this.version++
+      this.render()
+    })
+    view = { at: 'library', library, trail: folder ? [...trail, folder] : [{ id: '', name: library.label }], query, feed, rows: new Map() }
+    this.show(view)
+    void feed.start().then(() => { if (epoch !== this.epoch && this.view !== view) feed.close() })
   }
 
-  private async runSearch() {
+  private runSearch() {
     const query = this.search.value.trim().slice(0, 120)
     const view = this.view
-    const library = view && 'library' in view ? view.library : this.libraries[0]
-    if (!library) return
-    if (!query) { await this.openLibrary(library); return }
-    const epoch = this.advanceNavigation()
-    this.say('Searching ' + library.label + '…')
-    try {
-      const items: Item[] = []
-      for (let offset: number | null = 0; offset !== null && items.length < 300;) {
-        const params = new URLSearchParams({ query, offset: String(offset), limit: String(PAGE) })
-        const data = await this.get('/media/libraries/' + library.id + '/items?' + params)
-        if (epoch !== this.epoch) return
-        for (const row of Array.isArray(data.items) ? data.items : []) this.accept(row, items)
-        offset = Number.isSafeInteger(data.nextOffset) && data.nextOffset > offset ? data.nextOffset : null
-      }
-      this.view = { library, trail: [{ id: '', name: library.label }, { id: '', name: '“' + query + '”' }], folders: [], items, query }
-      this.render()
-    } catch (error) { if (epoch === this.epoch) this.failed(error) }
+    const within = view?.at === 'library' ? view.library
+      : view?.at === 'category' ? this.categories.find(row => row.id === view.id)?.libraries[0] : this.libraries[0]
+    if (!within) return
+    this.openLibrary(within, undefined, [], query)
+    this.search.value = query
   }
 
-  private accept(row: Item, into: Item[]) {
-    if (row && opaque.test(row.id) && typeof row.name === 'string' && (row.kind === 'image' || row.kind === 'video' || row.kind === 'audio' || row.kind === 'model')) {
-      const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: row.bytes,
-        video: row.kind === 'video' ? cleanVideo(row.video) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined }
-      if (item.metadata) this.music.set(row.id, item.metadata)
-      into.push(item); this.names.set(row.id, row.name)
-      if (item.video) this.videos.set(row.id, item.video)
-    }
-  }
-
-  private failed(error: unknown) {
-    const reason = error as { changed?: boolean; indexing?: boolean }
-    this.renderEmpty(reason?.indexing ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
-      : reason?.changed ? 'The library changed while loading. Choose it again.' : 'That shelf is unavailable right now.')
+  /** Check a tile from the room service and remember the names behind its IDs. */
+  private accept(raw: unknown): RawTile {
+    const tile = raw as GalleryTile
+    const art = cleanArt(tile?.art)
+    if (tile?.type === 'folder' && opaque.test(tile.id) && typeof tile.name === 'string')
+      return { type: 'folder', id: tile.id, name: tile.name, count: whole(tile.count, 1e6) ?? 0, art }
+    const row = tile?.type === 'item' ? tile.item : undefined
+    if (!row || !opaque.test(row.id) || typeof row.name !== 'string' || !isKind(row.kind)) throw Error('Invalid catalog')
+    const item: Item = { id: row.id, kind: row.kind, name: row.name, folder: row.folder, bytes: whole(row.bytes, Number.MAX_SAFE_INTEGER) ?? 0,
+      video: row.kind === 'video' ? cleanVideo(row.video) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined,
+      picture: typeof row.picture === 'string' && opaque.test(row.picture) ? row.picture : undefined }
+    this.names.set(item.id, item.name)
+    if (item.metadata) this.music.set(item.id, item.metadata)
+    if (item.video) this.videos.set(item.id, item.video)
+    return { type: 'item', item, title: text((tile as { title?: unknown }).title), art }
   }
 
   private say(text: string) { this.status.textContent = text }
 
-  private render() {
-    this.renderRail(); this.renderCrumbs(); this.clearGrid()
+  /** The tiles of the view that is up, built once per change and shared by every surface. */
+  tiles(): TileSource {
     const view = this.view
-    if (!view) return
-    if ('recent' in view) {
-      const rows = this.recentRows()
-      if (!rows.length) { this.renderEmpty('Nothing played yet. Pick a film or a photo album to begin.'); return }
-      this.say(rows.length + ' recently opened')
-      for (const row of rows) this.grid.append(this.recentTile(row))
-      return
-    }
-    const { library, folders, items } = view
-    for (const folder of folders) this.grid.append(this.folderTile(library, view.trail, folder))
-    const images = items.filter(item => item.kind === 'image').map(item => item.id)
-    const tracks = items.filter(item => item.kind === 'audio')
-    const models = items.filter(item => item.kind === 'model')
-    for (const item of items) if (item.kind !== 'audio') this.grid.append(item.kind === 'video' ? this.videoTile(library.id, item)
-      : item.kind === 'model' ? this.modelTile(library.id, item) : this.imageTile(library.id, item, images))
-    if (tracks.length) this.grid.append(this.trackList(library.id, tracks))
-    const parts = [folders.length && folders.length + (folders.length === 1 ? ' folder' : ' folders'),
-      items.filter(i => i.kind === 'video').length && items.filter(i => i.kind === 'video').length + ' videos',
-      tracks.length && tracks.length + (tracks.length === 1 ? ' track' : ' tracks'),
-      images.length && images.length + ' photos',
-      models.length && models.length + (models.length === 1 ? ' 3D model' : ' 3D models')].filter(Boolean)
-    if (!parts.length) this.renderEmpty(view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.')
-    else this.say(parts.join(' · ') + (images.length > 1 ? ' · choose a photo to start a slideshow' : ''))
+    if (!view) return { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
+    if (this.sourceCache?.view === view && this.sourceCache.version === this.version) return this.sourceCache.source
+    const source = view.at === 'library' ? this.librarySource(view) : this.listSource(view)
+    this.sourceCache = { view, version: this.version, source }
+    return source
   }
 
-  // The creator tablet drives this same browser in VR: one row per folder,
-  // photo, film, track or 3D model, opened through the same paths as a tile.
-  private tabletRows(): SurfaceRow[] {
-    const view = this.view
-    if (!view) return []
-    if (this.rowsCache?.view === view) return this.rowsCache.rows
-    const rows = this.buildTabletRows(view)
-    this.rowsCache = { view, rows }
+  private listSource(view: Exclude<View, LibraryView>): TileSource {
+    const rows = view.at === 'home' ? this.homeRows() : view.at === 'recent' ? this.recentTiles()
+      : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
+    return { key: view.at + (view.at === 'category' ? ':' + view.id : ''), total: rows.length, layout: view.at === 'recent' ? 'grid' : 'home',
+      shape: view.at === 'recent' ? 'square' : 'wide', letters: [], at: index => rows[index], want: () => {} }
+  }
+
+  private homeRows(): SurfaceRow[] {
+    const rows: SurfaceRow[] = this.categories.map(shelf => this.categoryRow(shelf))
+    const recent = this.recentRows().length
+    if (recent) rows.push({ key: 'recent', label: 'Recent', detail: recent === 1 ? 'the last thing you opened' : 'the last ' + recent + ' you opened', kind: 'folder', hue: posterHue('recent'),
+      open: () => { this.epoch++; this.show({ at: 'recent' }) } })
     return rows
   }
 
-  private cachedArt(key: string, load: () => Promise<string | undefined>) {
-    return Object.assign(async () => this.thumbs.get(key) ?? await load(), { key })
+  private categoryRow(shelf: CategoryShelf<Library>): SurfaceRow {
+    const only = shelf.libraries.length === 1
+    const covers = shelf.libraries.map(library => this.cover(library))
+    const count = covers.reduce((sum, cover) => sum + (cover?.count ?? 0), 0)
+    return { key: 'category:' + shelf.id, category: shelf.id, label: shelf.label, kind: 'folder', hue: posterHue(shelf.id),
+      detail: only ? (count ? countWords(count, shelf.libraries[0]!) : '') : shelf.libraries.length + ' libraries',
+      picture: categoryPicture(shelf.id), art: covers.find(cover => cover?.art)?.art, open: () => this.openCategory(shelf.id) }
   }
 
-  private buildTabletRows(view: View): SurfaceRow[] {
-    const posters = (library: string) => !!this.libraries.find(row => row.id === library)?.posters
-    if ('recent' in view) return this.recentRows().map(row => {
-      const kind = row.kind as LibraryRow['kind']
-      const title = kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
-      return { label: title.title, detail: kind === 'video' ? 'film' : kind === 'audio' ? 'track' : 'photo', kind, hue: posterHue(row.itemId),
-        art: kind === 'video' && posters(row.libraryId) ? this.cachedArt('poster:' + row.itemId, () => this.posterImage(row.libraryId, 'items', row.itemId)) : undefined,
-        open: () => void this.play(row.libraryId, row.kind as 'image' | 'video' | 'audio', row.itemId, row.name, [row.itemId]) }
+  private libraryRow(library: Library): SurfaceRow {
+    const cover = this.cover(library)
+    return { key: 'library:' + library.id, label: shortLabel(library), detail: cover?.count ? countWords(cover.count, library) : '', kind: 'folder',
+      hue: posterHue(library.id), art: cover?.art, open: () => this.openLibrary(library) }
+  }
+
+  /** A library's own first picture and size, asked for once. */
+  private cover(library: Library) {
+    const known = this.covers.get(library.id)
+    if (known) return known === 'asked' ? undefined : known
+    this.covers.set(library.id, 'asked')
+    void this.get('/media/libraries/' + library.id + '/cover?show=' + SHOW).then(data => {
+      this.covers.set(library.id, { art: artRef(library.id, cleanArt(data.art)), count: whole(data.count, 1e6) })
+      if (this.view && this.view.at !== 'library') { this.version++; this.render() }
+    }, () => { window.setTimeout(() => { if (this.covers.get(library.id) === 'asked') this.covers.delete(library.id) }, 30_000) })
+    return undefined
+  }
+
+  private recentTiles(): SurfaceRow[] {
+    return this.recentRows().map(row => {
+      const title = row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
+      const library = this.libraries.find(library => library.id === row.libraryId)
+      const art: GalleryArt | undefined = row.kind === 'image' ? { source: 'card', id: row.itemId }
+        : row.kind === 'video' && library?.posters ? { source: 'poster', of: 'items', id: row.itemId } : undefined
+      return { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
+        art: artRef(row.libraryId, art), progress: progressFraction(row), resume: resumePoint(row) > 0,
+        open: () => void this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId]), remove: () => this.forget(row) }
     })
-    const { library, trail, folders, items } = view
-    const images = items.filter(item => item.kind === 'image').map(item => item.id)
-    const tracks = items.filter(item => item.kind === 'audio').map(item => item.id)
-    const rows: SurfaceRow[] = folders.map(folder => ({
-      label: displayTitle(folder.name, 'video').title, detail: 'folder', kind: 'folder' as const, hue: posterHue(folder.id),
-      art: library.posters && folder.poster ? this.cachedArt('poster:' + folder.id, () => this.posterImage(library.id, 'folders', folder.id)) : undefined,
-      open: () => void this.openFolder(library, [...trail, { id: folder.id, name: folder.name }]),
-    }))
-    for (const item of [...items.filter(i => i.kind !== 'audio'), ...items.filter(i => i.kind === 'audio')]) {
-      if (item.kind === 'model') {
-        const ext = modelExtension(item.name)
-        const label = (ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name
-        rows.push({ label, detail: '3D ' + (ext ?? '').slice(1).toUpperCase(), kind: 'model', hue: posterHue(item.id),
-          art: this.cachedArt('model:' + item.id, () => this.modelArt(library.id, item)),
-          open: () => void this.showModel(library.id, item, label),
-          select: () => this.chooseModel(library.id, item, label, trail.slice(1).map(crumb => crumb.name).join(' / ')) })
-      } else {
-        const title = item.kind === 'video' ? videoTitle(item.name, item.video) : item.kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
-        const resume = item.kind !== 'image' && resumePoint(this.recent.get(library.id, item.id)) > 0
-        rows.push({ label: title.title, detail: (item.kind === 'video' ? 'film' : item.kind === 'audio' ? 'track' : 'photo') + (resume ? ' · resume' : ''),
-          kind: item.kind, hue: posterHue(item.id),
-          art: item.kind === 'image' ? this.cachedArt(item.id, () => this.thumbnail(library.id, item))
-            : item.kind === 'video' && library.posters ? this.cachedArt('poster:' + item.id, () => this.posterImage(library.id, 'items', item.id)) : undefined,
-          open: () => void this.play(library.id, item.kind as 'image' | 'video' | 'audio', item.id, item.name, item.kind === 'image' ? images : item.kind === 'audio' ? tracks : [item.id]) })
-      }
+  }
+
+  private librarySource(view: LibraryView): TileSource {
+    const { library, feed } = view
+    const first = feed.at(0)
+    // An album or a story in parts reads as a numbered list; everything else is pictures.
+    const tracks = !view.query && first?.type === 'item' && first.item.kind === 'audio'
+    return { key: 'library:' + library.id + ':' + (view.trail.at(-1)?.id ?? '') + ':' + view.query, total: feed.state === 'ready' ? feed.total : feed.state === 'loading' ? 24 : 0,
+      shape: shapeOf(library), layout: tracks ? 'tracks' : 'grid', letters: feed.letters,
+      want: (from, to) => feed.want(from, to),
+      at: index => {
+        const held = view.rows.get(index)
+        if (held) return held
+        const tile = feed.at(index)
+        if (!tile) return undefined
+        const row = this.tileRow(view, tile, index)
+        view.rows.set(index, row)
+        return row
+      } }
+  }
+
+  private tileRow(view: LibraryView, tile: RawTile, index: number): SurfaceRow {
+    const { library } = view
+    const art = artRef(library.id, tile.art)
+    if (tile.type === 'folder') {
+      const title = displayTitle(tile.name, 'video')
+      return { key: tile.id, label: title.title, detail: [title.detail, countWords(tile.count, library)].filter(Boolean).join(' · '), kind: 'folder', hue: posterHue(tile.id), art,
+        open: () => this.openLibrary(library, { id: tile.id, name: title.title }, view.trail) }
     }
-    return rows
+    const { item } = tile
+    if (item.kind === 'model') {
+      const ext = modelExtension(item.name)
+      const label = tile.title ?? ((ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name)
+      return { key: item.id, label, detail: (ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes), kind: 'model', hue: posterHue(item.id), art,
+        open: () => void this.showModel(library.id, item, label),
+        select: () => { this.chosen = { library: library.id, item, label, art, folder: view.trail.slice(1).map(crumb => crumb.name).join(' / '), status: '' } } }
+    }
+    const kind = item.kind
+    const title = kind === 'video' ? videoTitle(item.name, item.video) : kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
+    const entry = this.recent.get(library.id, item.id)
+    return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, number: index + 1,
+      progress: progressFraction(entry), resume: kind !== 'image' && resumePoint(entry) > 0,
+      open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' ? [item.id] : () => this.neighbours(view, item)) }
   }
 
-  // The top level of a surface: Recent, then every library shared with you.
-  private shelfRows(): SurfaceRow[] {
-    const words: Record<string, string> = { video: 'video', audio: 'music', image: 'photos', model: '3D' }
-    return [
-      { label: 'Recent', detail: 'last opened', kind: 'folder', hue: posterHue('recent'),
-        open: () => { this.advanceNavigation(); this.view = { recent: true }; this.render() } },
-      ...this.libraries.map(library => ({
-        label: library.label, detail: library.kinds.map(kind => words[kind]).filter(Boolean).join(' · '),
-        kind: 'folder' as const, hue: posterHue(library.id), open: () => void this.openLibrary(library),
-      })),
-    ]
+  /** The rest of a slideshow or album, in tile order, from the folder on screen. */
+  private async neighbours(view: LibraryView, item: Item): Promise<string[]> {
+    const loaded: string[] = []
+    for (let at = 0; at < Math.min(view.feed.total, 2000); at++) { const tile = view.feed.at(at); if (tile?.type === 'item' && tile.item.kind === item.kind) loaded.push(tile.item.id) }
+    if (view.query || view.feed.loaded >= view.feed.total) return loaded
+    try {
+      const folder = view.trail.at(-1)?.id
+      const data = await this.get('/media/libraries/' + view.library.id + '/items/' + item.id + '/neighbours?show=' + SHOW + (folder ? '&folderId=' + folder : ''), AbortSignal.timeout(3000))
+      const ids = Array.isArray(data.ids) ? data.ids.filter((id: unknown): id is string => typeof id === 'string' && opaque.test(id)) : []
+      return ids.includes(item.id) ? ids : loaded
+    } catch { return loaded }
   }
 
+  private render() {
+    this.renderRail(); this.renderCrumbs()
+    const view = this.view
+    const message = this.emptyMessage()
+    if (this.root.hidden) { if (view) this.say(message ?? this.summary()); return }
+    if (!view) { this.page.clear(this.status.textContent ?? ''); return }
+    this.page.show(this.tiles(), message)
+    this.say(message ?? this.summary())
+  }
+
+  private emptyMessage() {
+    const view = this.view
+    if (!view) return undefined
+    if (view.at === 'recent') return this.recentRows().length ? undefined : 'Nothing played yet. Pick a film or a photo album to begin.'
+    if (view.at !== 'library') return this.libraries.length ? undefined : 'No movie, television, music or photo libraries are shared with you yet.'
+    const { state, total } = view.feed
+    return state === 'indexing' ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
+      : state === 'changed' ? 'The library changed while loading. Choose it again.'
+      : state === 'failed' ? 'That shelf is unavailable right now.'
+      : state === 'ready' && !total ? (view.query ? 'No matches for “' + view.query + '”.' : 'This folder is empty.') : undefined
+  }
+
+  private summary() {
+    const view = this.view!
+    if (view.at === 'home') return 'Choose what to open'
+    if (view.at === 'recent') return this.recentRows().length + ' recently opened'
+    if (view.at === 'category') return this.tiles().total + ' libraries'
+    if (view.feed.state !== 'ready') return 'Loading ' + (view.trail.at(-1)?.name ?? view.library.label) + '…'
+    const { total } = view.feed
+    return total.toLocaleString('en-US') + (view.query ? (total === 1 ? ' match' : ' matches') : total === 1 ? ' item' : ' items') + (view.library.kinds.includes('image') && view.feed.at(0)?.type === 'item' && !view.query && shapeOf(view.library) === 'square' && view.library.category !== 'models' ? ' · choose a photo to start a slideshow' : '')
+  }
+
+  /** The step back up from here, or undefined at the front page. */
+  private up(): (() => void) | undefined {
+    const view = this.view
+    if (!view || view.at === 'home') return undefined
+    const home = () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) }
+    if (view.at !== 'library') return home
+    if (view.query) return () => this.openLibrary(view.library)
+    if (view.trail.length > 2) return () => this.openLibrary(view.library, view.trail.at(-2), view.trail.slice(0, -2))
+    if (view.trail.length === 2) return () => this.openLibrary(view.library)
+    const shelf = this.categories.find(row => row.id === view.library.category)
+    return shelf && shelf.libraries.length > 1 ? () => this.openCategory(shelf.id) : home
+  }
+
+  // The creator tablet drives this same browser in VR.
   tabletSnapshot(): LibraryTabletState {
     const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
     if (this.chosen && !this.maturity.allows(this.chosen.library)) this.chosen = undefined
-    const rows = state.rows.map(({ label, detail, kind, art }) => {
-      const key = art?.key
-      // Ask for each shown row's picture once; models are drawn one at a time behind the scenes.
-      if (art && key && !this.thumbs.has(key) && !this.asked.has(key)) {
-        this.asked.add(key)
-        void art().catch(() => undefined)
-      }
-      const picture = key ? this.thumbs.get(key) : undefined
-      return picture ? { label, detail, kind, picture } : { label, detail, kind }
+    const rows = state.rows.map(({ label, detail, kind, art, picture }) => {
+      const url = picture ?? (art && this.pictures.peek(art))
+      if (art && !url) void this.pictures.load(art)
+      return url ? { label, detail, kind, picture: url } : { label, detail, kind }
     })
     return { ...state, rows, model: this.modelDetail() }
   }
@@ -518,27 +513,21 @@ export class MediaBrowser {
   private modelDetail(): LibraryModelDetail | undefined {
     const chosen = this.chosen
     if (!chosen) return undefined
-    const { item } = chosen
+    const { item, art } = chosen
     const ext = modelExtension(item.name)
     const open = this.models?.shown
     const shown = open && open.source.item === item.id ? open : undefined
-    const key = 'model:' + item.id
-    if (!this.thumbs.has(key) && !this.asked.has(key)) {
-      this.asked.add(key)
-      this.drawing.add(key)
-      void this.modelArt(chosen.library, item).catch(() => undefined).finally(() => this.drawing.delete(key))
+    const picture = art && this.pictures.peek(art)
+    if (art && !picture && !this.drawing.has(art.key) && !this.pictures.missing(art)) {
+      this.drawing.add(art.key)
+      void this.pictures.load(art).finally(() => this.drawing.delete(art.key))
     }
     const lines = [(ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes)]
     if (chosen.folder) lines.push('In ' + chosen.folder)
     if (shown) lines.push(shown.triangles.toLocaleString('en-US') + ' triangles · ' + shown.size.map(n => n.toFixed(n < 10 ? 2 : 1)).join(' × ') + ' m' +
       (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
     else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
-    const picture = this.thumbs.get(key)
-    return { label: chosen.label, lines, picture, drawing: !picture && this.drawing.has(key), shown: !!shown, status: chosen.status }
-  }
-
-  private chooseModel(library: string, item: Item, label: string, folder: string) {
-    this.chosen = { library, item, label, folder, status: '' }
+    return { label: chosen.label, lines, picture, drawing: !picture && !!art && this.drawing.has(art.key), shown: !!shown, status: chosen.status }
   }
 
   /** Put the chosen model on the floor in front of the viewer (or move it there again). */
@@ -564,68 +553,75 @@ export class MediaBrowser {
       return
     }
     const remove = /^lib-remove-([0-4])$/.exec(action)
-    if (remove) {
-      const row = this.recentShown(this.tabletPager) ? this.recentRows()[this.tabletPager.page * LIBRARY_ROWS + Number(remove[1])] : undefined
-      if (row) this.forget(row)
-      return
-    }
+    if (remove) { this.tiles().at(this.tabletPager.page * LIBRARY_ROWS + Number(remove[1]))?.remove?.(); return }
     this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, action.startsWith('lib-row-') ? Number(action.slice(8)) : action as PagerAction)
   }
 
   /** The in-room poster wall: the same browser, `size` tiles a page, with poster art. */
   wallSnapshot(size: number): WallState { return this.surfaceSnapshot(this.wallPager, size) }
   wallActivate(action: PagerAction, size: number) { this.surfaceActivate(this.wallPager, size, action) }
+  /** A tile's picture for a surface that draws it itself. */
+  artFor(row: SurfaceRow, wanted?: () => boolean) { return row.art ? this.pictures.load(row.art, wanted) : Promise.resolve(row.picture) }
+
+  /** The names a surface shows above the tiles: where you are, and the way there. */
+  private heading() {
+    const view = this.view
+    if (!view || view.at === 'home') return { title: 'Library', path: '' }
+    if (view.at === 'recent') return { title: 'Recent', path: '' }
+    if (view.at === 'category') return { title: this.categories.find(row => row.id === view.id)?.label ?? '', path: '' }
+    return { title: view.library.label, path: view.query ? '“' + view.query + '”' : view.trail.slice(1).map(crumb => crumb.name).join(' / ') }
+  }
 
   private surfaceSnapshot(pager: Pager, size: number): WallState {
     const available = !this.launcher.disabled
     if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0; pager.shelves = false }
-    const shelves = pager.shelves || !this.view
-    const rows = !available ? [] : shelves ? this.shelfRows() : this.tabletRows()
-    const pages = Math.max(1, Math.ceil(rows.length / size))
+    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0 }
+    const source = this.tiles()
+    const total = available ? source.total : 0
+    const pages = Math.max(1, Math.ceil(total / size))
     pager.page = Math.min(pager.page, pages - 1)
-    const view = this.view
-    const trail = !shelves && view && 'library' in view ? view.trail : []
+    const from = pager.page * size, to = Math.min(total, from + size) - 1
+    source.want(from, to + size)
+    const rows: SurfaceRow[] = []
+    for (let at = from; at <= to; at++) rows.push(source.at(at) ?? { key: 'wait:' + at, label: '…', detail: '', kind: 'folder', hue: 210, open: () => {} })
+    const { title, path } = this.heading()
     const model = this.models?.shown
     const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
     return {
       available,
-      library: !available ? 'Join a private room' : shelves || !view ? 'Libraries' : 'recent' in view ? 'Recent' : view.library.label,
-      path: trail.slice(1).map(crumb => crumb.name).join(' / ') + (pages > 1 ? (trail.length > 1 ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
-      status: this.status.textContent ?? '',
-      rows: rows.slice(pager.page * size, (pager.page + 1) * size),
-      page: pager.page, pages, up: !shelves && !!view, top: !shelves && !!view && trail.length < 2, libraries: this.libraries.length,
+      library: available ? title : 'Join a private room',
+      path: path + (pages > 1 ? (path ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
+      status: this.status.textContent ?? '', rows,
+      page: pager.page, pages, up: available && !!this.up(), top: this.view?.at !== 'library' || this.view.trail.length < 2, libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
       transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
       shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
-      removable: available && this.recentShown(pager),
+      removable: available && this.view?.at === 'recent',
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked, pin: this.maturity.view('tablet'),
     }
   }
+
+  /** The front page's stops in order, for the arrows that step from one shelf to the next. */
+  private stops(): { id: string; label: string; open: () => void }[] {
+    return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
+      { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }) } },
+      ...this.categories.map(shelf => ({ id: shelf.id as string, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
+  }
+  private stopNow() { const view = this.view; return !view ? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at }
 
   private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
     if (this.launcher.disabled) return
     if (typeof action === 'string' && action.startsWith('lib-pin-key-')) { void this.maturity.key('tablet', action.slice(12) as MaturePinKey); return }
     if (action === 'lib-mature') { if (this.hasMatureMedia) this.maturity.toggle('tablet'); return }
     if (action === 'lib-pin') { if (this.hasMatureMedia) this.maturity.manage('tablet'); return }
-    const view = this.view
-    const shelves = pager.shelves || !view
     if (action === 'lib-library-prev' || action === 'lib-library-next') {
-      pager.shelves = false
-      const tabs: (Library | 'recent')[] = ['recent', ...this.libraries]
-      const at = !view ? 0 : 'recent' in view ? 0 : Math.max(0, tabs.findIndex(tab => tab !== 'recent' && tab.id === view.library.id))
-      const next = tabs[(at + (action === 'lib-library-next' ? 1 : tabs.length - 1)) % tabs.length]
-      if (next === 'recent') { this.advanceNavigation(); this.view = { recent: true }; this.render() }
-      else if (next) void this.openLibrary(next)
-    } else if (action === 'lib-up') {
-      if (shelves || !view) return
-      // Up from a library's top folder, or from Recent, shows the list of libraries.
-      if (!('library' in view) || view.trail.length < 2) { pager.shelves = true; pager.page = 0; return }
-      if (view.trail.some(crumb => !crumb.id)) void this.openLibrary(view.library)
-      else void this.openFolder(view.library, view.trail.slice(0, -1))
-    } else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
+      const stops = this.stops()
+      const at = Math.max(0, stops.findIndex(stop => stop.id === this.stopNow()))
+      stops[(at + (action === 'lib-library-next' ? 1 : stops.length - 1)) % stops.length]?.open()
+    } else if (action === 'lib-up') this.up()?.()
+    else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
     else if (action === 'lib-page-next') pager.page++
     else if (action === 'lib-stop') this.stopPlaying()
     else if (action === 'lib-previous') this.transport('previous')
@@ -635,8 +631,7 @@ export class MediaBrowser {
     else if (action === 'lib-shuffle-source') this.toggleShuffleSource()
     else if (action === 'lib-shuffle-continue') this.toggleShuffleContinue()
     else if (typeof action === 'number') {
-      const row = (shelves ? this.shelfRows() : this.tabletRows())[pager.page * size + action]
-      if (shelves) pager.shelves = false
+      const row = this.tiles().at(pager.page * size + action)
       if (pager === this.tabletPager && row?.select) row.select()
       else row?.open()
     }
@@ -659,7 +654,7 @@ export class MediaBrowser {
     const playing = this.panel.privateNow()?.kind === 'audio'
     if (action === 'browse' || (action === 'toggle' && !playing)) {
       const music = this.libraries.find(row => row.kinds.includes('audio') && !row.kinds.includes('video')) ?? this.libraries.find(row => row.kinds.includes('audio'))
-      if (music) void this.openLibrary(music)
+      if (music) this.openLibrary(music)
     } else if (!playing) return
     else if (action === 'stop') this.stopPlaying()
     else this.transport(action)
@@ -673,148 +668,42 @@ export class MediaBrowser {
   }
 
   private renderRail() {
-    const active = this.view && 'library' in this.view ? this.view.library.id : this.view ? 'recent' : ''
-    const tabs = [{ id: 'recent', label: 'Recent' }, ...this.libraries]
-    this.rail.replaceChildren(...tabs.map(tab => {
-      const button = node('button', 'media-browser__tab' + (tab.id === active ? ' is-active' : ''), tab.label)
+    const active = this.stopNow()
+    const drawn = JSON.stringify([active, this.catalog.length > 0, this.categories.map(shelf => [shelf.id, shelf.label])])
+    if (this.rail.dataset.drawn === drawn) return
+    this.rail.dataset.drawn = drawn
+    this.rail.replaceChildren(...(this.catalog.length ? this.stops() : []).map(stop => {
+      const button = node('button', 'media-browser__tab' + (stop.id === active ? ' is-active' : ''), stop.label)
       button.type = 'button'
-      button.setAttribute('aria-pressed', String(tab.id === active))
-      button.addEventListener('click', () => {
-        if (tab.id === 'recent') { this.advanceNavigation(); this.view = { recent: true }; this.search.value = ''; this.render() }
-        else void this.openLibrary(tab as Library)
-      })
+      button.setAttribute('aria-pressed', String(stop.id === active))
+      button.addEventListener('click', stop.open)
       return button
     }))
   }
 
   private renderCrumbs() {
     const view = this.view
-    if (!view || 'recent' in view) { this.crumbs.replaceChildren(node('span', 'media-browser__crumb is-current', 'Recently opened')); return }
-    this.crumbs.replaceChildren(...view.trail.map((crumb, index) => {
-      const last = index === view.trail.length - 1
-      if (last || !crumb.id) return node('span', 'media-browser__crumb' + (last ? ' is-current' : ''), crumb.name)
-      const button = node('button', 'media-browser__crumb', crumb.name)
+    const home = this.stops()[0]!
+    const steps: { name: string; open?: () => void }[] = [{ name: 'Library', open: view?.at === 'home' ? undefined : home.open }]
+    if (view?.at === 'recent') steps.push({ name: 'Recently opened' })
+    if (view?.at === 'category') steps.push({ name: this.heading().title })
+    if (view?.at === 'library') {
+      const shelf = this.categories.find(row => row.id === view.library.category)
+      if (shelf && shelf.libraries.length > 1) steps.push({ name: shelf.label, open: () => this.openCategory(shelf.id) })
+      view.trail.forEach((crumb, index) => steps.push({ name: crumb.name,
+        open: index === view.trail.length - 1 && !view.query ? undefined : () => this.openLibrary(view.library, index ? crumb : undefined, view.trail.slice(0, index)) }))
+      if (view.query) steps.push({ name: '“' + view.query + '”' })
+    }
+    const drawn = JSON.stringify([view?.at, steps.map(step => [step.name, !!step.open])])
+    if (this.crumbs.dataset.drawn === drawn) return
+    this.crumbs.dataset.drawn = drawn
+    this.crumbs.replaceChildren(...steps.map(step => {
+      if (!step.open) return node('span', 'media-browser__crumb is-current', step.name)
+      const button = node('button', 'media-browser__crumb', step.name)
       button.type = 'button'
-      button.addEventListener('click', () => void this.openFolder(view.library, view.trail.slice(0, index + 1)))
+      button.addEventListener('click', step.open)
       return button
     }))
-  }
-
-  private renderEmpty(text: string) {
-    this.clearGrid()
-    this.grid.append(node('p', 'media-browser__empty', text))
-    this.say(text)
-  }
-
-  private clearGrid() {
-    this.observer?.disconnect()
-    this.thumbQueue = []
-    this.grid.replaceChildren()
-    this.grid.scrollTop = 0
-  }
-
-  private folderTile(library: Library, trail: Crumb[], folder: Folder) {
-    const tile = node('button', 'media-tile media-tile--folder')
-    tile.type = 'button'
-    const title = displayTitle(folder.name, 'video')
-    tile.style.setProperty('--hue', String(posterHue(folder.id)))
-    const art = node('span', 'media-tile__art')
-    if (library.posters && folder.poster) { tile.classList.add('has-poster'); art.append(this.poster(library.id, 'folders', folder.id)) }
-    tile.append(art, node('span', 'media-tile__title', title.title))
-    if (title.detail) tile.append(node('span', 'media-tile__detail', title.detail))
-    tile.addEventListener('click', () => void this.openFolder(library, [...trail, { id: folder.id, name: folder.name }]))
-    return tile
-  }
-
-  private videoTile(library: string, item: Pick<Item, 'id' | 'name'> & Partial<Item>, entry = this.recent.get(library, item.id)) {
-    const tile = node('button', 'media-tile media-tile--video')
-    tile.type = 'button'
-    const title = videoTitle(item.name, item.video)
-    tile.style.setProperty('--hue', String(posterHue(item.id)))
-    const art = node('span', 'media-tile__art')
-    art.append(node('span', 'media-tile__marquee', title.title))
-    if (this.libraries.find(row => row.id === library)?.posters) art.append(this.poster(library, 'items', item.id))
-    tile.append(art, node('span', 'media-tile__title', title.title))
-    if (title.detail) tile.append(node('span', 'media-tile__detail', title.detail))
-    const progress = progressFraction(entry)
-    if (progress > 0 && resumePoint(entry) > 0) {
-      const bar = node('span', 'media-tile__progress')
-      bar.style.setProperty('--progress', String(progress))
-      tile.append(bar)
-    }
-    tile.title = resumePoint(entry) > 0 ? 'Resume ' + title.title : 'Play ' + title.title
-    tile.addEventListener('click', () => void this.play(library, 'video', item.id, item.name, [item.id]))
-    return tile
-  }
-
-  private imageTile(library: string, item: Pick<Item, 'id' | 'name' | 'bytes'> & Partial<Item>, siblings: string[]) {
-    const tile = node('button', 'media-tile media-tile--photo')
-    tile.type = 'button'
-    const art = node('span', 'media-tile__art')
-    const img = node('img', 'media-tile__thumb')
-    img.alt = ''
-    img.decoding = 'async'
-    const cached = this.thumbs.get(item.id)
-    if (cached) img.src = cached
-    else if (item.bytes && item.bytes <= THUMB_MAX_BYTES && item.kind) {
-      (img as HTMLImageElement & { job?: Job }).job = { library, item: { id: item.id, bytes: item.bytes }, img }
-      this.observer?.observe(img)
-    }
-    art.append(img)
-    tile.append(art, node('span', 'media-tile__title', displayTitle(item.name, 'image').title))
-    tile.addEventListener('click', () => void this.play(library, 'image', item.id, item.name, siblings))
-    return tile
-  }
-
-  private modelTile(library: string, item: Item) {
-    const tile = node('button', 'media-tile media-tile--video')
-    tile.type = 'button'
-    tile.style.setProperty('--hue', String(posterHue(item.id)))
-    const ext = modelExtension(item.name)
-    const stem = ext ? item.name.slice(0, -ext.length) : item.name
-    const title = stem.replace(/[._-]+/g, ' ').trim() || item.name
-    const art = node('span', 'media-tile__art')
-    art.append(node('span', 'media-tile__marquee', '3D · ' + title))
-    this.watchModelPicture(art, library, item)
-    tile.append(art, node('span', 'media-tile__title', title),
-      node('span', 'media-tile__detail', (ext ?? '').slice(1).toUpperCase() + ' · ' + (item.bytes / 1024 / 1024).toFixed(item.bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'))
-    tile.title = 'Show ' + title + ' in the room'
-    tile.addEventListener('click', () => void this.showModel(library, item, title))
-    return tile
-  }
-
-  // A picture of the model on its tile, drawn from the file once it scrolls into view.
-  private modelPictures?: IntersectionObserver
-  private watchModelPicture(art: HTMLElement, library: string, item: Item) {
-    const show = (url: string | undefined) => {
-      if (!url || !art.isConnected) return
-      const img = node('img', 'media-tile__thumb')
-      img.alt = ''; img.decoding = 'async'; img.style.objectFit = 'contain'; img.src = url
-      art.replaceChildren(img)
-    }
-    const kept = this.thumbs.get('model:' + item.id)
-    if (kept) { show(kept); return }
-    if (!('IntersectionObserver' in window)) return
-    this.modelPictures ??= new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        this.modelPictures?.unobserve(entry.target)
-        ;(entry.target as HTMLElement & { draw?: () => void }).draw?.()
-      }
-    }, { root: this.grid, rootMargin: '200px' })
-    ;(art as HTMLElement & { draw?: () => void }).draw = () => void this.modelArt(library, item).then(show)
-    this.modelPictures.observe(art)
-  }
-
-  private async modelArt(library: string, item: Item) {
-    const access = this.panel.catalogAccess()
-    if (!access || !this.maturity.allows(library)) return
-    if (item.picture) {
-      const saved = await savedPicture(access, library, item.picture)
-      const current = this.panel.catalogAccess()
-      if (saved && current?.bearer === access.bearer && this.maturity.allows(library)) return this.remember('model:' + item.id, saved)
-    }
-    const blob = await modelPicture(access, { library, item: item.id, name: item.name, bytes: item.bytes })
-    return blob ? this.remember('model:' + item.id, blob) : undefined
   }
 
   private async showModel(library: string, item: Item, title: string) {
@@ -829,73 +718,9 @@ export class MediaBrowser {
     this.close()
   }
 
-  /** A lazily loaded Radarr/Sonarr poster, fetched through the room service with the bearer. */
-  private poster(library: string, kind: 'items' | 'folders', id: string) {
-    const img = node('img', 'media-tile__thumb media-tile__poster')
-    img.alt = ''
-    img.decoding = 'async'
-    const cached = this.thumbs.get('poster:' + id)
-    if (cached) img.src = cached
-    else { (img as HTMLImageElement & { job?: Job }).job = { library, item: { id, bytes: 0 }, img, poster: kind }; this.observer?.observe(img) }
-    return img
-  }
-
-  /** Album or story folder: one numbered row per track; a row plays from there through the rest. */
-  private trackList(library: string, tracks: Item[]) {
-    const list = node('ol', 'media-tracks')
-    const ids = tracks.map(track => track.id)
-    tracks.forEach((track, index) => {
-      const row = node('li')
-      const button = node('button', 'media-track')
-      button.type = 'button'
-      const title = audioTitle(track.name, track.metadata)
-      button.append(node('span', 'media-track__number', String(index + 1)), node('span', 'media-track__title', title.title))
-      if (title.detail) button.append(node('span', 'media-track__detail', title.detail))
-      const entry = this.recent.get(library, track.id)
-      if (resumePoint(entry) > 0) button.append(node('span', 'media-track__resume', 'resume'))
-      button.title = 'Play ' + title.title
-      button.addEventListener('click', () => void this.play(library, 'audio', track.id, track.name, ids))
-      row.append(button)
-      list.append(row)
-    })
-    return list
-  }
-
-  private recentShown(pager: Pager) {
-    return !pager.shelves && !!this.view && 'recent' in this.view
-  }
-
   private forget(row: RecentEntry) {
     if (!this.recent.remove(row.libraryId, row.itemId)) return
-    this.rowsCache = undefined
-    if (this.view && 'recent' in this.view) this.render()
-  }
-
-  private recentTile(row: RecentEntry) {
-    const cell = node('div', 'media-recent')
-    const tile = this.recentPlayTile(row)
-    const remove = node('button', 'media-recent__remove', '×')
-    remove.type = 'button'
-    remove.setAttribute('aria-label', 'Remove ' + (tile.querySelector('.media-tile__title')?.textContent ?? 'this') + ' from Recent')
-    remove.addEventListener('click', () => this.forget(row))
-    cell.append(tile, remove)
-    return cell
-  }
-
-  private recentPlayTile(row: RecentEntry) {
-    if (row.kind === 'audio') {
-      const tile = node('button', 'media-tile media-tile--audio')
-      tile.type = 'button'
-      tile.style.setProperty('--hue', String(posterHue(row.itemId)))
-      const title = audioTitle(row.name, this.music.get(row.itemId))
-      const art = node('span', 'media-tile__art')
-      art.append(node('span', 'media-tile__marquee', '♪ ' + title.title))
-      tile.append(art, node('span', 'media-tile__title', title.title))
-      tile.addEventListener('click', () => void this.play(row.libraryId, 'audio', row.itemId, row.name, [row.itemId]))
-      return tile
-    }
-    if (row.kind === 'video') return this.videoTile(row.libraryId, { id: row.itemId, name: row.name }, row)
-    return this.imageTile(row.libraryId, { id: row.itemId, name: row.name, bytes: 0 }, [row.itemId])
+    if (this.view && this.view.at !== 'library') { this.version++; this.render() }
   }
 
   // Use the provisioner's explicit library IDs, not the current folder,
@@ -953,9 +778,8 @@ export class MediaBrowser {
       }
       if (epoch !== this.playEpoch || !this.panel.canBrowse() || !this.maturity.allows(library.id)) return
       if (raw?.id === exclude) { this.say('No other track in this library.'); return }
-      const items: Item[] = []
-      if (raw?.kind === 'audio') this.accept(raw, items)
-      const chosen = items[0]
+      const accepted = raw?.kind === 'audio' ? this.accept({ type: 'item', item: raw }) : undefined
+      const chosen = accepted?.type === 'item' ? accepted.item : undefined
       if (!chosen) { this.say('No tracks to shuffle in this library.'); return }
       this.shuffleHistory = [...(this.matchesShuffle(now) && now?.library === library.id ? this.shuffleHistory : []),
         ...(exclude ? [exclude] : [])].slice(-30)
@@ -994,7 +818,7 @@ export class MediaBrowser {
       duration: timed ? position.duration : 0 }
   }
 
-  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[], resume = true, shuffled = false) {
+  private async play(library: string, kind: 'image' | 'video' | 'audio', item: string, name: string, siblings: string[] | (() => Promise<string[]>), resume = true, shuffled = false) {
     if (!this.maturity.allows(library)) return
     if (!shuffled) this.resetShuffle()
     const play = ++this.playEpoch
@@ -1004,7 +828,9 @@ export class MediaBrowser {
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
     this.recent.touch({ libraryId: library, itemId: item, kind, name })
     this.pendingLibrary = library
-    const opened = await this.panel.openFromBrowser(library, kind, item, siblings, resume && kind !== 'image' ? resumePoint(entry) : 0, name)
+    const around = typeof siblings === 'function' ? await siblings() : siblings
+    if (play !== this.playEpoch || !this.maturity.allows(library)) return
+    const opened = await this.panel.openFromBrowser(library, kind, item, around, resume && kind !== 'image' ? resumePoint(entry) : 0, name)
     if (play !== this.playEpoch) return
     this.pendingLibrary = undefined
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }
@@ -1053,7 +879,7 @@ export class MediaBrowser {
     if (this.wasMature !== enabled || this.catalogVersion !== this.maturity.catalogVersion) {
       this.wasMature = enabled
       this.catalogVersion = this.maturity.catalogVersion
-      this.rowsCache = undefined
+      this.version++
       if (!this.maturity.allows(MATURE_MUSIC)) {
         this.matureShuffle = false
         this.resetShuffle()
@@ -1066,13 +892,13 @@ export class MediaBrowser {
         this.panel.closePrivate()
       }
       if (this.models?.shown && !this.maturity.allows(this.models.shown.source.library)) this.models.close()
-      if (this.view && 'library' in this.view && !this.maturity.allows(this.view.library.id)) {
-        this.advanceNavigation()
+      this.forgetPictures()
+      const view = this.view
+      if ((view?.at === 'library' && !this.maturity.allows(view.library.id)) || (view?.at === 'category' && !this.categories.some(row => row.id === view.id))) {
+        this.epoch++
         this.search.value = ''
-        this.view = { recent: true }
-      }
-      this.clearThumbs()
-      if (this.view) this.render()
+        this.show({ at: 'home' })
+      } else if (view) this.render()
     }
     this.renderNow()
   }
@@ -1143,60 +969,47 @@ export class MediaBrowser {
     }
   }
 
-  // Photo thumbnails: small authorized server-generated JPEGs
-  // in the browser, kept as in-memory object URLs for this session only.
-  private pump() {
-    while (this.thumbActive < 1 && this.thumbQueue.length) {
-      const job = this.thumbQueue.shift()!
-      const key = (job.poster ? 'poster:' : '') + job.item.id
-      if (!job.img.isConnected || this.thumbs.has(key)) { if (this.thumbs.has(key)) job.img.src = this.thumbs.get(key)!; continue }
-      this.thumbActive++
-      void (job.poster ? this.posterImage(job.library, job.poster, job.item.id) : this.thumbnail(job.library, job.item))
-        .then(url => { if (url && job.img.isConnected) job.img.src = url })
-        .finally(() => { this.thumbActive--; this.pump() })
-    }
+  private forgetPictures() {
+    this.pictures.clear(); this.covers.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
   }
+}
 
-  private async posterImage(library: string, kind: 'items' | 'folders', id: string) {
-    const access = this.panel.catalogAccess()
-    if (!access || !this.maturity.allows(library)) return
-    try {
-      const res = await fetch(access.origin + '/media/libraries/' + library + '/' + kind + '/' + id + '/poster', {
-        headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) })
-      const type = res.headers.get('Content-Type') ?? ''
-      if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return
-      return this.remember('poster:' + id, await res.blob())
-    } catch { return undefined }
-  }
+const KIND_WORD = { image: 'photo', video: 'film', audio: 'track' } as const
+const isKind = (kind: unknown): kind is Kind => kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model'
 
-  private remember(key: string, blob: Blob) {
-    if (this.thumbs.size >= 400) {
-      const [oldest, url] = this.thumbs.entries().next().value as [string, string]
-      URL.revokeObjectURL(url); this.thumbs.delete(oldest)
-    }
-    const url = URL.createObjectURL(blob)
-    this.thumbs.set(key, url)
-    return url
-  }
+/** The shape most of a library's pictures have. */
+function shapeOf(library: Library): TileShape {
+  return library.posters || library.category === 'comics' ? 'poster' : library.kinds.every(kind => kind === 'video') ? 'wide' : 'square'
+}
+function countWords(count: number, library: Library) {
+  const [one, many] = library.layout === 'films' ? ['film', 'films'] : library.layout === 'series' ? ['episode', 'episodes']
+    : library.kinds.includes('model') && !library.kinds.includes('video') ? ['asset', 'assets'] : library.kinds.every(kind => kind === 'audio') ? ['track', 'tracks']
+    : library.kinds.every(kind => kind === 'video') ? ['video', 'videos'] : library.kinds.every(kind => kind === 'image') ? ['picture', 'pictures'] : ['item', 'items']
+  return count.toLocaleString('en-US') + ' ' + (count === 1 ? one : many)
+}
+/** Inside its category, "Movies · Cinemax" and "Personal · Vids" are Cinemax and Vids. */
+function shortLabel(library: Library) { return library.label.split(' · ').pop() || library.label }
 
-  private async thumbnail(library: string, item: Pick<Item, 'id' | 'bytes'>) {
-    const access = this.panel.catalogAccess()
-    if (!access || !this.maturity.allows(library)) return
-    try {
-      const res = await fetch(access.origin + '/media/libraries/' + library + '/items/' + item.id + '/thumbnail', {
-        headers: { Authorization: 'Bearer ' + access.bearer }, credentials: 'omit',
-        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
-      if (!res.ok || res.headers.get('Content-Type') !== 'image/jpeg') return
-      const blob = await res.blob()
-      const current = this.panel.catalogAccess()
-      if (!current || current.origin !== access.origin || current.bearer !== access.bearer ||
-          !this.maturity.allows(library) || blob.size > 2 * 1024 * 1024) return
-      return this.remember(item.id, blob)
-    } catch { return undefined }
-  }
-
-  private clearThumbs() {
-    for (const url of this.thumbs.values()) URL.revokeObjectURL(url)
-    this.thumbs.clear(); this.names.clear(); this.videos.clear(); this.music.clear(); this.asked.clear()
-  }
+function cleanLibraries(raw: unknown): Library[] {
+  return (Array.isArray(raw) ? raw : []).filter((row: Library) => row && slug.test(row.id) && typeof row.label === 'string' && Array.isArray(row.kinds) && row.kinds.some(isKind))
+    .map((row: Library & { mature?: boolean }) => {
+      const layout = row.layout === 'films' || row.layout === 'series' ? row.layout : 'files'
+      return { id: row.id, label: row.label.slice(0, 80), kinds: row.kinds.filter(isKind), layout, posters: row.posters === true,
+        category: libraryCategory({ id: row.id, label: row.label, kinds: row.kinds, layout, mature: row.mature === true, category: row.category }) }
+    })
+}
+function cleanArt(raw: unknown): GalleryArt | undefined {
+  const art = raw as GalleryArt | undefined
+  if (!art || !opaque.test(art.id)) return undefined
+  if (art.source === 'poster') return art.of === 'items' || art.of === 'folders' ? { source: 'poster', of: art.of, id: art.id } : undefined
+  if (art.source === 'card') return { source: 'card', id: art.id }
+  return art.source === 'model' && typeof art.name === 'string' && Number.isSafeInteger(art.bytes) ? { source: 'model', id: art.id, name: art.name, bytes: art.bytes } : undefined
+}
+function cleanTrail(raw: unknown[]): Crumb[] {
+  return raw.filter((row): row is Crumb => !!row && opaque.test((row as Crumb).id) && typeof (row as Crumb).name === 'string')
+    .map((row, index) => ({ id: row.id, name: index ? displayTitle(row.name, 'video').title : row.name })).slice(0, 48)
+}
+function cleanLetters(raw: unknown) {
+  return (Array.isArray(raw) ? raw : []).filter((row): row is { label: string; at: number } => !!row && /^[A-Z#]$/.test(row.label) && Number.isSafeInteger(row.at) && row.at >= 0)
+    .map(({ label, at }) => ({ label, at })).slice(0, 27)
 }
