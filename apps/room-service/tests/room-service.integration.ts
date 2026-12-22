@@ -1073,7 +1073,7 @@ test('Kind Robots\' page may read private media with a sign-in, and nothing else
     assert.deepEqual(seen, [identity(1)])
     assert.equal((await ask('GET', '/media/libraries', page, false)).status, 403, 'a sign-in is still needed')
     assert.equal((await ask('GET', '/media/libraries', 'https://foreign.test')).status, 403)
-    for (const path of ['/rooms/list', '/account/avatar', '/media/playlists', '/media/preferences', '/media/gallery-configs', '/media/shared/x', '/media/librariesx'])
+    for (const path of ['/rooms/list', '/account/avatar', '/media/playlists', '/media/preferences', '/media/gallery-configs', '/media/gallery-speed-tests', '/media/shared/x', '/media/librariesx'])
       assert.equal((await ask('OPTIONS', path, page, false)).status, 403, path + ' stays closed to it')
     assert.equal((await ask('OPTIONS', '/rooms/list', origin, false)).status, 204)
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }

@@ -47,13 +47,15 @@ function toScreen(from: Vec3, p: SurfacePose) {
   return Math.hypot(along([cy, 0, -sy], p.width / 2), along([-se * sy, ce, -se * cy], p.height / 2), along([ce * sy, se, ce * cy], 0))
 }
 
+/** All that a profile was before version 5. */
+const OLD_PERFORMANCE = { profile: 'desktop', maxVideos: 6 }
 test('a wall saved before the Dreamscape opens exactly as it was', () => {
   const { dreamscape: _d, effects: _e, floors: _f, museum: _m, ...rest } = defaultGalleryConfig()
-  const upgraded = parseGalleryConfig({ ...rest, version: 1 })
+  const upgraded = parseGalleryConfig({ ...rest, performance: OLD_PERFORMANCE, version: 1 })
   assert.deepEqual(upgraded, defaultGalleryConfig())
   assert.equal(upgraded.layout, 'wall-of-wonders')
   assert.throws(() => parseGalleryConfig({ ...defaultGalleryConfig(), version: 1 }), 'version 1 never held these fields')
-  assert.throws(() => parseGalleryConfig({ ...rest, version: 2 }))
+  assert.throws(() => parseGalleryConfig({ ...rest, performance: OLD_PERFORMANCE, version: 2 }))
 })
 
 test('floors: hidden in the Dreamscape and in space until chosen, kept per layout, and older setups still open', () => {
@@ -69,11 +71,11 @@ test('floors: hidden in the Dreamscape and in space until chosen, kept per layou
   assert.deepEqual(withFloor(bare, true), wall, 'back to the default is no change to a saved setup')
   // A setup saved before floors had a switch.
   const { floors: _f, museum: _m, ...before } = dream({ arrangement: 'ring', distance: 9 })
-  const opened = parseGalleryConfig({ ...before, version: 2 })
+  const opened = parseGalleryConfig({ ...before, performance: OLD_PERFORMANCE, version: 2 })
   assert.deepEqual(opened, dream({ arrangement: 'ring', distance: 9 }))
   assert.equal(floorShown(opened), false)
-  assert.throws(() => parseGalleryConfig({ ...dream(), version: 2 }), 'version 2 never held floors')
-  assert.throws(() => parseGalleryConfig({ ...before, version: 3 }))
+  assert.throws(() => parseGalleryConfig({ ...dream(), performance: OLD_PERFORMANCE, version: 2 }), 'version 2 never held floors')
+  assert.throws(() => parseGalleryConfig({ ...before, performance: OLD_PERFORMANCE, version: 3 }))
 })
 
 test('Dreamscape settings are strict, and nothing moves the visitor by default', () => {

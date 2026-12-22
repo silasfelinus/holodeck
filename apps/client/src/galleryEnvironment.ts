@@ -41,6 +41,8 @@ export class GalleryEnvironmentView {
   }
 
   get reducedMotion() { return this.#still?.matches ?? false }
+  /** Graphics memory: the panorama and the round shapes the soft props are cut with. */
+  get bytes() { return (this.#panorama ? PANORAMA.width * PANORAMA.height * 4 : 0) + this.#textures.length * 128 * 128 * 4 * 4 / 3 }
 
   show(environment: GalleryEnvironment) {
     const next = environment === 'void' ? null : environment

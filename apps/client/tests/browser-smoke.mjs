@@ -29,7 +29,9 @@ import { verifyArcade } from './arcade-preview.mjs'
 // Prints each change of the room status line, so a dropped room connection
 // shows up in the log next to whichever step fails after it.
 async function watchRoomStatus(target, name) {
-  target.on('console', message => { if (message.text().startsWith('[room status] ')) console.log(name + ' ' + message.text()) })
+  // Lost graphics or a dead page otherwise only show up as an unexplained timeout.
+  target.on('console', message => { if (/^\[room status\] |WebGL|CONTEXT_LOST|context lost/i.test(message.text())) console.log(name + ' ' + message.text().slice(0, 300)) })
+  target.on('crash', () => console.log(name + ' page crashed'))
   await target.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => {
       const status = document.getElementById('status')
@@ -2309,6 +2311,27 @@ try {
   await quest3Becomes('galleryVisited', '2')
   assert.equal(await walked('left'), true, 'the stick walks the museum')
   await quest3Height(eyes + STOREY)
+  // The speed test: from one press it makes its own media, measures (or gives up on) a wall, stops with one press, puts the
+  // visitor's own museum back and leaves the result with their account. How fast this runner is says nothing, so no number is checked.
+  const ownWall = await quest3Page.evaluate(() => { document.querySelector('#gallery-panel').open = true; return localStorage.getItem('holodeck:gallery-config') })
+  await quest3Page.waitForFunction(() => !document.querySelector('#gallery-speed-start').disabled, undefined, { timeout: 10000 })
+  await quest3Click('#gallery-speed-start')
+  await quest3Page.waitForFunction(() => JSON.parse(localStorage.getItem('holodeck:gallery-speed-tests') ?? '[]')[0]?.steps.length, undefined, { timeout: 90000 })
+    .catch(async () => assert.fail('The speed test measured nothing: ' + await quest3Page.locator('#gallery-speed-status').textContent() + ', page errors ' + JSON.stringify(quest3Errors)))
+  if (await quest3World.getAttribute('data-gallery-speed') === 'running') await quest3Click('#gallery-speed-start')
+  await quest3Becomes('gallerySpeed', 'idle')
+  await quest3Becomes('galleryLayout', 'infinite-museum')
+  await quest3Height(eyes)
+  assert.equal(await quest3Page.evaluate(() => localStorage.getItem('holodeck:gallery-config')), ownWall, 'the test never touches the visitor\'s own wall')
+  let kept
+  for (let i = 0; i < 20 && !kept?.results?.length; i++) {
+    kept = await quest3Page.evaluate(async url => (await fetch(url, { headers: { Authorization: 'Bearer mock.jwt.viewer' }, credentials: 'omit' })).json(), roomOrigin + '/media/gallery-speed-tests')
+    if (!kept.results?.length) await quest3Page.waitForTimeout(500)
+  }
+  assert.equal(kept.results?.[0]?.steps[0].id, 'screens-16', 'the room service has the result: ' + JSON.stringify(kept).slice(0, 200))
+  assert.equal(kept.results[0].immersive, true)
+  await quest3Page.evaluate(() => { document.querySelector('#gallery-panel').open = false })
+  console.log('PASS the gallery speed test runs in the headset from one press, stops with one, restores the visitor\'s wall and keeps its result')
   await quest3Click('#gallery-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)

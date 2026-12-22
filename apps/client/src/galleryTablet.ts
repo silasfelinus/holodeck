@@ -8,6 +8,9 @@
 import { ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, floorShown, galleryScreens, setGroupAudio, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog.ts'
+import { speedSummary, speedTitle, suggestedSettings } from '../../../packages/gallery-core/speedTest.ts'
+import type { SpeedResult, SpeedStep } from '../../../packages/gallery-core/speedTest.ts'
+import type { PerformanceSettings } from '../../../packages/gallery-core/screens.ts'
 import {
   MAX_PROGRAM_FOLDERS, adjustScreen, followGroup, hasFolder, isOwnGroup, ownGroup, paceLabel, programFolders, programLabel, screenLabel, screenScale, sharedGroupOf, stepPace,
   toggleFolder, withFolders, withOwnProgram, withProgram,
@@ -34,6 +37,13 @@ export type GalleryTabletRoom = {
   readonly saved: { list: { id: string; name: string }[]; index: number; state: string; hidden: boolean }
   readonly setup: { id: string; name: string; changed: boolean } | null
   readonly canUndoLoad: boolean
+  /** The speed test: one press on Home starts it, and Home shows how it goes and what came of it. */
+  readonly speed: {
+    readonly running: boolean
+    readonly view: { state: 'idle' | 'preparing' | 'running'; step: SpeedStep | null; at: number; of: number; fps: number; target: number; result: SpeedResult | null }
+    start(): Promise<void>; stop(): void; close(): void
+  }
+  useSettings(performance: PerformanceSettings): void
   setConfig(config: GalleryConfig): void
   setFleet(index: number): void
   pauseAll(): void; allPaused(): boolean; nextAll(): void
@@ -243,6 +253,10 @@ export class GalleryTablet {
       case 'saved': this.open('saved'); return
       case 'room': room.nextRoom(); return
       case 'up': room.nextFloor(); return
+      case 'speed': if (room.inside) void room.speed.start(); else this.#say('Go to the gallery first'); return
+      case 'speed-stop': room.speed.stop(); return
+      case 'speed-close': room.speed.close(); return
+      case 'speed-use': { const r = room.speed.view.result, s = r && suggestedSettings(r); room.speed.close(); if (s) { room.useSettings(s); this.#say('Up to ' + s.maxVideos + (s.maxVideos === 1 ? ' video' : ' videos') + ' at once from now on') } return }
       case 'travel': room.inside ? this.#travel.leave() : this.#travel.go(); return
       // What plays.
       case 'scope': this.#scope = arg as Scope; return
@@ -317,7 +331,10 @@ export class GalleryTablet {
       if (this.#page !== 'saved') this.#page = 'home'
     }
     const v: GalleryTabletView = { page: this.#page, buttons: [], texts: [] }
-    this.#pages[this.#page]({
+    // While the speed test runs, and until its result has been read, Home is given over to it.
+    const testing = this.#room.speed.running || !!this.#room.speed.view.result
+    if (testing) v.page = this.#page = 'home'
+    ;(testing ? this.#speedTest : this.#pages[this.#page])({
       button: (id, label, rect, more = {}) => { v.buttons.push({ id, label, align: 'center', ...rect, ...more }) },
       text: (words, x, at, width, size = 24, more = {}) => { v.texts.push({ x, y: at, width, text: words, size, ...more }) },
     })
@@ -347,6 +364,30 @@ export class GalleryTablet {
     button('page|1', this.#list + 1 + '/' + pages + ' ▶', right, { disabled: this.#list >= pages - 1 })
   }
 
+  #speedTest = ({ button, text }: Draw) => {
+    const { speed } = this.#room, { state, step, at, of, fps, target, result } = speed.view
+    text('Speed test', 32, 44, TITLE_END - 32, 28, { bold: true })
+    if (!result) {
+      text('Stand or sit where you are. The gallery changes round you.', 32, 68, TITLE_END - 32, 18, { tone: 'quiet' })
+      if (state === 'preparing' || !step) text('Making test pictures and videos: a few seconds…', 32, y(0) + 60, 704, 28)
+      else {
+        text(step.label, 32, y(0) + 60, 704, 34, { bold: true })
+        text(at + ' of ' + of + (fps ? ' · ' + fps + ' of ' + target + ' frames a second' : ''), 32, y(0) + 106, 704, 26, { tone: 'quiet' })
+      }
+      text('About two and a half minutes. It passes over anything far too slow,', 32, y(2) + 20, 704, 22, { tone: 'quiet' })
+      text('and your own wall comes back at the end.', 32, y(2) + 50, 704, 22, { tone: 'quiet' })
+      button('speed-stop', 'Stop', full(y(5)), { active: true, size: 30 })
+      return
+    }
+    text(speedTitle(result) + (this.#media.available ? ' · kept, so you can copy it at the desk' : ' · join a room to read it at the desk'), 32, 68, TITLE_END - 32, 18, { tone: 'quiet' })
+    let line = y(0) + 26
+    for (const words of speedSummary(result).lines.flatMap(l => wrap(l, 52))) { text(words, 32, line, 704, 27); line += 36 }
+    const s = suggestedSettings(result)
+    if (s) button('speed-use', 'Use what it held: up to ' + s.maxVideos + (s.maxVideos === 1 ? ' video' : ' videos') + ' at once' + (s.pictures !== result.performance.pictures ? ', lighter pictures' : ''), full(y(4)), { active: true })
+    button('speed', 'Run it again', half(0, y(5)))
+    button('speed-close', 'Done', half(1, y(5)), { active: !s })
+  }
+
   #pages: Record<GalleryTabletPage, (d: Draw) => void> = {
     home: d => {
       const button: Draw['button'] = (id, label, rect, more) => d.button(id, label, { ...rect, height: HOME_TALL }, more)
@@ -358,9 +399,10 @@ export class GalleryTablet {
       FLEET_PRESETS.forEach((p, i) => button('fleet|' + i, p.label + ' screens', quarter(i, home(3)), { active: i === fleet, size: 21 }))
       button('every', 'What plays: ' + this.#words(this.#program('every')) + ' ▸', full(home(4)), { align: 'left' })
       const heard = c.groups.find(g => !g.audio.muted)
-      button('all-pause', room.allPaused() ? 'Resume' : 'Pause', third(0, home(5)), { active: room.allPaused() })
-      button('all-next', 'Next', third(1, home(5)))
-      button('all-sound', heard ? 'Sound: ' + heard.name : 'Sound: off', third(2, home(5)), { active: !!heard })
+      button('all-pause', room.allPaused() ? 'Resume' : 'Pause', quarter(0, home(5)), { active: room.allPaused(), size: 23 })
+      button('all-next', 'Next', quarter(1, home(5)), { size: 23 })
+      button('all-sound', heard ? 'Sound: ' + heard.name : 'Sound: off', quarter(2, home(5)), { active: !!heard, size: 21 })
+      button('speed', 'Speed test ▸', quarter(3, home(5)), { size: 21, disabled: !room.inside })
       const walking = room.inside && room.inMuseum
       button('saved', 'Saved setups ▸', walking ? quarter(0, home(6)) : half(0, home(6)), walking ? { size: 20 } : {})
       // The museum's rooms and floors for anyone who would rather not walk.
@@ -448,6 +490,12 @@ export class GalleryTablet {
       button('undo', 'Undo open', half(1, y(5)), { disabled: !room.canUndoLoad })
     },
   }
+}
+/** Whole words, a line's worth at a time. */
+function wrap(text: string, letters: number): string[] {
+  const lines = ['']
+  for (const word of text.split(' ')) { const last = lines.at(-1)!; if (last && last.length + word.length + 1 > letters) lines.push(word); else lines[lines.length - 1] = last ? last + ' ' + word : word }
+  return lines
 }
 type Draw = {
   button(id: string, label: string, rect: Rect, more?: Partial<TabletButtonView>): void

@@ -1,0 +1,145 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  PIECE_TRIANGLES, SPEED_LIBRARY, SPEED_SIZES, SPEED_STEPS, SmoothKeeper, displayRate, frameTimes, nextSpeedStep, parseSpeedResult, speedConfig, speedReport, speedSummary, speedVerdict, suggestedSettings,
+} from '../packages/gallery-core/speedTest.ts'
+import type { SpeedMeasure, SpeedResult, SpeedVerdict } from '../packages/gallery-core/speedTest.ts'
+import { MAX_SPEED_RESULTS, SpeedResultStore } from '../packages/gallery-core/speedStore.ts'
+import { defaultGalleryConfig, galleryScreens, parseGalleryConfig, profileSettings } from '../packages/gallery-core/screens.ts'
+import { GalleryProgramRunner } from '../packages/gallery-core/programs.ts'
+import { wallOfWonders } from '../packages/gallery-core/wall.ts'
+import { floatingDreamscape } from '../packages/gallery-core/dreamscape.ts'
+
+const quest = profileSettings('quest2')
+const measure = (id: string, verdict: SpeedVerdict = 'smooth', over: Partial<SpeedMeasure> = {}): SpeedMeasure => ({
+  id, verdict, frames: 430, fps: 72, middle: 13.9, slow: 14.2, late: 0.2, script: 4, gpu: null, drawCalls: 34, triangles: 20_000, textureMB: 40,
+  videosWanted: SPEED_STEPS.find(s => s.id === id)!.videos, videosLive: SPEED_STEPS.find(s => s.id === id)!.videos, videoFps: 30, pictureMs: 12, pictureSlowMs: 40, ...over,
+})
+const result = (steps: SpeedMeasure[], over: Partial<SpeedResult> = {}): SpeedResult => ({
+  version: 1, id: '00000000-0000-4000-8000-000000000001', at: '2026-12-22T21:49:00.000Z', build: 'abc1234', device: 'quest2', immersive: true, target: 72, pixels: [1440, 1584],
+  performance: quest, video: '1280x720 mp4;codecs=avc1.42E01F', end: 'finished', steps, ...over,
+})
+
+test('the five sizes are the owner\'s, and every step is a wall the gallery can hang', () => {
+  assert.deepEqual(SPEED_SIZES.map(s => [Object.values(s.counts).reduce((a, b) => a + b, 0), s.videos]), [[16, 1], [36, 4], [64, 8], [100, 16], [200, 16]])
+  assert.equal(new Set(SPEED_STEPS.map(s => s.id)).size, SPEED_STEPS.length)
+  for (const step of SPEED_STEPS) {
+    const config = speedConfig(step, quest), screens = galleryScreens(config)
+    assert.equal(screens.length, Object.values(step.counts).reduce((a, b) => a + b, 0), step.id)
+    if (config.layout !== 'infinite-museum') assert.deepEqual((config.layout === 'wall-of-wonders' ? wallOfWonders(config, screens) : floatingDreamscape(config, screens)).unplaced, [], step.id)
+    // The biggest screens play the videos, every other one a slideshow, and nobody's own folder is named.
+    const runner = new GalleryProgramRunner(config, 1, 0), wants = runner.wants()
+    assert.ok(wants.every(w => w.folders.every(f => f.libraryId === SPEED_LIBRARY)))
+    for (const w of wants) runner.setPool(w.group, Array.from({ length: 240 }, (_, i) => ({ libraryId: SPEED_LIBRARY, itemId: (w.kind === 'video' ? 'b' : 'a') + i.toString(16).padStart(63, '0') })), 0)
+    const shows = screens.map(s => runner.show(s.id).kind)
+    assert.equal(shows.filter(k => k === 'video').length, step.videos, step.id)
+    assert.equal(shows.filter(k => k === 'image').length, screens.length - step.videos, step.id)
+    assert.ok(config.groups.every(g => g.audio.muted))
+  }
+  // Every environment but the plain dark room, and all three layouts, are met.
+  assert.equal(new Set(SPEED_STEPS.map(s => s.environment)).size, 6)
+  assert.equal(new Set(SPEED_STEPS.map(s => s.layout)).size, 3)
+})
+
+test('keeping up is judged against the display, and one slow frame in a hundred is forgiven', () => {
+  const at = (fps: number, n = 400) => Array.from({ length: n }, () => 1000 / fps)
+  assert.equal(speedVerdict(frameTimes(at(72), 72), 72), 'smooth')
+  assert.equal(speedVerdict(frameTimes([...at(72, 396), 30, 30, 30, 30], 72), 72), 'smooth')
+  assert.equal(speedVerdict(frameTimes([...at(72, 370), ...at(36, 30)], 72), 72), 'uneven')
+  assert.equal(speedVerdict(frameTimes(at(60), 72), 72), 'slow', 'good on a monitor, not in this headset')
+  assert.equal(speedVerdict(frameTimes(at(60), 60), 60), 'smooth')
+  assert.deepEqual(frameTimes([], 72), { frames: 0, fps: 0, middle: 0, slow: 0, late: 0 })
+  assert.equal(displayRate(72, at(10)), 72, 'the headset says')
+  assert.equal(displayRate(undefined, at(118)), 120)
+  assert.equal(displayRate(undefined, at(12)), 60, 'a page that cannot idle at 60 is not let off')
+})
+
+test('a size that had to be stopped ends the bigger ones, and the rest still runs', () => {
+  const run = (verdict: (id: string) => SpeedVerdict) => { const done: { id: string; verdict: SpeedVerdict }[] = []; for (let s = nextSpeedStep(done); s; s = nextSpeedStep(done)) done.push({ id: s.id, verdict: verdict(s.id) }); return done.map(d => d.id) }
+  assert.deepEqual(run(() => 'smooth'), SPEED_STEPS.map(s => s.id))
+  const capped = run(id => id === 'screens-64' ? 'stopped' : 'smooth')
+  assert.ok(!capped.includes('screens-100') && !capped.includes('screens-200') && capped.includes('place-museum') && capped.includes('scenery-80'))
+  assert.ok(run(id => id === 'screens-36' ? 'slow' : 'smooth').every(id => !id.startsWith('scenery')), 'no more scenery where the usual wall already falls behind')
+  assert.ok(run(id => id === 'screens-16' ? 'stopped' : 'smooth').every(id => !id.startsWith('scenery')))
+  assert.deepEqual(run(id => id === 'scenery-20' ? 'stopped' : 'smooth').filter(id => id.startsWith('scenery')), ['scenery-10', 'scenery-20'])
+})
+
+test('the summary says only what was seen to hold', () => {
+  const s = speedSummary(result([measure('screens-16'), measure('screens-36'), measure('screens-64', 'smooth', { videosLive: 5 }), measure('screens-100', 'slow'), measure('place-psychedelia', 'uneven'), measure('place-museum'), measure('scenery-10'), measure('scenery-20', 'slow')]))
+  assert.equal(s.best?.id, 'screens-64')
+  assert.equal(s.videos, 4, 'three of the eight never played')
+  assert.equal(s.pieces, 10)
+  assert.deepEqual(s.heavy, ['Psychedelia'])
+  assert.match(s.lines.join('\n'), /64 screens stay smooth at 72 frames a second, and up to 4 videos play properly/)
+  assert.ok(s.lines.join('\n').includes((10 * PIECE_TRIANGLES).toLocaleString('en-US')))
+  const none = speedSummary(result([measure('screens-16', 'stopped')]))
+  assert.deepEqual([none.best, none.pieces, none.lines.length], [null, null, 1])
+  assert.match(speedSummary(result([measure('screens-16', 'smooth', { videosLive: 0 })], { video: '' })).lines[0]!, /could not make test videos/)
+  assert.match(speedSummary(result([measure('screens-16')], { end: 'interrupted' })).lines.at(-1)!, /closed before the test was over/)
+  // As text it holds every step, for a paste into a chat.
+  const text = speedReport(result([measure('screens-16'), measure('screens-36', 'slow', { gpu: 15.2 })]))
+  assert.match(text, /Quest 2 in VR/); assert.match(text, /1440 x 1584 an eye/); assert.match(text, /screens-36.*15\.2.*slow/)
+})
+
+test('suggested settings follow the videos that kept playing', () => {
+  const steps = (...held: string[]) => ['screens-16', 'screens-36', 'screens-64'].map(id => measure(id, held.includes(id) ? 'smooth' : 'slow'))
+  assert.equal(suggestedSettings(result(steps('screens-16', 'screens-36'))), null, 'four already is what it has')
+  assert.equal(suggestedSettings(result(steps('screens-16', 'screens-36', 'screens-64')))?.maxVideos, 6, 'never more than the room service lends')
+  assert.deepEqual(suggestedSettings(result(steps('screens-16'))), { ...quest, maxVideos: 2, pictures: 'medium', videoRate: 24 })
+  assert.deepEqual(suggestedSettings(result(steps())), { ...quest, maxVideos: 1, pictures: 'medium', videoRate: 24, edges: 'soft' })
+  assert.equal(suggestedSettings(result(steps('screens-16'), { video: '' })), null)
+  assert.equal(suggestedSettings(result([])), null)
+  for (const s of [steps(), steps('screens-16'), steps('screens-16', 'screens-36', 'screens-64')]) { const p = suggestedSettings(result(s))!; assert.deepEqual(parseGalleryConfig({ ...defaultGalleryConfig(), performance: p }).performance, p) }
+})
+
+test('the gallery eases off when it falls behind, comes back slowly, and does not see-saw', () => {
+  const k = new SmoothKeeper(), look = (fps: number, seconds: number) => { let changes = 0; for (let i = 0; i < seconds; i++) if (k.look(fps, 72, 1)) changes++; return changes }
+  assert.equal(look(72, 30), 0)
+  look(50, 3); assert.equal(k.level, 1)
+  assert.deepEqual([k.videos(4), k.videoRate(30), k.still], [4, 15, false])
+  look(50, 3); assert.deepEqual([k.level, k.videos(4), k.videos(1)], [2, 2, 1])
+  look(50, 30); assert.deepEqual([k.level, k.videos(4), k.still], [3, 1, true])
+  look(72, 14); assert.equal(k.level, 3)
+  look(72, 1); assert.equal(k.level, 2)
+  // Falling behind again right after: the next return takes twice as long.
+  look(50, 3); assert.equal(k.level, 3)
+  look(72, 29); assert.equal(k.level, 3)
+  look(72, 1); assert.equal(k.level, 2)
+  k.reset(); assert.equal(k.level, 0)
+  // The headset was off for a while: that is not falling behind.
+  assert.equal(k.look(2, 72, 40), false); assert.equal(k.level, 0)
+})
+
+test('results are strict and hold nothing of the visitor\'s', () => {
+  const ok = result([measure('screens-16')])
+  assert.deepEqual(parseSpeedResult(JSON.parse(JSON.stringify(ok))), ok)
+  const bad: unknown[] = [
+    { ...ok, name: 'x' }, { ...ok, version: 2 }, { ...ok, device: '../etc' }, { ...ok, build: 'a b' }, { ...ok, video: '<b>' }, { ...ok, id: 'x' }, { ...ok, at: 'today' }, { ...ok, pixels: [1] },
+    { ...ok, performance: { ...quest, maxVideos: 99 } }, { ...ok, steps: [measure('screens-16'), measure('screens-16')] }, { ...ok, steps: [{ ...measure('screens-16'), id: 'other' }] },
+    { ...ok, steps: [{ ...measure('screens-16'), fps: -1 }] }, { ...ok, steps: [{ ...measure('screens-16'), fps: NaN }] }, { ...ok, steps: [{ ...measure('screens-16'), folder: 'x' }] },
+  ]
+  for (const value of bad) assert.throws(() => parseSpeedResult(value), JSON.stringify(value).slice(0, 60))
+})
+
+test('the room service keeps each account\'s newest tests apart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-speed-'))
+  try {
+    const store = new SpeedResultStore(root), nth = (n: number, over: Partial<SpeedResult> = {}) => result([measure('screens-16')], { id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'), at: '2026-12-22T21:' + String(n).padStart(2, '0') + ':00.000Z', ...over })
+    assert.deepEqual(await store.load(1), [])
+    await Promise.all(Array.from({ length: 15 }, (_, i) => store.save(1, nth(i))))
+    const kept = await store.load(1)
+    assert.equal(kept.length, MAX_SPEED_RESULTS)
+    assert.equal(kept[0]!.at, nth(14).at, 'newest first')
+    // The same test, saved again once it went further.
+    assert.equal((await store.save(1, nth(14, { end: 'stopped' }))).filter(r => r.id === nth(14).id).length, 1)
+    assert.equal((await new SpeedResultStore(root).load(1))[0]!.end, 'stopped')
+    assert.deepEqual(await store.load(2), [])
+    await assert.rejects(store.save(1, { ...nth(1), path: '/private' }))
+    await assert.rejects(store.load(-1))
+    if (process.platform !== 'win32') assert.equal((await stat(join(root, '.gallery-speed-tests', '1.json'))).mode & 0o777, 0o600)
+    assert.ok((await readFile(join(root, '.gallery-speed-tests', '1.json'), 'utf8')).length < 40_000)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})

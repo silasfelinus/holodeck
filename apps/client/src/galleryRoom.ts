@@ -1,14 +1,15 @@
 // The Infinite Gallery (t-032): the programmable screen engine shown as the
-// Wall of Wonders, the Infinite Museum or the Floating Dreamscape. One plane per screen, each with its own still
-// texture sized to its tier; live videos draw into one shared texture per
-// decoder, so a synchronized group of twelve screens costs one decoder and one
-// upload. Screens over the video budget keep a still and say why. Everything
+// Wall of Wonders, the Infinite Museum or the Floating Dreamscape. Every
+// screen's still is a layer of one sheet for its size (galleryScreenSheets.ts),
+// so the wall costs a draw call a size, not one a screen; live videos draw into
+// one shared texture per decoder, so a synchronized group of twelve screens
+// costs one decoder and one upload. Screens over the video budget keep a still and say why. Everything
 // shown comes through GalleryMedia's authorized catalog reads; nothing is
 // sent to the room or other visitors (private viewing only in Phase 1).
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
-import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
-import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, SurfacePose } from '../../../packages/gallery-core/screens.ts'
+import { EDGE_DETAIL, PICTURE_DETAIL, ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
+import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, PerformanceSettings, SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
 import { followGroup, openedHere, ownGroup, sameSetup, withOwnProgram } from '../../../packages/gallery-core/editing.ts'
 import { DREAM_BOARD, DREAM_EYE, DREAM_PORTAL, PERCH_RADIUS, clampFlight, clampPerch, floatingDreamscape, flyStep } from '../../../packages/gallery-core/dreamscape.ts'
@@ -22,7 +23,15 @@ import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
 import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
 import type { ScreenShow } from '../../../packages/gallery-core/programs.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
-import { GalleryDenied, GalleryMedia, VideoDecoderSlot } from './galleryMedia'
+import { GalleryDenied } from './galleryMedia'
+import type { GalleryMedia, GallerySource, VideoSlot } from './galleryMedia'
+import { ScreenSheets } from './galleryScreenSheets'
+import type { Paint } from './galleryScreenSheets'
+import { FrameMeter } from './galleryPerformance'
+import { GallerySpeedTest } from './gallerySpeedTest'
+import type { SpeedHost } from './gallerySpeedTest'
+import { SmoothKeeper, displayRate, frameTimes } from '../../../packages/gallery-core/speedTest.ts'
+import type { SpeedResult } from '../../../packages/gallery-core/speedTest.ts'
 import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
@@ -47,14 +56,14 @@ const POOL_REFRESH = 120_000
 
 type View = {
   screen: GalleryScreen; pose: SurfacePose
-  mesh: Mesh; material: StandardMaterial; still: DynamicTexture
+  /** What a click or a controller's ray meets. It is drawn only while the screen shows a live video; its still is in the sheets. */
+  mesh: Mesh; live: StandardMaterial | null
   width: number; height: number
-  /** What the still texture shows now, and what is on its way. */
+  /** What the still shows now, and what is on its way. */
   drawn: string; wanted: string
-  fade?: { bitmap: ImageBitmap; step: number; next: number }
 }
 type Decoder = {
-  key: string; slot: VideoDecoderSlot; texture: DynamicTexture; width: number; height: number; tier: GalleryTier
+  key: string; slot: VideoSlot; texture: DynamicTexture; material: StandardMaterial; width: number; height: number; tier: GalleryTier
   item: string; serial: number; opening: boolean; drawnAt: number; ready: boolean
   failures: number; retryAt: number
 }
@@ -62,6 +71,19 @@ export type GalleryDiagnostics = {
   screens: number; placed: number; unplaced: number; videoCapable: number
   videosRequested: number; videosLive: number; videosSuspended: number
   textureMB: number; imagesLoading: number; fps: number
+  /** The display's own rate, the slowest one in twenty frames (ms) and the share that came late (percent). */
+  target: number; slowMs: number; late: number
+  /** The page's own work a frame, and the graphics chip's while it is watched; milliseconds. */
+  scriptMs: number; gpuMs: number | null
+  drawCalls: number; triangles: number
+  /** New video frames a second, all players together. */
+  videoFrames: number
+  /** Milliseconds until a picture is decoded: the usual one and the slowest of the latest. */
+  pictureMs: number; pictureSlowMs: number
+  /** Screens that are not being drawn: out of sight in the museum. */
+  resting: number
+  /** How far the gallery has eased off by itself: 0 not at all, 3 as far as it goes. */
+  eased: number
   /** The arrangement as built, in words. */
   note: string
 }
@@ -78,6 +100,10 @@ export type GalleryTravel = {
   screen(id: string): void
   /** How high a headset's eyes are above the floor it stands on. */
   eyes(): number
+  /** What the picture is shown on: the headset's own rate and size while it is worn, or the page's. */
+  display(): { device: SpeedResult['device']; immersive: boolean; rate?: number; pixels: [number, number]; build: string }
+  /** How much the headset may blur the corners of the view; null leaves it as it was. */
+  edges(amount: number | null): void
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
@@ -99,7 +125,16 @@ export class GalleryRoom {
   #scene: Scene
   #canvas: HTMLCanvasElement
   #media: GalleryMedia
+  /** Where the screens' pictures and videos come from: the visitor's library, or the speed test's own. */
+  #source: GallerySource
   #config: GalleryConfig
+  /** While the speed test runs: the visitor's own wall, waiting, and how many videos the step may play. */
+  #test?: { before: GalleryConfig; videos: number }
+  readonly meter: FrameMeter
+  readonly speed: GallerySpeedTest
+  readonly #keeper = new SmoothKeeper()
+  #lookedAt = 0
+  #watchedVideo = { at: 0, frames: 0, rate: 0 }
   #runner: GalleryProgramRunner
   #placed: { poses: readonly SurfacePose[]; unplaced: readonly string[]; note: string } = { poses: [], unplaced: [], note: '' }
   #placedFor?: GalleryConfig
@@ -111,6 +146,9 @@ export class GalleryRoom {
   #frameMaterial?: StandardMaterial
   #perchMaterial?: StandardMaterial
   #views = new Map<string, View>()
+  #sheets: ScreenSheets
+  #viewsAt = -Infinity
+  #boardAt = -Infinity
   #built = false
   #frames?: Mesh
   #museum?: MuseumView
@@ -153,9 +191,15 @@ export class GalleryRoom {
   #travel: GalleryTravel
 
   constructor(scene: Scene, canvas: HTMLCanvasElement, media: GalleryMedia, travel: GalleryTravel) {
-    this.#scene = scene; this.#canvas = canvas; this.#media = media; this.#travel = travel
+    this.#scene = scene; this.#canvas = canvas; this.#media = this.#source = media; this.#travel = travel
+    this.meter = new FrameMeter(scene)
     this.root = new TransformNode('infinite-gallery', scene)
     this.root.position.copyFromFloats(...GALLERY_SPACE.origin)
+    this.#sheets = new ScreenSheets(scene, this.root)
+    this.#sheets.onLost = () => { for (const view of this.#views.values()) view.drawn = view.wanted = '' }
+    this.speed = new GallerySpeedTest(scene, this.root, this.#speedHost())
+    this.speed.onChange = () => { this.#boardAt = -Infinity; canvas.dataset.gallerySpeed = this.speed.view.state; this.#changed() }
+    this.speed.onResult = () => { void this.#shareTests() }
     this.#environment = new GalleryEnvironmentView(scene, canvas, this.root)
     this.#config = this.#restore()
     this.#setup = this.#restoreSetup()
@@ -182,14 +226,14 @@ export class GalleryRoom {
     this.floor.checkCollisions = true
     this.#surfaces = [this.floor]
     const rings = [6, 18].map(r => {
-      const ring = MeshBuilder.CreateTorus('gallery-ring', { diameter: r * 2, thickness: 0.05, tessellation: 96 }, scene)
+      const ring = this.#hoop('gallery-ring', r, 0.05, 96)
       ring.position.copyFromFloats(...galleryPoint([0, 0.02, 0]))
       return ring
     })
     const merged = Mesh.MergeMeshes(rings, true, true, undefined, false, false)
     if (merged) { merged.name = 'gallery-rings'; merged.material = surface('ring', '#46bfbd', 0.8); merged.isPickable = false; this.#static.push(merged) }
     // The way back: a glowing arch behind the arrival spot.
-    const arch = MeshBuilder.CreateTorus('gallery-portal', { diameter: 2.6, thickness: 0.12, tessellation: 48 }, scene)
+    const arch = this.#hoop('gallery-portal', 1.3, 0.12, 48)
     arch.rotation.x = Math.PI / 2
     arch.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
     arch.material = surface('portal', '#ffdca3', 0.9)
@@ -227,8 +271,13 @@ export class GalleryRoom {
     canvas.dataset.infiniteGallery = 'ready'
   }
 
+  /** A ring lying flat. Babylon's torus has as many sides round the wire as round the ring: 18,000 triangles for one thin line. Six will do. */
+  #hoop(name: string, radius: number, thickness: number, around: number) {
+    const path = Array.from({ length: around + 1 }, (_, i) => { const a = i / around * 2 * Math.PI; return new Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius) })
+    return MeshBuilder.CreateTube(name, { path, radius: thickness / 2, tessellation: 6 }, this.#scene)
+  }
   #emptyDiagnostics(): GalleryDiagnostics {
-    return { screens: 0, placed: 0, unplaced: 0, videoCapable: 0, videosRequested: 0, videosLive: 0, videosSuspended: 0, textureMB: 0, imagesLoading: 0, fps: 0, note: '' }
+    return { target: 0, slowMs: 0, late: 0, scriptMs: 0, gpuMs: null, drawCalls: 0, triangles: 0, videoFrames: 0, pictureMs: 0, pictureSlowMs: 0, resting: 0, eased: 0, screens: 0, placed: 0, unplaced: 0, videoCapable: 0, videosRequested: 0, videosLive: 0, videosSuspended: 0, textureMB: 0, imagesLoading: 0, fps: 0, note: '' }
   }
   #restore(): GalleryConfig {
     try {
@@ -250,7 +299,8 @@ export class GalleryRoom {
   }
   #store() { try { localStorage.setItem(STORE_KEY, JSON.stringify(this.#config)) } catch { /* private mode: kept until the page closes */ } }
 
-  get config(): GalleryConfig { return this.#config }
+  /** The visitor's own wall, also while the speed test shows others. */
+  get config(): GalleryConfig { return this.#test?.before ?? this.#config }
   get inside() { return this.#inside }
   get runner() { return this.#runner }
   get diagnostics() { return this.#diagnostics }
@@ -259,7 +309,7 @@ export class GalleryRoom {
   get setup(): { id: string; name: string; changed: boolean } | null {
     if (!this.#setup) return null
     const entry = this.#saved.find(g => g.id === this.#setup!.id)
-    return { ...this.#setup, changed: !!entry && !sameSetup(entry.config, this.#config) }
+    return { ...this.#setup, changed: !!entry && !sameSetup(entry.config, this.config) }
   }
   get canUndoLoad() { return !!this.#beforeLoad }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
@@ -302,7 +352,7 @@ export class GalleryRoom {
   get floorAbove() { return this.inMuseum && this.#museum?.plan ? this.#museum.nextLevel(this.#at.feet) + 1 : 0 }
   /** Another building: other rooms, other names, other walls. */
   newMuseum() {
-    const next = structuredClone(this.#config)
+    const next = structuredClone(this.config)
     next.museum.plan = next.museum.plan % MUSEUM_LIMITS.plan[1] + 1
     this.setConfig(next)
   }
@@ -311,7 +361,14 @@ export class GalleryRoom {
   /** Apply a new configuration; the screens are placed again only when their shape changed. */
   setConfig(next: GalleryConfig) {
     const config = parseGalleryConfig(structuredClone(next))
-    const shape = (c: GalleryConfig) => JSON.stringify([c.tiers, c.layout === 'floating-dreamscape' ? { ...c.dreamscape, flight: false } : c.layout === 'infinite-museum' ? c.museum : c.wall, c.overrides, c.layout, c.groups.map(g => g.members)])
+    // Someone changed something themselves: the speed test makes way, and theirs is what counts.
+    if (this.#test) this.speed.stop()
+    this.#apply(config)
+    this.#store()
+    this.#changed()
+  }
+  #apply(config: GalleryConfig) {
+    const shape = (c: GalleryConfig) => JSON.stringify([c.tiers, c.layout === 'floating-dreamscape' ? { ...c.dreamscape, flight: false } : c.layout === 'infinite-museum' ? c.museum : c.wall, c.overrides, c.layout, c.groups.map(g => g.members), c.performance.pictures])
     const before = this.#config
     const rebuild = shape(config) !== shape(before)
     const building = (c: GalleryConfig) => c.layout + JSON.stringify([c.museum.plan, c.museum.storeys, c.museum.rooms])
@@ -322,8 +379,9 @@ export class GalleryRoom {
     this.#pools.clear()
     if (rebuild && this.#built) this.#build()
     else for (const view of this.#views.values()) view.wanted = ''
-    this.#plannedAt = -Infinity
-    this.#store()
+    this.#plannedAt = this.#viewsAt = this.#boardAt = -Infinity
+    if (config.performance.edges !== before.performance.edges) this.#showEdges()
+    if (JSON.stringify(config.performance) !== JSON.stringify(before.performance)) this.#keeper.reset()
     if (config.environment !== before.environment || config.layout !== before.layout) {
       if (this.#built) this.#dress()
       this.#travel.look()
@@ -334,15 +392,91 @@ export class GalleryRoom {
       if (config.layout !== before.layout || moved) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches() }
       else if (this.dreaming && this.movement === 'still' && (before.dreamscape.flight || (rebuild && this.#perch > 0))) this.goPerch(this.#perch)
     }
+  }
+  /** Softer corners only while someone is in the gallery: the rest of the Holodeck keeps the headset's own. */
+  edgesAgain() { this.#showEdges() }
+  #showEdges() { this.#travel.edges(this.#inside ? EDGE_DETAIL[this.#config.performance.edges] : null) }
+
+  // ----- speed test -----
+  #speedHost(): SpeedHost {
+    const room = this
+    return {
+      get config() { return room.config },
+      get meter() { return room.meter },
+      beginTest(source) {
+        room.#test = { before: room.#config, videos: 0 }
+        for (const d of [...room.#decoders.values()]) room.#dropDecoder(d)
+        room.#source = source
+        room.#keeper.reset()
+      },
+      showTest(config, videos) { room.#test!.videos = videos; room.#apply(config); room.#changed() },
+      endTest() {
+        const before = room.#test?.before
+        for (const d of [...room.#decoders.values()]) room.#dropDecoder(d)
+        room.#test = undefined
+        room.#source = room.#media
+        if (before) room.#apply(before)
+        for (const view of room.#views.values()) view.drawn = view.wanted = ''
+      },
+      textureMB: () => room.#textureMB(),
+      decoders: () => ({ live: [...room.#decoders.values()].filter(d => d.ready).length, frames: room.#videoFrames() }),
+      device: () => { const { device, ...rest } = room.#travel.display(); return { name: device, ...rest } },
+    }
+  }
+  #tests: SpeedResult[] = []
+  #sharing = false
+  /** Speed tests to look at, newest first: this device's, and those of the same account on others. */
+  get tests(): SpeedResult[] {
+    const mine = this.speed.results, ids = new Set(mine.map(r => r.id))
+    return [...mine, ...this.#tests.filter(r => !ids.has(r.id))].sort((a, b) => a.at < b.at ? 1 : -1)
+  }
+  /** Keep this device's tests with the account, so the desk can read what the headset measured. One that could not be sent goes with the next. */
+  async #shareTests() {
+    if (this.#sharing || !this.#media.available) return
+    this.#sharing = true
+    try {
+      this.#tests = await this.#media.loadSpeedTests()
+      for (const r of this.speed.results) {
+        const kept = this.#tests.find(x => x.id === r.id)
+        // Not the one still going, and one cut short once more if it got further since.
+        if (!(this.speed.running && r.end === 'interrupted') && (!kept || kept.steps.length !== r.steps.length || kept.end !== r.end)) this.#tests = await this.#media.storeSpeedTest(r)
+      }
+    } catch { /* an older room service, or it is busy: the tests are still on this device */ } finally { this.#sharing = false }
     this.#changed()
   }
+  /** Take on the settings a speed test speaks for. */
+  useSettings(performance: PerformanceSettings) { this.setConfig({ ...structuredClone(this.config), performance }) }
+  /** The most live videos there may be now. */
+  get #videoBudget() { return this.#test ? this.#test.videos : this.#keeper.videos(this.#config.performance.maxVideos) }
+  #videoFrames() { return [...this.#decoders.values()].reduce((sum, d) => sum + (d.slot.video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0), 0) }
+  /** Everything of the gallery's own in graphics memory, smaller copies included. */
+  #textureMB() {
+    const videos = [...this.#decoders.values()].reduce((sum, d) => sum + d.width * d.height * 4, 0)
+    // The lectern's board and the sign on the way home, and the museum's signs and paintings.
+    const signs = (BOARD.width * BOARD.height + 512 * 512) * 4 * 4 / 3 + (this.#museum ? 2 * 1024 * 1024 * 4 * 4 / 3 : 0)
+    return (this.#sheets.bytes + videos + signs + this.#environment.bytes) / 1048576
+  }
+  /** After every frame the page drew: when its work began. */
+  rendered(started: number) {
+    const interval = this.meter.end(started)
+    if (this.#inside) this.speed.frame(interval)
+  }
+  /** Every second: ease off while the frame rate is behind, and come back. */
+  #keepSmooth(t: number) {
+    const seconds = (t - this.#lookedAt) / 1000
+    if (seconds < 1) return
+    this.#lookedAt = t
+    if (this.speed.running || !this.#config.performance.smooth) return
+    if (this.#keeper.look(1000 / this.meter.intervals.mean, this.#target(), seconds)) { this.#plannedAt = -Infinity; this.#canvas.dataset.galleryEased = String(this.#keeper.level); this.#changed() }
+  }
+  #target() { return displayRate(this.#travel.display().rate, []) }
 
   /** Access or mature-media settings changed: ask the catalog again and redraw, keeping the same wall. */
   refreshMedia() {
     this.#pools.clear()
     for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
     this.#live.clear()
-    for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
+    for (const view of this.#views.values()) view.drawn = view.wanted = ''
     this.#plannedAt = -Infinity
     // The saved list is asked for only while someone is in the gallery or has its panel open.
     this.#savedState = 'idle'
@@ -351,7 +485,7 @@ export class GalleryRoom {
 
   #build() {
     this.#built = true
-    for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
+    for (const view of this.#views.values()) view.mesh.dispose()
     this.#views.clear()
     const screens = this.#place()
     this.#placeFurniture()
@@ -364,18 +498,17 @@ export class GalleryRoom {
       mesh.isPickable = true
       mesh.checkCollisions = false
       const aspect = pose.width / pose.height
-      const width = PIXELS[screen.tier], height = Math.max(64, Math.round(width / aspect))
-      // Mipmapped: stills change every few seconds at most, and small far screens would shimmer without.
-      const still = new DynamicTexture('gallery-still-' + pose.id, { width, height }, this.#scene, true)
-      const material = new StandardMaterial('gallery-surface-' + pose.id, this.#scene)
-      material.disableLighting = true
-      material.diffuseColor = Color3.Black(); material.specularColor = Color3.Black(); material.emissiveColor = Color3.Black()
-      material.backFaceCulling = false
-      material.emissiveTexture = still
-      mesh.material = material
-      this.#views.set(pose.id, { screen, pose, mesh, material, still, width, height, drawn: '', wanted: '' })
+      // Whole fours, so that every screen of a size and shape shares one sheet whatever its rounding.
+      const width = Math.round(PIXELS[screen.tier] * PICTURE_DETAIL[this.#config.performance.pictures] / 4) * 4, height = Math.max(64, Math.round(width / aspect / 4) * 4)
+      // Picked, never drawn, until a video is live on it.
+      mesh.visibility = 0
+      mesh.freezeWorldMatrix()
+      this.#views.set(pose.id, { screen, pose, mesh, live: null, width, height, drawn: '', wanted: '' })
     }
+    this.#sheets.build([...this.#views].map(([id, v]) => ({ id, width: v.width, height: v.height })))
+    this.#viewsAt = -Infinity
     if (this.inMuseum) this.#seeMuseum()
+    else for (const view of this.#views.values()) this.#hangStill(view)
     this.#frame()
     for (const decoder of [...this.#decoders.values()]) this.#dropDecoder(decoder)
     this.#live.clear()
@@ -429,6 +562,7 @@ export class GalleryRoom {
       if (!h || h.pose === view.pose) continue
       view.pose = h.pose
       setPose(view.mesh, h.pose)
+      view.mesh.freezeWorldMatrix()
     }
     // A new exhibition, not the last one over again. Screens that show one thing together stay together.
     for (const id of change.moved) {
@@ -441,7 +575,17 @@ export class GalleryRoom {
     if (outlined) { this.#outlined = null; this.outline(outlined) }
     this.#plannedAt = -Infinity
   }
-  #seeMuseum() { for (const [id, view] of this.#views) view.mesh.setEnabled(this.#seen.has(id)) }
+  #seeMuseum() { for (const [id, view] of this.#views) { view.mesh.setEnabled(this.#seen.has(id)); this.#hangStill(view) } }
+  /** The screen's still is in its sheet unless it is out of sight or its video is playing. */
+  #hangStill(view: View) { this.#sheets.place(view.screen.id, view.pose, view.mesh.isEnabled(false) && !view.live) }
+  /** Show a decoder's picture on a screen's own surface, or its still again. */
+  #setLive(view: View, material: StandardMaterial | null) {
+    if (view.live === material) return
+    view.live = material
+    view.mesh.material = material
+    view.mesh.visibility = material ? 1 : 0
+    this.#hangStill(view)
+  }
 
   /** Light the frame of the screen whose controls are open; null for none. */
   outline(screen: string | null) {
@@ -553,7 +697,7 @@ export class GalleryRoom {
     }
     for (const perch of perches) {
       const [x, y, z] = perch.position
-      const ring = MeshBuilder.CreateTorus('gallery-perch-ring', { diameter: PERCH_RADIUS * 2, thickness: 0.035, tessellation: 40 }, this.#scene)
+      const ring = this.#hoop('gallery-perch-ring', PERCH_RADIUS, 0.035, 40)
       ring.position.copyFromFloats(...galleryPoint([x, y, z]))
       const pad = MeshBuilder.CreateDisc('gallery-perch-pad', { radius: PERCH_RADIUS, tessellation: 24 }, this.#scene)
       pad.rotation.x = Math.PI / 2
@@ -682,7 +826,8 @@ export class GalleryRoom {
       this.#setEnabled(inside)
       this.#canvas.dataset.galleryInside = String(inside)
       if (inside && camera) this.#at = { x: camera.x - GALLERY_SPACE.origin[0], z: camera.z - GALLERY_SPACE.origin[2], feet: camera.y - (immersive ? this.#travel.eyes() : BODY.eye) }
-      if (!inside) this.#releaseAll()
+      this.meter.clear(); this.#keeper.reset(); this.#showEdges()
+      if (!inside) { this.speed.stop('left'); this.#releaseAll() }
       else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
       this.#changed()
     }
@@ -693,26 +838,30 @@ export class GalleryRoom {
       this.#canvas.dataset.galleryStorey = String(this.#museum.plan.storeyAt(this.#at.feet) + 1)
       this.#canvas.dataset.galleryFeet = [this.#at.x, this.#at.feet, this.#at.z].map(v => v.toFixed(2)).join()
     }
-    this.#environment.update(deltaMs, this.#config.effects)
-    const t = now()
+    this.#environment.update(deltaMs, this.#config.effects && !this.#keeper.still)
+    const t = now(), clock = performance.now()
     // Slideshow deadlines are seconds apart: four checks a second are plenty.
     if (t - this.#tickedAt >= 250) { this.#tickedAt = t; this.#runner.tick(t); this.#refreshPools(t) }
-    for (const view of this.#views.values()) this.#updateView(view)
-    if (performance.now() - this.#plannedAt > 500) { this.#plannedAt = performance.now(); this.#planVideos(camera) }
+    // What each screen should show changes a few times a second at most; the fades themselves run every frame.
+    if (clock - this.#viewsAt >= 100) { this.#viewsAt = clock; for (const view of this.#views.values()) this.#updateView(view) }
+    this.#sheets.update(deltaMs)
+    if (clock - this.#plannedAt > 500) { this.#plannedAt = clock; this.#planVideos(camera) }
     for (const decoder of this.#decoders.values()) this.#drawDecoder(decoder)
-    this.#drawBoard()
+    this.#keepSmooth(clock)
+    if (clock - this.#boardAt >= 150) { this.#boardAt = clock; this.#drawBoard() }
+    this.#canvas.dataset.galleryMovement = this.movement
+    // The rest is for a mouse on the flat page: nothing to work out in a headset.
+    if (immersive) return
+    const say = (name: string, point: string | undefined) => { if (this.#canvas.dataset[name] !== point) { if (point === undefined) delete this.#canvas.dataset[name]; else this.#canvas.dataset[name] = point } }
     // Where the board's "Next on all" button falls on the page, for the browser smoke.
     const next = BOARD_BUTTONS[this.#config.layout].find(b => b.action === 'next')!
     const local = new Vector3(((next.x + next.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], (0.5 - (next.y + next.height / 2) / BOARD.height) * BOARD.metres[1], 0)
-    this.#canvas.dataset.galleryNextPoint = pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local)
-    this.#canvas.dataset.galleryMovement = this.movement
+    say('galleryNextPoint', pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local))
     // And where the first big screen is, clear of the board.
     const big = this.#views.get('giant-0')
-    if (big) this.#canvas.dataset.galleryScreenPoint = pagePoint(this.#scene, this.#canvas, big.mesh.getWorldMatrix(), new Vector3(0, big.pose.height * 0.1, 0))
-    else delete this.#canvas.dataset.galleryScreenPoint
+    say('galleryScreenPoint', big && pagePoint(this.#scene, this.#canvas, big.mesh.getWorldMatrix(), new Vector3(0, big.pose.height * 0.1, 0)))
     const light = this.#perchMeshes[(this.#perch + 1) % Math.max(1, this.#perchMeshes.length)]
-    if (light) this.#canvas.dataset.galleryPerchPoint = pagePoint(this.#scene, this.#canvas, light.target.getWorldMatrix(), Vector3.Zero())
-    else delete this.#canvas.dataset.galleryPerchPoint
+    say('galleryPerchPoint', light && pagePoint(this.#scene, this.#canvas, light.target.getWorldMatrix(), Vector3.Zero()))
   }
 
   #refreshPools(t: number) {
@@ -721,11 +870,12 @@ export class GalleryRoom {
       const seen = this.#pools.get(want.group)
       if (seen && seen.signature === signature && t - seen.requested < POOL_REFRESH) continue
       this.#pools.set(want.group, { requested: t, signature })
-      if (!this.#media.available) { this.#runner.setStatus(want.group, 'loading'); continue }
-      this.#media.items(want.folders, want.kind).then(items => {
-        if (this.#pools.get(want.group)?.signature === signature) this.#runner.setPool(want.group, items, now())
+      if (!this.#source.available) { this.#runner.setStatus(want.group, 'loading'); continue }
+      const source = this.#source
+      source.items(want.folders, want.kind).then(items => {
+        if (source === this.#source && this.#pools.get(want.group)?.signature === signature) this.#runner.setPool(want.group, items, now())
       }, error => {
-        if (this.#pools.get(want.group)?.signature !== signature) return
+        if (source !== this.#source || this.#pools.get(want.group)?.signature !== signature) return
         this.#runner.setStatus(want.group, error instanceof GalleryDenied ? 'denied' : 'loading')
         // Ask again soon if the service was only busy.
         if (!(error instanceof GalleryDenied)) this.#pools.set(want.group, { requested: t - POOL_REFRESH + 15_000, signature })
@@ -736,7 +886,7 @@ export class GalleryRoom {
   #showKey(show: ScreenShow) {
     if (show.kind === 'image') return 'image:' + show.item.libraryId + ':' + show.item.itemId
     if (show.kind === 'video') return 'video:' + show.key + ':' + show.item.itemId + ':' + show.serial
-    if (show.kind === 'waiting') return 'waiting:' + show.status + ':' + this.#media.available
+    if (show.kind === 'waiting') return 'waiting:' + show.status + ':' + this.#source.available
     return show.kind
   }
 
@@ -746,20 +896,19 @@ export class GalleryRoom {
     if (show.kind === 'video') {
       const decoder = this.#decoders.get(show.key)
       const live = this.#live.has(show.key) && decoder?.ready && decoder.item === show.item.libraryId + ':' + show.item.itemId
-      if (live) { if (view.material.emissiveTexture !== decoder!.texture) view.material.emissiveTexture = decoder!.texture; return }
-      if (view.material.emissiveTexture !== view.still) view.material.emissiveTexture = view.still
+      if (live) { this.#setLive(view, decoder!.material); return }
+      this.#setLive(view, null)
       const waitKey = this.#live.has(show.key) ? 'video-starting' : 'video-budget'
-      if (view.drawn !== waitKey) this.#card(view, waitKey === 'video-starting' ? 'Starting video…' : 'Video waits for a free player', waitKey === 'video-starting' ? '' : 'Budget ' + this.#config.performance.maxVideos + ' live videos', waitKey)
+      if (view.drawn !== waitKey) this.#card(view, waitKey === 'video-starting' ? 'Starting video…' : 'Video waits for a free player', waitKey === 'video-starting' ? '' : this.#keeper.level > 1 ? 'Easing off to stay smooth' : 'Budget ' + this.#videoBudget + ' live videos', waitKey)
       return
     }
-    if (view.material.emissiveTexture !== view.still) view.material.emissiveTexture = view.still
-    if (view.fade) this.#stepFade(view)
+    this.#setLive(view, null)
     if (key === view.drawn || key === view.wanted) return
     view.wanted = key
     if (show.kind === 'pattern') this.#pattern(view)
     else if (show.kind === 'off') this.#card(view, '', '', key, '#000000')
     else if (show.kind === 'waiting') {
-      const text = !this.#media.available ? ['Join a private room', 'to show your folders'] :
+      const text = !this.#source.available ? ['Join a private room', 'to show your folders'] :
         show.status === 'denied' ? ['Not available', 'on this device'] : show.status === 'empty' ? ['Nothing to show', 'in these folders'] : ['Loading…', '']
       this.#card(view, text[0]!, text[1]!, key)
     } else if (show.kind === 'image') this.#loadImage(view, show.item, key)
@@ -769,49 +918,37 @@ export class GalleryRoom {
     if (this.#loads >= MAX_IMAGE_LOADS) { view.wanted = ''; return }
     this.#loads++
     const large = view.screen.tier === 'giant' || view.screen.tier === 'midsize'
-    void this.#media.image(item, large).then(bitmap => {
-      if (view.wanted !== key || !this.#views.has(view.screen.id)) return
+    void this.#source.image(item, large).then(bitmap => {
+      if (view.wanted !== key || this.#views.get(view.screen.id) !== view) return
       if (!bitmap) { this.#card(view, 'Picture unavailable', '', key); return }
-      view.fade = { bitmap, step: 0, next: 0 }
       view.drawn = key
-      this.#stepFade(view)
+      // Faded in, never cropped.
+      this.#sheets.paint(view.screen.id, (ctx, W, H) => {
+        const r = containRect(bitmap.width, bitmap.height, W, H)
+        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
+        try { ctx.drawImage(bitmap, r.x, r.y, r.width, r.height) } catch { view.drawn = view.wanted = '' /* closed by the cache: ask again */ }
+      }, true)
     }).finally(() => { this.#loads-- })
   }
-  /** A short crossfade: four uploads over a quarter of a second, never cropped. */
-  #stepFade(view: View) {
-    const fade = view.fade!
-    const t = performance.now()
-    if (t < fade.next) return
-    fade.step++
-    fade.next = t + 60
-    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
-    const r = containRect(fade.bitmap.width, fade.bitmap.height, view.width, view.height)
-    ctx.globalAlpha = fade.step >= 4 ? 1 : 0.35
-    if (fade.step >= 4) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, view.width, view.height) }
-    try { ctx.drawImage(fade.bitmap, r.x, r.y, r.width, r.height) } catch { /* closed by the cache */ }
-    ctx.globalAlpha = 1
-    view.still.update()
-    if (fade.step >= 4) view.fade = undefined
-  }
   #card(view: View, title: string, detail: string, key: string, background = '#0c0e1d') {
-    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
-    ctx.fillStyle = background; ctx.fillRect(0, 0, view.width, view.height)
-    if (title) {
+    this.#sheets.paint(view.screen.id, (ctx, W, H) => {
+      ctx.fillStyle = background; ctx.fillRect(0, 0, W, H)
+      if (!title) return
       ctx.fillStyle = '#d6d8f0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      const size = Math.max(14, Math.round(view.height / 9))
+      const size = Math.max(14, Math.round(H / 9))
       ctx.font = '600 ' + size + 'px sans-serif'
-      ctx.fillText(title, view.width / 2, view.height / 2 - (detail ? size * 0.7 : 0), view.width - 20)
-      if (detail) { ctx.font = Math.round(size * 0.75) + 'px sans-serif'; ctx.fillStyle = '#9aa0c8'; ctx.fillText(detail, view.width / 2, view.height / 2 + size * 0.7, view.width - 20) }
-      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
-    }
-    view.still.update()
+      ctx.fillText(title, W / 2, H / 2 - (detail ? size * 0.7 : 0), W - 20)
+      if (detail) { ctx.font = Math.round(size * 0.75) + 'px sans-serif'; ctx.fillStyle = '#9aa0c8'; ctx.fillText(detail, W / 2, H / 2 + size * 0.7, W - 20) }
+    })
     view.drawn = key; view.wanted = key
   }
   /** Test pattern: which screen this is, so a layout can be checked before any media is chosen. */
   #pattern(view: View) {
-    const { width: W, height: H } = view
-    const ctx = view.still.getContext() as unknown as CanvasRenderingContext2D
-    const tint = TINT[view.screen.tier]
+    this.#sheets.paint(view.screen.id, this.#patternOf(view.screen))
+    view.drawn = view.wanted = 'pattern'
+  }
+  #patternOf(screen: GalleryScreen): Paint { return (ctx, W, H) => {
+    const tint = TINT[screen.tier]
     const g = ctx.createLinearGradient(0, 0, W, H)
     g.addColorStop(0, '#10122a'); g.addColorStop(1, '#1d1238')
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
@@ -821,13 +958,10 @@ export class GalleryRoom {
     ctx.strokeStyle = tint; ctx.lineWidth = Math.max(2, W / 160); ctx.strokeRect(ctx.lineWidth, ctx.lineWidth, W - 2 * ctx.lineWidth, H - 2 * ctx.lineWidth)
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     ctx.font = '700 ' + Math.round(H / 4) + 'px sans-serif'
-    ctx.fillText(TIER_SPEC[view.screen.tier].label[0]! + (view.screen.index + 1), W / 2, H * 0.36, W - 16)
+    ctx.fillText(TIER_SPEC[screen.tier].label[0]! + (screen.index + 1), W / 2, H * 0.36, W - 16)
     ctx.font = Math.round(H / 11) + 'px sans-serif'; ctx.fillStyle = tint
-    ctx.fillText(TIER_SPEC[view.screen.tier].label + ' screen' + (view.screen.group ? ' · ' + view.screen.group : ''), W / 2, H * 0.62, W - 16)
-    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
-    view.still.update()
-    view.drawn = view.wanted = 'pattern'
-  }
+    ctx.fillText(TIER_SPEC[screen.tier].label + ' screen' + (screen.group ? ' · ' + screen.group : ''), W / 2, H * 0.62, W - 16)
+  } }
 
   // ----- video decoders -----
   #planVideos(camera: Vector3 | undefined) {
@@ -845,7 +979,7 @@ export class GalleryRoom {
         distance: camera ? Vector3.Distance(camera, at) : 10, visible: view.mesh.isEnabled() && (cam ? cam.isInFrustum(view.mesh) : true), videoFirst: view.screen.videoFirst,
       })
     }
-    const plan = planDecoders(candidates, this.#media.available ? this.#config.performance.maxVideos : 0, this.#live)
+    const plan = planDecoders(candidates, this.#source.available ? this.#videoBudget : 0, this.#live)
     this.#live = new Set(plan.live)
     for (const [key, decoder] of [...this.#decoders]) if (!this.#live.has(key)) this.#dropDecoder(decoder)
     for (const key of plan.live) {
@@ -853,11 +987,15 @@ export class GalleryRoom {
       const item = show.item.libraryId + ':' + show.item.itemId
       let decoder = this.#decoders.get(key)
       if (!decoder) {
-        const slot = this.#media.decoder()
+        const slot = this.#source.decoder()
         if (!slot) continue
         const tier = view.screen.tier
         const width = Math.min(PIXELS[tier], 1024), height = Math.max(64, Math.round(width * view.pose.height / view.pose.width))
-        decoder = { key, slot, texture: new DynamicTexture('gallery-video-' + key, { width, height }, this.#scene, false), width, height, tier,
+        const texture = new DynamicTexture('gallery-video-' + key, { width, height }, this.#scene, false), material = new StandardMaterial('gallery-video-' + key, this.#scene)
+        material.disableLighting = true; material.backFaceCulling = false
+        material.diffuseColor = Color3.Black(); material.specularColor = Color3.Black(); material.emissiveColor = Color3.Black()
+        material.emissiveTexture = texture
+        decoder = { key, slot, texture, material, width, height, tier,
           item: '', serial: -1, opening: false, drawnAt: 0, ready: false, failures: 0, retryAt: 0 }
         const d = decoder
         slot.video.addEventListener('ended', () => { if (this.#decoders.get(key) === d) { this.#runner.videoEnded(key, now()); this.#plannedAt = -Infinity } })
@@ -909,7 +1047,7 @@ export class GalleryRoom {
     const video = d.slot.video
     if (d.opening || video.readyState < 2 || video.videoWidth <= 0) return
     const t = performance.now()
-    if (t - d.drawnAt < 1000 / VIDEO_FPS[d.tier]) return
+    if (t - d.drawnAt < 1000 / this.#keeper.videoRate(Math.min(this.#config.performance.videoRate, VIDEO_FPS[d.tier]))) return
     d.drawnAt = t
     const ctx = d.texture.getContext() as unknown as CanvasRenderingContext2D
     const r = containRect(video.videoWidth, video.videoHeight, d.width, d.height)
@@ -918,23 +1056,31 @@ export class GalleryRoom {
   }
   #dropDecoder(d: Decoder) {
     this.#decoders.delete(d.key)
-    for (const view of this.#views.values()) if (view.material.emissiveTexture === d.texture) { view.material.emissiveTexture = view.still; view.drawn = '' }
+    for (const view of this.#views.values()) if (view.live === d.material) { this.#setLive(view, null); view.drawn = '' }
     void d.slot.stop()
-    d.texture.dispose()
+    d.material.dispose(); d.texture.dispose()
+    this.#viewsAt = -Infinity
   }
   #releaseAll() {
     for (const d of [...this.#decoders.values()]) this.#dropDecoder(d)
     this.#live.clear()
     this.#media.clearImages()
-    for (const view of this.#views.values()) { view.drawn = ''; view.wanted = ''; view.fade = undefined }
+    for (const view of this.#views.values()) view.drawn = view.wanted = ''
   }
   #diagnose(requested: number, suspended: number) {
-    const pixels = [...this.#views.values()].reduce((sum, v) => sum + v.width * v.height, 0) + [...this.#decoders.values()].reduce((sum, d) => sum + d.width * d.height, 0)
+    const target = this.#target(), frames = frameTimes(this.meter.intervals.list, target), pictures = [...this.#source.pictureTimes].sort((a, b) => a - b), clock = performance.now()
+    const videoFrames = this.#videoFrames(), since = (clock - this.#watchedVideo.at) / 1000, tenth = (v: number) => Math.round(v * 10) / 10
+    // A player that stopped takes its count with it: that second says nothing.
+    if (since >= 1) this.#watchedVideo = { at: clock, frames: videoFrames, rate: videoFrames >= this.#watchedVideo.frames && since < 5 ? (videoFrames - this.#watchedVideo.frames) / since : 0 }
     this.#diagnostics = {
       screens: galleryScreens(this.#config).length, placed: this.inMuseum && this.#museum ? this.#museum.hanging.poses().length : this.#placed.poses.length, unplaced: this.#placed.unplaced.length,
       videoCapable: [...this.#views.values()].filter(v => v.screen.videoFirst).length,
       videosRequested: requested, videosLive: [...this.#decoders.values()].filter(d => d.ready).length, videosSuspended: suspended,
-      textureMB: Math.round(pixels * 4 / 1024 / 1024 * 10) / 10, imagesLoading: this.#loads, fps: Math.round(this.#fps),
+      textureMB: tenth(this.#textureMB()), imagesLoading: this.#loads, fps: Math.round(this.#fps),
+      target, slowMs: frames.slow, late: frames.late, scriptMs: tenth(this.meter.script.mean), gpuMs: this.meter.gpu.last ? tenth(this.meter.gpu.mean) : null,
+      drawCalls: this.meter.drawCalls, triangles: this.meter.triangles, videoFrames: Math.round(this.#watchedVideo.rate),
+      pictureMs: Math.round(pictures[pictures.length >> 1] ?? 0), pictureSlowMs: Math.round(pictures.at(-1) ?? 0),
+      resting: [...this.#views.values()].filter(v => !v.mesh.isEnabled(false)).length, eased: this.#keeper.level,
       note: this.inMuseum ? this.whereabouts + ', ' + (this.#museum?.visited ?? 0) + ' places visited' : this.#placed.note,
     }
     this.#canvas.dataset.galleryTextureMb = String(this.#diagnostics.textureMB)
@@ -945,7 +1091,7 @@ export class GalleryRoom {
   setFleet(index: number) {
     const preset = FLEET_PRESETS[index]
     if (!preset) return
-    const next = structuredClone(this.#config)
+    const next = structuredClone(this.config)
     for (const tier of Object.keys(preset.counts) as GalleryTier[]) next.tiers[tier].count = preset.counts[tier]
     this.setConfig(next)
   }
@@ -968,17 +1114,17 @@ export class GalleryRoom {
    * back to what it was doing.
    */
   keepScreen(id: string) {
-    const own = ownGroup(this.#config, id)
+    const own = ownGroup(this.config, id)
     if (own?.program.kind === 'fixed') {
       const before = this.#beforeKeep.get(id)
       this.#beforeKeep.delete(id)
-      this.setConfig(before ? withOwnProgram(this.#config, id, { program: before }) : followGroup(this.#config, id))
+      this.setConfig(before ? withOwnProgram(this.config, id, { program: before }) : followGroup(this.config, id))
       return
     }
     const show = this.#runner.show(id)
     if (show.kind !== 'image' && show.kind !== 'video') throw Error('Nothing on this screen to keep yet')
     const before = own ? structuredClone(own.program) : null
-    this.setConfig(withOwnProgram(this.#config, id, { program: { kind: 'fixed', item: { libraryId: show.item.libraryId, itemId: show.item.itemId, kind: show.kind } } }))
+    this.setConfig(withOwnProgram(this.config, id, { program: { kind: 'fixed', item: { libraryId: show.item.libraryId, itemId: show.item.itemId, kind: show.kind } } }))
     this.#beforeKeep.set(id, before)
   }
   allPaused() { return this.#config.groups.length > 0 && this.#config.groups.every(g => this.#runner.paused(g.id)) }
@@ -986,7 +1132,7 @@ export class GalleryRoom {
   reshuffleAll() { for (const g of this.#config.groups) this.#runner.reshuffle(g.id, now()); this.#plannedAt = -Infinity; this.#changed() }
   cycleSound() {
     const target = nextSoundFocus(this.#config.groups.map(g => ({ id: g.id, muted: g.audio.muted })))
-    let next = structuredClone(this.#config)
+    let next = structuredClone(this.config)
     if (target === null) for (const g of next.groups) g.audio.muted = true
     else next = setGroupAudio({ ...next, audio: { focus: true } }, target, { muted: false })
     next.audio.focus = this.#config.audio.focus
@@ -994,37 +1140,37 @@ export class GalleryRoom {
     for (const d of this.#decoders.values()) this.#applyAudio(d)
   }
   nudgeWall(field: 'curvature' | 'distance', step: number) {
-    const next = structuredClone(this.#config)
+    const next = structuredClone(this.config)
     const [min, max] = WALL_LIMITS[field]
     next.wall[field] = Math.round(Math.min(max, Math.max(min, next.wall[field] + step)) * 1000) / 1000
     this.setConfig(next)
   }
-  setLayout(layout: GalleryConfig['layout']) { this.setConfig(withLayout(this.#config, layout)) }
+  setLayout(layout: GalleryConfig['layout']) { this.setConfig(withLayout(this.config, layout)) }
   /** The next environment; the Dreamscape skips the plain dark room, which has nothing in it to float in. */
   cycleEnvironment() {
     const list = GALLERY_ENVIRONMENTS.filter(e => !this.dreaming || e !== 'void')
-    this.setConfig({ ...structuredClone(this.#config), environment: list[(list.indexOf(this.#config.environment) + 1) % list.length]! })
+    this.setConfig({ ...structuredClone(this.config), environment: list[(list.indexOf(this.#config.environment) + 1) % list.length]! })
   }
   cycleArrangement() {
-    const next = structuredClone(this.#config)
+    const next = structuredClone(this.config)
     next.dreamscape.arrangement = ARRANGEMENTS[(ARRANGEMENTS.indexOf(next.dreamscape.arrangement) + 1) % ARRANGEMENTS.length]!
     this.setConfig(next)
   }
   nudgeDream(field: 'distance' | 'scale' | 'density', step: number) {
-    const next = structuredClone(this.#config)
+    const next = structuredClone(this.config)
     const [min, max] = DREAMSCAPE_LIMITS[field]
     next.dreamscape[field] = Math.round(Math.min(max, Math.max(min, next.dreamscape[field] + step)) * 1000) / 1000
     this.setConfig(next)
   }
   nudgeMuseum(step: number) {
-    const next = structuredClone(this.#config), [min, max] = MUSEUM_LIMITS.scale
+    const next = structuredClone(this.config), [min, max] = MUSEUM_LIMITS.scale
     next.museum.scale = Math.round(Math.min(max, Math.max(min, next.museum.scale + step)) * 1000) / 1000
     this.setConfig(next)
   }
   #nextLayout() { return GALLERY_LAYOUTS[(GALLERY_LAYOUTS.indexOf(this.#config.layout) + 1) % GALLERY_LAYOUTS.length]! }
-  toggleFlight() { const next = structuredClone(this.#config); next.dreamscape.flight = !next.dreamscape.flight; this.setConfig(next) }
-  toggleFloor() { this.setConfig(withFloor(this.#config, !floorShown(this.#config))) }
-  toggleEffects() { this.setConfig({ ...structuredClone(this.#config), effects: !this.#config.effects }) }
+  toggleFlight() { const next = structuredClone(this.config); next.dreamscape.flight = !next.dreamscape.flight; this.setConfig(next) }
+  toggleFloor() { this.setConfig(withFloor(this.config, !floorShown(this.config))) }
+  toggleEffects() { this.setConfig({ ...structuredClone(this.config), effects: !this.#config.effects }) }
   effectsLabel() { return this.#config.effects && this.#environment.reducedMotion ? 'Motion: off (device)' : this.#config.effects ? 'Motion: on' : 'Motion: off' }
   soundLabel() {
     const on = this.#config.groups.find(g => !g.audio.muted)
@@ -1041,6 +1187,7 @@ export class GalleryRoom {
       this.#savedIndex = Math.min(this.#savedIndex, Math.max(0, this.#saved.length - 1))
       this.#savedState = 'ready'
       this.#followSetup()
+      void this.#shareTests()
     } catch { this.#savedState = 'unavailable' }
     this.#changed()
   }
@@ -1053,10 +1200,10 @@ export class GalleryRoom {
   loadSaved(id?: string) {
     const gallery = id ? this.#saved.find(g => g.id === id) : this.#saved[this.#savedIndex]
     if (!gallery) return
-    const before = { config: this.#config, setup: this.#setup }
+    const before = { config: this.config, setup: this.#setup }
     this.#savedIndex = this.#saved.indexOf(gallery)
     this.#nameSetup({ id: gallery.id, name: gallery.name })
-    this.setConfig(openedHere(gallery.config, this.#config))
+    this.setConfig(openedHere(gallery.config, this.config))
     this.#beforeLoad = before
     this.#beforeKeep.clear()
     this.#changed()
@@ -1096,7 +1243,7 @@ export class GalleryRoom {
     const trimmed = name.trim().slice(0, 80)
     if (!trimmed) throw Error('Name the configuration first')
     const existing = this.#saved.find(g => g.name.toLowerCase() === trimmed.toLowerCase())
-    const entry = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, config: structuredClone(this.#config) }
+    const entry = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, config: structuredClone(this.config) }
     const galleries = existing ? this.#saved.map(g => g === existing ? entry : g) : [...this.#saved, entry]
     await this.#commit(galleries)
     this.#savedIndex = Math.max(0, this.#saved.findIndex(g => g.id === entry.id))
@@ -1132,8 +1279,8 @@ export class GalleryRoom {
       'saved-prev': '◀', 'saved-next': '▶', 'saved-load': saved ? 'Load ' + saved.name : this.#savedState === 'unavailable' ? 'Saved: sign in' : 'No saved walls',
     }
     FLEET_PRESETS.forEach((p, i) => { labels['fleet-' + i] = p.label + ' screens' })
-    const status = d.placed + ' screens · ' + d.videosLive + '/' + this.#config.performance.maxVideos + ' videos live' +
-      (d.videosSuspended ? ' · ' + d.videosSuspended + ' waiting' : '') + ' · ' + d.textureMB + ' MB · ' + d.fps + ' fps'
+    const status = d.placed + ' screens · ' + d.videosLive + '/' + this.#videoBudget + ' videos live' +
+      (d.videosSuspended ? ' · ' + d.videosSuspended + ' waiting' : '') + (this.speed.running ? ' · speed test: press anything here to stop it' : d.eased ? ' · easing off to stay smooth' : '')
     const key = JSON.stringify([this.#config.layout, labels, pressed, fleet, status])
     if (key === this.#boardDrawn) return
     this.#boardDrawn = key
@@ -1158,6 +1305,9 @@ export class GalleryRoom {
   }
   activate(action: BoardAction) {
     this.#pressed = { action, until: performance.now() + 300 }
+    this.#boardAt = -Infinity
+    this.#canvas.dataset.galleryLastAction = action
+    if (this.speed.running) { this.speed.stop(); if (action !== 'leave') return }
     if (action.startsWith('fleet-')) this.setFleet(Number(action.slice(6)))
     else if (action === 'pause') this.pauseAll()
     else if (action === 'next') this.nextAll()
@@ -1185,7 +1335,6 @@ export class GalleryRoom {
     else if (action === 'saved-next') this.selectSaved(1)
     else if (action === 'saved-load') this.loadSaved()
     else if (action === 'leave') this.#travel.leave()
-    this.#canvas.dataset.galleryLastAction = action
   }
   pick(info: PickingInfo | null | undefined) {
     if (!this.#inside || !info?.hit) return false
@@ -1198,7 +1347,7 @@ export class GalleryRoom {
     const perch = this.#perchMeshes.findIndex(p => p.target === info.pickedMesh || p.pad === info.pickedMesh)
     if (perch >= 0) { this.goPerch(perch); return true }
     const view = info.pickedMesh?.name.startsWith('gallery-screen-') ? this.#views.get(info.pickedMesh.name.slice(15)) : undefined
-    if (view) { this.#travel.screen(view.screen.id); return true }
+    if (view) { if (!this.speed.running) this.#travel.screen(view.screen.id); return true }
     if (info.pickedMesh !== this.#board) return false
     const uv = info.getTextureCoordinates()
     const action = uv ? boardActionAt(this.#config.layout, uv.x * BOARD.width, (1 - uv.y) * BOARD.height) : null
@@ -1216,8 +1365,10 @@ export class GalleryRoom {
   boardPoint(): Vec3 { const p = this.#board.getAbsolutePosition(); return [p.x, p.y, p.z] }
 
   dispose() {
+    this.speed.dispose()
     this.#releaseAll()
-    for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
+    for (const view of this.#views.values()) view.mesh.dispose()
+    this.#sheets.dispose()
     this.#frames?.dispose()
     this.#outline?.dispose()
     for (const m of [this.floor, ...this.#static, ...this.#portal, this.#board]) m.dispose()

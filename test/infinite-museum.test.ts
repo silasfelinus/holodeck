@@ -14,9 +14,9 @@ const fleet = (counts: number[]) => { const c = withLayout(defaultGalleryConfig(
 const near = (a: number, b: number, by = 0.02) => Math.abs(a - b) <= by
 
 test('setups saved before the museum still open, and it starts under daylight with its floors on', () => {
-  const { museum: _, ...rest } = defaultGalleryConfig(), { 'infinite-museum': __, ...floors } = { ...rest.floors, 'wall-of-wonders': false }
+  const { museum: _, ...now } = defaultGalleryConfig(), rest = { ...now, performance: { profile: 'desktop', maxVideos: 6 } }, { 'infinite-museum': __, ...floors } = { ...rest.floors, 'wall-of-wonders': false }
   const opened = parseGalleryConfig({ ...rest, version: 3, floors })
-  assert.deepEqual([opened.version, opened.museum, opened.floors], [4, DEFAULT_MUSEUM, { 'wall-of-wonders': false, 'infinite-museum': null, 'floating-dreamscape': null }])
+  assert.deepEqual([opened.version, opened.museum, opened.floors], [5, DEFAULT_MUSEUM, { 'wall-of-wonders': false, 'infinite-museum': null, 'floating-dreamscape': null }])
   assert.throws(() => parseGalleryConfig({ ...rest, version: 3, floors, layout: 'infinite-museum' }), 'version 3 had no museum')
   assert.throws(() => parseGalleryConfig({ ...rest, version: 4 }))
   for (const bad of [{ storeys: 1 }, { rooms: 2.5 }, { plan: 0 }, { scale: 9 }, { extra: 1 }]) assert.throws(() => parseGalleryConfig({ ...defaultGalleryConfig(), museum: { ...DEFAULT_MUSEUM, ...bad } }))
