@@ -109,6 +109,7 @@ here first and copy them over whole.
 - `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Four
   arrangements of public-domain music (Beethoven, 1801; Grieg, 1875; Offenbach,
   1858; two traditional Irish reels) and three originals.
+- `nam/`: Triangle Hero: Nam Edition, described below.
 - `chart.ts`, `run.ts`: charts for three levels, and one performance with
   rolls, golden passages and Grandeur. Holding on through a roll of spoons
   keeps them raking.
@@ -154,6 +155,37 @@ instead.
 - Starting a show stops the band and pauses Music. Walking out ends the show.
 - Best scores and choices are kept in this browser.
 
-Not measured yet: Quest 2 frame rate with the theatre in view, the delay from
+## Triangle Hero: Nam Edition in VR
+
+Herman, a Vietnam veteran, plays the triangle at Carnegie Hall for the first
+time, and part of him is still in 1968. Choose **Nam Edition** on the desk with
+the triangle in hand and raise the curtain. The room goes away: hands, desk and
+tablet stay, and the hall, a dark jungle, a marsh, a burning village and the
+edge of the light stand around you in turn, for about seven minutes. There are
+no people in any of them, nobody is hurt, and nothing ends the night early.
+
+- **Triangle**: its sides fly in out of the distance; strike each as it lands.
+  In the marsh it hangs over your head. Away from the hall and the first dark
+  jungle any extra ting counts.
+- **Body**: duck, lean left or right about a hand's width, and bend your knees
+  to go under the water. Everything is measured from your own height as the
+  curtain rises, so it works sitting down. A round that finds you makes Herman
+  flinch and costs him steadiness, nothing else.
+- **Breath**: both hands up once the meter is past half.
+- **Sully**, a voice in the dark who needs you to stop tinging, speaks in the
+  headset browser's own on-device voice where there is one, and always in
+  captions.
+- **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
+- On a flat screen: J K L strike, A S D lean and duck, Enter breathes.
+
+`packages/hero/nam/` is the shared half: the music as note data (Tchaikovsky,
+Grieg, Wagner, the Dies irae; all public domain), the sounds, the fire (a small
+fluid simulation run once on the device), the script and the rules.
+`heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
+unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
+`heroNightLayout.ts` holds the body rules. Nothing is downloaded.
+
+Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
+Edition, the delay from
 strike to sound, and how the reach and a fast bounce of the spoons feel in the
 headset.
