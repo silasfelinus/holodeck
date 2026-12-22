@@ -3,7 +3,7 @@
 Owner feedback 2026-12-21: "Hard to tell what objects look like without
 pictures." Model items in the media Library (the 3D assets library from
 `tools/open-assets.mjs`, or any model in a granted folder) now show a picture
-of the model on the VR tablet's Library rows and on the flat browser's tiles.
+of the model on the VR tablet's Library tiles and on the flat browser's tiles.
 
 - The picture is drawn from the model file itself (`modelPicture.ts`), in a
   separate hidden 256 px canvas with its own engine, so the room's scene is not
@@ -32,7 +32,7 @@ in-room poster wall did.
   preview renders this way (58 of 59 models; the corn cob has none), so large
   models get a picture without being downloaded to a headset.
 - Models without one are still drawn in the hidden canvas when 12 MB or smaller.
-- The tablet's Library rows show each picture once it has loaded.
+- The tablet's Library shows each picture as a large tile once it has loaded.
 - Pressing a model on the tablet opens its details instead of loading it: the
   picture, format and size, its folder, and after placing it the triangle count
   and size in metres. **Place in front of me** puts it on the floor about 1.6 m

@@ -5,7 +5,7 @@ export type TransportState = {
   position: number; duration: number
 }
 export const TABLET_TIMELINE = { x: 32, y: 254, width: 704, height: 52 }
-export const WALL_TIMELINE = { x: 710, y: 805, width: 846, height: 68 }
+export const WALL_TIMELINE = { x: 624, y: 900, width: 708, height: 84 }
 export function scrubFraction(x: number, y: number, rect: typeof TABLET_TIMELINE): number | undefined {
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < rect.x || x > rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) return
   return (x - rect.x) / rect.width

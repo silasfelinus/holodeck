@@ -746,6 +746,10 @@ export async function start(onFirstFrame: () => void) {
     if (sharedMedia.insideCinema) sharedMedia.returnToRoom()
     else mediaBrowser.closeModel()
   })
+  /** How high this viewer's eyes are above the floor they stand on. */
+  let eyeHeight = () => 1.6
+  // The hand whose thumbstick is scrolling the library right now (set each headset frame below).
+  let libraryStick: 'left' | 'right' | undefined
   const librarySurface = () => mediaBrowserAvailable ? mediaBrowser : guestMedia
   toolkit.connectLibrary({
     tabletSnapshot: () => {
@@ -761,7 +765,16 @@ export async function start(onFirstFrame: () => void) {
       if (!librarySurface().tabletSnapshot().playing && sharedMedia.roomTransport()) sharedMedia.seekRoomFraction(fraction)
       else librarySurface().seekFraction(fraction)
     },
+    tiles: () => librarySurface().tiles(),
+    get pictures() { return librarySurface().pictures },
   })
+  // The wall as your own big screen: called from the tablet to where you stand.
+  toolkit.connectWall({ state: () => mediaBrowserAvailable ? posterWall.reach : 'none',
+    toggle: () => {
+      const eyes = scene.activeCamera
+      if (posterWall.reach === 'away') posterWall.putAway()
+      else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
+    } })
   // Music pulse (t-105): follows the music player and the shared media element, on this client only.
   const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
@@ -1090,6 +1103,12 @@ export async function start(onFirstFrame: () => void) {
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
   }, connection.sprintTransport())
   let xrAvailable = false
+  // The wheel scrolls the poster wall under the mouse.
+  scene.onPointerObservable.add(info => {
+    if (immersive || cubeArena.active) return
+    const event = info.event as WheelEvent
+    if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
+  }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
     if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
@@ -1483,6 +1502,7 @@ export async function start(onFirstFrame: () => void) {
     teleportSurfaces = xr.teleportation
     // A move to another height waits for the next tracked frame, where the headset's own height can be read.
     let floorPending: number | undefined
+    eyeHeight = () => { const height = immersive ? xr.baseExperience.camera.realWorldHeight : 0; return height > 0 ? height : 1.6 }
     const gloves = attachControllerHands(scene, xr, canvas)
     xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
     toolkit.connectEquipmentGloves(gloves.setPalette)
@@ -1549,7 +1569,7 @@ export async function start(onFirstFrame: () => void) {
         if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys) return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
         const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
@@ -1627,6 +1647,49 @@ export async function start(onFirstFrame: () => void) {
           right: { x: right?.axes[2] ?? 0, y: right?.axes[3] ?? 0, stick: right?.buttons[3]?.pressed === true, a: right?.buttons[4]?.pressed === true },
         }))
       })
+      // The library's pictures, on the tablet or the wall: the hand that points
+      // at them pulls them with its trigger and scrolls with its thumbstick,
+      // which stops teleporting and walking for as long as it points there.
+      const libraryRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const teleport = xr.teleportation as { teleportationEnabled: boolean; rotationEnabled: boolean; backwardsMovementEnabled: boolean } | undefined
+      const nearestIsWall = { left: false, right: false, at: 0 }
+      let stickKept = 0
+      const libraryFrame = manager.onXRFrameObservable.add(() => {
+        const active = immersive && !cubeArena.active && session.visibilityState === 'visible'
+        const now = performance.now(), seconds = engine.getDeltaTime() / 1000
+        // Whether something stands in front of the wall is asked a few times a second.
+        const ask = now - nearestIsWall.at > 200
+        if (ask) nearestIsWall.at = now
+        let stick: 'left' | 'right' | undefined
+        for (const controller of active ? xr.input.controllers : []) {
+          const side = controller.inputSource.handedness
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
+          const tilt = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad.axes[3] ?? 0 : 0
+          const page = tablet.libraryUnder(controller)
+          if (page) { stick = side; page.stick(tilt, seconds); continue }
+          controller.getWorldPointerRayToRef(libraryRay)
+          libraryRay.length = 20
+          if (posterWall.follow(controller, libraryRay, () => {
+            if (ask) nearestIsWall[side] = posterWall.owns(scene.pickWithRay(libraryRay))
+            return nearestIsWall[side]
+          })) { stick = side; posterWall.surface.stick(tilt, seconds) }
+        }
+        // Held a moment longer, so the end of a scroll is not the start of a teleport.
+        if (stick) { libraryStick = stick; stickKept = now + 350 }
+        else if (now > stickKept) libraryStick = undefined
+        if (teleport && teleport.teleportationEnabled !== !libraryStick) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = !libraryStick
+      })
+      const wallTake = (event: XRInputSourceEvent) => {
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+        if (!immersive || !controller || event.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) return
+        const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+        controller.getWorldPointerRayToRef(ray)
+        ray.length = 20
+        if (posterWall.owns(scene.pickWithRay(ray))) posterWall.take(controller, ray)
+      }
+      const wallDrop = (event: XRInputSourceEvent) => { const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource); if (controller) posterWall.letGo(controller) }
+      session.addEventListener('selectstart', wallTake)
+      session.addEventListener('selectend', wallDrop)
       const resetVoice = () => {
         voice.updateXRVoice(immersive, null)
         connection.stopCharacterWalk()
@@ -1637,6 +1700,8 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive) return
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
         if (!controller || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        // The end of a pull along the wall may point anywhere.
+        if (posterWall.release(controller)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
@@ -1723,6 +1788,12 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
+        manager.onXRFrameObservable.remove(libraryFrame)
+        session.removeEventListener('selectstart', wallTake)
+        session.removeEventListener('selectend', wallDrop)
+        posterWall.letGo()
+        libraryStick = undefined
+        if (teleport) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = true
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         manager.onXRFrameObservable.remove(gameKeysFrame)

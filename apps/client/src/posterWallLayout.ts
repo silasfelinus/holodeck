@@ -2,36 +2,61 @@
 // Pure, so the hit areas and placement are unit tested without a scene.
 import type { Pose } from '../../../packages/scene-protocol/index.ts'
 import { cinemaScreenPose } from './cinemaLayout.ts'
+import type { Grid } from './libraryGrid.ts'
+import type { Rect, SurfaceStyle } from './librarySurface.ts'
 
-export const WALL = { width: 1600, height: 1000, metres: [3.84, 2.4] as const, columns: 5, rows: 2 }
-export const WALL_TILES = WALL.columns * WALL.rows
-export type WallButton = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' | 'lib-stop' | 'lib-toggle' | 'lib-previous' | 'lib-next'
-export type WallAction = WallButton | number
-export type Rect = { x: number; y: number; width: number; height: number }
+export const WALL = { width: 1600, height: 1000, metres: [3.84, 2.4] as const }
+export type WallButton = 'lib-up' | 'away' | 'lib-stop' | 'lib-toggle' | 'lib-previous' | 'lib-next'
+export type { Rect } from './librarySurface.ts'
 
 export const WALL_BUTTONS: Record<WallButton, Rect> = {
-  'lib-library-prev': { x: 24, y: 18, width: 150, height: 92 },
-  'lib-library-next': { x: 1426, y: 18, width: 150, height: 92 },
-  'lib-up': { x: 40, y: 890, width: 220, height: 88 },
-  'lib-page-prev': { x: 280, y: 890, width: 220, height: 88 },
-  'lib-page-next': { x: 520, y: 890, width: 220, height: 88 },
-  'lib-previous': { x: 40, y: 800, width: 200, height: 86 },
-  'lib-toggle': { x: 260, y: 800, width: 200, height: 86 },
-  'lib-next': { x: 480, y: 800, width: 200, height: 86 },
-  'lib-stop': { x: 1340, y: 890, width: 220, height: 88 },
+  'lib-up': { x: 24, y: 14, width: 210, height: 86 },
+  'away': { x: 1336, y: 14, width: 240, height: 86 },
+  'lib-previous': { x: 24, y: 902, width: 184, height: 86 },
+  'lib-toggle': { x: 220, y: 902, width: 184, height: 86 },
+  'lib-next': { x: 416, y: 902, width: 184, height: 86 },
+  'lib-stop': { x: 1366, y: 902, width: 210, height: 86 },
 }
+/** The pictures have everything between the bar and the edge; what is playing takes a strip along the foot. */
+export function wallView(playing: boolean): Rect { return { x: 0, y: 112, width: WALL.width, height: (playing ? 888 : 1000) - 112 } }
+export const WALL_STYLE: SurfaceStyle = { aim: { poster: 236, square: 290, wide: 500, home: 500 }, gap: 16, pad: 24, track: 84, tallest: 490, strip: 64, slack: 34 }
 
-export function wallTileRect(index: number): Rect {
-  const column = index % WALL.columns, row = Math.floor(index / WALL.columns)
-  return { x: 52 + column * 304, y: 136 + row * 329, width: 280, height: 317 }
-}
-
-/** The action at a texture point, or null in the margins and gaps. */
-export function wallActionAt(x: number, y: number): WallAction | null {
-  const inside = (rect: Rect) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
-  for (const [action, rect] of Object.entries(WALL_BUTTONS)) if (inside(rect)) return action as WallButton
-  for (let index = 0; index < WALL_TILES; index++) if (inside(wallTileRect(index))) return index
+/** The button at a texture point, or null. */
+export function wallButtonAt(x: number, y: number): WallButton | null {
+  for (const [action, rect] of Object.entries(WALL_BUTTONS)) if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) return action as WallButton
   return null
+}
+
+// The pictures are painted onto a few wide bands that slide, so scrolling
+// moves geometry and only a band that comes into view is painted again.
+export const BANDS = 5
+export const BAND = { width: WALL.width - WALL_STYLE.strip, height: 512 }
+/** How many rows of tiles one band carries, and how tall that is. */
+export function bandOf(grid: Grid) {
+  const rows = Math.max(1, Math.floor(BAND.height / grid.row))
+  return { rows, height: rows * grid.row }
+}
+/** The bands in view now: which stretch of the list each carries, and the part of it that shows (texture pixels of the wall and of the band). */
+export function bandsIn(grid: Grid, scroll: number, view: Rect) {
+  const { rows, height } = bandOf(grid)
+  const shown: { band: number; top: number; from: number; to: number }[] = []
+  if (!grid.total) return shown
+  const last = Math.ceil(grid.rows / rows) - 1
+  for (let band = Math.max(0, Math.floor((scroll - grid.pad) / height)); band <= last; band++) {
+    const top = view.y + grid.pad + band * height - scroll
+    if (top >= view.y + view.height) break
+    const from = Math.max(0, view.y - top), to = Math.min(height, view.y + view.height - top)
+    if (to > from) shown.push({ band, top: top + from, from, to })
+  }
+  return shown
+}
+
+/** Called to where someone stands: upright, straight ahead of them, its middle at their eyes but never through the floor. */
+export const CALLED = { distance: 2.4, scale: 0.72 }
+export function calledPose(head: readonly [number, number, number], ahead: readonly [number, number], floor: number) {
+  const length = Math.hypot(ahead[0], ahead[1])
+  const x = length > 1e-3 ? ahead[0] / length : 0, z = length > 1e-3 ? ahead[1] / length : 1
+  return { position: [head[0] + x * CALLED.distance, Math.max(head[1], floor + WALL.metres[1] * CALLED.scale / 2 + 0.15), head[2] + z * CALLED.distance] as [number, number, number], yaw: Math.atan2(x, z) }
 }
 
 /**
