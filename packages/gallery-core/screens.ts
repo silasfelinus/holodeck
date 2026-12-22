@@ -74,13 +74,15 @@ export type WallSettings = { rows: number; columns: number; cell: number; spacin
 export type DreamscapeSettings = { arrangement: Arrangement; distance: number; scale: number; density: number; flight: boolean }
 export type ScreenOverride = { screen: string; scale: number; offset: [number, number, number]; aspect: Aspect | null }
 export type GalleryConfig = {
-  /** 2 added the Floating Dreamscape and effects; a version 1 configuration is upgraded as it is read. */
-  version: 2
+  /** 2 added the Floating Dreamscape and effects, 3 the floors; older configurations are upgraded as they are read. */
+  version: 3
   layout: GalleryLayout
   environment: GalleryEnvironment
   tiers: Record<GalleryTier, { count: number; aspect: Aspect }>
   wall: WallSettings
   dreamscape: DreamscapeSettings
+  /** Whether each layout shows its floor: null until someone chooses, which leaves it to floorDefault. */
+  floors: Record<GalleryLayout, boolean | null>
   /** The environment's own moving things (jellyfish, birds, bubbles); never the visitor. */
   effects: boolean
   groups: GalleryGroup[]
@@ -96,6 +98,16 @@ export const DEFAULT_WALL: WallSettings = { rows: 8, columns: 20, cell: 1.5, spa
 
 export const DREAMSCAPE_LIMITS = { distance: [4, 18], scale: [0.4, 2], density: [0, 1] } as const
 export const DEFAULT_DREAMSCAPE: DreamscapeSettings = { arrangement: 'sphere', distance: 7, scale: 1, density: 0.5, flight: false }
+
+/** Nobody has chosen yet: every layout follows floorDefault. */
+export const DEFAULT_FLOORS: Record<GalleryLayout, boolean | null> = { 'wall-of-wonders': null, 'floating-dreamscape': null }
+/** Owner direction 2026-12-21: every floor can be hidden, and floating through space starts without one, whichever layout space is behind. */
+export function floorDefault(layout: GalleryLayout, environment: GalleryEnvironment) { return layout !== 'floating-dreamscape' && environment !== 'cosmic-void' }
+export function floorShown(config: Pick<GalleryConfig, 'layout' | 'environment' | 'floors'>) { return config.floors[config.layout] ?? floorDefault(config.layout, config.environment) }
+/** Show or hide the floor of the layout in use; the other layout keeps its own choice. Choosing the default again goes back to following it. */
+export function withFloor(config: GalleryConfig, shown: boolean): GalleryConfig {
+  return parseGalleryConfig({ ...structuredClone(config), floors: { ...config.floors, [config.layout]: shown === floorDefault(config.layout, config.environment) ? null : shown } })
+}
 
 const slug = /^[a-z][a-z0-9-]{0,31}$/
 const library = /^[a-z][a-z0-9-]{0,63}$/
@@ -186,12 +198,15 @@ function groups(value: unknown): GalleryGroup[] {
 }
 
 const V1_KEYS = ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance']
+const V2_KEYS = [...V1_KEYS, 'dreamscape', 'effects']
 export function parseGalleryConfig(value: unknown): GalleryConfig {
-  // Walls saved before the Floating Dreamscape (version 1) open exactly as they were.
-  const old = (value as { version?: unknown } | null)?.version === 1
-  const row: Record<string, unknown> = old ? { ...exact(value, V1_KEYS, 'gallery config'), version: 2, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true }
-    : exact(value, [...V1_KEYS, 'dreamscape', 'effects'], 'gallery config')
-  if (row.version !== 2) throw Error('Unsupported gallery config version')
+  // Walls saved before the Floating Dreamscape (version 1) or before floors could be hidden (version 2) still open.
+  const saved = (value as { version?: unknown } | null)?.version
+  const row: Record<string, unknown> = saved === 1 ? { ...exact(value, V1_KEYS, 'gallery config'), version: 3, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true, floors: { ...DEFAULT_FLOORS } }
+    // Version 2 had no say over the floor, so each layout follows its default.
+    : saved === 2 ? { ...exact(value, V2_KEYS, 'gallery config'), version: 3, floors: { ...DEFAULT_FLOORS } }
+    : exact(value, [...V2_KEYS, 'floors'], 'gallery config')
+  if (row.version !== 3) throw Error('Unsupported gallery config version')
   const tierRow = exact(row.tiers, GALLERY_TIERS, 'tiers')
   const tiers = Object.fromEntries(GALLERY_TIERS.map(tier => {
     const t = exact(tierRow[tier], ['count', 'aspect'], 'tier')
@@ -212,6 +227,8 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     scale: real(d.scale, ...DREAMSCAPE_LIMITS.scale, 'dreamscape scale'), density: real(d.density, ...DREAMSCAPE_LIMITS.density, 'dreamscape density'),
     flight: bool(d.flight, 'flight'),
   }
+  const f = exact(row.floors, GALLERY_LAYOUTS, 'floors')
+  const floors = Object.fromEntries(GALLERY_LAYOUTS.map(l => [l, f[l] === null ? null : bool(f[l], 'floor')])) as GalleryConfig['floors']
   const parsedGroups = groups(row.groups)
   if (new Set(parsedGroups.flatMap(g => 'folders' in g.program ? g.program.folders.map(f => f.libraryId + ':' + f.folderId) : [])).size > MAX_CONFIG_FOLDERS) throw Error('Too many gallery folders')
   if (!Array.isArray(row.overrides) || row.overrides.length > MAX_GALLERY_OVERRIDES) throw Error('Invalid overrides')
@@ -230,8 +247,8 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
   const audio = exact(row.audio, ['focus'], 'audio')
   const perf = exact(row.performance, ['profile', 'maxVideos'], 'performance')
   return {
-    version: 2, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
-    tiers, wall, dreamscape, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
+    version: 3, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
+    tiers, wall, dreamscape, floors, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
     performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') },
   }
 }
@@ -240,16 +257,16 @@ const quiet: GalleryAudio = { muted: true, volume: 0.8 }
 /** The owner's default fleet: 1 giant, 3 midsize, 12 small, 20 auxiliary, test patterns until folders are chosen. */
 export function defaultGalleryConfig(profile: PerformanceProfile = 'desktop'): GalleryConfig {
   return {
-    version: 2, layout: 'wall-of-wonders', environment: 'void',
+    version: 3, layout: 'wall-of-wonders', environment: 'void',
     tiers: Object.fromEntries(GALLERY_TIERS.map(t => [t, { count: TIER_SPEC[t].defaultCount, aspect: '16:9' }])) as GalleryConfig['tiers'],
-    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true,
+    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, floors: { ...DEFAULT_FLOORS }, effects: true,
     groups: GALLERY_TIERS.map(tier => ({ id: tier, name: TIER_SPEC[tier].label + ' screens', members: ['tier:' + tier], program: { kind: 'pattern' }, audio: { ...quiet }, synchronized: false })),
     overrides: [], audio: { focus: true },
     performance: { profile, maxVideos: PERFORMANCE_PROFILES[profile].maxVideos },
   }
 }
 
-/** Switch layout, keeping screens, programs and sound. The Dreamscape has no floor or walls, so it never opens in the plain dark room. */
+/** Switch layout, keeping screens, programs and sound. The Dreamscape floats in its surroundings, so it never opens in the plain dark room. */
 export function withLayout(config: GalleryConfig, layout: GalleryLayout): GalleryConfig {
   const environment = layout === 'floating-dreamscape' && config.environment === 'void' ? 'cosmic-void' : config.environment
   return parseGalleryConfig({ ...structuredClone(config), layout, environment })

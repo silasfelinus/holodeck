@@ -3,7 +3,7 @@
 // Wonders and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
 // one screen at a time, the video budget, saved setups and the live diagnostics.
 // The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
-import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, parseScreenId, withLayout } from '../../../packages/gallery-core/screens'
+import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
 import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
 import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
 import { galleryScreens } from '../../../packages/gallery-core/screens'
@@ -58,7 +58,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   for (const l of GALLERY_LAYOUTS) layout.add(new Option(LAYOUT_LABELS[l], l))
   for (const e of GALLERY_ENVIRONMENTS) environment.add(new Option(ENVIRONMENT_LABELS[e], e))
   const effects = el('input', { type: 'checkbox', id: 'gallery-effects' })
-  const place = el('fieldset', {}, el('legend', { textContent: 'Layout and surroundings' }), labelled('Layout', layout), labelled('Around you', environment), labelled('Moving scenery', effects))
+  const floor = el('input', { type: 'checkbox', id: 'gallery-floor' })
+  const place = el('fieldset', {}, el('legend', { textContent: 'Layout and surroundings' }), labelled('Layout', layout), labelled('Around you', environment), labelled('Floor', floor), labelled('Moving scenery', effects))
 
   const arrangement = el('select', { id: 'gallery-arrangement' })
   for (const a of ARRANGEMENTS) arrangement.add(new Option(ARRANGEMENT_LABELS[a], a))
@@ -74,7 +75,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const flight = el('input', { type: 'checkbox', id: 'gallery-flight' })
   const spot = el('button', { type: 'button', id: 'gallery-spot', textContent: 'Next spot' })
   dream.append(applyDream, labelled('Flight', flight), spot,
-    el('p', { className: 'hint', textContent: 'There is no floor. Click a floating light to stand there, or switch on Flight and use W A S D to fly where you look.' }))
+    el('p', { className: 'hint', textContent: 'Nobody walks here, with or without a floor. Click a floating light to stand there, or switch on Flight and use W A S D to fly where you look.' }))
 
   const wallInputs = new Map<keyof WallSettings, HTMLInputElement>()
   const wall = el('fieldset', { id: 'gallery-wall' }, el('legend', { textContent: 'Wall of Wonders' }))
@@ -215,7 +216,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     }
     for (const [key, input] of wallInputs) if (!keep(input)) input.value = String(c.wall[key])
     for (const [key, input] of dreamInputs) if (!keep(input)) input.value = String(c.dreamscape[key])
-    layout.value = c.layout; environment.value = c.environment; effects.checked = c.effects
+    layout.value = c.layout; environment.value = c.environment; effects.checked = c.effects; floor.checked = floorShown(c)
     arrangement.value = c.dreamscape.arrangement; flight.checked = c.dreamscape.flight
     // Only the chosen layout's own settings.
     wall.hidden = c.layout !== 'wall-of-wonders'; dream.hidden = c.layout !== 'floating-dreamscape'
@@ -320,6 +321,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   })
   layout.addEventListener('change', () => { const l = layout.value as GalleryLayout; apply(withLayout(current(), l), LAYOUT_LABELS[l]) })
   environment.addEventListener('change', () => { const c = current(); c.environment = environment.value as GalleryEnvironment; apply(c, ENVIRONMENT_LABELS[c.environment]) })
+  floor.addEventListener('change', () => apply(withFloor(current(), floor.checked), floor.checked ? 'The floor shows' : 'The floor is hidden'))
   effects.addEventListener('change', () => { const c = current(); c.effects = effects.checked; apply(c, effects.checked ? 'The scenery moves' : 'The scenery holds still') })
   arrangement.addEventListener('change', () => { const c = current(); c.dreamscape.arrangement = arrangement.value as Arrangement; apply(c, ARRANGEMENT_LABELS[c.dreamscape.arrangement]) })
   applyDream.addEventListener('click', () => {

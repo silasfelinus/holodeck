@@ -7,7 +7,7 @@
 // sent to the room or other visitors (private viewing only in Phase 1).
 import { Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
-import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, LAYOUT_LABELS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withLayout } from '../../../packages/gallery-core/screens.ts'
+import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, LAYOUT_LABELS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
 import { followGroup, openedHere, ownGroup, sameSetup, withOwnProgram } from '../../../packages/gallery-core/editing.ts'
@@ -78,6 +78,8 @@ function containRect(w: number, h: number, W: number, H: number) {
 export class GalleryRoom {
   readonly root: TransformNode
   readonly floor: Mesh
+  #floorMaterial: StandardMaterial
+  #glassMaterial: StandardMaterial
   #scene: Scene
   #canvas: HTMLCanvasElement
   #media: GalleryMedia
@@ -147,8 +149,13 @@ export class GalleryRoom {
     this.floor = MeshBuilder.CreateDisc('walkable-floor-infinite-gallery', { radius: GALLERY_SPACE.floorRadius, tessellation: 64 }, scene)
     this.floor.rotation.x = Math.PI / 2
     this.floor.position.copyFromFloats(...GALLERY_SPACE.origin)
-    this.floor.material = surface('floor', '#0d0f1f')
-    ;(this.floor.material as StandardMaterial).emissiveColor = Color3.FromHexString('#06070f')
+    this.#floorMaterial = surface('floor', '#0d0f1f')
+    this.#floorMaterial.emissiveColor = Color3.FromHexString('#06070f')
+    // The Dreamscape's, when someone wants one: glass, so the screens below stay in view, from either side.
+    this.#glassMaterial = surface('floor-glass', '#0d0f1f')
+    this.#glassMaterial.emissiveColor = Color3.FromHexString('#1a2040')
+    this.#glassMaterial.alpha = 0.45; this.#glassMaterial.backFaceCulling = false
+    this.floor.material = this.#floorMaterial
     this.floor.checkCollisions = true
     this.#surfaces = [this.floor]
     const rings = [6, 18].map(r => {
@@ -272,6 +279,7 @@ export class GalleryRoom {
       if (this.#built) this.#dress()
       this.#travel.look()
     }
+    this.#showFloor()
     if (this.#inside) {
       // A new layout starts at its own arrival spot; a changed one keeps the visitor in the same ring of light.
       if (config.layout !== before.layout) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches() }
@@ -417,7 +425,7 @@ export class GalleryRoom {
   }
 
   /**
-   * Rings of light to stand in, the Dreamscape's only footing: a thin ring at
+   * Rings of light to stand in, the Dreamscape's only footing even with its floor shown: a thin ring at
    * the feet and a small light at chest height that a click or a controller
    * ray can pick from across the space. The invisible pad under each ring is
    * what the thumbstick's teleport arc lands on.
@@ -469,11 +477,25 @@ export class GalleryRoom {
     this.root.setEnabled(on)
     this.#frames?.setEnabled(on)
     for (const mesh of [...this.#portal, this.#board]) mesh.setEnabled(on)
-    // The Dreamscape has no floor at all.
-    for (const mesh of this.#static) mesh.setEnabled(on && !this.dreaming)
-    this.floor.setEnabled(!this.dreaming)
+    this.#showFloor()
     this.#environment.setEnabled(on)
     this.#showPerches()
+  }
+
+  /**
+   * The floor and its two rings of light, shown or hidden. The Wall of
+   * Wonders is walked on either way: hidden, its floor is only not drawn, so
+   * walking and teleporting land on it as before. The Dreamscape's is glass to
+   * look at: nobody walks on it, and screens under it can still be picked.
+   */
+  #showFloor() {
+    const shown = floorShown(this.#config), dream = this.dreaming
+    this.floor.setEnabled(!dream || (shown && this.#inside))
+    this.floor.visibility = shown ? 1 : 0
+    this.floor.material = dream ? this.#glassMaterial : this.#floorMaterial
+    this.floor.isPickable = this.floor.checkCollisions = !dream
+    for (const mesh of this.#static) mesh.setEnabled(shown && this.#inside && this.#built)
+    this.#canvas.dataset.galleryFloor = shown ? 'on' : 'off'
   }
 
   /**
@@ -842,6 +864,7 @@ export class GalleryRoom {
     this.setConfig(next)
   }
   toggleFlight() { const next = structuredClone(this.#config); next.dreamscape.flight = !next.dreamscape.flight; this.setConfig(next) }
+  toggleFloor() { this.setConfig(withFloor(this.#config, !floorShown(this.#config))) }
   toggleEffects() { this.setConfig({ ...structuredClone(this.#config), effects: !this.#config.effects }) }
   effectsLabel() { return this.#config.effects && this.#environment.reducedMotion ? 'Motion: off (device)' : this.#config.effects ? 'Motion: on' : 'Motion: off' }
   soundLabel() {
@@ -946,7 +969,7 @@ export class GalleryRoom {
       sound: this.soundLabel(), 'curve-less': 'Flatter', 'curve-more': 'Curvier', nearer: 'Nearer', farther: 'Farther',
       layout: 'Go to the ' + LAYOUT_LABELS[this.dreaming ? 'wall-of-wonders' : 'floating-dreamscape'], environment: 'Around you: ' + ENVIRONMENT_LABELS[this.#config.environment] + ' ▸',
       effects: this.effectsLabel(), arrangement: ARRANGEMENT_LABELS[this.#config.dreamscape.arrangement] + ' ▸', smaller: 'Smaller', larger: 'Larger', looser: 'Looser', denser: 'Closer',
-      flight: this.#config.dreamscape.flight ? 'Flight: on' : 'Flight: off', spot: 'Next spot',
+      flight: this.#config.dreamscape.flight ? 'Flight: on' : 'Flight: off', spot: 'Next spot', floor: floorShown(this.#config) ? 'Floor: on' : 'Floor: off',
       'saved-prev': '◀', 'saved-next': '▶', 'saved-load': saved ? 'Load ' + saved.name : this.#savedState === 'unavailable' ? 'Saved: sign in' : 'No saved walls',
     }
     FLEET_PRESETS.forEach((p, i) => { labels['fleet-' + i] = p.label + ' screens' })
@@ -988,6 +1011,7 @@ export class GalleryRoom {
     else if (action === 'layout') this.setLayout(this.dreaming ? 'wall-of-wonders' : 'floating-dreamscape')
     else if (action === 'environment') this.cycleEnvironment()
     else if (action === 'effects') this.toggleEffects()
+    else if (action === 'floor') this.toggleFloor()
     else if (action === 'arrangement') this.cycleArrangement()
     else if (action === 'smaller') this.nudgeDream('scale', -0.15)
     else if (action === 'larger') this.nudgeDream('scale', 0.15)

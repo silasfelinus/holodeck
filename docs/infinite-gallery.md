@@ -3,7 +3,7 @@
 Conductor holodeck t-032, owner roadmap of 2026-12-21. The Infinite
 Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
 One screen system and one configuration format serve every layout. Two are
-built: the **Wall of Wonders** (Phase 1) and the floorless **Floating
+built: the **Wall of Wonders** (Phase 1) and the **Floating
 Dreamscape** with three environments (Phase 2). The **gallery tablet** runs all
 of it from the headset (Phase 4). The Infinite Museum is next to come.
 
@@ -31,8 +31,8 @@ Shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
-`packages/gallery-core/screens.ts` holds the configuration (schema version 2;
-a version 1 wall is upgraded as it is read and opens as it was), strictly parsed: no unknown fields, paths, URLs or grants.
+`packages/gallery-core/screens.ts` holds the configuration (schema version 3;
+versions 1 and 2 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
 
 - **Fleet:** four tiers. Default (owner direction): 1 giant, 3 midsize, 12 small
   and 20 auxiliary, 36 in all. Runtime counts up to 2 / 8 / 64 / 160 per tier and
@@ -84,7 +84,7 @@ reported, never overlapped.
 
 ## Floating Dreamscape
 
-`packages/gallery-core/dreamscape.ts`. No floor: every screen floats round one
+`packages/gallery-core/dreamscape.ts`. No floor unless you ask for one: every screen floats round one
 home spot and faces it squarely. Choose it under **Layout** in the panel, or
 with **Go to the Floating Dreamscape** on the lectern board.
 
@@ -112,6 +112,22 @@ with **Go to the Floating Dreamscape** on the lectern board.
   chosen on the tablet's Comfort page, with no build-up or glide. With stick
   walking set to off there is no stick to fly with. Flight stops 30 m out.
   Switching it off sets you down at the nearest spot.
+
+## Floors
+
+Owner direction 2026-12-21: every floor can be hidden, and floating through space
+starts without one. **Floor** is on the gallery tablet's *Home* page, the lectern
+board and the desktop panel, and is saved with a setup.
+
+- *Off to begin with* in the Floating Dreamscape, whatever is around it, and
+  behind either layout in Cosmic Void. *On to begin with* for the Wall of Wonders
+  in the Dark room, Oceanic Dream and Cloud Kingdom.
+- Each layout keeps its own choice (`floors` in the configuration; null follows
+  the default above). Setups saved earlier open with the defaults.
+- A hidden Wall of Wonders floor is only not drawn: you walk and teleport on it as
+  before.
+- The Dreamscape's floor is dark glass at your feet, to look at only: you still
+  stand in the rings of light or fly, and screens below it can be seen and picked.
 
 ## Environments
 
@@ -184,7 +200,7 @@ and never stored.
   the gallery. Four pages, by owner direction (2026-12-21, after a first version had
   fifteen), with the tablet's whole face to themselves; **Main tablet ▸** leads to
   everything else, and **Gallery ▸** in the header there leads back.
-  - *Home*: layout, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
+  - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
     next, sound, saved setups and the way back to the hub.
   - *What plays*: for the screen pointed at, the screens of its size (or its custom
     group), or every screen. Slideshow, videos or off, folders, how often pictures
@@ -199,7 +215,7 @@ and never stored.
     the video budget, diagnostics, and typing or changing a setup's name. The full
     performance panel is Phase 5.
 - **Headset, the lectern board** at the viewing spot: 16 / 36 / 64 / 100 screens,
-  sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings,
+  sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings, floor,
   motion, saved walls, back to the hub; flatter or curvier on the wall;
   arrangement, size, density, flight and next spot in the Dreamscape.
 
