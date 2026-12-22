@@ -1,3 +1,4 @@
+import { LAST_EAST, MuseumPlan } from '../packages/gallery-core/museum.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -40,7 +41,7 @@ test('the default fleet is the owner\'s 36 screens, 16 of them offered video fir
 test('configurations are strict: no paths, unknown fields, out-of-range timing or oversize fleets', () => {
   const ok = defaultGalleryConfig()
   const bad: unknown[] = [
-    { ...ok, extra: 1 }, { ...ok, version: 4 }, { ...ok, layout: 'museum' },
+    { ...ok, extra: 1 }, { ...ok, version: 5 }, { ...ok, layout: 'museum' },
     { ...ok, floors: { 'wall-of-wonders': null } }, { ...ok, floors: { ...ok.floors, 'floating-dreamscape': 'off' } },
     { ...ok, tiers: { ...ok.tiers, midsize: { count: 9, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, auxiliary: { count: 160, aspect: '16:9' }, small: { count: 64, aspect: '16:9' } } },
@@ -336,6 +337,11 @@ test('the gallery is its own destination, clear of the hall and every wing', asy
   assert.equal(spaceZone(HUB_SPAWN.position), 'hub')
   for (const wing of [MEDIA_WING, CUBE_WING, BAND_WING]) assert.ok(GALLERY_SPACE.origin[0] + GALLERY_SPACE.radius < wing.minX - 50)
   assert.ok(GALLERY_SPACE.origin[0] + GALLERY_SPACE.radius < HUB.center[0] - HUB.apothem - 100)
+  // The museum goes on for ever to the west, north and south, and stops well short of the hub to the east.
+  const wide = new MuseumPlan({ storeys: 4, rooms: 5, plan: 1 }), [ox, , oz] = GALLERY_SPACE.origin
+  for (const [i, j] of [[LAST_EAST, 0], [LAST_EAST, 9], [-40, 0], [0, -40], [-7, 30]] as const) { const [x, , z] = wide.hall(i, j).centre; for (const e of [-12, 12]) assert.equal(spaceZone([ox + x + e, 1.65, oz + z]), 'infinite-gallery') }
+  for (const wing of [MEDIA_WING, CUBE_WING, BAND_WING]) assert.ok(ox + GALLERY_SPACE.east < wing.minX - 50)
+  assert.equal(spaceZone([ox + GALLERY_SPACE.east + 1, 1.65, oz]), 'hub')
   // The default wall fits on the gallery's floor and inside its zone.
   const config = defaultGalleryConfig()
   for (const p of wallOfWonders(config, galleryScreens(config)).poses) assert.ok(Math.hypot(p.position[0], p.position[2]) < GALLERY_SPACE.floorRadius, p.id)

@@ -1,10 +1,10 @@
 // The Infinite Gallery's desktop panel (t-032): the whole screen engine on
 // the flat page. Layout and environment, screen counts and shapes, the Wall of
-// Wonders and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
+// Wonders, Infinite Museum and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
 // one screen at a time, the video budget, saved setups and the live diagnostics.
 // The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
-import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
-import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
+import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, MUSEUM_LIMITS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
+import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, MuseumSettings, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
 import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
 import { galleryScreens } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
@@ -19,6 +19,10 @@ const WALL_FIELDS: { key: keyof WallSettings; label: string; step: number }[] = 
 const DREAM_FIELDS: { key: 'distance' | 'scale' | 'density'; label: string; step: number }[] = [
   { key: 'distance', label: 'Distance (m)', step: 0.5 }, { key: 'scale', label: 'Screen size (1 is normal)', step: 0.1 },
   { key: 'density', label: 'Density (0 spread out, 1 close together)', step: 0.1 },
+]
+const MUSEUM_FIELDS: { key: keyof MuseumSettings; label: string; step: number }[] = [
+  { key: 'storeys', label: 'Floors', step: 1 }, { key: 'rooms', label: 'Rooms between halls', step: 1 },
+  { key: 'scale', label: 'Picture size (1 is normal)', step: 0.1 }, { key: 'plan', label: 'Museum number', step: 1 },
 ]
 const PROGRAMS: { kind: GalleryProgram['kind']; label: string }[] = [
   { kind: 'pattern', label: 'Test pattern' }, { kind: 'slideshow', label: 'Slideshow' }, { kind: 'videos', label: 'Random videos' }, { kind: 'off', label: 'Off' }, { kind: 'fixed', label: 'The one that was kept' },
@@ -88,6 +92,20 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const applyWall = el('button', { type: 'button', id: 'gallery-apply-wall', textContent: 'Apply wall' })
   wall.append(applyWall)
 
+  const museumInputs = new Map<keyof MuseumSettings, HTMLInputElement>()
+  const museum = el('fieldset', { id: 'gallery-museum' }, el('legend', { textContent: 'Infinite Museum' }))
+  for (const f of MUSEUM_FIELDS) {
+    const [min, max] = MUSEUM_LIMITS[f.key]
+    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(f.step), id: 'gallery-museum-' + f.key })
+    museumInputs.set(f.key, input)
+    museum.append(labelled(f.label, input))
+  }
+  const applyMuseum = el('button', { type: 'button', id: 'gallery-apply-museum', textContent: 'Apply museum' })
+  const another = el('button', { type: 'button', id: 'gallery-new-museum', textContent: 'Another museum' })
+  const nextRoom = el('button', { type: 'button', id: 'gallery-next-room', textContent: 'Next room' }), nextFloor = el('button', { type: 'button', id: 'gallery-next-floor', textContent: 'Next floor' })
+  museum.append(applyMuseum, another, el('div', { className: 'gallery-row' }, nextRoom, nextFloor),
+    el('p', { className: 'hint', textContent: 'Walk with W A S D: doors open as you come up to them, and the stairs and the ramp lead to the other floors. Click a floating light to stand there.' }))
+
   // One screen: click it in the gallery, or choose it here.
   const oneScreen = el('select', { id: 'gallery-screen' })
   const oneStatus = el('p', { className: 'hint', id: 'gallery-screen-status' })
@@ -150,7 +168,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const saved = el('fieldset', {}, el('legend', { textContent: 'Saved setups' }), savedStatus, el('div', { className: 'gallery-row' }, saveOver, undo), el('div', { className: 'gallery-row' }, saveName, save),
     el('div', { className: 'gallery-row' }, savedSelect, load, rename, remove), reset)
 
-  root.append(status, travel, diagnostics, place, fleet, wall, dream, one, groups, perf, saved)
+  root.append(status, travel, diagnostics, place, fleet, wall, museum, dream, one, groups, perf, saved)
 
   // Fields edited since the last Apply keep what was typed until it is applied or the panel reopens.
   const dirty = new Set<EventTarget>()
@@ -216,10 +234,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     }
     for (const [key, input] of wallInputs) if (!keep(input)) input.value = String(c.wall[key])
     for (const [key, input] of dreamInputs) if (!keep(input)) input.value = String(c.dreamscape[key])
+    for (const [key, input] of museumInputs) if (!keep(input)) input.value = String(c.museum[key])
     layout.value = c.layout; environment.value = c.environment; effects.checked = c.effects; floor.checked = floorShown(c)
     arrangement.value = c.dreamscape.arrangement; flight.checked = c.dreamscape.flight
     // Only the chosen layout's own settings.
-    wall.hidden = c.layout !== 'wall-of-wonders'; dream.hidden = c.layout !== 'floating-dreamscape'
+    wall.hidden = c.layout !== 'wall-of-wonders'; dream.hidden = c.layout !== 'floating-dreamscape'; museum.hidden = c.layout !== 'infinite-museum'
     // The Dreamscape has nothing to float in without an environment.
     for (const option of environment.options) option.disabled = option.value === 'void' && c.layout === 'floating-dreamscape'
     const at = c.groups.findIndex(g => g.id === selectedId)
@@ -264,7 +283,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   function drawDiagnostics() {
     const d = room.diagnostics
-    diagnostics.textContent = d.placed + ' of ' + d.screens + ' screens placed' + (d.unplaced ? ' (' + d.unplaced + ' have no room: ' + (room.dreaming ? 'use fewer or smaller screens' : 'add rows or columns') + ')' : '') +
+    diagnostics.textContent = d.placed + ' of ' + d.screens + ' screens placed' + (d.unplaced ? ' (' + d.unplaced + ' have no room: ' + (room.dreaming || room.inMuseum ? 'use fewer or smaller screens' : 'add rows or columns') + ')' : '') +
       ' · ' + d.videoCapable + ' video-first · videos ' + d.videosLive + ' live of ' + d.videosRequested + ' wanted, budget ' + room.config.performance.maxVideos +
       ' · textures about ' + d.textureMB + ' MB · ' + d.fps + ' fps · ' + d.note
   }
@@ -329,6 +348,14 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     for (const [key, input] of dreamInputs) c.dreamscape[key] = Number(input.value)
     apply(c, 'Arrangement updated')
   })
+  applyMuseum.addEventListener('click', () => {
+    const c = current()
+    for (const [key, input] of museumInputs) c.museum[key] = Number(input.value)
+    apply(c, 'Museum updated')
+  })
+  another.addEventListener('click', () => { dirty.clear(); room.newMuseum(); say('Another museum: number ' + room.config.museum.plan) })
+  nextRoom.addEventListener('click', () => { room.nextRoom(); say(room.whereabouts) })
+  nextFloor.addEventListener('click', () => { room.nextFloor(); say(room.whereabouts) })
   flight.addEventListener('change', () => { const c = current(); c.dreamscape.flight = flight.checked; apply(c, flight.checked ? 'Flight on: W A S D flies where you look' : 'Flight off') })
   spot.addEventListener('click', () => room.nextPerch())
   applyGroup.addEventListener('click', () => {

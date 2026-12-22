@@ -25,6 +25,12 @@ export type GalleryTabletRoom = {
   readonly config: GalleryConfig
   readonly inside: boolean
   readonly dreaming: boolean
+  readonly inMuseum: boolean
+  /** The museum's floor and room, in words; empty elsewhere. */
+  readonly whereabouts: string
+  /** The museum floor that nextFloor leads to, from 1. */
+  readonly floorAbove: number
+  nextRoom(): void; nextFloor(): void
   readonly saved: { list: { id: string; name: string }[]; index: number; state: string; hidden: boolean }
   readonly setup: { id: string; name: string; changed: boolean } | null
   readonly canUndoLoad: boolean
@@ -45,6 +51,9 @@ export type GalleryTabletMedia = {
 }
 /** What is being programmed: the screen pointed at, the screens of its size, or all of them. */
 type Scope = 'one' | 'group' | 'every'
+
+/** The layouts side by side with the floor switch: four to a row. */
+const SHORT_LAYOUTS: Record<GalleryLayout, string> = { ...LAYOUT_LABELS, 'floating-dreamscape': 'Dreamscape' }
 
 const TALL = 56
 /** Six rows under the title. */
@@ -229,6 +238,8 @@ export class GalleryTablet {
         return
       }
       case 'saved': this.open('saved'); return
+      case 'room': room.nextRoom(); return
+      case 'up': room.nextFloor(); return
       case 'travel': room.inside ? this.#travel.leave() : this.#travel.go(); return
       // What plays.
       case 'scope': this.#scope = arg as Scope; return
@@ -336,9 +347,9 @@ export class GalleryTablet {
   #pages: Record<GalleryTabletPage, (d: Draw) => void> = {
     home: d => {
       const { button } = d, room = this.#room, c = room.config, setup = room.setup, fleet = fleetPreset(c)
-      this.#top(d, 'Infinite Gallery', setup ? setup.name + (setup.changed ? ' · changed since you saved it' : '') : 'Point at any screen to change just that one')
-      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, LAYOUT_LABELS[l], third(i, y(0)), { active: c.layout === l, size: 21 }))
-      button('floor', floorShown(c) ? 'Floor: on' : 'Floor: off', third(2, y(0)), { active: floorShown(c) })
+      this.#top(d, 'Infinite Gallery', room.inside && room.whereabouts || (setup ? setup.name + (setup.changed ? ' · changed since you saved it' : '') : 'Point at any screen to change just that one'))
+      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, SHORT_LAYOUTS[l], quarter(i, y(0)), { active: c.layout === l, size: 19 }))
+      button('floor', floorShown(c) ? 'Floor: on' : 'Floor: off', quarter(3, y(0)), { active: floorShown(c), size: 21 })
       GALLERY_ENVIRONMENTS.forEach((e, i) => button('around|' + e, ENVIRONMENT_LABELS[e], quarter(i, y(1)), { active: c.environment === e, disabled: e === 'void' && room.dreaming, size: 21 }))
       FLEET_PRESETS.forEach((p, i) => button('fleet|' + i, p.label + ' screens', quarter(i, y(2)), { active: i === fleet, size: 21 }))
       button('every', 'What plays: ' + this.#words(this.#program('every')) + ' ▸', full(y(3)), { align: 'left' })
@@ -346,8 +357,11 @@ export class GalleryTablet {
       button('all-pause', room.allPaused() ? 'Resume' : 'Pause', third(0, y(4)), { active: room.allPaused() })
       button('all-next', 'Next', third(1, y(4)))
       button('all-sound', heard ? 'Sound: ' + heard.name : 'Sound: off', third(2, y(4)), { active: !!heard })
-      button('saved', 'Saved setups ▸', half(0, y(5)))
-      button('travel', room.inside ? 'Back to the hub' : 'Go to the gallery', half(1, y(5)), { active: true })
+      const walking = room.inside && room.inMuseum
+      button('saved', 'Saved setups ▸', walking ? quarter(0, y(5)) : half(0, y(5)), walking ? { size: 20 } : {})
+      // The museum's rooms and floors for anyone who would rather not walk.
+      if (walking) { button('room', 'Next room ▸', quarter(1, y(5)), { size: 21 }); button('up', 'To floor ' + room.floorAbove, quarter(2, y(5)), { size: 21 }) }
+      button('travel', room.inside ? 'Back to the hub' : 'Go to the gallery', walking ? quarter(3, y(5)) : half(1, y(5)), { active: true, ...(walking ? { size: 20 } : {}) })
     },
     screen: d => {
       const { button, text } = d, room = this.#room, c = room.config, id = this.#screen, one = this.#scope === 'one', program = this.#program(), kind = program?.kind

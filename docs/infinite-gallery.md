@@ -1,11 +1,11 @@
-# Infinite Gallery: screen engine, Wall of Wonders and Floating Dreamscape
+# Infinite Gallery: screen engine, Wall of Wonders, Infinite Museum and Floating Dreamscape
 
 Conductor holodeck t-032, owner roadmap of 2026-12-21. The Infinite
 Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
-One screen system and one configuration format serve every layout. Two are
-built: the **Wall of Wonders** (Phase 1) and the **Floating
+One screen system and one configuration format serve every layout: the
+**Wall of Wonders** (Phase 1), the **Infinite Museum** and the **Floating
 Dreamscape** with three environments (Phase 2). The **gallery tablet** runs all
-of it from the headset (Phase 4). The Infinite Museum is next to come.
+of it from the headset (Phase 4).
 
 ## Getting there
 
@@ -31,8 +31,8 @@ Shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
-`packages/gallery-core/screens.ts` holds the configuration (schema version 3;
-versions 1 and 2 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
+`packages/gallery-core/screens.ts` holds the configuration (schema version 4;
+versions 1 to 3 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
 
 - **Fleet:** four tiers. Default (owner direction): 1 giant, 3 midsize, 12 small
   and 20 auxiliary, 36 in all. Runtime counts up to 2 / 8 / 64 / 160 per tier and
@@ -82,6 +82,52 @@ straight back at the viewing spot (default 13 m). When the fleet does not fit,
 the mosaic widens two columns at a time; a screen too big for the rows is
 reported, never overlapped.
 
+## Infinite Museum
+
+`packages/gallery-core/museum.ts` (plan and walking), `museumHang.ts` (which screens
+hang where), `museumBuild.ts` (geometry); `galleryMuseum.ts` draws it. Choose it under
+**Layout** in the panel, on the gallery tablet's *Home* page, or from the lectern board.
+The hub's gate opens straight into it when it is the layout in use.
+
+**The building.** Halls 24 m square stand on an open grid, three floors high to begin with
+(2 to 4), after the owner's picture: a lattice column spreading into a glass roof, a ramp
+winding round it, stairs up the sides, balconies with glass balustrades, murals and
+sculptures. Every side of every floor has a door to a wing of rooms (3 between two halls,
+2 to 5), and each wing ends in another hall. Rooms come in three kinds, with a wall in the
+middle, with bays, or open, each with its own name and colours. Everything follows
+from the museum's number (1 to 9,999) and where the place stands: nothing is stored, and a
+room met again is the same room. **Another museum** goes to the next number. It goes on for
+60 halls to the west, north and south, about 3 km or more each way, and one hall to the east,
+where the hub stands.
+
+**Exhibitions.** The fleet is the one the other layouts use, however far anyone walks. A hall
+takes 60% of the screens and a room half; the rest already hang behind the nearest door. When
+a door has closed behind the visitor, the screens from there are carried to the next
+room and move on to new pictures or videos (a synchronized group and a kept picture stay as
+they are). A place in sight is never touched, so nothing pops up or vanishes. A
+fleet too big for the rooms has every picture smaller by the same amount.
+
+**Getting about.**
+
+- *Walk* with the keys or the headset's walking stick. The floor under the visitor, the ramp, the
+  stairs and the walls are worked out from the plan, not from meshes: no step is taken off a
+  balcony, through a wall or under something too low, and height changes only with a step the
+  visitor takes. Someone who leans through a wall in the headset is let back out.
+- *Doors* slide open from 4.5 m and close behind. They are also what keeps the headset's work
+  small: only the place the visitor is in, and a room behind an open door, is ever drawn.
+- *Teleport* to any floor in sight, ramp and stairs included, or to a floating light: two on each floor of
+  a hall, two in each room.
+- **Next room** and **To floor N**, on the tablet, the board and the panel, need no walking at
+  all. Next room prefers one not seen yet.
+- The lectern and the arch back to the hub stand in every hall, in the same place.
+
+**Around it.** The sky shows through the halls' roofs. Coming from the Dark room the museum
+opens under Cloud Kingdom; any surroundings can be chosen, and the Dark room there is the visitor's own sky.
+
+**Cost.** A three-floor hall is about 9,000 triangles, a room a few hundred, all unlit with
+the shade in the vertex colours: up to six meshes a place, one more for every door and one for
+every frame. At most five places are kept built. Two extra textures: 1024 x 1024 each for the signs and the murals.
+
 ## Floating Dreamscape
 
 `packages/gallery-core/dreamscape.ts`. No floor unless you ask for one: every screen floats round one
@@ -120,12 +166,15 @@ starts without one. **Floor** is on the gallery tablet's *Home* page, the lecter
 board and the desktop panel, and is saved with a setup.
 
 - *Off to begin with* in the Floating Dreamscape, whatever is around it, and
-  behind either layout in Cosmic Void. *On to begin with* for the Wall of Wonders
-  in the Dark room, Oceanic Dream and Cloud Kingdom.
+  behind the Wall of Wonders in Cosmic Void. *On to begin with* for the Wall of Wonders
+  in the Dark room, Oceanic Dream and Cloud Kingdom, and always for the Infinite Museum, whose
+  floors and stairs are there to be climbed.
 - Each layout keeps its own choice (`floors` in the configuration; null follows
   the default above). Setups saved earlier open with the defaults.
 - A hidden Wall of Wonders floor is only not drawn: you walk and teleport on it as
   before.
+- The museum's hidden floors turn to clear glass, with whatever is around the museum below them,
+  and are walked on as before; stairs and ramp stay solid.
 - The Dreamscape's floor is dark glass at your feet, to look at only: you still
   stand in the rings of light or fly, and screens below it can be seen and picked.
 
@@ -201,7 +250,8 @@ and never stored.
   fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
   everything else, and **Gallery ▸** in the header there leads back.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
-    next, sound, saved setups and the way back to the hub.
+    next, sound, saved setups and the way back to the hub; in the museum also which floor and
+    room this is, the next room and the next floor.
   - *What plays*: for the screen pointed at, the screens of its size (or its custom
     group), or every screen. Slideshow, videos or off, folders, how often pictures
     change, next and sound; for one screen also keep this one, size and *Play what the
@@ -210,14 +260,15 @@ and never stored.
   - *Folders*: browse and add, subfolders always included.
   - *Saved setups*: one press opens, undo, save, save as new (it names itself after
     the first folder it shows, or the layout), delete with a second press.
-  - Only in the desktop panel: counts and shapes by size, wall spacing, custom groups,
+  - Only in the desktop panel: counts and shapes by size, wall spacing, the museum's floors and rooms, custom groups,
     exact slideshow times, together or independent, volume, subfolders left out,
     the video budget, diagnostics, and typing or changing a setup's name. The full
     performance panel is Phase 5.
 - **Headset, the lectern board** at the viewing spot: 16 / 36 / 64 / 100 screens,
   sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings, floor,
   motion, saved walls, back to the hub; flatter or curvier on the wall;
-  arrangement, size, density, flight and next spot in the Dreamscape.
+  arrangement, size, density, flight and next spot in the Dreamscape; next room, next floor,
+  picture size and another museum in the museum.
 
 Not possible yet: choosing files that lie directly in a library's top level (a
 program takes folders), and picking a fixed picture by name.

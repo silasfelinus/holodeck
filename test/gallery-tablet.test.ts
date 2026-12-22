@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_GALLERY_GROUPS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, withLayout } from '../packages/gallery-core/screens.ts'
-import type { GalleryConfig, GalleryLayout } from '../packages/gallery-core/screens.ts'
+import { GALLERY_LAYOUTS, MAX_GALLERY_GROUPS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, withLayout } from '../packages/gallery-core/screens.ts'
+import type { GalleryConfig } from '../packages/gallery-core/screens.ts'
 import {
   adjustScreen, followGroup, groupOf, groupSize, moveToGroup, openedHere, ownGroup, ownGroupId, paceLabel, sameSetup, sharedGroupOf, stepPace, toggleFolder, withOwnProgram, withProgram,
 } from '../packages/gallery-core/editing.ts'
@@ -28,6 +28,11 @@ class FakeRoom implements GalleryTabletRoom {
   before: GalleryConfig | null = null
   conflict = false
   get dreaming() { return this.config.layout === 'floating-dreamscape' }
+  get inMuseum() { return this.config.layout === 'infinite-museum' }
+  get whereabouts() { return this.inMuseum ? 'Floor 1 · Entrance hall' : '' }
+  floorAbove = 2
+  nextRoom() { this.calls.push('nextRoom') }
+  nextFloor() { this.calls.push('nextFloor') }
   get saved() { return { list: this.entries.map(({ id, name }) => ({ id, name })), index: 0, state: 'ready', hidden: false } }
   get setup() { const e = this.entries.find(x => x.id === this.open?.id); return this.open ? { ...this.open, changed: !!e && !sameSetup(e.config, this.config) } : null }
   get canUndoLoad() { return !!this.before }
@@ -163,9 +168,9 @@ test('a setup opened on another device keeps that device\'s video budget', () =>
   assert.ok(!sameSetup(desk, withOwnProgram(desk, 'small-1')))
 })
 
-test('four pages: buttons lie on the tablet, clear of each other and the way out, in both layouts', async () => {
+test('four pages: buttons lie on the tablet, clear of each other and the way out, in every layout', async () => {
   const pages: GalleryTabletPage[] = ['home', 'screen', 'folders', 'saved']
-  for (const layout of ['wall-of-wonders', 'floating-dreamscape'] as GalleryLayout[]) {
+  for (const layout of GALLERY_LAYOUTS) {
     const { t, room, press } = tablet()
     room.setConfig(withOwnProgram(withProgram(withLayout(room.config, layout), 'small', slideshow()), 'small-3'))
     for (let i = 0; i < 6; i++) await room.saveAs('Setup ' + i)
@@ -198,7 +203,7 @@ test('home runs the whole wall', () => {
   assert.ok(!find('Floor: off').active, 'and space has none')
   assert.equal(galleryScreens(room.config).length, 64)
   assert.ok(find('64 screens').active)
-  press('Floating Dreamscape')
+  press('Dreamscape')
   assert.equal(room.config.layout, 'floating-dreamscape')
   assert.ok(find('Dark room').disabled, 'the Dreamscape needs somewhere to float')
   press('Floor: off'); assert.equal(room.config.floors['floating-dreamscape'], true); press('Floor: on')
@@ -211,6 +216,19 @@ test('home runs the whole wall', () => {
   press('Back to the hub')
   assert.deepEqual(room.calls, ['pauseAll', 'nextAll', 'leave'])
   assert.equal(t.page, 'home')
+})
+
+test('the museum fits on the home page: where you are, the next room and the next floor', () => {
+  const { room, press, find, words, t } = tablet()
+  press('Infinite Museum')
+  assert.deepEqual([room.config.layout, room.config.environment], ['infinite-museum', 'cloud-kingdom'])
+  assert.ok(find('Floor: on').active && !find('Dark room').disabled)
+  assert.match(words(), /Floor 1 · Entrance hall/)
+  press('Next room ▸'); press('To floor 2'); press('Saved setups ▸'); press('◀ Back'); press('Back to the hub')
+  assert.deepEqual(room.calls, ['nextRoom', 'nextFloor', 'leave'])
+  room.inside = false
+  assert.ok(!t.view().buttons.some(b => b.id === 'room' || b.id === 'up'), 'only while someone is there')
+  assert.ok(find('Go to the gallery'))
 })
 
 test('every screen at once, leaving alone the ones set on their own until asked', async () => {
