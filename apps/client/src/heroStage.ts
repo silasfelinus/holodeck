@@ -28,6 +28,7 @@ import {
 import type { DeskView, HeroKind } from './heroStageLayout.ts'
 import { SpoonsMotion } from './spoonsMotion.ts'
 import { HeroNight } from './heroNight.ts'
+import type { SceneId } from '../../../packages/hero/nam/scenes.ts'
 import { drawBill, drawPaper } from './heroEasel.ts'
 import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
 
@@ -70,9 +71,9 @@ const PALETTES: Record<string, [string, string]> = {
   'spoonlight-sonata': ['#6f9bff', '#0a1236'], 'rakes-of-marshmallow': ['#ffa63d', '#0f3a34'], [NIGHT_SONG]: ['#ff7a2e', '#160a08'], recording: ['#e2483d', '#1c0a33'],
 }
 
-type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number>; gentle: boolean }
+type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number>; gentle: boolean; heard: SceneId[] }
 function loadSaved(): Saved {
-  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {}, gentle: false }
+  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {}, gentle: false, heard: [] }
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}') as Partial<Saved>
     return {
@@ -83,6 +84,7 @@ function loadSaved(): Saved {
       nudge: typeof raw.nudge === 'number' && Math.abs(raw.nudge) <= 400 ? raw.nudge : 0,
       best: raw.best && typeof raw.best === 'object' ? raw.best : {},
       gentle: raw.gentle === true,
+      heard: Array.isArray(raw.heard) ? raw.heard : [],
     }
   } catch { return fresh }
 }
@@ -532,6 +534,8 @@ export class HeroStage {
   private get night(): HeroNight {
     return this.built ??= new HeroNight(this.scene, this.root, {
       context: () => this.hooks.context(), haptic: (side, strength) => this.hooks.haptic(side, strength), hands: () => this.hooks.hands(), desk: this.deskMesh, picture: name => this.hooks.picture(name),
+      heard: () => this.saved.heard,
+      remember: scene => { if (!this.saved.heard.includes(scene)) { this.saved.heard.push(scene); this.save() } },
       finished: (result, review) => {
         const [quote] = review
         this.paper = { stars: result.stars, review }
