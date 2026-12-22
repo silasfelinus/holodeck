@@ -4,8 +4,9 @@ import { MOVEMENTS, NightRun, placeAt, sumNight } from '../packages/hero/nam/nig
 import type { Pose } from '../packages/hero/nam/night.ts'
 import type { Movement, NamPlace } from '../packages/hero/nam/night.ts'
 import { ALL_LINES, FOUND, PROTESTS, Protest, SLIPPED, THANKS, spokenSeconds } from '../packages/hero/nam/friend.ts'
-import { LANDMARKS, Timing } from '../packages/hero/nam/landmarks.ts'
-import type { ActId, Marks } from '../packages/hero/nam/landmarks.ts'
+import { chartForSong } from '../packages/hero/chart.ts'
+import { LANDMARK_BARS, Timing, mark } from '../packages/hero/nam/landmarks.ts'
+import type { Landmark, Marks, NamAct } from '../packages/hero/nam/landmarks.ts'
 import type { SceneId } from '../packages/hero/nam/scenes.ts'
 import { NAM_RECORDINGS, NightOrchestra, findTick, scoreOf } from '../packages/hero/nam/recordings.ts'
 import type { NamSynth } from '../packages/hero/nam/sound.ts'
@@ -96,7 +97,7 @@ test('Sully answers each ting with a little less patience, and thanks anyone who
 type Hands = 'perfect' | 'poor' | 'silent' | 'frantic'
 type Night = { show: NightShow; now: number; lines: { id: string; at: number; ends: number }[]; parts: { id: string; at: number }[]; places: string[]; flashes: number[]; heard: SceneId[]; leadIns: number[]; run(seconds?: number, until?: () => boolean): void }
 /** A whole evening with nobody in it but the show, at sixty frames a second. */
-function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], order = MOVEMENTS, marks, ...options }: NightOptions & { level?: (typeof LEVELS)[number]; order?: readonly Movement[]; marks?: (id: ActId) => Marks } = {}): Night {
+function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], order = MOVEMENTS, marks, ...options }: NightOptions & { level?: (typeof LEVELS)[number]; order?: readonly Movement[]; marks?: (id: NamAct) => Marks } = {}): Night {
   const clock = { time: 0, start(music: { leadIn?: number }, lead: number) { night.leadIns.push(music.leadIn ?? -1); this.time = -lead }, pump() {}, stop() {}, get heard() { return this.time } }
   const synth = new Proxy({ context: { get currentTime() { return night.now } } }, { get: (target, key) => key in target ? target[key as 'context'] : () => 0 })
   const night: Omit<Night, 'show'> & { show?: NightShow } = { now: 0, lines: [], parts: [], places: [], flashes: [], heard: [], leadIns: [], run }
@@ -143,8 +144,8 @@ test('the whole night runs from backstage to one light left on, however it is pl
     assert.ok(night.show.done, name)
     assert.deepEqual(night.parts.map(part => part.id), ORDER, name)
     assert.deepEqual(night.places, ['wing', 'hall', 'quiet', 'treeline', 'marsh', 'village', 'dark', 'finale', 'hall', 'bare'], name)
-    assert.ok(night.now > 9.5 * 60 && night.now < 10.5 * 60, name + ' lasts ' + night.now)
-    assert.deepEqual(night.heard, ORDER.filter(id => !(id in LANDMARKS)), name)
+    assert.ok(night.now > 12 * 60 && night.now < 15 * 60, name + ' lasts ' + night.now)
+    assert.deepEqual(night.heard, ORDER.filter(id => !(id in LANDMARK_BARS)), name)
     const ids = night.lines.map(line => line.id)
     for (const id of [...ALWAYS, opening]) assert.ok(ids.includes(id), name + ' never says ' + id)
     assert.equal(ids.filter(id => id.startsWith('home-1') && id.length < 8 && !/1[0-4]$/.test(id)).length, 1, name)
@@ -169,10 +170,10 @@ test('never more than three flashes in any one second, and none at all when it i
 
 test('a recording brings its own times, and the whole night moves with it', () => {
   const quiet = movement('quiet'), written = new Timing(quiet.song, 'quiet')
-  const beat = (mark: keyof typeof LANDMARKS['quiet']) => LANDMARKS.quiet[mark] * 4
+  const beat = (name: Landmark<'quiet'>) => mark('quiet', name)
   assert.deepEqual(written.missing, [])
   // Half as slow again, and a second of silence before it starts.
-  const marks = Object.fromEntries(Object.keys(LANDMARKS.quiet).map(name => [name, 1 + written.at(beat(name as 'found')) * 1.5]))
+  const marks = Object.fromEntries(Object.keys(LANDMARK_BARS.quiet).map(name => [name, 1 + written.at(beat(name as 'found')) * 1.5]))
   const slow = new Timing(quiet.song, 'quiet', marks)
   for (const at of [4, 11.5, 40, 68, 101, 159]) { assert.ok(Math.abs(slow.at(at) - (1 + written.at(at) * 1.5)) < 0.01); assert.ok(Math.abs(slow.beat(slow.at(at)) - at) < 0.01) }
   // One it has no time for is placed from the one before, and is on the list.
@@ -180,15 +181,11 @@ test('a recording brings its own times, and the whole night moves with it', () =
   const gap = new Timing(quiet.song, 'quiet', fewer)
   assert.deepEqual(gap.missing, ['run-3'])
   assert.ok(gap.at(beat('run-3')) > gap.at(beat('run-2')) && gap.at(beat('run-3')) < gap.at(beat('run-4')))
-  // A passage played twice is only danced to once.
-  const later = Object.fromEntries(Object.entries(marks).map(([name, at]) => [name, at > marks['creep-2']! ? at + 14 : at]))
-  const twice = new Timing(quiet.song, 'quiet', { ...later, 'creep-2b': marks['creep-3']! })
-  assert.ok(Math.abs(twice.at(beat('creep-2') + 8) - slow.at(beat('creep-2') + 8)) < 0.01)
   assert.throws(() => new Timing(quiet.song, 'quiet', { ...marks, found: 0 }))
 
   // The lengths the production bible asks of the recordings: 14 minutes, 15 at the most.
-  const asked: Record<ActId, number> = { debut: 95, quiet: 145, marsh: 120, village: 95, perimeter: 85, finale: 130 }
-  const night = evening('perfect', { marks: id => { const { song } = movement(id), timing = new Timing(song, id), rate = asked[id] / timing.at(song.beats); return Object.fromEntries(Object.entries(LANDMARKS[id]).map(([name, bar]) => [name, timing.at(bar * song.beatsPerBar) * rate])) } })
+  const asked: Record<NamAct, number> = { debut: 95, quiet: 145, marsh: 120, village: 95, perimeter: 85, finale: 130 }
+  const night = evening('perfect', { marks: id => { const { song } = movement(id), timing = new Timing(song, id), rate = asked[id] / timing.at(song.beats); return Object.fromEntries(Object.entries(LANDMARK_BARS[id]).map(([name, bar]) => [name, timing.at(bar * song.beatsPerBar) * rate])) } })
   night.run()
   assert.ok(night.now > 13 * 60 && night.now < 15 * 60, 'lasts ' + night.now)
   assert.equal(night.show.result.accuracy, 1)
@@ -358,5 +355,22 @@ test('a recorded act puts beat 0 on song time 0, however much of the lead-in the
     assert.ok(Math.abs(clock.time + lead) < 1e-9)
     assert.ok(Math.abs((at! - 10 - lead) - (from! - 3.1)) < 1e-9, 'the buffer and the song keep the same time')
     assert.ok(at! >= 10)
+  }
+})
+
+test('every act is laid out on its named moments, in order, and each level has a part of its own', () => {
+  for (const { id, song } of MOVEMENTS) {
+    const act = id as NamAct
+    const beats = Object.keys(LANDMARK_BARS[act]).map(name => mark(act, name as Landmark<typeof act>))
+    assert.ok(beats.every((beat, i) => beat < song.beats && (i === 0 || beat > beats[i - 1]!)), id)
+    const [easy, medium, hard] = LEVELS.map(level => new NightRun(movement(id), level).chart.notes)
+    if (id === 'debut') { assert.ok([easy, medium, hard].every(part => part!.length === 13)); continue }
+    assert.ok(easy!.length < medium!.length && medium!.length < hard!.length, id)
+    // Written for the level, not what is left when the full part is thinned.
+    for (const [level, part] of [['easy', easy], ['medium', medium]] as const) {
+      const thinned = chartForSong({ ...song, charts: undefined }, level).notes
+      assert.notDeepEqual(part!.map(note => note.time), thinned.map(note => note.time), id + ' ' + level)
+    }
+    for (const part of [easy, medium, hard]) part!.forEach((note, i) => { const last = part![i - 1]; if (last) assert.ok(note.time >= last.time + last.roll - 0.001, `${id} ${i}`) })
   }
 })

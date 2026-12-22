@@ -162,9 +162,9 @@ Herman, a Vietnam veteran, plays the triangle at Carnegie Hall for the first
 time, and part of him is still in 1968. Choose **Nam Edition** on the desk with
 the triangle in hand and raise the curtain. The room goes away: hands, desk and
 tablet stay, and the hall, a dark jungle, a marsh, a burning village and the
-edge of the light stand around you in turn, for about ten minutes, from backstage
-to one light left on in the empty hall. There are
-no people in any of them, nobody is hurt, and nothing ends the night early.
+edge of the light stand around you in turn, for about fourteen minutes, from
+backstage to one light left on in the empty hall. There are no people in any of
+them, nobody is hurt, and nothing ends the night early.
 
 - **Triangle**: its sides fly in out of the distance; strike each as it lands.
   In the marsh it hangs over your head. Away from the hall and the first dark
@@ -195,9 +195,9 @@ unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
 paintings (the bill on the easel, one for each act as it opens, the picture in
 the morning paper) come from Kind Robots through the room service's
 `/media/hero/nam/<name>`, for a signed-in player; without them the boards keep
-their plain look.
+their plain look. Nothing else is downloaded but the orchestra.
 
-The orchestra is on record: six files, 9.5 MB in all, performed from the same
+The orchestra is on record: six files, 14.3 MB in all, performed from the same
 note data the charts are cut from (`scripts/kind-band-soundtrack/` in Kind
 Robots, which also lists where every sound comes from and its license). The page
 server forwards `/kr-sound/` to Kind Robots, the headset keeps what it has
@@ -205,6 +205,10 @@ fetched, and only the act being played and the next one are unpacked at a time.
 If a recording is late, missing, or made from other notes (`recordings.ts`
 compares them), `synth.ts` plays that act instead. Change the score, a tempo or
 the length of an act and its recording has to be performed again.
+
+`landmarks.ts` names the moments of each act (`found`, `turn`, `silence`). The
+score is laid out on them, and places, moves, blows and lines hang from them, so
+use a name and never a bar number for anything that follows the music.
 
 Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
 Edition, the delay from
