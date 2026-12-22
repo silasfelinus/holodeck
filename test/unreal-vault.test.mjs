@@ -303,3 +303,29 @@ test('the unimported search also looks at file names inside packs and always giv
   assert.equal(searchVault(output, work, 'trombone').rows.length, 0)
   assert.equal(searchVault(output, work).rows.length, 5)
 })
+
+test('a whole-vault run waits for the GPU inside its time budget', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }, lines = []
+  let clock = 0, readings = 3
+  const steps = { ...fakes(calls), pause: ms => { clock += ms }, progress: line => lines.push(line) }
+  const options = { waitForGpu: true, maxHours: 1, now: () => clock }
+  const freed = runVault(inventory, work, 'editor', ledger, priv, options, { ...steps, gpuBusy: () => readings-- > 0 ? 'GPU 100% busy' : null })
+  assert.equal(freed.status, 'all-eligible-packs-visited')
+  assert.equal(clock, 3 * 2 * 60 * 1000)
+  assert.equal(lines.filter(line => /^Waiting for the GPU/.test(line)).length, 1)
+  assert.ok(lines.some(line => /Good-a1: done, 211 models/.test(line)))
+})
+
+test('waiting for the GPU ends at the time budget and never waits on a missing nvidia-smi', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  let clock = 0
+  const run = gpuBusy => runVault(inventory, work, 'editor', ledger, priv, { waitForGpu: true, maxHours: 1, now: () => clock },
+    { ...fakes(calls), gpuBusy, pause: ms => { clock += ms } })
+  assert.match(run(() => 'nvidia-smi unavailable').status, /^gpu-busy: nvidia-smi unavailable/)
+  assert.equal(clock, 0)
+  assert.match(run(() => 'GPU 100% busy').status, /^gpu-busy/)
+  assert.equal(clock, 3600 * 1000)
+  assert.equal(calls.windows.length, 0)
+})
