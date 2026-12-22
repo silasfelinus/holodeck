@@ -174,9 +174,8 @@ them, nobody is hurt, and nothing ends the night early.
   curtain rises, so it works sitting down. A round that finds you makes Herman
   flinch and costs him steadiness, nothing else.
 - **Breath**: both hands up once the meter is past half.
-- **Sully**, a voice in the dark who needs you to stop tinging, speaks in the
-  headset browser's own on-device voice where there is one, and always in
-  captions. Recorded voices are described below.
+- **Sully**, a voice in the dark who needs you to stop tinging, **Herman** and
+  the **announcer** are recorded, and always in captions.
 - **Between the acts** both hands up moves on, once you have seen that part
   before; in the last scene it does so after the first line.
 - **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
