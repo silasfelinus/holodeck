@@ -284,6 +284,37 @@ nothing personal is configured, and nobody listed only in `--users` can see
 these. `kindrobots/private` is not configured. 3D files play as flat
 side-by-side video for now.
 
+### Jellyfin titles and artwork (opt-in)
+
+Owner direction 2026-12-21: "We also have Jellyfin if it offers api, that would
+allow us to access an index of all mature content". It does. Once, on the PC
+that runs the room service:
+
+```
+git pull; node tools/jellyfin-setup.mjs --media D:\holodeck-media; pm2 restart holodeck-room
+```
+
+The tool finds Jellyfin on the machine that has the shares, asks for an API key
+(Jellyfin: **Dashboard > API Keys > +**) without showing it, checks it, says how
+much of each library Jellyfin has, and writes `jellyfin.json` beside
+`media-config.json`. `--url` names another address; `--off` forgets it.
+
+- It is for the video libraries the catalog walks itself: the personal and
+  other mature shelves, music videos and added folders. Movies and Television
+  keep using Radarr and Sonarr.
+- The files on the share stay the list. Jellyfin adds a title, a year and a
+  picture to a file that is there, matched on the file's name and the folders
+  above it, because Jellyfin sees the share under a path of its own. Something
+  only Jellyfin has cannot be played here and is not named. Two entries that
+  fit a file equally well are both left out.
+- A shelf whose pictures are mostly posters is shown as posters.
+- Who may see a library, and the mature switch and PIN, are decided as before,
+  for the pictures too: they are proxied, and Jellyfin is never linked.
+- Read only: the room service lists items and reads pictures, nothing else
+  (`packages/media-catalog/jellyfin.ts`). The listing is refreshed every half
+  hour in the background. When Jellyfin is away, what was known stays; when it
+  was never set up, or its setting is broken, libraries keep their file names.
+
 ### Adult genre libraries
 
 Owner direction 2026-12-18: `movies/sensual`, `movies/animation_mature`,

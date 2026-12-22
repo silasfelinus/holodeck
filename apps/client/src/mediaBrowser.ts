@@ -52,7 +52,7 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
-type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
+type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; shape?: TileShape; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
 type View = { at: 'home' } | { at: 'recent' } | { at: 'category'; id: CategoryId } | LibraryView
 
 const NOTHING: TileSource = { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
@@ -288,6 +288,7 @@ export class MediaBrowser {
       const data = await this.get('/media/libraries/' + library.id + '/gallery?' + params, signal)
       if (!opaque.test(data.revision) || !Number.isSafeInteger(data.total) || !Array.isArray(data.tiles)) throw Error('Invalid catalog')
       if (offset === 0 && Array.isArray(data.trail)) view.trail = cleanTrail(data.trail)
+      if (offset === 0) view.shape = data.shape === 'poster' ? 'poster' : undefined
       return { revision: data.revision, total: data.total, letters: cleanLetters(data.letters),
         tiles: data.tiles.map((tile: unknown) => this.accept(tile)) } as FeedPage<RawTile>
     }, () => {
@@ -386,7 +387,7 @@ export class MediaBrowser {
       const title = row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       const library = this.libraries.find(library => library.id === row.libraryId)
       const art: GalleryArt | undefined = row.kind === 'image' ? { source: 'card', id: row.itemId }
-        : row.kind === 'video' && library?.posters ? { source: 'poster', of: 'items', id: row.itemId } : undefined
+        : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
       return { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
         art: artRef(row.libraryId, art), progress: progressFraction(row), resume: resumePoint(row) > 0,
         open: () => void this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId]), remove: () => this.forget(row) }
@@ -399,7 +400,7 @@ export class MediaBrowser {
     // An album or a story in parts reads as a numbered list; everything else is pictures.
     const tracks = !view.query && first?.type === 'item' && first.item.kind === 'audio'
     return { key: 'library:' + library.id + ':' + (view.trail.at(-1)?.id ?? '') + ':' + view.query, total: feed.state === 'ready' ? feed.total : feed.state === 'loading' ? 24 : 0,
-      shape: shapeOf(library), layout: tracks ? 'tracks' : 'grid', letters: feed.letters,
+      shape: view.shape ?? shapeOf(library), layout: tracks ? 'tracks' : 'grid', letters: feed.letters,
       want: (from, to) => feed.want(from, to),
       at: index => {
         const held = view.rows.get(index)

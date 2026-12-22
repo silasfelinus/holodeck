@@ -1,7 +1,9 @@
 import { open, lstat, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import { jellyfinUrl, validJellyfinKey } from '../../packages/media-catalog/jellyfin.ts'
+import type { JellyfinSource } from '../../packages/media-catalog/jellyfin.ts'
 import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
 
 type CatalogOptions = Parameters<typeof PrivateMediaCatalog.create>[0]
@@ -49,6 +51,23 @@ async function boundedFile(path: string, maxBytes: number) {
         relative(canonical, await realpath(path)) !== '') invalid()
     return { canonical, data }
   } finally { await handle.close() }
+}
+
+// Jellyfin is an extra (tools/jellyfin-setup.mjs writes this file beside the
+// configuration). Without it, or with one that is not right, every library
+// still opens; the room service never fails to start over it.
+async function jellyfinSetting(configPath: string): Promise<JellyfinSource | undefined> {
+  const path = join(dirname(configPath), 'jellyfin.json')
+  if (!await lstat(path).catch(() => undefined)) return undefined
+  try {
+    const file = await boundedFile(path, 1024)
+    try {
+      const value = record(JSON.parse(file.data.toString('utf8')))
+      keys(value, ['url', 'key'], ['url', 'key'])
+      if (typeof value.url !== 'string' || !validJellyfinKey(value.key)) return invalid()
+      return { url: jellyfinUrl(value.url), key: value.key }
+    } finally { file.data.fill(0) }
+  } catch { console.warn('Jellyfin is not used: its setting could not be read. Run tools/jellyfin-setup.mjs again.'); return undefined }
 }
 
 // Only trusted operator-supplied startup files are accepted. Neither browser
@@ -111,6 +130,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       }
       const catalogOptions = { identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
+        jellyfin: await jellyfinSetting(configuration.canonical),
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
         indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') }
       phase = 'catalog-initialization'

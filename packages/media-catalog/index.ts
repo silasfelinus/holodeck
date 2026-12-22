@@ -24,6 +24,8 @@ import type { DocumentInfo } from './documents.ts'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
+import { JellyfinIndex, jellyfinPicture, jellyfinUrl, matchJellyfin, validJellyfinKey } from './jellyfin.ts'
+import type { JellyfinEntry, JellyfinSource } from './jellyfin.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -239,6 +241,9 @@ export class PrivateMediaCatalog {
   // walk again, so files delivered into it show within a minute instead of
   // at the next daily refresh. A browse waits briefly for that walk.
   #liveWalkEntries = 2_000
+  // Titles and artwork for walked video libraries (jellyfin.ts); optional.
+  #jellyfin?: JellyfinIndex
+  #matched = new WeakMap<Catalog, { stamp: number; items: Map<string, JellyfinEntry>; revision: string; poster: boolean }>()
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
   #documents = new Map<string, DocumentInfo | null>()
@@ -269,6 +274,8 @@ export class PrivateMediaCatalog {
     walkSnapshotMs?: number
     /** Walked libraries up to this many entries re-walk after a minute instead (0 turns that off). */
     liveWalkEntries?: number
+    /** Optional Jellyfin server, for titles and artwork only. */
+    jellyfin?: JellyfinSource
     now?: () => number
     fetch?: typeof fetch
   }) {
@@ -314,6 +321,10 @@ export class PrivateMediaCatalog {
       }))
     if (options.fetch) catalog.#fetch = options.fetch
     catalog.#now = options.now ?? Date.now
+    if (options.jellyfin) {
+      if (!validJellyfinKey(options.jellyfin.key) || typeof options.jellyfin.url !== 'string') throw new Error('Invalid media library source')
+      catalog.#jellyfin = new JellyfinIndex({ url: jellyfinUrl(options.jellyfin.url), key: options.jellyfin.key }, catalog.#fetch, catalog.#now)
+    }
     catalog.#listingTtl = Math.max(1_000, boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000) - 1_000)
     catalog.#arrCache = new MediaSnapshotCache<Catalog>({ ttlMs: boundedInteger(options.snapshotMs ?? 60_000, 1_000, 21_600_000),
       maxEntries: 500_000, now: options.now ?? Date.now })
@@ -344,7 +355,7 @@ export class PrivateMediaCatalog {
       for (const root of roots) try { await this.#scan(root, true) } catch { /* reported on the next authorized browse */ }
     }
     // Arr listings and disk walks do not wait on each other.
-    await Promise.all([run(ready.filter(root => root.arr)), run(ready.filter(root => !root.arr))])
+    await Promise.all([this.#jellyfin?.settle(), run(ready.filter(root => root.arr)), run(ready.filter(root => !root.arr))])
   }
 
   #invalidate(root: Root) {
@@ -464,11 +475,31 @@ export class PrivateMediaCatalog {
       folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size, skipped }
   }
 
-  /** Poster for an Arr-backed film/episode or film/series folder, proxied from Radarr/Sonarr. */
+  /** What Jellyfin knows about the videos of a walked library, matched to the files that are there. */
+  #known(root: Root, catalog: Catalog) {
+    if (!this.#jellyfin || root.arr || !root.kinds.includes('video')) return undefined
+    const listing = this.#jellyfin.get()
+    if (!listing) return undefined
+    let held = this.#matched.get(catalog)
+    if (held?.stamp !== listing.stamp) {
+      const videos = [...catalog.byId.values()].filter(row => row.item.kind === 'video' && !row.hidden)
+      const items = matchJellyfin(basename(root.canonical), videos.map(row => ({ id: row.item.id, path: row.relativePath })), listing.entries)
+      const tall = [...items.values()].filter(entry => entry.picture && entry.aspect !== undefined)
+      held = { stamp: listing.stamp, items, poster: tall.filter(entry => entry.aspect! < .9).length > tall.length * .6,
+        // A list laid out before Jellyfin answered is not the list after it.
+        revision: createHmac('sha256', this.#key).update(JSON.stringify([catalog.revision, listing.stamp, [...items].map(([id, entry]) => [id, entry.title, entry.picture])])).digest('hex') }
+      this.#matched.set(catalog, held)
+      galleries.delete(catalog)
+    }
+    return held.items.size ? held : undefined
+  }
+
+  /** Artwork for a film, episode or folder, proxied from Radarr, Sonarr or Jellyfin. */
   async poster(bearer: string, libraryId: string, id: string) {
     const root = await this.#root(bearer, libraryId)
-    if (!opaqueId(id) || !root.arr) forbidden()
+    if (!opaqueId(id)) forbidden()
     const catalog = await this.#scan(root)
+    if (!root.arr) return this.#jellyfinPoster(bearer, root, catalog, id)
     const cover = catalog.byId.get(id)?.cover ?? catalog.covers.get(id)
     if (cover === undefined) forbidden()
     const key = root.id + ':' + cover
@@ -480,6 +511,22 @@ export class PrivateMediaCatalog {
       this.#posters.set(key, image)
     }
     await this.#root(bearer, libraryId)
+    return image
+  }
+
+  async #jellyfinPoster(bearer: string, root: Root, catalog: Catalog, id: string) {
+    const entry = this.#known(root, catalog)?.items.get(id)
+    if (!entry?.picture || !this.#jellyfin) forbidden()
+    const key = 'jellyfin:' + entry.id
+    let image = this.#posters.get(key)
+    if (!image) {
+      image = await jellyfinPicture(this.#jellyfin.source, entry.id, this.#fetch)
+      if (!image) forbidden()
+      if (this.#posters.size >= 600) this.#posters.delete(this.#posters.keys().next().value!)
+      this.#posters.set(key, image)
+    }
+    // Access, or the mature switch, may have changed while it was on its way.
+    await this.#root(bearer, root.id)
     return image
   }
 
@@ -880,6 +927,7 @@ export class PrivateMediaCatalog {
   }
 
   #gallery(root: Root, catalog: Catalog, show: readonly Kind[]) {
+    const known = this.#known(root, catalog)?.items
     const key = [...show].sort().join()
     let held = galleries.get(catalog)
     if (!held) galleries.set(catalog, held = new Map())
@@ -887,8 +935,14 @@ export class PrivateMediaCatalog {
     if (!gallery) {
       const covers = root.kinds.includes('image') ? undefined : folderCovers(catalog.byId.values())
       const { layout, posters } = publicRoot(root)
-      gallery = new Gallery<Item>({ items: catalog.items, folders: catalog.folders, kinds: root.kinds, layout, posters,
-        cover: folder => covers?.get(folder)?.id }, new Set<string>(show))
+      const items = known ? catalog.items.map(item => {
+        const entry = known.get(item.id)
+        if (!entry) return item
+        const { title, year, runtimeMinutes, show, season, episode } = entry
+        return { ...item, video: { ...item.video, ...Object.fromEntries(Object.entries({ title, year, runtimeMinutes, show, season, episode }).filter(([, value]) => value !== undefined)) } }
+      }) : catalog.items
+      gallery = new Gallery<Item>({ items, folders: catalog.folders, kinds: root.kinds, layout, posters,
+        poster: item => known?.get(item.id)?.picture === true, cover: folder => covers?.get(folder)?.id }, new Set<string>(show))
       if (held.size >= 8) held.delete(held.keys().next().value!)
       held.set(key, gallery)
     }
@@ -899,7 +953,7 @@ export class PrivateMediaCatalog {
   async gallery(bearer: string, libraryId: string, options: {
     folderId?: string; query?: string; offset?: number; limit?: number; revision?: string; show?: readonly Kind[]
   } = {}): Promise<{ library: Library; revision: string; folder: { id: string; name: string }; trail: { id: string; name: string }[]
-    tiles: GalleryTile<Item>[]; total: number; letters?: { label: string; at: number }[] }> {
+    tiles: GalleryTile<Item>[]; total: number; shape?: 'poster'; letters?: { label: string; at: number }[] }> {
     const root = await this.#root(bearer, libraryId)
     const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
     const limit = boundedInteger(options.limit ?? 60, 1, 200)
@@ -912,14 +966,15 @@ export class PrivateMediaCatalog {
     const catalog = await this.#scan(root)
     // Revocation may occur while a slow directory scan is in progress.
     await this.#root(bearer, libraryId)
-    if (options.revision !== undefined && options.revision !== catalog.revision) throw new MediaRevisionError()
+    const known = this.#known(root, catalog), revision = known?.revision ?? catalog.revision
+    if (options.revision !== undefined && options.revision !== revision) throw new MediaRevisionError()
     const gallery = this.#gallery(root, catalog, show)
     const folderId = options.folderId ?? gallery.root
     if (!folderId || !gallery.has(folderId)) forbidden()
     const list = query ? gallery.search(query) : gallery.list(folderId)
     const trail = gallery.trail(folderId)
-    return { library: publicRoot(root), revision: catalog.revision, folder: trail[trail.length - 1]!, trail,
-      tiles: list.tiles.slice(offset, offset + limit), total: list.tiles.length,
+    return { library: publicRoot(root), revision, folder: trail[trail.length - 1]!, trail,
+      tiles: list.tiles.slice(offset, offset + limit), total: list.tiles.length, ...(known?.poster ? { shape: 'poster' as const } : {}),
       ...(offset === 0 && list.letters.length ? { letters: list.letters } : {}) }
   }
 

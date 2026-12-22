@@ -285,7 +285,7 @@ export function sessionToken(text) {
 }
 
 // Some SSH terminals deliver a paste only to an ordinary line prompt. The line is wiped once read.
-function erased(question) {
+export function erased(question) {
   return new Promise(done => {
     const reader = createInterface({ input: process.stdin, output: process.stdout })
     reader.question(question, text => {
@@ -297,7 +297,7 @@ function erased(question) {
   })
 }
 
-function hidden(question) {
+export function hidden(question) {
   return new Promise((done, fail) => {
     const input = process.stdin
     if (!input.isTTY) { fail(new Error('Run this in a terminal so the token can be typed or pasted unseen')); return }
