@@ -143,7 +143,8 @@ export class HeroStage {
   private readonly heldTriggers = new Set<Side>()
   private lastRattle = 0
   private strikes = 0
-  private readonly night: HeroNight
+  /** The Nam Edition, built the first time its card is chosen so the hub never pays for it. */
+  private built: HeroNight | null = null
 
   constructor(private readonly scene: Scene, stage: TransformNode, private readonly canvas: HTMLCanvasElement, private readonly hooks: HeroHooks) {
     this.root = new TransformNode('hero-stage', scene)
@@ -503,16 +504,6 @@ export class HeroStage {
     this.sparks.manualEmitCount = 0
     this.sparks.start()
 
-    this.night = new HeroNight(scene, this.root, {
-      context: () => hooks.context(), haptic: (side, strength) => hooks.haptic(side, strength), hands: () => hooks.hands(), desk: this.deskMesh,
-      finished: (result, [quote]) => {
-        const key = this.bestKey()
-        if (result.score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = result.score; this.save() }
-        this.say('★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ' ' + quote, 12)
-        this.canvas.dataset.hero = 'done:' + result.stars
-        this.deskKey = ''
-      },
-    })
     for (const mesh of this.meshes) {
       mesh.checkCollisions = false
       if (!this.ours(mesh)) mesh.isPickable = false
@@ -521,6 +512,19 @@ export class HeroStage {
     this.drawDesk()
     this.drawBoard()
     canvas.dataset.hero = 'ready'
+  }
+
+  private get night(): HeroNight {
+    return this.built ??= new HeroNight(this.scene, this.root, {
+      context: () => this.hooks.context(), haptic: (side, strength) => this.hooks.haptic(side, strength), hands: () => this.hooks.hands(), desk: this.deskMesh,
+      finished: (result, [quote]) => {
+        const key = this.bestKey()
+        if (result.score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = result.score; this.save() }
+        this.say('★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ' ' + quote, 12)
+        this.canvas.dataset.hero = 'done:' + result.stars
+        this.deskKey = ''
+      },
+    })
   }
 
   // ---- Materials and pictures ----
@@ -642,7 +646,7 @@ export class HeroStage {
       c.globalAlpha = 1
     }
     if (this.playing) {
-      const night = this.night.playing
+      const night = !!this.built?.playing
       c.fillStyle = '#fff3dc'; c.font = `bold 34px ${DISPLAY}`
       c.fillText(night ? 'Strike, lean and duck' : HOW[this.saved.instrument], W / 2, 48, W - 40)
       c.font = '24px sans-serif'; c.fillStyle = '#e8cfa0'
@@ -701,10 +705,10 @@ export class HeroStage {
   private say(text: string, seconds = 2) { this.message = text; this.messageUntil = performance.now() + seconds * 1000 }
 
   // ---- What the Band Stage asks ----
-  get playing() { return this.run !== null || this.night.playing }
-  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || (!!mesh && mesh === this.night.target) || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
-  analyser(): AnalyserNode | null { return this.night.analyser() ?? (this.run && this.synth ? this.synth.meter : null) }
-  private ready() { return this.night.ready || !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
+  get playing() { return this.run !== null || !!this.built?.playing }
+  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || (!!mesh && mesh === this.built?.target) || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
+  analyser(): AnalyserNode | null { return this.built?.analyser() ?? (this.run && this.synth ? this.synth.meter : null) }
+  private ready() { return !!this.built?.ready || !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
   private time() { return this.clock?.heard ?? 0 }
   private bestKey() { return this.saved.song + ':' + this.saved.instrument + ':' + this.saved.level }
   private local(world: Vector3): Vec3 { const v = Vector3.TransformCoordinates(world, this.toLocal); return [v.x, v.y, v.z] }
@@ -717,7 +721,7 @@ export class HeroStage {
       return
     }
     if (!info.pickedPoint) return
-    if (this.night.playing) { this.night.press(info.pickedPoint); if (side) this.hooks.haptic(side, 0.4); return }
+    if (this.built?.playing) { this.built.press(info.pickedPoint); if (side) this.hooks.haptic(side, 0.4); return }
     const at = this.local(info.pickedPoint)
     const { instrument } = this.saved
     this.strike(instrument === 'triangle' ? nearestBar(at) : instrument === 'cowbell' ? cowbellLane(at[0] - COWBELL_AT[0]) : nearestSpoonPart(at), 0.9)
@@ -728,7 +732,7 @@ export class HeroStage {
 
   /** Controller tips every frame: strike the instrument, or raise a hand for Grandeur. */
   touch(tips: { side: Side; position: Vector3; rotation?: Quaternion | null }[]) {
-    if (this.night.playing) { this.night.touch(tips); return }
+    if (this.built?.playing) { this.built.touch(tips); return }
     const now = performance.now()
     const eyes = this.scene.activeCamera?.globalPosition.y ?? 1.65
     let up = false
@@ -904,8 +908,8 @@ export class HeroStage {
     this.canvas.dataset.hero = 'playing:' + this.saved.song
   }
   stop() {
-    if (this.night.playing) {
-      this.night.stop()
+    if (this.built?.playing) {
+      this.built.stop()
       this.messageUntil = 0
       this.canvas.dataset.hero = 'ready'
       this.deskKey = this.boardKey = ''
@@ -920,7 +924,7 @@ export class HeroStage {
     this.boardKey = ''
   }
   private unleash() {
-    if (this.night.playing) { this.night.breathe(); return }
+    if (this.built?.playing) { this.built.breathe(); return }
     if (!this.run?.unleash()) return
     this.synth?.crowd('cheer', 1, 4)
     this.burst([0, 1, 2], 14)
@@ -982,7 +986,7 @@ export class HeroStage {
     const near = inside || (!!eye && Vector3.DistanceSquared(eye, this.root.absolutePosition) < 49)
     if (near !== this.root.isEnabled(false)) this.root.setEnabled(near)
     if (!inside) { if (this.playing) this.stop(); return }
-    this.night.update(delta)
+    this.built?.update(delta)
     // One sound is worked out per frame, so the first press never drops frames for long.
     if (this.preparing && this.preparing.next().done) this.preparing = null
     const track = this.hooks.track()?.id ?? ''
@@ -1084,7 +1088,7 @@ export class HeroStage {
 
   dispose() {
     this.stop()
-    this.night.dispose()
+    this.built?.dispose()
     this.sparks.dispose()
     for (const pool of [...this.notes, ...this.spoonNotes, this.bars, this.rolls]) for (const mesh of pool) mesh.dispose()
     for (const texture of this.textures) texture.dispose()
