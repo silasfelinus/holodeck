@@ -148,7 +148,6 @@ export class GalleryRoom {
   #views = new Map<string, View>()
   #sheets: ScreenSheets
   #viewsAt = -Infinity
-  #pointsAt = -Infinity
   #boardAt = -Infinity
   #built = false
   #frames?: Mesh
@@ -851,19 +850,18 @@ export class GalleryRoom {
     this.#keepSmooth(clock)
     if (clock - this.#boardAt >= 150) { this.#boardAt = clock; this.#drawBoard() }
     this.#canvas.dataset.galleryMovement = this.movement
-    if (clock - this.#pointsAt < 200) return
-    this.#pointsAt = clock
+    // The rest is for a mouse on the flat page: nothing to work out in a headset.
+    if (immersive) return
+    const say = (name: string, point: string | undefined) => { if (this.#canvas.dataset[name] !== point) { if (point === undefined) delete this.#canvas.dataset[name]; else this.#canvas.dataset[name] = point } }
     // Where the board's "Next on all" button falls on the page, for the browser smoke.
     const next = BOARD_BUTTONS[this.#config.layout].find(b => b.action === 'next')!
     const local = new Vector3(((next.x + next.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], (0.5 - (next.y + next.height / 2) / BOARD.height) * BOARD.metres[1], 0)
-    this.#canvas.dataset.galleryNextPoint = pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local)
+    say('galleryNextPoint', pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local))
     // And where the first big screen is, clear of the board.
     const big = this.#views.get('giant-0')
-    if (big) this.#canvas.dataset.galleryScreenPoint = pagePoint(this.#scene, this.#canvas, big.mesh.getWorldMatrix(), new Vector3(0, big.pose.height * 0.1, 0))
-    else delete this.#canvas.dataset.galleryScreenPoint
+    say('galleryScreenPoint', big && pagePoint(this.#scene, this.#canvas, big.mesh.getWorldMatrix(), new Vector3(0, big.pose.height * 0.1, 0)))
     const light = this.#perchMeshes[(this.#perch + 1) % Math.max(1, this.#perchMeshes.length)]
-    if (light) this.#canvas.dataset.galleryPerchPoint = pagePoint(this.#scene, this.#canvas, light.target.getWorldMatrix(), Vector3.Zero())
-    else delete this.#canvas.dataset.galleryPerchPoint
+    say('galleryPerchPoint', light && pagePoint(this.#scene, this.#canvas, light.target.getWorldMatrix(), Vector3.Zero()))
   }
 
   #refreshPools(t: number) {
