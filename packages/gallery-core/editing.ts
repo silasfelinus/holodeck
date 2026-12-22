@@ -15,16 +15,11 @@ import type { Aspect, GalleryAudio, GalleryConfig, GalleryGroup, GalleryProgram,
 import type { GalleryFolder } from './catalog.ts'
 
 export const MAX_PROGRAM_FOLDERS = 8
-/** The steps the shortest and longest slideshow times move through, seconds. */
-export const SECONDS_STEPS = [3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600] as const
 export const DEFAULT_TIMING = { minSeconds: 30, maxSeconds: 120 } as const
 
 export function screenLabel(screen: string) {
   const at = parseScreenId(screen)
   return at ? TIER_SPEC[at.tier].label + ' ' + (at.index + 1) : screen
-}
-export function secondsLabel(seconds: number) {
-  return seconds < 60 ? seconds + ' s' : seconds % 60 ? Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s' : seconds / 60 + ' min'
 }
 export function ownGroupId(screen: string) { return 'only-' + screen }
 export function isOwnGroup(group: Pick<GalleryGroup, 'id'>) { return group.id.startsWith('only-') && !!parseScreenId(group.id.slice(5)) }
@@ -33,6 +28,11 @@ export function ownGroup(config: GalleryConfig, screen: string) { return config.
 export function groupOf(config: GalleryConfig, screen: string): GalleryGroup | undefined {
   const at = galleryScreens(config).find(s => s.id === screen)
   return at?.group ? config.groups.find(g => g.id === at.group) : undefined
+}
+/** The shared group a screen follows, or would if it had no program of its own. */
+export function sharedGroupOf(config: GalleryConfig, screen: string): GalleryGroup | undefined {
+  const at = parseScreenId(screen), shared = config.groups.filter(g => !isOwnGroup(g))
+  return at ? shared.find(g => g.members.includes(screen)) ?? shared.find(g => g.members.includes('tier:' + at.tier)) : undefined
 }
 /** How many screens a group programs. */
 export function groupSize(config: GalleryConfig, groupId: string) { return galleryScreens(config).filter(s => s.group === groupId).length }
@@ -89,32 +89,6 @@ export function moveToGroup(config: GalleryConfig, screen: string, groupId: stri
     if (groupOf(next, screen)?.id !== groupId) target.members.push(screen)
   })
 }
-/** A new shared group holding one screen, with the program that screen has now. */
-export function newGroupWith(config: GalleryConfig, screen: string): { config: GalleryConfig; id: string } {
-  known(screen)
-  let n = 1
-  while (config.groups.some(g => g.id === 'group-' + n || g.name === 'Group ' + n)) n++
-  const id = 'group-' + n
-  return { id, config: edit(config, next => {
-    const from = groupOf(next, screen)
-    next.groups = next.groups.filter(g => g.id !== ownGroupId(screen))
-    room(next)
-    for (const g of next.groups) g.members = g.members.filter(m => m !== screen)
-    next.groups.unshift({ id, name: 'Group ' + n, members: [screen], program: from ? structuredClone(from.program) : { kind: 'pattern' }, audio: { muted: true, volume: from?.audio.volume ?? 0.8 }, synchronized: false })
-  }) }
-}
-/** A group that names a whole tier is the only thing programming it, so only the others can go. */
-export function canRemoveGroup(group: Pick<GalleryGroup, 'members'>) { return !group.members.some(m => m.startsWith('tier:')) }
-export function removeGroup(config: GalleryConfig, groupId: string) {
-  return edit(config, next => { find(next, groupId); next.groups = next.groups.filter(g => g.id !== groupId) })
-}
-export function renameGroup(config: GalleryConfig, groupId: string, name: string) {
-  return edit(config, next => { find(next, groupId).name = galleryName(name) })
-}
-export function withSynchronized(config: GalleryConfig, groupId: string, on: boolean) {
-  return edit(config, next => { find(next, groupId).synchronized = on })
-}
-
 const sameFolder = (a: GalleryFolder, b: GalleryFolder) => a.libraryId === b.libraryId && a.folderId === b.folderId
 export function programFolders(program: GalleryProgram): readonly GalleryFolder[] { return 'folders' in program ? program.folders : [] }
 /** Add a folder, or take it away if it is there already. No folders left means the test pattern. */
@@ -134,18 +108,26 @@ export function withFolders(program: GalleryProgram, folders: readonly GalleryFo
 export function hasFolder(program: GalleryProgram, folder: Pick<GalleryFolder, 'libraryId' | 'folderId'>) {
   return programFolders(program).some(f => f.libraryId === folder.libraryId && f.folderId === folder.folderId)
 }
-/** Move the shortest or longest time one step; the other follows so the range always holds. */
-export function stepTiming(program: GalleryProgram, which: 'minSeconds' | 'maxSeconds', direction: 1 | -1): GalleryProgram {
-  if (program.kind !== 'slideshow') return program
-  const now = program[which]
-  const value = direction > 0 ? SECONDS_STEPS.find(s => s > now) ?? SLIDESHOW_SECONDS.max : [...SECONDS_STEPS].reverse().find(s => s < now) ?? SLIDESHOW_SECONDS.min
-  const next = { ...program, [which]: value }
-  if (which === 'minSeconds') next.maxSeconds = Math.max(next.maxSeconds, value)
-  else next.minSeconds = Math.min(next.minSeconds, value)
-  return next
+/**
+ * How often a slideshow changes, as one choice: each screen waits a different
+ * time within the range, so a wall never flips all at once.
+ */
+const PACES = [
+  { label: '5 s', minSeconds: 3, maxSeconds: 8 }, { label: '10 s', minSeconds: 6, maxSeconds: 15 }, { label: '30 s', minSeconds: 20, maxSeconds: 45 },
+  { label: '1 min', ...DEFAULT_TIMING }, { label: '3 min', minSeconds: 120, maxSeconds: 300 }, { label: '10 min', minSeconds: 600, maxSeconds: 600 },
+] as const
+type Timed = Extract<GalleryProgram, { kind: 'slideshow' }>
+/** The nearest choice to any range, typed ones from the desktop panel included. */
+function paceIndex(program: Timed) {
+  const middle = (p: { minSeconds: number; maxSeconds: number }) => Math.log(p.minSeconds * p.maxSeconds), now = middle(program)
+  return PACES.reduce((best, p, i) => Math.abs(middle(p) - now) < Math.abs(middle(PACES[best]!) - now) ? i : best, 0)
 }
-export function stepAllTiming(config: GalleryConfig, which: 'minSeconds' | 'maxSeconds', direction: 1 | -1) {
-  return edit(config, next => { for (const g of next.groups) g.program = stepTiming(g.program, which, direction) })
+export function paceLabel(program: Timed) { return PACES[paceIndex(program)]!.label }
+/** One step slower or faster; the same program again at either end. */
+export function stepPace(program: GalleryProgram, direction: 1 | -1): GalleryProgram {
+  if (program.kind !== 'slideshow') return program
+  const to = PACES[paceIndex(program) + direction]
+  return to ? { ...program, minSeconds: to.minSeconds, maxSeconds: to.maxSeconds } : program
 }
 
 /** The size and shape of one screen; a screen back at its tier's own size and shape carries no override. */
@@ -165,15 +147,6 @@ export function adjustScreen(config: GalleryConfig, screen: string, change: { sc
 }
 export function screenScale(config: GalleryConfig, screen: string) { return config.overrides.find(o => o.screen === screen)?.scale ?? 1 }
 export function screenAspect(config: GalleryConfig, screen: string): Aspect | null { return config.overrides.find(o => o.screen === screen)?.aspect ?? null }
-/** Tier shape, then each shape in turn, then back to the tier's own. */
-export function nextAspect(aspect: Aspect | null): Aspect | null { return aspect === null ? ASPECTS[0] : ASPECTS[ASPECTS.indexOf(aspect) + 1] ?? null }
-
-export function withTierCount(config: GalleryConfig, tier: GalleryTier, count: number) {
-  return edit(config, next => { next.tiers[tier].count = Math.min(TIER_SPEC[tier].max, Math.max(0, Math.round(count))) })
-}
-/** How far one press moves a tier's count: single big screens, small ones by the handful. */
-export const COUNT_STEP: Record<GalleryTier, number> = { giant: 1, midsize: 1, small: 2, auxiliary: 5 }
-
 /**
  * A saved setup opened on this device. How many videos may play at once
  * belongs to the device, not the setup: a wall saved at the desk must not ask a

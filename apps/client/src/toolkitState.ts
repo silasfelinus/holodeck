@@ -226,19 +226,20 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | Exclude<TabletPage, 'gallery-tablet'> | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
 export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, removableRecent = false, modelDetail = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
+  // The gallery's pages have the whole face and do their own hit testing.
+  if (page === 'gallery-tablet') return null
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The keyboard and the gallery's pages do their own hit testing.
-  if (page === 'desktop-keys' || page === 'gallery-tablet') return null
+  if (page === 'desktop-keys') return null
   if (page === 'library' && modelDetail) {
     const { back, place, remove } = LIBRARY_MODEL
     if (inside(196, 160, 180, 42)) return 'library-player'
@@ -531,9 +532,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(392, 330, 344, 50)) return 'grip-placement'
     if (sorterAvailable && inside(32, 400, artworkAvailable ? 344 : 704, 50)) return 'art-sorter'
     if (artworkAvailable && inside(sorterAvailable ? 392 : 32, 400, sorterAvailable ? 344 : 704, 50)) return 'artwork'
-    // The Infinite Gallery (t-032): there and back from anywhere, and its controls.
-    if (inside(32, 458, 344, 46)) return 'gallery'
-    if (inside(392, 458, 344, 46)) return 'gallery-tablet'
+    // The Infinite Gallery (t-032): there and back from anywhere.
+    if (inside(32, 458, 704, 46)) return 'gallery'
     return null
   }
   if (inside(32, 275, 344, 68)) return 'previous'

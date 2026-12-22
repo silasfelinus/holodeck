@@ -3,13 +3,12 @@ import assert from 'node:assert/strict'
 import { MAX_GALLERY_GROUPS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, withLayout } from '../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryLayout } from '../packages/gallery-core/screens.ts'
 import {
-  adjustScreen, followGroup, groupOf, groupSize, moveToGroup, newGroupWith, openedHere, ownGroup, ownGroupId, removeGroup, sameSetup, stepTiming, toggleFolder, withOwnProgram, withProgram,
+  adjustScreen, followGroup, groupOf, groupSize, moveToGroup, openedHere, ownGroup, ownGroupId, paceLabel, sameSetup, sharedGroupOf, stepPace, toggleFolder, withOwnProgram, withProgram,
 } from '../packages/gallery-core/editing.ts'
 import { GalleryProgramRunner } from '../packages/gallery-core/programs.ts'
-import { wallOfWonders } from '../packages/gallery-core/wall.ts'
-import { floatingDreamscape } from '../packages/gallery-core/dreamscape.ts'
-import { GALLERY_MAP, GalleryTablet, galleryMap, galleryMapAt } from '../apps/client/src/galleryTablet.ts'
-import type { GalleryTabletMedia, GalleryTabletPage, GalleryTabletRoom, GalleryTabletView } from '../apps/client/src/galleryTablet.ts'
+import { GalleryTablet } from '../apps/client/src/galleryTablet.ts'
+import type { GalleryTabletMedia, GalleryTabletPage, GalleryTabletRoom } from '../apps/client/src/galleryTablet.ts'
+import { GALLERY_EXIT } from '../apps/client/src/galleryTabletView.ts'
 import { FLEET_PRESETS } from '../apps/client/src/galleryBoardLayout.ts'
 import { tabletActionAt } from '../apps/client/src/toolkitState.ts'
 
@@ -24,32 +23,23 @@ class FakeRoom implements GalleryTabletRoom {
   config: GalleryConfig = defaultGalleryConfig('quest2')
   inside = true
   calls: string[] = []
-  paused = new Set<string>()
   entries: { id: string; name: string; config: GalleryConfig }[] = []
   open: { id: string; name: string } | null = null
   before: GalleryConfig | null = null
   conflict = false
   get dreaming() { return this.config.layout === 'floating-dreamscape' }
-  get diagnostics() { return { screens: 36, placed: 36, unplaced: 0, videosRequested: 3, videosLive: 2, videosSuspended: 1, textureMB: 11.9, imagesLoading: 0, fps: 72, note: '20 columns, 171° sweep' } }
   get saved() { return { list: this.entries.map(({ id, name }) => ({ id, name })), index: 0, state: 'ready', hidden: false } }
   get setup() { const e = this.entries.find(x => x.id === this.open?.id); return this.open ? { ...this.open, changed: !!e && !sameSetup(e.config, this.config) } : null }
   get canUndoLoad() { return !!this.before }
-  get poses() { return (this.dreaming ? floatingDreamscape(this.config, galleryScreens(this.config)) : wallOfWonders(this.config, galleryScreens(this.config))).poses }
   setConfig(c: GalleryConfig) { this.config = parseGalleryConfig(structuredClone(c)) }
   setFleet(i: number) { const c = structuredClone(this.config); for (const [t, n] of Object.entries(FLEET_PRESETS[i]!.counts)) c.tiers[t as 'giant'].count = n; this.setConfig(c) }
   pauseAll() { this.calls.push('pauseAll') }
   allPaused() { return false }
   nextAll() { this.calls.push('nextAll') }
-  reshuffleAll() { this.calls.push('reshuffleAll') }
-  pauseGroup(g: string) { if (!this.paused.delete(g)) this.paused.add(g) }
-  groupPaused(g: string) { return this.paused.has(g) }
   nextGroup(g: string) { this.calls.push('next ' + g) }
-  reshuffleGroup(g: string) { this.calls.push('reshuffle ' + g) }
   nextScreen(s: string) { this.calls.push('next screen ' + s) }
   keepScreen(s: string) { this.calls.push('keep ' + s) }
   showing() { return 'picture' as const }
-  effectsLabel() { return 'Motion: on' }
-  nextPerch() {}
   async refreshSaved() {}
   loadSaved(g: string) { const e = this.entries.find(x => x.id === g)!; this.before = this.config; this.config = openedHere(e.config, this.config); this.open = { id: e.id, name: e.name } }
   undoLoad() { this.config = this.before!; this.before = null }
@@ -60,7 +50,6 @@ class FakeRoom implements GalleryTabletRoom {
     this.entries = old ? this.entries.map(e => e === old ? entry : e) : [...this.entries, entry]
     this.open = { id: entry.id, name }
   }
-  async renameSaved(g: string, name: string) { this.entries = this.entries.map(e => e.id === g ? { ...e, name } : e); if (this.open?.id === g) this.open = { id: g, name } }
   async deleteSaved(g: string) { this.entries = this.entries.filter(e => e.id !== g); if (this.open?.id === g) this.open = null }
 }
 class GalleryConflictError extends Error { override name = 'GalleryConflictError' }
@@ -80,7 +69,6 @@ function tablet(room = new FakeRoom(), m = media()) {
   const words = () => t.view().texts.map(x => x.text).join('\n')
   return { t, room, press, find, words, later: (ms: number) => { now += ms } }
 }
-const byId = (view: GalleryTabletView, wanted: string) => view.buttons.find(b => b.id === wanted)!
 
 test('one screen gets its own program, keeps the rest as they were, and can go back or change group', () => {
   const start = withProgram(defaultGalleryConfig(), 'small', slideshow())
@@ -97,10 +85,8 @@ test('one screen gets its own program, keeps the rest as they were, and can go b
   assert.equal(groupOf(moved, 'small-3')!.id, 'giant')
   assert.equal(ownGroup(moved, 'small-3'), undefined)
   assert.deepEqual(moveToGroup(moved, 'small-3', 'small'), start, 'back in its own tier it needs no mention')
-  const made = newGroupWith(own, 'small-3')
-  assert.equal(groupOf(made.config, 'small-3')!.name, 'Group 1')
-  assert.equal(groupOf(made.config, 'small-3')!.program.kind, 'videos', 'a new group starts with what the screen was doing')
-  assert.equal(groupOf(removeGroup(made.config, made.id), 'small-3')!.id, 'small')
+  assert.equal(sharedGroupOf(own, 'small-3')!.id, 'small', 'the group it would go back to')
+  assert.equal(sharedGroupOf(moved, 'small-3')!.id, 'giant')
   assert.throws(() => withOwnProgram(start, 'small-99'), /Unknown/)
 })
 function setHeard(c: GalleryConfig) { const n = structuredClone(c); n.groups[2]!.audio.muted = false; return n }
@@ -117,10 +103,18 @@ test('every default screen can have a program of its own, and the limit says wha
 test('folders, timing and size move in steps and never leave their range', () => {
   let p = toggleFolder({ kind: 'pattern' }, folder(1), 'slideshow')
   assert.deepEqual(p, slideshow())
-  for (let i = 0; i < 20; i++) p = stepTiming(p, 'minSeconds', 1)
-  assert.deepEqual(p.kind === 'slideshow' && [p.minSeconds, p.maxSeconds], [600, 600], 'the longest follows the shortest up')
-  for (let i = 0; i < 20; i++) p = stepTiming(p, 'maxSeconds', -1)
-  assert.deepEqual(p.kind === 'slideshow' && [p.minSeconds, p.maxSeconds], [3, 3])
+  const pace = () => p.kind === 'slideshow' ? [paceLabel(p), p.minSeconds, p.maxSeconds] : []
+  assert.deepEqual(pace(), ['1 min', 30, 120])
+  for (let i = 0; i < 9; i++) p = stepPace(p, 1)
+  assert.deepEqual(pace(), ['10 min', 600, 600])
+  assert.equal(stepPace(p, 1), p, 'the end of the range is the same program again')
+  for (let i = 0; i < 9; i++) p = stepPace(p, -1)
+  assert.deepEqual(pace(), ['5 s', 3, 8])
+  // A range typed in the desktop panel reads as the nearest choice, and steps on from there.
+  p = { ...slideshow(), minSeconds: 40, maxSeconds: 100 }
+  assert.equal(paceLabel(p), '1 min')
+  p = stepPace(p, -1)
+  assert.deepEqual(pace(), ['30 s', 20, 45])
   assert.deepEqual(toggleFolder(p, folder(1), 'slideshow'), { kind: 'pattern' }, 'no folders left')
   const c = defaultGalleryConfig()
   const big = adjustScreen(c, 'small-1', { scale: 9, aspect: '1:1' })
@@ -169,54 +163,85 @@ test('a setup opened on another device keeps that device\'s video budget', () =>
   assert.ok(!sameSetup(desk, withOwnProgram(desk, 'small-1')))
 })
 
-test('every page: buttons lie on the tablet, clear of each other and the header, in both layouts', async () => {
-  const pages: GalleryTabletPage[] = ['home', 'layout', 'shapes', 'around', 'groups', 'group', 'map', 'screen', 'assign', 'folders', 'chosen', 'playback', 'performance', 'saved', 'name']
+test('four pages: buttons lie on the tablet, clear of each other and the way out, in both layouts', async () => {
+  const pages: GalleryTabletPage[] = ['home', 'screen', 'folders', 'saved']
   for (const layout of ['wall-of-wonders', 'floating-dreamscape'] as GalleryLayout[]) {
     const { t, room, press } = tablet()
-    room.setConfig(withProgram(withLayout(room.config, layout), 'small', slideshow()))
-    await room.saveAs('One'); await room.saveAs('Two')
-    for (const page of pages) {
-      t.openScreen('small-2')
-      if (page === 'group') t.activate('group|small')
-      else if (page === 'folders') { press('Folders: art 1 ▸'); await settle() }
-      else if (page === 'name') { t.open('saved'); press('Save as new…') }
-      else t.open(page)
+    room.setConfig(withOwnProgram(withProgram(withLayout(room.config, layout), 'small', slideshow()), 'small-3'))
+    for (let i = 0; i < 6; i++) await room.saveAs('Setup ' + i)
+    for (const pointed of [true, false]) for (const scope of ['one', 'group', 'every']) for (const page of pages) {
+      if (pointed) t.openScreen('small-2'); else t.activate('every')
+      if (pointed) t.activate('scope|' + scope)
+      if (page === 'folders') { t.activate('folders'); await settle() } else if (page !== 'screen') t.open(page)
       assert.equal(t.page, page)
-      const v = t.view()
-      assert.ok(v.buttons.length >= 3, page)
+      const v = t.view(), place = [page, pointed ? scope : 'home', layout].join(' ')
+      assert.ok(v.buttons.length >= 3, place)
       for (const b of v.buttons) {
-        assert.ok(b.x >= 32 && b.x + b.width <= 736 && b.y >= 155 && b.y + b.height <= 506, page + ': ' + b.label + ' is off the page')
-        assert.ok(b.width >= 54 && b.height >= 40, page + ': ' + b.label + ' is too small to point at')
+        assert.ok(b.x >= 32 && b.x + b.width <= 736 && b.y >= 18 && b.y + b.height <= 506, place + ': ' + b.label + ' is off the page')
+        assert.ok(b.width >= 64 && b.height >= 54, place + ': ' + b.label + ' is too small to point at')
       }
-      for (const [i, a] of v.buttons.entries()) for (const b of v.buttons.slice(i + 1))
-        assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, page + ': ' + a.label + ' overlaps ' + b.label)
-      for (const w of v.texts) assert.ok(w.text.length === 0 || (w.x >= 32 && w.x + w.width <= 740 && w.y <= 506), page + ': ' + w.text)
+      const all = [...v.buttons, { label: 'Main tablet', ...GALLERY_EXIT }]
+      for (const [i, a] of all.entries()) for (const b of all.slice(i + 1))
+        assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, place + ': ' + a.label + ' overlaps ' + b.label)
+      for (const w of v.texts) assert.ok(w.x >= 32 && w.x + w.width <= (w.y < 80 ? GALLERY_EXIT.x : 740) && w.y <= 506, place + ': ' + w.text)
     }
+    // Every page is one press from home, and one or two back.
+    t.open('home'); press('Saved setups ▸'); press('◀ Back'); assert.equal(t.page, 'home')
   }
 })
 
-test('the map lays out every screen of either layout, and a press finds the one under it', () => {
-  for (const layout of ['wall-of-wonders', 'floating-dreamscape'] as GalleryLayout[]) {
-    const config = withLayout(defaultGalleryConfig(), layout)
-    const poses = (layout === 'wall-of-wonders' ? wallOfWonders(config, galleryScreens(config)) : floatingDreamscape(config, galleryScreens(config))).poses
-    const map = galleryMap(poses)
-    assert.equal(map.length, 36)
-    for (const r of map) {
-      assert.ok(r.x >= GALLERY_MAP.x - 1 && r.x + r.width <= GALLERY_MAP.x + GALLERY_MAP.width + 1 && r.y >= GALLERY_MAP.y - 1 && r.y + r.height <= GALLERY_MAP.y + GALLERY_MAP.height + 1, r.screen)
-      assert.equal(galleryMapAt(map, r.x + r.width / 2, r.y + r.height / 2), r.screen)
-    }
-  }
-  assert.deepEqual(galleryMap([]), [])
-  assert.equal(galleryMapAt([{ screen: 'a', x: 0, y: 0, width: 10, height: 10 }], 200, 200), null)
+test('home runs the whole wall', () => {
+  const { t, room, press, find, words } = tablet()
+  press('64 screens'); press('Cosmic Void')
+  assert.equal(galleryScreens(room.config).length, 64)
+  assert.ok(find('64 screens').active)
+  press('Floating Dreamscape')
+  assert.equal(room.config.layout, 'floating-dreamscape')
+  assert.ok(find('Dark room').disabled, 'the Dreamscape needs somewhere to float')
+  press('Pause'); press('Next')
+  press('Sound: off')
+  assert.match(words(), /choose videos first/)
+  room.setConfig(withProgram(room.config, 'midsize', { kind: 'videos', folders: [folder(1)] }))
+  press('Sound: off'); press('Sound: Midsize screens')
+  assert.ok(room.config.groups.every(g => g.audio.muted))
+  press('Back to the hub')
+  assert.deepEqual(room.calls, ['pauseAll', 'nextAll', 'leave'])
+  assert.equal(t.page, 'home')
+})
+
+test('every screen at once, leaving alone the ones set on their own until asked', async () => {
+  const { t, room, press, find, words } = tablet()
+  room.setConfig(withOwnProgram(room.config, 'small-3', { program: { kind: 'videos', folders: [folder(4)] } }))
+  press('What plays: nothing chosen yet ▸')
+  assert.equal(t.screen, null)
+  press('Slideshow'); await settle()
+  press('art 1 ▸'); await settle()
+  press('All of art 1'); press('◀ Back')
+  assert.ok(room.config.groups.filter(g => g.id !== ownGroupId('small-3')).every(g => JSON.stringify(g.program) === JSON.stringify(slideshow(1))))
+  assert.equal(ownGroup(room.config, 'small-3')!.program.kind, 'videos')
+  assert.match(words(), /^Every screen\n1 screen keeps its own choice/)
+  t.activate('pace|-1')
+  assert.match(words(), /about every 30 s/)
+  press('Include the one set on its own')
+  assert.equal(ownGroup(room.config, 'small-3'), undefined)
+  press('◀ Back')
+  find('What plays: slideshow, art 1 ▸')
+  // Different by size is said, not guessed at, and one folder makes them the same again.
+  room.setConfig(withProgram(room.config, 'giant', { kind: 'videos', folders: [folder(2)] }))
+  press('What plays: different by size ▸')
+  press('Folders: different by size ▸'); await settle()
+  t.activate('toggle|' + id(1003))
+  assert.deepEqual([...new Set(room.config.groups.map(g => JSON.stringify(g.program)))].length, 1)
 })
 
 test('from the wall to one screen playing its own folder, by pressing what is drawn', async () => {
   const { t, room, press, find, words } = tablet()
   t.openScreen('small-3')
   assert.equal(t.screen, 'small-3')
-  assert.match(words(), /Small 4\n.*follows Small screens/)
+  assert.match(words(), /Small 4\nShowing a picture/)
   press('Slideshow')
   assert.equal(t.page, 'folders', 'a slideshow needs a folder first')
+  assert.equal(t.screen, 'small-3', 'and the screen stays lit meanwhile')
   await settle()
   press('art 2 ▸'); await settle()
   assert.match(words(), /Art \/ art 2/)
@@ -225,101 +250,74 @@ test('from the wall to one screen playing its own folder, by pressing what is dr
   assert.equal(groupOf(room.config, 'small-4')!.program.kind, 'pattern', 'no other screen changed')
   press('◀ Back')
   assert.equal(t.page, 'screen')
-  t.activate('time|maxSeconds:-1')
-  press('Random videos')
+  press('Videos')
   assert.deepEqual(ownGroup(room.config, 'small-3')!.program, { kind: 'videos', folders: [folder(2)] }, 'the folders stay when the kind changes')
-  press('Test pattern'); press('Slideshow')
-  assert.deepEqual(ownGroup(room.config, 'small-3')!.program.kind, 'slideshow', 'and are remembered through the test pattern')
+  press('Off'); press('Slideshow')
+  assert.deepEqual(ownGroup(room.config, 'small-3')!.program.kind, 'slideshow', 'and are remembered while it is off')
   press('Next'); press('Keep this one'); press('Sound: off')
   assert.deepEqual(room.calls, ['next screen small-3', 'keep small-3'])
   assert.equal(ownGroup(room.config, 'small-3')!.audio.muted, false)
-  t.activate('scale|0.1'); press('Shape: like the others')
-  assert.deepEqual(room.config.overrides.map(o => [o.screen, o.scale, o.aspect]), [['small-3', 1.1, '16:9']])
-  press('Follow its group')
+  t.activate('size|0.1')
+  assert.deepEqual(room.config.overrides.map(o => [o.screen, o.scale]), [['small-3', 1.1]])
+  // The same page programs its neighbours, one press away.
+  press('Small screens'); press('Slideshow')
+  await settle(); t.activate('toggle|' + id(1005)); press('◀ Back')
+  assert.deepEqual(room.config.groups.find(g => g.id === 'small')!.program, slideshow(5))
+  assert.deepEqual(ownGroup(room.config, 'small-3')!.program, slideshow(2), 'this one keeps its own')
+  assert.equal(room.config.groups.find(g => g.id === 'giant')!.program.kind, 'pattern')
+  press('This screen'); press('Play what the others do')
   assert.equal(ownGroup(room.config, 'small-3'), undefined)
-  assert.ok(find('Following its group').disabled)
-  press('Put in a group ▸'); press('Giant screens')
-  assert.equal(groupOf(room.config, 'small-3')!.id, 'giant')
-  press('▶')
-  assert.equal(t.screen, 'small-4')
+  assert.ok(find('Play what the others do').disabled)
 })
 
-test('a group: together, volume, rename and a removal that asks twice', () => {
-  const { t, room, press, later } = tablet()
-  room.setConfig(newGroupWith(room.config, 'small-1').config)
-  t.activate('group|group-1')
-  press('Together: off'); press('Sound: off'); t.activate('volume|-0.1'); press('Pause'); press('Next on all')
-  const g = room.config.groups[0]!
-  assert.deepEqual([g.synchronized, g.audio.muted, g.audio.volume, room.paused.has('group-1'), room.calls], [true, false, 0.7, true, ['next group-1']])
-  press('Rename…')
-  for (const key of ['f', 'a', 'v', 'e', 's']) press(key)
-  press('Rename')
-  assert.equal(room.config.groups[0]!.name, 'Faves')
-  press('Remove group'); later(6000)
-  assert.ok(t.view().buttons.some(b => b.label === 'Remove group'), 'the question lapses')
-  press('Remove group'); press('Press again to remove')
-  assert.equal(room.config.groups.some(x => x.id === 'group-1'), false)
-  t.activate('group|small')
-  assert.ok(byId(t.view(), 'group-remove').disabled, 'a whole tier keeps its group')
-})
-
-test('setups: name, change, save again, open, undo, rename and delete', async () => {
+test('setups: save, change, save again, open, undo and delete, with no typing', async () => {
   const { t, room, press, find, words, later } = tablet()
   press('Saved setups ▸'); await settle()
-  assert.ok(byId(t.view(), 'save').disabled, 'nothing to save over yet')
-  press('Save as new…')
-  assert.equal(find('Wall of Wonders 1').id, 'key|clear', 'a name is suggested')
-  press('Save'); await settle()
-  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders 1'])
-  assert.match(words(), /Wall of Wonders 1 saved/)
-  // A change is noticed and saved under the same name.
-  t.activate('effects'); later(7000)
-  assert.match(words(), /changed since you saved it/)
-  press('Save Wall of Wonders 1'); await settle()
-  assert.equal(room.entries[0]!.config.effects, false)
-  // A second one, typed.
-  t.activate('layout|floating-dreamscape')
-  press('Save as new…')
-  for (const key of ['s', 'k', 'y']) press(key)
-  press('Save'); await settle()
-  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders 1', 'Sky'])
-  press('Wall of Wonders 1'); press('Open')
-  assert.equal(room.config.layout, 'wall-of-wonders')
+  assert.ok(find('Save changes').disabled, 'nothing to save over yet')
+  press('Save as new'); await settle()
+  assert.match(words(), /Saved as Wall of Wonders/)
+  t.activate('around|cosmic-void'); later(7000)
+  find('Wall of Wonders · changed')
+  press('Save Wall of Wonders'); await settle()
+  assert.equal(room.entries[0]!.config.environment, 'cosmic-void')
+  // The next ones name themselves: by the folder they show, and never the same twice.
+  room.setConfig(withProgram(room.config, 'small', slideshow(1)))
+  press('Save as new'); await settle()
+  press('Save as new'); await settle()
+  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders', 'art 1', 'art 1 2'])
+  press('Wall of Wonders')
+  assert.equal(groupOf(room.config, 'small-0')!.program.kind, 'pattern', 'one press opens it')
   press('Undo open')
-  assert.equal(room.config.layout, 'floating-dreamscape')
-  // Typing a name that exists asks before replacing it.
-  press('Save as new…'); for (const key of ['s', 'k', 'y']) press(key)
-  press('Save'); assert.equal(t.page, 'name'); press('Press again to replace'); await settle()
-  assert.equal(room.entries.length, 2)
+  assert.equal(groupOf(room.config, 'small-0')!.program.kind, 'slideshow')
   // Another device saved in between.
-  t.activate('effects'); room.conflict = true
-  press('Save Sky'); await settle()
+  press('art 1'); t.activate('around|void'); room.conflict = true
+  press('Save art 1'); await settle()
   assert.match(words(), /press again/)
-  press('Save Sky'); await settle()
-  press('Rename…'); press('Sky'); for (const key of ['s', 'e', 'a']) press(key)
-  press('Rename'); await settle()
-  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders 1', 'Sea'])
-  press('Delete'); press('Press again to delete'); await settle()
-  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders 1'])
+  press('Save art 1'); await settle()
+  assert.equal(room.entries[1]!.config.environment, 'void')
+  // Deleting asks, and the question lapses.
+  const at = t.view().buttons.findIndex(b => b.id === 'delete|id-2'), del = () => t.view().buttons[at]!
+  t.activate(del().id); assert.equal(del().label, 'Sure?'); later(6000); assert.equal(del().label, 'Delete')
+  t.activate(del().id); press('Sure?'); await settle()
+  assert.deepEqual(room.entries.map(e => e.name), ['Wall of Wonders', 'art 1'])
 })
 
 test('without a private room the tablet says so and still runs the wall', async () => {
   const { t, press, find, words, room } = tablet(new FakeRoom(), media({ available: false }))
   press('Saved setups ▸'); await settle()
   assert.match(words(), /Join a private room/)
-  assert.ok(find('Save as new…').disabled)
-  t.open('layout'); press('64 screens')
+  assert.ok(find('Save as new').disabled)
+  t.open('home'); press('64 screens')
   assert.equal(galleryScreens(room.config).length, 64)
-  t.openScreen('giant-0'); press('Random videos')
+  t.openScreen('giant-0'); press('Videos')
   assert.match(words(), /Join a private room/)
   assert.equal(ownGroup(room.config, 'giant-0'), undefined, 'nothing is set without a folder')
 })
 
-test('a screen or group that is gone never leaves its controls behind; a slow folder list never overwrites a newer one', async () => {
+test('a screen that is gone never leaves its controls behind; a slow folder list never overwrites a newer one', async () => {
   const { t, room } = tablet()
-  t.openScreen('auxiliary-19')
-  t.activate('open|layout'); room.setFleet(0); t.openScreen('auxiliary-19')
-  assert.equal(t.view().page, 'map'); assert.equal(t.screen, null)
+  t.openScreen('auxiliary-19'); room.setFleet(0)
+  assert.equal(t.view().page, 'home'); assert.equal(t.screen, null)
   const waiting: ((v: { id: string; name: string }[]) => void)[] = []
   const slow = tablet(new FakeRoom(), media({ folders: () => new Promise(resolve => { waiting.push(resolve) }) }))
   slow.t.openScreen('giant-0'); slow.press('Slideshow'); await settle()
@@ -332,9 +330,7 @@ test('a screen or group that is gone never leaves its controls behind; a slow fo
   broken.find('Try again')
 })
 
-test('the tablet\'s Comfort page leads to the gallery and to its controls', () => {
-  assert.equal(tabletActionAt('comfort', 100, 480), 'gallery')
-  assert.equal(tabletActionAt('comfort', 500, 480), 'gallery-tablet')
-  assert.equal(tabletActionAt('gallery-tablet', 100, 300), null, 'the gallery pages answer for themselves')
-  assert.equal(tabletActionAt('gallery-tablet', 40, 100), 'library-player', 'the tabs still work')
+test('the tablet\'s Comfort page leads to the gallery, whose pages answer for themselves', () => {
+  for (const x of [100, 500]) assert.equal(tabletActionAt('comfort', x, 480), 'gallery')
+  for (const [x, y] of [[100, 300], [40, 100], [300, 40]] as const) assert.equal(tabletActionAt('gallery-tablet', x, y), null)
 })
