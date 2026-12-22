@@ -503,10 +503,6 @@ export class HeroStage {
     this.sparks.manualEmitCount = 0
     this.sparks.start()
 
-    for (const mesh of this.meshes) {
-      mesh.checkCollisions = false
-      if (!this.ours(mesh)) mesh.isPickable = false
-    }
     this.night = new HeroNight(scene, this.root, {
       context: () => hooks.context(), haptic: (side, strength) => hooks.haptic(side, strength), hands: () => hooks.hands(), desk: this.deskMesh,
       finished: (result, [quote]) => {
@@ -517,6 +513,10 @@ export class HeroStage {
         this.deskKey = ''
       },
     })
+    for (const mesh of this.meshes) {
+      mesh.checkCollisions = false
+      if (!this.ours(mesh)) mesh.isPickable = false
+    }
     this.dress()
     this.drawDesk()
     this.drawBoard()
