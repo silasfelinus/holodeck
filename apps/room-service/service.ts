@@ -58,6 +58,10 @@ const LIMIT = 1024 * 1024
 type Options = {
   root: string
   origins: string[]
+  // Pages that may read private media and nothing else here: Kind Robots' own
+  // site, for Serendipity's Media tab. Every request still needs that viewer's
+  // sign-in and library grant; rooms, account and desktop stay closed to them.
+  mediaOrigins?: readonly string[]
   identity: IdentityAdapter
   tls?: { key: Buffer; cert: Buffer }
   ticketMs?: number
@@ -132,15 +136,20 @@ function httpStatus(error: unknown) {
     corrupt: 503, unavailable: 503 })[publicCode(error)]
 }
 
+function exactOrigin(value: string) {
+  const url = new URL(value)
+  if (value !== url.origin || (url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
+    throw new Error('Expected exact HTTPS or loopback origins')
+  }
+  return value
+}
+/** The library listing, file and playback routes; not shared rooms, playlists or saved gallery setups. */
+const mediaOnlyPath = /^\/media\/(libraries([/?]|$)|playback\/)/
+
 export function createRoomService(options: Options) {
-  const origins = new Set(options.origins.map(value => {
-    const url = new URL(value)
-    if (value !== url.origin || (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) {
-      throw new Error('Expected exact HTTPS or loopback origins')
-    }
-    return value
-  }))
+  const origins = new Set(options.origins.map(exactOrigin))
+  const mediaOrigins = new Set((options.mediaOrigins ?? []).map(exactOrigin))
   if (!origins.size) throw new Error('At least one trusted origin is required')
   const cubeWorldRooms = new Set((options.cubeWorldRoomIds ?? []).map(roomIdentifier))
   const ticketMs = options.ticketMs ?? 60_000
@@ -562,7 +571,9 @@ export function createRoomService(options: Options) {
       respond(res, closing ? 503 : 200, { ok: !closing, protocol: 1 })
       return
     }
-    if (!origin || !origins.has(origin)) { respond(res, 403, { error: 'forbidden' }); return }
+    if (!origin || !(origins.has(origin) || (options.media && mediaOrigins.has(origin) && mediaOnlyPath.test(url)))) {
+      respond(res, 403, { error: 'forbidden' }); return
+    }
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
     if (options.media && url.startsWith('/media/')) res.setHeader('Access-Control-Allow-Credentials', 'true')

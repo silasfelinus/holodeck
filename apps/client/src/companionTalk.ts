@@ -53,6 +53,9 @@ export function talkActionAt(view: Pick<TalkView, 'typing' | 'sisters'>, x: numb
   return hit?.action ?? null
 }
 
+// Past this, the wait is almost always a picture being drawn on the same GPU.
+const LONG_WAIT_MS = 20_000
+
 function uuid() { return crypto.randomUUID() }
 
 export class CompanionTalk {
@@ -154,10 +157,12 @@ export class CompanionTalk {
     const slug = this.view.slug
     this.set({ phase: 'thinking', status: this.name(slug) + ' is thinking…', lines: this.remember({ who: 'you', text: message }) })
     let turn: CompanionTurn
+    const asked = Date.now()
     try {
       turn = await this.deps.chat.talk({ mode: companionMode(slug), message, requestId: (this.deps.uuid ?? uuid)() }, progress => {
         if (generation === this.generation && progress.state === 'waiting')
-          this.set({ status: 'Waiting for the home computer to answer…' })
+          this.set({ status: Date.now() - asked < LONG_WAIT_MS ? 'Waiting for the home computer to answer…'
+            : 'Still waiting. The home computer answers between pictures' })
       })
     } catch (error) {
       if (generation !== this.generation) return
