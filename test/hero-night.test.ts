@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { MOVEMENTS, NightRun, placeAt, sumNight } from '../packages/hero/nam/night.ts'
 import type { Pose } from '../packages/hero/nam/night.ts'
 import { FOUND, PROTESTS, Protest, SLIPPED, THANKS, WARNING, spokenSeconds } from '../packages/hero/nam/friend.ts'
+import { chartForSong } from '../packages/hero/chart.ts'
+import { LANDMARK_BARS, mark } from '../packages/hero/nam/landmarks.ts'
+import type { Landmark, NamAct } from '../packages/hero/nam/landmarks.ts'
 import { NAM_RECORDINGS, NightOrchestra, findTick, scoreOf } from '../packages/hero/nam/recordings.ts'
 import type { NamSynth } from '../packages/hero/nam/sound.ts'
 import { StageClock } from '../packages/hero/stage-clock.ts'
@@ -218,5 +221,22 @@ test('a recorded act puts beat 0 on song time 0, however much of the lead-in the
     assert.ok(Math.abs(clock.time + lead) < 1e-9)
     assert.ok(Math.abs((at! - 10 - lead) - (from! - 3.1)) < 1e-9, 'the buffer and the song keep the same time')
     assert.ok(at! >= 10)
+  }
+})
+
+test('every act is laid out on its named moments, in order, and each level has a part of its own', () => {
+  for (const { id, song } of MOVEMENTS) {
+    const act = id as NamAct
+    const beats = Object.keys(LANDMARK_BARS[act]).map(name => mark(act, name as Landmark<typeof act>))
+    assert.ok(beats.every((beat, i) => beat < song.beats && (i === 0 || beat > beats[i - 1]!)), id)
+    const [easy, medium, hard] = LEVELS.map(level => new NightRun(movement(id), level).chart.notes)
+    if (id === 'debut') { assert.ok([easy, medium, hard].every(part => part!.length === 13)); continue }
+    assert.ok(easy!.length < medium!.length && medium!.length < hard!.length, id)
+    // Written for the level, not what is left when the full part is thinned.
+    for (const [level, part] of [['easy', easy], ['medium', medium]] as const) {
+      const thinned = chartForSong({ ...song, charts: undefined }, level).notes
+      assert.notDeepEqual(part!.map(note => note.time), thinned.map(note => note.time), id + ' ' + level)
+    }
+    for (const part of [easy, medium, hard]) part!.forEach((note, i) => { const last = part![i - 1]; if (last) assert.ok(note.time >= last.time + last.roll - 0.001, `${id} ${i}`) })
   }
 })

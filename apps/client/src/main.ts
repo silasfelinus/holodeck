@@ -42,6 +42,7 @@ import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
+import { TheatrePictures } from './theatrePictures.ts'
 import { GuestMedia } from './guestMedia'
 import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
@@ -651,6 +652,8 @@ export async function start(onFirstFrame: () => void) {
   bandRoom.ownTrack = { current: () => music.openTrack, pause: () => music.pausePlayback() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
   const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
+  const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
+  bandRoom.picture = name => theatrePictures.get(name)
   const guestMedia = new GuestMedia(() => {
     const drawer = document.querySelector<HTMLDetailsElement>('details.connection')
     if (drawer) { drawer.open = true; drawer.querySelector('summary')?.focus() }

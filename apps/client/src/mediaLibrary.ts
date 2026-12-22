@@ -115,6 +115,17 @@ export class RecentMedia {
   }
 }
 
+/** Why a comic did not open, in words that say what to do about it. */
+export function comicFault(title: string, error: unknown) {
+  const { reason, name } = (error ?? {}) as { reason?: unknown; name?: unknown }
+  if (name === 'TimeoutError') return title + ' is still being unpacked. Try it again in a minute.'
+  return 'Could not open ' + title + '. ' + (reason === 'missing' ? 'Its file is not where Kapowarr says it is.'
+    : reason === 'linked' ? 'Its file is a hard link, which Holodeck does not open.'
+    : reason === 'changed' ? 'Its file changed just now. Try it again.'
+    : reason === 'unpack' ? 'The PC could not unpack this CBR.'
+    : reason === 'damaged' ? 'The file has no pages that can be read.' : 'The room service did not send its pages.')
+}
+
 /** The page (from 0) to open a comic at: where it was left, or the start once it was finished. */
 export function resumePage(entry: Pick<RecentEntry, 'seconds' | 'duration'> | undefined) {
   return entry && entry.duration > 0 && entry.seconds < entry.duration ? entry.seconds : 0

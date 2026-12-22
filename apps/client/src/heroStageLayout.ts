@@ -52,6 +52,8 @@ export const SPOON_FINGERS: readonly (readonly [Vec3, Vec3])[] = [-0.066, -0.022
 
 /** The touch desk at the player's right hand. */
 export const HERO_DESK = { at: [0.82, 1.06, 0.42] as Vec3, width: 0.62, height: 0.56, tilt: 0.75, turn: 0.55, pixels: [620, 560] as [number, number] }
+/** An easel beside the player: the show's bill before Nam Edition, the morning paper after it. */
+export const HERO_EASEL = { at: [-1.08, 1.2, 0.98] as Vec3, width: 0.46, height: 0.69, pixels: [512, 768] as [number, number] }
 export const HERO_THEATRE = { z: 3.5, base: 0.98, width: 2.1, height: 1.3 }
 export const HERO_BOARD = { at: [0, 2.86, 3.82] as Vec3, width: 2.4, height: 0.5 }
 

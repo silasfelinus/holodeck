@@ -4,7 +4,7 @@ Conductor holodeck t-032, owner roadmap of 2026-12-21. The Infinite
 Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
 One screen system and one configuration format serve every layout: the
 **Wall of Wonders** (Phase 1), the **Infinite Museum** and the **Floating
-Dreamscape** with three environments (Phase 2). The **gallery tablet** runs all
+Dreamscape**, with six environments to put round any of them (Phase 2). The **gallery tablet** runs all
 of it from the headset (Phase 4).
 
 ## Getting there
@@ -166,8 +166,8 @@ starts without one. **Floor** is on the gallery tablet's *Home* page, the lecter
 board and the desktop panel, and is saved with a setup.
 
 - *Off to begin with* in the Floating Dreamscape, whatever is around it, and
-  behind the Wall of Wonders in Cosmic Void. *On to begin with* for the Wall of Wonders
-  in the Dark room, Oceanic Dream and Cloud Kingdom, and always for the Infinite Museum, whose
+  behind the Wall of Wonders in Cosmic Void and The Void. *On to begin with* for the Wall of
+  Wonders in the Dark room, Oceanic Dream, Psychedelia, Cloud Kingdom and Bioluminescence, and always for the Infinite Museum, whose
   floors and stairs are there to be climbed.
 - Each layout keeps its own choice (`floors` in the configuration; null follows
   the default above). Setups saved earlier open with the defaults.
@@ -180,22 +180,35 @@ board and the desktop panel, and is saved with a setup.
 
 ## Environments
 
-`packages/gallery-core/environments.ts`. **Cosmic Void**, **Oceanic Dream** and
-**Cloud Kingdom**, chosen under **Around you**; they work behind the Wall of
-Wonders too, where **Dark room** keeps Phase 1's plain look. The Dreamscape does
-not offer the dark room. Each is:
+`packages/gallery-core/environments.ts`. The owner's six, after his mood pictures, chosen
+under **Around you** in every layout:
+
+- **Cosmic Void**: nebulae, a ringed planet, drifting golden lights.
+- **Oceanic Dream**: jellyfish, fish, coral spires, light from the surface.
+- **Psychedelia**: scalloped rings opening round a low sun, rings of beads down the line
+  to it, targets hanging in the air, round-headed pillars on a plain with a river of light.
+- **Cloud Kingdom**: floating islands, castles, waterfalls, birds.
+- **Bioluminescence**: a misted forest at night, mushrooms as tall as houses, spores and fireflies.
+- **The Void**: nothing but a floor and a ceiling far off, each holding one pool of violet and
+  blue light, with obelisks and dust between them.
+
+**Dark room** is not The Void: it keeps Phase 1's plain look under the visitor's own sky, and
+the Dreamscape does not offer it. The ground of Psychedelia, Bioluminescence and The Void
+lies 34 m down, so the visitor floats at the height of the mushroom caps. Each is:
 
 - a panorama from one fragment shader, drawn once into a 2048 x 1024 texture
   (8 MB) when it is chosen, never per frame;
 - a lighting profile: a tint for the page's own light, and sky, ground and sun
   worked into the props' colours, so no live lights are added;
-- 11 to 16 procedural props, one draw call each, 8,000 to 15,000 triangles,
+- 9 to 16 procedural props, one draw call each, 2,000 to 19,000 triangles,
   always farther out than flight can reach;
 - **Moving scenery**, which can be switched off and stays off when the device
-  asks for less motion. Only props move; the panorama never does.
+  asks for less motion. Only props move; the panorama never does. Nothing flashes: no light
+  gains or loses a third of itself in a second, which the unit suite checks for every
+  environment. Psychedelia's rings are wide and softly shaded, since fine hard stripes
+  are hard on the eyes even when they are still.
 
 While one shows, the visitor's own sky is hidden and stops drawing.
-Psychedelia, Bioluminescence and The Void from the owner's list are not built.
 
 ## Media and privacy
 

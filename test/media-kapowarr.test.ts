@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { link, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { KapowarrListing, volumeFiles } from '../packages/media-catalog/kapowarr.ts'
-import { comicTitle } from '../apps/client/src/mediaLibrary.ts'
+import { comicFault, comicTitle } from '../apps/client/src/mediaLibrary.ts'
 
 const KEY = 'b'.repeat(32)
 const jpeg = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(60, 2)])
@@ -105,6 +105,22 @@ test('a wrong key falls back too, and the key is in no error', async t => {
   const failing = (async (url: string) => { throw new TypeError('failed ' + url) }) as unknown as typeof fetch
   await assert.rejects(new KapowarrListing().list(source, failing, async () => true), error => !String((error as Error).message + (error as Error).stack + String((error as Error).cause)).includes(KEY))
   assert.ok(state.calls.length)
+})
+
+test('a comic that was edited after Kapowarr saw it still opens, and one that cannot says why', async t => {
+  const { root, create } = await shelf(t), catalog = await create()
+  const [series] = await open(catalog), issues = await open(catalog, series!.type === 'folder' ? series.id : '')
+  const id = (at: number) => { const tile = issues[at]!; assert.ok(tile.type === 'item'); return tile.item.id }
+  await writeFile(join(root, 'Kind Tales/Volume 1 (2019)/kt-b.cbz'), cbz(900))
+  assert.equal((await catalog.comicPages('silas', 'comics', id(1))).pages.length, 1)
+  const why = async (at: number) => catalog.comicPages('silas', 'comics', id(at)).then(() => undefined, error => error.reason)
+  await link(join(root, 'Kind Tales/Volume 1 (2019)/kt-c.cbz'), join(root, 'copy.cbz'))
+  assert.equal(await why(0), 'linked')
+  await rm(join(root, 'Kind Tales/Volume 1 (2019)/kt-a.cbz'))
+  assert.equal(await why(2), 'missing')
+  await assert.rejects(catalog.comicPages('kid', 'comics', id(2)), error => (error as { reason?: string }).reason === undefined)
+  assert.match(comicFault('Kind Tales #10', { reason: 'missing' }), /not where Kapowarr says/)
+  assert.match(comicFault('Kind Tales #10', new DOMException('', 'TimeoutError')), /still being unpacked/)
 })
 
 test('only volumes that changed are asked for again', async t => {

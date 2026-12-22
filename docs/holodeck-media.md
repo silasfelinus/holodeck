@@ -116,11 +116,19 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
     per page, in reading order. A page ID reads, plays, shares and renews like a
     photo's, and every read goes back to the comic's own library and its grants.
-  - A CBZ is read in place. A CBR is a RAR: Windows' own `tar.exe` (libarchive)
-    turns it into a stream once, and only its pictures are kept, as a ZIP under
-    `comic-pages-v1` in the private index folder (at most 8 GiB and 400 comics,
-    oldest first). The archiver gets bytes, never a path, and extracts nothing.
-    Elsewhere set `HOLODECK_COMIC_ARCHIVER` to a `bsdtar`; without one, CBR
+  - A CBZ is read in place, and so is a CBR: its list of pages comes from the
+    archive's own headers (`rar.ts`), a page kept uncompressed is just read, and
+    a compressed one goes to Windows' own `tar.exe` (libarchive) as a small
+    archive of its own, so only that page crosses the network. A "solid" CBR,
+    where every page needs the ones before it, is unpacked whole once, and only
+    its pictures are kept, as a ZIP under `comic-pages-v1` in the private index
+    folder (at most 8 GiB and 400 comics, oldest first). That can take up to 15
+    minutes over a slow link; asking again joins the same run. The archiver gets
+    bytes, never a path, and extracts nothing.
+  - When a comic cannot be opened, `/pages` answers 403 with a `reason`
+    (`damaged`, `unpack`, `missing`, `changed`, `linked`) and the library says
+    it in words.
+  - Elsewhere set `HOLODECK_COMIC_ARCHIVER` to a `bsdtar`; without one, CBR
     comics are left out. A file named `.cbr` that is really a ZIP, or the other
     way round, opens too.
   - Pages are shown at up to 2,400 px, more than photos, so lettering is readable.

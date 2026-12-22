@@ -31,7 +31,10 @@ import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 import { JellyfinIndex, jellyfinPicture, jellyfinUrl, matchJellyfin, validJellyfinKey } from './jellyfin.ts'
 import type { JellyfinEntry, JellyfinSource } from './jellyfin.ts'
-import { CategoryPictures } from './category-pictures.ts'
+import { CATEGORY_PICTURES } from './category-pictures.ts'
+import { NAM_PICTURES, isNamPicture } from './hero-pictures.ts'
+import type { NamPicture } from './hero-pictures.ts'
+import { HostPictures } from './host-pictures.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -254,7 +257,8 @@ export class PrivateMediaCatalog {
   // Titles and artwork for walked video libraries (jellyfin.ts); optional.
   #jellyfin?: JellyfinIndex
   #matched = new WeakMap<Catalog, { stamp: number; items: Map<string, JellyfinEntry>; revision: string; poster: boolean }>()
-  #categoryPictures?: CategoryPictures
+  #categoryPictures?: HostPictures<CategoryId>
+  #namPictures?: HostPictures<NamPicture>
   #comics = new ComicReader({})
   #pages = new Map<string, { library: string; item: string; n: number | 'cover' }>()
   // Document verdicts by file identity, so a refresh re-reads only new or
@@ -621,10 +625,18 @@ export class PrivateMediaCatalog {
   async categoryPicture(bearer: string, id: string) {
     const has = async () => isCategory(id) && (await this.libraries(bearer)).some(library => library.category === id)
     if (!isCategory(id) || !await has()) forbidden()
-    this.#categoryPictures ??= new CategoryPictures(this.#fetch, this.#now)
+    this.#categoryPictures ??= new HostPictures(CATEGORY_PICTURES, this.#fetch, this.#now)
     const picture = await this.#categoryPictures.get(id)
     if (!picture || !await has()) forbidden()
     return picture
+  }
+
+  /** A painting for the theatre, for anyone signed in. */
+  async namPicture(bearer: string, name: string) {
+    await this.#principal(bearer)
+    if (!isNamPicture(name)) forbidden()
+    this.#namPictures ??= new HostPictures(NAM_PICTURES, this.#fetch, this.#now)
+    return await this.#namPictures.get(name) ?? forbidden()
   }
 
   async libraries(bearer: string): Promise<Library[]> {
@@ -1132,6 +1144,8 @@ export class PrivateMediaCatalog {
   async #reading<T>(bearer: string, root: Root, row: Indexed, expectedActorId: number | undefined, read: (handle: FileHandle, version: () => string) => Promise<T>): Promise<T> {
     const target = join(root.canonical, ...row.relativePath.split('/'))
     const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
+      // Kapowarr notes a file's size once and never again, so an edited comic is still that comic.
+      if (row.ino === -1 && row.item.comic && stat.size > 0 && stat.size <= bytesLimit.document) row.item.bytes = stat.size
       if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
       // Listed by Radarr/Sonarr: bind to the first verified on-disk identity.
       if (row.ino === -1) { row.dev = stat.dev; row.ino = stat.ino; row.mtimeMs = stat.mtimeMs; return true }
@@ -1140,7 +1154,12 @@ export class PrivateMediaCatalog {
     try {
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-    } catch { this.#invalidate(root); forbidden() }
+    } catch (error) {
+      this.#invalidate(root)
+      if (!row.item.comic) forbidden()
+      // Whoever may read this library is told what is wrong with the file Kapowarr named.
+      throw new ComicError((error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'missing' : await lstat(target).then(info => info.nlink > 1, () => false) ? 'linked' : 'changed')
+    }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!same(await handle.stat())) forbidden()
