@@ -10,7 +10,7 @@ import { fireSheet } from '../../../packages/hero/nam/fire.ts'
 import type { NamPlace } from '../../../packages/hero/nam/night.ts'
 import { fetchSet } from '../../../packages/hero/nam/pieces.ts'
 import { HALL_PLACES, hallState, plainLight } from '../../../packages/hero/nam/hall.ts'
-import type { HallCue, HallCues, HallPlace } from '../../../packages/hero/nam/hall.ts'
+import type { HallCues, HallPlace } from '../../../packages/hero/nam/hall.ts'
 import { waterLevel } from './heroNightLayout.ts'
 import { BuiltHall, openHall } from './heroNightHall.ts'
 import type { HallFiles } from './heroNightHall.ts'
@@ -270,11 +270,12 @@ export class NightWorld {
   private flame: { sheet: FireSheet; texture: Texture } | null = null
   private blastSheet: { sheet: FireSheet; texture: Texture } | null = null
   private blasts: SpriteManager | null = null
-  private readonly puffs: { sprite: Sprite; age: number }[] = []
+  private readonly puffs: { sprite: Sprite; age: number; faint: number }[] = []
   private nextPuff = 0
   private seen: NamPlace | null = null
   private flash = 0
   private readonly tone = new Color3()
+  private bulbs: StandardMaterial | null = null
   /** How high the eyes were as the night began. */
   standing = 1.6
 
@@ -366,7 +367,7 @@ export class NightWorld {
     for (let i = 0; i < BLASTS * 3; i++) {
       const sprite = new Sprite('blast', this.blasts)
       sprite.isVisible = false
-      this.puffs.push({ sprite, age: 9 })
+      this.puffs.push({ sprite, age: 9, faint: 1 })
     }
     for (const [i, building] of [this.jungle(), this.marsh(), this.village(), this.perimeter(), this.anyHall()].entries()) for (const _ of building) yield 0.5 + i * 0.1
   }
@@ -581,8 +582,10 @@ export class NightWorld {
     this.wild.push(jungle)
     this.hall = hall
   }
-  /** Something in the hall turned up or down by the show. */
-  stage(cue: HallCue, amount: number) { this.cues = { ...this.cues, [cue]: amount } }
+  /** What the show has told the hall to do; a glimpse of it is of the hall as it was. */
+  stage(cues: HallCues, place: NamPlace) { this.cues = place === this.seen ? cues : {} }
+  /** Whether the hall has lamps of its own to light. */
+  get furnished() { return !!this.hall }
 
   private *hallInCode(): Generator<void> {
     const random = dice(81)
@@ -640,7 +643,7 @@ export class NightWorld {
     for (const r of [4, 8]) for (let i = 0; i < r * 4; i++) { const a = i / (r * 4) * Math.PI * 2; lamps.ball([0.08, 0.08, 0.08], [Math.sin(a) * r * 0.86, 14.6 - r * 0.16, 7 + Math.cos(a) * r], [1, 0.9, 0.66], 0, 6, 4) }
     for (let i = -6; i <= 6; i++) lamps.ball([0.06, 0.07, 0.06], [i * 0.6, 0.05, 2.24], [1, 0.82, 0.5], 0, 6, 4)
     const bulbs = lamps.mesh('hero-night-lamps', this.scene, root)
-    bulbs.material = this.unlit('lamps')
+    bulbs.material = this.bulbs = this.unlit('lamps')
     yield
     // For the last act the jungle has come in and sat down.
     const grown = new Sculpture({ key: [1.2, 0.85, 0.55], from: unit([0.1, 0.5, -0.7]), sky: [0.34, 0.3, 0.24], fog: [0.09, 0.03, 0.02], thick: 0.014 })
@@ -678,8 +681,8 @@ export class NightWorld {
     const matrix = this.root.computeWorldMatrix(true)
     for (const { flames } of this.places.values()) for (const { sprite, home } of flames) Vector3.TransformCoordinatesFromFloatsToRef(...home, matrix, sprite.position)
   }
-  /** Something lands, far enough off. Its sound is the show's. */
-  blast(side: number, near: number) {
+  /** Something lands, far enough off. Its sound is the show's. A `glow` has no hard light in it. */
+  blast(side: number, near: number, glow = false) {
     if (!this.blasts || !this.seen) return
     const inside = setFor(this.seen) === 'hall', away = inside ? (this.hall ? 25 - near * 8 : 15 - near * 4) : 21 - near * 9
     const x = side * (inside ? 7.5 : 8.5), y = inside ? 3.4 + near * 2.6 : 0.2, size = (inside ? 4 : 5) + near * 4.5
@@ -689,8 +692,9 @@ export class NightWorld {
       puff.sprite.width = puff.sprite.height = size * (i ? 0.7 : 1)
       puff.sprite.invertU = i % 2 === 1
       puff.age = -i * 0.06
+      puff.faint = glow ? 0.45 : 1
     }
-    this.flash = Math.max(this.flash, 0.35 + near * 0.8)
+    this.flash = Math.max(this.flash, (0.35 + near * 0.8) * (glow ? 0.2 : 1))
   }
   /** Muzzle light: his own, at nobody. */
   spark(strength: number) { this.flash = Math.max(this.flash, strength) }
@@ -702,8 +706,9 @@ export class NightWorld {
     const { base, fire, sky } = place.look
     const flick = 1 + 0.05 * Math.sin(clock * 13) * Math.sin(clock * 7.3)
     const lit = this.flash * (frame.soft ? 0.35 : 1) + frame.sweep * 0.5
+    const plain = this.hall ? 1 : plainLight(this.seen!, this.cues)
     const calm = 0.78 + 0.3 * frame.energy + frame.breath * 0.12
-    this.tone.copyFromFloats(...([0, 1, 2].map(i => (base[i]! * calm * flick + fire[i]! * lit) * frame.dim * (this.hall ? 1 : plainLight(this.seen!, this.cues))) as Vec3))
+    this.tone.copyFromFloats(...([0, 1, 2].map(i => (base[i]! * calm * flick + fire[i]! * lit) * frame.dim * plain) as Vec3))
     place.tone.emissiveColor.copyFrom(this.tone)
     let burn = 1
     if (this.hall && setFor(this.seen!) === 'hall') {
@@ -711,6 +716,7 @@ export class NightWorld {
       this.hall.update(at, state, { energy: frame.energy, flash: lit, flick, dim: frame.dim })
       burn = at === 'finale' ? state.fire : 0
     }
+    this.bulbs?.emissiveColor.copyFromFloats(frame.dim * plain, frame.dim * plain, frame.dim * plain)
     ;(place.sky.emissiveTexture as Texture).level = sky * (0.75 + 0.35 * frame.energy + lit * 0.7) * frame.dim
     for (const mesh of this.glowMeshes) if (mesh.isVisible) mesh.visibility = (0.55 + 0.25 * frame.energy + lit * 0.3) * flick * frame.dim * burn
     for (const { sprite } of place.flames) sprite.color.a = frame.dim * burn
@@ -721,7 +727,7 @@ export class NightWorld {
       puff.sprite.isVisible = t >= 0 && t < 1
       if (!puff.sprite.isVisible) continue
       puff.sprite.cellIndex = Math.min(sheet.frames - 1, Math.floor(t ** 0.8 * sheet.frames))
-      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * frame.dim * (frame.soft ? 0.7 : 1)
+      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * puff.faint * frame.dim * (frame.soft ? 0.7 : 1)
     }
     if (this.rain.isEnabled(false)) this.rain.position.y = -((clock * 8.5) % 7)
     if (this.water.isEnabled(false)) {

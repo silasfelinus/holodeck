@@ -8,11 +8,22 @@ import { HeroRun } from '../run.ts'
 import type { StrikeOutcome } from '../run.ts'
 import { WINDOWS } from '../scoring.ts'
 import type { HeroSong } from '../songs.ts'
-import { beatTime } from '../tempo.ts'
-import { NAM_SONGS, QUIET_BARS } from './music.ts'
+import type { HallCues } from './hall.ts'
+import { Timing, mark } from './landmarks.ts'
+import type { Landmark, Marks, NamAct } from './landmarks.ts'
+import { NAM_SONGS } from './music.ts'
 
 export type NamPlace =
-  'hall' | 'quiet' | 'treeline' | 'marsh' | 'village' | 'dark' | 'finale'
+  | 'hall'
+  | 'quiet'
+  | 'treeline'
+  | 'marsh'
+  | 'village'
+  | 'dark'
+  | 'finale'
+  /** Backstage, before; and the empty hall, after. */
+  | 'backstage'
+  | 'afterwards'
 
 export type BodyMove = 'duck' | 'left' | 'right' | 'under'
 
@@ -26,7 +37,7 @@ export type BodyCue = {
 }
 
 export type Movement = {
-  id: string
+  id: NamAct
   song: HeroSong
   /** Said on the programme and as the scene opens. */
   place: string
@@ -36,201 +47,303 @@ export type Movement = {
   glimpses: readonly { beat: number; place: NamPlace }[]
   /** Where something lands: beat, how far left or right, how near, 0 to 1. */
   blasts: readonly { beat: number; side: number; near: number }[]
+  /** Lights that go up and hang there. */
+  flares?: readonly number[]
+  /**
+   * The lights of the place itself: how far up, or what the hall is to do, and
+   * how many beats it takes over it.
+   */
+  lights?: readonly {
+    beat: number
+    beats: number
+    house?: number
+    hall?: HallCues
+  }[]
 }
 
-const song = (id: string) => NAM_SONGS.find((s) => s.id === id)!
-const bars = (bar: number, extra = 0) => bar * 4 + extra
+/** What is known about a recording that does not keep the written time. */
+export type Reading = {
+  /** Seconds from its start to each landmark. */
+  marks?: Marks
+  /** Seconds until it is over. */
+  length?: number
+  chart?: HeroChart
+}
+
+const song = (id: NamAct) => NAM_SONGS.find((s) => s.id === `nam-${id}`)!
 const cue = (
   beat: number,
   move: BodyMove,
   length = 2,
   from: HeroLevel = 'easy',
 ): BodyCue => ({ beat, move, length, from })
+const blast = (beat: number, side: number, near: number) => ({
+  beat,
+  side,
+  near,
+})
 
-const RUN = QUIET_BARS
+const run = (bars: number, beats = 0) => mark('quiet', 'found', bars, beats)
+const lake = (name: Landmark<'marsh'>, bars = 0) => mark('marsh', name, bars)
+const fire = (name: Landmark<'village'>, bars = 0, beats = 0) =>
+  mark('village', name, bars, beats)
+const dark = (name: Landmark<'perimeter'>, bars = 0) =>
+  mark('perimeter', name, bars)
+const last = (name: Landmark<'finale'>, bars = 0, beats = 0) =>
+  mark('finale', name, bars, beats)
 
 export const MOVEMENTS: readonly Movement[] = [
   {
     id: 'debut',
-    song: song('nam-debut'),
+    song: song('debut'),
     place: 'Carnegie Hall, tonight',
     places: [{ beat: 0, place: 'hall' }],
     cues: [],
     glimpses: [
-      { beat: bars(9), place: 'quiet' },
-      { beat: bars(13, 2), place: 'village' },
-      { beat: bars(15, 2), place: 'quiet' },
+      { beat: mark('debut', 'hymn-3'), place: 'quiet' },
+      { beat: mark('debut', 'wrong-drum'), place: 'village' },
+      { beat: mark('debut', 'wrong-drum', 1), place: 'quiet' },
     ],
     blasts: [],
+    lights: [
+      { beat: mark('debut', 'hymn-2'), hall: { ring: 1 }, beats: 4 },
+      { beat: mark('debut', 'hymn-4'), hall: { mist: 1 }, beats: 16 },
+      { beat: mark('debut', 'wrong-drum'), hall: { house: 1 }, beats: 8 },
+    ],
   },
   {
     id: 'quiet',
-    song: song('nam-quiet'),
+    song: song('quiet'),
     place: 'Somewhere in 1968',
     places: [
       { beat: 0, place: 'quiet' },
-      { beat: bars(RUN), place: 'treeline' },
+      { beat: run(0), place: 'treeline' },
     ],
     cues: [
-      cue(bars(RUN + 2), 'duck'),
-      cue(bars(RUN + 4), 'left'),
-      cue(bars(RUN + 6), 'right'),
-      cue(bars(RUN + 7, 2), 'duck', 2, 'medium'),
-      cue(bars(RUN + 9), 'left', 2, 'medium'),
-      cue(bars(RUN + 10), 'duck'),
-      cue(bars(RUN + 11), 'right', 2, 'hard'),
-      cue(bars(RUN + 12), 'right'),
-      cue(bars(RUN + 13), 'left', 2, 'medium'),
-      cue(bars(RUN + 14), 'duck', 2),
-      cue(bars(RUN + 15), 'left', 2, 'hard'),
-      cue(bars(RUN + 16), 'left'),
-      cue(bars(RUN + 17), 'right', 2, 'medium'),
-      cue(bars(RUN + 18), 'duck', 4),
-      cue(bars(RUN + 19, 2), 'left', 2, 'medium'),
+      cue(run(2), 'duck'),
+      cue(run(5), 'left'),
+      cue(run(7), 'right', 2, 'hard'),
+      cue(run(8), 'right'),
+      cue(run(11), 'duck', 2, 'medium'),
+      cue(run(13), 'left'),
+      cue(run(15), 'right', 2, 'hard'),
+      cue(run(16), 'duck'),
+      cue(run(18), 'left', 2, 'medium'),
+      cue(run(20), 'right'),
+      cue(run(22), 'left', 2, 'hard'),
+      cue(run(23), 'duck', 4),
+      cue(run(25), 'right', 2, 'medium'),
+      cue(run(27), 'left'),
+      cue(run(29), 'duck', 2, 'hard'),
+      cue(run(30), 'duck'),
+      cue(run(32), 'right'),
+      cue(run(34), 'left', 2, 'medium'),
+      cue(run(36), 'duck'),
+      cue(run(38), 'left', 2, 'hard'),
+      cue(run(39), 'left', 4),
+      cue(run(41), 'right', 2, 'medium'),
+      cue(run(43), 'duck', 4),
+      cue(run(45), 'left'),
+      cue(run(47), 'right', 4, 'medium'),
     ],
-    glimpses: [{ beat: bars(RUN + 12), place: 'hall' }],
+    glimpses: [{ beat: mark('quiet', 'run-4'), place: 'hall' }],
     blasts: [
-      { beat: bars(RUN), side: 0.5, near: 0.3 },
-      { beat: bars(RUN + 4), side: -0.8, near: 0.45 },
-      { beat: bars(RUN + 8), side: 0.7, near: 0.6 },
-      { beat: bars(RUN + 12), side: -0.6, near: 0.65 },
-      { beat: bars(RUN + 16), side: 0.8, near: 0.8 },
-      { beat: bars(RUN + 20), side: -0.5, near: 0.7 },
-      { beat: bars(RUN + 21), side: 0.6, near: 0.85 },
-      { beat: bars(RUN + 23), side: 0, near: 1 },
+      blast(run(0), 0.5, 0.3),
+      blast(run(4), -0.8, 0.4),
+      blast(run(8), 0.7, 0.45),
+      blast(run(16), -0.6, 0.55),
+      blast(run(20), 0.9, 0.5),
+      blast(run(24), 0.7, 0.6),
+      blast(run(32), -0.8, 0.65),
+      blast(run(36), 0.6, 0.6),
+      blast(run(40), 0.8, 0.8),
+      blast(run(44), -0.7, 0.7),
+      blast(mark('quiet', 'chords'), -0.5, 0.7),
+      blast(mark('quiet', 'chords', 1), 0.6, 0.85),
+      blast(mark('quiet', 'last-chord'), 0, 1),
     ],
   },
   {
     id: 'marsh',
-    song: song('nam-marsh'),
+    song: song('marsh'),
     place: 'The marsh, later that night',
     places: [{ beat: 0, place: 'marsh' }],
     cues: [
-      cue(bars(4), 'under', 3),
-      cue(bars(7), 'under', 3, 'medium'),
-      cue(bars(8), 'under', 3),
-      cue(bars(11), 'under', 4),
-      cue(bars(14), 'under', 3, 'medium'),
-      cue(bars(16), 'under', 4),
-      cue(bars(20), 'under', 4),
-      cue(bars(22), 'under', 3, 'medium'),
-      cue(bars(24), 'under', 6),
+      cue(lake('theme-1', 3), 'under', 3),
+      cue(lake('theme-2', 2), 'under', 3, 'medium'),
+      cue(lake('theme-2', 3), 'under', 3),
+      cue(lake('climb-1', 2), 'under', 4),
+      cue(lake('climb-2', 1), 'under', 3, 'medium'),
+      cue(lake('climb-2', 3), 'under', 4),
+      cue(lake('flood-1', 2), 'under', 4),
+      cue(lake('flood-2'), 'under', 3, 'medium'),
+      cue(lake('flood-2', 2), 'under', 6),
+      cue(lake('climb-2b', 1), 'under', 3, 'medium'),
+      cue(lake('climb-2b', 3), 'under', 4),
+      cue(lake('flood-2b', 1), 'under', 4),
     ],
-    glimpses: [{ beat: bars(17), place: 'hall' }],
+    glimpses: [
+      { beat: lake('turn'), place: 'hall' },
+      { beat: lake('turn-b'), place: 'hall' },
+    ],
+    // All of them only light on the clouds; at the end nothing moves at all.
     blasts: [
-      { beat: bars(18), side: -0.7, near: 0.1 },
-      { beat: bars(26), side: 0.6, near: 0.15 },
+      blast(lake('flood-1'), -0.7, 0.1),
+      blast(lake('flood-1', 2), 0.6, 0.15),
+      blast(lake('climb-2b'), 0.8, 0.12),
     ],
   },
   {
     id: 'village',
-    song: song('nam-village'),
+    song: song('village'),
     place: 'The village',
     places: [{ beat: 0, place: 'village' }],
     cues: [
-      cue(bars(5), 'left'),
-      cue(bars(7), 'duck'),
-      cue(bars(9), 'right'),
-      cue(bars(11), 'duck', 4, 'medium'),
-      cue(bars(13), 'left'),
-      cue(bars(15), 'right', 2, 'medium'),
-      cue(bars(17), 'duck'),
-      cue(bars(18, 2), 'left', 2, 'hard'),
-      cue(bars(22), 'right'),
-      cue(bars(23), 'left', 2, 'medium'),
-      cue(bars(24, 2), 'duck'),
-      cue(bars(26), 'left', 2, 'hard'),
-      cue(bars(27), 'right'),
-      cue(bars(28, 2), 'duck', 2, 'medium'),
-      cue(bars(31), 'left'),
-      cue(bars(32), 'duck', 2, 'hard'),
-      cue(bars(33), 'right'),
-      cue(bars(34), 'left', 2, 'medium'),
-      cue(bars(35), 'duck'),
-      cue(bars(36, 2), 'right', 2, 'medium'),
-      cue(bars(37, 2), 'duck', 2),
+      cue(fire('wrath-1', 1), 'left'),
+      cue(fire('wrath-1', 3), 'duck'),
+      cue(fire('wrath-1', 5), 'right'),
+      cue(fire('wrath-1', 7), 'duck', 4, 'medium'),
+      cue(fire('wrath-1b', 1), 'right'),
+      cue(fire('wrath-1b', 3), 'left', 2, 'medium'),
+      cue(fire('wrath-1b', 5), 'duck'),
+      cue(fire('wrath-1b', 7), 'right', 4, 'hard'),
+      cue(fire('verdict-1', 1), 'left'),
+      cue(fire('verdict-1', 3), 'right', 2, 'medium'),
+      cue(fire('verdict-1', 5), 'duck'),
+      cue(fire('verdict-1', 6, 2), 'left', 2, 'hard'),
+      cue(fire('wrath-2'), 'right'),
+      cue(fire('wrath-2', 1), 'left', 2, 'medium'),
+      cue(fire('wrath-2', 2, 2), 'duck'),
+      cue(fire('wrath-2', 4), 'left', 2, 'hard'),
+      cue(fire('wrath-2', 5), 'right'),
+      cue(fire('wrath-2', 6, 2), 'duck', 2, 'medium'),
+      cue(fire('verdict-2', 1), 'left'),
+      cue(fire('verdict-2', 2), 'duck', 2, 'hard'),
+      cue(fire('verdict-2', 3), 'right'),
+      cue(fire('verdict-2', 4), 'left', 2, 'medium'),
+      cue(fire('verdict-2', 5), 'duck'),
+      cue(fire('verdict-2', 6, 2), 'right', 2, 'medium'),
+      // Under the smoke, for as long as the voices are down.
+      cue(fire('tremor', 1), 'duck', 6),
+      cue(fire('tremor', 4), 'duck', 6, 'medium'),
+      cue(fire('hammer-3', 1, 2), 'left', 2, 'hard'),
+      cue(fire('hammer-3', 2, 2), 'right'),
     ],
     glimpses: [
-      { beat: bars(12), place: 'hall' },
-      { beat: bars(30), place: 'hall' },
+      { beat: fire('verdict-1'), place: 'hall' },
+      { beat: fire('verdict-2'), place: 'hall' },
     ],
     blasts: [
-      { beat: 0, side: 0.7, near: 0.7 },
-      { beat: bars(1), side: -0.8, near: 0.6 },
-      { beat: bars(2), side: 0.9, near: 0.5 },
-      { beat: bars(12), side: -0.7, near: 0.6 },
-      { beat: bars(20), side: 0.8, near: 0.9 },
-      { beat: bars(21), side: -0.6, near: 0.8 },
-      { beat: bars(26), side: 0.7, near: 0.6 },
-      { beat: bars(30), side: -0.9, near: 0.8 },
-      { beat: bars(34), side: 0.8, near: 0.7 },
-      { beat: bars(38), side: -0.5, near: 0.9 },
-      { beat: bars(39), side: 0.6, near: 1 },
+      // Four blows, four roofs.
+      blast(fire('hammer-1'), 0.7, 0.7),
+      blast(fire('hammer-1', 1), -0.8, 0.6),
+      blast(fire('hammer-1', 2), 0.9, 0.5),
+      blast(fire('hammer-1', 3), -0.4, 0.45),
+      blast(fire('wrath-1b'), -0.9, 0.5),
+      blast(fire('wrath-1b', 4), 0.8, 0.55),
+      blast(fire('verdict-1'), -0.7, 0.6),
+      blast(fire('hammer-2'), 0.8, 0.9),
+      blast(fire('hammer-2', 1), -0.6, 0.8),
+      blast(fire('wrath-2', 4), 0.7, 0.6),
+      blast(fire('verdict-2'), -0.9, 0.8),
+      blast(fire('verdict-2', 4), 0.8, 0.7),
+      blast(fire('hammer-3'), 0.7, 0.8),
+      blast(fire('hammer-3', 1), -0.5, 0.9),
+      blast(fire('hammer-3', 2), 0.6, 1),
     ],
+    lights: [{ beat: fire('last-chord'), house: 0, beats: 1 }],
   },
   {
     id: 'perimeter',
-    song: song('nam-perimeter'),
+    song: song('perimeter'),
     place: 'The edge of the light',
     places: [{ beat: 0, place: 'dark' }],
     cues: [
-      cue(18, 'duck', 2),
-      cue(24, 'left', 2, 'medium'),
-      cue(30, 'right', 2),
-      cue(39, 'duck', 2),
-      cue(45, 'left', 2),
-      cue(51, 'right', 2, 'medium'),
-      cue(54, 'duck', 2),
-      cue(63, 'left', 2, 'medium'),
-      cue(66, 'duck', 2),
+      cue(dark('ride-1', 2), 'duck'),
+      cue(dark('ride-1', 4), 'left', 2, 'medium'),
+      cue(dark('ride-1', 6), 'right'),
+      cue(dark('gallop-b', 1), 'duck'),
+      cue(dark('gallop-b', 3), 'left', 2, 'hard'),
+      cue(dark('ride-2', 1), 'duck'),
+      cue(dark('ride-2', 3), 'left'),
+      cue(dark('ride-2', 5), 'right', 2, 'medium'),
+      cue(dark('ride-2', 6), 'duck'),
+      cue(dark('ride-2b', 1), 'left'),
+      cue(dark('ride-2b', 3), 'right', 2, 'medium'),
+      cue(dark('ride-2b', 5), 'duck'),
+      cue(dark('ride-2b', 7), 'left', 2, 'hard'),
+      cue(dark('press', 1), 'left', 2, 'medium'),
+      cue(dark('press', 3), 'duck'),
     ],
-    glimpses: [{ beat: 36, place: 'hall' }],
+    glimpses: [{ beat: dark('ride-2'), place: 'hall' }],
     blasts: [
-      { beat: 36, side: 0.8, near: 0.2 },
-      { beat: 48, side: -0.8, near: 0.25 },
-      { beat: 60, side: 0.3, near: 0.35 },
+      blast(dark('ride-1'), -0.6, 0.15),
+      blast(dark('ride-2'), 0.8, 0.2),
+      blast(dark('ride-2', 4), -0.8, 0.25),
+      blast(dark('ride-2b'), 0.7, 0.3),
+      blast(dark('ride-2b', 4), -0.5, 0.3),
+      blast(dark('press'), 0.3, 0.35),
     ],
+    // One to a phrase, and the last goes out over nothing.
+    flares: [
+      dark('gallop', 1),
+      dark('ride-1', 1),
+      dark('ride-1', 4),
+      dark('gallop-b', 1),
+      dark('ride-2', 1),
+      dark('ride-2', 5),
+      dark('ride-2b', 1),
+      dark('ride-2b', 5),
+      dark('press', 1),
+    ],
+    lights: [{ beat: dark('stop'), house: 0.5, beats: 6 }],
   },
   {
     id: 'finale',
-    song: song('nam-finale'),
+    song: song('finale'),
     place: 'Carnegie Hall, and everywhere else',
     places: [
       { beat: 0, place: 'finale' },
-      { beat: bars(30), place: 'hall' },
+      { beat: last('silence'), place: 'hall' },
     ],
     cues: [
-      cue(bars(2), 'duck'),
-      cue(bars(14), 'left', 2, 'medium'),
-      cue(bars(15), 'right'),
-      cue(bars(18), 'duck'),
-      cue(bars(19), 'left'),
-      cue(bars(21), 'right', 2, 'medium'),
-      cue(bars(22), 'duck'),
+      cue(last('stair', 2), 'left', 2, 'medium'),
+      cue(last('stair-b', 2), 'duck'),
+      cue(last('bells-1b', 2), 'left', 2, 'medium'),
+      cue(last('bells-2', 2), 'right', 2, 'medium'),
+      cue(last('charge-1', 2), 'left', 2, 'medium'),
+      cue(last('charge-1', 3), 'right'),
+      cue(last('charge-2', 2), 'duck'),
+      cue(last('charge-2', 3), 'left'),
+      cue(last('charge-3', 1), 'right', 2, 'medium'),
+      cue(last('charge-3', 2), 'duck'),
     ],
     glimpses: [
-      { beat: bars(3, 2), place: 'village' },
-      { beat: bars(16), place: 'treeline' },
-      { beat: bars(20), place: 'marsh' },
+      { beat: last('bells-1', 0, -2), place: 'village' },
+      { beat: last('charge-2'), place: 'treeline' },
+      { beat: last('charge-3'), place: 'marsh' },
     ],
     blasts: [
-      ...[0, 2, 4, 6, 8, 10, 12, 14].map((beat, i) => ({
-        beat,
-        side: i % 2 ? 0.8 : -0.8,
-        near: 0.4 + i * 0.06,
-      })),
-      ...[16, 17, 18, 19, 20, 21, 22, 23].map((bar, i) => ({
-        beat: bars(bar),
-        side: i % 2 ? 0.9 : -0.9,
-        near: 0.6,
-      })),
-      ...[0, 1, 2, 3, 4, 5].map((i) => ({
-        beat: bars(24) + i * 2,
-        side: i % 2 ? 0.7 : -0.7,
-        near: 0.9,
-      })),
-      { beat: bars(28), side: -0.4, near: 1 },
-      { beat: bars(29), side: 0.4, near: 1 },
+      ...[0, 1, 2, 3].map((bar, i) =>
+        blast(last('stair', bar), i % 2 ? 0.8 : -0.8, 0.35 + i * 0.04),
+      ),
+      ...[0, 2, 4, 6, 8, 10, 12, 14].map((beats, i) =>
+        blast(last('stair-b', 0, beats), i % 2 ? 0.8 : -0.8, 0.4 + i * 0.06),
+      ),
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map((bar, i) =>
+        blast(last('charge-2', bar), i % 2 ? 0.9 : -0.9, 0.6),
+      ),
+      // Spaced, and then the quick last four.
+      ...[0, 2, 4, 6, 8, 10, 12, 13, 14, 15].map((beats, i) =>
+        blast(last('cannons', 0, beats), i % 2 ? 0.7 : -0.7, 0.9),
+      ),
+      blast(last('final-1'), -0.4, 1),
+      blast(last('final-2'), 0.4, 1),
+    ],
+    // The hall comes up through the village, and its fires are chandeliers.
+    lights: [
+      { beat: last('stair'), hall: { rise: 1 }, beats: 30 },
+      { beat: last('bells-2b'), hall: { gold: 1 }, beats: 20 },
     ],
   },
 ]
@@ -279,7 +392,10 @@ const suits = (move: BodyMove, pose: Pose) =>
 /** One movement being played: the notes, the body and the nerve. */
 export class NightRun {
   readonly movement: Movement
+  readonly timing: Timing
   readonly chart: HeroChart
+  /** Seconds the music lasts. */
+  readonly length: number
   readonly run: HeroRun
   readonly cues: TimedCue[]
   /** How steady he is, 0 to 1. It never ends the song; it only gets darker. */
@@ -291,13 +407,21 @@ export class NightRun {
   played = false
   private lastExtra = Number.NEGATIVE_INFINITY
   private readonly rings: number[]
+  private readonly last: number
 
-  constructor(movement: Movement, level: HeroLevel, speed = 1) {
+  constructor(
+    movement: Movement,
+    level: HeroLevel,
+    speed = 1,
+    { marks, length, chart }: Reading = {},
+  ) {
+    const { song } = movement
     this.movement = movement
-    this.chart = chartForSong(movement.song, level, speed, 'triangle')
+    this.timing = new Timing(song, movement.id, marks)
+    const seconds = (beat: number) => this.timing.at(beat) / speed
+    this.length = length ?? seconds(song.beats)
+    this.chart = chart ?? this.written(level, speed)
     this.run = new HeroRun(this.chart)
-    const seconds = (beat: number) =>
-      beatTime(movement.song.tempo, beat) / speed
     this.cues = movement.cues
       .filter((c) => RANK[c.from ?? 'easy'] <= RANK[level])
       .map((c) => ({
@@ -309,6 +433,36 @@ export class NightRun {
     this.rings = movement.blasts
       .filter((blast) => blast.near >= RINGS_IT)
       .map((blast) => seconds(blast.beat))
+    this.last = movement.id === 'finale' ? this.chart.notes.length - 1 : -1
+  }
+  /** The written part, wherever the recording has put its beats. */
+  private written(level: HeroLevel, speed: number): HeroChart {
+    const chart = chartForSong(this.movement.song, level, speed, 'triangle')
+    const heard = (time: number) => this.timing.heard(time * speed) / speed
+    return {
+      ...chart,
+      duration: this.length,
+      notes: chart.notes.map((note) => ({
+        ...note,
+        time: heard(note.time),
+        roll: note.roll && heard(note.time + note.roll) - heard(note.time),
+      })),
+    }
+  }
+
+  /** The very last ting of the night waits for him: when it is due, if it does. */
+  get waits(): number | null {
+    return this.last < 0 || this.run.judged[this.last]
+      ? null
+      : this.chart.notes[this.last]!.time
+  }
+  /** He never struck it, so it settles on its stand and rings by itself. */
+  ringLast(): NightEvent | null {
+    const { waits } = this
+    if (waits === null) return null
+    const { lane } = this.chart.notes[this.last]!
+    this.run.strike(lane, waits)
+    return { kind: 'helped', lane }
   }
 
   /** Whether tings nobody wrote down are worth having here. */
@@ -325,8 +479,9 @@ export class NightRun {
     return null
   }
 
-  tick(at: number, pose: Pose): { missed: number[]; events: NightEvent[] } {
+  tick(now: number, pose: Pose): { missed: number[]; events: NightEvent[] } {
     const events: NightEvent[] = []
+    const at = Math.min(now, this.waits ?? now)
     while (this.rings.length && at > this.rings[0]! + WINDOWS.perfect) {
       const time = this.rings.shift()!
       const note = this.chart.notes.findIndex(
@@ -364,8 +519,13 @@ export class NightRun {
     return { missed, events }
   }
 
-  strike(lane: number, at: number): NightStrike {
+  strike(side: number, now: number): NightStrike {
     this.played = true
+    const { waits } = this
+    // Any side will do for the last one, whenever he is ready.
+    const ready = waits !== null && now >= waits - WINDOWS.good
+    const lane = ready ? this.chart.notes[this.last]!.lane : side
+    const at = ready ? Math.min(now, waits) : now
     const { combo } = this.run.tally
     const outcome = this.run.strike(lane, at)
     if (outcome.kind === 'stray' && this.wild) {
