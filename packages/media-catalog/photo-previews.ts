@@ -8,14 +8,15 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { MAX_MEDIA_CHUNK, MediaAccessError } from './delivery.ts'
 import type { PrivateMediaCatalog } from './index.ts'
 
-/** `thumbnail` 360 px, `card` 560 px for the library's large tiles, `preview` 1600 px for the screen. */
-export type PhotoVariant = 'thumbnail' | 'card' | 'preview'
-const SIZES: Record<PhotoVariant, number> = { thumbnail: 360, card: 560, preview: 1600 }
+/** `thumbnail` 360 px, `card` 560 px for the library's large tiles, `preview` 1600 px for the screen,
+ *  `page` 2400 px for a comic's page on the screen, where the lettering has to be readable. */
+export type PhotoVariant = 'thumbnail' | 'card' | 'preview' | 'page'
+const SIZES: Record<PhotoVariant, number> = { thumbnail: 360, card: 560, preview: 1600, page: 2400 }
 type Reader = Pick<PrivateMediaCatalog, 'readRange'>
 type Converter = (source: Buffer, mime: string, variant: PhotoVariant, signal: AbortSignal) => Promise<Buffer>
 const MAX_SOURCE = 64 * 1024 ** 2
 const MAX_WARM_SOURCE = 8 * 1024 ** 2
-const MAX_OUTPUT = 2 * 1024 ** 2
+const MAX_OUTPUT = 4 * 1024 ** 2
 // Long galleries: about 20,000 pictures at 560 px, so a scroll back is instant.
 const MAX_CACHE = 2 * 1024 ** 3
 const MAX_FILES = 24_000
@@ -169,7 +170,8 @@ export class PhotoPreviewCache {
     if (!Object.hasOwn(formats, initial.mime) || initial.size > (speculative ? MAX_WARM_SOURCE : MAX_SOURCE) || initial.size <= 0 ||
         (expectedVersion !== undefined && initial.version !== expectedVersion)) throw new MediaAccessError()
     speculative?.throwIfAborted()
-    const key = createHash('sha256').update(initial.version + ':' + variant).digest('hex') + '.jpg'
+    const size: PhotoVariant = initial.comic && variant === 'preview' ? 'page' : variant
+    const key = createHash('sha256').update(initial.version + ':' + size).digest('hex') + '.jpg'
     let data = await this.#read(key)
     if (!data) {
       const small = variant !== 'preview'
@@ -188,7 +190,7 @@ export class PhotoPreviewCache {
             part.data.copy(source, start)
           }
           speculative?.throwIfAborted()
-          const result = await this.#convert(source, initial.mime, variant, speculative ?? AbortSignal.timeout(15000))
+          const result = await this.#convert(source, initial.mime, size, speculative ?? AbortSignal.timeout(15000))
           speculative?.throwIfAborted()
           if (result.length > MAX_OUTPUT || !jpeg(result)) throw Error('Photo conversion unavailable')
           if (await realpath(this.#directory) !== this.#directory) throw Error('Invalid photo cache location')

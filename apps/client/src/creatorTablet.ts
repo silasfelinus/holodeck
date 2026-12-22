@@ -577,9 +577,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnVideo = video
         // Nothing is drawn that would do nothing: the player's buttons come with something to play.
         if (lib?.playing) {
-          press(video ? '−15 s' : 'Previous', MENU.previous, false, !playing?.previous)
+          press(video ? '−15 s' : playing?.comic ? '◂ Page' : 'Previous', MENU.previous, false, !playing?.previous)
           press(playing?.running ? 'Pause' : 'Play', MENU.toggle, false, !playing?.toggle)
-          press(video ? '+15 s' : 'Next', MENU.next, false, !playing?.next)
+          press(video ? '+15 s' : playing?.comic ? 'Page ▸' : 'Next', MENU.next, false, !playing?.next)
           press(lib.room && !lib.roomHost ? 'Leave' : 'Stop', MENU.stop)
         }
         if (video) {

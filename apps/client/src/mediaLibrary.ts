@@ -6,7 +6,7 @@
 export type MediaKind = 'image' | 'video' | 'audio'
 export type DisplayTitle = { title: string; detail: string }
 export type RecentEntry = {
-  libraryId: string; itemId: string; kind: 'image' | 'video' | 'audio'; name: string
+  libraryId: string; itemId: string; kind: 'image' | 'video' | 'audio' | 'comic'; name: string
   at: number; seconds: number; duration: number
 }
 
@@ -68,7 +68,7 @@ function valid(row: unknown): row is RecentEntry {
   if (!row || typeof row !== 'object') return false
   const r = row as Record<string, unknown>
   return typeof r.libraryId === 'string' && slug.test(r.libraryId) && typeof r.itemId === 'string' && opaque.test(r.itemId) &&
-    (r.kind === 'image' || r.kind === 'video' || r.kind === 'audio') && typeof r.name === 'string' && r.name.length <= 300 &&
+    (r.kind === 'image' || r.kind === 'video' || r.kind === 'audio' || r.kind === 'comic') && typeof r.name === 'string' && r.name.length <= 300 &&
     typeof r.at === 'number' && typeof r.seconds === 'number' && typeof r.duration === 'number'
 }
 
@@ -110,6 +110,23 @@ export class RecentMedia {
   private save(rows: RecentEntry[]) {
     try { this.store?.setItem(this.key(), JSON.stringify(rows.slice(0, LIMIT))) } catch { /* storage full or blocked */ }
   }
+}
+
+/** The page (from 0) to open a comic at: where it was left, or the start once it was finished. */
+export function resumePage(entry: Pick<RecentEntry, 'seconds' | 'duration'> | undefined) {
+  return entry && entry.duration > 0 && entry.seconds < entry.duration ? entry.seconds : 0
+}
+
+/** "Kind Tales (2020) Volume 01 Issue 003 (digital).cbz" is Kind Tales #3, 2020. */
+export function comicTitle(fileName: string): DisplayTitle {
+  const stem = words(fileName.replace(/\.[a-z0-9]{2,5}$/i, ''))
+  const year = /\((?:[^()]*\D)?((?:19|20)\d{2})(?:\D[^()]*)?\)/.exec(stem)?.[1] ?? ''
+  const bare = stem.replace(/\s*[([][^()[\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim()
+  const issue = /^(.*?)[\s-]*(?:\b(?:vol(?:ume)?|v)\.?\s*(\d+))?[\s-]*(?:\bissue\s*#?|#|\s)(\d+(?:\.\d+)?)(?:\s*of\s*\d+)?(?:\s*-\s*(.+))?$/i.exec(bare)
+  const volume = /^(.*?)[\s-]*\b(?:vol(?:ume)?|v)\.?\s*(\d+)$/i.exec(bare)
+  if (volume?.[1]) return { title: volume[1] + ' · Volume ' + Number(volume[2]), detail: year }
+  if (issue?.[1] && !/^(?:19|20)\d{2}$/.test(issue[3]!)) return { title: issue[1] + ' #' + Number(issue[3]), detail: [issue[4], year].filter(Boolean).join(' · ') }
+  return { title: bare || stem || fileName, detail: year }
 }
 
 /** Radarr/Sonarr metadata the room service attaches to Arr-indexed videos. */

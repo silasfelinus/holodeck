@@ -94,6 +94,30 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   `application/vnd.comicbook-rar`, `text/plain` or `text/markdown`); the reader
   renders them (Serendipity t-034). They never get a playback grant. Verdicts
   are kept by file identity, so a refresh re-reads only new or changed files.
+- **Comics open here** (CBZ and CBR; owner direction 2026-12-22: "we use
+  kapowarr for comics, and the folder is /pc/comics"). The library is read
+  straight from the folder Kapowarr keeps, so its series and volumes are the
+  shelves and nothing depends on Kapowarr running. A tile is the comic's own
+  first page. Opening one stands a single large page in front of the reader,
+  apart from the wide cinema screen, and it stays there until they have walked
+  away and turn a page. Trigger or click the right half for the next page and
+  the left half to go back, push the pointing hand's thumbstick sideways, or use
+  the bar under the page. After the last page, Next opens the next issue on the
+  shelf. A comic opens where it was left.
+  - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
+    per page, in reading order. A page ID reads, plays, shares and renews like a
+    photo's, and every read goes back to the comic's own library and its grants.
+  - A CBZ is read in place. A CBR is a RAR: Windows' own `tar.exe` (libarchive)
+    turns it into a stream once, and only its pictures are kept, as a ZIP under
+    `comic-pages-v1` in the private index folder (at most 8 GiB and 400 comics,
+    oldest first). The archiver gets bytes, never a path, and extracts nothing.
+    Elsewhere set `HOLODECK_COMIC_ARCHIVER` to a `bsdtar`; without one, CBR
+    comics are left out. A file named `.cbr` that is really a ZIP, or the other
+    way round, opens too.
+  - Pages are shown at up to 2,400 px, more than photos, so lettering is readable.
+  - `node tools/comics-setup.mjs --media D:\holodeck-media` adds the `comics`
+    folder beside the other libraries, for the people who have Movies;
+    `--folder` names another and `--off` takes it out.
 - Holodeck's private intake stores each staged asset as `<sha256>/model.glb`
   beside one `source-<sha256>.json` receipt. The browser shows the original
   file name from that receipt (for example *nexus-lounge*) in place of the
@@ -341,7 +365,8 @@ every library. The tool refuses otherwise.
 
 ## Known limits
 
-- Comics (Kapowarr) and books (`pc/books`) are not in the browser yet.
+- Books (`pc/books`, PDF and EPUB) are not in the browser yet; Serendipity's
+  reader opens them. PDF comics are not either.
 - MP4 (H.264/AAC) and WebM play directly in Chrome and on Quest. Anything
   else (most MKV, HEVC or 10-bit video, AC3/DTS audio) plays through the
   conversion below when it is turned on, and shows "needs conversion" when it
@@ -371,8 +396,8 @@ every library. The tool refuses otherwise.
   stereo. "Spatial room speaker" under Watch together turns that off.
 - **Shuffle play** starts a random item from the whole Music index, not the
   folder or search on screen. Press it again to pick a different item when
-  there is one. **Library → Playback** has **Auto-next** (on by default),
-  scrub, previous/next, play/pause and stop. The mature-audio source is
+  there is one. It is on the page, with **Auto-next** (on by default). The
+  tablet's **Menu** has scrub, previous/next, play/pause and stop. The mature-audio source is
   never selected by default and only appears when the room service lists
   that provisioned library for your account. A source change does not
   start audio; press Shuffle to use it. These choices reset on leaving.
@@ -410,7 +435,7 @@ Side by side and top and bottom 3D, and 180°/360° video, play from the same li
 
 A video's sidecar subtitle files show up as a **CC** button in the
 now-playing strip, **Subtitles** in the shared media panel and on the tablet's
-Cinema page. Subtitles start off; each press steps through the video's tracks
+Menu page. Subtitles start off; each press steps through the video's tracks
 and back to off. The language you pick carries on to the next video you open
 in the same visit.
 
@@ -465,7 +490,7 @@ it, privately, for that viewer only. The now-playing strip says "converted".
 ### Default-off maturity on each device
 
 Holodeck starts with mature media off. Eligible signed-in users can opt in from
-Holodeck Media or from Library → Playback on the XR tablet. Set PIN adds an
+Holodeck Media or from the **Menu** page on the XR tablet. Set PIN adds an
 optional lock of 4 to 6 digits, stored per account in this browser/headset. A refresh
 or sign-out turns the setting off, and turning it off never requires a PIN.
 Hiding mature media also stops its playback. A PIN does not change or replace

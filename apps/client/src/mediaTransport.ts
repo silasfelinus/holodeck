@@ -3,6 +3,8 @@ export type TransportState = {
   kind: 'image' | 'audio' | 'video'; running: boolean
   previous: boolean; next: boolean; toggle: boolean
   position: number; duration: number
+  /** An open comic: pages, not a slideshow. */
+  comic?: boolean
 }
 export const TABLET_TIMELINE = { x: 32, y: 254, width: 704, height: 52 }
 export const WALL_TIMELINE = { x: 624, y: 900, width: 708, height: 84 }
