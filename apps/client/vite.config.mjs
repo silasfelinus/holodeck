@@ -119,6 +119,23 @@ export default defineConfig({
           })
         },
       },
+      // The recordings made for Triangle Hero: Nam Edition. They are kept with
+      // Kind Robots' other audio: on its media share, or as delivered with the app.
+      '^/kr-sound/(share|app)/[a-z]+-[0-9a-f]{8}\\.mp3$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-sound/share/', '/images/audio/kind-band/nam/').replace('/kr-sound/app/', '/kind-band/nam/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,

@@ -120,7 +120,8 @@ here first and copy them over whole.
   and rakes go on top, with time to reach the fingers and come back.
 - `spoon-shape.ts`: the one spoon both versions draw.
 - `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
-  device. No audio file is shipped, fetched or committed.
+  device. No audio file is shipped or committed here. The one thing fetched is
+  Nam Edition's orchestra, below.
 - `beats.ts`: follows the beat through a recording the player opens. The
   recording stays on the device; it is never uploaded, stored or committed.
 
@@ -190,7 +191,16 @@ say when each of them comes. `flashes.ts` turns what would be a fourth flash in
 any one second into a glow.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
-`heroNightLayout.ts` holds the body rules. Nothing is downloaded.
+`heroNightLayout.ts` holds the body rules.
+
+The orchestra is on record: six files, 9.5 MB in all, performed from the same
+note data the charts are cut from (`scripts/kind-band-soundtrack/` in Kind
+Robots, which also lists where every sound comes from and its license). The page
+server forwards `/kr-sound/` to Kind Robots, the headset keeps what it has
+fetched, and only the act being played and the next one are unpacked at a time.
+If a recording is late, missing, or made from other notes (`recordings.ts`
+compares them), `synth.ts` plays that act instead. Change the score, a tempo or
+the length of an act and its recording has to be performed again.
 
 Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
 Edition, the delay from

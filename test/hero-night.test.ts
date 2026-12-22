@@ -7,6 +7,9 @@ import { ALL_LINES, FOUND, PROTESTS, Protest, SLIPPED, THANKS, spokenSeconds } f
 import { LANDMARKS, Timing } from '../packages/hero/nam/landmarks.ts'
 import type { ActId, Marks } from '../packages/hero/nam/landmarks.ts'
 import type { SceneId } from '../packages/hero/nam/scenes.ts'
+import { NAM_RECORDINGS, NightOrchestra, findTick, scoreOf } from '../packages/hero/nam/recordings.ts'
+import type { NamSynth } from '../packages/hero/nam/sound.ts'
+import { StageClock } from '../packages/hero/stage-clock.ts'
 import { NightShow } from '../packages/hero/nam/show.ts'
 import type { NightHost, NightOptions } from '../packages/hero/nam/show.ts'
 import { LOOP_IDS, ONCE_IDS, loopSamples, onceSamples, whisper } from '../packages/hero/nam/sounds.ts'
@@ -91,12 +94,12 @@ test('Sully answers each ting with a little less patience, and thanks anyone who
 })
 
 type Hands = 'perfect' | 'poor' | 'silent' | 'frantic'
-type Night = { show: NightShow; now: number; lines: { id: string; at: number; ends: number }[]; parts: { id: string; at: number }[]; places: string[]; flashes: number[]; heard: SceneId[]; run(seconds?: number, until?: () => boolean): void }
+type Night = { show: NightShow; now: number; lines: { id: string; at: number; ends: number }[]; parts: { id: string; at: number }[]; places: string[]; flashes: number[]; heard: SceneId[]; leadIns: number[]; run(seconds?: number, until?: () => boolean): void }
 /** A whole evening with nobody in it but the show, at sixty frames a second. */
 function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], order = MOVEMENTS, marks, ...options }: NightOptions & { level?: (typeof LEVELS)[number]; order?: readonly Movement[]; marks?: (id: ActId) => Marks } = {}): Night {
-  const clock = { time: 0, start(_: unknown, lead: number) { this.time = -lead }, pump() {}, stop() {}, get heard() { return this.time } }
+  const clock = { time: 0, start(music: { leadIn?: number }, lead: number) { night.leadIns.push(music.leadIn ?? -1); this.time = -lead }, pump() {}, stop() {}, get heard() { return this.time } }
   const synth = new Proxy({ context: { get currentTime() { return night.now } } }, { get: (target, key) => key in target ? target[key as 'context'] : () => 0 })
-  const night: Omit<Night, 'show'> & { show?: NightShow } = { now: 0, lines: [], parts: [], places: [], flashes: [], heard: [], run }
+  const night: Omit<Night, 'show'> & { show?: NightShow } = { now: 0, lines: [], parts: [], places: [], flashes: [], heard: [], leadIns: [], run }
   const dark = () => (night.show?.house ?? 0) < 0.021
   const flash = (glow: boolean) => { if (!glow) night.flashes.push(night.now) }
   const cut = (steps: readonly number[]) => { if (!dark()) for (const step of steps) night.flashes.push(night.now + step) }
@@ -106,7 +109,7 @@ function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], or
     place(place: NamPlace, steps: readonly number[]) { night.places.push(place); cut(steps) }, glimpse: (_: NamPlace, steps: readonly number[]) => cut(steps),
     blast: (_: number, __: number, glow: boolean) => flash(glow), flare: flash, flinch: flash,
     struck: (_: number, __: string, glow: boolean) => { if (night.places.at(-1) === 'dark' && !night.show!.scene) flash(glow) },
-    perform: marks && ((m: Movement) => ({ marks: marks(m.id) })),
+    recorded: marks && ((m: Movement) => ({ buffer: {} as AudioBuffer, zero: 6.4, leadIn: 6, marks: marks(m.id) })),
   } as unknown as NightHost
   const show = night.show = new NightShow(host, level, order, options)
   const struck = new Set<unknown>()
@@ -189,6 +192,7 @@ test('a recording brings its own times, and the whole night moves with it', () =
   night.run()
   assert.ok(night.now > 13 * 60 && night.now < 15 * 60, 'lasts ' + night.now)
   assert.equal(night.show.result.accuracy, 1)
+  assert.deepEqual(night.leadIns, [0, 6, 6, 6, 6, 6], 'the prelude has already tuned up for the first act')
   assert.deepEqual(ALWAYS.filter(id => !night.lines.some(line => line.id === id)), [])
   assert.ok(night.lines.filter(line => line.id.startsWith('ting-')).length >= 10 && mostInASecond(night.flashes) <= 3)
 })
@@ -298,4 +302,61 @@ test('Nam Edition is on the desk with the triangle, and only there', () => {
   }
   for (const a of buttons) for (const b of buttons) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, a.id + ' over ' + b.id)
   assert.ok(!deskButtons({ ...view, instrument: 'cowbell' }).some(b => b.id === 'song:' + NIGHT_SONG))
+})
+
+test('every act has a recording of exactly the notes it is charted from', () => {
+  assert.deepEqual(NAM_RECORDINGS.map(r => r.id), MOVEMENTS.map(m => m.id))
+  for (const { id, score, zero, leadIn } of NAM_RECORDINGS) {
+    const { song } = movement(id)
+    assert.equal(scoreOf(song), score, id + ' has changed: perform it again (scripts/kind-band-soundtrack in Kind Robots)')
+    assert.ok(zero >= leadIn)
+    assert.notEqual(scoreOf({ ...song, tempo: [{ beat: 0, bpm: 99 }] }), score, 'another tempo is another performance')
+  }
+})
+
+test('the tick is found wherever a decoder leaves it, and its absence is survived', () => {
+  for (const late of [0, 0.026, 0.049]) {
+    const samples = new Float32Array(48000)
+    samples[Math.round((0.1 + late) * 48000)] = 0.6
+    samples[40000] = 0.9
+    assert.ok(Math.abs(findTick(samples, 48000) - 0.1 - late) < 0.001)
+  }
+  assert.equal(findTick(new Float32Array(4800), 48000), 0.1)
+})
+
+test('an act whose recording is late, missing or of other notes is left to the synthesizer', async () => {
+  const samples = new Float32Array(48000)
+  samples[4800 + 1200] = 0.7
+  const context = { decodeAudioData: async () => ({ getChannelData: () => samples, sampleRate: 48000 }) } as unknown as BaseAudioContext
+  let working = false
+  const orchestra = new NightOrchestra(context, async () => { if (!working) throw new Error('offline'); return new ArrayBuffer(8) })
+  const { song } = movement('marsh')
+  assert.equal(await orchestra.prepare('marsh'), null)
+  assert.equal(orchestra.take('marsh', song), null)
+  working = true
+  await orchestra.gather(MOVEMENTS.map(m => m.id))
+  assert.equal(orchestra.progress, 1)
+  assert.equal(orchestra.take('marsh', song), null, 'fetched is not yet unpacked')
+  await orchestra.prepare('marsh')
+  const ready = orchestra.take('marsh', song)!
+  const { zero } = NAM_RECORDINGS.find(r => r.id === 'marsh')!
+  assert.ok(Math.abs(ready.zero - 0.125 - zero) < 0.001, 'measured from where the tick landed')
+  assert.equal(orchestra.take('marsh', movement('village').song), null)
+  orchestra.keep(['village'])
+  assert.equal(orchestra.take('marsh', song), null)
+})
+
+test('a recorded act puts beat 0 on song time 0, however much of the lead-in there is room for', () => {
+  for (const lead of [1.5, 2.6, 7]) {
+    const started: number[][] = []
+    const param = { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} }
+    const node = { gain: param, connect: (to: unknown) => to, disconnect() {}, start: (...at: number[]) => started.push(at), stop() {} }
+    const context = { currentTime: 10, createBufferSource: () => ({ ...node }), createGain: () => ({ ...node }) }
+    const clock = new StageClock(context as unknown as AudioContext, { recordingInput: node } as unknown as NamSynth)
+    clock.start({ kind: 'performance', buffer: {} as AudioBuffer, zero: 3.1, leadIn: 2.6, ends: 60 }, lead)
+    const [at, from] = started[0]!
+    assert.ok(Math.abs(clock.time + lead) < 1e-9)
+    assert.ok(Math.abs((at! - 10 - lead) - (from! - 3.1)) < 1e-9, 'the buffer and the song keep the same time')
+    assert.ok(at! >= 10)
+  }
 })

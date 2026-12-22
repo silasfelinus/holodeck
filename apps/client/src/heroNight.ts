@@ -15,6 +15,7 @@ import type { FriendLine } from '../../../packages/hero/nam/line.ts'
 import { MOVEMENTS } from '../../../packages/hero/nam/night.ts'
 import type { BodyMove, NamPlace, NightResult, Pose } from '../../../packages/hero/nam/night.ts'
 import type { Lamp, SceneId } from '../../../packages/hero/nam/scenes.ts'
+import { NightOrchestra, soundFrom } from '../../../packages/hero/nam/recordings.ts'
 import { NightShow } from '../../../packages/hero/nam/show.ts'
 import type { PopTone, StrikeLook } from '../../../packages/hero/nam/show.ts'
 import { NamSynth } from '../../../packages/hero/nam/sound.ts'
@@ -48,6 +49,7 @@ const LEAD: Record<HeroLevel, number> = { easy: 2.6, medium: 2.3, hard: 2 }
 const POOL = 14
 const ROUNDS = 4
 const WARN = 1.6
+const SEATING = 9000
 const DISPLAY = 'Georgia, "Times New Roman", serif'
 const FLAT_KEYS: Record<string, BodyMove> = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'duck', ArrowDown: 'duck' }
 const FLAT_STRIKES: Record<string, number> = { KeyJ: 0, KeyK: 1, KeyL: 2, Space: 1 }
@@ -73,6 +75,9 @@ export class HeroNight {
   private readonly colors: Color3[]
   private synth: NamSynth | null = null
   private clock: StageClock | null = null
+  private orchestra: NightOrchestra | null = null
+  /** Set while the first recording is being unpacked; after this moment the synthesizer goes on instead. */
+  private seatedBy = 0
   private work: Iterator<number>[] = []
   private show: NightShow | null = null
   private waiting: { level: HeroLevel; gentle: boolean } | null = null
@@ -201,13 +206,25 @@ export class HeroNight {
     this.synth.setLevels(0.75, 1, 0.7)
     this.clock = new LightClock(context, this.synth)
     this.work = [this.world.prepare(), this.synth.prepareNight()]
+    const orchestra = this.orchestra = new NightOrchestra(context, soundFrom(['/kr-sound/share/', '/kr-sound/app/']))
+    this.seat()
+    void orchestra.gather(MOVEMENTS.map(movement => movement.id))
+  }
+  /** Unpacks the first recording. The curtain waits a little for it, and never for long. */
+  private seat() {
+    this.seatedBy = performance.now() + SEATING
+    const first = MOVEMENTS[0]!.id
+    this.orchestra!.keep([first])
+    void this.orchestra!.prepare(first).then(() => { this.seatedBy = 0 })
   }
   /** Gets the night ready while the player is still choosing. */
   prepare() { this.wake() }
   get preparing() { return this.work.length > 0 }
 
   start(level: HeroLevel, gentle: boolean) {
+    const again = !!this.synth
     this.wake()
+    if (again) this.seat()
     this.waiting = { level, gentle }
   }
   private raise() {
@@ -246,7 +263,14 @@ export class HeroNight {
       struck: (lane, look, glow) => this.struck(lane, look, glow),
       heard: scene => this.hooks.remember(scene),
       pop: (text, tone) => { this.pop = { text, tone, until: performance.now() + 700 } },
-      scene: movement => { this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200 } },
+      recorded: ({ id, song }) => this.orchestra!.take(id, song),
+      scene: movement => {
+        // One act in the ear and the next one ready: a headset has no room for all six.
+        const next = MOVEMENTS[MOVEMENTS.indexOf(movement) + 1]?.id
+        this.orchestra!.keep(next ? [movement.id, next] : [movement.id])
+        if (next) void this.orchestra!.prepare(next)
+        this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200 }
+      },
     }, level, MOVEMENTS, { gentle, heard: this.hooks.heard() })
   }
   private settle() {
@@ -390,7 +414,7 @@ export class HeroNight {
     // Work is shared out a few thousandths of a second at a time.
     const from = performance.now()
     while (this.work.length && performance.now() - from < 5) if (this.work[0]!.next().done) this.work.shift()
-    if (this.waiting && !this.work.length) this.raise()
+    if (this.waiting && !this.work.length && performance.now() >= this.seatedBy) this.raise()
     const { show } = this
     if (!show) return
     const now = performance.now()
