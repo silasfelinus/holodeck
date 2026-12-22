@@ -1217,13 +1217,15 @@ try {
   }
   await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Recent' && w.tiles.length === 3 && !w.docked })
   if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-recent.png') }) }
-  for (let presses = 0; (await wall()).library !== 'Photos'; presses++) {
-    assert.ok(presses < 8, 'Poster wall reaches Photos: ' + JSON.stringify(await wall()))
-    const before = (await wall()).library
-    await wallClick('next')
-    await xrPage.waitForFunction(was => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.library !== was, before)
-  }
-  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.tiles.length === 2 && w.art === 2 })
+  // Back to the front page, one large picture per category, and into Photos.
+  await wallClick('up')
+  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Library' && w.tiles.includes('Photos') })
+  if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-library.png') }) }
+  const front = await wall()
+  const [photosX, photosY] = front.spots[front.tiles.indexOf('Photos')].split(',').map(Number)
+  assert.ok(Number.isFinite(photosX) && Number.isFinite(photosY), 'The Photos category is in view: ' + JSON.stringify(front))
+  await xrPage.locator('#world').click({ position: { x: photosX, y: photosY } })
+  await xrPage.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Photos' && w.tiles.length === 2 && w.art === 2 })
   if (shots) { await xrPage.waitForTimeout(600); await xrPage.screenshot({ path: join(shots, 'poster-wall-photos.png') }) }
   await wallClick('tile0')
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true' &&
@@ -2109,6 +2111,37 @@ try {
       pads: Array.from(window.__holodeckTestSession.inputSources, source => [source.handedness, source.gamepad?.mapping, Array.from(source.gamepad?.axes ?? [])]) })), quest3Errors)
     assert.fail('The left thumbstick did not walk')
   }
+  const quest3Point = async target => {
+    await quest3Page.evaluate(async target => {
+      const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, d = document.querySelector('#world').dataset
+      const right = device.controllers.right
+      const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+      // Held out in front of the right shoulder. Exactly at the head, Babylon projects the hand to infinity and its pointer event throws.
+      const hand = [0.15, -0.25, 0.3]
+      // Babylon's left-handed scene to the emulator's right-handed space.
+      right.position.set(device.position.x + hand[0], device.position.y + hand[1], device.position.z - hand[2])
+      const x = target[0] - Number(d.xrPoseX) - hand[0], y = target[1] - Number(d.xrPoseY) - hand[1], z = target[2] - Number(d.xrPoseZ) - hand[2]
+      const yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z))
+      right.quaternion.set(Math.cos(yaw / 2) * Math.sin(pitch / 2), Math.sin(yaw / 2) * Math.cos(pitch / 2), -Math.sin(yaw / 2) * Math.sin(pitch / 2), Math.cos(yaw / 2) * Math.cos(pitch / 2))
+      await frames(3)
+      right.updateButtonValue('trigger', 1); await frames(3)
+      right.updateButtonValue('trigger', 0); await frames(3)
+    }, target)
+  }
+  // The library wall in the headset: stand in front of it, point at the first category and pull the trigger. It opens once, and only on the release.
+  const quest3Wall = () => quest3World.evaluate(canvas => JSON.parse(canvas.dataset.posterWall ?? 'null'))
+  await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Library' && w.tiles.length > 1 && w.first }, undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('No library wall in the headset: ' + JSON.stringify(await quest3Wall())))
+  const category = await quest3Wall()
+  await quest3Page.evaluate(([x, , z, facingX, facingZ]) => {
+    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
+    position.x += x + facingX * 2.6 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - (z + facingZ * 2.6)
+  }, category.first)
+  await quest3Page.waitForFunction(([x, , z]) => { const d = document.querySelector('#world').dataset; return Math.hypot(Number(d.xrPoseX) - x, Number(d.xrPoseZ) - z) < 3 }, category.first)
+  await quest3Point(category.first.slice(0, 3))
+  await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w && w.library !== 'Library' && w.up !== undefined }, undefined, { timeout: 15000 })
+    .catch(async () => assert.fail('The wall did not answer the trigger from ' + await quest3World.evaluate(canvas => [canvas.dataset.xrPoseX, canvas.dataset.xrPoseY, canvas.dataset.xrPoseZ].join()) + ': ' + JSON.stringify(await quest3Wall())))
+  console.log('PASS library wall in the headset opens a category from the trigger')
   // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
   const quest3Pose = async () => ['x', 'y', 'z'].map(axis => quest3World.getAttribute('data-xr-pose-' + axis)).reduce(async (all, value) => [...await all, Number(await value)], Promise.resolve([]))
   const quest3Click = id => quest3Page.locator(id).evaluate(button => button.click())
@@ -2140,23 +2173,6 @@ try {
   })
   assert.deepEqual(await quest3Pose(), still, 'with flight off the stick leaves the visitor where they are')
   // Point at a screen and pull the trigger: the tablet comes up on that screen's controls. The board answers one press once.
-  const quest3Point = async target => {
-    await quest3Page.evaluate(async target => {
-      const device = window.__holodeckTestDevice, session = window.__holodeckTestSession, d = document.querySelector('#world').dataset
-      const right = device.controllers.right
-      const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
-      // Held out in front of the right shoulder. Exactly at the head, Babylon projects the hand to infinity and its pointer event throws.
-      const hand = [0.15, -0.25, 0.3]
-      // Babylon's left-handed scene to the emulator's right-handed space.
-      right.position.set(device.position.x + hand[0], device.position.y + hand[1], device.position.z - hand[2])
-      const x = target[0] - Number(d.xrPoseX) - hand[0], y = target[1] - Number(d.xrPoseY) - hand[1], z = target[2] - Number(d.xrPoseZ) - hand[2]
-      const yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z))
-      right.quaternion.set(Math.cos(yaw / 2) * Math.sin(pitch / 2), Math.sin(yaw / 2) * Math.cos(pitch / 2), -Math.sin(yaw / 2) * Math.sin(pitch / 2), Math.cos(yaw / 2) * Math.cos(pitch / 2))
-      await frames(3)
-      right.updateButtonValue('trigger', 1); await frames(3)
-      right.updateButtonValue('trigger', 0); await frames(3)
-    }, target)
-  }
   const quest3Becomes = (name, value) => quest3Page.waitForFunction(([name, value]) => document.querySelector('#world')?.dataset[name] === value, [name, value], { timeout: 15000 })
     .catch(async () => assert.fail('Headset gallery: ' + name + ' is not ' + value + ', page errors ' + JSON.stringify(quest3Errors) + ', ' + JSON.stringify(await quest3Page.evaluate(() => ({ ...document.querySelector('#world').dataset })))))
   await quest3Point(galleryPoint([0, DREAM_EYE + 0.5, 7]))

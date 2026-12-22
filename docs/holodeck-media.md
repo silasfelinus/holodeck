@@ -210,7 +210,7 @@ If the media setup has no 3D assets library yet (the folder did not exist when
 `media-provision` ran), the tool creates the folder beside `kindrobots\images`,
 adds the library for the same users, and asks for `pm2 restart holodeck-room`.
 
-On the tablet: Library, All libraries, 3D assets, then the Eidoverse or Poly
+On the tablet: Library, 3D assets, then the Eidoverse or Poly
 Haven folder. Pressing a model shows its picture and details, and **Place in
 front of me** puts it on the floor ahead of you, for you alone, at real size.
 If the folder cannot be reached, the tool prints Windows' own reason; if the
@@ -308,13 +308,20 @@ every library. The tool refuses otherwise.
 - Without Radarr/Sonarr, video tiles are designed posters, not frames from the film.
 - Subtitles are sidecar files only (see below). Subtitles embedded inside an
   MKV are not read yet.
-- Every joined room has a **poster wall**: the same libraries on a 3.8 m
-  panel where the picture goes, ten posters a page. Point and pull the
-  trigger (or click on desktop) on a poster to open it, ◀ ▶ to change
-  library, **Up**, **Page** and **Stop** along the bottom. While something is
-  on the screen the wall moves to the right of it, turned toward the
-  entrance, and returns when playback stops. It opens things exactly as the
-  browser does, so who may see what is unchanged.
+- Every joined room has a **poster wall**: the same library on a 3.8 m
+  panel where the picture goes, as large pictures in one long gallery. In VR,
+  point and pull the trigger to open something; hold the trigger and pull to
+  move the pictures, let go while moving to flick them, or push that hand's
+  thumbstick (it does not teleport or walk while it points at the pictures).
+  The strip on the right jumps through a long list, by letter where it has
+  letters. On a desktop, click and use the mouse wheel. **‹ Back** goes up;
+  playback buttons appear along the foot while something plays.
+- **Big screen** on the tablet's Library page calls the wall to where you
+  stand, in any room, at eye height; **Put away** sends it back. It also goes
+  back when something opens on the screen or you walk away from it.
+  Otherwise, while something is on the screen, the wall moves to the right of
+  it, turned toward the entrance. It opens things exactly as the browser does,
+  so who may see what is unchanged.
 - Every joined room also has a **jukebox**, to the left of the entrance.
   Its display shows the track playing and has previous, play/pause, next and
   stop; **Browse music** opens your music library on the poster wall. Music
@@ -329,15 +336,18 @@ every library. The tool refuses otherwise.
   that provisioned library for your account. A source change does not
   start audio; press Shuffle to use it. These choices reset on leaving.
 - The browser is a page overlay on desktop. In VR, the creator tablet's
-  **Library** tab is the same browser: ◀ ▶ switch between Recent and your
-  libraries, a row opens a folder, photo (slideshow over its folder), film,
-  track or 3D model, **Up** goes to the parent folder, five rows a page, and
-  **Stop** ends private playback or removes the model. At a library's top
-  folder (and on Recent) the button reads **All libraries** and lists Recent
-  and every library shared with you, with what each holds, so you can pick a
-  kind of media; the poster wall's **Up** does the same. **Style ▸** beside
-  **Playback** opens the Looks page: visual look, equipment and media station. The Media tab's Cinema
-  and Slideshow pages still hold subtitles, fit, zoom and the interval.
+  **Library** tab is the same browser with the whole tablet face for pictures:
+  categories first, then posters four across or albums and assets three
+  across, scrolling the same three ways as the wall. Coming back up lands
+  where you left. A film, photo (slideshow over its folder) or track opens on
+  a press; a 3D model opens its details, with a large picture and **Place in
+  front of me**. **Playback ▸** leads to the player and the rest of the
+  tablet. The Media tab's Cinema and Slideshow pages still hold subtitles,
+  fit, zoom and the interval.
+- Only tiles in view are drawn. Pictures are decoded at the size they are
+  shown (256 to 512 px wide) and at most 56 MB of them are kept; the wall
+  slides five painted bands and repaints at most one a frame, and the tablet
+  redraws only while something on it changes.
 - In VR your hands are bright jointed gloves whose fingers follow the
   trigger (index) and grip (other fingers). A help card appears in front of
   you for 20 seconds on entering VR, with the controls, the room, whether each

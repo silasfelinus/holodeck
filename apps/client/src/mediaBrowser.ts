@@ -15,8 +15,8 @@ import type { JukeboxAction } from './jukeboxLayout'
 import { MatureMedia, PIN_KEYS, PIN_MIN, type MaturePinKey } from './matureMedia'
 import type { ModelViewer } from './modelViewer'
 import type { Vector3 } from '@babylonjs/core'
-import { LIBRARY_ROWS } from './toolkitState'
 import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTabletState } from './toolkitState'
+import { TileArt } from './libraryTileArt'
 import { LibraryFeed } from './libraryFeed'
 import type { FeedPage } from './libraryFeed'
 import { LibraryArt, artRef } from './libraryArt'
@@ -52,12 +52,10 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
-type Pager = { page: number; view?: View }
-type PagerAction = Exclude<LibraryTabletAction, `lib-row-${number}`> | number
-export type WallState = Omit<LibraryTabletState, 'rows'> & { rows: SurfaceRow[] }
 type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
 type View = { at: 'home' } | { at: 'recent' } | { at: 'category'; id: CategoryId } | LibraryView
 
+const NOTHING: TileSource = { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 
@@ -129,23 +127,22 @@ export class MediaBrowser {
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
-  private tabletPager: Pager = { page: 0 }
-  private wallPager: Pager = { page: 0 }
   private tabletTried = false
   private sourceCache?: { view: View; version: number; source: TileSource }
   private version = 0
-  private pictures: LibraryArt
+  private art: LibraryArt
+  /** The same pictures, decoded for the tablet and the wall. */
+  readonly pictures = new TileArt((row, wanted) => row.art ? this.art.load(row.art, wanted) : Promise.resolve(undefined))
   private page: LibraryPage
   // The 3D model chosen on the tablet.
-  private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef }
-  private drawing = new Set<string>()
+  private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow }
   private modelSpot?: () => Vector3 | undefined
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
-    this.pictures = new LibraryArt(() => panel.catalogAccess(), library => maturity.allows(library), (access, ref) =>
+    this.art = new LibraryArt(() => panel.catalogAccess(), library => maturity.allows(library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
-    this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.pictures)
+    this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
     this.pinButton.addEventListener('click', () => maturity.manage('flat'))
     this.pinDialog.addEventListener('cancel', event => { event.preventDefault(); maturity.cancel() })
@@ -335,7 +332,7 @@ export class MediaBrowser {
   /** The tiles of the view that is up, built once per change and shared by every surface. */
   tiles(): TileSource {
     const view = this.view
-    if (!view) return { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
+    if (!view) return NOTHING
     if (this.sourceCache?.view === view && this.sourceCache.version === this.version) return this.sourceCache.source
     const source = view.at === 'library' ? this.librarySource(view) : this.listSource(view)
     this.sourceCache = { view, version: this.version, source }
@@ -427,9 +424,10 @@ export class MediaBrowser {
     if (item.kind === 'model') {
       const ext = modelExtension(item.name)
       const label = tile.title ?? ((ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name)
-      return { key: item.id, label, detail: (ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes), kind: 'model', hue: posterHue(item.id), art,
+      const own: SurfaceRow = { key: item.id, label, detail: (ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes), kind: 'model', hue: posterHue(item.id), art,
         open: () => void this.showModel(library.id, item, label),
-        select: () => { this.chosen = { library: library.id, item, label, art, folder: view.trail.slice(1).map(crumb => crumb.name).join(' / '), status: '' } } }
+        select: () => { this.chosen = { library: library.id, item, label, art, tile: own, folder: view.trail.slice(1).map(crumb => crumb.name).join(' / '), status: '' } } }
+      return own
     }
     const kind = item.kind
     const title = kind === 'video' ? videoTitle(item.name, item.video) : kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
@@ -497,37 +495,26 @@ export class MediaBrowser {
     return shelf && shelf.libraries.length > 1 ? () => this.openCategory(shelf.id) : home
   }
 
-  // The creator tablet drives this same browser in VR.
+  // The tablet and the wall show this same browser in VR.
   tabletSnapshot(): LibraryTabletState {
-    const state = this.surfaceSnapshot(this.tabletPager, LIBRARY_ROWS)
     if (this.chosen && !this.maturity.allows(this.chosen.library)) this.chosen = undefined
-    const rows = state.rows.map(({ label, detail, kind, art, picture }) => {
-      const url = picture ?? (art && this.pictures.peek(art))
-      if (art && !url) void this.pictures.load(art)
-      return url ? { label, detail, kind, picture: url } : { label, detail, kind }
-    })
-    return { ...state, rows, model: this.modelDetail() }
+    return { ...this.wallSnapshot(), model: this.modelDetail(), pin: this.maturity.view('tablet') }
   }
 
   /** The tablet's details page for the chosen model: its picture, facts and whether it stands in the room now. */
   private modelDetail(): LibraryModelDetail | undefined {
     const chosen = this.chosen
     if (!chosen) return undefined
-    const { item, art } = chosen
+    const { item, art, tile } = chosen
     const ext = modelExtension(item.name)
     const open = this.models?.shown
     const shown = open && open.source.item === item.id ? open : undefined
-    const picture = art && this.pictures.peek(art)
-    if (art && !picture && !this.drawing.has(art.key) && !this.pictures.missing(art)) {
-      this.drawing.add(art.key)
-      void this.pictures.load(art).finally(() => this.drawing.delete(art.key))
-    }
     const lines = [(ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes)]
     if (chosen.folder) lines.push('In ' + chosen.folder)
     if (shown) lines.push(shown.triangles.toLocaleString('en-US') + ' triangles · ' + shown.size.map(n => n.toFixed(n < 10 ? 2 : 1)).join(' × ') + ' m' +
       (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
     else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
-    return { label: chosen.label, lines, picture, drawing: !picture && !!art && this.drawing.has(art.key), shown: !!shown, status: chosen.status }
+    return { label: chosen.label, lines, tile, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status }
   }
 
   /** Put the chosen model on the floor in front of the viewer (or move it there again). */
@@ -552,16 +539,8 @@ export class MediaBrowser {
       if (models && chosen && models.shown?.source.item === chosen.item.id) { models.close(); chosen.status = 'Removed.'; this.renderNow() }
       return
     }
-    const remove = /^lib-remove-([0-4])$/.exec(action)
-    if (remove) { this.tiles().at(this.tabletPager.page * LIBRARY_ROWS + Number(remove[1]))?.remove?.(); return }
-    this.surfaceActivate(this.tabletPager, LIBRARY_ROWS, action.startsWith('lib-row-') ? Number(action.slice(8)) : action as PagerAction)
+    this.wallActivate(action)
   }
-
-  /** The in-room poster wall: the same browser, `size` tiles a page, with poster art. */
-  wallSnapshot(size: number): WallState { return this.surfaceSnapshot(this.wallPager, size) }
-  wallActivate(action: PagerAction, size: number) { this.surfaceActivate(this.wallPager, size, action) }
-  /** A tile's picture for a surface that draws it itself. */
-  artFor(row: SurfaceRow, wanted?: () => boolean) { return row.art ? this.pictures.load(row.art, wanted) : Promise.resolve(row.picture) }
 
   /** The names a surface shows above the tiles: where you are, and the way there. */
   private heading() {
@@ -572,38 +551,28 @@ export class MediaBrowser {
     return { title: view.library.label, path: view.query ? '“' + view.query + '”' : view.trail.slice(1).map(crumb => crumb.name).join(' / ') }
   }
 
-  private surfaceSnapshot(pager: Pager, size: number): WallState {
+  /** What is around the tiles on a surface: where you are, and what plays. */
+  wallSnapshot(): LibraryTabletState {
     const available = !this.launcher.disabled
     if (available && !this.catalog.length && !this.view && !this.tabletTried) { this.tabletTried = true; void this.loadLibraries() }
-    if (this.view !== pager.view) { pager.view = this.view; pager.page = 0 }
-    const source = this.tiles()
-    const total = available ? source.total : 0
-    const pages = Math.max(1, Math.ceil(total / size))
-    pager.page = Math.min(pager.page, pages - 1)
-    const from = pager.page * size, to = Math.min(total, from + size) - 1
-    source.want(from, to + size)
-    const rows: SurfaceRow[] = []
-    for (let at = from; at <= to; at++) rows.push(source.at(at) ?? { key: 'wait:' + at, label: '…', detail: '', kind: 'folder', hue: 210, open: () => {} })
     const { title, path } = this.heading()
     const model = this.models?.shown
-    const transport = this.transportState()
     const playing = !this.now.hidden ? [this.nowTitle.textContent, this.nowDetail.textContent].filter(Boolean).join(' · ') : ''
+    const status = this.status.textContent ?? ''
     return {
-      available,
-      library: available ? title : 'Join a private room',
-      path: path + (pages > 1 ? (path ? ' · ' : '') + 'page ' + (pager.page + 1) + ' of ' + pages : ''),
-      status: this.status.textContent ?? '', rows,
-      page: pager.page, pages, up: available && !!this.up(), top: this.view?.at !== 'library' || this.view.trail.length < 2, libraries: this.libraries.length,
+      available, library: available ? title : 'Join a private room', path, status,
+      // Something went wrong or is on its way: worth more than where you are.
+      notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
+      up: available && !!this.up(), libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
-      transport, shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
+      transport: this.transportState(), shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
       shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
-      removable: available && this.view?.at === 'recent',
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
-      pinLocked: this.maturity.locked, pin: this.maturity.view('tablet'),
+      pinLocked: this.maturity.locked,
     }
   }
 
-  /** The front page's stops in order, for the arrows that step from one shelf to the next. */
+  /** The front page's stops in order, for the tabs. */
   private stops(): { id: string; label: string; open: () => void }[] {
     return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
       { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }) } },
@@ -611,18 +580,12 @@ export class MediaBrowser {
   }
   private stopNow() { const view = this.view; return !view ? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at }
 
-  private surfaceActivate(pager: Pager, size: number, action: PagerAction) {
+  wallActivate(action: LibraryTabletAction) {
     if (this.launcher.disabled) return
-    if (typeof action === 'string' && action.startsWith('lib-pin-key-')) { void this.maturity.key('tablet', action.slice(12) as MaturePinKey); return }
-    if (action === 'lib-mature') { if (this.hasMatureMedia) this.maturity.toggle('tablet'); return }
-    if (action === 'lib-pin') { if (this.hasMatureMedia) this.maturity.manage('tablet'); return }
-    if (action === 'lib-library-prev' || action === 'lib-library-next') {
-      const stops = this.stops()
-      const at = Math.max(0, stops.findIndex(stop => stop.id === this.stopNow()))
-      stops[(at + (action === 'lib-library-next' ? 1 : stops.length - 1)) % stops.length]?.open()
-    } else if (action === 'lib-up') this.up()?.()
-    else if (action === 'lib-page-prev') pager.page = Math.max(0, pager.page - 1)
-    else if (action === 'lib-page-next') pager.page++
+    if (action.startsWith('lib-pin-key-')) { void this.maturity.key('tablet', action.slice(12) as MaturePinKey); return }
+    if (action === 'lib-mature') { if (this.hasMatureMedia) this.maturity.toggle('tablet') }
+    else if (action === 'lib-pin') { if (this.hasMatureMedia) this.maturity.manage('tablet') }
+    else if (action === 'lib-up') this.up()?.()
     else if (action === 'lib-stop') this.stopPlaying()
     else if (action === 'lib-previous') this.transport('previous')
     else if (action === 'lib-toggle') this.transport('toggle')
@@ -630,11 +593,6 @@ export class MediaBrowser {
     else if (action === 'lib-shuffle') void this.shufflePlay()
     else if (action === 'lib-shuffle-source') this.toggleShuffleSource()
     else if (action === 'lib-shuffle-continue') this.toggleShuffleContinue()
-    else if (typeof action === 'number') {
-      const row = this.tiles().at(pager.page * size + action)
-      if (pager === this.tabletPager && row?.select) row.select()
-      else row?.open()
-    }
   }
 
   /** The in-room jukebox: what music is playing and its transport. */
@@ -970,7 +928,7 @@ export class MediaBrowser {
   }
 
   private forgetPictures() {
-    this.pictures.clear(); this.covers.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
+    this.art.clear(); this.pictures.clear(); this.covers.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
   }
 }
 

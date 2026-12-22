@@ -29,9 +29,10 @@ test('pointer mapping: a point on the picture is a fraction of the monitor from 
   for (const [u, v] of [[0, 0], [1, 1], [0.5, 0.5], [2, -2]] as const) parseDesktopCommand({ type: 'move', ...desktopPoint(u, v)! })
 })
 
-test('tablet: a Desktop button on every page, and a page of controls that do not overlap', () => {
+test('tablet: a Desktop button on every page with a header, and a page of controls that do not overlap', () => {
   const entry = [DESKTOP_TABLET_ENTRY.x + 5, DESKTOP_TABLET_ENTRY.y + 5] as const
-  for (const page of ['comfort', 'library', 'media', 'looks', 'objects', 'desktop'] as const) assert.equal(tabletActionAt(page, ...entry), 'desktop')
+  // The Library's pictures have the whole face; its Playback button leads back to these pages.
+  for (const page of ['comfort', 'library-player', 'media', 'looks', 'objects', 'desktop'] as const) assert.equal(tabletActionAt(page, ...entry), 'desktop')
   assert.equal(tabletActionAt('desktop', 40, 100), 'library-player', 'the tab bar still works from the desktop page')
   for (const [action, rect] of Object.entries(DESKTOP_TABLET_BUTTONS)) {
     assert.equal(tabletActionAt('desktop', rect.x + 1, rect.y + 1), action)

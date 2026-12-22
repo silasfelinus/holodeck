@@ -3,6 +3,8 @@ import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-
 import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
+import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
+import type { TileArt } from './libraryTileArt.ts'
 import { DESKTOP_TABLET_ENTRY, desktopTabletActionAt } from './desktopLayout.ts'
 import { STEAM_TABLET_ENTRY, steamTabletActionAt } from './steamLayout.ts'
 import { VAULT_TABLET_ENTRY, vaultTabletActionAt } from './vaultLayout.ts'
@@ -67,32 +69,26 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
     action === 'playlist-next' || action === 'playlist-refresh' || action === 'playlist-load' ||
     action === 'playlist-replace' || action === 'playlist-name' || action === 'music-search-start'
 }
-// The Holodeck Media library on the tablet: the same folders, photos, films,
-// tracks and 3D models as the desktop browser, five rows at a time.
-export const LIBRARY_ROWS = 5
-export const LIBRARY_REMOVE = { x: 676, width: 60 } as const
-export type LibraryTabletAction = 'lib-library-prev' | 'lib-library-next' | 'lib-up' | 'lib-page-prev' | 'lib-page-next' |
-  TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` | 'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-row-0' | 'lib-row-1' | 'lib-row-2' | 'lib-row-3' | 'lib-row-4'
-  | 'lib-remove-0' | 'lib-remove-1' | 'lib-remove-2' | 'lib-remove-3' | 'lib-remove-4'
-  | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back'
-/** `picture` is an object URL once this row's picture has been loaded. */
+// The Holodeck Media library on the tablet: the same libraries as the desktop
+// browser, as pictures (libraryTablet.ts). These are the presses beside them.
+export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
+  'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
-export type LibraryModelDetail = { label: string; lines: string[]; picture?: string; drawing: boolean; shown: boolean; status: string }
-// The model details page's picture square and its three buttons.
-export const LIBRARY_MODEL = { picture: { x: 32, y: 244, size: 200 }, back: { x: 32, y: 456, width: 164, height: 44 },
-  place: { x: 212, y: 456, width: 344, height: 44 }, remove: { x: 572, y: 456, width: 164, height: 44 } } as const
+export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string }
 export type LibraryTabletState = {
-  available: boolean; library: string; path: string; status: string; rows: LibraryRow[]
-  page: number; pages: number; up: boolean; top?: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean; shuffleLabel?: string
+  available: boolean; library: string; path: string; status: string; notice?: string
+  up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean; shuffleLabel?: string
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
-  removable?: boolean; room?: boolean; roomHost?: boolean
+  room?: boolean; roomHost?: boolean
   model?: LibraryModelDetail
   shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
-export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void }
+export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void
+  /** The tiles of the view that is open, and their pictures. */
+  tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(library-prev|library-next|up|page-prev|page-next|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|(?:row|remove)-[0-4]|model-(?:place|remove|back))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|back))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -229,39 +225,17 @@ export type VaultTabletControls = {
 export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | Exclude<TabletPage, 'gallery-tablet'> | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, removableRecent = false, modelDetail = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
-  // The gallery's pages have the whole face and do their own hit testing.
-  if (page === 'gallery-tablet') return null
+  // The gallery's pages and the library have the whole face and do their own hit testing.
+  if (page === 'gallery-tablet' || page === 'library') return null
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
   for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
   if (page === 'desktop-keys') return null
-  if (page === 'library' && modelDetail) {
-    const { back, place, remove } = LIBRARY_MODEL
-    if (inside(196, 160, 180, 42)) return 'library-player'
-    if (inside(392, 160, 180, 42)) return 'looks'
-    if (inside(back.x, back.y, back.width, back.height)) return 'lib-model-back'
-    if (inside(place.x, place.y, place.width, place.height)) return 'lib-model-place'
-    if (inside(remove.x, remove.y, remove.width, remove.height)) return 'lib-model-remove'
-    return null
-  }
-  if (page === 'library') {
-    if (inside(32, 158, 150, 50)) return 'lib-library-prev'
-    if (inside(586, 158, 150, 50)) return 'lib-library-next'
-    if (inside(196, 160, 180, 42)) return 'library-player'
-    if (inside(392, 160, 180, 42)) return 'looks'
-    for (let row = 0; row < LIBRARY_ROWS; row++) if (inside(32, 244 + row * 42, 704, 38))
-      return ((removableRecent && x >= LIBRARY_REMOVE.x ? 'lib-remove-' : 'lib-row-') + row) as LibraryTabletAction
-    if (inside(32, 456, 164, 44)) return 'lib-up'
-    if (inside(212, 456, 164, 44)) return 'lib-page-prev'
-    if (inside(392, 456, 164, 44)) return 'lib-page-next'
-    if (inside(572, 456, 164, 44)) return 'lib-stop'
-    return null
-  }
   if (page === 'library-player') {
     if (inside(32, 155, 344, 44)) return 'lib-mature'
     if (inside(392, 155, 344, 44)) return 'lib-pin'

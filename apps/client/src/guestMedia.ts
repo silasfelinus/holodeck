@@ -1,5 +1,8 @@
 import { nextClassic, parseGuestManifest, type GuestRow } from '../../../packages/media-catalog/guest-media'
-import { LIBRARY_ROWS, type LibraryTabletAction, type LibraryTabletState } from './toolkitState'
+import type { LibraryTabletAction, LibraryTabletState } from './toolkitState'
+import type { SurfaceRow, TileSource } from './mediaBrowser'
+import { TileArt } from './libraryTileArt'
+import { posterHue } from './mediaLibrary'
 import type { CinemaFrame } from './cinemaScreen'
 
 const el = <T extends HTMLElement>(id: string) => document.querySelector<T>('#guest-media-' + id)!
@@ -24,8 +27,9 @@ export class GuestMedia {
   private current?: GuestRow
   private lastClassic?: string
   private page = 0
-  private tabletPage = 0
-  private tabletShelf = 0
+  private tabletShelf?: string
+  private tabletTiles?: { entries: GuestRow[]; shelf?: string; source: TileSource }
+  readonly pictures = new TileArt(() => Promise.resolve(undefined))
   private loading?: Promise<void>
   private tried = false
   private message = ''
@@ -143,32 +147,37 @@ export class GuestMedia {
   }
   tabletSnapshot(): LibraryTabletState {
     if (!this.tried) void this.load()
-    const shelves = this.shelfNames
-    const shelf = this.tabletShelf > 0 ? shelves[this.tabletShelf - 1] : undefined
-    const rows = this.list(shelf)
-    const pages = Math.max(1, Math.ceil(rows.length / LIBRARY_ROWS))
     const movie = this.current?.play === 'classic'
     const duration = movie && Number.isFinite(this.film.duration) ? this.film.duration : 0
-    const page = this.tabletPage = Math.min(this.tabletPage, pages - 1)
     return {
-      available: true, library: shelf ?? 'Guest catalog', path: pages > 1 ? `Page ${page + 1} of ${pages}` : 'Public shelves',
-      status: this.message || 'Browse only · public art and Classic Shuffle can play',
-      rows: rows.slice(page * LIBRARY_ROWS, (page + 1) * LIBRARY_ROWS).map(row => ({
-        label: row.title, kind: row.kind, detail: row.play === 'art' ? 'View art' : row.play === 'classic' ? 'Shuffle' : 'Browse only',
-      })),
-      page, pages, up: this.tabletShelf > 0, top: true, libraries: shelves.length, playing: this.current?.title ?? '',
+      available: true, library: this.tabletShelf ?? 'Guest catalog', path: this.message ? '' : 'Public shelves',
+      status: this.message || 'Browse only · public art and Classic Shuffle can play', notice: this.message,
+      up: this.tabletShelf !== undefined, libraries: this.shelfNames.length, playing: this.current?.title ?? '',
       transport: movie ? { kind: 'video', running: !this.film.paused, previous: !!duration, next: !!duration, toggle: true,
         position: Math.floor(this.film.currentTime), duration } : undefined,
       shuffle: this.entries.some(row => row.play === 'classic'), shuffleLabel: 'Classic Shuffle',
     }
   }
+  /** The shelves, then what stands on the one that is open. */
+  tiles(): TileSource {
+    const { entries, tabletShelf: shelf } = this
+    if (this.tabletTiles?.entries === entries && this.tabletTiles.shelf === shelf) return this.tabletTiles.source
+    const picture = (row: GuestRow | undefined) => row && '/guest-media/files/' + row.id
+    const rows: SurfaceRow[] = shelf === undefined && this.shelfNames.length > 1
+      ? this.shelfNames.map(name => {
+        const own = this.list(name)
+        return { key: 'shelf:' + name, label: name, detail: own.length + (own.length === 1 ? ' title' : ' titles'), kind: 'folder', hue: posterHue(name),
+          picture: picture(own.find(row => row.play === 'art')), open: () => { this.tabletShelf = name } }
+      })
+      : this.list(shelf).map(row => ({ key: row.id, label: row.title, detail: row.play === 'art' ? 'View art' : row.play === 'classic' ? 'Classic Shuffle' : 'Browse only', kind: row.kind, hue: posterHue(row.id),
+        picture: row.play === 'art' ? picture(row) : undefined, open: () => { if (row.play === 'art') this.play(row) } }))
+    const source: TileSource = { key: 'guest:' + (shelf ?? ''), total: rows.length, shape: shelf === undefined ? 'wide' : 'square', layout: shelf === undefined ? 'home' : 'grid',
+      letters: [], at: index => rows[index], want: () => {} }
+    this.tabletTiles = { entries, shelf, source }
+    return source
+  }
   tabletActivate(action: LibraryTabletAction) {
-    const shelves = this.shelfNames
-    if (action === 'lib-library-prev' || action === 'lib-library-next') {
-      this.tabletShelf = (this.tabletShelf + (action === 'lib-library-prev' ? shelves.length : 1)) % (shelves.length + 1); this.tabletPage = 0
-    } else if (action === 'lib-up') { this.tabletShelf = this.tabletPage = 0 }
-    else if (action === 'lib-page-prev') this.tabletPage = Math.max(0, this.tabletPage - 1)
-    else if (action === 'lib-page-next') this.tabletPage++
+    if (action === 'lib-up') this.tabletShelf = undefined
     else if (action === 'lib-shuffle') this.shuffleClassic()
     else if (action === 'lib-stop') this.stop()
     else if (action === 'lib-toggle' && this.current?.play === 'classic') {
@@ -177,9 +186,6 @@ export class GuestMedia {
     } else if (action === 'lib-previous' || action === 'lib-next') {
       if (this.current?.play === 'classic' && Number.isFinite(this.film.duration))
         this.film.currentTime = Math.max(0, Math.min(this.film.duration, this.film.currentTime + (action === 'lib-next' ? 15 : -15)))
-    } else if (action.startsWith('lib-row-')) {
-      const row = this.list(this.tabletShelf > 0 ? shelves[this.tabletShelf - 1] : undefined)[this.tabletPage * LIBRARY_ROWS + Number(action.slice(8))]
-      if (row?.play === 'art') this.play(row)
     }
   }
   seekFraction(fraction: number) {

@@ -25,8 +25,10 @@ import {
   Matrix,
   WebXRState,
 } from '@babylonjs/core'
-import type { Ray, Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH, LIBRARY_REMOVE, LIBRARY_MODEL } from './toolkitState'
+import { Ray } from '@babylonjs/core'
+import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
+import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { LibraryTablet } from './libraryTablet'
 import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
@@ -54,6 +56,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let media: MediaTabletControls | undefined
   let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
+  const shelf = new LibraryTablet()
+  // The poster wall as this person's own big screen (posterWall.ts).
+  let wall: { state(): 'none' | 'call' | 'away'; toggle(): void } | undefined
   let canReturn = () => false
   let returnToHolodeck = () => {}
   let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
@@ -289,28 +294,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     let drawnSorter = false
     let lastMusicState = ''
     let lastLibraryState = ''
-    // Library pictures (photo thumbnails, posters, 3D model pictures) as loaded
-    // images; a finished load redraws the page once. A few dozen at most.
-    const libraryPictures = new Map<string, HTMLImageElement | 'failed'>()
-    const libraryPicture = (url: string | undefined) => {
-      if (!url) return undefined
-      const known = libraryPictures.get(url)
-      if (known) return known === 'failed' ? undefined : known.complete && known.naturalWidth ? known : undefined
-      if (libraryPictures.size > 60) libraryPictures.delete(libraryPictures.keys().next().value!)
-      const image = new Image()
-      image.decoding = 'async'
-      image.onload = () => { lastLibraryState = '' }
-      image.onerror = () => { libraryPictures.set(url, 'failed') }
-      image.src = url
-      libraryPictures.set(url, image)
-      return undefined
-    }
-    const fitPicture = (image: HTMLImageElement, x: number, y: number, size: number) => {
-      const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight)
-      const w = image.naturalWidth * scale, h = image.naturalHeight * scale
-      context.drawImage(image, x + (size - w) / 2, y + (size - h) / 2, w, h)
-    }
     let lastReturn = false
+    let drawnWall = 'none'
+    // The hand pulling the library's pictures along, from trigger down to trigger up.
+    let pulling: WebXRInputSource | undefined
+    const pullRay = new Ray(Vector3.Zero(), Vector3.Forward(), 5)
+    /** Where a controller points on the tablet's screen, in texture pixels. */
+    const screenPoint = (controller: WebXRInputSource) => {
+      if (controller === holder || !root.isEnabled()) return undefined
+      controller.getWorldPointerRayToRef(pullRay)
+      pullRay.length = 5
+      const uv = pullRay.intersectsMesh(screen).getTextureCoordinates()
+      return uv ? { x: uv.x * 768, y: (1 - uv.y) * 512 } : undefined
+    }
     let lastSkyState = ''
     let libraryCheck = 0
     let lastDesktopState = ''
@@ -482,6 +478,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         texture.update()
         return
       }
+      // So does the library: pictures from edge to edge.
+      if (state.page === 'library') {
+        lastReturn = canReturn()
+        shelf.draw(context as unknown as CanvasRenderingContext2D, { returning: lastReturn, live: mic === 'live', screen: wall?.state() ?? 'none' }, performance.now())
+        drawnWall = wall?.state() ?? 'none'
+        const { surface } = shelf
+        canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at) })
+        texture.update()
+        return
+      }
       if (drawnGallery) button('Gallery ▸', GALLERY_HEADER.x, GALLERY_HEADER.y, GALLERY_HEADER.width, GALLERY_HEADER.height)
       else {
         context.fillStyle = '#65e6cf'
@@ -547,81 +553,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Backspace', 208, 422, 168, 50, false, disabled)
         button('Clear', 384, 422, 168, 50, false, disabled)
         button('Show', 560, 422, 176, 50, false, disabled)
-      } else if (state.page === 'library') {
-        const lib = library?.tabletSnapshot()
-        lastLibraryState = JSON.stringify(lib ?? null)
-        button('◀', 32, 158, 150, 50, false, !lib?.available || !lib.libraries)
-        button('▶', 586, 158, 150, 50, false, !lib?.available || !lib.libraries)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 28px sans-serif'
-        const heading = lib?.library ?? 'Join a private room'
-        button(lib?.playing ? 'Now playing ▸' : 'Playback', 196, 160, 180, 42, false, !lib?.available)
-        button('Style ▸', 392, 160, 180, 42)
-        context.font = '21px sans-serif'
-        context.fillText(heading, 32, 231, 250)
-        context.fillStyle = '#a6c5d8'
-        context.font = '21px sans-serif'
-        context.fillText(lib?.path || lib?.status || '', 294, 231, 442)
-        const glyph = { folder: '▸', image: '▢', video: '▶', audio: '♪', model: '◆' } as const
-        const model = lib?.model
-        if (model) {
-          // A chosen 3D model: its picture, what it is, and where to put it.
-          const { picture: box, back, place, remove } = LIBRARY_MODEL
-          context.fillStyle = '#1c3a4a'
-          context.fillRect(box.x, box.y, box.size, box.size)
-          const image = libraryPicture(model.picture)
-          if (image) fitPicture(image, box.x, box.y, box.size)
-          else {
-            context.fillStyle = '#a6c5d8'
-            context.font = '21px sans-serif'
-            context.fillText(model.drawing ? 'Drawing picture…' : model.picture ? 'Loading picture…' : 'No picture yet', box.x + 14, box.y + box.size / 2 + 7, box.size - 28)
-          }
-          context.fillStyle = '#ffffff'
-          context.font = 'bold 27px sans-serif'
-          context.fillText(model.label, 252, 276, 484)
-          context.fillStyle = '#a6c5d8'
-          context.font = '21px sans-serif'
-          model.lines.forEach((line, index) => context.fillText(line, 252, 312 + index * 30, 484))
-          context.fillStyle = '#ffd287'
-          context.fillText(model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), 252, 312 + model.lines.length * 30 + 12, 484)
-          context.font = '25px sans-serif'
-          button('Back', back.x, back.y, back.width, back.height)
-          button(model.shown ? 'Move in front of me' : 'Place in front of me', place.x, place.y, place.width, place.height, true)
-          button('Remove', remove.x, remove.y, remove.width, remove.height, false, !model.shown)
-        }
-        ;(model ? [] : lib?.rows ?? []).forEach((row, index) => {
-          const y = 244 + index * 42
-          context.fillStyle = row.kind === 'folder' ? '#24485b' : '#28566a'
-          context.fillRect(32, y, 704, 38)
-          context.fillStyle = '#ffffff'
-          context.font = 'bold 25px sans-serif'
-          const thumb = libraryPicture(row.picture)
-          if (thumb) fitPicture(thumb, 36, y + 2, 34)
-          context.fillText((thumb ? '' : glyph[row.kind] + '  ') + row.label, thumb ? 80 : 46, y + 28, (lib?.removable ? 470 : 540) - (thumb ? 34 : 0))
-          context.fillStyle = '#a6c5d8'
-          context.font = '19px sans-serif'
-          const edge = lib?.removable ? LIBRARY_REMOVE.x - 10 : 726
-          context.fillText(row.detail, edge - Math.min(140, context.measureText(row.detail).width), y + 26, 140)
-          if (lib?.removable) {
-            context.fillStyle = '#1c3a4a'
-            context.fillRect(LIBRARY_REMOVE.x, y, LIBRARY_REMOVE.width, 38)
-            context.fillStyle = '#ffd287'
-            context.font = 'bold 24px sans-serif'
-            context.fillText('×', LIBRARY_REMOVE.x + 21, y + 28)
-          }
-        })
-        if (lib?.available && !lib.rows.length && !model) {
-          context.fillStyle = '#a6c5d8'
-          context.font = '23px sans-serif'
-          context.fillText(lib.status || 'Nothing here yet', 32, 290, 704)
-        }
-        context.font = '25px sans-serif'
-        if (!model) {
-          button(lib?.top ? 'All libraries' : 'Up', 32, 456, 164, 44, false, !lib?.up)
-          button('◀ Page', 212, 456, 164, 44, false, !lib || lib.page < 1)
-          button('Page ▶', 392, 456, 164, 44, false, !lib || lib.page >= lib.pages - 1)
-          button('Stop', 572, 456, 164, 44, false, !lib?.playing)
-        }
       } else if (state.page === 'library-player') {
         const lib = library?.tabletSnapshot()
         const playing = lib?.transport
@@ -1158,8 +1089,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       if (lastReturn !== canReturn() && state.page !== 'desktop-keys' &&
           (state.page !== 'library-player' || !library?.tabletSnapshot().pin)) draw()
-      // The library listing can be long; compare it a few times a second, not every frame.
-      if ((state.page === 'library' || state.page === 'library-player') && performance.now() - libraryCheck > 250) {
+      if (state.page === 'library') {
+        const now = performance.now()
+        if (pulling) {
+          const at = screenPoint(pulling)
+          if (at) shelf.move(at.x, at.y, now)
+        } else {
+          let at: ReturnType<typeof screenPoint>
+          for (const input of xr.input.controllers) if (!at && input.inputSource.targetRayMode === 'tracked-pointer') at = screenPoint(input)
+          shelf.point(at?.x, at?.y)
+        }
+        if (shelf.update(now) || drawnWall !== (wall?.state() ?? 'none')) draw()
+      } else if (pulling) { pulling = undefined; shelf.cancel() }
+      // Playback: compare a few times a second, not every frame.
+      if (state.page === 'library-player' && performance.now() - libraryCheck > 250) {
         libraryCheck = performance.now()
         if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
       }
@@ -1168,6 +1111,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
+      if (controller === pulling) { pulling = undefined; shelf.cancel() }
       if (controller === holder || controller.inputSource.handedness === (heldHand ?? state.hand)) stow()
     })
     const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
@@ -1207,8 +1151,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
       session.addEventListener('squeezestart', squeeze)
+      // The trigger going down takes hold of the pictures; its release is the select below.
+      const take = (event: XRInputSourceEvent) => {
+        if (state.page !== 'library' || state.equipped !== 'tablet' || pulling || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
+        const at = controller && screenPoint(controller)
+        if (!controller || !at) return
+        shelf.press(at.x, at.y, performance.now())
+        if (shelf.surface.held) pulling = controller
+      }
+      // A release that never became a select (a lost controller, say) lets go without opening anything.
+      const drop = (event: XRInputSourceEvent) => { if (pulling?.inputSource === event.inputSource) { pulling = undefined; shelf.cancel() } }
+      session.addEventListener('selectstart', take)
+      session.addEventListener('selectend', drop)
       session.addEventListener('end', () => {
         session.removeEventListener('squeezestart', squeeze)
+        session.removeEventListener('selectstart', take)
+        session.removeEventListener('selectend', drop)
         stow()
       }, { once: true })
     })
@@ -1254,7 +1213,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
+      /** The library page under this controller, for its thumbstick to scroll. */
+      libraryUnder(controller: WebXRInputSource) {
+        return state.page === 'library' && state.equipped === 'tablet' && shelf.surface.scroll.limit > 0 && (pulling === controller || screenPoint(controller)) ? shelf : undefined
+      },
       select(controller: WebXRInputSource, ray: Ray) {
+        if (pulling === controller) {
+          // The end of a pull may point anywhere, and still belongs to the tablet.
+          pulling = undefined
+          const at = screenPoint(controller)
+          if (shelf.release(at?.x ?? -1, at?.y ?? -1, performance.now(), canReturn()) === 'pressed') void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          draw()
+          return true
+        }
         if (!holder || !root.isEnabled() || controller === holder) return false
         const hit = scene.pickWithRay(ray, mesh => mesh === screen)
         if (!hit?.hit) return false
@@ -1279,6 +1250,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const { x: left, y: top, width, height } = GALLERY_EXIT
           if (x >= left && x < left + width && y >= top && y < top + height) state.page = 'library-player'
           else if (gallery?.controls.press(x, y)) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
+          sync()
+          return true
+        }
+        if (state.page === 'library') {
+          const now = performance.now()
+          shelf.press(x, y, now)
+          const pressed = shelf.release(x, y, now, canReturn())
+          if (pressed === 'return') { returnToHolodeck(); state.page = 'library-player' }
+          else if (pressed === 'playback') state.page = 'library-player'
+          else if (pressed === 'screen') wall?.toggle()
+          if (pressed) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
           sync()
           return true
         }
@@ -1309,7 +1291,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), state.page === 'library' && library?.tabletSnapshot().removable === true, state.page === 'library' && !!library?.tabletSnapshot().model) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
         if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
         } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
@@ -1447,7 +1429,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && state.equipped === 'tablet') updateXR()
       })
     },
-    connectLibrary(controls: LibraryTabletControls) { library = controls; sync() },
+    connectLibrary(controls: LibraryTabletControls) { library = controls; shelf.connect(controls); sync() },
+    connectWall(controls: NonNullable<typeof wall>) { wall = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
     showLibrary() { state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },

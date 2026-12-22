@@ -110,7 +110,7 @@ pm2 restart holodeck-room
 The restart is needed only the first time (when it says it added the library).
 After that the `holodeck-import` watcher refreshes the library by itself after
 every pack it converts, and the room service re-reads a library this size
-within a minute. On the tablet: **Library > All libraries > 3D assets · Unreal
+within a minute. On the tablet: **Library > 3D assets > Unreal
 vault**, one folder per pack. This is single-viewer playback, like the other
 media libraries; placing a model in a room still goes through the reviewed
 catalogue.
