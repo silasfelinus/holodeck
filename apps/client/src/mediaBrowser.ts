@@ -27,7 +27,7 @@ import { LibraryPage, node } from './libraryPage'
 import type { TileShape } from './libraryGrid'
 import { categoriesOf } from './libraryCategories'
 import type { CategoryShelf } from './libraryCategories'
-import type { GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
+import type { ComicMetadata, GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
 import type { CategoryId } from '../../../packages/media-catalog/category'
 
@@ -44,7 +44,7 @@ type Music = { title?: string; artist?: string; album?: string }
 const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB'
 
 // `picture`: the picture saved beside an item (see attachModelPictures in the catalog).
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; metadata?: Music; picture?: string }
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; video?: Video; comic?: ComicMetadata; metadata?: Music; picture?: string }
 type Crumb = { id: string; name: string }
 type Issue = { id: string; name: string }
 type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: GalleryArt } | { type: 'item'; item: Item; title?: string; art?: GalleryArt }
@@ -78,6 +78,13 @@ function cleanMusic(raw: unknown): Music | undefined {
   const row = raw as Record<string, unknown>
   const music: Music = { title: text(row.title), artist: text(row.artist), album: text(row.album) }
   return Object.values(music).some(value => value !== undefined) ? music : undefined
+}
+
+const FORMS = ['volume', 'Collection', 'One-shot', 'Hardcover', 'Omnibus'] as const
+function cleanComic(raw: unknown): ComicMetadata | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const row = raw as Record<string, unknown>, series = text(row.series)
+  return series ? { series, issue: text(row.issue, 50), title: text(row.title), year: whole(row.year, 3000), form: FORMS.find(form => form === row.form) } : undefined
 }
 
 /** Keep only the metadata fields the browser shows, type-checked. */
@@ -139,6 +146,7 @@ export class MediaBrowser {
   private favoriteMessage = ''
   private names = new Map<string, string>()
   private videos = new Map<string, Video>()
+  private comics = new Map<string, ComicMetadata>()
   private music = new Map<string, Music>()
   private covers = new Map<string, { art?: ArtRef; count?: number } | 'asked'>()
   // Each category's own picture, once it is known whether there is one.
@@ -427,11 +435,12 @@ export class MediaBrowser {
     const kind = row?.kind === 'document' ? 'comic' : row?.kind
     if (!row || !opaque.test(row.id) || typeof row.name !== 'string' || !isKind(kind)) throw Error('Invalid catalog')
     const item: Item = { id: row.id, kind, name: row.name, folder: row.folder, bytes: whole(row.bytes, Number.MAX_SAFE_INTEGER) ?? 0,
-      video: row.kind === 'video' ? cleanVideo(row.video) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined,
+      video: row.kind === 'video' ? cleanVideo(row.video) : undefined, comic: kind === 'comic' ? cleanComic(row.comic) : undefined, metadata: row.kind === 'audio' ? cleanMusic(row.metadata) : undefined,
       picture: typeof row.picture === 'string' && opaque.test(row.picture) ? row.picture : undefined }
     this.names.set(item.id, item.name)
     if (item.metadata) this.music.set(item.id, item.metadata)
     if (item.video) this.videos.set(item.id, item.video)
+    if (item.comic) this.comics.set(item.id, item.comic)
     return { type: 'item', item, title: text((tile as { title?: unknown }).title), art }
   }
 
@@ -512,7 +521,7 @@ export class MediaBrowser {
 
   private recentTiles(): SurfaceRow[] {
     return this.recentRows().map(row => {
-      const title = row.kind === 'comic' ? comicTitle(row.name) : row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
+      const title = row.kind === 'comic' ? comicTitle(row.name, this.comics.get(row.itemId)) : row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       const library = this.libraries.find(library => library.id === row.libraryId)
       const art: GalleryArt | undefined = row.kind === 'image' || row.kind === 'comic' ? { source: 'card', id: row.itemId }
         : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
@@ -581,7 +590,7 @@ export class MediaBrowser {
     }
     const entry = this.recent.get(library.id, item.id)
     if (item.kind === 'comic') {
-      const title = comicTitle(item.name)
+      const title = comicTitle(item.name, item.comic)
       return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind: 'comic', hue: posterHue(item.id), art, favorite,
         progress: progressFraction(entry), resume: resumePage(entry) > 0, open: () => void this.openComic(library.id, item, view ? this.issuesAfter(view, index) : []) }
     }
@@ -608,7 +617,7 @@ export class MediaBrowser {
     this.resetShuffle()
     const play = ++this.playEpoch
     if (!this.panel.canBrowse() && !this.panel.privateNow()) { this.say('Leave the shared room session first, then choose again.'); return }
-    const { title } = comicTitle(issue.name)
+    const { title } = comicTitle(issue.name, this.comics.get(issue.id))
     this.say('Opening ' + title + '…')
     this.pendingLibrary = library
     try {
@@ -1155,7 +1164,7 @@ export class MediaBrowser {
   }
 
   private forgetPictures() {
-    this.art.clear(); this.pictures.clear(); this.covers.clear(); this.scenes.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
+    this.art.clear(); this.pictures.clear(); this.covers.clear(); this.scenes.clear(); this.names.clear(); this.videos.clear(); this.comics.clear(); this.music.clear()
   }
 }
 

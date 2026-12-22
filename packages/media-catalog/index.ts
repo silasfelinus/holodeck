@@ -19,11 +19,12 @@ import { arrPoster, arrUrl, listArr } from './arr.ts'
 import { libraryCategory, isCategory } from './category.ts'
 import type { CategoryId } from './category.ts'
 import { Gallery } from './gallery.ts'
-import type { GalleryArt, GalleryTile } from './gallery.ts'
-import { documentFormats, inspectDocument } from './documents.ts'
+import type { ComicMetadata, GalleryArt, GalleryTile } from './gallery.ts'
+import { comicFormat, documentFormats, inspectDocument } from './documents.ts'
 import type { DocumentInfo } from './documents.ts'
 import { ComicError, ComicReader } from './comics.ts'
 import type { ComicArchiver } from './comics.ts'
+import { KapowarrListing } from './kapowarr.ts'
 import type { FileHandle } from 'node:fs/promises'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
@@ -59,7 +60,7 @@ type RootConfig = {
   // Kind Robots admins only (owner direction 2026-12-21: converted Unreal
   // vault packs). An allowed user must also be an admin on every request.
   adminOnly?: boolean
-  // Optional Radarr/Sonarr listing instead of a filesystem walk. `base` is
+  // Optional Radarr/Sonarr (or, for comics, Kapowarr) listing instead of a filesystem walk. `base` is
   // the share folder the service's library maps to (e.g. ...\pc\movies);
   // this root may be that folder or a folder inside it.
   arr?: { service: ArrService; url: string; key: string; base: string }
@@ -67,7 +68,7 @@ type RootConfig = {
   category?: CategoryId
 }
 type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata;
   document?: DocumentInfo
   /** The picture saved beside a 3D model, video, track or book: the item ID of `<name>_preview.<image>`, `<name>-poster.<image>` or `<name>.<image>`. */
   picture?: string }
@@ -75,7 +76,9 @@ type Folder = { id: string; name: string; parentId: string | null; poster?: bool
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number> }
+  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number>
+  /** Read from the folder because the service that lists it did not answer. */
+  walked?: true }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
   checked?: boolean
@@ -216,7 +219,7 @@ function boundedInteger(value: number, min: number, max: number) {
 }
 export { matureLibrary } from './maturity.ts'
 function publicRoot(root: Root): Library {
-  const layout = root.arr ? (root.arr.service === 'radarr' ? 'films' as const : 'series' as const) : 'files' as const
+  const layout = root.arr ? ({ radarr: 'films', sonarr: 'series', kapowarr: 'files' } as const)[root.arr.service] : 'files' as const
   return { id: root.id, label: root.label, kinds: [...root.kinds], layout, posters: !!root.arr,
     category: libraryCategory({ id: root.id, label: root.label, kinds: root.kinds, layout, mature: root.mature, category: root.category }),
     ...(matureLibrary(root) ? { mature: true as const } : {}) }
@@ -315,9 +318,9 @@ export class PrivateMediaCatalog {
       let arrBase: string | undefined
       if (value.arr !== undefined) {
         const arr = value.arr
-        if (!arr || (arr.service !== 'radarr' && arr.service !== 'sonarr') || typeof arr.key !== 'string' ||
+        if (!arr || !['radarr', 'sonarr', 'kapowarr'].includes(arr.service) || typeof arr.key !== 'string' ||
             !/^[A-Za-z0-9]{16,64}$/.test(arr.key) || typeof arr.base !== 'string' || !isAbsolute(arr.base) ||
-            !value.kinds.every(kind => kind === 'video')) throw new Error('Invalid media library source')
+            !value.kinds.every(kind => kind === (arr.service === 'kapowarr' ? 'document' : 'video'))) throw new Error('Invalid media library source')
         arrUrl(arr.url)
         arrBase = await realpath(arr.base)
         if (relative(arr.base, arrBase) !== '' || !contains(arrBase, canonical)) throw new Error('Invalid media library source')
@@ -372,6 +375,7 @@ export class PrivateMediaCatalog {
   }
 
   #invalidate(root: Root) {
+    if (root.arr?.service === 'kapowarr') this.#kapowarr.get(this.#listingKey(root))?.forget()
     if (this.#indexDir) (root.arr ? this.#arrIndex! : this.#walkIndex!).invalidate(root.id)
     else (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id)
   }
@@ -402,7 +406,7 @@ export class PrivateMediaCatalog {
     const rows = data.rows as Indexed[]
     return { builtAt: data.builtAt, value: { items: rows.filter(row => !row.hidden).map(row => row.item), byId: new Map(rows.map(row => [row.item.id, row])),
       folders: data.folders, folderPaths: new Map(data.folderPaths), covers: new Map(data.covers),
-      revision: data.revision, visited: data.visited, skipped: data.skipped } }
+      revision: data.revision, visited: data.visited, skipped: data.skipped, ...(data.walked === true ? { walked: true as const } : {}) } }
   }
 
   async #saveIndex(id: string, entry: { value: Catalog; builtAt: number }) {
@@ -410,7 +414,7 @@ export class PrivateMediaCatalog {
     if (!root || !this.#indexDir) return
     const value = entry.value
     const body = Buffer.from(JSON.stringify({ shape: this.#shape(root), builtAt: entry.builtAt, revision: value.revision,
-      visited: value.visited, skipped: value.skipped, folders: value.folders, folderPaths: [...value.folderPaths],
+      visited: value.visited, skipped: value.skipped, walked: value.walked, folders: value.folders, folderPaths: [...value.folderPaths],
       covers: [...value.covers], rows: [...value.byId.values()] }))
     const mac = createHmac('sha256', this.#key).update(body).digest('hex')
     const file = join(this.#indexDir, id + '.index'), temp = file + '.tmp-' + process.pid
@@ -425,12 +429,22 @@ export class PrivateMediaCatalog {
   #listings = new Map<string, { until: number; files: ReturnType<typeof listArr> }>()
   #listingTtl = 60_000
   #now: () => number = Date.now
-  #listing(root: Root) {
+  #kapowarr = new Map<string, KapowarrListing>()
+  #listingKey(root: Root) {
     const source = this.#source(root)
-    const key = source.service + ' ' + arrUrl(source.url) + ' ' + source.folder
+    return source.service + ' ' + arrUrl(source.url) + ' ' + (source.service === 'kapowarr' ? root.arrBase : source.folder)
+  }
+  #comicListing(root: Root, source: ArrSource) {
+    const key = this.#listingKey(root)
+    let listing = this.#kapowarr.get(key)
+    if (!listing) this.#kapowarr.set(key, listing = new KapowarrListing(this.#now))
+    return listing.list(source, this.#fetch, segments => lstat(join(root.arrBase!, ...segments)).then(info => info.isFile(), () => false))
+  }
+  #listing(root: Root) {
+    const source = this.#source(root), key = this.#listingKey(root)
     const cached = this.#listings.get(key)
     if (cached && cached.until > this.#now()) return cached.files
-    const files = listArr(source, this.#fetch)
+    const files = source.service === 'kapowarr' ? this.#comicListing(root, source) : listArr(source, this.#fetch)
     this.#listings.set(key, { until: this.#now() + this.#listingTtl, files })
     files.catch(() => { if (this.#listings.get(key)?.files === files) this.#listings.delete(key) })
     return files
@@ -472,10 +486,15 @@ export class PrivateMediaCatalog {
         const series = join(root.arrBase!, ...file.seriesSegments)
         if (contains(root.canonical, series)) {
           const seriesPath = relative(root.canonical, series).split(sep).join('/')
-          if (seriesPath) covers.set(folderFor(seriesPath), file.coverId)
+          if (seriesPath) {
+            const shelf = folderFor(seriesPath)
+            covers.set(shelf, file.coverId)
+            if (file.seriesName) folders.get(shelf)!.name = file.seriesName
+          }
         }
       }
-      items.push({ item: { id: this.#id(root, 'item', rel), kind, name: parts[parts.length - 1]!, folder, bytes: file.size, video: file.video },
+      items.push({ item: { id: this.#id(root, 'item', rel), kind, name: parts[parts.length - 1]!, folder, bytes: file.size,
+        ...(file.comic ? { comic: file.comic, document: { format: documentFormats[extname(rel).toLowerCase()]! } } : { video: file.video }) },
         relativePath: rel, directory, dev: -1, ino: -1, mtimeMs: -1, cover: file.coverId })
       if (items.length + folders.size > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
     }
@@ -487,6 +506,17 @@ export class PrivateMediaCatalog {
     return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers,
       folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size, skipped }
   }
+
+  // Comics are still there to read when Kapowarr is not: the folder it keeps is
+  // walked instead, unless an earlier listing of Kapowarr's own can be shown.
+  async #comicCatalog(root: Root): Promise<Catalog> {
+    try { return await this.#arrCatalog(root) } catch (error) {
+      const held = this.#arrIndex?.peek(root.id)
+      if (held && !held.walked) throw error
+      return { ...await this.#walkCatalog(root), walked: true }
+    }
+  }
+  #listed(root: Root) { return root.arr!.service === 'kapowarr' ? this.#comicCatalog(root) : this.#arrCatalog(root) }
 
   /** What Jellyfin knows about the videos of a walked library, matched to the files that are there. */
   #known(root: Root, catalog: Catalog) {
@@ -507,7 +537,7 @@ export class PrivateMediaCatalog {
     return held.items.size ? held : undefined
   }
 
-  /** Artwork for a film, episode or folder, proxied from Radarr, Sonarr or Jellyfin. */
+  /** Artwork for a film, episode or folder, proxied from Radarr, Sonarr, Kapowarr or Jellyfin. */
   async poster(bearer: string, libraryId: string, id: string) {
     const root = await this.#root(bearer, libraryId)
     if (!opaqueId(id)) forbidden()
@@ -626,11 +656,11 @@ export class PrivateMediaCatalog {
     try { await this.#verifyPath(root, root.canonical) }
     catch { if (!this.#indexDir) this.#invalidate(root); forbidden() }
     if (this.#indexDir) return root.arr
-      ? this.#arrIndex!.get(root.id, () => this.#arrCatalog(root), this.#arrTtl, wait)
+      ? this.#arrIndex!.get(root.id, () => this.#listed(root), this.#arrTtl, wait)
       : this.#walkIndex!.get(root.id, () => this.#walkCatalog(root),
           held => held.visited <= this.#liveWalkEntries ? Math.min(this.#walkTtl, LIVE_WALK_TTL_MS) : this.#walkTtl, wait,
           held => held.visited <= this.#liveWalkEntries ? LIVE_WALK_WAIT_MS : 0)
-    if (root.arr) return this.#arrCache!.get(root.id, () => this.#arrCatalog(root))
+    if (root.arr) return this.#arrCache!.get(root.id, () => this.#listed(root))
     return this.#cache.get(root.id, () => this.#walkCatalog(root))
   }
 
@@ -1152,7 +1182,7 @@ export class PrivateMediaCatalog {
     const row = (await this.#scan(root)).byId.get(page.item), format = this.#comic(root, row)
     if (!row || !format) forbidden()
     return this.#reading(bearer, root, row, expectedActorId, async (handle, stamp) => {
-      const source = { handle, size: row.item.bytes, version: stamp(), format }
+      const source = { handle, size: row.item.bytes, version: stamp(), format: await comicFormat(handle, row.item.bytes) }
       const version = createHmac('sha256', this.#key).update(source.version + ':page:' + page.n).digest('hex')
       let found = await this.#comics.page(source, page.n, false)
       const selection = parseMediaRange(range, found.size)
@@ -1167,7 +1197,7 @@ export class PrivateMediaCatalog {
     if (!opaqueId(itemId)) forbidden()
     const row = (await this.#scan(root)).byId.get(itemId), format = this.#comic(root, row)
     if (!row || !format) forbidden()
-    const count = await this.#reading(bearer, root, row, undefined, (handle, version) => this.#comics.count({ handle, size: row.item.bytes, version: version(), format }))
+    const count = await this.#reading(bearer, root, row, undefined, async (handle, version) => this.#comics.count({ handle, size: row.item.bytes, version: version(), format: await comicFormat(handle, row.item.bytes) }))
     return { pages: Array.from({ length: count }, (_, n) => this.#pageId(root, itemId, n)) }
   }
 
