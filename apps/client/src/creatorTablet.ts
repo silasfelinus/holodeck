@@ -576,9 +576,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.font = '22px sans-serif'
           context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y - 2, width)
         }
-        button(playing?.kind === 'video' ? '−15 seconds' : 'Previous', 32, 324, 224, 60, false, !playing?.previous)
+        button(playing?.kind === 'video' ? '−15 seconds' : playing?.comic ? 'Previous page' : 'Previous', 32, 324, 224, 60, false, !playing?.previous)
         button(playing?.running ? 'Pause' : 'Play', 272, 324, 224, 60, false, !playing?.toggle)
-        button(playing?.kind === 'video' ? '+15 seconds' : 'Next', 512, 324, 224, 60, false, !playing?.next)
+        button(playing?.kind === 'video' ? '+15 seconds' : playing?.comic ? 'Next page' : 'Next', 512, 324, 224, 60, false, !playing?.next)
         button('Room media ▸', 32, 404, 224, 56)
         button(lib?.shuffleLabel ?? 'Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
         button(lib?.room && !lib.roomHost ? 'Leave viewing' : 'Stop', 512, 404, 224, 56, false, !lib?.playing)

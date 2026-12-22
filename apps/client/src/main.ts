@@ -49,6 +49,7 @@ import { PosterWall } from './posterWall'
 import { Jukebox } from './jukebox'
 import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
+import { ComicStand } from './comicStand'
 import { DesktopClient } from './desktopClient'
 import { DesktopScreen } from './desktopScreen'
 import type { DesktopPointerSource } from './desktopScreen'
@@ -727,6 +728,7 @@ export async function start(onFirstFrame: () => void) {
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
+  const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
   // visible (t-030); the XR session fills in its controllers once it starts.
@@ -1110,7 +1112,7 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || (!immersive && (desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1403,6 +1405,10 @@ export async function start(onFirstFrame: () => void) {
       preview.head.rotation.y = preview.yaw
     }
     const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
+    comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), () => {
+      const eyes = scene.activeCamera
+      return eyes ? { head: eyes.globalPosition, ahead: eyes.getDirection(Vector3.Forward()), floor: eyes.globalPosition.y - eyeHeight() } : undefined
+    })
     // The Media Room keeps its screen station, switched off, before a room is joined.
     cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
     hub.setMediaJoined(!!current || !!cinemaFrame)
@@ -1460,6 +1466,7 @@ export async function start(onFirstFrame: () => void) {
     bandRoom.dispose()
     galleryRoom.dispose()
     cinema.dispose()
+    comicStand.dispose()
     desktop.clear()
     steam.clear()
     vault.clear()
@@ -1669,6 +1676,12 @@ export async function start(onFirstFrame: () => void) {
           if (page) { stick = side; page.stick(tilt, seconds); continue }
           controller.getWorldPointerRayToRef(libraryRay)
           libraryRay.length = 20
+          if (comicStand.under(libraryRay)) {
+            stick = side
+            const pad = controller.inputSource.gamepad
+            if (comicStand.stick(side, pad?.mapping === 'xr-standard' ? pad.axes[2] ?? 0 : 0)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
+            continue
+          }
           if (posterWall.follow(controller, libraryRay, () => {
             if (ask) nearestIsWall[side] = posterWall.owns(scene.pickWithRay(libraryRay))
             return nearestIsWall[side]
@@ -1707,6 +1720,7 @@ export async function start(onFirstFrame: () => void) {
         ray.length = 20
         if (tablet.select(controller, ray)) return
         const worldHit = scene.pickWithRay(ray)
+        if (comicStand.pick(worldHit)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'hub' && dressingMirror.pick(worldHit, ray.origin, HUB_CLICK_REACH)) {
           tablet.openWardrobe()
           return

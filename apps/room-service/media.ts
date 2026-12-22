@@ -17,6 +17,7 @@ function number(value: string | null, fallback: number) {
 const mediaKinds = ['image', 'video', 'audio', 'model', 'document'] as const
 type MediaKind = typeof mediaKinds[number]
 const isKind = (value: string): value is MediaKind => (mediaKinds as readonly string[]).includes(value)
+const isShow = (value: string): value is MediaKind | 'comic' => value === 'comic' || isKind(value)
 /** Tile pictures come a screenful at a time, so the service counts them apart from file reads. */
 export const isPictureRequest = (url: string) => /^\/media\/categories\/[a-z]{1,16}\/picture$/.test(url) || /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/(?:items|folders)\/[0-9a-f]{64}\/(?:thumbnail|card|poster)$/.test(url)
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
@@ -49,8 +50,8 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       const accepted = gallery[2] === 'gallery' ? ['folderId', 'query', 'offset', 'limit', 'revision', 'show'] : gallery[2] === 'cover' ? ['show'] : ['folderId', 'show']
       for (const key of url.searchParams.keys()) if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
       const shown = url.searchParams.get('show')?.split(',')
-      if (shown && !shown.every(isKind)) throw new MediaAccessError()
-      const show = shown as MediaKind[] | undefined
+      if (shown && !shown.every(isShow)) throw new MediaAccessError()
+      const show = shown as (MediaKind | 'comic')[] | undefined
       const folderId = url.searchParams.get('folderId') ?? undefined
       if (gallery[3]) { json(res, 200, await catalog.neighbours(bearer, gallery[1]!, gallery[3], { folderId, show })); return }
       if (gallery[2] === 'cover') { json(res, 200, await catalog.cover(bearer, gallery[1]!, show)); return }
@@ -95,7 +96,7 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     const photo = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(thumbnail|card)$/.exec(url.pathname)
     if (photo && !url.search) {
       if (!previews) { json(res, 404, { error: 'not-found' }); return }
-      const data = await previews.get(catalog, bearer, photo[1]!, photo[2]!, photo[3] as 'thumbnail' | 'card')
+      const data = await previews.get(catalog, bearer, photo[1]!, await catalog.pictureOf(bearer, photo[1]!, photo[2]!), photo[3] as 'thumbnail' | 'card')
       if (res.destroyed) return
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
@@ -103,6 +104,8 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       res.end(data)
       return
     }
+    const comic = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/pages$/.exec(url.pathname)
+    if (comic && !url.search) { json(res, 200, await catalog.comicPages(bearer, comic[1]!, comic[2]!)); return }
     const poster = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:items|folders)\/([0-9a-f]{64})\/poster$/.exec(url.pathname)
     if (poster && !url.search) {
       const image = await catalog.poster(bearer, poster[1]!, poster[2]!)

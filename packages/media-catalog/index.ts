@@ -21,6 +21,9 @@ import { Gallery } from './gallery.ts'
 import type { GalleryArt, GalleryTile } from './gallery.ts'
 import { documentFormats, inspectDocument } from './documents.ts'
 import type { DocumentInfo } from './documents.ts'
+import { ComicError, ComicReader } from './comics.ts'
+import type { ComicArchiver } from './comics.ts'
+import type { FileHandle } from 'node:fs/promises'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
@@ -35,6 +38,8 @@ export const defaultMediaLibraries = [
 ] as const
 
 type Kind = 'audio' | 'video' | 'image' | 'model' | 'document'
+/** What a gallery lists: kinds of file, and `comic` for just the documents that open as pages. */
+export type GalleryShow = Kind | 'comic'
 type RootConfig = {
   id: string
   label: string
@@ -246,6 +251,8 @@ export class PrivateMediaCatalog {
   #jellyfin?: JellyfinIndex
   #matched = new WeakMap<Catalog, { stamp: number; items: Map<string, JellyfinEntry>; revision: string; poster: boolean }>()
   #categoryPictures?: CategoryPictures
+  #comics = new ComicReader({})
+  #pages = new Map<string, { library: string; item: string; n: number | 'cover' }>()
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
   #documents = new Map<string, DocumentInfo | null>()
@@ -278,6 +285,8 @@ export class PrivateMediaCatalog {
     liveWalkEntries?: number
     /** Optional Jellyfin server, for titles and artwork only. */
     jellyfin?: JellyfinSource
+    /** Opens CBR comics (comics.ts); needs indexDir for the unpacked pages. */
+    comicArchiver?: ComicArchiver
     now?: () => number
     fetch?: typeof fetch
   }) {
@@ -342,6 +351,7 @@ export class PrivateMediaCatalog {
       const hooks = { now: catalog.#now, waitMs: 12_000, retryMs: 30_000,
         load: (id: string) => catalog.#loadIndex(id), save: (id: string, entry: { value: Catalog; builtAt: number }) => catalog.#saveIndex(id, entry) }
       catalog.#walkIndex = new MediaLibraryIndex<Catalog>(hooks)
+      catalog.#comics = new ComicReader({ directory: indexDir, archiver: options.comicArchiver })
       catalog.#arrIndex = new MediaLibraryIndex<Catalog>(hooks)
     }
     return catalog
@@ -532,7 +542,7 @@ export class PrivateMediaCatalog {
     return image
   }
 
-  #id(root: Root, type: 'item' | 'folder' | 'subtitle', relativePath: string) {
+  #id(root: Root, type: 'item' | 'folder' | 'subtitle' | 'page', relativePath: string) {
     return createHmac('sha256', this.#key)
       .update(JSON.stringify([root.id, type, relativePath])).digest('hex')
   }
@@ -938,7 +948,7 @@ export class PrivateMediaCatalog {
       nextOffset: offset + limit < items.length ? offset + limit : null }
   }
 
-  #gallery(root: Root, catalog: Catalog, show: readonly Kind[]) {
+  #gallery(root: Root, catalog: Catalog, show: readonly GalleryShow[]) {
     const known = this.#known(root, catalog)?.items
     const key = [...show].sort().join()
     let held = galleries.get(catalog)
@@ -954,7 +964,8 @@ export class PrivateMediaCatalog {
         return { ...item, video: { ...item.video, ...Object.fromEntries(Object.entries({ title, year, runtimeMinutes, show, season, episode }).filter(([, value]) => value !== undefined)) } }
       }) : catalog.items
       gallery = new Gallery<Item>({ items, folders: catalog.folders, kinds: root.kinds, layout, posters,
-        poster: item => known?.get(item.id)?.picture === true, cover: folder => covers?.get(folder)?.id }, new Set<string>(show))
+        poster: item => known?.get(item.id)?.picture === true, cover: folder => covers?.get(folder)?.id,
+        comic: item => this.#comics.opens(item.document?.format) }, new Set<string>(show))
       if (held.size >= 8) held.delete(held.keys().next().value!)
       held.set(key, gallery)
     }
@@ -963,14 +974,14 @@ export class PrivateMediaCatalog {
 
   /** One stretch of a folder (or of a search) as picture tiles, with the length of the whole list. */
   async gallery(bearer: string, libraryId: string, options: {
-    folderId?: string; query?: string; offset?: number; limit?: number; revision?: string; show?: readonly Kind[]
+    folderId?: string; query?: string; offset?: number; limit?: number; revision?: string; show?: readonly GalleryShow[]
   } = {}): Promise<{ library: Library; revision: string; folder: { id: string; name: string }; trail: { id: string; name: string }[]
     tiles: GalleryTile<Item>[]; total: number; shape?: 'poster'; letters?: { label: string; at: number }[] }> {
     const root = await this.#root(bearer, libraryId)
     const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
     const limit = boundedInteger(options.limit ?? 60, 1, 200)
     const show = options.show ?? root.kinds
-    if (!show.length || !show.every(kind => kinds.has(kind))) throw new Error('Invalid media kind')
+    if (!show.length || !show.every(kind => kind === 'comic' || kinds.has(kind))) throw new Error('Invalid media kind')
     if (options.folderId !== undefined && !opaqueId(options.folderId)) forbidden()
     if (options.revision !== undefined && !opaqueId(options.revision)) forbidden()
     const query = options.query?.trim()
@@ -991,12 +1002,12 @@ export class PrivateMediaCatalog {
   }
 
   /** The IDs of the same kind of item around one tile, in tile order: a slideshow's photos or an album's tracks. */
-  async neighbours(bearer: string, libraryId: string, itemId: string, options: { folderId?: string; show?: readonly Kind[]; limit?: number } = {}) {
+  async neighbours(bearer: string, libraryId: string, itemId: string, options: { folderId?: string; show?: readonly GalleryShow[]; limit?: number } = {}) {
     const root = await this.#root(bearer, libraryId)
     if (!opaqueId(itemId) || (options.folderId !== undefined && !opaqueId(options.folderId))) forbidden()
     const limit = boundedInteger(options.limit ?? 500, 1, 2_000)
     const show = options.show ?? root.kinds
-    if (!show.length || !show.every(kind => kinds.has(kind))) throw new Error('Invalid media kind')
+    if (!show.length || !show.every(kind => kind === 'comic' || kinds.has(kind))) throw new Error('Invalid media kind')
     const catalog = await this.#scan(root)
     await this.#root(bearer, libraryId)
     const item = catalog.byId.get(itemId)?.item
@@ -1012,9 +1023,9 @@ export class PrivateMediaCatalog {
   }
 
   /** What a library or folder shows as its picture on the front page. */
-  async cover(bearer: string, libraryId: string, show?: readonly Kind[]): Promise<{ art?: GalleryArt; count: number }> {
+  async cover(bearer: string, libraryId: string, show?: readonly GalleryShow[]): Promise<{ art?: GalleryArt; count: number }> {
     const root = await this.#root(bearer, libraryId)
-    if (show && (!show.length || !show.every(kind => kinds.has(kind)))) throw new Error('Invalid media kind')
+    if (show && (!show.length || !show.every(kind => kind === 'comic' || kinds.has(kind)))) throw new Error('Invalid media kind')
     const catalog = await this.#scan(root)
     await this.#root(bearer, libraryId)
     const gallery = this.#gallery(root, catalog, show ?? root.kinds)
@@ -1025,12 +1036,34 @@ export class PrivateMediaCatalog {
   // descriptor supplies the signature and returned bytes. Trusted read-only
   // mounts/ACLs remain mandatory; JavaScript cannot guarantee race-free
   // containment against another process that can rewrite parent directories.
-  async readRange(bearer: string, libraryId: string, itemId: string, range?: string, expectedActorId?: number) {
+  async readRange(bearer: string, libraryId: string, itemId: string, range?: string, expectedActorId?: number):
+      Promise<{ data: Buffer; mime: string; size: number; version: string; start: number; end: number; partial: boolean; comic?: true }> {
     const root = await this.#root(bearer, libraryId, expectedActorId)
     if (!opaqueId(itemId)) forbidden()
-    const catalog = await this.#scan(root)
-    const row = catalog.byId.get(itemId)
+    const page = this.#pages.get(itemId)
+    if (page) return this.#readPage(bearer, root, page, range, expectedActorId)
+    const row = (await this.#scan(root)).byId.get(itemId)
     if (!row) forbidden()
+    return this.#reading(bearer, root, row, expectedActorId, async (handle, version) => {
+      const signature = Buffer.alloc(Math.min(row.item.bytes, 64))
+      const first = await handle.read(signature, 0, signature.length, 0)
+      const mime = mediaMime(extname(row.relativePath).toLowerCase(), signature.subarray(0, first.bytesRead))
+      if (!mime) forbidden()
+      const selection = parseMediaRange(range, row.item.bytes)
+      const data = Buffer.alloc(selection.end - selection.start + 1)
+      let read = 0
+      while (read < data.length) {
+        const result = await handle.read(data, read, data.length - read, selection.start + read)
+        if (!result.bytesRead) forbidden()
+        read += result.bytesRead
+      }
+      return { data, mime, size: row.item.bytes, version: version(), ...selection }
+    })
+  }
+
+  // One opened descriptor for a listed file, checked against its listing
+  // before and after whatever is read from it.
+  async #reading<T>(bearer: string, root: Root, row: Indexed, expectedActorId: number | undefined, read: (handle: FileHandle, version: () => string) => Promise<T>): Promise<T> {
     const target = join(root.canonical, ...row.relativePath.split('/'))
     const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
       if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
@@ -1047,32 +1080,66 @@ export class PrivateMediaCatalog {
       if (!same(await handle.stat())) forbidden()
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-      const signature = Buffer.alloc(Math.min(row.item.bytes, 64))
-      const first = await handle.read(signature, 0, signature.length, 0)
-      const mime = mediaMime(extname(target).toLowerCase(), signature.subarray(0, first.bytesRead))
-      if (!mime) forbidden()
-      const selection = parseMediaRange(range, row.item.bytes)
-      const data = Buffer.alloc(selection.end - selection.start + 1)
-      let read = 0
-      while (read < data.length) {
-        const result = await handle.read(data, read, data.length - read, selection.start + read)
-        if (!result.bytesRead) forbidden()
-        read += result.bytesRead
-      }
+      const result = await read(handle, () => createHmac('sha256', this.#key).update(JSON.stringify([
+        root.id, row.relativePath, row.dev, row.ino, row.item.bytes, row.mtimeMs,
+      ])).digest('hex'))
       if (!same(await handle.stat())) forbidden()
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
       // A previously browsed ID is not a capability. Reauthorize before any
       // bytes or range metadata are released, including after the local read.
-      await this.#root(bearer, libraryId, expectedActorId)
-      const version = createHmac('sha256', this.#key).update(JSON.stringify([
-        root.id, row.relativePath, row.dev, row.ino, row.item.bytes, row.mtimeMs,
-      ])).digest('hex')
-      return { data, mime, size: row.item.bytes, version, ...selection }
+      await this.#root(bearer, root.id, expectedActorId)
+      return result
     } catch (error) {
-      if (error instanceof MediaAccessError) this.#invalidate(root)
+      if (error instanceof MediaAccessError && !(error instanceof ComicError)) this.#invalidate(root)
       throw error
     } finally { await handle.close() }
+  }
+
+  // A comic's pages have IDs of their own, so a page is opened, shown, shared
+  // and renewed exactly like a photo. An ID means nothing by itself: every read
+  // goes back to the comic, in the library it was listed from.
+  #pageId(root: Root, item: string, n: number | 'cover') {
+    const id = this.#id(root, 'page', item + ':' + n)
+    this.#pages.delete(id)
+    this.#pages.set(id, { library: root.id, item, n })
+    while (this.#pages.size > 60_000) this.#pages.delete(this.#pages.keys().next().value!)
+    return id
+  }
+  #comic(root: Root, row: Indexed | undefined) {
+    const format = row?.item.document?.format
+    return row && root.kinds.includes('document') && (format === 'cbz' || format === 'cbr') && this.#comics.opens(format) ? format : undefined
+  }
+
+  async #readPage(bearer: string, root: Root, page: { library: string; item: string; n: number | 'cover' }, range: string | undefined, expectedActorId: number | undefined) {
+    if (page.library !== root.id) forbidden()
+    const row = (await this.#scan(root)).byId.get(page.item), format = this.#comic(root, row)
+    if (!row || !format) forbidden()
+    return this.#reading(bearer, root, row, expectedActorId, async (handle, stamp) => {
+      const source = { handle, size: row.item.bytes, version: stamp(), format }
+      const version = createHmac('sha256', this.#key).update(source.version + ':page:' + page.n).digest('hex')
+      let found = await this.#comics.page(source, page.n, false)
+      const selection = parseMediaRange(range, found.size)
+      if (selection.end >= found.head.length && !found.data) found = await this.#comics.page(source, page.n, true)
+      return { data: Buffer.from((found.data ?? found.head).subarray(selection.start, selection.end + 1)), mime: found.mime, size: found.size, version, ...selection, comic: true as const }
+    })
+  }
+
+  /** The pages of one comic, first to last, each an ID that reads as a picture. */
+  async comicPages(bearer: string, libraryId: string, itemId: string): Promise<{ pages: string[] }> {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId)) forbidden()
+    const row = (await this.#scan(root)).byId.get(itemId), format = this.#comic(root, row)
+    if (!row || !format) forbidden()
+    const count = await this.#reading(bearer, root, row, undefined, (handle, version) => this.#comics.count({ handle, size: row.item.bytes, version: version(), format }))
+    return { pages: Array.from({ length: count }, (_, n) => this.#pageId(root, itemId, n)) }
+  }
+
+  /** What to draw a tile's picture from: a comic's cover, or the item itself. */
+  async pictureOf(bearer: string, libraryId: string, itemId: string) {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId)) forbidden()
+    return this.#comic(root, (await this.#scan(root)).byId.get(itemId)) ? this.#pageId(root, itemId, 'cover') : itemId
   }
 
   // Sidecar subtitles beside an authorized video (Movie.srt, Movie.en.srt,

@@ -10,7 +10,8 @@ import { modelLibrary } from './category.ts'
 export type GalleryKind = 'audio' | 'video' | 'image' | 'model' | 'document'
 export type GalleryItem = { id: string; kind: GalleryKind; name: string; folder: string; bytes: number; picture?: string
   metadata?: { title?: string; artist?: string; album?: string }
-  video?: { title?: string; show?: string; year?: number; season?: number; episode?: number } }
+  video?: { title?: string; show?: string; year?: number; season?: number; episode?: number }
+  document?: { format: string; pages?: number } }
 export type GalleryFolder = { id: string; name: string; parentId: string | null; poster?: boolean }
 /** Where a tile's picture comes from; every one is asked for with the viewer's own sign-in. */
 export type GalleryArt =
@@ -27,8 +28,8 @@ export type GalleryList<I extends GalleryItem = GalleryItem> = { tiles: GalleryT
 type Source<I> = { items: I[]; folders: GalleryFolder[]; posters: boolean; layout: 'files' | 'films' | 'series'; kinds: readonly string[]
   /** Videos that have artwork in a library whose service does not cover every one. */
   poster?: (item: I) => boolean
-  /** Items whose own bytes can become a picture (photos always can). */
-  pictured?: (item: I) => boolean
+  /** Comics whose pages this room service can open. */
+  comic?: (item: I) => boolean
   /** A folder's own cover picture, such as an album's cover.jpg. */
   cover?: (folderId: string) => string | undefined }
 
@@ -91,7 +92,7 @@ export class Gallery<I extends GalleryItem> {
     this.#children = groupBy(source.folders, folder => folder.parentId)
     const models = modelLibrary(source)
     for (const [folder, items] of groupBy(source.items, item => item.folder)) {
-      const shown = models ? this.#assets(items) : items.filter(item => show.has(item.kind))
+      const shown = models ? this.#assets(items) : items.filter(item => show.has(item.kind) || (show.has('comic') && this.#comic(item)))
       if (shown.length) this.#items.set(folder!, shown)
     }
     this.root = this.#children.get(null)?.[0]?.id
@@ -122,13 +123,16 @@ export class Gallery<I extends GalleryItem> {
 
   #kids(id: string) { return (this.#children.get(id) ?? []).filter(child => this.#count(child.id) > 0) }
 
+  #comic(item: I) { return item.kind === 'document' && this.#source.comic?.(item) === true }
+
   itemArt(item: I): GalleryArt | undefined {
     if (item.kind === 'image') return { source: 'card', id: item.id }
     if (item.kind === 'model') return item.picture ? { source: 'card', id: item.picture } : { source: 'model', id: item.id, name: item.name, bytes: item.bytes }
     if (item.kind === 'video' && (this.#source.posters || this.#source.poster?.(item))) return { source: 'poster', of: 'items', id: item.id }
+    // Its own first page, not the picture its whole series shares.
+    if (this.#comic(item)) return { source: 'card', id: item.id }
     const cover = this.#source.cover?.(item.folder)
-    if (cover) return { source: 'card', id: cover }
-    return this.#source.pictured?.(item) ? { source: 'card', id: item.id } : undefined
+    return cover ? { source: 'card', id: cover } : undefined
   }
 
   // A folder shows its own poster or cover, then the first picture inside it.
