@@ -78,8 +78,8 @@ targets only the requesting client's current local head position, sampled
 again after each confirmed step. It stops within the conservative personal
 space radius (at least two metres) or after the same eight-step budget;
 there is no indefinite background tracking, remote-player targeting,
-navmesh, obstacle detours or real skeleton animation yet. The flat controls and native Creator tablet Objects page share Walk mode,
-Follow me and Stop actions. Select a movable character, enable Walk mode
+navmesh, obstacle detours or real skeleton animation yet. The flat controls hold Walk mode, Follow me and Stop
+(the Creator tablet's Objects page went by owner direction, 2026-12-22). Select a movable character, enable Walk mode
 and use the existing floor ray, or choose Follow me. Stop remains available
 while the route runs even after a revision clears the object selection.
 Choosing a different object or clearing selection cancels a route. Native
@@ -115,6 +115,6 @@ fallback remains when unavailable. No fabricated names, IDs, biography,
 voice data, speech or rig delivery. Synthetic HTTP integration tests cover
 scope and revocation. Actual named characters still require approved assets.
 
-The native Objects tablet shares the same selected identity and preview marker;
+The flat page shares the same selected identity and preview marker;
 changing the selection, browsing another candidate or replacing the snapshot
 never labels a different object with a stale name. No additional lookup.

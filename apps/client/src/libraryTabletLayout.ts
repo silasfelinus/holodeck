@@ -8,12 +8,12 @@ export const LIBRARY_STYLE: SurfaceStyle = { aim: { poster: 176, square: 236, wi
 /** Texture widths a picture is decoded at: a poster or square, and a wide or front-page tile. */
 export const LIBRARY_PICTURE = { small: 256, large: 420 } as const
 
-export type LibraryBarAction = 'back' | 'playback' | 'screen' | 'return'
+export type LibraryBarAction = 'back' | 'menu' | 'screen' | 'return'
 /** The bar's buttons. With a model or film open, the way back to Holodeck takes the big screen's place. */
 export function libraryBar(returning: boolean, up: boolean): { action: LibraryBarAction; rect: Rect }[] {
   const rows: { action: LibraryBarAction; rect: Rect }[] = returning
-    ? [{ action: 'playback', rect: { x: 306, y: 9, width: 150, height: 50 } }, { action: 'return', rect: { x: 464, y: 9, width: 292, height: 50 } }]
-    : [{ action: 'screen', rect: { x: 440, y: 9, width: 154, height: 50 } }, { action: 'playback', rect: { x: 602, y: 9, width: 154, height: 50 } }]
+    ? [{ action: 'menu', rect: { x: 306, y: 9, width: 150, height: 50 } }, { action: 'return', rect: { x: 464, y: 9, width: 292, height: 50 } }]
+    : [{ action: 'screen', rect: { x: 440, y: 9, width: 154, height: 50 } }, { action: 'menu', rect: { x: 602, y: 9, width: 154, height: 50 } }]
   return up ? [{ action: 'back', rect: { x: 12, y: 9, width: 92, height: 50 } }, ...rows] : rows
 }
 const inside = (rect: Rect, x: number, y: number) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height

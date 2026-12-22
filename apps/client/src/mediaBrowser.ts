@@ -588,8 +588,7 @@ export class MediaBrowser {
       notice: this.view && status !== (this.emptyMessage() ?? this.summary()) ? status : '',
       up: available && !!this.up(), libraries: this.libraries.length,
       playing: playing || (model ? '3D · ' + model.source.name : ''),
-      transport: this.transportState(), shuffle: this.canShuffle(), shuffleMature: this.matureShuffle,
-      shuffleMatureAvailable: this.hasMatureShuffle(), shuffleContinuous: this.continuousShuffle,
+      transport: this.transportState(),
       matureAvailable: this.hasMatureMedia && this.maturity.ready, matureEnabled: this.maturity.enabled,
       pinLocked: this.maturity.locked,
     }
@@ -613,9 +612,6 @@ export class MediaBrowser {
     else if (action === 'lib-previous') this.transport('previous')
     else if (action === 'lib-toggle') this.transport('toggle')
     else if (action === 'lib-next') this.transport('next')
-    else if (action === 'lib-shuffle') void this.shufflePlay()
-    else if (action === 'lib-shuffle-source') this.toggleShuffleSource()
-    else if (action === 'lib-shuffle-continue') this.toggleShuffleContinue()
   }
 
   /** The in-room jukebox: what music is playing and its transport. */

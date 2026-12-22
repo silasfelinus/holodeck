@@ -8,10 +8,10 @@
 // that names just that screen, so the saved format needs nothing new and any
 // older reader understands it.
 import {
-  ASPECTS, GALLERY_TIERS, MAX_GALLERY_GROUPS, MAX_GALLERY_OVERRIDES, SLIDESHOW_SECONDS, TIER_SPEC,
-  galleryName, galleryScreens, parseGalleryConfig, parseScreenId, setGroupAudio,
+  GALLERY_TIERS, MAX_GALLERY_GROUPS, MAX_GALLERY_OVERRIDES, TIER_SPEC,
+  galleryScreens, parseGalleryConfig, parseScreenId, setGroupAudio,
 } from './screens.ts'
-import type { Aspect, GalleryAudio, GalleryConfig, GalleryGroup, GalleryProgram, GalleryTier } from './screens.ts'
+import type { Aspect, GalleryAudio, GalleryConfig, GalleryGroup, GalleryProgram } from './screens.ts'
 import type { GalleryFolder } from './catalog.ts'
 
 export const MAX_PROGRAM_FOLDERS = 8

@@ -27,9 +27,9 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { characterCandidateLabel, characterActionEnabled, isCharacterTabletAction, Toolkit, tabletActionAt, isMusicTabletAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
-import type { Hand, DesktopTabletControls, CharacterTabletControls, MediaTabletControls, MusicTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
+import type { Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
@@ -52,9 +52,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let updateGloves: (palette: EquipmentPalette) => void = () => {}
-  let characters: CharacterTabletControls | undefined
   let media: MediaTabletControls | undefined
-  let music: MusicTabletControls | undefined
   let library: LibraryTabletControls | undefined
   const shelf = new LibraryTablet()
   // The poster wall as this person's own big screen (posterWall.ts).
@@ -74,7 +72,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     meshRoom = revision
     meshAbort?.abort()
     meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
-    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'objects'; updateXR(); return }
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'library-player'; updateXR(); return }
     void refreshMeshes()
   }
   async function refreshMeshes() {
@@ -90,7 +88,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } catch {
       if (request.signal.aborted) return
       meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
-      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'objects'
+      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'library-player'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
   }
   async function transformSelectedMesh(action: MeshTransformAction) {
@@ -108,7 +106,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     try {
       const id = await meshControls.place(item)
       if (meshRoom !== revision && meshRoom !== revision + 1) return
-      state.page = 'objects'
+      state.page = 'assets'
       selectObject(id)
     } catch { if (meshRoom === revision) meshStatus = 'Placement refused; refresh assets' }
     finally { if (meshRoom === revision) meshBusy = false; updateXR() }
@@ -290,9 +288,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText(labels[mic], 32, y, 500)
     }
     let lastMediaState = ''
-    let drawnHosting = false
+    let drawnVideo = false
+    /** What the Menu page shows of the film's own controls. */
+    const menuMedia = (film: ReturnType<MediaTabletControls['snapshot']> | undefined) => JSON.stringify([film?.subtitles, film?.subtitleLabel, film?.join, film?.enable])
     let drawnSorter = false
-    let lastMusicState = ''
     let lastLibraryState = ''
     let lastReturn = false
     let drawnWall = 'none'
@@ -468,7 +467,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         lastReturn = canReturn()
         const view = gallery?.controls.view()
         lastGalleryState = gallery?.controls.signature() ?? ''
-        button('Main tablet ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
+        button('Menu ▸', GALLERY_EXIT.x, GALLERY_EXIT.y, GALLERY_EXIT.width, GALLERY_EXIT.height)
         drawMic(93)
         if (view) {
           canvas.dataset.galleryTabletPage = view.page
@@ -498,8 +497,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
       button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
       drawMic(79)
-      const mediaPage = state.page === 'media' || state.page === 'music' || state.page === 'media-host' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'media-search' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d'
-      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'library-player' ? mediaPage || state.page === tab : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
+      TABLET_TABS.forEach(([tab, label], index) => button(label, TAB_X(index), 85, TAB_WIDTH, 64, tab === 'library-player' ? state.page === tab || state.page === 'media-3d' || state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search' : state.page === tab || (tab === 'comfort' && state.page === 'fit') || (tab === 'looks' && (state.page === 'sky' || state.page === 'sky-pulse'))))
       if (state.page === 'desktop') {
         const controls = desktop?.snapshot()
         lastDesktopState = desktopSignature()
@@ -557,16 +555,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const lib = library?.tabletSnapshot()
         const playing = lib?.transport
         lastLibraryState = JSON.stringify(lib ?? null)
+        const film = media?.snapshot(), video = playing?.kind === 'video'
+        lastMediaState = menuMedia(film)
+        const press = (label: string, rect: { x: number; y: number; width: number; height: number }, active = false, disabled = false) => button(label, rect.x, rect.y, rect.width, rect.height, active, disabled)
+        if (lib?.matureAvailable) {
+          press(lib.matureEnabled ? 'Mature: on' : 'Mature: off', MENU.mature, lib.matureEnabled)
+          press(lib.pinLocked ? 'Remove PIN' : 'Set PIN', MENU.pin)
+        }
         context.fillStyle = '#ffffff'
         context.font = 'bold 30px sans-serif'
-        if (lib?.matureAvailable) {
-          button(lib.matureEnabled ? 'Mature: on' : 'Mature: off', 32, 155, 344, 44, lib.matureEnabled)
-          button(lib.pinLocked ? 'Remove PIN' : 'Set PIN', 392, 155, 344, 44)
-        }
-        context.font = 'bold 30px sans-serif'
-        const video = playing?.kind === 'video'
-        button('3D ▸', 572, 206, 164, 42, false, !video)
-        context.fillText(lib?.playing || 'Nothing playing', 32, 234, 528)
+        context.fillText(lib?.playing || 'Nothing playing: pick something in Library', 32, 249, 704)
         if (playing?.duration) {
           const { x, y, width, height } = TABLET_TIMELINE
           const fill = Math.min(1, playing.position / playing.duration) * width
@@ -574,16 +572,21 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
           context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
           context.font = '22px sans-serif'
-          context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y - 2, width)
+          context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
         }
-        button(playing?.kind === 'video' ? '−15 seconds' : 'Previous', 32, 324, 224, 60, false, !playing?.previous)
-        button(playing?.running ? 'Pause' : 'Play', 272, 324, 224, 60, false, !playing?.toggle)
-        button(playing?.kind === 'video' ? '+15 seconds' : 'Next', 512, 324, 224, 60, false, !playing?.next)
-        button('Room media ▸', 32, 404, 224, 56)
-        button(lib?.shuffleLabel ?? 'Shuffle play', 272, 404, 224, 56, false, !lib?.shuffle)
-        button(lib?.room && !lib.roomHost ? 'Leave viewing' : 'Stop', 512, 404, 224, 56, false, !lib?.playing)
-        if (lib?.shuffleMatureAvailable) button(lib.shuffleMature ? 'Source: mature' : 'Source: music only', 32, 468, 344, 40, lib.shuffleMature)
-        button(lib?.shuffleContinuous ? 'Auto-next: on' : 'Auto-next: off', 392, 468, 344, 40, lib?.shuffleContinuous, !lib?.available)
+        drawnVideo = video
+        // Nothing is drawn that would do nothing: the player's buttons come with something to play.
+        if (lib?.playing) {
+          press(video ? '−15 s' : 'Previous', MENU.previous, false, !playing?.previous)
+          press(playing?.running ? 'Pause' : 'Play', MENU.toggle, false, !playing?.toggle)
+          press(video ? '+15 s' : 'Next', MENU.next, false, !playing?.next)
+          press(lib.room && !lib.roomHost ? 'Leave' : 'Stop', MENU.stop)
+        }
+        if (video) {
+          press('3D and 360° ▸', MENU.stereo)
+          press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
+        } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
+        if (meshAuthorized) press('3D models for the room ▸', MENU.models)
       } else if (state.page === 'fit') {
         button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
         button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
@@ -622,7 +625,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Rotate right', 392, 220, 344, 72, false, meshBusy || !hasSelectedMesh())
         button('Smaller', 32, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
         button('Larger', 392, 315, 344, 72, false, meshBusy || !hasSelectedMesh())
-        button('← Objects', 32, 435, 704, 42)
+        button('← 3D models', 32, 435, 704, 42)
       } else if (state.page === 'assets') {
         const item = meshItems[meshIndex]
         context.fillStyle = '#a6c5d8'; context.font = '24px sans-serif'
@@ -634,7 +637,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
         button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
         button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
-        button('← Objects', 32, 435, 704, 42)
+        button('← Menu', 32, 435, 344, 42)
+        if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
       } else if (state.page === 'artwork') {
         const art = artwork.snapshot
         context.fillStyle = '#a6c5d8'
@@ -759,39 +763,6 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '22px sans-serif'
         context.fillText(controls?.listening ?? '', 272, 482, 464)
         button('← Sky', 32, 452, 224, 48)
-      } else if (state.page === 'media') {
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '26px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 185, 704)
-        button('Join invitation', 32, 200, 344, 65, false, !controls?.join)
-        button('Leave / end', 392, 200, 344, 65, false, !controls?.leave)
-        button('Room play', 32, 280, 344, 65, false, !controls?.play)
-        button('Room pause', 392, 280, 344, 65, false, !controls?.pause)
-        button('Enable playback', 32, 360, 344, 65, false, !controls?.enable)
-        button(controls?.muted ? 'Unmute' : 'Mute', 392, 360, 344, 65, false, !controls?.mute)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        button('Music', 32, 435, 164, 42)
-        button('Room mix', 212, 435, 164, 42)
-        button('Cinema', 392, 435, 164, 42)
-        button('Browse / host', 572, 435, 164, 42)
-      } else if (state.page === 'media-cinema') {
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText('Local cinema · authorized room media', 32, 185, 704)
-        button(controls?.cinema ? 'Hide cinema screen' : 'Show cinema screen', 32, 200, 344, 65, controls?.cinema, !controls?.['cinema-toggle'])
-        button('Subtitles: ' + (controls?.subtitleLabel ?? 'Off'), 392, 200, 344, 65, (controls?.subtitleLabel ?? 'Off') !== 'Off', !controls?.subtitles)
-        button('Fit: ' + (controls?.cinemaFit ?? 'contain'), 32, 280, 344, 65, false, !controls?.['cinema-fit'])
-        button('Zoom: ' + (controls?.cinemaZoom ?? 1) + '×', 392, 280, 344, 65, false, !controls?.['cinema-zoom'])
-        button('−15s', 32, 360, 344, 65, false, !controls?.['host-back'])
-        button('+15s', 392, 360, 344, 65, false, !controls?.['host-forward'])
-        button('← Shared media', 32, 435, 224, 42)
-        button('Photo slideshow', 272, 435, 224, 42)
-        button('3D video ▸', 512, 435, 224, 42, !!controls && controls.stereoLabel !== '2D (off)')
       } else if (state.page === 'media-3d') {
         // 3D and 180°/360° formats (t-030): the file's own info is used
         // unless the viewer picks; the pick is kept per film on this headset.
@@ -805,179 +776,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         button(controls?.stereoSwapped ? 'Eyes: swapped' : 'Eyes: normal', 32, 280, 344, 65, controls?.stereoSwapped, !controls?.['stereo-swap'])
         button('Recenter view', 392, 280, 344, 65, false, !controls?.['stereo-recenter'])
         button('Use the file’s own 3D info', 32, 360, 704, 65, false, !controls?.['stereo-auto'])
-        button('← Cinema', 32, 435, 704, 42)
-      } else if (state.page === 'media-slideshow') {
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText(controls?.slideStatus ?? 'Choose private photos', 32, 185, 704)
-        button('Previous photo', 32, 200, 344, 65, false, !controls?.['slide-previous'])
-        button('Next photo', 392, 200, 344, 65, false, !controls?.['slide-next'])
-        button(controls?.slideRunning ? 'Pause slideshow' : 'Start slideshow', 32, 280, 344, 65, controls?.slideRunning, !controls?.['slide-auto'])
-        button('Interval: ' + (controls?.slideSeconds ?? 10) + 's', 392, 280, 344, 65, false, !controls?.['slide-interval'])
-        button('← Cinema', 32, 435, 704, 42)
-      } else if (state.page === 'media-mix') {
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText('Room volume: ' + Math.round((controls?.volume ?? 0) * 100) + '%', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.ducked ? 'Voice active · room audio reduced' : 'Local room audio only', 32, 195, 704)
-        button('Volume −10%', 32, 200, 344, 65, false, !controls?.['room-volume-down'])
-        button('Volume +10%', 392, 200, 344, 65, false, !controls?.['room-volume-up'])
-        button('Voice ducking: ' + (controls?.ducking ? 'on' : 'off'), 32, 280, 344, 65, controls?.ducking, !controls?.['room-duck'])
-        button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.mute)
-        button('Spatial: ' + (controls?.spatial ? 'on' : 'off') + ' · ' + (controls?.spatialStatus ?? ''), 32, 360, 704, 65, controls?.spatial, !controls?.['room-spatial'])
-        button('← Shared media', 32, 435, 704, 42)
-      } else if (state.page === 'media-search' || state.page === 'music-search' || state.page === 'music-name') {
-        const controls = media?.snapshot()
-        const personal = music?.snapshot()
-        const isName = state.page === 'music-name'
-        const isMusic = state.page !== 'media-search'
-        if (isMusic) lastMusicState = JSON.stringify(personal ?? null)
-        else lastMediaState = JSON.stringify(controls ?? null)
-        const disabled = isMusic ? !(isName ? personal?.['playlist-name'] : personal?.['music-search-start']) : !controls?.['host-search']
-        context.fillStyle = '#a6c5d8'
-        context.font = '23px sans-serif'
-        context.fillText(disabled ? 'Text entry unavailable' : (isMusic ? isName ? personal?.nameDraft : personal?.searchDraft : controls?.searchDraft) || (isName ? 'Name your playlist' : 'Type a media name'), 32, 185, 510)
-        button('← Browse', 560, 158, 176, 42)
-        MEDIA_SEARCH_ROWS.forEach((row, y) => Array.from(row).forEach((char, x) =>
-          button(char, 32 + 71 * x, 210 + 52 * y, 65, 46, false, disabled)))
-        button('Space', 32, 422, 168, 50, false, disabled)
-        button('Backspace', 208, 422, 168, 50, false, disabled)
-        button('Clear', 384, 422, 168, 50, false, disabled)
-        button(isName ? 'Save' : 'Search', 560, 422, 176, 50, false, disabled || (isName && !personal?.nameDraft.trim()))
-      } else if (state.page === 'media-host') {
-        const controls = media?.snapshot()
-        lastMediaState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText(controls?.selection || 'Select an authorized item', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
-        drawnHosting = controls?.hosting === true
-        if (drawnHosting) {
-          button('Refresh eligible hosts', 32, 200, 344, 54, false, !controls?.['host-refresh'])
-          button('Next eligible member', 392, 200, 344, 54, false, !controls?.['host-target-next'])
-          button('Transfer to selected member', 32, 260, 704, 54, false, !controls?.['host-transfer'])
-          context.fillStyle = '#a6c5d8'
-          context.font = '26px sans-serif'
-          context.fillText(controls?.target || 'Choose an eligible member', 32, 355, 704)
-        } else {
-          button(controls?.library || 'Library', 32, 200, 344, 54, false, !controls?.['host-library'])
-          button(controls?.kind || 'Media type', 392, 200, 344, 54, false, !controls?.['host-kind'])
-          button('Previous item', 32, 260, 344, 54, false, !controls?.['host-previous'])
-          button('Next item', 392, 260, 344, 54, false, !controls?.['host-next'])
-          button('Host selected', 32, 320, 224, 54, false, !controls?.['host-create'])
-          button('View privately', 272, 320, 224, 54, false, !controls?.['private-view'])
-          button('More items', 512, 320, 224, 54, false, !controls?.['host-more'])
-        }
-        if (drawnHosting) {
-          button('Room −15s', 32, 380, 344, 54, false, !controls?.['host-back'])
-          button('Room +15s', 392, 380, 344, 54, false, !controls?.['host-forward'])
-        } else button('Search media', 32, 380, 704, 54, false, !controls?.['host-search'])
-        button('← Shared media', 32, 442, 704, 35)
-      } else if (state.page === 'music') {
-        const controls = music?.snapshot()
-        lastMusicState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '26px sans-serif'
-        context.fillText(controls?.title ?? 'Private music unavailable', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
-        button('Previous', 32, 200, 344, 65, false, !controls?.['music-previous'])
-        button('Next', 392, 200, 344, 65, false, !controls?.['music-next'])
-        button(controls?.compatibleRetry ? 'Try compatible audio' : controls?.paused === false ? 'Pause' : 'Play', 32, 280, 344, 65, false, !controls?.['music-play'])
-        button(controls?.muted ? 'Unmute' : 'Mute', 392, 280, 344, 65, false, !controls?.['music-mute'])
-        button('Back 15s', 32, 360, 344, 65, false, !controls?.['music-back'])
-        button('Forward 15s', 392, 360, 344, 65, false, !controls?.['music-forward'])
-        button('← Shared media', 32, 435, 224, 42)
-        button('Settings', 272, 435, 224, 42)
-        button('Browse music', 512, 435, 224, 42)
-      } else if (state.page === 'music-settings') {
-        const controls = music?.snapshot()
-        lastMusicState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText('Volume: ' + Math.round((controls?.volume ?? 0) * 100) + '%', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.preferenceStatus || 'Join a private room', 32, 195, 704)
-        button('Volume −10%', 32, 200, 344, 65, false, !controls?.['music-volume-down'])
-        button('Volume +10%', 392, 200, 344, 65, false, !controls?.['music-volume-up'])
-        button('Shuffle: ' + (controls?.shuffled ? 'on' : 'off'), 32, 280, 344, 65, controls?.shuffled, !controls?.['music-shuffle'])
-        button('Repeat: ' + (controls?.repeat ?? 'off'), 392, 280, 344, 65, false, !controls?.['music-repeat'])
-        button('Load account settings', 32, 360, 344, 65, false, !controls?.['music-settings-load'])
-        button('Save account settings', 392, 360, 344, 65, false, !controls?.['music-settings-save'])
-        button('← Player', 32, 435, 344, 42)
-        button(controls?.muted ? 'Unmute' : 'Mute', 392, 435, 344, 42, controls?.muted, !controls?.['music-mute'])
-      } else if (state.page === 'music-playlists') {
-        const controls = music?.snapshot()
-        lastMusicState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '25px sans-serif'
-        context.fillText(controls?.playlist || 'Saved playlists', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.playlistStatus || 'Join a private room', 32, 195, 704)
-        button('Next playlist', 32, 200, 344, 65, false, !controls?.['playlist-next'])
-        button('Refresh', 392, 200, 344, 65, false, !controls?.['playlist-refresh'])
-        button('Load queue', 32, 280, 344, 65, false, !controls?.['playlist-load'])
-        button('Replace selected', 392, 280, 344, 65, false, !controls?.['playlist-replace'])
-        button('Name & save queue (' + (controls?.queueCount ?? 0) + ')', 32, 360, 704, 65, false, !controls?.['playlist-name'])
-        button('← Tracks', 32, 435, 704, 42)
-      } else if (state.page === 'music-browse' || state.page === 'music-folders') {
-        const controls = music?.snapshot()
-        lastMusicState = JSON.stringify(controls ?? null)
-        context.fillStyle = '#a6c5d8'
-        context.font = '26px sans-serif'
-        context.fillText(state.page === 'music-browse' ? controls?.track || 'No tracks' : controls?.folder || 'All folders', 32, 173, 704)
-        context.font = '20px sans-serif'
-        context.fillText(controls?.status ?? 'Join a private room', 32, 195, 704)
-        if (state.page === 'music-browse') {
-          button('Previous track', 32, 200, 344, 65, false, !controls?.['music-track-prev'])
-          button('Next track', 392, 200, 344, 65, false, !controls?.['music-track-next'])
-          button('Queue (' + (controls?.queueCount ?? 0) + ')', 32, 280, 344, 65, false, !controls?.['music-queue-track'])
-          button('Play selected', 392, 280, 344, 65, false, !controls?.['music-start-track'])
-          button('More tracks', 32, 360, 344, 65, false, !controls?.['music-more-tracks'])
-          button('Libraries / groups', 392, 360, 344, 65)
-          button('← Player', 32, 435, 224, 42)
-          button('Search', 272, 435, 224, 42, false, !controls?.['music-search-start'])
-          button('Playlists', 512, 435, 224, 42)
-        } else {
-          button(controls?.library || 'Library', 32, 200, 344, 65, false, !controls?.['music-library'])
-          const grouping = controls?.grouping ?? 'folder'
-          const groupLabel = grouping === 'album' ? 'album' : grouping === 'artist' ? 'artist' : 'folder'
-          button('Next ' + groupLabel, 392, 200, 344, 65, false, !controls?.['music-folder'])
-          button('Open folder', 32, 280, 344, 65, false, !controls?.['music-open-folder'])
-          button('Up a folder', 392, 280, 344, 65, false, !controls?.['music-up-folder'])
-          button('More ' + groupLabel + 's', 32, 360, 344, 65, false, !controls?.['music-more-folders'])
-          button('Browse: ' + groupLabel + 's', 392, 360, 344, 65, false, !controls?.['music-grouping'])
-          button('← Tracks', 32, 435, 704, 42)
-        }
-      } else {
-        context.fillStyle = '#a6c5d8'
-        context.font = '28px sans-serif'
-        const controls = characters?.snapshot()
-        context.fillText(controls?.status || (state.candidate ? 'Object ' + state.candidateNumber + ' / ' + state.objectCount : 'No movable objects in this room'), 32, 193, meshAuthorized ? 465 : 704)
-        if (meshAuthorized) button('Assets', 510, 155, 226, 50)
-        context.fillStyle = '#ffffff'
-        context.font = 'bold 40px sans-serif'
-        context.fillText(characterCandidateLabel(state.candidate, state.selectedObject, controls), 32, 248, 704)
-        button('Previous', 32, 275, 344, 68)
-        button('Next', 392, 275, 344, 68)
-        button('Select', 32, 356, 344, 68, !!state.candidate && state.candidate === state.selectedObject)
-        button('Clear', 392, 356, 344, 68)
-        if (meshAuthorized && hasSelectedMesh()) button('Transform asset', 32, 435, 704, 42)
-        else {
-        button(controls?.walking ? 'Walk: on' : 'Walk: off', 32, 435, 224, 42, !!controls?.walking, !characterActionEnabled('character-walk', controls))
-        button('Follow me', 272, 435, 224, 42, false, !characterActionEnabled('character-follow', controls))
-        button('Stop', 512, 435, 224, 42, false, !characterActionEnabled('character-stop', controls))
-        }
+        button('← Menu', 32, 435, 704, 42)
       }
-      context.fillStyle = '#a6c5d8'
-      context.font = '25px sans-serif'
-      context.fillText('Same grip: stow · Other grip near tablet: pass', 32, 505, 704)
+      // On the first page only: the fuller pages have buttons down to the edge.
+      if (state.page === 'library-player') {
+        context.fillStyle = '#a6c5d8'
+        context.font = '25px sans-serif'
+        context.fillText('Same grip: stow · Other grip near tablet: pass', 32, 505, 704)
+      }
       texture.update()
     }
 
@@ -1106,9 +912,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         libraryCheck = performance.now()
         if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
       }
-      if ((state.page === 'media' || state.page === 'media-host' || state.page === 'media-search' || state.page === 'media-mix' || state.page === 'media-cinema' || state.page === 'media-slideshow' || state.page === 'media-3d') && lastMediaState !== JSON.stringify(media?.snapshot() ?? null)) draw()
-      if ((state.page === 'music' || state.page === 'music-browse' || state.page === 'music-folders' || state.page === 'music-playlists' || state.page === 'music-search' || state.page === 'music-name' || state.page === 'music-settings') &&
-          lastMusicState !== JSON.stringify(music?.snapshot() ?? null)) draw()
+      if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
     })
     const removed = xr.input.onControllerRemovedObservable.add(controller => {
       if (controller === pulling) { pulling = undefined; shelf.cancel() }
@@ -1258,7 +1062,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           shelf.press(x, y, now)
           const pressed = shelf.release(x, y, now, canReturn())
           if (pressed === 'return') { returnToHolodeck(); state.page = 'library-player' }
-          else if (pressed === 'playback') state.page = 'library-player'
+          else if (pressed === 'menu') state.page = 'library-player'
           else if (pressed === 'screen') wall?.toggle()
           if (pressed) void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
           sync()
@@ -1291,7 +1095,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
-        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnHosting, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
+        const action = uv ? tabletActionAt(state.page, uv.x * 768, (1 - uv.y) * 512, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh()) : null
         if (action === 'asset-transform') {
           if (meshAuthorized && hasSelectedMesh()) state.page = action
         } else if (isMeshTransformAction(action)) void transformSelectedMesh(action)
@@ -1309,23 +1113,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'art-next') artwork.browse(1)
         else if (action === 'art-select') artwork.select()
         else if (action === 'art-clear') artwork.deselect()
-        else if (action === 'media-search') {
-          if (media?.snapshot()['host-search']) { media.activate('host-search'); state.page = action }
-        } else if (action === 'music-search' || action === 'music-name') {
-          const start = action === 'music-search' ? 'music-search-start' : 'playlist-name'
-          if (music?.snapshot()[start]) { music.activate(start); state.page = action }
-        } else if (isMediaSearchAction(action)) {
-          if (state.page === 'music-search' || state.page === 'music-name') {
-            const mode = state.page === 'music-name' ? 'name' : 'search'
-            if (music?.snapshot()[mode === 'name' ? 'playlist-name' : 'music-search-start'] &&
-                !(mode === 'name' && action === 'search-submit' && !music.snapshot().nameDraft.trim())) {
-              music.editText(mode, action.slice(7) as MediaSearchKey)
-              if (action === 'search-submit') state.page = mode === 'name' ? 'music-playlists' : 'music-browse'
-            }
-          } else if (state.page === 'media-search' && media?.snapshot()['host-search']) {
-            media.editSearch(action.slice(7) as MediaSearchKey)
-            if (action === 'search-submit') state.page = 'media-host'
-          } else if (state.page === 'vault-search' && vault?.snapshot().available) {
+        else if (isMediaSearchAction(action)) {
+          if (state.page === 'vault-search' && vault?.snapshot().available) {
             vault.editSearch(action.slice(7) as MediaSearchKey)
             if (action === 'search-submit') state.page = 'vault'
           } else if (state.page === 'steam-search' && steam?.snapshot().available) {
@@ -1361,7 +1150,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'objects' || action === 'media' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'music' || action === 'media-host' || action === 'music-browse' || action === 'music-folders' || action === 'music-playlists' || action === 'music-settings' || action === 'media-mix' || action === 'media-cinema' || action === 'media-slideshow' || action === 'media-3d') state.page = action
+        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1382,16 +1171,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         else if (action === 'haptics') state.toggleHaptics()
         else if (action === 'grip-placement') state.cycleGripPlacement()
         else if (action === 'tablet-hand') state.setHand(state.hand === 'left' ? 'right' : 'left')
-        else if (action === 'previous') state.browse(-1)
-        else if (action === 'next') state.browse(1)
-        else if (action === 'choose') { if (state.candidate) selectObject(state.candidate) }
-        else if (action === 'clear') selectObject('')
-        else if (isCharacterTabletAction(action)) {
-          if (characterActionEnabled(action, characters?.snapshot())) characters?.activate(action)
-        }
         else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
         else if (action === 'gallery') gallery?.go()
-        else if (isMusicTabletAction(action)) music?.activate(action)
+        else if (action === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
         else if (action) media?.activate(action)
         sync()
         if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
@@ -1414,10 +1196,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
     reset() { state.stow(); state.page = 'library-player'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
-    connectCharacters(controls: CharacterTabletControls) { characters = controls; updateXR() },
-    refreshCharacters() { if (state.page === 'objects' && state.equipped === 'tablet') updateXR() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
-    connectMusic(controls: MusicTabletControls) { music = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,
     connectWardrobe(value: AvatarWardrobe) {
@@ -1445,7 +1224,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       controls.controls.onChange = () => { if (state.page === 'gallery-tablet' && state.equipped === 'tablet') updateXR() }
       sync()
     },
-    /** A stowed tablet comes up on the gallery's controls while in the gallery; they go back to Playback on leaving. */
+    /** A stowed tablet comes up on the gallery's controls while in the gallery; they go back to the Menu on leaving. */
     galleryEntered(inside: boolean) {
       if (!inside && state.page === 'gallery-tablet') { state.page = 'library-player'; sync() }
       else if (inside && !state.equipped) { gallery?.controls.open('home'); state.page = 'gallery-tablet' }

@@ -246,7 +246,6 @@ export async function start(onFirstFrame: () => void) {
     connection.stopCharacterWalk()
     selectObject(id)
     if (selectedId) moveStatus.textContent = 'Object selected; pick floor to place'
-    toolkit.refreshCharacters()
   }, createLocalLooks(scene))
   let exitImmersive: (() => void) | undefined
   let finishXRForSorter: (() => Promise<boolean>) | undefined
@@ -418,10 +417,8 @@ export async function start(onFirstFrame: () => void) {
     }
   }
   let characterIdentityCheck = 0
-  let characterLabel: { objectId: string; name: string } | undefined
   function selectObject(id: string) {
     const identityCheck = ++characterIdentityCheck
-    characterLabel = undefined
     const previous = selectedId
     selectedId = current?.scene.objects.some(o => o.id === id && o.interaction === 'move') ? id : ''
     const selected = current?.scene.objects.find(o => o.id === selectedId)
@@ -439,8 +436,6 @@ export async function start(onFirstFrame: () => void) {
         if (!name || identityCheck !== characterIdentityCheck || current !== snapshot || selectedId !== objectId) return
         const option = Array.from(objectSelect.options).find(o => o.value === objectId)
         if (option) option.text = name + ' (preview)'
-        characterLabel = { objectId, name }
-        toolkit.refreshCharacters()
       })
     }
     toolkit.setSelected(selectedId)
@@ -741,7 +736,6 @@ export async function start(onFirstFrame: () => void) {
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
-  toolkit.connectMusic(music)
   toolkit.connectReturn(() => sharedMedia.insideCinema || mediaBrowser.modelOpen, () => {
     if (sharedMedia.insideCinema) sharedMedia.returnToRoom()
     else mediaBrowser.closeModel()
@@ -917,7 +911,7 @@ export async function start(onFirstFrame: () => void) {
       cubeCheck++
       cubeArena.updateAvailability()
     }
-  }, frame => { updatePresence(frame); voice.updatePresence(frame) }, message => { moveStatus.textContent = message; toolkit.refreshCharacters() }, receiveChat, (message, busy) => {
+  }, frame => { updatePresence(frame); voice.updatePresence(frame) }, message => { moveStatus.textContent = message }, receiveChat, (message, busy) => {
     chatBusy = busy
     chatStatus.textContent = message
     chatSend.disabled = busy || !current
@@ -925,7 +919,6 @@ export async function start(onFirstFrame: () => void) {
     event => voice.receive(event), code => voice.error(code), active => {
       stopWalk.disabled = !active
       followCharacter.disabled = active || characterWalk.disabled
-      toolkit.refreshCharacters()
     })
   const wardrobe = new AvatarWardrobe(connection.avatarDraft, () => {
     try { return window.localStorage } catch { return undefined }
@@ -1010,28 +1003,9 @@ export async function start(onFirstFrame: () => void) {
     }
     if (!connection.requestCharacterFollow(current, selectedId, localPlayer)) {
       moveStatus.textContent = 'Follow unavailable; try again after the current action'
-      toolkit.refreshCharacters()
     }
   }
   followCharacter.addEventListener('click', beginCharacterFollow)
-  toolkit.connectCharacters({
-    snapshot: () => ({
-      walk: !characterWalk.disabled && stopWalk.disabled,
-      walking: characterWalk.checked,
-      follow: !followCharacter.disabled,
-      stop: !stopWalk.disabled,
-      status: moveStatus.textContent ?? '',
-      identity: characterLabel,
-    }),
-    activate: action => {
-      if (action === 'character-stop') connection.stopCharacterWalk()
-      else if (action === 'character-follow') beginCharacterFollow()
-      else if (!characterWalk.disabled && stopWalk.disabled) {
-        characterWalk.checked = !characterWalk.checked
-        updateCharacterWalkMode()
-      }
-    },
-  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) connection.stopCharacterWalk()
   })
@@ -1044,7 +1018,6 @@ export async function start(onFirstFrame: () => void) {
     moveStatus.textContent = characterWalk.checked
       ? 'Walk mode: arrows step once; floor pick walks toward a destination'
       : 'Placement mode: arrows or floor pick move the selected object'
-    toolkit.refreshCharacters()
   }
   characterWalk.addEventListener('change', updateCharacterWalkMode)
   for (const button of shiftButtons) {

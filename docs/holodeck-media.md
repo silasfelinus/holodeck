@@ -382,9 +382,9 @@ every library. The tool refuses otherwise.
   across, scrolling the same three ways as the wall. Coming back up lands
   where you left. A film, photo (slideshow over its folder) or track opens on
   a press; a 3D model opens its details, with a large picture and **Place in
-  front of me**. **Playback ▸** leads to the player and the rest of the
-  tablet. The Media tab's Cinema and Slideshow pages still hold subtitles,
-  fit, zoom and the interval.
+  front of me**. **Menu ▸** leads to the player, the mature switch and
+  the rest of the tablet. A film adds its subtitles and 3D formats there; fit,
+  zoom and the slideshow interval are on the flat page.
 - Only tiles in view are drawn. Pictures are decoded at the size they are
   shown (256 to 512 px wide) and at most 56 MB of them are kept; the wall
   slides five painted bands and repaints at most one a frame, and the tablet

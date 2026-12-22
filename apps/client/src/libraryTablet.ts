@@ -168,7 +168,7 @@ export class LibraryTablet {
     for (const { action, rect } of bar) {
       if (action === 'screen' && face.screen === 'none') continue
       this.#button(ctx, action === 'back' ? '‹ Back' : action === 'return' ? '← Back to Holodeck' : action === 'screen' ? (face.screen === 'away' ? 'Put away' : 'Big screen')
-        : state?.playing ? 'Playing ▸' : 'Playback ▸', rect, action === 'return' || (action === 'playback' && !!state?.playing))
+        : 'Menu ▸', rect, action === 'return')
     }
     const left = bar[0]?.action === 'back' ? 116 : 16
     const room = (bar.find(row => row.action !== 'back')?.rect.x ?? 756) - left - 12
