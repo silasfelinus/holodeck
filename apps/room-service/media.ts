@@ -14,6 +14,11 @@ function number(value: string | null, fallback: number) {
   if (!/^\d{1,6}$/.test(value)) throw new MediaAccessError()
   return Number(value)
 }
+const mediaKinds = ['image', 'video', 'audio', 'model', 'document'] as const
+type MediaKind = typeof mediaKinds[number]
+const isKind = (value: string): value is MediaKind => (mediaKinds as readonly string[]).includes(value)
+/** Tile pictures come a screenful at a time, so the service counts them apart from file reads. */
+export const isPictureRequest = (url: string) => /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/(?:items|folders)\/[0-9a-f]{64}\/(?:thumbnail|card|poster)$/.test(url)
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
     res: ServerResponse, bearer: string, previews?: PhotoPreviewCache) {
   try {
@@ -38,6 +43,22 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
     }
     if (url.pathname === '/media/libraries' && !url.search) {
       json(res, 200, await catalog.libraryView(bearer)); return
+    }
+    const gallery = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(?:(gallery|cover)|items\/([0-9a-f]{64})\/neighbours)$/.exec(url.pathname)
+    if (gallery) {
+      const accepted = gallery[2] === 'gallery' ? ['folderId', 'query', 'offset', 'limit', 'revision', 'show'] : gallery[2] === 'cover' ? ['show'] : ['folderId', 'show']
+      for (const key of url.searchParams.keys()) if (!accepted.includes(key) || url.searchParams.getAll(key).length !== 1) throw new MediaAccessError()
+      const shown = url.searchParams.get('show')?.split(',')
+      if (shown && !shown.every(isKind)) throw new MediaAccessError()
+      const show = shown as MediaKind[] | undefined
+      const folderId = url.searchParams.get('folderId') ?? undefined
+      if (gallery[3]) { json(res, 200, await catalog.neighbours(bearer, gallery[1]!, gallery[3], { folderId, show })); return }
+      if (gallery[2] === 'cover') { json(res, 200, await catalog.cover(bearer, gallery[1]!, show)); return }
+      const limit = number(url.searchParams.get('limit'), 60)
+      if (limit < 1 || limit > 200) throw new MediaAccessError()
+      json(res, 200, await catalog.gallery(bearer, gallery[1]!, { folderId, show, limit, offset: number(url.searchParams.get('offset'), 0),
+        query: url.searchParams.get('query') ?? undefined, revision: url.searchParams.get('revision') ?? undefined }))
+      return
     }
     const list = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/(items|folders|groups)$/.exec(url.pathname)
     if (list) {
@@ -71,10 +92,10 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         query: url.searchParams.get('query') ?? undefined, revision }))
       return
     }
-    const photo = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/thumbnail$/.exec(url.pathname)
+    const photo = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/(thumbnail|card)$/.exec(url.pathname)
     if (photo && !url.search) {
       if (!previews) { json(res, 404, { error: 'not-found' }); return }
-      const data = await previews.get(catalog, bearer, photo[1]!, photo[2]!, 'thumbnail')
+      const data = await previews.get(catalog, bearer, photo[1]!, photo[2]!, photo[3] as 'thumbnail' | 'card')
       if (res.destroyed) return
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length),
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
