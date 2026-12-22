@@ -8,12 +8,22 @@ import type { Scene } from '@babylonjs/core'
 import type { FireSheet } from '../../../packages/hero/nam/fire.ts'
 import { fireSheet } from '../../../packages/hero/nam/fire.ts'
 import type { NamPlace } from '../../../packages/hero/nam/night.ts'
+import { fetchSet } from '../../../packages/hero/nam/pieces.ts'
+import { HALL_PLACES, hallState, plainLight } from '../../../packages/hero/nam/hall.ts'
+import type { HallCues, HallPlace } from '../../../packages/hero/nam/hall.ts'
 import { waterLevel } from './heroNightLayout.ts'
+import { BuiltHall, openHall } from './heroNightHall.ts'
+import type { HallFiles } from './heroNightHall.ts'
 
 type Vec3 = [number, number, number]
 type Ctx = CanvasRenderingContext2D
 export type SetId = 'hall' | 'jungle' | 'marsh' | 'village' | 'perimeter'
-export const SETS: Record<NamPlace, SetId> = { hall: 'hall', finale: 'hall', quiet: 'jungle', treeline: 'jungle', marsh: 'marsh', village: 'village', dark: 'perimeter' }
+const SETS: Partial<Record<NamPlace, SetId>> = { hall: 'hall', finale: 'hall', quiet: 'jungle', treeline: 'jungle', marsh: 'marsh', village: 'village', dark: 'perimeter' }
+/** Backstage and the empty hall afterwards are the same hall. */
+export const setFor = (place: NamPlace): SetId => SETS[place] ?? 'hall'
+const HALL_BASE = '/kr-set'
+/** How long the building of the night waits for the files of the hall. */
+const HALL_PATIENCE = 8000
 /** Only hands, tools and the night itself are drawn while it lasts. */
 export const NIGHT_LAYER = 0x40000000
 
@@ -234,7 +244,7 @@ function painted(sheet: FireSheet, scene: Scene, name: string, smoky: number): T
 type Flame = { sprite: Sprite; home: Vec3 }
 type Place = { root: TransformNode; tone: StandardMaterial; sky: StandardMaterial; flames: Flame[]; look: Look }
 type Look = { base: Vec3; fire: Vec3; sky: number }
-const LOOKS: Record<NamPlace, Look> = {
+const LOOKS: Partial<Record<NamPlace, Look>> & { hall: Look } = {
   hall: { base: [1, 0.97, 0.92], fire: [0.1, 0.06, 0.02], sky: 1 },
   finale: { base: [1.05, 0.74, 0.5], fire: [1.1, 0.6, 0.2], sky: 1 },
   quiet: { base: [0.5, 0.66, 0.86], fire: [0.1, 0.1, 0.1], sky: 0.62 },
@@ -244,6 +254,8 @@ const LOOKS: Record<NamPlace, Look> = {
   dark: { base: [0.84, 0.84, 0.78], fire: [1.1, 0.9, 0.55], sky: 0.85 },
 }
 const BLASTS = 6
+/** Whether anything is on fire there. */
+const burning = (place: NamPlace) => place !== 'quiet' && (setFor(place) !== 'hall' || place === 'finale')
 
 export class NightWorld {
   readonly root: TransformNode
@@ -258,15 +270,23 @@ export class NightWorld {
   private flame: { sheet: FireSheet; texture: Texture } | null = null
   private blastSheet: { sheet: FireSheet; texture: Texture } | null = null
   private blasts: SpriteManager | null = null
-  private readonly puffs: { sprite: Sprite; age: number }[] = []
+  private readonly puffs: { sprite: Sprite; age: number; faint: number }[] = []
   private nextPuff = 0
   private seen: NamPlace | null = null
   private flash = 0
   private readonly tone = new Color3()
+  private bulbs: StandardMaterial | null = null
   /** How high the eyes were as the night began. */
   standing = 1.6
 
+  /** The hall from its files, when they came; otherwise the one below, made in code. */
+  private hall: BuiltHall | null = null
+  private arrived: HallFiles | null = null
+  private fetching = true
+  private cues: HallCues = {}
+
   constructor(private readonly scene: Scene, parent: TransformNode) {
+    void fetchSet(HALL_BASE, 'hall').then(files => files && openHall(files, scene)).then(hall => { this.arrived = hall }, () => undefined).then(() => { this.fetching = false })
     this.root = new TransformNode('hero-night-world', scene)
     this.root.parent = parent
     this.root.setEnabled(false)
@@ -347,9 +367,17 @@ export class NightWorld {
     for (let i = 0; i < BLASTS * 3; i++) {
       const sprite = new Sprite('blast', this.blasts)
       sprite.isVisible = false
-      this.puffs.push({ sprite, age: 9 })
+      this.puffs.push({ sprite, age: 9, faint: 1 })
     }
-    for (const [i, building] of [this.jungle(), this.marsh(), this.village(), this.perimeter(), this.hall()].entries()) for (const _ of building) yield 0.5 + i * 0.1
+    for (const [i, building] of [this.jungle(), this.marsh(), this.village(), this.perimeter(), this.anyHall()].entries()) for (const _ of building) yield 0.5 + i * 0.1
+  }
+
+  private *anyHall(): Generator<void> {
+    const until = performance.now() + HALL_PATIENCE
+    while (this.fetching && performance.now() < until) yield
+    const { arrived } = this
+    this.arrived = null
+    yield* arrived ? this.carnegie(arrived) : this.hallInCode()
   }
 
   private sprites(name: string, { sheet, texture }: { sheet: FireSheet; texture: Texture }, capacity: number, glowing = false) {
@@ -405,7 +433,7 @@ export class NightWorld {
       glow.parent = root
     }
     root.setEnabled(false)
-    this.places.set(id, { root, tone, sky: paint, flames: fires, look: LOOKS[look] })
+    this.places.set(id, { root, tone, sky: paint, flames: fires, look: LOOKS[look] ?? LOOKS.hall })
     return root
   }
 
@@ -533,7 +561,33 @@ export class NightWorld {
     body.stand({ at: [-1.35, 0, 1], yaw: -0.7 })
     this.place('perimeter', body, 'dark', wood('#04080a', '#16302a', '#020404', 71, 0.2))
   }
-  private *hall(): Generator<void> {
+  /** Carnegie Hall from its files, with the fires and the green things that come into it for the last act. */
+  private *carnegie(files: HallFiles): Generator<void> {
+    const random = dice(81)
+    const hall = new BuiltHall(files, this.scene, this.root, NIGHT_LAYER)
+    yield* hall.build()
+    const spots = files.layout.tiers.flatMap((tier, k) => tier.filter((_, i) => (i + k) % 3 === 1).map(([x, y, z]) => [x * 1.04, y + 0.8, -z + 0.3, 2.9] as [number, number, number, number]))
+    for (let i = 0; i < 6; i++) spots.push([(i % 2 ? 1 : -1) * (2.6 + random() * 5), -1.7, 15.5 + random() * 13, 2.2 + random()])
+    const none = new Sculpture({ key: [0, 0, 0], from: [0, 1, 0], sky: [0, 0, 0], fog: [0, 0, 0], thick: 0 })
+    none.triangle([0, -9, 0], [0, -9, 0], [0, -9, 0], [0, 0, 0])
+    const root = this.place('hall', none, 'hall', (c, w, h) => { c.fillStyle = '#050202'; c.fillRect(0, 0, w, h) }, spots)
+    hall.root.parent = root
+    yield
+    const grown = new Sculpture({ key: [1.2, 0.85, 0.55], from: unit([0.1, 0.5, -0.7]), sky: [0.34, 0.3, 0.24], fog: [0.09, 0.03, 0.02], thick: 0.014 })
+    for (const [x, z] of [[-4.6, 17], [5, 17.6], [-6.2, 21], [6.4, 22], [-3.4, 26], [3.6, 27]] as const) grown.palm(random, { at: [x, -1.9, z], size: 1.15 })
+    for (const [x, z] of [[-2.6, 16], [2.9, 16.4], [-1.7, 19], [1.9, 20], [4.8, 19.4], [-4.8, 19.8]] as const) grown.banana(random, { at: [x, -1.8, z], size: 1.1 })
+    for (let i = 0; i < 40; i++) grown.tuft(random, { at: [(random() - 0.5) * 15, -1.7, 14.5 + random() * 12], size: 1 })
+    const jungle = grown.mesh('hero-night-grown', this.scene, root)
+    jungle.material = this.places.get('hall')!.tone
+    this.wild.push(jungle)
+    this.hall = hall
+  }
+  /** What the show has told the hall to do; a glimpse of it is of the hall as it was. */
+  stage(cues: HallCues, place: NamPlace) { this.cues = place === this.seen ? cues : {} }
+  /** Whether the hall has lamps of its own to light. */
+  get furnished() { return !!this.hall }
+
+  private *hallInCode(): Generator<void> {
     const random = dice(81)
     const body = new Sculpture({ key: [1.1, 0.95, 0.72], from: unit([0.1, 0.62, -0.75]), sky: [0.36, 0.27, 0.22], fog: [0.09, 0.03, 0.02], thick: 0.014 })
     const gold: Vec3 = [1, 0.72, 0.3], cream: Vec3 = [0.93, 0.8, 0.58], red: Vec3 = [0.42, 0.05, 0.06], wood_: Vec3 = [0.62, 0.38, 0.19]
@@ -589,7 +643,7 @@ export class NightWorld {
     for (const r of [4, 8]) for (let i = 0; i < r * 4; i++) { const a = i / (r * 4) * Math.PI * 2; lamps.ball([0.08, 0.08, 0.08], [Math.sin(a) * r * 0.86, 14.6 - r * 0.16, 7 + Math.cos(a) * r], [1, 0.9, 0.66], 0, 6, 4) }
     for (let i = -6; i <= 6; i++) lamps.ball([0.06, 0.07, 0.06], [i * 0.6, 0.05, 2.24], [1, 0.82, 0.5], 0, 6, 4)
     const bulbs = lamps.mesh('hero-night-lamps', this.scene, root)
-    bulbs.material = this.unlit('lamps')
+    bulbs.material = this.bulbs = this.unlit('lamps')
     yield
     // For the last act the jungle has come in and sat down.
     const grown = new Sculpture({ key: [1.2, 0.85, 0.55], from: unit([0.1, 0.5, -0.7]), sky: [0.34, 0.3, 0.24], fog: [0.09, 0.03, 0.02], thick: 0.014 })
@@ -606,17 +660,18 @@ export class NightWorld {
   show(place: NamPlace) {
     if (this.seen === place) return
     this.seen = place
-    const id = SETS[place]
+    const id = setFor(place)
     this.flash = 0
+    this.cues = {}
     for (const [key, one] of this.places) {
       one.root.setEnabled(key === id)
       for (const { sprite, home } of one.flames) {
-        sprite.isVisible = key === id && place !== 'quiet' && place !== 'hall'
+        sprite.isVisible = key === id && burning(place)
       }
-      if (key === id) one.look = LOOKS[place]
+      if (key === id) one.look = LOOKS[place] ?? LOOKS.hall
     }
     for (const mesh of this.wild) mesh.setEnabled(place === 'finale')
-    for (const mesh of this.glowMeshes) mesh.isVisible = place !== 'quiet' && place !== 'hall'
+    for (const mesh of this.glowMeshes) mesh.isVisible = burning(place)
     this.rain.setEnabled(place === 'marsh' || place === 'dark' || place === 'treeline')
     this.water.setEnabled(place === 'marsh')
     this.water.position.y = waterLevel(this.standing)
@@ -626,10 +681,10 @@ export class NightWorld {
     const matrix = this.root.computeWorldMatrix(true)
     for (const { flames } of this.places.values()) for (const { sprite, home } of flames) Vector3.TransformCoordinatesFromFloatsToRef(...home, matrix, sprite.position)
   }
-  /** Something lands, far enough off. Its sound is the show's. */
-  blast(side: number, near: number) {
+  /** Something lands, far enough off. Its sound is the show's. A `glow` has no hard light in it. */
+  blast(side: number, near: number, glow = false) {
     if (!this.blasts || !this.seen) return
-    const inside = SETS[this.seen] === 'hall', away = inside ? 15 - near * 4 : 21 - near * 9
+    const inside = setFor(this.seen) === 'hall', away = inside ? (this.hall ? 25 - near * 8 : 15 - near * 4) : 21 - near * 9
     const x = side * (inside ? 7.5 : 8.5), y = inside ? 3.4 + near * 2.6 : 0.2, size = (inside ? 4 : 5) + near * 4.5
     for (let i = 0; i < 3; i++) {
       const puff = this.puffs[this.nextPuff++ % this.puffs.length]!
@@ -637,25 +692,34 @@ export class NightWorld {
       puff.sprite.width = puff.sprite.height = size * (i ? 0.7 : 1)
       puff.sprite.invertU = i % 2 === 1
       puff.age = -i * 0.06
+      puff.faint = glow ? 0.45 : 1
     }
-    this.flash = Math.max(this.flash, 0.35 + near * 0.8)
+    this.flash = Math.max(this.flash, (0.35 + near * 0.8) * (glow ? 0.2 : 1))
   }
   /** Muzzle light: his own, at nobody. */
   spark(strength: number) { this.flash = Math.max(this.flash, strength) }
 
   update(delta: number, clock: number, frame: { energy: number; dim: number; under: boolean; sweep: number; soft: boolean; breath: number }) {
-    const place = this.seen && this.places.get(SETS[this.seen])
+    const place = this.seen && this.places.get(setFor(this.seen))
     if (!place) return
     this.flash *= Math.exp(-delta * 2.8)
     const { base, fire, sky } = place.look
     const flick = 1 + 0.05 * Math.sin(clock * 13) * Math.sin(clock * 7.3)
     const lit = this.flash * (frame.soft ? 0.35 : 1) + frame.sweep * 0.5
+    const plain = this.hall ? 1 : plainLight(this.seen!, this.cues)
     const calm = 0.78 + 0.3 * frame.energy + frame.breath * 0.12
-    this.tone.copyFromFloats(...([0, 1, 2].map(i => (base[i]! * calm * flick + fire[i]! * lit) * frame.dim) as Vec3))
+    this.tone.copyFromFloats(...([0, 1, 2].map(i => (base[i]! * calm * flick + fire[i]! * lit) * frame.dim * plain) as Vec3))
     place.tone.emissiveColor.copyFrom(this.tone)
+    let burn = 1
+    if (this.hall && setFor(this.seen!) === 'hall') {
+      const at = (HALL_PLACES.includes(this.seen!) ? this.seen! : 'hall') as HallPlace, state = hallState(at, this.cues)
+      this.hall.update(at, state, { energy: frame.energy, flash: lit, flick, dim: frame.dim })
+      burn = at === 'finale' ? state.fire : 0
+    }
+    this.bulbs?.emissiveColor.copyFromFloats(frame.dim * plain, frame.dim * plain, frame.dim * plain)
     ;(place.sky.emissiveTexture as Texture).level = sky * (0.75 + 0.35 * frame.energy + lit * 0.7) * frame.dim
-    for (const mesh of this.glowMeshes) if (mesh.isVisible) mesh.visibility = (0.55 + 0.25 * frame.energy + lit * 0.3) * flick * frame.dim
-    for (const { sprite } of place.flames) sprite.color.a = frame.dim
+    for (const mesh of this.glowMeshes) if (mesh.isVisible) mesh.visibility = (0.55 + 0.25 * frame.energy + lit * 0.3) * flick * frame.dim * burn
+    for (const { sprite } of place.flames) sprite.color.a = frame.dim * burn
     const { sheet } = this.blastSheet!
     for (const puff of this.puffs) {
       puff.age += delta
@@ -663,7 +727,7 @@ export class NightWorld {
       puff.sprite.isVisible = t >= 0 && t < 1
       if (!puff.sprite.isVisible) continue
       puff.sprite.cellIndex = Math.min(sheet.frames - 1, Math.floor(t ** 0.8 * sheet.frames))
-      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * frame.dim * (frame.soft ? 0.7 : 1)
+      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * puff.faint * frame.dim * (frame.soft ? 0.7 : 1)
     }
     if (this.rain.isEnabled(false)) this.rain.position.y = -((clock * 8.5) % 7)
     if (this.water.isEnabled(false)) {
@@ -680,6 +744,7 @@ export class NightWorld {
   dispose() {
     for (const one of this.owned) one.dispose()
     this.waterTexture.dispose()
+    this.hall?.dispose()
     this.root.dispose(false, false)
   }
 }

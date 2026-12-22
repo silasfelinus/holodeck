@@ -2,6 +2,7 @@
 // right, y up from the floor, z ahead, from where their head was as the night
 // began. Pure data and body tests, unit tested.
 import type { BodyMove, NamPlace, Pose } from '../../../packages/hero/nam/night.ts'
+import type { Lamp } from '../../../packages/hero/nam/scenes.ts'
 
 type Vec3 = [number, number, number]
 
@@ -40,10 +41,20 @@ export function volley(move: BodyMove, standing: number): Vec3[] {
 export const VOLLEY_SECONDS = 0.55
 export const MOVE_WORDS: Record<BodyMove, string> = { left: 'Lean left', right: 'Lean right', duck: 'Get down', under: 'Go under' }
 
+/** The one small light when the rest are down. The exit sign is in line with the hall's own, and becomes the moon without moving. */
+export const LAMPS: Record<Lamp, { at: Vec3; color: string }> = {
+  standby: { at: [-1.7, 0.5, 4.2], color: '#ff4a36' },
+  exit: { at: [-3.65, 3.04, 9], color: '#5dff9b' },
+  moon: { at: [-3.65, 3.04, 9], color: '#e6f0ff' },
+  road: { at: [0.9, -0.5, 9], color: '#ff9a3c' },
+  bulb: { at: [1.3, 0.25, 3.6], color: '#ffe2ae' },
+}
+
 /** Boards the player reads: what Sully says, the move, and the score. */
 export const NIGHT_BOARDS = {
   words: { at: (standing: number): Vec3 => [0, standing - 0.62, 2.1], width: 1.7, height: 0.2, pixels: [1088, 128] as [number, number] },
   move: { at: (standing: number, move: BodyMove): Vec3 => [move === 'left' ? -0.72 : move === 'right' ? 0.72 : 0, standing + (move === 'duck' || move === 'under' ? -0.3 : 0), 1.9], width: 0.62, height: 0.31, pixels: [512, 256] as [number, number] },
+  lamp: { at: (standing: number, lamp: Lamp): Vec3 => { const [x, y, z] = LAMPS[lamp].at; return [x, standing + y, z] }, width: 1.3, height: 1.3, pixels: [256, 256] as [number, number] },
   /** The act's painting, off to the left while its name is up. */
   poster: { at: (standing: number): Vec3 => [-1.35, standing + 0.1, 2.3], width: 0.8, height: 1.2, pixels: [512, 768] as [number, number] },
   score: { at: (standing: number): Vec3 => [0, standing + 0.86, 3.2], width: 1.9, height: 0.36, pixels: [1024, 192] as [number, number] },

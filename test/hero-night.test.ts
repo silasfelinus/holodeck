@@ -2,15 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MOVEMENTS, NightRun, placeAt, sumNight } from '../packages/hero/nam/night.ts'
 import type { Pose } from '../packages/hero/nam/night.ts'
-import { FOUND, PROTESTS, Protest, SLIPPED, THANKS, WARNING, spokenSeconds } from '../packages/hero/nam/friend.ts'
+import type { Movement, NamPlace } from '../packages/hero/nam/night.ts'
+import { ALL_LINES, FOUND, PROTESTS, Protest, SLIPPED, THANKS, spokenSeconds } from '../packages/hero/nam/friend.ts'
 import { chartForSong } from '../packages/hero/chart.ts'
-import { LANDMARK_BARS, mark } from '../packages/hero/nam/landmarks.ts'
-import type { Landmark, NamAct } from '../packages/hero/nam/landmarks.ts'
+import { LANDMARK_BARS, Timing, mark } from '../packages/hero/nam/landmarks.ts'
+import type { Landmark, Marks, NamAct } from '../packages/hero/nam/landmarks.ts'
+import type { SceneId } from '../packages/hero/nam/scenes.ts'
 import { NAM_RECORDINGS, NightOrchestra, findTick, scoreOf } from '../packages/hero/nam/recordings.ts'
 import type { NamSynth } from '../packages/hero/nam/sound.ts'
 import { StageClock } from '../packages/hero/stage-clock.ts'
 import { NightShow } from '../packages/hero/nam/show.ts'
-import type { NightHost } from '../packages/hero/nam/show.ts'
+import type { NightHost, NightOptions } from '../packages/hero/nam/show.ts'
 import { LOOP_IDS, ONCE_IDS, loopSamples, onceSamples, whisper } from '../packages/hero/nam/sounds.ts'
 import { DUCK, LEAN, headPose, triangleAt, volley, waterLevel } from '../apps/client/src/heroNightLayout.ts'
 import { HERO_DESK, NIGHT_SONG, deskButtonAt, deskButtons } from '../apps/client/src/heroStageLayout.ts'
@@ -72,49 +74,181 @@ test('out there an extra ting counts; in the dark, and in the hall, it does not'
   }
 })
 
-test('Sully warns first, then loses patience one line at a time and never over himself', () => {
-  const sully = new Protest(), said: { id: string; at: number }[] = []
-  let freeAt = 0
-  for (let at = 0; at < 90; at += 0.05) {
-    if (at > 8 && Math.round(at * 20) % 14 === 0) sully.struck()
-    const line = sully.next(at, one => spokenSeconds(one.text, one.speed))
-    if (!line) continue
-    assert.ok(at >= freeAt)
-    freeAt = at + spokenSeconds(line.text, line.speed)
-    said.push({ id: line.id, at })
-  }
-  assert.deepEqual(said.map(one => one.id), [...WARNING, ...PROTESTS].map(one => one.id))
+test('Sully answers each ting with a little less patience, and thanks anyone who lets one go', () => {
+  const sully = new Protest(), said: string[] = []
+  const hear = (one: Protest) => { const line = one.next; if (line) { one.take(); said.push(line.id) } }
+  for (let i = 0; i < 24; i++) { sully.hit(false); hear(sully); hear(sully) }
+  assert.deepEqual(said, PROTESTS.map(one => one.id), 'one answer to a strike, in order, and then he has run out')
   assert.ok(PROTESTS.every((line, i) => i === 0 || line.hush <= PROTESTS[i - 1]!.hush), 'and whispers less and less')
   assert.equal(sully.found(), FOUND)
-  // Anyone who does as they are told is thanked for it, and found out anyway.
-  const good = new Protest(), thanks: string[] = []
-  for (let at = 0; at < 60; at += 0.05) { if (at > 8 && Math.round(at * 20) % 80 === 0) good.missed(); const line = good.next(at, () => 2); if (line) thanks.push(line.id) }
-  assert.deepEqual(thanks, [...WARNING, ...THANKS].map(one => one.id))
-  assert.equal(good.found(), SLIPPED)
+  said.length = 0
+  const good = new Protest()
+  for (let i = 0; i < 9; i++) { good.missed(); hear(good) }
+  assert.deepEqual(said, THANKS.map(one => one.id))
+  assert.equal(good.found(), SLIPPED, 'and is found out anyway')
+  said.length = 0
+  const fine = new Protest()
+  for (let i = 0; i < 10; i++) { fine.hit(true); hear(fine) }
+  assert.deepEqual([said[4], said[9]], ['fine-1', 'fine-2'])
+  for (let i = 0; i < 3; i++) { fine.stray(); hear(fine) }
+  assert.deepEqual([said[10], said[12]], ['off-1', 'off-2'])
 })
 
-test('the whole night runs through six scenes and ends back in the hall', () => {
-  let now = 0
-  const clock = { time: 0, start(_: unknown, lead: number) { this.time = -lead }, pump() {}, stop() {}, get heard() { return this.time } }
-  const synth = new Proxy({ context: { get currentTime() { return now } } }, { get: (target, key) => key in target ? target[key as 'context'] : () => 0 })
-  const scenes: string[] = [], places: string[] = [], lines: string[] = []
+type Hands = 'perfect' | 'poor' | 'silent' | 'frantic'
+type Night = { show: NightShow; now: number; lines: { id: string; at: number; ends: number }[]; parts: { id: string; at: number }[]; places: string[]; flashes: number[]; heard: SceneId[]; leadIns: number[]; run(seconds?: number, until?: () => boolean): void }
+/** A whole evening with nobody in it but the show, at sixty frames a second. */
+function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], order = MOVEMENTS, marks, ...options }: NightOptions & { level?: (typeof LEVELS)[number]; order?: readonly Movement[]; marks?: (id: NamAct) => Marks } = {}): Night {
+  const clock = { time: 0, start(music: { leadIn?: number }, lead: number) { night.leadIns.push(music.leadIn ?? -1); this.time = -lead }, pump() {}, stop() {}, get heard() { return this.time } }
+  const synth = new Proxy({ context: { get currentTime() { return night.now } } }, { get: (target, key) => key in target ? target[key as 'context'] : () => 0 })
+  const night: Omit<Night, 'show'> & { show?: NightShow } = { now: 0, lines: [], parts: [], places: [], flashes: [], heard: [], leadIns: [], run }
+  const dark = () => (night.show?.house ?? 0) < 0.021
+  const flash = (glow: boolean) => { if (!glow) night.flashes.push(night.now) }
+  const cut = (steps: readonly number[] | 'now') => { if (steps !== 'now' && !dark()) for (const step of steps) night.flashes.push(night.now + step) }
   const host = {
-    synth, clock, say: (line: { id: string; text: string }) => { lines.push(line.id); return spokenSeconds(line.text) }, hush() {},
-    place: (place: string) => places.push(place), glimpse() {}, blast() {}, flinch() {}, struck() {}, pop() {}, scene: (m: { id: string }) => scenes.push(m.id),
+    synth, clock, hush() {}, pop() {}, scene() {}, heard: (id: SceneId) => night.heard.push(id),
+    say(line: { id: string; text: string; speed: number }) { const ends = night.now + spokenSeconds(line.text, line.speed); night.lines.push({ id: line.id, at: night.now, ends }); return ends - night.now },
+    place(place: NamPlace, steps: readonly number[] | 'now') { night.places.push(place); cut(steps) }, glimpse: (_: NamPlace, steps: readonly number[]) => cut(steps),
+    blast: (_: number, __: number, glow: boolean) => flash(glow), flare: flash, flinch: flash,
+    struck: (_: number, __: string, glow: boolean) => { if (night.places.at(-1) === 'dark' && !night.show!.scene) flash(glow) },
+    recorded: marks && ((m: Movement) => ({ buffer: {} as AudioBuffer, zero: 6.4, leadIn: 6, marks: marks(m.id) })),
   } as unknown as NightHost
-  const show = new NightShow(host, 'medium', MOVEMENTS)
+  const show = night.show = new NightShow(host, level, order, options)
   const struck = new Set<unknown>()
-  for (let i = 0; i < 60 * 60 * 18 && !show.done; i++) {
-    now += 1 / 60
-    clock.time += 1 / 60
-    for (const note of show.night.chart.notes) if (!struck.has(note) && note.time <= show.time) { struck.add(note); show.strike(note.lane, note.time) }
-    show.tick(1 / 60, suited(show.night.next(show.time, 0.3)?.move))
+  let frame = 0
+  function run(seconds = 60 * 20, until = () => show.done) {
+    const from = night.now
+    while (night.now - from < seconds && !until()) {
+      const id = show.scene ?? show.movement.id
+      if (night.parts.at(-1)?.id !== id) night.parts.push({ id, at: night.now })
+      night.now += 1 / 60
+      clock.time += 1 / 60
+      frame++
+      if (!show.scene && hands !== 'silent') for (const note of show.night.chart.notes) if (!struck.has(note) && note.time <= show.time) { struck.add(note); if (hands !== 'poor' || struck.size % 3 === 0) show.strike(note.lane, note.time) }
+      if (hands === 'frantic' && frame % 7 === 0) show.strike(frame % 3)
+      show.tick(1 / 60, hands === 'perfect' ? suited(show.night.next(show.time, 0.3)?.move) : STILL)
+    }
   }
-  assert.ok(show.done)
-  assert.deepEqual(scenes, ['debut', 'quiet', 'marsh', 'village', 'perimeter', 'finale'])
-  assert.deepEqual(places, ['hall', 'quiet', 'treeline', 'marsh', 'village', 'dark', 'finale', 'hall'])
-  assert.deepEqual(lines.slice(0, 3), ['warn-1', 'warn-2', 'ting-1'])
-  assert.ok(lines.includes('found') && show.result.stars === 5)
+  return night as Night
+}
+const mostInASecond = (flashes: readonly number[]) => Math.max(0, ...flashes.map(from => flashes.filter(at => at >= from && at < from + 1).length))
+const ORDER = ['backstage', 'debut', 'lights', 'quiet', 'water', 'marsh', 'road', 'village', 'edge', 'perimeter', 'listen', 'finale', 'bow', 'home']
+/** What the epilogue would lose its point without, and everything hung on the music. */
+const ALWAYS = ['pre-1', 'pre-5', 'debut-1', 'debut-2', 'debut-5', 'debut-3', 'warn-1', 'warn-2', 'flee-1', 'flee-2', 'flee-3', 'water-1', 'water-2', 'marsh-1', 'marsh-2', 'marsh-3', 'marsh-5', 'marsh-4', 'road-1', 'road-2', 'village-3', 'village-1', 'village-2', 'village-4', 'edge-1', 'edge-2', 'dark-1', 'dark-4', 'dark-2', 'dark-5', 'dark-3', ...[1, 2, 3, 4, 5, 6, 7].map(n => 'answer-' + n), 'end-5', 'end-1', 'end-2', 'end-3', 'end-6', 'end-4', 'bow-1', ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(n => 'home-' + n)]
+
+test('the whole night runs from backstage to one light left on, however it is played', () => {
+  assert.equal(new Set(ALL_LINES.map(line => line.id)).size, 111)
+  for (const [hands, opening] of [['perfect', 'home-1'], ['poor', 'home-1b'], ['silent', 'home-1c']] as const) for (const level of LEVELS) {
+    const night = evening(hands, { level })
+    night.run()
+    const name = hands + ' ' + level
+    assert.ok(night.show.done, name)
+    assert.deepEqual(night.parts.map(part => part.id), ORDER, name)
+    assert.deepEqual(night.places, ['backstage', 'hall', 'quiet', 'treeline', 'marsh', 'village', 'dark', 'finale', 'hall', 'afterwards'], name)
+    assert.ok(night.now > 12 * 60 && night.now < 15 * 60, name + ' lasts ' + night.now)
+    assert.deepEqual(night.heard, ORDER.filter(id => !(id in LANDMARK_BARS)), name)
+    const ids = night.lines.map(line => line.id)
+    for (const id of [...ALWAYS, opening]) assert.ok(ids.includes(id), name + ' never says ' + id)
+    assert.equal(ids.filter(id => id.startsWith('home-1') && id.length < 8 && !/1[0-4]$/.test(id)).length, 1, name)
+    assert.ok(ids.includes(hands === 'silent' ? 'slipped' : 'found'), name)
+    night.lines.forEach((line, i) => assert.ok(i === 0 || line.at >= night.lines[i - 1]!.ends, name + ': ' + line.id + ' talks over ' + night.lines[i - 1]?.id))
+    if (hands === 'perfect') { assert.equal(night.show.result.stars, 5); assert.ok(level === 'easy' || ids.includes('fine-3')) }
+    if (hands === 'silent') assert.equal(night.show.result.stars, 0)
+  }
+})
+
+test('never more than three flashes in any one second, and none at all when it is gentle', () => {
+  for (const hands of ['perfect', 'silent', 'frantic'] as const) for (const level of LEVELS) {
+    const night = evening(hands, { level })
+    night.run()
+    assert.ok(night.flashes.length > 40, 'there is still something to see')
+    assert.ok(mostInASecond(night.flashes) <= 3, hands + ' ' + level)
+    const gentle = evening(hands, { level, gentle: true })
+    gentle.run()
+    assert.ok(mostInASecond(gentle.flashes) <= 1, 'gentle: a change of place at most')
+  }
+})
+
+test('a recording brings its own times, and the whole night moves with it', () => {
+  const quiet = movement('quiet'), written = new Timing(quiet.song, 'quiet')
+  const beat = (name: Landmark<'quiet'>) => mark('quiet', name)
+  assert.deepEqual(written.missing, [])
+  // Half as slow again, and a second of silence before it starts.
+  const marks = Object.fromEntries(Object.keys(LANDMARK_BARS.quiet).map(name => [name, 1 + written.at(beat(name as 'found')) * 1.5]))
+  const slow = new Timing(quiet.song, 'quiet', marks)
+  for (const at of [4, 11.5, 40, 68, 101, 159]) { assert.ok(Math.abs(slow.at(at) - (1 + written.at(at) * 1.5)) < 0.01); assert.ok(Math.abs(slow.beat(slow.at(at)) - at) < 0.01) }
+  // One it has no time for is placed from the one before, and is on the list.
+  const { 'run-3': _, ...fewer } = marks
+  const gap = new Timing(quiet.song, 'quiet', fewer)
+  assert.deepEqual(gap.missing, ['run-3'])
+  assert.ok(gap.at(beat('run-3')) > gap.at(beat('run-2')) && gap.at(beat('run-3')) < gap.at(beat('run-4')))
+  assert.throws(() => new Timing(quiet.song, 'quiet', { ...marks, found: 0 }))
+
+  // The lengths the production bible asks of the recordings: 14 minutes, 15 at the most.
+  const asked: Record<NamAct, number> = { debut: 95, quiet: 145, marsh: 120, village: 95, perimeter: 85, finale: 130 }
+  const night = evening('perfect', { marks: id => { const { song } = movement(id), timing = new Timing(song, id), rate = asked[id] / timing.at(song.beats); return Object.fromEntries(Object.entries(LANDMARK_BARS[id]).map(([name, bar]) => [name, timing.at(bar * song.beatsPerBar) * rate])) } })
+  night.run()
+  assert.ok(night.now > 13 * 60 && night.now < 15 * 60, 'lasts ' + night.now)
+  assert.equal(night.show.result.accuracy, 1)
+  assert.deepEqual(night.leadIns, [0, 6, 6, 6, 6, 6], 'the prelude has already tuned up for the first act')
+  assert.deepEqual(ALWAYS.filter(id => !night.lines.some(line => line.id === id)), [])
+  assert.ok(night.lines.filter(line => line.id.startsWith('ting-')).length >= 10 && mostInASecond(night.flashes) <= 3)
+})
+
+test('a scene he has sat through can be skipped, by one press and not by many', () => {
+  const first = evening('silent')
+  first.run(3)
+  assert.equal(first.show.breathe(), false, 'not the first time')
+  const again = evening('silent', { heard: ORDER as SceneId[] })
+  again.run(0.2)
+  assert.equal(again.show.breathe(), false, 'nor as it opens')
+  again.run(1)
+  assert.equal(again.show.breathe(), true)
+  assert.equal(again.show.scene, null)
+  again.run(600, () => again.show.scene === 'lights' && again.show.age > 6)
+  assert.ok(again.lines.some(line => line.id === 'warn-3') && !again.lines.some(line => line.id === 'warn-2'))
+  // The epilogue waits for its first line, and ignores a hand in a hurry.
+  first.run(900, () => first.show.scene === 'home' && first.show.age > 1)
+  for (let i = 0; i < 60; i++) { assert.equal(first.show.breathe(), false); first.run(0.1) }
+  first.run(1)
+  assert.ok(first.show.breathe() && first.show.done, 'one clear press goes')
+})
+
+test('each part can be started over, and the night still ends', () => {
+  for (const id of ORDER) {
+    const night = evening('perfect', { heard: ORDER as SceneId[] })
+    const here = () => (night.show.scene ?? night.show.movement.id) === id && night.show.age > 5
+    while (!here() && !night.show.done) { night.run(1, here); if (night.show.scene && night.show.scene !== id) night.show.breathe() }
+    const { score } = night.show
+    night.show.again()
+    assert.ok(night.show.age === 0 && (night.show.scene ?? night.show.movement.id) === id && night.show.score <= score, id)
+    night.run()
+    assert.ok(night.show.done && night.places.at(-1) === 'afterwards', id)
+  }
+})
+
+test('the last ting waits for him, and so does the light', () => {
+  const night = evening('silent')
+  night.run(900, () => night.show.movement.id === 'finale' && !night.show.scene && night.show.night.waits !== null && night.show.time >= night.show.night.waits!)
+  night.run(5)
+  assert.equal(night.show.scene, null, 'still waiting')
+  night.show.strike(0)
+  assert.equal(night.show.night.waits, null)
+  night.run(900, () => night.lines.some(line => line.id === 'home-13'))
+  night.run(4)
+  night.show.strike(1)
+  night.run()
+  assert.equal(night.lines.at(-1)!.id, 'home-14')
+  assert.ok(night.lines.some(line => line.id === 'home-1b'), 'one note is not silence')
+})
+
+test('one act alone is announced, played and applauded', () => {
+  for (const m of MOVEMENTS) {
+    const night = evening('perfect', { order: [m] })
+    night.run()
+    assert.deepEqual(night.parts.map(part => part.id), ['programme', m.id])
+    assert.match(night.lines[0]!.id, /^act-\d$/)
+    assert.ok(night.show.done && night.show.result.stars === 5)
+  }
   assert.equal(placeAt(movement('finale'), 999), 'hall')
 })
 

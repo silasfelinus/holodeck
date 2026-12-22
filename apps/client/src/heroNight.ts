@@ -10,10 +10,11 @@ import type { HeroLevel } from '../../../packages/hero/instruments.ts'
 import { GRANDEUR_READY } from '../../../packages/hero/run.ts'
 import { StageClock } from '../../../packages/hero/stage-clock.ts'
 import type { StageMusic } from '../../../packages/hero/stage-clock.ts'
-import { spokenSeconds } from '../../../packages/hero/nam/friend.ts'
-import type { FriendLine } from '../../../packages/hero/nam/friend.ts'
+import { SPEAKER_NAMES, spokenSeconds } from '../../../packages/hero/nam/line.ts'
+import type { FriendLine } from '../../../packages/hero/nam/line.ts'
 import { MOVEMENTS } from '../../../packages/hero/nam/night.ts'
 import type { BodyMove, NamPlace, NightResult, Pose } from '../../../packages/hero/nam/night.ts'
+import type { Lamp, SceneId } from '../../../packages/hero/nam/scenes.ts'
 import { NightOrchestra, soundFrom } from '../../../packages/hero/nam/recordings.ts'
 import { NightShow } from '../../../packages/hero/nam/show.ts'
 import type { PopTone, StrikeLook } from '../../../packages/hero/nam/show.ts'
@@ -21,7 +22,7 @@ import { NamSynth } from '../../../packages/hero/nam/sound.ts'
 import { NightVoices, VOICE_LEVEL, VOICE_RATE, speakerOf, speakerPan } from '../../../packages/hero/nam/voices.ts'
 import { nightReview } from '../../../packages/hero/nam/words.ts'
 import { TRIANGLE_AT, TRIANGLE_BARS, nearestBar, triangleStrike } from './heroStageLayout.ts'
-import { MOVE_WORDS, NIGHT_BOARDS, VOLLEY_SECONDS, flight, headPose, triangleAt, volley, waterLevel } from './heroNightLayout.ts'
+import { LAMPS, MOVE_WORDS, NIGHT_BOARDS, VOLLEY_SECONDS, flight, headPose, triangleAt, volley, waterLevel } from './heroNightLayout.ts'
 import { NIGHT_LAYER, NightWorld } from './heroNightWorld.ts'
 import { fillWith } from './theatrePictures.ts'
 import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
@@ -36,6 +37,9 @@ export type NightHooks = {
   hands(): Node[]
   /** The desk beside the player stays too. */
   desk: AbstractMesh
+  /** Scenes between the acts that have been seen to the end, on any night. */
+  heard(): readonly SceneId[]
+  remember(scene: SceneId): void
   finished(result: NightResult, review: readonly [string, string]): void
   /** A painting, or null until it has arrived. */
   picture(name: NamPicture): ImageBitmap | null
@@ -87,7 +91,7 @@ export class HeroNight {
   private waiting: { level: HeroLevel; gentle: boolean } | null = null
   private gentle = false
   private place: NamPlace = 'hall'
-  private cut: { steps: readonly { at: number; place: NamPlace }[]; age: number; next: number } | null = null
+  private cut: { steps: readonly { at: number; place: NamPlace }[]; slow: boolean; age: number; next: number } | null = null
   private blink = 0
   private pose: Pose = { lean: 0, low: false }
   private readonly keys = new Set<BodyMove>()
@@ -194,7 +198,7 @@ export class HeroNight {
       this.owned.push(texture)
       return { mesh, texture, key: '-' }
     }
-    this.boards = { words: board('words'), move: board('move'), score: board('score'), poster: board('poster') }
+    this.boards = { words: board('words'), move: board('move'), score: board('score'), lamp: board('lamp'), poster: board('poster') }
     const [px, , pz] = NIGHT_BOARDS.poster.at(0)
     this.boards.poster.mesh.rotation.y = Math.atan2(px, pz)
     this.root.setEnabled(false)
@@ -203,7 +207,7 @@ export class HeroNight {
 
   // ---- What the theatre asks ----
   get playing() { return this.show !== null || this.waiting !== null }
-  get ready() { return !!this.show && !this.show.breathing && this.show.night.run.grandeur >= GRANDEUR_READY }
+  get ready() { return !!this.show && (this.show.canSkip || !this.show.scene) && !this.show.breathing && (this.show.canSkip || this.show.night.run.grandeur >= GRANDEUR_READY) }
   analyser(): AnalyserNode | null { return this.show && this.synth ? this.synth.meter : null }
   private wake() {
     if (this.synth) { void this.hooks.context().resume(); return }
@@ -263,10 +267,12 @@ export class HeroNight {
     this.show = new NightShow({
       synth: this.synth!, clock: this.clock!,
       say: line => this.speak(line), hush: () => this.hush(),
-      place: place => this.goTo(place), glimpse: place => this.glimpse(place),
-      blast: (side, near) => { this.world.blast(side, near); if (near > 0.6) for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, near * 0.6) },
-      flinch: () => { this.blink = Math.max(this.blink, this.gentle ? 0.4 : 0.75); for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, 1) },
-      struck: (lane, look) => this.struck(lane, look),
+      place: (place, steps) => this.goTo(place, steps), glimpse: (place, steps) => this.glimpse(place, steps),
+      blast: (side, near, glow) => { this.world.blast(side, near, glow); if (near > 0.6) for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, near * 0.6) },
+      flare: glow => this.world.spark(glow ? 0.12 : 0.45),
+      flinch: glow => { this.blink = Math.max(this.blink, glow ? 0.4 : 0.75); for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, 1) },
+      struck: (lane, look, glow) => this.struck(lane, look, glow),
+      heard: scene => this.hooks.remember(scene),
       pop: (text, tone) => { this.pop = { text, tone, until: performance.now() + 700 } },
       recorded: ({ id, song }) => this.orchestra!.take(id, song),
       scene: movement => {
@@ -276,7 +282,7 @@ export class HeroNight {
         if (next) void this.orchestra!.prepare(next)
         this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200, act: MOVEMENTS.indexOf(movement) + 1 }
       },
-    }, level, MOVEMENTS)
+    }, level, MOVEMENTS, { gentle, heard: this.hooks.heard() })
   }
   private settle() {
     this.root.computeWorldMatrix(true)
@@ -334,15 +340,16 @@ export class HeroNight {
   }
 
   // ---- Memory ----
-  private goTo(place: NamPlace) {
-    const from = this.place
+  /** The show says when the picture changes; with no times, it is one slow fade. */
+  private goTo(place: NamPlace, when: readonly number[] | 'now') {
+    // Even in the same hall something goes: the ropes and the lamp, in a blink.
+    const from = this.place, steps = when === 'now' ? [0] : when
     this.place = place
-    if (from === place || this.gentle) { this.cut = { steps: [{ at: 0.45, place }], age: 0, next: 0 }; return }
-    this.cut = { steps: [{ at: 0.06, place }, { at: 0.24, place: from }, { at: 0.62, place }], age: 0, next: 0 }
+    this.cut = steps.length ? { steps: steps.map((at, i) => ({ at: at + 0.05, place: i % 2 ? from : place })), slow: false, age: 0, next: 0 } : { steps: [{ at: 0.45, place }], slow: true, age: 0, next: 0 }
   }
-  private glimpse(place: NamPlace) {
-    if (this.cut || this.gentle) return
-    this.cut = { steps: [{ at: 0.06, place }, { at: 0.24, place: this.place }], age: 0, next: 0 }
+  private glimpse(place: NamPlace, steps: readonly number[]) {
+    if (this.cut) return
+    this.cut = { steps: steps.map((at, i) => ({ at: at + 0.05, place: i % 2 ? this.place : place })), slow: false, age: 0, next: 0 }
   }
   /** Each cut happens in the dark of a blink, so nothing is seen to jump. */
   private stepCut(delta: number): number {
@@ -351,7 +358,7 @@ export class HeroNight {
     cut.age += delta
     const step = cut.steps[cut.next]
     if (step && cut.age >= step.at) { cut.next++; this.world.show(step.place) }
-    const wide = this.gentle ? 0.45 : 0.055
+    const wide = cut.slow ? 0.45 : 0.055
     let dark = 0
     for (const { at } of cut.steps) dark = Math.max(dark, 1 - Math.abs(cut.age - at) / wide)
     if (cut.next >= cut.steps.length && cut.age > cut.steps.at(-1)!.at + wide) this.cut = null
@@ -359,12 +366,12 @@ export class HeroNight {
   }
 
   // ---- Hands ----
-  private struck(lane: number, look: StrikeLook) {
+  private struck(lane: number, look: StrikeLook, glow: boolean) {
     if (look === 'stray') return
     this.flash[lane] = 1
     const echo = this.echoes[lane]!
     echo.age = 0
-    if (this.place === 'dark') { this.world.spark(0.5); this.fire(lane) }
+    if (this.place === 'dark' && !this.show?.scene) { this.world.spark(glow ? 0.12 : 0.5); this.fire(lane) }
   }
   private shots: { mesh: Mesh; age: number; x: number; y: number }[] = []
   /** Out into the dark, at nobody. */
@@ -400,7 +407,7 @@ export class HeroNight {
       this.hooks.haptic(tip.side, Math.min(1, 0.35 + speed / 6))
     }
     // Both hands up is a breath; one is only the marsh.
-    this.raised = up > 1 && this.place !== 'marsh' ? this.raised || now : 0
+    this.raised = up > 1 && (this.place !== 'marsh' || !!this.show.scene) ? this.raised || now : 0
     if (this.raised && now - this.raised > 350 && this.ready) this.breathe()
   }
   private readonly keyDown = (event: KeyboardEvent) => {
@@ -447,12 +454,13 @@ export class HeroNight {
     }
     const { night, time } = show
     this.blink *= Math.exp(-delta * 3.2)
-    const dim = this.stepCut(delta) * (1 - this.blink * 0.8) * (0.72 + 0.28 * Math.min(1, night.nerve * 1.6 + (show.breathing ? 1 : 0)))
-    const coming = night.next(time, WARN)
+    const dim = this.stepCut(delta) * show.house * (1 - this.blink * 0.8) * (0.72 + 0.28 * Math.min(1, night.nerve * 1.6 + (show.breathing ? 1 : 0)))
+    const coming = show.scene ? null : night.next(time, WARN)
     const lit = coming?.move === 'under' ? Math.min(1, 1 - (coming.time - time) / WARN) : 0
     this.sweep += (lit - this.sweep) * (1 - Math.exp(-delta * 4))
     const wet = this.place === 'marsh' && (immersive ? eye[1] < waterLevel(this.standing) : this.pose.low)
     if (wet) this.world.deepAt(...eye)
+    this.world.stage(show.hall, this.place)
     this.world.update(delta, now / 1000, { energy: show.energy, dim, under: wet, sweep: this.sweep, soft: this.gentle, breath: show.breathing ? 1 : 0 })
 
     // The triangle goes up over the water, and comes down again.
@@ -473,7 +481,7 @@ export class HeroNight {
       if (t < 1) { echo.mesh.scaling.setAll(1 + t * 0.9); echo.mesh.position.z = -t * 0.05; echo.material.alpha = (1 - t) ** 2 * 0.9 }
     }
     this.shownScore += (show.score - this.shownScore) * (1 - Math.exp(-delta * 12))
-    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawPoster(now)
+    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawLamp(this.world.furnished && (show.lamp === 'standby' || show.lamp === 'bulb') ? null : show.lamp, now); this.drawPoster(now)
   }
   private tagHands() {
     const roots = this.hooks.hands()
@@ -553,9 +561,19 @@ export class HeroNight {
     this.board('words', said ? 's' + said.text : thought ? 't' + thought.text : '', (c, w, h) => {
       c.fillStyle = 'rgba(5,4,5,0.72)'; c.fillRect(0, 0, w, h)
       if (said) {
-        c.textAlign = 'left'; c.fillStyle = '#f2c063'; c.font = 'bold 34px sans-serif'; c.fillText('Sully', 26, h / 2)
-        c.fillStyle = '#fff6e2'; c.font = 'bold 44px sans-serif'; c.fillText(said.text, 142, h / 2 + 1, w - 168)
-      } else { c.fillStyle = '#ffeccb'; c.font = `italic 44px ${DISPLAY}`; c.fillText(thought!.text, w / 2, h / 2, w - 50) }
+        const name = SPEAKER_NAMES[said.who]
+        c.textAlign = 'left'; c.fillStyle = '#f2c063'; c.font = 'bold 34px sans-serif'; c.fillText(name, 26, h / 2)
+        const from = 52 + c.measureText(name).width
+        c.fillStyle = '#fff6e2'; c.font = 'bold 44px sans-serif'
+        const room = w - from - 26
+        if (c.measureText(said.text).width <= room * 1.15) c.fillText(said.text, from, h / 2 + 1, room)
+        else {
+          // A long line goes on two, broken at the space nearest its middle.
+          const middle = said.text.length / 2, spaces = [...said.text.matchAll(/ /g)].map(match => match.index), at = spaces.reduce((a, b) => Math.abs(b - middle) < Math.abs(a - middle) ? b : a)
+          c.font = 'bold 42px sans-serif'
+          c.fillText(said.text.slice(0, at), from, h * 0.29, room); c.fillText(said.text.slice(at + 1), from, h * 0.73, room)
+        }
+      } else { c.fillStyle = '#ffeccb'; c.font = `italic 44px ${DISPLAY}`; c.fillText(thought!.text, w / 2, h / 2 + 14, w - 50); c.fillStyle = '#c9a46a'; c.font = '24px sans-serif'; c.fillText(SPEAKER_NAMES[thought!.who], w / 2, 20) }
     })
   }
   private drawMove(move: BodyMove | null, wait: number, held: boolean) {
@@ -572,6 +590,10 @@ export class HeroNight {
   }
   private drawScore(show: NightShow, now: number) {
     this.boards.score.mesh.position.copyFromFloats(...NIGHT_BOARDS.score.at(this.standing))
+    if (show.scene) {
+      this.board('score', show.canSkip ? 'skip' : '', (c, w, h) => { c.fillStyle = '#e8cfa0'; c.font = `34px ${DISPLAY}`; c.fillText('Both hands up: go on', w / 2, h / 2) })
+      return
+    }
     const { night } = show, { run } = night
     if (this.pop && now > this.pop.until) this.pop = null
     const headline = now < this.title.until ? this.title.text : this.pop?.text ?? ''
@@ -591,6 +613,19 @@ export class HeroNight {
     })
   }
 
+  private drawLamp(lamp: Lamp | null, now: number) {
+    if (lamp) this.boards.lamp.mesh.position.copyFromFloats(...NIGHT_BOARDS.lamp.at(this.standing, lamp))
+    this.boards.lamp.mesh.visibility = lamp === 'road' && !this.gentle ? 0.82 + 0.18 * Math.sin(now / 90) * Math.sin(now / 37) : 1
+    this.board('lamp', lamp ?? '', (c, w) => {
+      const { color } = LAMPS[lamp!], middle = w / 2, heart = lamp === 'moon' ? 44 : lamp === 'exit' ? 30 : 16
+      const glow = c.createRadialGradient(middle, middle, heart * 0.6, middle, middle, middle)
+      glow.addColorStop(0, color + '90'); glow.addColorStop(0.35, color + '2c'); glow.addColorStop(1, color + '00')
+      c.fillStyle = glow; c.fillRect(0, 0, w, w)
+      c.fillStyle = color
+      if (lamp === 'exit') { c.font = 'bold 40px sans-serif'; c.fillText('EXIT', middle, middle + 2) }
+      else { c.beginPath(); c.arc(middle, middle, heart, 0, Math.PI * 2); c.fill() }
+    })
+  }
   private drawPoster(now: number) {
     this.boards.poster.mesh.position.copyFromFloats(...NIGHT_BOARDS.poster.at(this.standing))
     const { act, until } = this.title
