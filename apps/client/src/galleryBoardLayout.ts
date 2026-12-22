@@ -3,7 +3,7 @@
 // headset before the gallery tablet (roadmap Phase 4). Pure layout and hit
 // testing in board pixels; galleryRoom.ts draws it.
 import { GALLERY_TIERS } from '../../../packages/gallery-core/screens.ts'
-import type { GalleryLayout, GalleryTier } from '../../../packages/gallery-core/screens.ts'
+import type { GalleryConfig, GalleryLayout, GalleryTier } from '../../../packages/gallery-core/screens.ts'
 
 export const BOARD = { width: 1024, height: 640, metres: [1.5, 0.9375] as [number, number] }
 /** Screen counts per tier for the fleet buttons (owner's stress steps: 16, 36, 64, 100). */
@@ -13,6 +13,8 @@ export const FLEET_PRESETS: { label: string; counts: Record<GalleryTier, number>
   { label: '64', counts: { giant: 1, midsize: 4, small: 24, auxiliary: 35 } },
   { label: '100', counts: { giant: 1, midsize: 4, small: 32, auxiliary: 63 } },
 ]
+/** Which preset a wall is, -1 for counts of its own. */
+export function fleetPreset(config: Pick<GalleryConfig, 'tiers'>) { return FLEET_PRESETS.findIndex(p => GALLERY_TIERS.every(t => p.counts[t] === config.tiers[t].count)) }
 export type BoardAction =
   | `fleet-${number}` | 'pause' | 'next' | 'reshuffle' | 'sound' | 'curve-less' | 'curve-more' | 'nearer' | 'farther'
   | 'saved-prev' | 'saved-next' | 'saved-load' | 'leave'

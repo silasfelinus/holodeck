@@ -20,7 +20,7 @@ import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts
 import type { ScreenShow } from '../../../packages/gallery-core/programs.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
 import { GalleryDenied, GalleryMedia, VideoDecoderSlot } from './galleryMedia'
-import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, nextSoundFocus } from './galleryBoardLayout'
+import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
 import { GALLERY_ARRIVAL, GALLERY_SPACE, galleryPoint } from './spaceLayout'
@@ -232,8 +232,6 @@ export class GalleryRoom {
     return { ...this.#setup, changed: !!entry && !sameSetup(entry.config, this.#config) }
   }
   get canUndoLoad() { return !!this.#beforeLoad }
-  /** Every placed screen, for the tablet's map. */
-  get poses(): readonly SurfacePose[] { if (!this.#built && this.#placedFor !== this.#config) this.#place(); return this.#placed.poses }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
   #changed() { for (const l of this.#listeners) l() }
 
@@ -782,14 +780,7 @@ export class GalleryRoom {
     for (const d of this.#decoders.values()) this.#applyPause(d)
     this.#changed()
   }
-  pauseGroup(id: string) {
-    this.#runner.pause(id, !this.#runner.paused(id), now())
-    for (const d of this.#decoders.values()) this.#applyPause(d)
-    this.#changed()
-  }
-  groupPaused(id: string) { return this.#runner.paused(id) }
   nextGroup(id: string) { this.#runner.next(id, now()); this.#plannedAt = -Infinity; this.#changed() }
-  reshuffleGroup(id: string) { this.#runner.reshuffle(id, now()); this.#plannedAt = -Infinity; this.#changed() }
   nextScreen(id: string) { this.#runner.nextScreen(id, now()); this.#plannedAt = -Infinity; this.#changed() }
   /** What a screen shows now, in words for its controls. */
   showing(id: string): 'picture' | 'video' | 'waiting' | 'pattern' | 'off' {
@@ -949,8 +940,7 @@ export class GalleryRoom {
     const saved = this.#saved[this.#savedIndex]
     const d = this.#diagnostics
     const pressed = this.#pressed && performance.now() < this.#pressed.until ? this.#pressed.action : ''
-    const counts = this.#config.tiers
-    const fleet = FLEET_PRESETS.findIndex(p => (Object.keys(p.counts) as GalleryTier[]).every(t => p.counts[t] === counts[t].count))
+    const fleet = fleetPreset(this.#config)
     const labels: Record<string, string> = {
       pause: this.allPaused() ? 'Resume' : 'Pause all', next: 'Next on all', reshuffle: 'Reshuffle', leave: 'Back to the hub',
       sound: this.soundLabel(), 'curve-less': 'Flatter', 'curve-more': 'Curvier', nearer: 'Nearer', farther: 'Farther',
@@ -980,7 +970,7 @@ export class GalleryRoom {
     }
     ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
     ctx.fillText(status, 24, 542, BOARD.width - 48)
-    ctx.fillText(this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · every setting is on the tablet', 24, 588, BOARD.width - 48)
+    ctx.fillText(this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 588, BOARD.width - 48)
     this.#boardTexture.update()
     this.#canvas.dataset.galleryBoard = 'drawn'
   }
