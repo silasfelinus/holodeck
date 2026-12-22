@@ -90,9 +90,9 @@ test('the folder is read when Kapowarr does not answer, and what was opened keep
   assert.equal((await open(catalog)).length, 2)
   assert.equal(await id(), before, 'the same comic has the same ID either way, so it reopens where it was left')
   // Once Kapowarr has answered, its list stays through an outage, a restart included.
-  state.up = false; state.now += 120_000; state.calls.length = 0
-  await open(catalog)
-  await new Promise(done => setTimeout(done, 150))
+  state.up = false; state.calls.length = 0
+  // The refresh runs behind the answer, and one already on its way counts for a while: ask until it is due again.
+  for (let i = 0; i < 100 && !state.calls.length; i++) { state.now += 120_000; await open(catalog); await new Promise(done => setTimeout(done, 20)) }
   assert.ok(state.calls.length, 'it was asked again')
   assert.equal((await open(catalog)).length, 2)
   assert.equal((await open(await create())).length, 2)

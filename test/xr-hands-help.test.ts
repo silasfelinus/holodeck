@@ -21,6 +21,7 @@ test('help card names the controls, the room and what is running', () => {
   const text = lines.map(l => l.text).join('\n')
   assert.match(text, /Left grip: hold up the tablet/)
   assert.match(text, /other grip near it: pass/)
+  assert.match(text, /Grip a comic: pull a page by its edge/)
   assert.match(text, /teleport/)
   assert.match(text, /Looks > Station/)
   assert.match(text, /Not in a room yet/)

@@ -58,6 +58,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // The poster wall as this person's own big screen (posterWall.ts).
   let wall: { state(): 'none' | 'call' | 'away'; toggle(): void } | undefined
   let canReturn = () => false
+  // Whether a closing hand took hold of something in the room, so its grip is not the tablet's.
+  let takesHold: (controller: WebXRInputSource) => boolean = () => false
   let returnToHolodeck = () => {}
   let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
   let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
@@ -928,14 +930,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         if (xr.baseExperience.state !== WebXRState.IN_XR ||
             (hand !== 'left' && hand !== 'right') ||
             source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
+        const closing = xr.input.controllers.find(input => input.inputSource === source)
         if (!state.equipped) {
+          if (closing && takesHold(closing)) return
           if (hand !== state.hand) return
           state.grip()
         } else if (hand === (heldHand ?? state.hand)) {
           stow()
         } else {
-          const other = xr.input.controllers.find(input => input.inputSource === source)
-          if (!other?.grip || !holder || !root.isEnabled()) return
+          const other = closing
+          if (!other) return
+          if (!other.grip || !holder || !root.isEnabled()) { takesHold(other); return }
           try {
             if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
           } catch { return }
@@ -945,7 +950,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           // Near the face/edge of the physical shell, not a ray across the room.
           // Local coordinates keep this aligned with the large comfort preset.
           if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
-              Math.abs(gripPoint.z) > 0.09) return
+              Math.abs(gripPoint.z) > 0.09) { takesHold(other); return }
           heldHand = hand
           facingChecked = false
           holder = other
@@ -1189,6 +1194,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
+    /** Asked first when a free hand closes: true when it took hold of something in the room. */
+    connectHold(takes: (controller: WebXRInputSource) => boolean) { takesHold = takes },
     /** This headset's saved fit and walking choice now, and every later change. */
     connectFit(apply: (value: XrFit) => void) { applyFit = apply; sync(); return fit },
     fit: () => fit,
