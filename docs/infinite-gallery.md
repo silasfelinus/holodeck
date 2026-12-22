@@ -350,18 +350,18 @@ twice.
 
 | What is shown | Draw calls | Triangles | Textures |
 | --- | --- | --- | --- |
-| Wall, Cosmic Void, 16 screens | 92 → 14 | 81,300 → 8,500 | 32 MB |
-| 36 screens | 111 → 15 | 81,600 → 8,700 | 36 MB |
-| 64 screens | 110 → 15 | 81,900 → 9,100 | 46 MB |
-| 100 screens | 110 → 15 | 82,400 → 9,600 | 54 MB |
-| 200 screens | 110 → 15 | 83,600 → 11,000 | 79 MB |
-| Wall, 36, Oceanic Dream | 113 → 17 | 119,400 → 11,200 | 36 MB |
-| Wall, 36, Psychedelia | 115 → 18 | 128,900 → 20,700 | 36 MB |
-| Wall, 36, Cloud Kingdom | 112 → 16 | 120,900 → 12,700 | 36 MB |
-| Wall, 36, Bioluminescence | 114 → 17 | 123,000 → 14,600 | 36 MB |
-| Wall, 36, The Void | 112 → 15 | 77,300 → 4,400 | 36 MB |
-| Dreamscape, 36, all six | 82-87 → 19-23 | 88,000-103,500 → 6,600-22,100 | 36 MB |
-| Museum hall, 36, all six | 99-103 → 29-31 | 102,800-117,400 → 17,100-31,000 | 47 MB |
+| Wall, Cosmic Void, 16 screens | 92 → 14 | 81,300 → 8,500 | 37 MB |
+| 36 screens | 111 → 15 | 81,600 → 8,700 | 41 MB |
+| 64 screens | 110 → 15 | 81,900 → 9,100 | 50 MB |
+| 100 screens | 110 → 15 | 82,400 → 9,600 | 59 MB |
+| 200 screens | 110 → 15 | 83,600 → 11,000 | 84 MB |
+| Wall, 36, Oceanic Dream | 113 → 17 | 119,400 → 11,200 | 41 MB |
+| Wall, 36, Psychedelia | 115 → 18 | 128,900 → 20,700 | 41 MB |
+| Wall, 36, Cloud Kingdom | 112 → 16 | 120,900 → 12,700 | 41 MB |
+| Wall, 36, Bioluminescence | 114 → 17 | 123,000 → 14,600 | 41 MB |
+| Wall, 36, The Void | 112 → 15 | 77,300 → 4,400 | 41 MB |
+| Dreamscape, 36, all six | 82-87 → 19-23 | 88,000-103,500 → 6,600-22,100 | 41 MB |
+| Museum hall, 36, all six | 99-103 → 29-31 | 102,800-117,400 → 17,100-31,000 | 52 MB |
 
 A live video adds one draw call. The hub's own first view went from 125 to 89 draw calls with the first fix:
 
@@ -372,7 +372,9 @@ A live video adds one draw call. The hub's own first view went from 125 to 89 dr
   two lines on the floor. Six sides now.
 - **Every screen** was a mesh, a material and a texture. Screens of one size are now layers of one texture array and
   instances of one mesh (`galleryScreenSheets.ts`): one draw call a size, however many. A new picture is uploaded once and
-  faded in by the graphics chip, where it took four uploads, and painting stops for a frame after 3 ms.
+  faded in by the graphics chip, where it took four uploads, and painting stops for a frame after 3 ms. Each
+  size has one flat texture that takes the picture and makes its smaller copies, which are then copied into the array: writing
+  a canvas into an array makes the browser read it back first. The array's storage has a fixed size.
 - What each screen shows is worked out ten times a second instead of every frame, and the lectern's board is no longer redrawn
   whenever the frame rate changes.
 

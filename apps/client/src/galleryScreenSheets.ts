@@ -7,7 +7,7 @@
 // took four, and no canvas kept for each screen. A screen with a live video steps out and
 // shows its decoder's own texture (galleryRoom.ts).
 import { Constants, Matrix, Mesh, MeshBuilder, Quaternion, RawTexture2DArray, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
-import type { Engine, Observer, Scene, ThinEngine, TransformNode } from '@babylonjs/core'
+import type { Engine, Observer, Scene, ThinEngine, TransformNode, WebGLHardwareTexture } from '@babylonjs/core'
 import type { SurfacePose } from '../../../packages/gallery-core/screens.ts'
 
 /** Layers kept free in each sheet for pictures that are fading in; a sheet of one screen needs only one. */
@@ -22,6 +22,8 @@ export type Paint = (context: CanvasRenderingContext2D, width: number, height: n
 type Slot = { sheet: Sheet; layer: number; next: number; mix: number; pose?: SurfacePose; shown: boolean }
 type Sheet = {
   width: number; height: number; levels: number; layers: number; free: number[]
+  /** Where a picture lands first: the browser hands a canvas straight to a flat texture, but reads it back for an array. */
+  desk?: WebGLTexture
   texture: RawTexture2DArray; mesh: Mesh; material: ShaderMaterial; canvas: HTMLCanvasElement; context: CanvasRenderingContext2D
   slots: Slot[]; drawn: Slot[]; values: Float32Array; moved: boolean; faded: boolean
 }
@@ -51,7 +53,7 @@ export class ScreenSheets {
   #sheets: Sheet[] = []
   #slots = new Map<string, Slot>()
   #queue = new Map<string, { paint: Paint; fade: boolean }>()
-  #targets?: [WebGLFramebuffer, WebGLFramebuffer]
+  #from?: WebGLFramebuffer
   #restored: Observer<ThinEngine> | null
   /** The browser took the graphics memory back and gave it again: every picture has to be painted anew. */
   onLost: () => void = () => {}
@@ -59,13 +61,13 @@ export class ScreenSheets {
   constructor(scene: Scene, parent: TransformNode) {
     this.#scene = scene; this.#parent = parent
     this.#restored = scene.getEngine().onContextRestoredObservable.add(() => {
-      this.#targets = undefined
-      for (const s of this.#sheets) this.#limit(s)
+      this.#from = undefined
+      for (const s of this.#sheets) this.#store(s)
       this.onLost()
     }) as unknown as Observer<ThinEngine>
   }
-  /** Graphics memory held by the pictures and their smaller copies. */
-  get bytes() { return this.#sheets.reduce((sum, s) => sum + s.width * s.height * 4 * s.layers * 4 / 3, 0) }
+  /** Graphics memory held by the pictures and their smaller copies, and the desk of each sheet. */
+  get bytes() { return this.#sheets.reduce((sum, s) => sum + s.width * s.height * 4 * (s.layers + 1) * 4 / 3, 0) }
 
   /** One entry a screen: the size its picture is drawn at. Same size, same sheet. */
   build(screens: readonly { id: string; width: number; height: number }[]) {
@@ -83,7 +85,7 @@ export class ScreenSheets {
 
   #sheet(width: number, height: number, count: number): Sheet {
     const scene = this.#scene, spare = Math.min(SPARE, count), layers = count + spare, name = 'gallery-sheet-' + width + 'x' + height
-    const texture = new RawTexture2DArray(null, width, height, layers, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+    const texture = new RawTexture2DArray(null, 1, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
     texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE
     const material = new ShaderMaterial(name, scene, { vertexSource: VERTEX, fragmentSource: FRAGMENT }, { attributes: ['position', 'uv', 'sheet'], uniforms: ['world', 'viewProjection'], samplers: ['pictures'] })
     material.backFaceCulling = false
@@ -98,16 +100,41 @@ export class ScreenSheets {
       width, height, layers, levels: Math.min(LEVELS, Math.floor(Math.log2(Math.max(width, height)))), free: Array.from({ length: spare }, (_, i) => count + i),
       texture, mesh, material, canvas, context: canvas.getContext('2d', { alpha: false })!, slots: [], drawn: [], values: new Float32Array(0), moved: true, faded: false,
     }
-    this.#limit(sheet)
+    this.#store(sheet)
     this.#sheets.push(sheet)
     return sheet
   }
-  /** Only as many smaller copies are looked at as are made. */
-  #limit(sheet: Sheet) {
-    const engine = this.#engine, gl = engine._gl
-    engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, sheet.texture.getInternalTexture(), true)
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, sheet.levels)
+  /**
+   * Room for the pictures, of a size that never changes. Babylon's own array can be resized, and Chrome then moves
+   * all of it about as its layers are filled; so Babylon keeps a tiny one, and this takes its place.
+   */
+  #store(sheet: Sheet) {
+    const engine = this.#engine, gl = engine._gl, texture = sheet.texture.getInternalTexture()
+    const held = texture?._hardwareTexture as WebGLHardwareTexture | null | undefined
+    if (!texture || !held) return
+    const settle = (target: number) => {
+      gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    }
+    gl.deleteTexture(held.underlyingResource)
+    held.set(gl.createTexture()!)
+    engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, texture, true, true)
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, sheet.levels + 1, gl.RGBA8, sheet.width, sheet.height, sheet.layers)
+    settle(gl.TEXTURE_2D_ARRAY)
     engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
+    sheet.desk = gl.createTexture()!
+    this.#withDesk(sheet, () => {
+      gl.texStorage2D(gl.TEXTURE_2D, sheet.levels + 1, gl.RGBA8, sheet.width, sheet.height)
+      settle(gl.TEXTURE_2D)
+    })
+  }
+  /** Work on a sheet's desk, on a texture unit of our own choosing, and leave Babylon's idea of it true. */
+  #withDesk(sheet: Sheet, work: () => void) {
+    const engine = this.#engine, gl = engine._gl
+    engine._bindTextureDirectly(gl.TEXTURE_2D, null, true, true)
+    gl.bindTexture(gl.TEXTURE_2D, sheet.desk!)
+    work()
+    gl.bindTexture(gl.TEXTURE_2D, null)
   }
 
   /** Where a screen hangs, and whether its picture is to be seen. */
@@ -165,41 +192,36 @@ export class ScreenSheets {
     sheet.mesh.thinInstanceSetBuffer('sheet', sheet.values, 3, false)
   }
 
-  /** Paint one layer and make its smaller copies, touching no other. */
+  /** Paint a picture on the desk, make its smaller copies there, and copy them all into one layer. */
   #upload(sheet: Sheet, layer: number, paint: Paint) {
     const engine = this.#engine, gl = engine._gl, texture = sheet.texture.getInternalTexture()
-    if (!texture) return
+    if (!texture || !sheet.desk) return
     sheet.context.save()
     try { paint(sheet.context, sheet.width, sheet.height) } finally { sheet.context.restore() }
+    this.#withDesk(sheet, () => {
+      engine._unpackFlipY(true)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sheet.canvas)
+      gl.generateMipmap(gl.TEXTURE_2D)
+    })
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.#from ??= gl.createFramebuffer()!)
     engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, texture, true)
-    engine._unpackFlipY(true)
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, sheet.width, sheet.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, sheet.canvas)
-    engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
-    const [from, to] = this.#targets ??= [gl.createFramebuffer()!, gl.createFramebuffer()!], source = texture._hardwareTexture!.underlyingResource as WebGLTexture
-    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
-    if (scissor) gl.disable(gl.SCISSOR_TEST)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
-    const at = (level: number) => [Math.max(1, sheet.width >> level), Math.max(1, sheet.height >> level)] as const
-    for (let level = 1; level <= sheet.levels; level++) {
-      const [w, h] = at(level - 1), [x, y] = at(level)
-      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, source, level - 1, layer)
-      gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, source, level, layer)
-      gl.blitFramebuffer(0, 0, w, h, 0, 0, x, y, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+    for (let level = 0; level <= sheet.levels; level++) {
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheet.desk, level)
+      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, 0, 0, Math.max(1, sheet.width >> level), Math.max(1, sheet.height >> level))
     }
-    // Let go of the texture, and leave drawing where the engine thinks it is.
-    gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0); gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0)
+    engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
+    // Let go of the desk, and leave drawing where the engine thinks it is.
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0)
     gl.bindFramebuffer(gl.FRAMEBUFFER, engine._currentFramebuffer)
-    if (scissor) gl.enable(gl.SCISSOR_TEST)
   }
 
   #clear() {
-    for (const s of this.#sheets) { s.mesh.dispose(); s.material.dispose(); s.texture.dispose() }
+    for (const s of this.#sheets) { s.mesh.dispose(); s.material.dispose(); s.texture.dispose(); if (s.desk) this.#engine._gl?.deleteTexture(s.desk) }
     this.#sheets = []; this.#slots.clear(); this.#queue.clear()
   }
   dispose() {
     this.#clear()
     this.#scene.getEngine().onContextRestoredObservable.remove(this.#restored as never)
-    const gl = this.#engine._gl
-    for (const target of this.#targets ?? []) gl?.deleteFramebuffer(target)
+    if (this.#from) this.#engine._gl?.deleteFramebuffer(this.#from)
   }
 }
