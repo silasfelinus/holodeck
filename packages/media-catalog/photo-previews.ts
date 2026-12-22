@@ -8,14 +8,21 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { MAX_MEDIA_CHUNK, MediaAccessError } from './delivery.ts'
 import type { PrivateMediaCatalog } from './index.ts'
 
-export type PhotoVariant = 'thumbnail' | 'preview'
+/** `thumbnail` 360 px, `card` 560 px for the library's large tiles, `preview` 1600 px for the screen. */
+export type PhotoVariant = 'thumbnail' | 'card' | 'preview'
+const SIZES: Record<PhotoVariant, number> = { thumbnail: 360, card: 560, preview: 1600 }
 type Reader = Pick<PrivateMediaCatalog, 'readRange'>
 type Converter = (source: Buffer, mime: string, variant: PhotoVariant, signal: AbortSignal) => Promise<Buffer>
 const MAX_SOURCE = 64 * 1024 ** 2
 const MAX_WARM_SOURCE = 8 * 1024 ** 2
 const MAX_OUTPUT = 2 * 1024 ** 2
-const MAX_CACHE = 512 * 1024 ** 2
-const MAX_FILES = 4000
+// Long galleries: about 20,000 pictures at 560 px, so a scroll back is instant.
+const MAX_CACHE = 2 * 1024 ** 3
+const MAX_FILES = 24_000
+// Tiles are asked for a screenful at a time: a few conversions side by side,
+// one encoder thread each, and a short line behind them.
+const SMALL_LANES = 3
+const SMALL_QUEUE = 48
 const filePattern = /^[0-9a-f]{64}\.jpg$/
 const formats: Record<string, string> = {
   'image/jpeg': 'jpeg_pipe', 'image/png': 'png_pipe', 'image/gif': 'gif',
@@ -30,7 +37,7 @@ export function localPhotoConverter(binary: string): Converter {
     if (!source.length || source.length > MAX_SOURCE || signal.aborted || !Object.hasOwn(formats, mime)) {
       reject(Error('Photo conversion unavailable')); return
     }
-    const size = variant === 'thumbnail' ? 360 : 1600
+    const size = SIZES[variant]
     const child = spawn(binary, ['-nostdin', '-hide_banner', '-loglevel', 'error',
       '-protocol_whitelist', 'pipe', '-threads', '1', '-max_pixels', '40000000', '-f', formats[mime]!, '-i', 'pipe:0',
       '-map', '0:v:0', '-frames:v', '1', '-map_metadata', '-1', '-an', '-sn', '-dn',
@@ -57,8 +64,11 @@ export function localPhotoConverter(binary: string): Converter {
 }
 
 export class PhotoPreviewCache {
-  // Reserve one lane for clicked photos, independent of thumbnail work.
-  #active = new Map<PhotoVariant | 'warm', { key: string; result: Promise<Buffer> }>()
+  // Reserve one lane for clicked photos, independent of tile pictures.
+  #active = new Map<'preview' | 'warm', { key: string; result: Promise<Buffer> }>()
+  #small = new Map<string, Promise<Buffer>>()
+  #smallRunning = 0
+  #smallWaiting: (() => void)[] = []
   #warming?: AbortController
   #interactive = 0
   #nextWarm = 0
@@ -140,10 +150,20 @@ export class PhotoPreviewCache {
     finally { if (variant === 'preview') this.#interactive-- }
   }
 
+  async #takeTurn<T>(work: () => Promise<T>) {
+    if (this.#smallRunning >= SMALL_LANES) {
+      if (this.#smallWaiting.length >= SMALL_QUEUE) throw Error('Photo preview busy')
+      await new Promise<void>(resolve => this.#smallWaiting.push(resolve))
+    } else this.#smallRunning++
+    // A finished turn hands its lane straight to the next in line.
+    try { return await work() }
+    finally { const next = this.#smallWaiting.shift(); if (next) next(); else this.#smallRunning-- }
+  }
+
   async #retrieve(catalog: Reader, bearer: string, library: string, item: string, variant: PhotoVariant,
       actorId?: number, expectedVersion?: string, speculative?: AbortSignal) {
-    if (variant !== 'thumbnail' && variant !== 'preview') throw new MediaAccessError()
-    const lane = speculative ? 'warm' : variant
+    if (!Object.hasOwn(SIZES, variant)) throw new MediaAccessError()
+    const lane = speculative ? 'warm' as const : 'preview' as const
     speculative?.throwIfAborted()
     const initial = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)
     if (!Object.hasOwn(formats, initial.mime) || initial.size > (speculative ? MAX_WARM_SOURCE : MAX_SOURCE) || initial.size <= 0 ||
@@ -152,10 +172,12 @@ export class PhotoPreviewCache {
     const key = createHash('sha256').update(initial.version + ':' + variant).digest('hex') + '.jpg'
     let data = await this.#read(key)
     if (!data) {
-      const active = this.#active.get(lane)
+      const small = variant !== 'preview'
+      const active = small ? undefined : this.#active.get(lane)
       if (active && active.key !== key) throw Error('Photo preview busy')
-      if (!active) {
-        const work = (async () => {
+      const running = small ? this.#small.get(key) : active?.result
+      if (!running) {
+        const convert = async () => {
           const source = Buffer.alloc(initial.size)
           for (let start = 0; start < initial.size; start += MAX_MEDIA_CHUNK) {
             speculative?.throwIfAborted()
@@ -181,11 +203,17 @@ export class PhotoPreviewCache {
             await this.#trim()
           } finally { await unlink(temp).catch(() => {}) }
           return result
-        })()
-        this.#active.set(lane, { key, result: work })
-        work.finally(() => { if (this.#active.get(lane)?.result === work) this.#active.delete(lane) }).catch(() => {})
-      }
-      data = await this.#active.get(lane)!.result
+        }
+        const work = small ? this.#takeTurn(convert) : convert()
+        if (small) {
+          this.#small.set(key, work)
+          work.finally(() => { if (this.#small.get(key) === work) this.#small.delete(key) }).catch(() => {})
+        } else {
+          this.#active.set(lane, { key, result: work })
+          work.finally(() => { if (this.#active.get(lane)?.result === work) this.#active.delete(lane) }).catch(() => {})
+        }
+        data = await work
+      } else data = await running
     }
     speculative?.throwIfAborted()
     const current = await catalog.readRange(bearer, library, item, 'bytes=0-0', actorId)

@@ -15,6 +15,10 @@ import type { PlaylistTrack } from './playlists.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
+import { libraryCategory, isCategory } from './category.ts'
+import type { CategoryId } from './category.ts'
+import { Gallery } from './gallery.ts'
+import type { GalleryArt, GalleryTile } from './gallery.ts'
 import { documentFormats, inspectDocument } from './documents.ts'
 import type { DocumentInfo } from './documents.ts'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
@@ -50,11 +54,13 @@ type RootConfig = {
   // the share folder the service's library maps to (e.g. ...\pc\movies);
   // this root may be that folder or a folder inside it.
   arr?: { service: ArrService; url: string; key: string; base: string }
+  // Which front-page category this library opens under; worked out when absent.
+  category?: CategoryId
 }
-type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; mature?: true }
+type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true }
 type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata;
   document?: DocumentInfo
-  /** A 3D model's own picture: the item ID of `<model>_preview.<image>` or `<model>.<image>` beside it. */
+  /** The picture saved beside a 3D model, video, track or book: the item ID of `<name>_preview.<image>`, `<name>-poster.<image>` or `<name>.<image>`. */
   picture?: string }
 type Folder = { id: string; name: string; parentId: string | null; poster?: boolean }
 type GroupBy = 'artist' | 'album'
@@ -64,13 +70,14 @@ type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
 type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
   checked?: boolean
-  /** A model's picture: readable by its ID, not listed as a photo of its own. */
+  /** A model's picture or an album's cover: readable by its ID, not listed as a photo of its own. */
   hidden?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Snapshot-local derived lookups. Weak keys release old revisions when the
 // snapshot cache evicts them; the signed disk format remains unchanged.
 type FolderLookup = { items: Map<string, Item[]>; children: Map<string | null, Folder[]> }
 const folderLookups = new WeakMap<Catalog, FolderLookup>()
+const galleries = new WeakMap<Catalog, Map<string, Gallery<Item>>>()
 function folderLookup(catalog: Catalog): FolderLookup {
   const existing = folderLookups.get(catalog)
   if (existing) return existing
@@ -142,6 +149,38 @@ export function attachModelPictures(rows: Pick<Indexed, 'item' | 'directory' | '
     picture.hidden = true
   }
 }
+// Album covers and film posters kept beside the files, the way music players
+// and media centres save them. Read as covers in libraries that list no photos.
+const coverName = /^(?:cover|folder|front|poster|album(?:[-_ ]?art)?(?:[-_ ]?(?:small|large))?|thumb(?:nail)?)$/i
+const coverSuffix = /[-_. ](?:poster|cover|thumb(?:nail)?|preview)$/i
+/** Whether an image file is a cover to keep with a library that has no photos of its own. */
+export function sidecarCover(name: string, siblings: ReadonlySet<string>) {
+  const stem = name.slice(0, -extname(name).length).toLowerCase()
+  return coverName.test(stem) || siblings.has(stem) || siblings.has(stem.replace(coverSuffix, ''))
+}
+/** Point each file at the picture saved under its own name; folder covers stay with the folder. */
+export function attachSidecarCovers(rows: Pick<Indexed, 'item' | 'directory' | 'hidden'>[]) {
+  const pictures = new Map<string, Item>()
+  for (const row of rows) if (row.item.kind === 'image' && row.hidden) {
+    const stem = row.item.name.slice(0, -extname(row.item.name).length).toLowerCase()
+    const own = row.directory + '/' + stem.replace(coverSuffix, '')
+    if (!coverName.test(stem) && !pictures.has(own)) pictures.set(own, row.item)
+  }
+  if (pictures.size) for (const row of rows) if (row.item.kind !== 'image' && row.item.kind !== 'model') {
+    const picture = pictures.get(row.directory + '/' + row.item.name.slice(0, -extname(row.item.name).length).toLowerCase())
+    if (picture) row.item.picture = picture.id
+  }
+}
+/** The cover picture of each folder that has one, best name first. */
+function folderCovers(rows: Iterable<Indexed>) {
+  const rank = (name: string) => ['cover', 'folder', 'front', 'poster'].indexOf(name.slice(0, -extname(name).length).toLowerCase()) + 1 || 9
+  const covers = new Map<string, Item>()
+  for (const { item, hidden } of rows) if (hidden && item.kind === 'image' && coverName.test(item.name.slice(0, -extname(item.name).length))) {
+    const held = covers.get(item.folder)
+    if (!held || rank(item.name) < rank(held.name)) covers.set(item.folder, item)
+  }
+  return covers
+}
 // Holodeck's private intake stores each staged asset as
 // <sha256>/model.<ext> beside one source-<sha256>.json receipt. Show the
 // asset's original file name from that receipt instead of a hash folder.
@@ -168,8 +207,9 @@ function boundedInteger(value: number, min: number, max: number) {
 }
 export { matureLibrary } from './maturity.ts'
 function publicRoot(root: Root): Library {
-  return { id: root.id, label: root.label, kinds: [...root.kinds],
-    layout: root.arr ? (root.arr.service === 'radarr' ? 'films' : 'series') : 'files', posters: !!root.arr,
+  const layout = root.arr ? (root.arr.service === 'radarr' ? 'films' as const : 'series' as const) : 'files' as const
+  return { id: root.id, label: root.label, kinds: [...root.kinds], layout, posters: !!root.arr,
+    category: libraryCategory({ id: root.id, label: root.label, kinds: root.kinds, layout, mature: root.mature, category: root.category }),
     ...(matureLibrary(root) ? { mature: true as const } : {}) }
 }
 // How long Kind Robots' answer on mature content is reused for one account.
@@ -243,6 +283,7 @@ export class PrivateMediaCatalog {
           !['reviewed-general', 'restricted'].includes(value.classification) ||
           (value.mature !== undefined && typeof value.mature !== 'boolean') ||
           (value.adminOnly !== undefined && typeof value.adminOnly !== 'boolean') ||
+          (value.category !== undefined && !isCategory(value.category)) ||
           !Array.isArray(value.allowedUserIds) || !value.allowedUserIds.every(validUser) ||
           !Array.isArray(value.kinds) || !value.kinds.length || !value.kinds.every(k => kinds.has(k)))
         throw new Error('Invalid private media library')
@@ -549,13 +590,15 @@ export class PrivateMediaCatalog {
         finally { const next = waiting.shift(); if (next) next(); else active-- }
       }
       const fail = (error: unknown) => { failed ??= error; throw error }
-      const visit = async (directory: string, entry: Dirent, depth: number, folderId: string, intakeName?: string) => {
+      const visit = async (directory: string, entry: Dirent, depth: number, folderId: string, intakeName: string | undefined, stems: ReadonlySet<string>) => {
         if (++visited > this.#maxEntries) fail(new Error('Media catalog exceeds indexing limit'))
         if (deniedName(entry.name) || entry.isSymbolicLink()) return
         const kind = formats[extname(entry.name).toLowerCase()]
         // A known ordinary file of an irrelevant type cannot contribute to
         // this library. Avoid an SMB stat; unknown dirent types remain checked.
-        if (entry.isFile() && (!kind || !root.kinds.includes(kind))) return
+        // A library without photos still keeps its album covers and film posters.
+        const cover = kind === 'image' && !root.kinds.includes('image') && sidecarCover(entry.name, stems)
+        if (entry.isFile() && (!kind || (!root.kinds.includes(kind) && !cover))) return
         const target = join(directory, entry.name)
         if (this.#nestedBoundary(root, target)) return
         // An entry the share cannot name back to itself (Samba 8.3 mangling of
@@ -571,14 +614,14 @@ export class PrivateMediaCatalog {
           await walk(target, depth + 1, folderId)
           return
         }
-        if (!kind || !root.kinds.includes(kind) || !info.isFile() ||
+        if (!kind || (!root.kinds.includes(kind) && !cover) || !info.isFile() ||
             info.nlink !== 1 || info.size <= 0 || info.size > bytesLimit[kind]) return
         if (!await io(() => verified(target))) return
         const rel = relative(root.canonical, target).split(sep).join('/')
         const name = kind === 'model' && intakeName && intakeModel.test(entry.name) ? intakeName : entry.name
         items.push({ item: { id: this.#id(root, 'item', rel), kind, name,
           folder: folderId, bytes: info.size }, relativePath: rel, directory: relative(root.canonical, directory).split(sep).join('/'),
-          dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs })
+          dev: info.dev, ino: info.ino, mtimeMs: info.mtimeMs, ...(cover ? { hidden: true } : {}) })
       }
       const walk = async (directory: string, depth: number, parentId: string | null): Promise<void> => {
         const folderPath = relative(root.canonical, directory).split(sep).join('/')
@@ -594,6 +637,8 @@ export class PrivateMediaCatalog {
           }
           return rows
         })
+        const stems = new Set(root.kinds.includes('image') ? [] : entries.filter(entry => root.kinds.includes(formats[extname(entry.name).toLowerCase()]!))
+          .map(entry => entry.name.slice(0, -extname(entry.name).length).toLowerCase()))
         let intakeName: string | undefined
         const models = entries.filter(entry => entry.isFile() && intakeModel.test(entry.name))
         const receipts = entries.filter(entry => entry.isFile() && intakeReceipt.test(entry.name))
@@ -609,7 +654,7 @@ export class PrivateMediaCatalog {
           const folder = folders.get(folderId)
           if (intakeName && folder) folder.name = intakeName.slice(0, -extname(intakeName).length) || intakeName
         }
-        const results = await Promise.allSettled(entries.map(entry => visit(directory, entry, depth, folderId, intakeName)))
+        const results = await Promise.allSettled(entries.map(entry => visit(directory, entry, depth, folderId, intakeName, stems)))
         const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult | undefined
         if (rejected) fail(failed ?? rejected.reason)
       }
@@ -715,6 +760,7 @@ export class PrivateMediaCatalog {
         items.splice(0, items.length, ...kept)
       }
       attachModelPictures(items)
+      if (!root.kinds.includes('image')) attachSidecarCovers(items)
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
@@ -831,6 +877,81 @@ export class PrivateMediaCatalog {
     return { library: publicRoot(root), revision: catalog.revision,
       items: items.slice(offset, offset + limit), total: items.length,
       nextOffset: offset + limit < items.length ? offset + limit : null }
+  }
+
+  #gallery(root: Root, catalog: Catalog, show: readonly Kind[]) {
+    const key = [...show].sort().join()
+    let held = galleries.get(catalog)
+    if (!held) galleries.set(catalog, held = new Map())
+    let gallery = held.get(key)
+    if (!gallery) {
+      const covers = root.kinds.includes('image') ? undefined : folderCovers(catalog.byId.values())
+      const { layout, posters } = publicRoot(root)
+      gallery = new Gallery<Item>({ items: catalog.items, folders: catalog.folders, kinds: root.kinds, layout, posters,
+        cover: folder => covers?.get(folder)?.id }, new Set<string>(show))
+      if (held.size >= 8) held.delete(held.keys().next().value!)
+      held.set(key, gallery)
+    }
+    return gallery
+  }
+
+  /** One stretch of a folder (or of a search) as picture tiles, with the length of the whole list. */
+  async gallery(bearer: string, libraryId: string, options: {
+    folderId?: string; query?: string; offset?: number; limit?: number; revision?: string; show?: readonly Kind[]
+  } = {}): Promise<{ library: Library; revision: string; folder: { id: string; name: string }; trail: { id: string; name: string }[]
+    tiles: GalleryTile<Item>[]; total: number; letters?: { label: string; at: number }[] }> {
+    const root = await this.#root(bearer, libraryId)
+    const offset = boundedInteger(options.offset ?? 0, 0, this.#maxEntries)
+    const limit = boundedInteger(options.limit ?? 60, 1, 200)
+    const show = options.show ?? root.kinds
+    if (!show.length || !show.every(kind => kinds.has(kind))) throw new Error('Invalid media kind')
+    if (options.folderId !== undefined && !opaqueId(options.folderId)) forbidden()
+    if (options.revision !== undefined && !opaqueId(options.revision)) forbidden()
+    const query = options.query?.trim()
+    if (options.query !== undefined && (!query || query.length > 120 || /[\x00-\x1f\x7f]/.test(query))) forbidden()
+    const catalog = await this.#scan(root)
+    // Revocation may occur while a slow directory scan is in progress.
+    await this.#root(bearer, libraryId)
+    if (options.revision !== undefined && options.revision !== catalog.revision) throw new MediaRevisionError()
+    const gallery = this.#gallery(root, catalog, show)
+    const folderId = options.folderId ?? gallery.root
+    if (!folderId || !gallery.has(folderId)) forbidden()
+    const list = query ? gallery.search(query) : gallery.list(folderId)
+    const trail = gallery.trail(folderId)
+    return { library: publicRoot(root), revision: catalog.revision, folder: trail[trail.length - 1]!, trail,
+      tiles: list.tiles.slice(offset, offset + limit), total: list.tiles.length,
+      ...(offset === 0 && list.letters.length ? { letters: list.letters } : {}) }
+  }
+
+  /** The IDs of the same kind of item around one tile, in tile order: a slideshow's photos or an album's tracks. */
+  async neighbours(bearer: string, libraryId: string, itemId: string, options: { folderId?: string; show?: readonly Kind[]; limit?: number } = {}) {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId) || (options.folderId !== undefined && !opaqueId(options.folderId))) forbidden()
+    const limit = boundedInteger(options.limit ?? 500, 1, 2_000)
+    const show = options.show ?? root.kinds
+    if (!show.length || !show.every(kind => kinds.has(kind))) throw new Error('Invalid media kind')
+    const catalog = await this.#scan(root)
+    await this.#root(bearer, libraryId)
+    const item = catalog.byId.get(itemId)?.item
+    const gallery = this.#gallery(root, catalog, show)
+    const folderId = options.folderId ?? item?.folder
+    if (!item || !folderId || !gallery.has(folderId)) forbidden()
+    const ids: string[] = []
+    for (const tile of gallery.list(folderId).tiles) if (tile.type === 'item' && tile.item.kind === item.kind) ids.push(tile.item.id)
+    const at = ids.indexOf(itemId)
+    if (at < 0) return { ids: [itemId] }
+    const from = Math.max(0, Math.min(at - Math.floor(limit / 2), ids.length - limit))
+    return { ids: ids.slice(from, from + limit) }
+  }
+
+  /** What a library or folder shows as its picture on the front page. */
+  async cover(bearer: string, libraryId: string, show?: readonly Kind[]): Promise<{ art?: GalleryArt; count: number }> {
+    const root = await this.#root(bearer, libraryId)
+    if (show && (!show.length || !show.every(kind => kinds.has(kind)))) throw new Error('Invalid media kind')
+    const catalog = await this.#scan(root)
+    await this.#root(bearer, libraryId)
+    const gallery = this.#gallery(root, catalog, show ?? root.kinds)
+    return { art: gallery.root ? gallery.folderArt(gallery.root) : undefined, count: gallery.total }
   }
 
   // Bounded single-range reads, not whole-file buffering. The same opened

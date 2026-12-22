@@ -60,7 +60,7 @@ test('photo derivatives persist and reauthorize cache hits, source changes and o
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
-test('a stalled thumbnail cannot occupy the clicked-photo conversion lane', async () => {
+test('a stalled tile picture holds up neither a clicked photo nor its neighbours, and a flood is refused', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'holodeck-photo-queue-'))
   try {
     let release!: () => void
@@ -74,13 +74,19 @@ test('a stalled thumbnail cannot occupy the clicked-photo conversion lane', asyn
     } }
     const cache = await PhotoPreviewCache.create(directory, async (_data, _mime, variant) => {
       if (variant === 'thumbnail') { started(); await gate }
+      if (variant === 'card') await gate
       return jpeg
     })
     const pending = cache.get(reader, 'owner', 'photos', 'one', 'thumbnail')
     await entered
     try {
       assert.deepEqual(await cache.get(reader, 'owner', 'photos', 'two', 'preview'), jpeg)
-      await assert.rejects(cache.get(reader, 'owner', 'photos', 'two', 'thumbnail'), /busy/)
+      const tiles = Array.from({ length: 50 }, (_, i) => cache.get(reader, 'owner', 'photos', 'tile' + i, 'card'))
+      const same = cache.get(reader, 'owner', 'photos', 'tile0', 'card')
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await assert.rejects(cache.get(reader, 'owner', 'photos', 'one too many', 'card'), /busy/)
+      release()
+      assert.equal((await Promise.all([...tiles, same])).length, 51)
     } finally { release(); await pending }
   } finally { await rm(directory, { recursive: true, force: true }) }
 })

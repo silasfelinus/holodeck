@@ -27,7 +27,7 @@ import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '.
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
-import { handleMediaRequest } from './media.ts'
+import { handleMediaRequest, isPictureRequest } from './media.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
 import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '../../packages/gallery-core/foldersets.ts'
 import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../packages/gallery-core/configs.ts'
@@ -171,7 +171,7 @@ export function createRoomService(options: Options) {
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
-  let mediaRequests = 0
+  let mediaRequests = 0, pictureRequests = 0
   let previewRequests = 0
   let warmingRequests = 0
   let playbackControls = 0
@@ -926,14 +926,15 @@ export function createRoomService(options: Options) {
       return
     }
     if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {
-      if (mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
-      mediaRequests++
+      const picture = isPictureRequest(url)
+      if (picture ? pictureRequests >= 24 : mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      if (picture) pictureRequests++; else mediaRequests++
       try {
         await handleMediaRequest(options.media, req, res, bearerOf(req), options.photoPreviews)
       } catch (error) {
         if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
         else if (!res.destroyed) res.destroy()
-      } finally { mediaRequests-- }
+      } finally { if (picture) pictureRequests--; else mediaRequests-- }
       return
     }
     // A ticket request during shutdown is transient, not a missing room.
