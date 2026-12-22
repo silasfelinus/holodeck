@@ -731,11 +731,13 @@ export async function start(onFirstFrame: () => void) {
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
   // visible (t-030); the XR session fills in its controllers once it starts.
   let xrOverlayRoots: () => Node[] = () => []
-  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', () => {
+  const handsAndTools = () => {
     const roots: Node[] = xrOverlayRoots()
     for (const name of ['private-tool-tablet', 'xr-help']) { const node = scene.getNodeByName(name); if (node) roots.push(node) }
     return roots
-  })
+  }
+  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', handsAndTools)
+  bandRoom.hands = handsAndTools
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)

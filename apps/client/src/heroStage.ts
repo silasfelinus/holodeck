@@ -8,7 +8,7 @@
 import {
   Color3, Color4, DynamicTexture, Matrix, Mesh, MeshBuilder, ParticleSystem, Quaternion, StandardMaterial, Texture, TransformNode, Vector3, VertexData,
 } from '@babylonjs/core'
-import type { AbstractMesh, InstancedMesh, PickingInfo, Scene } from '@babylonjs/core'
+import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Scene } from '@babylonjs/core'
 import { HERO_INSTRUMENTS, soundingLane } from '../../../packages/hero/instruments.ts'
 import type { HeroLevel } from '../../../packages/hero/instruments.ts'
 import { heroSong, setlistFor } from '../../../packages/hero/songs.ts'
@@ -22,11 +22,12 @@ import type { FoundBeats } from '../../../packages/hero/beats.ts'
 import { HeroSynth } from '../../../packages/hero/synth.ts'
 import { StageClock } from '../../../packages/hero/stage-clock.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, NIGHT_SONG, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
   TRIANGLE_AT, TRIANGLE_BARS, cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, nearestSpoonPart, runwayPoint, triangleStrike,
 } from './heroStageLayout.ts'
 import type { DeskView, HeroKind } from './heroStageLayout.ts'
 import { SpoonsMotion } from './spoonsMotion.ts'
+import { HeroNight } from './heroNight.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -40,6 +41,8 @@ export type HeroHooks = {
   /** The track open in Music, and a way to pause it there. */
   track(): OwnTrack | null
   pauseMusic(): void
+  /** The player's hands and tools, which stay in sight wherever a show takes them. */
+  hands(): Node[]
 }
 
 const LEAD: Record<HeroLevel, number> = { easy: 2.4, medium: 2, hard: 1.7 }
@@ -60,21 +63,22 @@ const DISPLAY = 'Georgia, "Times New Roman", serif'
 const PALETTES: Record<string, [string, string]> = {
   'mountain-king': ['#3fd6a0', '#0c2a3a'], galop: ['#ff6a4d', '#4a0d3f'], 'bovine-intervention': ['#ff8a1f', '#3a0d08'],
   'saturday-night-heifer': ['#b14dff', '#14104a'], 'the-long-rest': ['#5d86d9', '#0b1230'],
-  'spoonlight-sonata': ['#6f9bff', '#0a1236'], 'rakes-of-marshmallow': ['#ffa63d', '#0f3a34'], recording: ['#e2483d', '#1c0a33'],
+  'spoonlight-sonata': ['#6f9bff', '#0a1236'], 'rakes-of-marshmallow': ['#ffa63d', '#0f3a34'], [NIGHT_SONG]: ['#ff7a2e', '#160a08'], recording: ['#e2483d', '#1c0a33'],
 }
 
-type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number> }
+type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number>; gentle: boolean }
 function loadSaved(): Saved {
-  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {} }
+  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {}, gentle: false }
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}') as Partial<Saved>
     return {
       instrument: HERO_KINDS.find(kind => kind === raw.instrument) ?? 'triangle',
-      song: raw.song && heroSong(raw.song) ? raw.song : fresh.song,
+      song: raw.song && (heroSong(raw.song) || (raw.song === NIGHT_SONG && (raw.instrument ?? 'triangle') === 'triangle')) ? raw.song : fresh.song,
       level: raw.level === 'medium' || raw.level === 'hard' ? raw.level : 'easy',
       speed: raw.speed === 0.5 || raw.speed === 0.75 ? raw.speed : 1,
       nudge: typeof raw.nudge === 'number' && Math.abs(raw.nudge) <= 400 ? raw.nudge : 0,
       best: raw.best && typeof raw.best === 'object' ? raw.best : {},
+      gentle: raw.gentle === true,
     }
   } catch { return fresh }
 }
@@ -139,6 +143,7 @@ export class HeroStage {
   private readonly heldTriggers = new Set<Side>()
   private lastRattle = 0
   private strikes = 0
+  private readonly night: HeroNight
 
   constructor(private readonly scene: Scene, stage: TransformNode, private readonly canvas: HTMLCanvasElement, private readonly hooks: HeroHooks) {
     this.root = new TransformNode('hero-stage', scene)
@@ -502,6 +507,16 @@ export class HeroStage {
       mesh.checkCollisions = false
       if (!this.ours(mesh)) mesh.isPickable = false
     }
+    this.night = new HeroNight(scene, this.root, {
+      context: () => hooks.context(), haptic: (side, strength) => hooks.haptic(side, strength), hands: () => hooks.hands(), desk: this.deskMesh,
+      finished: (result, [quote]) => {
+        const key = this.bestKey()
+        if (result.score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = result.score; this.save() }
+        this.say('★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ' ' + quote, 12)
+        this.canvas.dataset.hero = 'done:' + result.stars
+        this.deskKey = ''
+      },
+    })
     this.dress()
     this.drawDesk()
     this.drawBoard()
@@ -602,11 +617,11 @@ export class HeroStage {
     const state = this.copyState === 'working' ? 'working' : !track && !this.copy ? 'none'
       : this.copy && (!track || track.id === this.copy.id) ? 'done' : this.copyFailed && this.copyFailed === track?.id ? 'failed' : 'ready'
     const { instrument, song, level, speed, nudge } = this.saved
-    return { instrument, song, level, speed, nudge, playing: this.run !== null, songs: setlistFor(instrument), copy: { title: track?.title ?? this.copy?.title ?? '', state } }
+    return { instrument, song, level, speed, nudge, playing: this.playing, gentle: this.saved.gentle, songs: setlistFor(instrument), copy: { title: track?.title ?? this.copy?.title ?? '', state } }
   }
   private drawDesk() {
     const view = this.view()
-    const key = JSON.stringify([view, this.run && this.ready()])
+    const key = JSON.stringify([view, this.playing && this.ready()])
     if (key === this.deskKey) return
     this.deskKey = key
     const c = this.deskTexture.getContext() as Ctx
@@ -626,11 +641,12 @@ export class HeroStage {
       c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 16)
       c.globalAlpha = 1
     }
-    if (this.run) {
+    if (this.playing) {
+      const night = this.night.playing
       c.fillStyle = '#fff3dc'; c.font = `bold 34px ${DISPLAY}`
-      c.fillText(HOW[this.saved.instrument], W / 2, 48, W - 40)
+      c.fillText(night ? 'Strike, lean and duck' : HOW[this.saved.instrument], W / 2, 48, W - 40)
       c.font = '24px sans-serif'; c.fillStyle = '#e8cfa0'
-      c.fillText('Hand above your head: Grandeur', W / 2, 100, W - 40)
+      c.fillText(night ? 'Both hands up: breathe' : 'Hand above your head: Grandeur', W / 2, 100, W - 40)
     }
     this.deskTexture.update(true)
   }
@@ -655,7 +671,7 @@ export class HeroStage {
       c.fillStyle = foil(72, 80); c.font = `bold 76px ${DISPLAY}`
       c.fillText(message || HERO_INSTRUMENTS[this.saved.instrument].game, W / 2, 72, W - 60)
       c.fillStyle = '#fff3dc'; c.font = '34px sans-serif'
-      const title = heroSong(this.saved.song)?.title ?? this.copy?.title ?? 'Your own copy'
+      const title = this.saved.song === NIGHT_SONG ? 'Nam Edition: gunfire, shellfire, a burning village' : heroSong(this.saved.song)?.title ?? this.copy?.title ?? 'Your own copy'
       c.fillText(title + (best ? ' · best ' + best.toLocaleString('en-US') : ''), W / 2, 146, W - 60)
       this.boardTexture.update(true)
       return
@@ -685,10 +701,10 @@ export class HeroStage {
   private say(text: string, seconds = 2) { this.message = text; this.messageUntil = performance.now() + seconds * 1000 }
 
   // ---- What the Band Stage asks ----
-  get playing() { return this.run !== null }
-  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
-  analyser(): AnalyserNode | null { return this.run && this.synth ? this.synth.meter : null }
-  private ready() { return !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
+  get playing() { return this.run !== null || this.night.playing }
+  ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || (!!mesh && mesh === this.night.target) || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
+  analyser(): AnalyserNode | null { return this.night.analyser() ?? (this.run && this.synth ? this.synth.meter : null) }
+  private ready() { return this.night.ready || !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
   private time() { return this.clock?.heard ?? 0 }
   private bestKey() { return this.saved.song + ':' + this.saved.instrument + ':' + this.saved.level }
   private local(world: Vector3): Vec3 { const v = Vector3.TransformCoordinates(world, this.toLocal); return [v.x, v.y, v.z] }
@@ -701,6 +717,7 @@ export class HeroStage {
       return
     }
     if (!info.pickedPoint) return
+    if (this.night.playing) { this.night.press(info.pickedPoint); if (side) this.hooks.haptic(side, 0.4); return }
     const at = this.local(info.pickedPoint)
     const { instrument } = this.saved
     this.strike(instrument === 'triangle' ? nearestBar(at) : instrument === 'cowbell' ? cowbellLane(at[0] - COWBELL_AT[0]) : nearestSpoonPart(at), 0.9)
@@ -711,6 +728,7 @@ export class HeroStage {
 
   /** Controller tips every frame: strike the instrument, or raise a hand for Grandeur. */
   touch(tips: { side: Side; position: Vector3; rotation?: Quaternion | null }[]) {
+    if (this.night.playing) { this.night.touch(tips); return }
     const now = performance.now()
     const eyes = this.scene.activeCamera?.globalPosition.y ?? 1.65
     let up = false
@@ -810,9 +828,11 @@ export class HeroStage {
     } else if (verb === 'level') this.saved.level = value as HeroLevel
     else if (verb === 'speed') this.saved.speed = Number(value)
     else if (verb === 'nudge') this.saved.nudge = value === '0' ? 0 : Math.max(-400, Math.min(400, this.saved.nudge + Number(value)))
+    else if (verb === 'gentle') this.saved.gentle = value === 'on'
     else if (verb === 'start') { this.start(); return }
     else if (verb === 'stop') { this.stop(); return }
     else if (verb === 'grandeur') { this.unleash(); return }
+    if (this.saved.song === NIGHT_SONG) this.night.prepare()
     this.save()
     this.dress()
     this.boardKey = ''
@@ -852,6 +872,14 @@ export class HeroStage {
 
   // ---- The show ----
   private start() {
+    if (this.saved.song === NIGHT_SONG) {
+      this.hooks.hush()
+      this.hooks.pauseMusic()
+      this.night.start(this.saved.level, this.saved.gentle)
+      this.say('Setting the stage', 60)
+      this.canvas.dataset.hero = 'playing:' + NIGHT_SONG
+      return
+    }
     const song = heroSong(this.saved.song) ?? null
     if (!song && !this.copy) { void this.listen(); return }
     this.hooks.hush()
@@ -876,6 +904,12 @@ export class HeroStage {
     this.canvas.dataset.hero = 'playing:' + this.saved.song
   }
   stop() {
+    if (this.night.playing) {
+      this.night.stop()
+      this.messageUntil = 0
+      this.canvas.dataset.hero = 'ready'
+      this.deskKey = this.boardKey = ''
+    }
     if (!this.run) return
     this.clock?.stop()
     this.synth?.stopBed()
@@ -886,6 +920,7 @@ export class HeroStage {
     this.boardKey = ''
   }
   private unleash() {
+    if (this.night.playing) { this.night.breathe(); return }
     if (!this.run?.unleash()) return
     this.synth?.crowd('cheer', 1, 4)
     this.burst([0, 1, 2], 14)
@@ -946,7 +981,8 @@ export class HeroStage {
     const eye = this.scene.activeCamera?.globalPosition
     const near = inside || (!!eye && Vector3.DistanceSquared(eye, this.root.absolutePosition) < 49)
     if (near !== this.root.isEnabled(false)) this.root.setEnabled(near)
-    if (!inside) { if (this.run) this.stop(); return }
+    if (!inside) { if (this.playing) this.stop(); return }
+    this.night.update(delta)
     // One sound is worked out per frame, so the first press never drops frames for long.
     if (this.preparing && this.preparing.next().done) this.preparing = null
     const track = this.hooks.track()?.id ?? ''
@@ -1048,6 +1084,7 @@ export class HeroStage {
 
   dispose() {
     this.stop()
+    this.night.dispose()
     this.sparks.dispose()
     for (const pool of [...this.notes, ...this.spoonNotes, this.bars, this.rolls]) for (const mesh of pool) mesh.dispose()
     for (const texture of this.textures) texture.dispose()

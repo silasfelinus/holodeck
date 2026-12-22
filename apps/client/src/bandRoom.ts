@@ -98,6 +98,8 @@ export class BandRoom {
   private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
   private readonly highway: BandHighway
   private readonly hero: HeroStage
+  /** Hands and tools that stay in sight during Nam Edition; main.ts connects them. */
+  hands: () => Node[] = () => []
   /** The track open in Music, for playing the cowbell along to; main.ts connects it. */
   ownTrack: { current(): OwnTrack | null; pause(): void } = { current: () => null, pause: () => {} }
   /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
@@ -296,6 +298,7 @@ export class BandRoom {
       haptic: (side, strength) => this.haptic(side, strength),
       track: () => this.ownTrack.current(),
       pauseMusic: () => this.ownTrack.pause(),
+      hands: () => this.hands(),
     })
 
     // In-hand copies: small enough to hold, pointing away from the palm, with a reminder of the controls.

@@ -142,12 +142,16 @@ export type DeskView = {
   playing: boolean
   /** The track open in Music, if there is one, and how reading it goes. */
   copy: { title: string; state: 'none' | 'ready' | 'working' | 'done' | 'failed' }
+  /** Nam Edition only: soft fades in place of hard cuts and flashes. */
+  gentle?: boolean
 }
+/** Triangle Hero: Nam Edition, on the desk among the songs. */
+export const NIGHT_SONG = 'nam-edition'
 
 export function deskButtons(view: DeskView): DeskButton[] {
   const [W, H] = HERO_DESK.pixels
   if (view.playing) return [
-    { id: 'grandeur', label: 'Unleash Grandeur', x: 20, y: 150, w: W - 40, h: 130 },
+    { id: 'grandeur', label: view.song === NIGHT_SONG ? 'Breathe' : 'Unleash Grandeur', x: 20, y: 150, w: W - 40, h: 130 },
     { id: 'stop', label: 'Leave the stage', x: 20, y: 300, w: W - 40, h: 110 },
   ]
   const buttons: DeskButton[] = []
@@ -157,18 +161,22 @@ export function deskButtons(view: DeskView): DeskButton[] {
   }
   row(12, 62, HERO_KINDS.map(kind => ({ id: 'instrument:' + kind, label: kind[0]!.toUpperCase() + kind.slice(1), active: view.instrument === kind })))
   const list = view.songs.map(song => ({ id: 'song:' + song.id, label: song.title, active: view.song === song.id }))
+  if (view.instrument === 'triangle') list.push({ id: 'song:' + NIGHT_SONG, label: 'Nam Edition', active: view.song === NIGHT_SONG })
   const copy = view.copy.state === 'none' ? 'Play a song in Music to use it here'
     : view.copy.state === 'working' ? 'Listening for the beat…'
     : view.copy.state === 'failed' ? 'No beat found: ' + view.copy.title
     : view.copy.title
   list.push({ id: 'song:recording', label: copy, active: view.song === 'recording' })
+  const tight = list.length > 8
   list.forEach((item, i) => {
     const row2 = Math.floor(i / 2)
     const w = (W - 40) / 2
-    buttons.push({ ...item, x: 15 + (i % 2) * (w + 10), y: 84 + row2 * 59, w, h: 52, disabled: item.id === 'song:recording' && (view.copy.state === 'none' || view.copy.state === 'working') })
+    buttons.push({ ...item, x: 15 + (i % 2) * (w + 10), y: 84 + row2 * (tight ? 48 : 59), w, h: tight ? 43 : 52, disabled: item.id === 'song:recording' && (view.copy.state === 'none' || view.copy.state === 'working') })
   })
   row(328, 58, (['easy', 'medium', 'hard'] as const).map(level => ({ id: 'level:' + level, label: level[0]!.toUpperCase() + level.slice(1), active: view.level === level })))
-  row(394, 58, view.song === 'recording'
+  row(394, 58, view.song === NIGHT_SONG
+    ? [{ id: 'gentle:off', label: 'Full flashes', active: !view.gentle }, { id: 'gentle:on', label: 'Gentle flashes', active: !!view.gentle }]
+    : view.song === 'recording'
     ? [{ id: 'nudge:-10', label: 'Earlier' }, { id: 'nudge:0', label: (view.nudge > 0 ? '+' : '') + view.nudge + ' ms' }, { id: 'nudge:10', label: 'Later' }]
     : [0.5, 0.75, 1].map(speed => ({ id: 'speed:' + speed, label: speed === 1 ? 'Full speed' : speed === 0.5 ? 'Half speed' : 'Three quarter', active: view.speed === speed })))
   row(462, 86, [{ id: 'start', label: 'Raise the curtain', go: true }])
