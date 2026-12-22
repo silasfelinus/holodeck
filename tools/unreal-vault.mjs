@@ -195,18 +195,22 @@ function defaultInventory(source, workspace, editor) {
   return match[1].trim()
 }
 
+const GPU_UNKNOWN = 'nvidia-smi unavailable'
+const GPU_WAIT_MS = 2 * 60 * 1000
+const pauseSync = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
+
 // Default GPU check: busy when another workload holds the card. A missing
 // nvidia-smi means the check cannot run, which is reported, not ignored.
 // One reading is not a job: the converter's own shader work, or a gap between
 // two ComfyUI steps, can show a single high or low sample. The GPU counts as
 // busy only when every sample across the window is at or above the threshold.
 export function defaultGpuBusy(threshold = Number(process.env.HOLODECK_GPU_BUSY_PERCENT ?? 60),
-  { samples = 7, pauseMs = 10000, read = readGpuPercent, pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
+  { samples = 7, pauseMs = 10000, read = readGpuPercent, pause = pauseSync } = {}) {
   let used = null
   for (let i = 0; i < samples; i++) {
     if (i) pause(pauseMs)
     used = read()
-    if (used === null) return 'nvidia-smi unavailable'
+    if (used === null) return GPU_UNKNOWN
     if (used < threshold) return null
   }
   return 'GPU ' + used + '% busy for ' + Math.round((samples - 1) * pauseMs / 1000) + 's (threshold ' + threshold + '%)'
@@ -263,8 +267,9 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 }
 
 function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot,
-  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false } = {},
-  { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack } = {}) {
+  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false, waitForGpu = false } = {},
+  { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack,
+    pause = pauseSync, progress = () => {} } = {}) {
   vaultInventory = resolveInventory(vaultInventory, workspace)
   check(Number.isSafeInteger(maxPacks) && maxPacks >= 1 && maxPacks <= 500 &&
     Number.isFinite(maxHours) && maxHours > 0 && maxHours <= 72, 'Expected maxPacks 1–500 and maxHours 0–72')
@@ -290,6 +295,21 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
   state.ledgerSha256 = hash(ledgerBytes)
   let worked = 0, stop = null
   const save = () => { state.updatedAt = new Date(now()).toISOString(); writeState(work, state) }
+
+  // A whole-vault run waits for another GPU job to finish, within its own time
+  // budget, instead of ending the night on it. Queue runs return at once: the
+  // watcher does their waiting. A missing nvidia-smi never clears by waiting.
+  const gpuBlocked = () => {
+    let busy = gpuBusy(), told = false
+    while (busy && waitForGpu && busy !== GPU_UNKNOWN && now() < deadline) {
+      if (!told) progress('Waiting for the GPU: ' + busy + '. Checking again every 2 minutes until the time limit.')
+      told = true
+      pause(Math.max(1, Math.min(GPU_WAIT_MS, deadline - now())))
+      busy = gpuBusy()
+    }
+    if (told && !busy) progress('GPU is free; continuing.')
+    return busy
+  }
 
   for (const pack of accounting.packs) {
     if (selected && !selected.has(pack.id)) continue
@@ -327,9 +347,10 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
     if (stop) continue
     if (worked >= maxPacks) { stop = 'pack-limit'; continue }
     if (now() >= deadline) { stop = 'time-limit'; continue }
-    const busy = gpuBusy()
+    const busy = gpuBlocked()
     if (busy) { stop = 'gpu-busy: ' + busy; continue }
     worked++
+    progress('Converting ' + pack.pack + (record.exportable ? ' (' + record.exportable + ' models)' : ''))
     record.status = 'running'; record.attempts++; record.reason = null; save()
     try {
       if (!record.inventory || !existsSync(record.inventory)) {
@@ -353,10 +374,11 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
         if (result.status === 'end-of-pack') break
         if (now() >= deadline) { stop = 'time-limit'; break }
-        const again = gpuBusy()
+        const again = gpuBlocked()
         if (again) { stop = 'gpu-busy: ' + again; break }
       }
       record.status = record.nextOffset === null ? 'done' : 'pending'
+      progress(pack.pack + ': ' + record.status + ', ' + record.delivered + ' models delivered')
     } catch (error) {
       record.reason = String(error.message).slice(0, 500)
       if (/scratch budget exceeded|Not enough space/i.test(record.reason)) { record.attempts--; record.status = 'pending'; stop = 'scratch-budget: ' + record.reason; save(); continue }
@@ -471,7 +493,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     check(args.length === 5 || args.length === 7,
       'Usage: node tools/unreal-vault.mjs [queued|watch] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | unimported WORKSPACE [SEARCH] | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE  (VAULT_INVENTORY may be "latest")')
     const result = runVault(...args.slice(0, 5), args.length === 7
-      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly } : { queuedOnly })
+      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly, waitForGpu: !queuedOnly } : { queuedOnly, waitForGpu: !queuedOnly },
+    { progress: line => console.error(new Date().toLocaleTimeString() + '  ' + line) })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) { console.error('Vault run rejected:', error.message); process.exitCode = 1 }
 }
