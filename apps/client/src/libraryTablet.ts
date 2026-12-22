@@ -67,6 +67,7 @@ export class LibraryTablet {
       if (!pressed) return null
       const row = this.surface.source.at(pressed.tile)
       if (!row) return null
+      if (row.favorite && onRemoveCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { if (!row.favorite.busy) row.favorite.toggle(); return 'pressed' }
       if (row.remove && onRemoveCorner(this.surface.rect(pressed.tile), pressed.x, pressed.y)) { row.remove(); return 'pressed' }
       this.#flash = { tile: pressed.tile, until: now + 250 }
       ;(row.select ?? row.open)()
@@ -123,10 +124,10 @@ export class LibraryTablet {
       const rect = surface.rect(index)
       const picture = row && controls.pictures.get(row, width, () => { const seen = surface.near(); return index >= seen.first && index <= seen.last && surface.source.at(index)?.key === row.key })
       draw(ctx, row, picture, rect, { text: TEXT, radius: 10, lit: index === this.#lit || (this.#flash?.tile === index && now < this.#flash.until) })
-      if (row?.remove) {
+      if (row?.remove || row?.favorite) {
         const corner = removeCorner(rect)
         roundBox(ctx, { x: corner.x + 6, y: corner.y + 6, width: 38, height: 38 }, 19); ctx.fillStyle = '#0c1b2acc'; ctx.fill()
-        ctx.fillStyle = '#ffd287'; ctx.font = '700 28px ' + FACE; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('×', corner.x + 25, corner.y + 26)
+        ctx.fillStyle = row.favorite?.busy ? '#a3a9aa' : '#ffd287'; ctx.font = '700 28px ' + FACE; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(row.favorite ? row.favorite.saved ? '★' : '☆' : '×', corner.x + 25, corner.y + 26)
       }
     }
     drawStrip(ctx, surface, 15)

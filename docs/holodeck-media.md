@@ -64,6 +64,14 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
 - Recent and resume points are kept in this browser's local storage under
   your Kind Robots account ID: opaque item IDs and display names only, never
   paths or credentials.
+- **Favorites** are separate from Recent. Star a film, track, picture, model
+  or comic from the library; open Favorites to see all visible items sorted by
+  type, or open one type alone. The same list works on the tablet and on the
+  desktop, and follows your Kind Robots account on this host. It is never
+  shared with the room. The host stores up to 400 opaque references per
+  account. Favorites obey the same library permissions as the catalog; while
+  Mature is off or PIN-locked, the Favorites request excludes mature titles,
+  covers and references without deleting those favorites.
 
 - **3D models** (GLB, glTF, OBJ, STL, FBX, up to 256 MiB) are the third
   private playback type, next to slideshows and films (owner direction

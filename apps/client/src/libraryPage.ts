@@ -21,7 +21,8 @@ const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video
 type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 
 const same = (a: SurfaceRow | undefined, b: SurfaceRow | undefined) => a === b || (!!a && !!b && a.key === b.key && a.label === b.label &&
-  a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress)
+  a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress && !!a.favorite === !!b.favorite &&
+  a.favorite?.saved === b.favorite?.saved && a.favorite?.busy === b.favorite?.busy)
 
 export class LibraryPage {
   #cells = new Map<number, Cell>()
@@ -109,8 +110,10 @@ export class LibraryPage {
         const element = row ? source.layout === 'tracks' ? this.#track(row, index) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
         if (cell) {
           const focused = cell.element.contains(document.activeElement)
+          const favoriting = document.activeElement?.classList.contains('media-favorite')
           cell.element.replaceWith(element)
-          if (focused) (element.matches('button') ? element : element.querySelector('button'))?.focus({ preventScroll: true })
+          if (focused) (favoriting ? element.querySelector<HTMLButtonElement>('.media-favorite') :
+            element.matches('button') ? element : element.querySelector('button'))?.focus({ preventScroll: true })
         } else {
           // Keep reading order the same as the order on screen.
           const after = [...this.#cells.values()].filter(other => other.index > index).sort((a, b) => a.index - b.index)[0]
@@ -170,6 +173,7 @@ export class LibraryPage {
     tile.append(art, words)
     tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
     tile.addEventListener('click', () => row.open())
+    if (row.favorite) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
     const cell = node('div', 'media-recent')
     const remove = node('button', 'media-recent__remove', '×')
@@ -190,7 +194,22 @@ export class LibraryPage {
     if (row.resume) button.append(node('span', 'media-track__resume', 'resume'))
     button.title = 'Play ' + row.label
     button.addEventListener('click', () => row.open())
-    return button
+    return row.favorite ? this.#favoriteCell(row, button, true) : button
+  }
+
+  #favoriteCell(row: SurfaceRow, open: HTMLButtonElement, track = false) {
+    const favorite = row.favorite!
+    const cell = node('div', 'media-recent' + (track ? ' media-favorite-track' : ''))
+    const button = node('button', 'media-favorite', favorite.saved ? '★' : '☆')
+    button.type = 'button'
+    button.setAttribute('aria-pressed', String(favorite.saved))
+    button.setAttribute('aria-disabled', String(favorite.busy))
+    const label = favorite.saved ? 'Remove ' + row.label + ' from favorites' : 'Add ' + row.label + ' to favorites'
+    button.title = label
+    button.setAttribute('aria-label', label)
+    button.addEventListener('click', () => { if (!favorite.busy) favorite.toggle() })
+    cell.append(open, button)
+    return cell
   }
 
   #drawLetters(source: TileSource) {
