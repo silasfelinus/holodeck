@@ -215,16 +215,16 @@ try {
   comicEnd.writeUInt32LE(Buffer.concat(comicIndex).length, 12); comicEnd.writeUInt32LE(Buffer.concat(comicParts).length, 16)
   await writeFile(join(comicRoot, 'Kind Tales 001 (2020).cbz'), Buffer.concat([...comicParts, ...comicIndex, comicEnd]))
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
-    roots: [{ id: 'comics', root: comicRoot, label: 'Comics', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['document'] },
-    { id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
+    roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['image'] }] })
+      classification: 'reviewed-general', kinds: ['image'] },
+    { id: 'comics', root: comicRoot, label: 'Comics', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['document'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
