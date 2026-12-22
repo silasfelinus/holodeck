@@ -685,6 +685,9 @@ export async function start(onFirstFrame: () => void) {
     }
   }, 500)
   // The Infinite Gallery (t-032): its own destination, reached through its gate in the hub hall, and from the dock and the tablet.
+  /** The headset, once VR is ready; how soft the gallery wants the corners of the view, and how they were before it asked. */
+  let headset: WebXRSessionManager | undefined
+  let galleryEdges: number | null = null, headsetEdges: number | undefined
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
@@ -697,6 +700,17 @@ export async function start(onFirstFrame: () => void) {
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
     screen: id => { if (immersive) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
     eyes: () => eyeHeight(),
+    display: () => {
+      const agent = navigator.userAgent, device = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
+      return { device: immersive && device === 'desktop' ? 'headset' : device, immersive, ...(immersive && headset?.currentFrameRate ? { rate: headset.currentFrameRate } : {}),
+        pixels: layer ? [Math.round(layer.framebufferWidth / 2), layer.framebufferHeight] : [engine.getRenderWidth(), engine.getRenderHeight()], build: build.sha }
+    },
+    edges: amount => {
+      galleryEdges = amount
+      if (!immersive || !headset?.isFixedFoveationSupported || (amount === null && headsetEdges === undefined)) return
+      headsetEdges ??= headset.fixedFoveation ?? 0
+      headset.fixedFoveation = amount ?? headsetEdges
+    },
   })
   floors.push(galleryRoom.floor)
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive) galleryRoom.hold(camera.position, false) })
@@ -1347,6 +1361,8 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
+    const frameStarted = performance.now()
+    galleryRoom.meter.begin()
     steam.tick()
     if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
@@ -1408,6 +1424,7 @@ export async function start(onFirstFrame: () => void) {
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
+    galleryRoom.rendered(frameStarted)
     if (current) {
       const tracked = xrPose?.()
       const pose: PlayerPose = tracked ?? {
@@ -1484,6 +1501,7 @@ export async function start(onFirstFrame: () => void) {
     })
     canvas.dataset.xrTeleportHand = teleportSide ?? 'both'
     teleportSurfaces = xr.teleportation
+    headset = xr.baseExperience.sessionManager
     // A move to another height waits for the next tracked frame, where the headset's own height can be read.
     let floorPending: number | undefined
     eyeHeight = () => { const height = immersive ? xr.baseExperience.camera.realWorldHeight : 0; return height > 0 ? height : 1.6 }
@@ -1854,6 +1872,9 @@ export async function start(onFirstFrame: () => void) {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
+      // Every session has corners of its own: ask again for the gallery's.
+      headsetEdges = undefined
+      if (immersive && galleryEdges !== null) galleryRoom.edgesAgain()
       voice.updateXRVoice(immersive, null)
       if (!immersive) tablet.setMicStatus(null)
       cubeArena.updateAvailability()

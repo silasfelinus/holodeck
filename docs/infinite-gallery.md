@@ -5,7 +5,7 @@ Gallery is its own destination, not the hub cinema or the Butterfly Gallery.
 One screen system and one configuration format serve every layout: the
 **Wall of Wonders** (Phase 1), the **Infinite Museum** and the **Floating
 Dreamscape**, with six environments to put round any of them (Phase 2). The **gallery tablet** runs all
-of it from the headset (Phase 4).
+of it from the headset (Phase 4), and the **speed test** says what a device can carry (Phase 5).
 
 ## Getting there
 
@@ -31,8 +31,8 @@ Shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
-`packages/gallery-core/screens.ts` holds the configuration (schema version 4;
-versions 1 to 3 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
+`packages/gallery-core/screens.ts` holds the configuration (schema version 5;
+versions 1 to 4 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
 
 - **Fleet:** four tiers. Default (owner direction): 1 giant, 3 midsize, 12 small
   and 20 auxiliary, 36 in all. Runtime counts up to 2 / 8 / 64 / 160 per tier and
@@ -66,8 +66,8 @@ versions 1 to 3 are upgraded as they are read), strictly parsed: no unknown fiel
   synchronized group as one decoder, and keeps a playing screen unless a
   newcomer matters 1.5 times more. Profiles: Quest 2, 4 live videos; desktop, 6
   (the room service gives one viewer 8 playback grants in all). Screens over
-  budget show "Video waits for a free player". These are budgets, not proven
-  limits: measured limits come from the Phase 5 stress tests.
+  budget show "Video waits for a free player". These are starting points, not proven
+  limits: the speed test below says what a device really holds.
 
 ## Wall of Wonders
 
@@ -242,7 +242,7 @@ The wall you are looking at is also kept in this browser
 (`holodeck:gallery-config`) so it comes back as you left it, along with which
 setup it came from (`holodeck:gallery-setup`), so the tablet and the panel can say
 that it has changed and save it again under its own name. Opening a setup can be
-undone. The video budget belongs to the device: a setup saved at the desk opens
+undone. The performance settings belong to the device: a setup saved at the desk opens
 on a headset with the headset's budget. Folder names are looked up when needed
 and never stored.
 
@@ -251,7 +251,7 @@ and never stored.
 - **Flat page:** the **Infinite Gallery** panel: layout and surroundings, screens
   per tier and shapes, the chosen layout's own settings, one screen (click it in the
   gallery and the panel opens on it), groups (screens, program, folders browsed from your
-  libraries, timing, sync, mute, volume), the video budget and sound focus,
+  libraries, timing, sync, mute, volume), sound focus, **Performance** (below),
   saved setups (save, save as, load, undo, rename, delete) and a
   diagnostics line: placed screens, live and wanted videos, texture memory
   estimate, frame rate and how the arrangement was built.
@@ -263,7 +263,7 @@ and never stored.
   fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
   everything else, and **Gallery ▸** in the header there leads back.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
-    next, sound, saved setups and the way back to the hub; in the museum also which floor and
+    next, sound, the speed test, saved setups and the way back to the hub; in the museum also which floor and
     room this is, the next room and the next floor.
   - *What plays*: for the screen pointed at, the screens of its size (or its custom
     group), or every screen. Slideshow, videos or off, folders, how often pictures
@@ -275,8 +275,7 @@ and never stored.
     the first folder it shows, or the layout), delete with a second press.
   - Only in the desktop panel: counts and shapes by size, wall spacing, the museum's floors and rooms, custom groups,
     exact slideshow times, together or independent, volume, subfolders left out,
-    the video budget, diagnostics, and typing or changing a setup's name. The full
-    performance panel is Phase 5.
+    the performance readings and settings, and typing or changing a setup's name.
 - **Headset, the lectern board** at the viewing spot: 16 / 36 / 64 / 100 screens,
   sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings, floor,
   motion, saved walls, back to the hub; flatter or curvier on the wall;
@@ -286,10 +285,98 @@ and never stored.
 Not possible yet: choosing files that lie directly in a library's top level (a
 program takes folders), and picking a fixed picture by name.
 
-## Quest 2 budget
+## Performance
 
-Screens are flat planes with one texture each (giant 1024 px wide, midsize 640,
-small 384, auxiliary 256: about 12 MB for the default 36), one merged bezel
-mesh, and nothing built until the first visit. Pictures change with a four-step
-crossfade; videos draw at 30 / 24 / 15 / 12 frames a second by tier. Physical
-headset evidence and measured limits are separate (Phase 5).
+Owner roadmap Phase 5. The numbers here that carry over from one machine to another
+are draw calls, triangles, texture sizes and video players. **No frame rate below comes from a headset**:
+they come from the speed test, on the device in question.
+
+### The speed test
+
+One press: **Speed test** on the gallery tablet's *Home* page, or **Run the speed test** in the desktop
+panel. It takes under two and a half minutes and needs nobody to touch or type anything:
+
+1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
+   64 and 8, 100 and 16, 200 and 16.
+2. **Every place** at 36 screens and 4 videos: the other five environments, then the
+   Floating Dreamscape and the Infinite Museum.
+3. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
+   triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
+
+Each step settles for 2.5 seconds and is measured for 6. A step that falls under 40% of the
+display's rate for a second and a half ends at once, and bigger ones of its kind are left out;
+scenery is only tried where the 36 screens kept up. Taking the headset off starts the step again; after a
+minute and a half away the test ends. **Stop**, any button on the lectern or any change of a
+setting ends it. The visitor's own wall is never touched and is back afterwards; in the
+museum and the Dreamscape that is at their arrival spot.
+
+The test makes its own pictures and a three-second 1280 x 720 video in the browser, so every
+device meets the same ones, nobody's folders are opened, and the room service's limit
+of 8 playback grants a viewer does not come into it. Your own films can be heavier
+than that video.
+
+**Reading it.** The tablet and the panel say in a line or two what held. *Smooth* means at
+least 95% of the display's rate with at most 3% of frames late; *a little uneven* 85% and 12%. In VR
+the draw calls and triangles are for both eyes together. The result is written down after every step, so one that
+ends because the browser gave up is still there afterwards, marked as cut short. In a
+joined room it is also kept with the account (GET/POST `/media/gallery-speed-tests`, the newest 12, counts
+and times only), so a test made in the headset can be read at the desk: **Performance**, **Results**,
+**Copy this result**. **Use its settings** takes on what this device was seen to hold.
+
+### Settings
+
+They belong to the device and are not changed by opening a saved setup. Both profiles
+start with full pictures and videos drawn 30 times a second; Quest 2 with 4 live videos, desktop with 6.
+
+- *Live videos at most*, 0 to 6 (the room service lends one viewer 8 grants in all).
+- *Picture detail*: full, medium or light, a share of each screen's width in pixels.
+- *Videos drawn at most*: 30, 24 or 15 times a second.
+- *Corners of the view in VR*: fixed foveation, only while in the gallery; left as the headset has it unless chosen.
+- *Ease off by itself*: after three seconds under 88% of the display's rate the gallery
+  copies videos to their screens half as often, then halves how many play, then leaves one and stills the scenery. It
+  gives each back after 15 smooth seconds, and waits longer each time that turns out too soon. Off during the speed test.
+
+### Readings
+
+The desktop panel shows frame rate, late frames and the slowest one in twenty; the page's
+own work a frame, and the graphics chip's where the browser tells it; draw calls and triangles; video
+players in use and the frames they deliver; texture memory (screens and their smaller copies, videos, signs,
+surroundings); how long pictures take to load; and screens on hold and why.
+
+### What it costs
+
+Counted on the flat page (WebKit, 1280 x 900, test patterns), before and after Phase 5. VR draws each view
+twice.
+
+| What is shown | Draw calls | Triangles | Textures |
+| --- | --- | --- | --- |
+| Wall, Cosmic Void, 16 screens | 92 → 14 | 81,300 → 8,500 | 32 MB |
+| 36 screens | 111 → 15 | 81,600 → 8,700 | 36 MB |
+| 64 screens | 110 → 15 | 81,900 → 9,100 | 46 MB |
+| 100 screens | 110 → 15 | 82,400 → 9,600 | 54 MB |
+| 200 screens | 110 → 15 | 83,600 → 11,000 | 79 MB |
+| Wall, 36, Oceanic Dream | 113 → 17 | 119,400 → 11,200 | 36 MB |
+| Wall, 36, Psychedelia | 115 → 18 | 128,900 → 20,700 | 36 MB |
+| Wall, 36, Cloud Kingdom | 112 → 16 | 120,900 → 12,700 | 36 MB |
+| Wall, 36, Bioluminescence | 114 → 17 | 123,000 → 14,600 | 36 MB |
+| Wall, 36, The Void | 112 → 15 | 77,300 → 4,400 | 36 MB |
+| Dreamscape, 36, all six | 82-87 → 19-23 | 88,000-103,500 → 6,600-22,100 | 36 MB |
+| Museum hall, 36, all six | 99-103 → 29-31 | 102,800-117,400 → 17,100-31,000 | 47 MB |
+
+A live video adds one draw call. The hub's own first view went from 125 to 89 draw calls with the first fix:
+
+- **The dressing mirror** in the hub drew both eyes' reflections on every frame, wherever anyone was: setting a
+  Babylon render target's refresh rate, even to 0, asks for one more drawing. About 60 draw calls and 35,000 to
+  75,000 triangles nobody saw, in every room of the Holodeck. It is drawn only while the glass is in view.
+- **Rings of light** were tori with as many sides round the wire as round the ring: 37,600 triangles for
+  two lines on the floor. Six sides now.
+- **Every screen** was a mesh, a material and a texture. Screens of one size are now layers of one texture array and
+  instances of one mesh (`galleryScreenSheets.ts`): one draw call a size, however many. A new picture is uploaded once and
+  faded in by the graphics chip, where it took four uploads, and painting stops for a frame after 3 ms.
+- What each screen shows is worked out ten times a second instead of every frame, and the lectern's board is no longer redrawn
+  whenever the frame rate changes.
+
+Screens draw at 1024 px wide for the giant, 640 midsize, 384 small, 256 auxiliary, and videos at 30 / 24 / 15 / 12
+frames a second by tier. Nothing is built until the first visit.
+
+Not measured yet: a physical Quest 2, or anyone's own media at speed.

@@ -3,11 +3,12 @@
 // Wonders, Infinite Museum and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
 // one screen at a time, the video budget, saved setups and the live diagnostics.
 // The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
-import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, MUSEUM_LIMITS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
-import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, MuseumSettings, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
+import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, MUSEUM_LIMITS, MAX_GALLERY_VIDEOS, PERFORMANCE_PROFILES, VIDEO_RATES, profileSettings, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
+import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, EdgeDetail, GalleryProgram, MuseumSettings, PerformanceProfile, PerformanceSettings, PictureDetail, WallSettings } from '../../../packages/gallery-core/screens'
 import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
 import { galleryScreens } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
+import { speedReport, speedTitle, suggestedSettings } from '../../../packages/gallery-core/speedTest'
 import type { GalleryRoom } from './galleryRoom'
 import type { FolderChoice, GalleryMedia, LibraryChoice } from './galleryMedia'
 
@@ -151,11 +152,28 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     applyGroup, el('div', { className: 'gallery-row' }, newName, addGroup, removeGroup),
     el('div', { className: 'gallery-row' }, pause, next, shuffle))
 
+  // Performance: what the gallery costs right now, what this device may spend, and the speed test.
+  const gauges = el('dl', { id: 'gallery-gauges', className: 'gallery-gauges' }), gauge = new Map<string, { value: HTMLElement; note: HTMLElement; row: HTMLElement }>()
+  for (const [key, label] of [['rate', 'Frame rate'], ['work', 'Work a frame'], ['drawn', 'Drawn a frame'], ['videos', 'Videos playing'], ['memory', 'Texture memory'], ['pictures', 'Picture loading'], ['waiting', 'Screens on hold']] as const) {
+    const value = el('strong', { id: 'gallery-gauge-' + key }), note = el('span', { className: 'hint' }), row = el('div', {}, el('dt', { textContent: label }), el('dd', {}, value, ' ', note))
+    gauge.set(key, { value, note, row }); gauges.append(row)
+  }
+  const pictures = el('select', { id: 'gallery-pictures' }), videoRate = el('select', { id: 'gallery-video-rate' }), edges = el('select', { id: 'gallery-edges' }), smooth = el('input', { type: 'checkbox', id: 'gallery-smooth' })
+  for (const [value, label] of [['full', 'Full'], ['medium', 'Medium (about half the memory)'], ['light', 'Light (a quarter)']] as const) pictures.add(new Option(label, value))
+  for (const r of VIDEO_RATES) videoRate.add(new Option(r + ' times a second', String(r)))
+  for (const [value, label] of [['headset', 'As the headset has them'], ['sharp', 'Sharp'], ['soft', 'Soft'], ['softest', 'Softest']] as const) edges.add(new Option(label, value))
+  const speedStart = el('button', { type: 'button', id: 'gallery-speed-start', textContent: 'Run the speed test' }), speedStatus = el('p', { className: 'hint', id: 'gallery-speed-status' })
+  const speedResults = el('select', { id: 'gallery-speed-results' }), speedText = el('pre', { id: 'gallery-speed-report', className: 'gallery-report' }), speedCopy = el('button', { type: 'button', id: 'gallery-speed-copy', textContent: 'Copy this result' }), speedUse = el('button', { type: 'button', id: 'gallery-speed-use', textContent: 'Use its settings' })
+  const speedKept = el('div', { id: 'gallery-speed-kept' }, el('div', { className: 'gallery-row' }, labelled('Results', speedResults), speedCopy, speedUse), speedText)
   const profile = el('select', { id: 'gallery-profile' })
   for (const [id, p] of Object.entries(PERFORMANCE_PROFILES)) profile.add(new Option(p.label + ' (' + p.maxVideos + ' videos)', id))
-  const maxVideos = el('input', { type: 'number', id: 'gallery-max-videos', min: '0', max: '6', step: '1' })
+  const maxVideos = el('input', { type: 'number', id: 'gallery-max-videos', min: '0', max: String(MAX_GALLERY_VIDEOS), step: '1' })
   const focus = el('input', { type: 'checkbox', id: 'gallery-focus' })
-  const perf = el('fieldset', {}, el('legend', { textContent: 'Video and sound' }), labelled('Profile', profile), labelled('Live videos at most', maxVideos), labelled('One group heard at a time', focus))
+  const perf = el('fieldset', { id: 'gallery-performance' }, el('legend', { textContent: 'Performance' }), gauges,
+    labelled('Profile', profile), labelled('Live videos at most', maxVideos), labelled('Picture detail', pictures), labelled('Videos drawn at most', videoRate), labelled('Corners of the view in VR', edges), labelled('Ease off by itself to stay smooth', smooth),
+    el('p', { className: 'hint', textContent: 'These belong to this device and are not changed by opening a saved setup.' }),
+    el('div', { className: 'gallery-row' }, speedStart), speedStatus, speedKept)
+  const sound = el('fieldset', {}, el('legend', { textContent: 'Sound' }), labelled('One group heard at a time', focus))
 
   const saveName = el('input', { type: 'text', id: 'gallery-save-name', placeholder: 'Name this setup', maxLength: 80 })
   const save = el('button', { type: 'button', id: 'gallery-save', textContent: 'Save as' })
@@ -168,7 +186,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const saved = el('fieldset', {}, el('legend', { textContent: 'Saved setups' }), savedStatus, el('div', { className: 'gallery-row' }, saveOver, undo), el('div', { className: 'gallery-row' }, saveName, save),
     el('div', { className: 'gallery-row' }, savedSelect, load, rename, remove), reset)
 
-  root.append(status, travel, diagnostics, place, fleet, wall, museum, dream, one, groups, perf, saved)
+  root.append(status, travel, diagnostics, place, fleet, wall, museum, dream, one, groups, sound, perf, saved)
 
   // Fields edited since the last Apply keep what was typed until it is applied or the panel reopens.
   const dirty = new Set<EventTarget>()
@@ -261,7 +279,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
       drawFolders()
     }
     profile.value = c.performance.profile
-    maxVideos.value = String(c.performance.maxVideos)
+    if (!keep(maxVideos)) maxVideos.value = String(c.performance.maxVideos)
+    pictures.value = c.performance.pictures; videoRate.value = String(c.performance.videoRate); edges.value = c.performance.edges; smooth.checked = c.performance.smooth
     focus.checked = c.audio.focus
     fillStatus()
   }
@@ -286,6 +305,38 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     diagnostics.textContent = d.placed + ' of ' + d.screens + ' screens placed' + (d.unplaced ? ' (' + d.unplaced + ' have no room: ' + (room.dreaming || room.inMuseum ? 'use fewer or smaller screens' : 'add rows or columns') + ')' : '') +
       ' · ' + d.videoCapable + ' video-first · videos ' + d.videosLive + ' live of ' + d.videosRequested + ' wanted, budget ' + room.config.performance.maxVideos +
       ' · textures about ' + d.textureMB + ' MB · ' + d.fps + ' fps · ' + d.note
+    const set = (key: string, value: string, note: string, tone = '') => { const g = gauge.get(key)!; g.value.textContent = value; g.note.textContent = note; g.row.dataset.tone = tone }
+    const budget = room.config.performance.maxVideos, frame = d.target ? 1000 / d.target : 0
+    if (!room.inside) for (const g of gauge.values()) { g.value.textContent = '–'; g.note.textContent = ''; g.row.dataset.tone = '' }
+    else {
+      set('rate', d.fps + ' of ' + d.target, 'frames a second · ' + d.late + '% late · slowest ' + d.slowMs + ' ms', d.late > 12 ? 'bad' : d.late > 3 ? 'fair' : 'good')
+      set('work', d.scriptMs + ' ms', 'by the page' + (d.gpuMs === null ? '' : ', ' + d.gpuMs + ' ms by the graphics chip') + ', of ' + Math.round(frame * 10) / 10 + ' ms to spend', Math.max(d.scriptMs, d.gpuMs ?? 0) > frame ? 'bad' : Math.max(d.scriptMs, d.gpuMs ?? 0) > frame * 0.8 ? 'fair' : 'good')
+      set('drawn', d.drawCalls + ' draw calls', d.triangles.toLocaleString() + ' triangles')
+      set('videos', d.videosLive + ' of ' + budget, d.videosRequested + ' wanted' + (d.videosLive ? ' · ' + d.videoFrames + ' new video frames a second' : ''))
+      set('memory', 'about ' + d.textureMB + ' MB', 'pictures, videos and surroundings')
+      set('pictures', d.pictureMs ? d.pictureMs + ' ms' : '–', d.pictureMs ? 'usually · slowest lately ' + d.pictureSlowMs + ' ms · ' + d.imagesLoading + ' on their way' : 'no pictures loaded yet')
+      set('waiting', String(d.videosSuspended + d.resting), [d.videosSuspended ? d.videosSuspended + ' waiting for a video player' : '', d.resting ? d.resting + ' out of sight' : '', d.eased ? 'easing off, step ' + d.eased + ' of 3' : ''].filter(Boolean).join(' · ') || 'every screen is showing', d.eased ? 'fair' : '')
+    }
+  }
+  let shownResult = ''
+  function fillSpeed() {
+    const { state, step, at, of, fps, target } = room.speed.view, results = room.tests, going = room.speed.running
+    speedStart.textContent = going ? 'Stop the speed test' : 'Run the speed test'
+    speedStart.disabled = !going && !room.inside
+    speedStatus.textContent = state === 'preparing' ? 'Making test pictures and videos…' : step ? at + ' of ' + of + ': ' + step.label + (fps ? ' · ' + fps + ' of ' + target + ' frames a second' : '') + '. Leave this page in front.'
+      : room.inside ? 'About two and a half minutes: five sizes from 16 to 200 screens, every place, then more and more scenery. Your own wall comes back afterwards. In the headset it is on the gallery tablet’s Home page.' : 'Go to the Infinite Gallery first.'
+    // A test still going would read as one cut short.
+    speedKept.hidden = going || !results.length
+    const key = JSON.stringify([results.map(r => r.id + r.steps.length + r.end), speedResults.value])
+    if (key === shownResult) return
+    const newest = results[0]?.id !== speedResults.options[0]?.value, chosen = newest ? results[0]?.id : speedResults.value
+    speedResults.replaceChildren(...results.map(r => new Option(new Date(r.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' + speedTitle(r), r.id)))
+    const result = results.find(r => r.id === chosen) ?? results[0]
+    if (result) speedResults.value = result.id
+    speedText.textContent = result ? speedReport(result) : ''
+    // Another device's result says nothing about this one.
+    speedUse.disabled = !result || !room.speed.results.some(r => r.id === result.id) || !suggestedSettings(result)
+    shownResult = JSON.stringify([results.map(r => r.id + r.steps.length + r.end), speedResults.value])
   }
   function drawFolders() {
     folderList.replaceChildren(...editFolders.map((f, i) => {
@@ -401,9 +452,21 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   shuffle.addEventListener('click', () => room.reshuffleAll())
   profile.addEventListener('change', () => {
     const c = current(); const p = profile.value as PerformanceProfile
-    c.performance = { profile: p, maxVideos: PERFORMANCE_PROFILES[p].maxVideos }
-    apply(c, 'Video budget: ' + PERFORMANCE_PROFILES[p].label)
+    c.performance = profileSettings(p)
+    apply(c, 'Performance: ' + PERFORMANCE_PROFILES[p].label)
   })
+  const tune = (change: Partial<PerformanceSettings>, done: string) => { const c = current(); Object.assign(c.performance, change); apply(c, done) }
+  pictures.addEventListener('change', () => tune({ pictures: pictures.value as PictureDetail }, 'Picture detail updated'))
+  videoRate.addEventListener('change', () => tune({ videoRate: Number(videoRate.value) as PerformanceSettings['videoRate'] }, 'Videos are drawn up to ' + videoRate.value + ' times a second'))
+  edges.addEventListener('change', () => tune({ edges: edges.value as EdgeDetail }, 'The corners change in VR, while you are in the gallery'))
+  smooth.addEventListener('change', () => tune({ smooth: smooth.checked }, smooth.checked ? 'The gallery eases off by itself when it falls behind' : 'The gallery never eases off by itself'))
+  speedStart.addEventListener('click', () => { if (room.speed.running) room.speed.stop(); else void room.speed.start().catch(error => { room.speed.stop(); say('The speed test did not start: ' + (error as Error).message) }) })
+  speedResults.addEventListener('change', fillSpeed)
+  speedCopy.addEventListener('click', () => {
+    const copied = () => { speedCopy.textContent = 'Copied'; setTimeout(() => { speedCopy.textContent = 'Copy this result' }, 2000) }
+    navigator.clipboard.writeText(speedText.textContent ?? '').then(copied, () => { getSelection()?.selectAllChildren(speedText); say('Press Ctrl+C to copy the selected result') })
+  })
+  speedUse.addEventListener('click', () => { const r = room.tests.find(x => x.id === speedResults.value), s = r && suggestedSettings(r); if (s) change(() => room.useSettings(s), 'Using what the speed test held') })
   maxVideos.addEventListener('change', () => { const c = current(); c.performance.maxVideos = Math.round(Number(maxVideos.value)); apply(c, 'Video budget updated') })
   focus.addEventListener('change', () => { const c = current(); c.audio.focus = focus.checked; apply(c, focus.checked ? 'One group heard at a time' : 'Groups may play sound together') })
   save.addEventListener('click', () => {
@@ -424,16 +487,22 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   let shownDiag = 0
   let filledConfig: GalleryConfig | undefined
   let filledSaved = ''
+  let speedState = ''
+  /** The graphics chip is timed only while someone can see the number. */
+  const watchChip = () => { if (!room.speed.running) room.meter.watch((root as HTMLDetailsElement).open && room.inside) }
   room.subscribe(() => {
+    watchChip()
     if (!(root as HTMLDetailsElement).open) return
-    if (performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics() }
+    if (performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics(); fillSpeed() }
+    else if (speedState !== room.speed.view.state) fillSpeed()
+    speedState = room.speed.view.state
     // Refill only when the wall or the saved list changed, so a group being edited is not reset.
     const savedKey = JSON.stringify([room.saved, room.setup, room.canUndoLoad]) + room.inside + room.allPaused()
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
     else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
-  root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { fill(); void loadLibraries(); void room.refreshSaved() } })
-  fill(); drawDiagnostics()
+  root.addEventListener('toggle', () => { watchChip(); if ((root as HTMLDetailsElement).open) { fill(); fillSpeed(); void loadLibraries(); void room.refreshSaved() } })
+  fill(); drawDiagnostics(); fillSpeed()
   return {
     /** The screen being edited, for its lit frame. */
     screen: () => (root as HTMLDetailsElement).open && room.inside && clicked ? picked : null,

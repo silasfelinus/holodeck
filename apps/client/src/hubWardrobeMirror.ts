@@ -179,8 +179,13 @@ export function createHubWardrobeMirror(scene: Scene, wardrobe: AvatarWardrobe) 
     const drawLeft = rate > 0 && aim(0, leftEye.globalPosition)
     const drawRight = rate > 0 && !!rightEye && aim(1, rightEye.globalPosition)
     if (!drawLeft && !drawRight) rate = 0
-    eyes[0]!.picture.refreshRate = drawLeft ? rate : 0
-    eyes[1]!.picture.refreshRate = drawRight ? rate : 0
+    // Setting the rate, even to what it is, asks Babylon for one more drawing: set on every frame, both glasses
+    // were drawn all the time, everywhere in the Holodeck (about 60 draw calls and 70,000 triangles nobody saw).
+    // Every frame while the glass is in view, as it has looked since 2026-12-21, and not at all otherwise.
+    for (const [slot, draw] of [[eyes[0]!, drawLeft], [eyes[1]!, drawRight]] as const) {
+      const every = draw ? 1 : 0
+      if (slot.picture.refreshRate !== every) slot.picture.refreshRate = every
+    }
     eyes[1]!.glassMesh.setEnabled(!!rightEye)
     if (!rate || !body) { follow = null; return }
     if (!askedForLook) { askedForLook = true; wardrobe.loadMine() }

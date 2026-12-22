@@ -11,18 +11,33 @@ import type { GalleryImage } from '../../../packages/gallery-core/timeline'
 import { MediaPlayback } from './mediaPlayback'
 import { parseGalleryConfig } from '../../../packages/gallery-core/screens'
 import type { GalleryConfig } from '../../../packages/gallery-core/screens'
+import { parseSpeedResult } from '../../../packages/gallery-core/speedTest'
+import type { SpeedResult } from '../../../packages/gallery-core/speedTest'
 
 export type CatalogAccess = { origin: string; bearer: string }
 type Maturity = { allows(libraryId: string): boolean }
 export type LibraryChoice = { id: string; label: string; kinds: string[] }
 export type FolderChoice = { id: string; name: string; parentId: string | null }
+/** One live video's player: the visitor's own library's (VideoDecoderSlot), or the speed test's. */
+export type VideoSlot = { readonly video: HTMLVideoElement; open(ref: GalleryImage, loop: boolean): Promise<void>; stop(): Promise<void> }
+/** What the screens show comes from here. */
+export type GallerySource = {
+  readonly available: boolean
+  items(folders: readonly GalleryFolder[], kind: 'image' | 'video'): Promise<GalleryImage[]>
+  image(ref: GalleryImage, large: boolean): Promise<ImageBitmap | undefined>
+  clearImages(): void
+  decoder(): VideoSlot | undefined
+  /** Milliseconds the latest pictures took, from being asked for until decoded. */
+  readonly pictureTimes: number[]
+}
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 /** Decoded pictures kept at once; the wall shows at most a few hundred. */
 const IMAGE_CACHE = 96
 const POOL_TTL = 60_000
 
-export class GalleryMedia {
+export class GalleryMedia implements GallerySource {
+  readonly pictureTimes: number[] = []
   #images = new Map<string, Promise<ImageBitmap | undefined>>()
   #pools = new Map<string, { at: number; items: Promise<GalleryImage[]> }>()
   #grantQueue: Promise<unknown> = Promise.resolve()
@@ -117,6 +132,8 @@ export class GalleryMedia {
     if (hit) { this.#images.delete(key); this.#images.set(key, hit); return hit }
     const work = (large ? this.#preview(ref).then(b => b ?? this.#thumbnail(ref)) : this.#thumbnail(ref).then(b => b ?? this.#preview(ref)))
       .catch(() => undefined)
+    const asked = performance.now()
+    void work.then(b => { if (b) { this.pictureTimes.push(performance.now() - asked); if (this.pictureTimes.length > 60) this.pictureTimes.shift() } })
     this.#images.set(key, work)
     while (this.#images.size > IMAGE_CACHE) {
       const [oldest, bitmap] = this.#images.entries().next().value as [string, Promise<ImageBitmap | undefined>]
@@ -185,6 +202,17 @@ export class GalleryMedia {
     if (!res.ok) throw Error('Could not save')
     return parseSaved(await res.json())
   }
+  /** Speed tests this account has run on any device, kept on the room service (GET/POST /media/gallery-speed-tests). */
+  async loadSpeedTests(): Promise<SpeedResult[]> { return speedTests(await this.#json('/media/gallery-speed-tests')) }
+  async storeSpeedTest(result: SpeedResult): Promise<SpeedResult[]> {
+    const access = this.#access()
+    if (!access) throw Error('Join a private room to keep it')
+    const res = await fetch(access.origin + '/media/gallery-speed-tests', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + access.bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify(result), credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20000) })
+    if (!res.ok) throw Error('Could not keep the speed test')
+    return speedTests(await res.json())
+  }
   decoder(): VideoDecoderSlot | undefined {
     const access = this.#access()
     return access ? new VideoDecoderSlot(access, this.#maturity) : undefined
@@ -194,6 +222,11 @@ export class GalleryMedia {
 export class GalleryDenied extends Error { override name = 'GalleryDenied' }
 export class GalleryConflictError extends Error { override name = 'GalleryConflictError' }
 export type SavedList = { revision: number; hasHiddenGalleries: boolean; galleries: { id: string; name: string; config: GalleryConfig }[] }
+function speedTests(data: unknown): SpeedResult[] {
+  const results = (data as { results?: unknown })?.results
+  if (!Array.isArray(results)) throw Error('Invalid speed tests')
+  return results.slice(0, 20).map(parseSpeedResult)
+}
 function parseSaved(data: unknown): SavedList {
   const row = data as { revision?: unknown; hasHiddenGalleries?: unknown; galleries?: unknown }
   if (!row || !Number.isSafeInteger(row.revision) || !Array.isArray(row.galleries)) throw Error('Invalid saved galleries')
@@ -210,7 +243,7 @@ function parseSaved(data: unknown): SavedList {
  * One live video: a private grant and a muted, inline video element. Renewed
  * every two minutes while open; close() revokes the grant and empties the element.
  */
-export class VideoDecoderSlot {
+export class VideoDecoderSlot implements VideoSlot {
   readonly video: HTMLVideoElement
   #playback: MediaPlayback
   #renew?: ReturnType<typeof setInterval>

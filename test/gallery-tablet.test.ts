@@ -10,6 +10,7 @@ import { GalleryTablet } from '../apps/client/src/galleryTablet.ts'
 import type { GalleryTabletMedia, GalleryTabletPage, GalleryTabletRoom } from '../apps/client/src/galleryTablet.ts'
 import { GALLERY_EXIT } from '../apps/client/src/galleryTabletView.ts'
 import { FLEET_PRESETS } from '../apps/client/src/galleryBoardLayout.ts'
+import { SPEED_STEPS } from '../packages/gallery-core/speedTest.ts'
 import { tabletActionAt } from '../apps/client/src/toolkitState.ts'
 
 const id = (n: number) => n.toString(16).padStart(64, '0')
@@ -31,6 +32,11 @@ class FakeRoom implements GalleryTabletRoom {
   get inMuseum() { return this.config.layout === 'infinite-museum' }
   get whereabouts() { return this.inMuseum ? 'Floor 1 · Entrance hall' : '' }
   floorAbove = 2
+  speed: GalleryTabletRoom['speed'] = {
+    running: false, view: { state: 'idle', step: null, at: 0, of: 16, fps: 0, target: 72, result: null },
+    start: async () => { this.calls.push('speed start') }, stop: () => { this.calls.push('speed stop') }, close: () => { this.calls.push('speed close'); this.speed = { ...this.speed, view: { ...this.speed.view, result: null } } },
+  }
+  useSettings(performance: GalleryConfig['performance']) { this.setConfig({ ...this.config, performance }) }
   nextRoom() { this.calls.push('nextRoom') }
   nextFloor() { this.calls.push('nextFloor') }
   get saved() { return { list: this.entries.map(({ id, name }) => ({ id, name })), index: 0, state: 'ready', hidden: false } }
@@ -357,4 +363,31 @@ test('a screen that is gone never leaves its controls behind; a slow folder list
 test('the tablet\'s Comfort page leads to the gallery, whose pages answer for themselves', () => {
   for (const x of [100, 500]) assert.equal(tabletActionAt('comfort', x, 480), 'gallery')
   for (const [x, y] of [[100, 300], [40, 100], [300, 40]] as const) assert.equal(tabletActionAt('gallery-tablet', x, y), null)
+})
+
+test('the speed test is one press on Home, which shows how it goes and what came of it, and stops with one', () => {
+  const { t, room, press, find, words } = tablet()
+  press('Speed test ▸')
+  assert.deepEqual(room.calls, ['speed start'])
+  room.speed = { ...room.speed, running: true, view: { ...room.speed.view, state: 'preparing' } }
+  assert.match(words(), /Making test pictures/)
+  room.speed = { ...room.speed, view: { ...room.speed.view, state: 'running', step: SPEED_STEPS[1]!, at: 2, fps: 71 } }
+  assert.match(words(), /Default: 36 screens, 4 videos[\s\S]*2 of 16 · 71 of 72 frames a second/)
+  assert.deepEqual(t.view().buttons.map(b => b.label), ['Stop'], 'nothing else to press by mistake')
+  press('Stop')
+  assert.deepEqual(room.calls, ['speed start', 'speed stop'])
+  const step = (id: string, verdict: 'smooth' | 'slow', n: number) => ({ id, verdict, frames: 430, fps: verdict === 'smooth' ? 72 : 50, middle: 14, slow: 15, late: 1, script: 4, gpu: null, drawCalls: 30, triangles: 9000, textureMB: 40, videosWanted: n, videosLive: n, videoFps: 30, pictureMs: 10, pictureSlowMs: 20 })
+  room.speed = { ...room.speed, running: false, view: { ...room.speed.view, state: 'idle', step: null, result: {
+    version: 1, id: '00000000-0000-4000-8000-000000000001', at: '2026-12-22T21:49:00.000Z', build: 'abc', device: 'quest2', immersive: true, target: 72, pixels: [1440, 1584], performance: room.config.performance, video: 'mp4', end: 'finished',
+    steps: [step('screens-16', 'smooth', 1), step('screens-36', 'slow', 4)],
+  } } }
+  assert.match(words(), /16 screens stay smooth/)
+  // Its lines stay clear of the buttons under them.
+  assert.ok(Math.max(...t.view().texts.map(x => x.y)) < Math.min(...t.view().buttons.map(b => b.y)))
+  press(find('Use what it held: up to 2 videos at once, lighter pictures').label)
+  assert.deepEqual([room.config.performance.maxVideos, room.config.performance.pictures], [2, 'medium'])
+  assert.equal(t.page, 'home')
+  assert.ok(find('Speed test ▸'))
+  room.inside = false
+  assert.ok(find('Speed test ▸').disabled, 'it tests the gallery, so it starts there')
 })
