@@ -40,55 +40,26 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'objects' | 'media' | 'library' | 'looks' | 'music' | 'media-host' | 'music-browse' | 'music-folders' | 'media-search' | 'music-playlists' | 'music-search' | 'music-name' | 'music-settings' | 'media-mix' | 'media-cinema' | 'media-slideshow' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
-export type MusicTabletAction = 'music-play' | 'music-previous' | 'music-next' | 'music-mute' | 'music-back' | 'music-forward' |
-  'music-volume-down' | 'music-volume-up' | 'music-shuffle' | 'music-repeat' | 'music-settings-load' | 'music-settings-save'
-export type MusicBrowseAction = 'music-library' | 'music-folder' | 'music-grouping' | 'music-open-folder' | 'music-up-folder' |
-  'music-more-folders' | 'music-track-prev' | 'music-track-next' | 'music-queue-track' | 'music-start-track' | 'music-more-tracks' |
-  'playlist-next' | 'playlist-refresh' | 'playlist-load' | 'playlist-replace' | 'playlist-name' | 'music-search-start'
-export type MusicTabletState = Record<MusicTabletAction | MusicBrowseAction, boolean> & {
-  title: string; status: string; paused: boolean; muted: boolean; compatibleRetry: boolean;
-  library: string; folder: string; track: string; queueCount: number
-  grouping: 'folder' | 'artist' | 'album'
-  playlist: string; playlistStatus: string; searchDraft: string; nameDraft: string
-  volume: number; shuffled: boolean; repeat: 'off' | 'track' | 'queue'; preferenceStatus: string
-}
-export type MusicTabletControls = {
-  snapshot(): MusicTabletState
-  activate(action: MusicTabletAction | MusicBrowseAction): void
-  editText(mode: 'search' | 'name', key: MediaSearchKey): void
-}
-export function isMusicTabletAction(action: unknown): action is MusicTabletAction | MusicBrowseAction {
-  return action === 'music-play' || action === 'music-previous' || action === 'music-next' ||
-    action === 'music-mute' || action === 'music-back' || action === 'music-forward' ||
-    action === 'music-volume-down' || action === 'music-volume-up' || action === 'music-shuffle' ||
-    action === 'music-repeat' || action === 'music-settings-load' || action === 'music-settings-save' ||
-    action === 'music-library' || action === 'music-folder' || action === 'music-grouping' || action === 'music-open-folder' ||
-    action === 'music-up-folder' || action === 'music-more-folders' || action === 'music-track-prev' ||
-    action === 'music-track-next' || action === 'music-queue-track' || action === 'music-start-track' || action === 'music-more-tracks' ||
-    action === 'playlist-next' || action === 'playlist-refresh' || action === 'playlist-load' ||
-    action === 'playlist-replace' || action === 'playlist-name' || action === 'music-search-start'
-}
+export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back'
+  'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
 export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string }
 export type LibraryTabletState = {
   available: boolean; library: string; path: string; status: string; notice?: string
-  up: boolean; libraries: number; playing: string; transport?: TransportState; shuffle: boolean; shuffleLabel?: string
+  up: boolean; libraries: number; playing: string; transport?: TransportState
   matureAvailable?: boolean; matureEnabled?: boolean; pinLocked?: boolean; pin?: ReturnType<MatureMedia['view']>
   room?: boolean; roomHost?: boolean
   model?: LibraryModelDetail
-  shuffleMature?: boolean; shuffleMatureAvailable?: boolean; shuffleContinuous?: boolean
 }
 export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabletActivate(action: LibraryTabletAction): void; seekFraction(fraction: number): void
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|shuffle|shuffle-source|shuffle-continue|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|back))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|back))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
@@ -133,34 +104,38 @@ export function quickMediaPresses(before: readonly boolean[], now: readonly bool
   if (now[1] && !before[1]) out.push('next')
   return out
 }
-/** Tab bar: five tabs across the 768 px texture. */
-export const TABLET_TABS = [['library-player', 'Playback'], ['objects', 'Objects'], ['comfort', 'Comfort'], ['library', 'Library'], ['looks', 'Looks']] as const
-export const TAB_X = (index: number) => 32 + index * 146
-export const TAB_WIDTH = 132
+/** Tab bar: four tabs across the 768 px texture. */
+export const TABLET_TABS = [['library-player', 'Menu'], ['library', 'Library'], ['comfort', 'Comfort'], ['looks', 'Looks']] as const
+export const TAB_X = (index: number) => 32 + index * 180
+export const TAB_WIDTH = 164
+/**
+ * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
+ * 3D models. Shared media, personal music and room objects are run from the flat page.
+ */
+export const MENU = {
+  mature: { x: 32, y: 158, width: 344, height: 56 }, pin: { x: 392, y: 158, width: 344, height: 56 },
+  previous: { x: 32, y: 324, width: 164, height: 52 }, toggle: { x: 212, y: 324, width: 164, height: 52 },
+  next: { x: 392, y: 324, width: 164, height: 52 }, stop: { x: 572, y: 324, width: 164, height: 52 },
+  stereo: { x: 32, y: 386, width: 344, height: 42 }, subtitles: { x: 392, y: 386, width: 344, height: 42 },
+  /** Only while someone in the room offers something to watch: in the place of the film's own two buttons. */
+  join: { x: 32, y: 386, width: 704, height: 42 },
+  models: { x: 32, y: 438, width: 704, height: 42 },
+} as const
 export const TABLET_RETURN = [464, 18, 272, 54] as const
 export function isTabletReturn(x: number, y: number) {
   const [left, top, width, height] = TABLET_RETURN
   return x >= left && x < left + width && y >= top && y < top + height
 }
-export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'mute' |
-  'host-library' | 'host-kind' | 'host-previous' | 'host-next' | 'host-create' | 'host-more' |
-  'host-back' | 'host-forward' | 'host-refresh' | 'host-target-next' | 'host-transfer' | 'host-search' |
-  'room-volume-down' | 'room-volume-up' | 'room-duck' | 'room-spatial' |
-  'cinema-toggle' | 'cinema-fit' | 'cinema-zoom' | 'subtitles' | 'private-view' |
+/** What the tablet and the library's transport ask of the film on the screen, the visitor's own or the room's. */
+export type MediaTabletAction = 'join' | 'leave' | 'play' | 'pause' | 'enable' | 'host-back' | 'host-forward' | 'subtitles' |
   'slide-previous' | 'slide-next' | 'slide-auto' | 'slide-interval' |
   'stereo-next' | 'stereo-prev' | 'stereo-swap' | 'stereo-auto' | 'stereo-recenter'
 export type MediaTabletState = Record<MediaTabletAction, boolean> & {
-  status: string; muted: boolean; selection: string; library: string; kind: string
-  hosting: boolean; target: string; searchDraft: string
-  volume: number; ducking: boolean; ducked: boolean; spatial: boolean; spatialStatus: string
-  cinema: boolean; cinemaFit: 'contain' | 'cover'; cinemaZoom: number; subtitleLabel: string
-  slideshow: boolean; slideRunning: boolean; slideSeconds: number; slideStatus: string
-  stereoLabel: string; stereoSwapped: boolean; stereoStatus: string; stereoImmersive: boolean
+  subtitleLabel: string; stereoLabel: string; stereoSwapped: boolean; stereoStatus: string; stereoImmersive: boolean
 }
 export type MediaTabletControls = {
   snapshot(): MediaTabletState
   activate(action: MediaTabletAction): void
-  editSearch(key: MediaSearchKey): void
 }
 export const MEDIA_SEARCH_ROWS = ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789.-_&'] as const
 export type MediaSearchKey = 'space' | 'backspace' | 'clear' | 'submit' | `key-${string}`
@@ -177,27 +152,6 @@ export function editMediaSearch(value: string, key: MediaSearchKey, limit = 120)
   const char = key === 'space' ? ' ' : key.startsWith('key-') && key.length === 5 &&
     MEDIA_SEARCH_ROWS.some(row => row.includes(key.slice(4))) ? key.slice(4) : ''
   return value.length < limit ? value + char : value
-}
-export type CharacterTabletAction = 'character-walk' | 'character-follow' | 'character-stop'
-export type CharacterTabletState = {
-  walk: boolean; walking: boolean; follow: boolean; stop: boolean; status: string
-  identity?: { objectId: string; name: string }
-}
-export type CharacterTabletControls = {
-  snapshot(): CharacterTabletState
-  activate(action: CharacterTabletAction): void
-}
-export function characterCandidateLabel(candidate: string, selected: string, state?: CharacterTabletState): string {
-  if (!candidate) return 'Join a private room'
-  const identity = state?.identity
-  return candidate === selected && identity?.objectId === candidate && identity.name
-    ? identity.name + ' (preview)' : candidate
-}
-export function isCharacterTabletAction(action: unknown): action is CharacterTabletAction {
-  return action === 'character-walk' || action === 'character-follow' || action === 'character-stop'
-}
-export function characterActionEnabled(action: CharacterTabletAction, state: CharacterTabletState | undefined): boolean {
-  return !!state && (action === 'character-walk' ? state.walk : action === 'character-follow' ? state.follow : state.stop)
 }
 // Virtual PC desktop on the tablet: start, share and type. Start, monitor,
 // share and guest control go to `activate`; everything typed goes to `send`.
@@ -222,10 +176,10 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | CharacterTabletAction | MediaSearchAction | Exclude<TabletPage, 'gallery-tablet'> | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | 'previous' | 'next' | 'choose' | 'clear' | MediaTabletAction | MusicTabletAction | MusicBrowseAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | Exclude<TabletPage, 'gallery-tablet'> | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, hosting = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
@@ -236,28 +190,26 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
   if (page === 'desktop-keys') return null
+  const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
-    if (inside(32, 155, 344, 44)) return 'lib-mature'
-    if (inside(392, 155, 344, 44)) return 'lib-pin'
-    if (inside(32, 324, 224, 60)) return 'lib-previous'
-    if (inside(272, 324, 224, 60)) return 'lib-toggle'
-    if (inside(512, 324, 224, 60)) return 'lib-next'
-    if (inside(572, 206, 164, 42)) return 'media-3d'
-    if (inside(32, 404, 224, 56)) return 'media'
-    if (inside(272, 404, 224, 56)) return 'lib-shuffle'
-    if (inside(512, 404, 224, 56)) return 'lib-stop'
-    if (inside(32, 468, 344, 40)) return 'lib-shuffle-source'
-    if (inside(392, 468, 344, 40)) return 'lib-shuffle-continue'
+    if (on(MENU.mature)) return 'lib-mature'
+    if (on(MENU.pin)) return 'lib-pin'
+    if (on(MENU.previous)) return 'lib-previous'
+    if (on(MENU.toggle)) return 'lib-toggle'
+    if (on(MENU.next)) return 'lib-next'
+    if (on(MENU.stop)) return 'lib-stop'
+    if (video && on(MENU.stereo)) return 'media-3d'
+    if (video && on(MENU.subtitles)) return 'subtitles'
+    if (!video && on(MENU.join)) return 'join'
+    if (assetsAvailable && on(MENU.models)) return 'assets'
     return null
   }
-  if (page === 'objects' && assetsAvailable && inside(510, 155, 226, 50)) return 'assets'
-  if (page === 'objects' && assetsAvailable && selectedMesh && inside(32, 435, 704, 42)) return 'asset-transform'
   if (page === 'asset-transform') {
     if (inside(32, 220, 344, 72)) return 'rotate-left'
     if (inside(392, 220, 344, 72)) return 'rotate-right'
     if (inside(32, 315, 344, 72)) return 'scale-down'
     if (inside(392, 315, 344, 72)) return 'scale-up'
-    if (inside(32, 435, 704, 42)) return 'objects'
+    if (inside(32, 435, 704, 42)) return 'assets'
     return null
   }
   if (page === 'assets') {
@@ -266,7 +218,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 286, 344, 60)) return 'asset-prev'
     if (inside(392, 286, 344, 60)) return 'asset-next'
     if (inside(32, 356, 704, 60)) return 'asset-place'
-    if (inside(32, 435, 704, 42)) return 'objects'
+    if (inside(32, 435, 344, 42)) return 'library-player'
+    if (selectedMesh && inside(392, 435, 344, 42)) return 'asset-transform'
     return null
   }
   if (page === 'artwork') {
@@ -345,61 +298,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 452, 224, 48)) return 'sky'
     return null
   }
-  if (page === 'music') {
-    if (inside(32, 200, 344, 65)) return 'music-previous'
-    if (inside(392, 200, 344, 65)) return 'music-next'
-    if (inside(32, 280, 344, 65)) return 'music-play'
-    if (inside(392, 280, 344, 65)) return 'music-mute'
-    if (inside(32, 360, 344, 65)) return 'music-back'
-    if (inside(392, 360, 344, 65)) return 'music-forward'
-    if (inside(32, 435, 224, 42)) return 'media'
-    if (inside(272, 435, 224, 42)) return 'music-settings'
-    if (inside(512, 435, 224, 42)) return 'music-browse'
-    return null
-  }
-  if (page === 'music-settings') {
-    if (inside(32, 200, 344, 65)) return 'music-volume-down'
-    if (inside(392, 200, 344, 65)) return 'music-volume-up'
-    if (inside(32, 280, 344, 65)) return 'music-shuffle'
-    if (inside(392, 280, 344, 65)) return 'music-repeat'
-    if (inside(32, 360, 344, 65)) return 'music-settings-load'
-    if (inside(392, 360, 344, 65)) return 'music-settings-save'
-    if (inside(32, 435, 344, 42)) return 'music'
-    if (inside(392, 435, 344, 42)) return 'music-mute'
-    return null
-  }
-  if (page === 'music-browse') {
-    if (inside(32, 200, 344, 65)) return 'music-track-prev'
-    if (inside(392, 200, 344, 65)) return 'music-track-next'
-    if (inside(32, 280, 344, 65)) return 'music-queue-track'
-    if (inside(392, 280, 344, 65)) return 'music-start-track'
-    if (inside(32, 360, 344, 65)) return 'music-more-tracks'
-    if (inside(392, 360, 344, 65)) return 'music-folders'
-    if (inside(32, 435, 224, 42)) return 'music'
-    if (inside(272, 435, 224, 42)) return 'music-search'
-    if (inside(512, 435, 224, 42)) return 'music-playlists'
-    return null
-  }
-  if (page === 'music-folders') {
-    if (inside(32, 200, 344, 65)) return 'music-library'
-    if (inside(392, 200, 344, 65)) return 'music-folder'
-    if (inside(32, 280, 344, 65)) return 'music-open-folder'
-    if (inside(392, 280, 344, 65)) return 'music-up-folder'
-    if (inside(32, 360, 344, 65)) return 'music-more-folders'
-    if (inside(392, 360, 344, 65)) return 'music-grouping'
-    if (inside(32, 435, 704, 42)) return 'music-browse'
-    return null
-  }
-  if (page === 'music-playlists') {
-    if (inside(32, 200, 344, 65)) return 'playlist-next'
-    if (inside(392, 200, 344, 65)) return 'playlist-refresh'
-    if (inside(32, 280, 344, 65)) return 'playlist-load'
-    if (inside(392, 280, 344, 65)) return 'playlist-replace'
-    if (inside(32, 360, 704, 65)) return 'music-name'
-    if (inside(32, 435, 704, 42)) return 'music-browse'
-    return null
-  }
-  if (page === 'media-search' || page === 'music-search' || page === 'music-name' || page === 'steam-search' || page === 'vault-search') {
+  if (page === 'steam-search' || page === 'vault-search') {
     for (let row = 0; row < MEDIA_SEARCH_ROWS.length; row++) {
       for (let col = 0; col < MEDIA_SEARCH_ROWS[row]!.length; col++) {
         if (inside(32 + 71 * col, 210 + 52 * row, 65, 46))
@@ -410,53 +309,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(208, 422, 168, 50)) return 'search-backspace'
     if (inside(384, 422, 168, 50)) return 'search-clear'
     if (inside(560, 422, 176, 50)) return 'search-submit'
-    if (inside(560, 158, 176, 42)) return page === 'media-search' ? 'media-host' : page === 'music-search' ? 'music-browse' : page === 'steam-search' ? 'steam' : page === 'vault-search' ? 'vault' : 'music-playlists'
-    return null
-  }
-  if (page === 'media-host') {
-    if (hosting) {
-      if (inside(32, 200, 344, 54)) return 'host-refresh'
-      if (inside(392, 200, 344, 54)) return 'host-target-next'
-      if (inside(32, 260, 704, 54)) return 'host-transfer'
-      if (inside(32, 380, 344, 54)) return 'host-back'
-      if (inside(392, 380, 344, 54)) return 'host-forward'
-      if (inside(32, 442, 704, 35)) return 'media'
-      return null
-    }
-    if (inside(32, 200, 344, 54)) return 'host-library'
-    if (inside(392, 200, 344, 54)) return 'host-kind'
-    if (inside(32, 260, 344, 54)) return 'host-previous'
-    if (inside(392, 260, 344, 54)) return 'host-next'
-    if (inside(32, 320, 224, 54)) return 'host-create'
-    if (inside(272, 320, 224, 54)) return 'private-view'
-    if (inside(512, 320, 224, 54)) return 'host-more'
-    if (inside(32, 380, 704, 54)) return 'media-search'
-    if (inside(32, 442, 704, 35)) return 'media'
-    return null
-  }
-  if (page === 'media') {
-    if (inside(32, 200, 344, 65)) return 'join'
-    if (inside(392, 200, 344, 65)) return 'leave'
-    if (inside(32, 280, 344, 65)) return 'play'
-    if (inside(392, 280, 344, 65)) return 'pause'
-    if (inside(32, 360, 344, 65)) return 'enable'
-    if (inside(392, 360, 344, 65)) return 'mute'
-    if (inside(32, 435, 164, 42)) return 'music'
-    if (inside(212, 435, 164, 42)) return 'media-mix'
-    if (inside(392, 435, 164, 42)) return 'media-cinema'
-    if (inside(572, 435, 164, 42)) return 'media-host'
-    return null
-  }
-  if (page === 'media-cinema') {
-    if (inside(32, 200, 344, 65)) return 'cinema-toggle'
-    if (inside(392, 200, 344, 65)) return 'subtitles'
-    if (inside(32, 280, 344, 65)) return 'cinema-fit'
-    if (inside(392, 280, 344, 65)) return 'cinema-zoom'
-    if (inside(32, 360, 344, 65)) return 'host-back'
-    if (inside(392, 360, 344, 65)) return 'host-forward'
-    if (inside(32, 435, 224, 42)) return 'media'
-    if (inside(272, 435, 224, 42)) return 'media-slideshow'
-    if (inside(512, 435, 224, 42)) return 'media-3d'
+    if (inside(560, 158, 176, 42)) return page === 'steam-search' ? 'steam' : 'vault'
     return null
   }
   if (page === 'media-3d') {
@@ -465,24 +318,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 280, 344, 65)) return 'stereo-swap'
     if (inside(392, 280, 344, 65)) return 'stereo-recenter'
     if (inside(32, 360, 704, 65)) return 'stereo-auto'
-    if (inside(32, 435, 704, 42)) return 'media-cinema'
-    return null
-  }
-  if (page === 'media-slideshow') {
-    if (inside(32, 200, 344, 65)) return 'slide-previous'
-    if (inside(392, 200, 344, 65)) return 'slide-next'
-    if (inside(32, 280, 344, 65)) return 'slide-auto'
-    if (inside(392, 280, 344, 65)) return 'slide-interval'
-    if (inside(32, 435, 704, 42)) return 'media-cinema'
-    return null
-  }
-  if (page === 'media-mix') {
-    if (inside(32, 200, 344, 65)) return 'room-volume-down'
-    if (inside(392, 200, 344, 65)) return 'room-volume-up'
-    if (inside(32, 280, 344, 65)) return 'room-duck'
-    if (inside(392, 280, 344, 65)) return 'mute'
-    if (inside(32, 360, 704, 65)) return 'room-spatial'
-    if (inside(32, 435, 704, 42)) return 'media'
+    if (inside(32, 435, 704, 42)) return 'library-player'
     return null
   }
   if (page === 'fit') {
@@ -510,15 +346,6 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, hosting =
     if (inside(32, 458, 704, 46)) return 'gallery'
     return null
   }
-  if (inside(32, 275, 344, 68)) return 'previous'
-  if (inside(392, 275, 344, 68)) return 'next'
-  if (inside(32, 356, 344, 68)) return 'choose'
-  if (inside(392, 356, 344, 68)) return 'clear'
-  if (page === 'objects') {
-    if (inside(32, 435, 224, 42)) return 'character-walk'
-    if (inside(272, 435, 224, 42)) return 'character-follow'
-    if (inside(512, 435, 224, 42)) return 'character-stop'
-  }
   return null
 }
 
@@ -541,29 +368,19 @@ export class Toolkit {
   haptics = false
   page: TabletPage = 'library-player'
   private objects: string[] = []
-  private index = 0
   selectedObject = ''
 
   get objectCount() { return this.objects.length }
-  get candidate() { return this.objects[this.index] ?? '' }
-  get candidateNumber() { return this.candidate ? this.index + 1 : 0 }
 
   // Only the current authorized room snapshot supplies these IDs. Discard
   // previous room contents and selections on every snapshot replacement.
   setObjects(ids: readonly string[]) {
     this.objects = [...new Set(ids)].slice(0, 256)
-    this.index = 0
     this.selectedObject = ''
   }
 
   setSelected(id: string) {
     this.selectedObject = this.objects.includes(id) ? id : ''
-    if (this.selectedObject) this.index = this.objects.indexOf(this.selectedObject)
-  }
-
-  browse(direction: -1 | 1) {
-    if (this.objects.length)
-      this.index = (this.index + direction + this.objects.length) % this.objects.length
   }
 
   equip(tool: ToolId) {

@@ -396,8 +396,8 @@ every library. The tool refuses otherwise.
   stereo. "Spatial room speaker" under Watch together turns that off.
 - **Shuffle play** starts a random item from the whole Music index, not the
   folder or search on screen. Press it again to pick a different item when
-  there is one. **Library → Playback** has **Auto-next** (on by default),
-  scrub, previous/next, play/pause and stop. The mature-audio source is
+  there is one. It is on the page, with **Auto-next** (on by default). The
+  tablet's **Menu** has scrub, previous/next, play/pause and stop. The mature-audio source is
   never selected by default and only appears when the room service lists
   that provisioned library for your account. A source change does not
   start audio; press Shuffle to use it. These choices reset on leaving.
@@ -407,9 +407,9 @@ every library. The tool refuses otherwise.
   across, scrolling the same three ways as the wall. Coming back up lands
   where you left. A film, photo (slideshow over its folder) or track opens on
   a press; a 3D model opens its details, with a large picture and **Place in
-  front of me**. **Playback ▸** leads to the player and the rest of the
-  tablet. The Media tab's Cinema and Slideshow pages still hold subtitles,
-  fit, zoom and the interval.
+  front of me**. **Menu ▸** leads to the player, the mature switch and
+  the rest of the tablet. A film adds its subtitles and 3D formats there; fit,
+  zoom and the slideshow interval are on the flat page.
 - Only tiles in view are drawn. Pictures are decoded at the size they are
   shown (256 to 512 px wide) and at most 56 MB of them are kept; the wall
   slides five painted bands and repaints at most one a frame, and the tablet
@@ -435,7 +435,7 @@ Side by side and top and bottom 3D, and 180°/360° video, play from the same li
 
 A video's sidecar subtitle files show up as a **CC** button in the
 now-playing strip, **Subtitles** in the shared media panel and on the tablet's
-Cinema page. Subtitles start off; each press steps through the video's tracks
+Menu page. Subtitles start off; each press steps through the video's tracks
 and back to off. The language you pick carries on to the next video you open
 in the same visit.
 
@@ -490,7 +490,7 @@ it, privately, for that viewer only. The now-playing strip says "converted".
 ### Default-off maturity on each device
 
 Holodeck starts with mature media off. Eligible signed-in users can opt in from
-Holodeck Media or from Library → Playback on the XR tablet. Set PIN adds an
+Holodeck Media or from the **Menu** page on the XR tablet. Set PIN adds an
 optional lock of 4 to 6 digits, stored per account in this browser/headset. A refresh
 or sign-out turns the setting off, and turning it off never requires a PIN.
 Hiding mature media also stops its playback. A PIN does not change or replace

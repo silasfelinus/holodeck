@@ -1,10 +1,8 @@
 import { MatureMedia } from './matureMedia'
-import { editMediaSearch } from './toolkitState'
 import type { CinemaFrame } from './cinemaScreen'
-import { RoomAudioMix, DEFAULT_ROOM_VOLUME, roomVolume } from './roomAudioMix'
+import { RoomAudioMix, DEFAULT_ROOM_VOLUME } from './roomAudioMix'
 import { SpatialRoomAudio, roomSpeakerPosition, spatialRoomMix } from './spatialRoomAudio'
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
-import type { MediaSearchKey } from './toolkitState'
 import { MediaPlayback } from './mediaPlayback'
 import type { LibraryTabletAction, MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
@@ -19,16 +17,6 @@ import { httpRangeReader, probeStereo } from './stereoMetadata'
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
-function cycle(select: HTMLSelectElement, direction: -1 | 1) {
-  if (select.disabled) return
-  const options = Array.from(select.options).filter(option => option.value && !option.disabled)
-  if (!options.length) return
-  const current = options.findIndex(option => option.value === select.value)
-  const next = current < 0 ? (direction === 1 ? 0 : options.length - 1) :
-    (current + direction + options.length) % options.length
-  select.value = options[next]!.value
-  select.dispatchEvent(new Event('change'))
-}
 
 function safeStorage() { try { return window.localStorage } catch { return undefined } }
 const STEREO_BY_ID = new Map(STEREO_PRESETS.map(preset => [preset.id as string, { layout: preset.layout, projection: preset.projection, swap: false } as StereoMode]))
@@ -74,7 +62,6 @@ export class SharedMediaPanel {
   private playback?: MediaPlayback
   private epoch = 0
   private browseEpoch = 0
-  private searchDraft = ''
   private clock = new MediaClock()
   private probe?: { nonce: string; sent: number }
   private renew?: number
@@ -401,76 +388,27 @@ export class SharedMediaPanel {
   }
   // XR and desktop use exactly the same gated controls and handlers.
   snapshot(): MediaTabletState {
-    const browsing = !!this.self && !this.kindNow() && !this.pending
-    const items = browsing && !this.items.disabled && Array.from(this.items.options).some(option => opaque.test(option.value))
     const seekable = !this.seek.disabled && (this.privateKind === 'video' || (!!this.state && this.clock.now(performance.now()) !== undefined))
-    return { status: this.status.textContent ?? '', muted: this.mute.checked,
-      volume: roomVolume(this.volume.valueAsNumber), ducking: this.duck.checked, ducked: this.ducked,
-      'room-volume-down': !this.volume.disabled && this.volume.valueAsNumber > 0,
-      'room-volume-up': !this.volume.disabled && this.volume.valueAsNumber < 1,
-      'room-duck': !this.duck.disabled,
-      cinema: this.cinema.checked, cinemaFit: this.cinemaFit, cinemaZoom: this.cinemaZoom,
-      'cinema-toggle': !this.cinema.disabled, 'cinema-fit': !this.fit.disabled, 'cinema-zoom': !this.zoom.disabled,
+    return {
       subtitles: !this.subtitleButton.disabled, subtitleLabel: this.subtitles.label,
       ...this.stereoSnapshot(),
-      spatial: this.spatial.checked, spatialStatus: this.spatialStatus.textContent ?? '',
-      'room-spatial': !this.spatial.disabled,
-      selection: browsing ? this.items.selectedOptions[0]?.textContent || 'Select media' : this.title.textContent || '',
-      library: browsing ? this.libraries.selectedOptions[0]?.textContent || 'Library' : '',
-      kind: browsing ? this.kind.selectedOptions[0]?.textContent || 'Media type' : '',
-      hosting: this.isHost(),
-      searchDraft: browsing ? this.searchDraft : '',
-      'host-search': browsing && !this.search.disabled,
-      target: this.isHost() ? this.target.selectedOptions[0]?.textContent ?? '' : '',
-      'host-refresh': !this.refreshTargets.disabled,
-      'host-target-next': !this.target.disabled,
-      'host-transfer': !this.transfer.disabled,
-      join: !this.join.disabled, leave: !this.leave.disabled, play: !this.play.disabled,
-      pause: !this.pause.disabled, enable: !this.enable.disabled, mute: !this.mute.disabled,
-      'host-library': browsing && !this.libraries.disabled && this.libraries.options.length > 1,
-      'host-kind': browsing && !this.kind.disabled,
-      'host-previous': items, 'host-next': items,
-      'host-create': browsing && !this.create.disabled,
-      'private-view': browsing && !this.view.disabled,
-      slideshow: this.privateKind === 'image' || this.state?.kind === 'image', slideRunning: this.slideRunning, slideSeconds: this.slideSeconds,
-      slideStatus: this.slideStatus.textContent ?? '',
+      join: !this.join.disabled, leave: !this.leave.disabled, play: !this.play.disabled, pause: !this.pause.disabled, enable: !this.enable.disabled,
       'slide-previous': !this.slidePrevious.disabled, 'slide-next': !this.slideNext.disabled,
       'slide-auto': !this.slideAuto.disabled, 'slide-interval': !this.slideInterval.disabled,
-      'host-more': browsing && !this.more.disabled,
       'host-back': seekable, 'host-forward': seekable,
     }
   }
   activate(action: MediaTabletAction) {
     if (!this.snapshot()[action]) return
-    if (action === 'room-volume-down' || action === 'room-volume-up') {
-      const delta = action === 'room-volume-up' ? 0.1 : -0.1
-      this.volume.value = String(roomVolume(Math.round((this.volume.valueAsNumber + delta) * 100) / 100))
-      this.updateMix(this.speechActive)
-    } else if (action === 'room-duck') this.duck.click()
-    else if (action === 'room-spatial') this.spatial.click()
-    else if (action === 'cinema-toggle') this.cinema.click()
-    else if (action === 'cinema-fit') this.fit.click()
-    else if (action === 'cinema-zoom') this.zoom.click()
-    else if (action === 'subtitles') this.subtitleButton.click()
+    if (action === 'subtitles') this.subtitleButton.click()
     else if (action === 'stereo-next' || action === 'stereo-prev') this.pickStereo(stepPreset(this.stereoMode, action === 'stereo-next' ? 1 : -1))
     else if (action === 'stereo-swap') this.stereoSwap.click()
     else if (action === 'stereo-auto') this.pickStereo(undefined)
     else if (action === 'stereo-recenter') this.recenterListener?.()
-    else if (action === 'host-search') this.searchDraft = this.query.value.slice(0, 120)
-    else if (action === 'host-library') cycle(this.libraries, 1)
-    else if (action === 'host-kind') cycle(this.kind, 1)
-    else if (action === 'host-previous') cycle(this.items, -1)
-    else if (action === 'host-next') cycle(this.items, 1)
-    else if (action === 'host-create') this.create.click()
-    else if (action === 'private-view') this.view.click()
     else if (action === 'slide-previous') this.slidePrevious.click()
     else if (action === 'slide-next') this.slideNext.click()
     else if (action === 'slide-auto') this.slideAuto.click()
     else if (action === 'slide-interval') this.slideInterval.click()
-    else if (action === 'host-more') this.more.click()
-    else if (action === 'host-refresh') this.refreshTargets.click()
-    else if (action === 'host-target-next') cycle(this.target, 1)
-    else if (action === 'host-transfer') this.transfer.click()
     else if (action === 'host-back' || action === 'host-forward') {
       if (this.privateKind === 'video') {
         this.control('seek', this.mediaTime() + (action === 'host-back' ? -15 : 15)); return
@@ -482,17 +420,9 @@ export class SharedMediaPanel {
       const end = Number.isFinite(this.video.duration) ? Math.min(86400, this.video.duration) : 86400
       this.control('seek', Math.max(0, Math.min(end, mediaPosition(state, now) + delta)))
     } else {
-      const control = { join: this.join, leave: this.leave, play: this.play,
-        pause: this.pause, enable: this.enable, mute: this.mute }[action]
+      const control = { join: this.join, leave: this.leave, play: this.play, pause: this.pause, enable: this.enable }[action]
       if (!control.disabled) control.click()
     }
-  }
-  editSearch(key: MediaSearchKey) {
-    if (!this.snapshot()['host-search']) return
-    if (key === 'submit') {
-      this.query.value = this.searchDraft
-      this.search.click()
-    } else this.searchDraft = editMediaSearch(this.searchDraft, key)
   }
   /** Private music comes from the jukebox when the room has one; everything else from the screen. */
   updateSpatial(listener: Pose | null, spawn: Pose | null, jukebox: Vec3 | null = null) {
@@ -555,7 +485,7 @@ export class SharedMediaPanel {
     this.browseEpoch++; this.browsePending = false
     this.libraries.replaceChildren(new Option('Library', ''))
     this.items.replaceChildren(new Option('Select media', ''))
-    this.query.value = ''; this.searchDraft = ''; this.nextOffset = null
+    this.query.value = ''; this.nextOffset = null
     this.clock.clear(); this.probe = undefined
     window.clearInterval(this.ticker); window.clearInterval(this.probeTicker)
     this.message('Join a private room to share media')

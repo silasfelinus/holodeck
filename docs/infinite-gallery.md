@@ -198,7 +198,7 @@ and never stored.
 - **Headset, the gallery tablet** (`galleryTablet.ts`, drawn by
   `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
   the gallery. Four pages, by owner direction (2026-12-21, after a first version had
-  fifteen), with the tablet's whole face to themselves; **Main tablet ▸** leads to
+  fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
   everything else, and **Gallery ▸** in the header there leads back.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
     next, sound, saved setups and the way back to the hub.

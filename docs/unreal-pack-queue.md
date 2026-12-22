@@ -59,8 +59,8 @@ closed until the host operator verifies no converter is running.
 ## On the tablet: packs not imported yet
 
 `holodeck-up --vault D:\holodeck-work` (remembered on later runs, `--vault off`
-hides it) shows the vault on the tablet under **Objects > Assets > Unreal
-vault**, for Kind Robots admins who are members of the room. The room service
+hides it) shows the vault on the tablet under **Menu > 3D models for the
+room > Unreal vault**, for Kind Robots admins who are members of the room. The room service
 runs `unreal-vault.mjs list latest WORKSPACE` in its own process, so it reads
 the newest `vault-inventory-*.json` and the converter's state, and lists every
 pack with one line: imported, queued, held and why, or not imported yet.

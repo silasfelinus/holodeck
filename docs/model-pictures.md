@@ -40,7 +40,7 @@ in-room poster wall did.
   **Remove** takes it away; **Back** returns to the list. Only you see it. The
   flat browser's tiles also place the model in front of you now, instead of in
   the Media Room.
-- Placing a model for everyone in a room is the Objects > Assets catalogue
+- Placing a model for everyone in a room is the tablet's Menu > 3D models for the room
   ([tablet asset gallery](tablet-asset-gallery.md)), which needs a reviewed
   runtime copy of 10,000 triangles or fewer.
 

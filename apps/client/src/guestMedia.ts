@@ -155,7 +155,6 @@ export class GuestMedia {
       up: this.tabletShelf !== undefined, libraries: this.shelfNames.length, playing: this.current?.title ?? '',
       transport: movie ? { kind: 'video', running: !this.film.paused, previous: !!duration, next: !!duration, toggle: true,
         position: Math.floor(this.film.currentTime), duration } : undefined,
-      shuffle: this.entries.some(row => row.play === 'classic'), shuffleLabel: 'Classic Shuffle',
     }
   }
   /** The shelves, then what stands on the one that is open. */
@@ -170,7 +169,7 @@ export class GuestMedia {
           picture: picture(own.find(row => row.play === 'art')), open: () => { this.tabletShelf = name } }
       })
       : this.list(shelf).map(row => ({ key: row.id, label: row.title, detail: row.play === 'art' ? 'View art' : row.play === 'classic' ? 'Classic Shuffle' : 'Browse only', kind: row.kind, hue: posterHue(row.id),
-        picture: row.play === 'art' ? picture(row) : undefined, open: () => { if (row.play === 'art') this.play(row) } }))
+        picture: row.play === 'art' ? picture(row) : undefined, open: () => { if (row.play === 'art') this.play(row); else if (row.play === 'classic') this.shuffleClassic() } }))
     const source: TileSource = { key: 'guest:' + (shelf ?? ''), total: rows.length, shape: shelf === undefined ? 'wide' : 'square', layout: shelf === undefined ? 'home' : 'grid',
       letters: [], at: index => rows[index], want: () => {} }
     this.tabletTiles = { entries, shelf, source }
@@ -178,7 +177,6 @@ export class GuestMedia {
   }
   tabletActivate(action: LibraryTabletAction) {
     if (action === 'lib-up') this.tabletShelf = undefined
-    else if (action === 'lib-shuffle') this.shuffleClassic()
     else if (action === 'lib-stop') this.stop()
     else if (action === 'lib-toggle' && this.current?.play === 'classic') {
       if (this.film.paused) void this.film.play().catch(() => {})

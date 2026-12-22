@@ -96,7 +96,7 @@ test('the bar over the pictures answers where it is drawn, with or without a way
     const bar = libraryBar(returning, up)
     assert.equal(bar.some(row => row.action === 'back'), up)
     assert.equal(bar.some(row => row.action === 'return'), returning)
-    assert.ok(bar.some(row => row.action === 'playback'))
+    assert.ok(bar.some(row => row.action === 'menu'))
     for (const { action, rect } of bar) {
       assert.equal(libraryBarAt(rect.x + rect.width / 2, rect.y + rect.height / 2, returning, up), action)
       assert.ok(rect.y + rect.height <= LIBRARY_VIEW.y)

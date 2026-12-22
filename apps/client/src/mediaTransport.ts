@@ -1,4 +1,4 @@
-export type TransportAction = 'lib-previous' | 'lib-toggle' | 'lib-next' | 'lib-shuffle'
+export type TransportAction = 'lib-previous' | 'lib-toggle' | 'lib-next'
 export type TransportState = {
   kind: 'image' | 'audio' | 'video'; running: boolean
   previous: boolean; next: boolean; toggle: boolean
