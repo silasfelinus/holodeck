@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
+import { spawnSync } from 'node:child_process'
+import { checkMediaUnderPm2, parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
 import { parseDraft } from '../packages/scene-protocol/index.ts'
 
 test('up arguments need an absolute media folder and distinct ports', () => {
@@ -153,5 +154,33 @@ test('--import on puts the vault converter in the pm2 file with its arguments as
     const worker = apps.find(app => app.name === 'holodeck-import')
     assert.ok(worker.script.endsWith(join('tools', 'unreal-vault.mjs')))
     assert.deepEqual(worker.args, ['watch', 'latest', 'D:\\holodeck-work', converter.editor, converter.ledger, converter.delivery])
+  } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('a share check repeated under pm2 reports that session and leaves nothing behind', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-up-check-'))
+  try {
+    const media = join(scratch, 'media'), rooms = join(scratch, 'rooms'), share = join(scratch, 'share')
+    await mkdir(media); await mkdir(rooms)
+    await writeFile(join(media, 'media-id.key'), Buffer.alloc(32, 1))
+    await writeFile(join(media, 'media-config.json'), JSON.stringify({ schemaVersion: 1, roots: [{ id: 'media', label: 'Media', root: share,
+      enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['image'] }] }))
+    const before = (await readdir(media)).sort()
+    const calls = []
+    // Stands in for pm2: runs the one app in the file it is given.
+    const pm2 = args => {
+      calls.push(args[0] === 'delete' ? args.join(' ') : args[0])
+      if (args[0] !== 'start') return { ok: true, out: '' }
+      const [app] = createRequire(import.meta.url)(args[1]).apps
+      assert.equal(app.autorestart, false)
+      return { ok: spawnSync(app.interpreter, [app.script, ...app.args]).status === 0, out: '' }
+    }
+    assert.deepEqual(await checkMediaUnderPm2({ media, rooms, pm2 }), { ok: false, error: 'Invalid private media startup configuration [root-unavailable]' })
+    await mkdir(share)
+    assert.deepEqual(await checkMediaUnderPm2({ media, rooms, pm2 }), { ok: true })
+    assert.deepEqual([...new Set(calls)], ['delete holodeck-media-check', 'start'], 'no other pm2 app is touched')
+    assert.equal(calls.at(-1), 'delete holodeck-media-check')
+    assert.equal((await checkMediaUnderPm2({ media, rooms, pm2: () => ({ ok: false, out: '' }) })).ok, false)
+    assert.deepEqual((await readdir(media)).sort(), before)
   } finally { await rm(scratch, { recursive: true, force: true }) }
 })
