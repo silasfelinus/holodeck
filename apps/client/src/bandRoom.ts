@@ -19,6 +19,7 @@ import { laneFromStick, laneNotes, makeChart, runFinished, runResult, startRun, 
 import type { TrainerLevel, TrainerRun } from '../../../packages/band/trainer.ts'
 import { clampBpm } from '../../../packages/band/clock.ts'
 import type { Transport } from '../../../packages/band/clock.ts'
+import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
 import { BandAudio } from './bandAudio.ts'
 import { BandMic, MIC_EFFECT_LABELS } from './bandMic.ts'
 import { BandHighway } from './bandHighway.ts'
@@ -100,6 +101,8 @@ export class BandRoom {
   private readonly hero: HeroStage
   /** Hands and tools that stay in sight during Nam Edition; main.ts connects them. */
   hands: () => Node[] = () => []
+  /** Paintings for the theatre; main.ts connects them. */
+  picture: (name: NamPicture) => ImageBitmap | null = () => null
   /** The track open in Music, for playing the cowbell along to; main.ts connects it. */
   ownTrack: { current(): OwnTrack | null; pause(): void } = { current: () => null, pause: () => {} }
   /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
@@ -299,6 +302,7 @@ export class BandRoom {
       track: () => this.ownTrack.current(),
       pauseMusic: () => this.ownTrack.pause(),
       hands: () => this.hands(),
+      picture: name => this.picture(name),
     })
 
     // In-hand copies: small enough to hold, pointing away from the palm, with a reminder of the controls.

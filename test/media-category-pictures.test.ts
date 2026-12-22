@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { MediaAccessError } from '../packages/media-catalog/delivery.ts'
 import { CATEGORY_PICTURES } from '../packages/media-catalog/category-pictures.ts'
+import { NAM_PICTURES } from '../packages/media-catalog/hero-pictures.ts'
 import { isPictureRequest } from '../apps/room-service/media.ts'
 
 const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(40, 3)])
@@ -56,6 +57,17 @@ test('it is fetched once, a missing one is asked for again later, and one that w
   clock.now += 7 * 60 * 60_000
   assert.deepEqual((await catalog.categoryPicture('off', id)).data, webp)
   assert.equal(asked.length, 4)
+})
+
+test('a theatre painting goes to anyone signed in, by a name from the fixed list', async t => {
+  const { catalog, asked } = await setup(t, () => new Response(webp))
+  assert.deepEqual((await catalog.namPicture('off', 'papers/stars-3')).data, webp)
+  assert.deepEqual(asked, [NAM_PICTURES + 'papers/stars-3.webp'])
+  for (const [bearer, name] of [['', 'act-1'], ['off', 'act-7'], ['off', 'papers/../act-1']] as const)
+    await assert.rejects(catalog.namPicture(bearer, name), MediaAccessError)
+  assert.equal(asked.length, 1)
+  assert.ok(isPictureRequest('/media/hero/nam/act-1') && isPictureRequest('/media/hero/nam/papers/stars-0'))
+  for (const url of ['/media/hero/nam/', '/media/hero/nam/a/b/c', '/media/hero/nam/../x', '/media/hero/nam/act-1?x=1']) assert.ok(!isPictureRequest(url))
 })
 
 test('the picture route counts as a picture, and only in its exact shape', () => {

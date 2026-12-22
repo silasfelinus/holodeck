@@ -21,6 +21,8 @@ import { nightReview } from '../../../packages/hero/nam/words.ts'
 import { TRIANGLE_AT, TRIANGLE_BARS, nearestBar, triangleStrike } from './heroStageLayout.ts'
 import { MOVE_WORDS, NIGHT_BOARDS, VOLLEY_SECONDS, flight, headPose, triangleAt, volley, waterLevel } from './heroNightLayout.ts'
 import { NIGHT_LAYER, NightWorld } from './heroNightWorld.ts'
+import { fillWith } from './theatrePictures.ts'
+import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -33,6 +35,8 @@ export type NightHooks = {
   /** The desk beside the player stays too. */
   desk: AbstractMesh
   finished(result: NightResult, review: readonly [string, string]): void
+  /** A painting, or null until it has arrived. */
+  picture(name: NamPicture): ImageBitmap | null
 }
 
 /** The strings carry the tune; a headset's processor leaves out what doubles them. */
@@ -48,6 +52,7 @@ const DISPLAY = 'Georgia, "Times New Roman", serif'
 const FLAT_KEYS: Record<string, BodyMove> = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyS: 'duck', ArrowDown: 'duck' }
 const FLAT_STRIKES: Record<string, number> = { KeyJ: 0, KeyK: 1, KeyL: 2, Space: 1 }
 
+type BoardName = keyof typeof NIGHT_BOARDS
 type Board = { mesh: Mesh; texture: DynamicTexture; key: string }
 
 export class HeroNight {
@@ -62,7 +67,7 @@ export class HeroNight {
   private readonly notes: InstancedMesh[][] = []
   private readonly tails: InstancedMesh[] = []
   private readonly rounds: Mesh[] = []
-  private readonly boards: Record<'words' | 'move' | 'score', Board>
+  private readonly boards: Record<BoardName, Board>
   private readonly owned: { dispose(): void }[] = []
   private readonly flash = [0, 0, 0]
   private readonly colors: Color3[]
@@ -81,7 +86,7 @@ export class HeroNight {
   private hoist = 0
   private sweep = 0
   private pop: { text: string; tone: PopTone; until: number } | null = null
-  private title = { text: '', until: 0 }
+  private title: { text: string; until: number; act: number } = { text: '', until: 0, act: 0 }
   private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
   private readonly lastHit = new Map<string, number>()
   private raised = 0
@@ -169,7 +174,7 @@ export class HeroNight {
     this.target.layerMask = 0
     this.target.isPickable = true
 
-    const board = (name: 'words' | 'move' | 'score'): Board => {
+    const board = (name: BoardName): Board => {
       const { width, height, pixels } = NIGHT_BOARDS[name]
       const texture = new DynamicTexture('hero-night-' + name, { width: pixels[0], height: pixels[1] }, scene, true)
       texture.hasAlpha = true
@@ -180,7 +185,9 @@ export class HeroNight {
       this.owned.push(texture)
       return { mesh, texture, key: '-' }
     }
-    this.boards = { words: board('words'), move: board('move'), score: board('score') }
+    this.boards = { words: board('words'), move: board('move'), score: board('score'), poster: board('poster') }
+    const [px, , pz] = NIGHT_BOARDS.poster.at(0)
+    this.boards.poster.mesh.rotation.y = Math.atan2(px, pz)
     this.root.setEnabled(false)
     this.target.setEnabled(false)
   }
@@ -239,7 +246,7 @@ export class HeroNight {
       flinch: () => { this.blink = Math.max(this.blink, this.gentle ? 0.4 : 0.75); for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, 1) },
       struck: (lane, look) => this.struck(lane, look),
       pop: (text, tone) => { this.pop = { text, tone, until: performance.now() + 700 } },
-      scene: movement => { this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200 } },
+      scene: movement => { this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200, act: MOVEMENTS.indexOf(movement) + 1 } },
     }, level, MOVEMENTS)
   }
   private settle() {
@@ -434,7 +441,7 @@ export class HeroNight {
       if (t < 1) { echo.mesh.scaling.setAll(1 + t * 0.9); echo.mesh.position.z = -t * 0.05; echo.material.alpha = (1 - t) ** 2 * 0.9 }
     }
     this.shownScore += (show.score - this.shownScore) * (1 - Math.exp(-delta * 12))
-    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now)
+    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawPoster(now)
   }
   private tagHands() {
     const roots = this.hooks.hands()
@@ -495,7 +502,7 @@ export class HeroNight {
   }
 
   // ---- Boards ----
-  private board(name: 'words' | 'move' | 'score', key: string, draw: (c: Ctx, w: number, h: number) => void) {
+  private board(name: BoardName, key: string, draw: (c: Ctx, w: number, h: number) => void) {
     const board = this.boards[name]
     board.mesh.setEnabled(key !== '')
     if (key === board.key) return
@@ -549,6 +556,19 @@ export class HeroNight {
       }
       meter(28, night.nerve, '#d98a34', night.nerve < 0.25 ? 'Shaking' : night.nerve < 0.5 ? 'Holding on' : 'Steady')
       meter(520, run.grandeur, '#ffe2a0', show.breathing ? 'Breathing' : this.ready ? 'Both hands up!' : 'Breath')
+    })
+  }
+
+  private drawPoster(now: number) {
+    this.boards.poster.mesh.position.copyFromFloats(...NIGHT_BOARDS.poster.at(this.standing))
+    const { act, until } = this.title
+    // The next act's painting is fetched while this one plays.
+    const next = Math.min(MOVEMENTS.length, act + 1)
+    if (act && now > until) this.hooks.picture(`act-${next}` as NamPicture)
+    const image = act && now < until ? this.hooks.picture(`act-${act}` as NamPicture) : null
+    this.board('poster', image ? 'act' + act : '', (c, w, h) => {
+      fillWith(c, image!, 0, 0, w, h)
+      c.strokeStyle = '#f2c063'; c.lineWidth = 8; c.strokeRect(4, 4, w - 8, h - 8)
     })
   }
 

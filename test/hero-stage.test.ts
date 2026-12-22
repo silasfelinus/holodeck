@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { BAND_WING, bandStagePoint } from '../apps/client/src/spaceLayout.ts'
 import { FRONT, STATIONS } from '../apps/client/src/bandStageLayout.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM, TRIANGLE_AT, TRIANGLE_BARS,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_EASEL, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM, TRIANGLE_AT, TRIANGLE_BARS,
   cowbellStrike, deskButtonAt, deskButtons, heroPoint, nearestBar, nearestSpoonPart, runwayPoint, segmentDistance, triangleStrike,
 } from '../apps/client/src/heroStageLayout.ts'
 import { KNEE_TOP, PALM_UNDER, SpoonsMotion } from '../apps/client/src/spoonsMotion.ts'
@@ -26,6 +26,9 @@ test('the hero theatre fits the left wall, clear of the door and the other instr
     const ahead = HERO_SPOT.at[0] - at[0], side = at[2] - HERO_SPOT.at[2]
     assert.ok(!(ahead > 0 && ahead < 4 && Math.abs(side) < 1.4), 'nothing stands on the runway')
   }
+  // The easel stands between the runway and the wall of the theatre's own space.
+  const reach = HERO_EASEL.width / 2 * Math.cos(Math.atan2(HERO_EASEL.at[0], HERO_EASEL.at[2]))
+  assert.ok(HERO_EASEL.at[0] - reach > -1.3 && HERO_EASEL.at[0] + reach < -HERO_RUNWAY.laneWidth * 2)
   // Everything the player reaches for is within an arm's length.
   for (const at of [TRIANGLE_AT, COWBELL_AT, plus(SPOONS_AT, SPOON_KNEE.at), plus(SPOONS_AT, SPOON_PALM.at), HERO_DESK.at]) assert.ok(Math.hypot(at[0], at[2]) < 1 && at[1] > 0.7 && at[1] < 1.4)
   // The strike line shows over the cowbell from standing eyes.
