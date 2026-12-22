@@ -110,9 +110,13 @@ here first and copy them over whole.
   arrangements of public-domain music (Beethoven, 1801; Grieg, 1875; Offenbach,
   1858; two traditional Irish reels) and three originals.
 - `chart.ts`, `run.ts`: charts for three levels, and one performance with
-  rolls, golden passages and Grandeur. Spoons keep each song's rhythm but
-  bounce from knee to palm, with flicks and rolls on the fingers; holding on
-  through a roll keeps them raking.
+  rolls, golden passages and Grandeur. Holding on through a roll of spoons
+  keeps them raking.
+- `spoons-part.ts`: the spoons have a part of their own, not a thinned-out
+  triangle part. It fills every beat the band plays with steady bounces, down
+  on the knee and up into the palm, quicker as the song heats up: about 3 to 4
+  notes a bar on Easy, 6 to 8 on Medium and 7 to 11 on Hard, up to 14. Flicks
+  and rakes go on top, with time to reach the fingers and come back.
 - `spoon-shape.ts`: the one spoon both versions draw.
 - `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
   device. No audio file is shipped, fetched or committed.
@@ -133,10 +137,14 @@ instead.
   the stage.
 - **Parts**: each side of the triangle, and the heel, body and mouth of the
   bell, wears the colour of its lane on the runway. On Easy any strike counts.
-- **Spoons**: down on the knee, up into the palm, along the fingers for a
-  flick. For a roll, sweep back and forth across the fingers, or hold the
-  trigger. The fingers lie between the knee and the palm, so brushing them on
-  the way past is a quiet rattle and never costs a point.
+- **Spoons**: the brass hand hangs a short swing above the knee, palm down, so
+  a bounce of the wrist sounds both ways: down on the knee, up into the palm.
+  A sweep sideways rakes the fingers. For a roll, sweep back and forth or hold
+  the trigger. `spoonsMotion.ts` follows the direction of the swing, so a bounce
+  that turns back just short still counts, a faster one is louder, and the
+  bowls sit ahead of the controller so a turn of the wrist is enough. An extra
+  clack inside a run costs nothing. Turn on Haptics in the tablet to feel each
+  clack.
 - **Grandeur**: hold a hand above your head once the meter is past half.
 - **Your own copy**: open a song in Music, then press its name on the desk.
   The same signed-in grant that plays it there is read once more; the beat is
@@ -147,4 +155,5 @@ instead.
 - Best scores and choices are kept in this browser.
 
 Not measured yet: Quest 2 frame rate with the theatre in view, the delay from
-strike to sound, and how the reach feels in the headset.
+strike to sound, and how the reach and a fast bounce of the spoons feel in the
+headset.
