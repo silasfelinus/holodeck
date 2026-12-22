@@ -192,12 +192,16 @@ test('four pages: buttons lie on the tablet, clear of each other and the way out
 
 test('home runs the whole wall', () => {
   const { t, room, press, find, words } = tablet()
+  press('Floor: on'); press('Floor: off')
+  assert.ok(find('Floor: on').active, 'the wall starts on its floor')
   press('64 screens'); press('Cosmic Void')
+  assert.ok(!find('Floor: off').active, 'and space has none')
   assert.equal(galleryScreens(room.config).length, 64)
   assert.ok(find('64 screens').active)
   press('Floating Dreamscape')
   assert.equal(room.config.layout, 'floating-dreamscape')
   assert.ok(find('Dark room').disabled, 'the Dreamscape needs somewhere to float')
+  press('Floor: off'); assert.equal(room.config.floors['floating-dreamscape'], true); press('Floor: on')
   press('Pause'); press('Next')
   press('Sound: off')
   assert.match(words(), /choose videos first/)

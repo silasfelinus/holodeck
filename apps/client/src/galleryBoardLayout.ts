@@ -18,7 +18,7 @@ export function fleetPreset(config: Pick<GalleryConfig, 'tiers'>) { return FLEET
 export type BoardAction =
   | `fleet-${number}` | 'pause' | 'next' | 'reshuffle' | 'sound' | 'curve-less' | 'curve-more' | 'nearer' | 'farther'
   | 'saved-prev' | 'saved-next' | 'saved-load' | 'leave'
-  | 'layout' | 'environment' | 'effects' | 'arrangement' | 'smaller' | 'larger' | 'looser' | 'denser' | 'flight' | 'spot'
+  | 'layout' | 'environment' | 'floor' | 'effects' | 'arrangement' | 'smaller' | 'larger' | 'looser' | 'denser' | 'flight' | 'spot'
 export type BoardButton = { action: BoardAction; x: number; y: number; width: number; height: number }
 const row = (y: number, h: number, cells: { action: BoardAction; w: number }[]) => {
   let x = 24
@@ -30,7 +30,7 @@ const SHARED: BoardButton[] = [
   ...row(92, 72, [{ action: 'sound', w: 380 }]).map(b => ({ ...b, x: 24 + 4 * 152 })),
   ...row(184, 72, [{ action: 'pause', w: 230 }, { action: 'next', w: 230 }, { action: 'reshuffle', w: 230 }, { action: 'leave', w: 266 }]),
   ...row(276, 64, [{ action: 'saved-prev', w: 72 }, { action: 'saved-load', w: 268 }, { action: 'saved-next', w: 72 }]).map(b => ({ ...b, x: b.x + 4 * 128 })),
-  ...row(352, 64, [{ action: 'layout', w: 482 }, { action: 'environment', w: 482 }]),
+  ...row(352, 64, [{ action: 'layout', w: 390 }, { action: 'environment', w: 390 }, { action: 'floor', w: 172 }]),
 ]
 /** The same board for both layouts, with each layout's own shape controls. */
 export const BOARD_BUTTONS: Record<GalleryLayout, BoardButton[]> = {

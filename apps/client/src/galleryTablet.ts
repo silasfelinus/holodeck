@@ -5,7 +5,7 @@
 // desktop panel. Pure state and layout: each page is a list of words and
 // buttons, so what is drawn and what a press hits are the same list.
 // creatorTablet.ts draws it and passes presses in; galleryRoom.ts does the work.
-import { ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, galleryScreens, setGroupAudio, withLayout } from '../../../packages/gallery-core/screens.ts'
+import { ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, floorShown, galleryScreens, setGroupAudio, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog.ts'
 import {
@@ -214,6 +214,7 @@ export class GalleryTablet {
       case 'page': this.#list = Math.max(0, this.#list + Number(arg)); return
       // Home.
       case 'layout': room.setConfig(withLayout(config, arg as GalleryLayout)); return
+      case 'floor': room.setConfig(withFloor(config, !floorShown(config))); return
       case 'around': room.setConfig({ ...config, environment: arg as GalleryEnvironment }); return
       case 'fleet': room.setFleet(Number(arg)); return
       case 'every': this.#screen = null; this.#scope = 'every'; this.open('screen'); return
@@ -336,7 +337,8 @@ export class GalleryTablet {
     home: d => {
       const { button } = d, room = this.#room, c = room.config, setup = room.setup, fleet = fleetPreset(c)
       this.#top(d, 'Infinite Gallery', setup ? setup.name + (setup.changed ? ' · changed since you saved it' : '') : 'Point at any screen to change just that one')
-      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, LAYOUT_LABELS[l], half(i, y(0)), { active: c.layout === l }))
+      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, LAYOUT_LABELS[l], third(i, y(0)), { active: c.layout === l, size: 21 }))
+      button('floor', floorShown(c) ? 'Floor: on' : 'Floor: off', third(2, y(0)), { active: floorShown(c) })
       GALLERY_ENVIRONMENTS.forEach((e, i) => button('around|' + e, ENVIRONMENT_LABELS[e], quarter(i, y(1)), { active: c.environment === e, disabled: e === 'void' && room.dreaming, size: 21 }))
       FLEET_PRESETS.forEach((p, i) => button('fleet|' + i, p.label + ' screens', quarter(i, y(2)), { active: i === fleet, size: 21 }))
       button('every', 'What plays: ' + this.#words(this.#program('every')) + ' ▸', full(y(3)), { align: 'left' })

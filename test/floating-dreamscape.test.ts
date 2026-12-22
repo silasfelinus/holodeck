@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ARRANGEMENTS, DEFAULT_DREAMSCAPE, GALLERY_TIERS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, withLayout } from '../packages/gallery-core/screens.ts'
+import { ARRANGEMENTS, DEFAULT_DREAMSCAPE, GALLERY_TIERS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, withFloor, withLayout } from '../packages/gallery-core/screens.ts'
 import type { DreamscapeSettings, GalleryConfig, SurfacePose } from '../packages/gallery-core/screens.ts'
 import {
   DREAM_BOARD, DREAM_EYE, DREAM_PORTAL, FLIGHT_RADIUS, MAX_SHELL, PERCH_RADIUS, clampFlight, clampPerch, floatingDreamscape, flyStep,
@@ -48,12 +48,32 @@ function toScreen(from: Vec3, p: SurfacePose) {
 }
 
 test('a wall saved before the Dreamscape opens exactly as it was', () => {
-  const { dreamscape: _d, effects: _e, ...rest } = defaultGalleryConfig()
+  const { dreamscape: _d, effects: _e, floors: _f, ...rest } = defaultGalleryConfig()
   const upgraded = parseGalleryConfig({ ...rest, version: 1 })
   assert.deepEqual(upgraded, defaultGalleryConfig())
   assert.equal(upgraded.layout, 'wall-of-wonders')
   assert.throws(() => parseGalleryConfig({ ...defaultGalleryConfig(), version: 1 }), 'version 1 never held these fields')
   assert.throws(() => parseGalleryConfig({ ...rest, version: 2 }))
+})
+
+test('floors: hidden in the Dreamscape and in space until chosen, kept per layout, and older setups still open', () => {
+  const wall = defaultGalleryConfig(), around = (config: GalleryConfig, environment: GalleryConfig['environment']) => ({ ...config, environment })
+  assert.deepEqual((['void', 'cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const).map(e => floorShown(around(wall, e))), [true, false, true, true])
+  for (const e of ['cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const) assert.equal(floorShown(around(dream(), e)), false, e)
+  // Either way round, in either layout, without touching the other one.
+  const bare = withFloor(wall, false), shown = withFloor(withLayout(bare, 'floating-dreamscape'), true)
+  assert.equal(floorShown(bare), false)
+  assert.equal(floorShown(shown), true)
+  assert.equal(floorShown(withLayout(shown, 'wall-of-wonders')), false, 'the wall kept its own choice')
+  assert.equal(floorShown(withFloor(around(wall, 'cosmic-void'), true)), true)
+  assert.deepEqual(withFloor(bare, true), wall, 'back to the default is no change to a saved setup')
+  // A setup saved before floors had a switch.
+  const { floors: _f, ...before } = dream({ arrangement: 'ring', distance: 9 })
+  const opened = parseGalleryConfig({ ...before, version: 2 })
+  assert.deepEqual(opened, dream({ arrangement: 'ring', distance: 9 }))
+  assert.equal(floorShown(opened), false)
+  assert.throws(() => parseGalleryConfig({ ...dream(), version: 2 }), 'version 2 never held floors')
+  assert.throws(() => parseGalleryConfig({ ...before, version: 3 }))
 })
 
 test('Dreamscape settings are strict, and nothing moves the visitor by default', () => {

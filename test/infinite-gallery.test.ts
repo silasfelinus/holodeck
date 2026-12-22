@@ -40,7 +40,8 @@ test('the default fleet is the owner\'s 36 screens, 16 of them offered video fir
 test('configurations are strict: no paths, unknown fields, out-of-range timing or oversize fleets', () => {
   const ok = defaultGalleryConfig()
   const bad: unknown[] = [
-    { ...ok, extra: 1 }, { ...ok, version: 3 }, { ...ok, layout: 'museum' },
+    { ...ok, extra: 1 }, { ...ok, version: 4 }, { ...ok, layout: 'museum' },
+    { ...ok, floors: { 'wall-of-wonders': null } }, { ...ok, floors: { ...ok.floors, 'floating-dreamscape': 'off' } },
     { ...ok, tiers: { ...ok.tiers, midsize: { count: 9, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, auxiliary: { count: 160, aspect: '16:9' }, small: { count: 64, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, small: { count: 12, aspect: '5:4' } } },
