@@ -191,7 +191,11 @@ say when each of them comes. `flashes.ts` turns what would be a fourth flash in
 any one second into a glow.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
-`heroNightLayout.ts` holds the body rules.
+`heroNightLayout.ts` holds the body rules. The show's
+paintings (the bill on the easel, one for each act as it opens, the picture in
+the morning paper) come from Kind Robots through the room service's
+`/media/hero/nam/<name>`, for a signed-in player; without them the boards keep
+their plain look.
 
 The orchestra is on record: six files, 9.5 MB in all, performed from the same
 note data the charts are cut from (`scripts/kind-band-soundtrack/` in Kind

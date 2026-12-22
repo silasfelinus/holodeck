@@ -58,6 +58,9 @@ const SHORT_LAYOUTS: Record<GalleryLayout, string> = { ...LAYOUT_LABELS, 'floati
 const TALL = 56
 /** Six rows under the title. */
 const y = (row: number) => 102 + row * 67
+/** Home has a row more than the other pages, so its rows are a little shorter and stand closer. */
+const home = (row: number) => 80 + row * 61.5
+const HOME_TALL = 54
 const half = (i: number, at: number): Rect => ({ x: 32 + i * 360, y: at, width: 344, height: TALL })
 const third = (i: number, at: number): Rect => ({ x: 32 + i * 240, y: at, width: 224, height: TALL })
 const quarter = (i: number, at: number): Rect => ({ x: 32 + i * 180, y: at, width: 164, height: TALL })
@@ -346,22 +349,23 @@ export class GalleryTablet {
 
   #pages: Record<GalleryTabletPage, (d: Draw) => void> = {
     home: d => {
-      const { button } = d, room = this.#room, c = room.config, setup = room.setup, fleet = fleetPreset(c)
+      const button: Draw['button'] = (id, label, rect, more) => d.button(id, label, { ...rect, height: HOME_TALL }, more)
+      const room = this.#room, c = room.config, setup = room.setup, fleet = fleetPreset(c)
       this.#top(d, 'Infinite Gallery', room.inside && room.whereabouts || (setup ? setup.name + (setup.changed ? ' · changed since you saved it' : '') : 'Point at any screen to change just that one'))
-      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, SHORT_LAYOUTS[l], quarter(i, y(0)), { active: c.layout === l, size: 19 }))
-      button('floor', floorShown(c) ? 'Floor: on' : 'Floor: off', quarter(3, y(0)), { active: floorShown(c), size: 21 })
-      GALLERY_ENVIRONMENTS.forEach((e, i) => button('around|' + e, ENVIRONMENT_LABELS[e], quarter(i, y(1)), { active: c.environment === e, disabled: e === 'void' && room.dreaming, size: 21 }))
-      FLEET_PRESETS.forEach((p, i) => button('fleet|' + i, p.label + ' screens', quarter(i, y(2)), { active: i === fleet, size: 21 }))
-      button('every', 'What plays: ' + this.#words(this.#program('every')) + ' ▸', full(y(3)), { align: 'left' })
+      GALLERY_LAYOUTS.forEach((l, i) => button('layout|' + l, SHORT_LAYOUTS[l], third(i, home(0)), { active: c.layout === l, size: 23 }))
+      GALLERY_ENVIRONMENTS.forEach((e, i) => button('around|' + e, ENVIRONMENT_LABELS[e], quarter(i % 4, home(1 + Math.floor(i / 4))), { active: c.environment === e, disabled: e === 'void' && room.dreaming, size: 20 }))
+      button('floor', floorShown(c) ? 'Floor: on' : 'Floor: off', quarter(3, home(2)), { active: floorShown(c), size: 20 })
+      FLEET_PRESETS.forEach((p, i) => button('fleet|' + i, p.label + ' screens', quarter(i, home(3)), { active: i === fleet, size: 21 }))
+      button('every', 'What plays: ' + this.#words(this.#program('every')) + ' ▸', full(home(4)), { align: 'left' })
       const heard = c.groups.find(g => !g.audio.muted)
-      button('all-pause', room.allPaused() ? 'Resume' : 'Pause', third(0, y(4)), { active: room.allPaused() })
-      button('all-next', 'Next', third(1, y(4)))
-      button('all-sound', heard ? 'Sound: ' + heard.name : 'Sound: off', third(2, y(4)), { active: !!heard })
+      button('all-pause', room.allPaused() ? 'Resume' : 'Pause', third(0, home(5)), { active: room.allPaused() })
+      button('all-next', 'Next', third(1, home(5)))
+      button('all-sound', heard ? 'Sound: ' + heard.name : 'Sound: off', third(2, home(5)), { active: !!heard })
       const walking = room.inside && room.inMuseum
-      button('saved', 'Saved setups ▸', walking ? quarter(0, y(5)) : half(0, y(5)), walking ? { size: 20 } : {})
+      button('saved', 'Saved setups ▸', walking ? quarter(0, home(6)) : half(0, home(6)), walking ? { size: 20 } : {})
       // The museum's rooms and floors for anyone who would rather not walk.
-      if (walking) { button('room', 'Next room ▸', quarter(1, y(5)), { size: 21 }); button('up', 'To floor ' + room.floorAbove, quarter(2, y(5)), { size: 21 }) }
-      button('travel', room.inside ? 'Back to the hub' : 'Go to the gallery', walking ? quarter(3, y(5)) : half(1, y(5)), { active: true, ...(walking ? { size: 20 } : {}) })
+      if (walking) { button('room', 'Next room ▸', quarter(1, home(6)), { size: 21 }); button('up', 'To floor ' + room.floorAbove, quarter(2, home(6)), { size: 21 }) }
+      button('travel', room.inside ? 'Back to the hub' : 'Go to the gallery', walking ? quarter(3, home(6)) : half(1, home(6)), { active: true, ...(walking ? { size: 20 } : {}) })
     },
     screen: d => {
       const { button, text } = d, room = this.#room, c = room.config, id = this.#screen, one = this.#scope === 'one', program = this.#program(), kind = program?.kind

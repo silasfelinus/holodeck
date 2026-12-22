@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ARRANGEMENTS, DEFAULT_DREAMSCAPE, GALLERY_TIERS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, withFloor, withLayout } from '../packages/gallery-core/screens.ts'
+import { ARRANGEMENTS, DEFAULT_DREAMSCAPE, GALLERY_ENVIRONMENTS, GALLERY_TIERS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, withFloor, withLayout } from '../packages/gallery-core/screens.ts'
 import type { DreamscapeSettings, GalleryConfig, SurfacePose } from '../packages/gallery-core/screens.ts'
 import {
   DREAM_BOARD, DREAM_EYE, DREAM_PORTAL, FLIGHT_RADIUS, MAX_SHELL, PERCH_RADIUS, clampFlight, clampPerch, floatingDreamscape, flyStep,
@@ -58,8 +58,8 @@ test('a wall saved before the Dreamscape opens exactly as it was', () => {
 
 test('floors: hidden in the Dreamscape and in space until chosen, kept per layout, and older setups still open', () => {
   const wall = defaultGalleryConfig(), around = (config: GalleryConfig, environment: GalleryConfig['environment']) => ({ ...config, environment })
-  assert.deepEqual((['void', 'cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const).map(e => floorShown(around(wall, e))), [true, false, true, true])
-  for (const e of ['cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const) assert.equal(floorShown(around(dream(), e)), false, e)
+  assert.deepEqual(GALLERY_ENVIRONMENTS.filter(e => !floorShown(around(wall, e))), ['cosmic-void', 'the-void'], 'nothing underfoot in space or in The Void')
+  for (const e of GALLERY_ENVIRONMENTS) assert.equal(floorShown(around(dream(), e)), false, e)
   // Either way round, in either layout, without touching the other one.
   const bare = withFloor(wall, false), shown = withFloor(withLayout(bare, 'floating-dreamscape'), true)
   assert.equal(floorShown(bare), false)
@@ -209,4 +209,18 @@ test('each environment is a small, sound set of props that no visitor can fly in
     }
   }
   assert.ok(PROP_FAR + FLIGHT_RADIUS < DOME_RADIUS, 'the panorama is always behind them')
+})
+
+test('nothing in any environment flashes, and nothing in it moves fast', () => {
+  for (const id of Object.keys(ENVIRONMENTS) as BuiltEnvironment[]) for (const prop of environmentProps(id)) {
+    let from = propPose(prop, 0)
+    for (let step = 1; step <= 600; step++) {
+      const to = propPose(prop, step / 5), restarted = !!prop.motion?.rise && to.opacity < 0.05 && from.opacity < 0.05
+      // Far below the three flashes a second that can set off a seizure: no light gains or loses even a third of itself in a second.
+      assert.ok(Math.abs(to.opacity - from.opacity) * 5 < 0.34, id + ' ' + prop.name + ' flickers')
+      if (!restarted) assert.ok(Math.hypot(...to.position.map((v, i) => v - from.position[i]!)) * 5 < 1, id + ' ' + prop.name + ' darts about')
+      assert.ok(Math.max(...to.scale.map((v, i) => Math.abs(v - from.scale[i]!))) * 5 < 0.12, id + ' ' + prop.name + ' throbs')
+      from = to
+    }
+  }
 })
