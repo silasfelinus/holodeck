@@ -91,6 +91,9 @@ export default defineConfig({
   }],
   server: {
     ...secure,
+    // The page server answers no cross-origin preflight itself: the room
+    // service behind the proxy decides which pages may read media.
+    cors: false,
     ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {

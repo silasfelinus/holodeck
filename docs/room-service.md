@@ -17,6 +17,12 @@ npm --prefix apps/room-service start
 
 Durable room saves belong on Alexandria. A private local NTFS root is for disposable tests only. Run the [storage compatibility probe](ferngrotto-storage.md) before using the share.
 
+`HOLODECK_MEDIA_ORIGINS` (optional, comma separated) names pages that may read
+private media and nothing else here. `holodeck-up` sets it to
+`https://kindrobots.org` for Serendipity's Media tab. It opens only the library
+listing, file and playback routes; every request still needs that viewer's own
+sign-in and library grant.
+
 Default bind is 127.0.0.1:8787. For private LAN use, set HOLODECK_HOST,
 HOLODECK_PORT, HOLODECK_TLS_KEY and HOLODECK_TLS_CERT to existing trusted
 local values. Non-loopback plaintext is refused. Never publish the runtime
