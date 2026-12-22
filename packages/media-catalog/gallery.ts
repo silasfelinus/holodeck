@@ -5,7 +5,6 @@
 //
 // Owner direction 2026-12-21: "they don't need to show the image files in the
 // folders, just one link for each asset, mostly image".
-import { extname } from 'node:path'
 import { modelLibrary } from './category.ts'
 
 export type GalleryKind = 'audio' | 'video' | 'image' | 'model' | 'document'
@@ -31,6 +30,8 @@ type Source<I> = { items: I[]; folders: GalleryFolder[]; posters: boolean; layou
   /** A folder's own cover picture, such as an album's cover.jpg. */
   cover?: (folderId: string) => string | undefined }
 
+// The page type-checks against this file too, so it stays free of Node.
+const extname = (name: string) => { const at = name.lastIndexOf('.'); return at > 0 ? name.slice(at) : '' }
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const stemOf = (name: string) => name.slice(0, name.length - extname(name).length)
 const plain = (text: string) => text.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
