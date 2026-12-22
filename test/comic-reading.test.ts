@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { comicTitle, RecentMedia, resumePage } from '../apps/client/src/mediaLibrary.ts'
-import { COMIC, FOOT, FOOT_BUTTONS, comicPose, footAction, pageMetres, pagePixels, pageSide, PageStick } from '../apps/client/src/comicLayout.ts'
+import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, pageSide, PageStick, rolled, rollRadius } from '../apps/client/src/comicLayout.ts'
 
 test('comic file names become a series, an issue and a year', () => {
   for (const [file, title, detail] of [
@@ -47,4 +47,52 @@ test('pages turn by side, by the bar under them, and once for each push of the s
   assert.equal(footAction(.55), undefined)
   const stick = new PageStick()
   assert.deepEqual([.2, .8, 1, .5, .1, -.9, -.9, 0, .75].map(x => stick.turn(x)), [0, 1, 0, 0, 0, -1, 0, 0, 1])
+})
+
+test('a hand takes a page by its outer edge and the comic by its middle', () => {
+  const both = { previous: true, next: true }
+  assert.deepEqual([.05, .5, .95].map(u => comicHold(u, both)), ['previous', 'carry', 'next'])
+  assert.equal(comicHold(.05, { previous: false, next: true }), 'carry', 'the first page has none before it')
+  assert.equal(comicHold(.95, { previous: true, next: false }), 'carry', 'nor the last one after it')
+})
+
+test('a pulled page rolls over with the paper staying in the hand', () => {
+  const width = 1.14, radius = rollRadius(width), held = 1.05
+  for (const hand of [1, .8, .5, .2, 0]) {
+    const fold = foldFor(held, hand, radius)
+    assert.ok(Math.abs(rolled(held, fold, radius).across - hand) < 1e-3, 'at ' + hand)
+    assert.ok(rolled(held, fold, radius).lift > 0)
+  }
+  assert.equal(foldFor(held, 1.2, radius), held, 'pushed outwards it stays flat')
+  assert.deepEqual(rolled(.4, .6, radius), { across: .4, lift: 0, facing: 1 })
+  // The sheet keeps its length: neighbouring points stay as far apart as they are on the paper.
+  for (let at = .02; at <= width; at += .02) {
+    const a = rolled(at - .02, .5, radius), b = rolled(at, .5, radius)
+    assert.ok(Math.abs(Math.hypot(a.across - b.across, a.lift - b.lift) - .02) < 5e-4)
+    assert.ok(b.lift <= 2 * radius + 1e-9 && b.lift < .3, 'it never swings into the face of the reader')
+  }
+})
+
+test('a page goes over when pulled far enough or flicked, and otherwise falls back', () => {
+  assert.equal(goesOver(GRAB.over + .05, 0), true)
+  assert.equal(goesOver(.2, 0), false)
+  assert.equal(goesOver(.15, 1.5), true, 'a flick')
+  assert.equal(goesOver(.03, 3), false, 'a twitch')
+  assert.equal(goesOver(.6, -1.5), false, 'thrown back')
+})
+
+test('a carried comic stays in the hand, faces the reader and never sinks into the floor', () => {
+  const head = [0, 1.7, 0] as const
+  let yaw = 0
+  for (const hand of [[.2, 1.5, 1.75], [1.2, 1.6, 1.2], [1.8, 1.4, 0], [.3, 1.5, .9]] as const) {
+    const pose = carriedPose(hand, [.2, -.1], head, 0, yaw)
+    yaw = pose.yaw
+    const [x, y, z] = pose.position
+    assert.ok(Math.abs(Math.atan2(x, z) - yaw) < .05, 'faces the reader')
+    assert.ok(Math.hypot(x + Math.cos(yaw) * .2 - hand[0], z - Math.sin(yaw) * .2 - hand[2]) < .02, 'the point stays in the hand')
+    assert.ok(Math.abs(y - .1 - hand[1]) < 1e-9)
+  }
+  assert.ok(carriedPose([0, .1, 1.5], [0, 0], head, 0, 0).position[1] - COMIC.tall / 2 - COMIC.gap - COMIC.foot > 0)
+  const close = carriedPose([0, 1.6, .1], [0, 0], head, 0, 0).position
+  assert.ok(Math.hypot(close[0], close[2]) >= GRAB.near - 1e-9)
 })

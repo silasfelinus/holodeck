@@ -111,7 +111,14 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   apart from the wide cinema screen, and it stays there until they have walked
   away and turn a page. Trigger or click the right half for the next page and
   the left half to go back, push the pointing hand's thumbstick sideways, or use
-  the bar under the page. After the last page, Next opens the next issue on the
+  the bar under the page. In VR a hand can also take hold of it (owner direction
+  2026-12-22: "I should be able to simulate grabbing and moving pages"): close
+  the grip on an outer edge, at the paper or pointing at it, and pull across. The
+  page rolls over with the hand; let go past a third of its width, or with a
+  flick, and it turns, and otherwise it falls back. Close the grip on the middle
+  or the bar to carry the comic: it faces you, the thumbstick brings it nearer or
+  sends it off, and later pages and issues open there until you walk away. A grip
+  on the comic never opens the tablet. After the last page, Next opens the next issue on the
   shelf. A comic opens where it was left.
   - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
     per page, in reading order. A page ID reads, plays, shares and renews like a

@@ -47,7 +47,7 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
       ctx.font = line.tone === 'title' ? 'bold 46px sans-serif' : line.tone === 'body' ? '32px sans-serif' : '25px sans-serif'
       ctx.fillStyle = line.tone === 'title' ? '#65e6cf' : line.tone === 'warn' ? '#ffb347' : line.tone === 'dim' ? '#a6c5d8' : '#ffffff'
       ctx.fillText(line.text, 40, y, W - 80)
-      y += line.tone === 'title' ? 70 : line.tone === 'body' ? 58 : 46
+      y += line.tone === 'title' ? 70 : line.tone === 'body' ? 50 : 46
     }
     texture.update()
   }

@@ -728,6 +728,10 @@ export async function start(onFirstFrame: () => void) {
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
+  const comicEyes = () => {
+    const eyes = scene.activeCamera
+    return eyes ? { head: eyes.globalPosition, ahead: eyes.getDirection(Vector3.Forward()), floor: eyes.globalPosition.y - eyeHeight() } : undefined
+  }
   const jukebox = new Jukebox(scene, canvas, mediaBrowser)
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
   // visible (t-030); the XR session fills in its controllers once it starts.
@@ -1382,10 +1386,7 @@ export async function start(onFirstFrame: () => void) {
       preview.head.rotation.y = preview.yaw
     }
     const cinemaFrame = sharedMedia.cinemaFrame() ?? guestMedia.cinemaFrame()
-    comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), () => {
-      const eyes = scene.activeCamera
-      return eyes ? { head: eyes.globalPosition, ahead: eyes.getDirection(Vector3.Forward()), floor: eyes.globalPosition.y - eyeHeight() } : undefined
-    })
+    comicStand.update(cubeArena.active ? undefined : mediaBrowser.comicView(), comicEyes)
     // The Media Room keeps its screen station, switched off, before a room is joined.
     cinema.update(cinemaFrame, current?.scene.spawn ?? MEDIA_ENTRY_POSE, current?.roomId ?? 'media-room-idle', performance.now())
     hub.setMediaJoined(!!current || !!cinemaFrame)
@@ -1655,6 +1656,11 @@ export async function start(onFirstFrame: () => void) {
           if (page) { stick = side; page.stick(tilt, seconds); continue }
           controller.getWorldPointerRayToRef(libraryRay)
           libraryRay.length = 20
+          if (comicStand.holding(side)) {
+            stick = side
+            if (comicStand.follow(side, libraryRay, controller.grip?.absolutePosition, tilt, seconds, comicEyes())) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', controller.inputSource.gamepad)
+            continue
+          }
           if (comicStand.under(libraryRay)) {
             stick = side
             const pad = controller.inputSource.gamepad
@@ -1680,6 +1686,27 @@ export async function start(onFirstFrame: () => void) {
         if (posterWall.owns(scene.pickWithRay(ray))) posterWall.take(controller, ray)
       }
       const wallDrop = (event: XRInputSourceEvent) => { const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource); if (controller) posterWall.letGo(controller) }
+      // The grip takes hold of an open comic: an edge turns its page, the middle carries it.
+      toolkit.connectHold(controller => {
+        const side = controller.inputSource.handedness
+        if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return false
+        const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
+          const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          return scene.pickWithRay(ray)
+        })
+        if (took) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', controller.inputSource.gamepad)
+        return took
+      })
+      const comicRelease = (event: XRInputSourceEvent) => {
+        const side = event.inputSource.handedness
+        if ((side === 'left' || side === 'right') && comicStand.release(side)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad)
+      }
+      const comicDrop = () => comicStand.drop()
+      session.addEventListener('squeezeend', comicRelease)
+      session.addEventListener('visibilitychange', comicDrop)
+      session.addEventListener('inputsourceschange', comicDrop)
       session.addEventListener('selectstart', wallTake)
       session.addEventListener('selectend', wallDrop)
       const resetVoice = () => {
@@ -1785,6 +1812,11 @@ export async function start(onFirstFrame: () => void) {
         session.removeEventListener('selectstart', wallTake)
         session.removeEventListener('selectend', wallDrop)
         posterWall.letGo()
+        session.removeEventListener('squeezeend', comicRelease)
+        session.removeEventListener('visibilitychange', comicDrop)
+        session.removeEventListener('inputsourceschange', comicDrop)
+        toolkit.connectHold(() => false)
+        comicStand.drop()
         libraryStick = undefined
         if (teleport) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = true
         manager.onXRFrameObservable.remove(mediaFrame)
@@ -1867,7 +1899,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · ' +
+        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · grip a comic page: turn or move it · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'
