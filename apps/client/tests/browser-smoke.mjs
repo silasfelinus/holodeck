@@ -1061,7 +1061,9 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Recent|Music|Video|Photos')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Recent|Music|Photos|Video')
+  // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
+  assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
@@ -1133,14 +1135,13 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Range: 'bytes=0-0' } })).status === 403, browserVideoUrl)
-  // Split the two-photo fixture into pages and hold page two. Navigation
-  // must show the first result without waiting for the remaining entries.
+  // Answer with one photo of two and hold the rest: the gallery is laid out at
+  // its full length at once, with a placeholder where the second photo goes.
   let releasePhotoPage
   const photoPageGate = new Promise(resolve => { releasePhotoPage = resolve })
-  const photoListing = '**/media/libraries/photos/items?*'
+  const photoListing = '**/media/libraries/photos/gallery?*'
   await xrPage.route(photoListing, async route => {
     const url = new URL(route.request().url())
-    if (!url.searchParams.has('folderId')) return route.continue()
     if (url.searchParams.get('offset') === '0') url.searchParams.set('limit', '1')
     else await photoPageGate
     // Keep this request in Chromium, which trusts the test fixture's TLS pin.
@@ -1149,7 +1150,7 @@ try {
   try {
     await xrPage.locator('#media-browser-open').click()
     await xrPage.locator('.media-browser__tab', { hasText: 'Photos' }).click()
-    await xrPage.waitForFunction(() => document.querySelectorAll('.media-tile--photo').length === 1)
+    await xrPage.waitForFunction(() => document.querySelectorAll('.media-tile--photo').length === 1 && document.querySelectorAll('.media-gallery .media-tile.is-loading').length === 1)
   } finally { releasePhotoPage() }
   await xrPage.waitForFunction(() => {
     const thumbs = [...document.querySelectorAll('.media-tile--photo .media-tile__thumb')]

@@ -64,11 +64,11 @@ test('films stand on their own, shows stay folders, and a chain of single folder
 })
 
 test('a long shelf has a jump strip, and search finds folders and titles', () => {
-  const { items, folders } = tree([...'ABCDEFG'].flatMap(letter => [1, 2].map(n => letter + 'x film ' + n + '/f.mkv')).concat('9 lives/f.mkv'), path => ({ video: { title: path.split('/')[0]! } }))
+  const { items, folders } = tree([...'ABCDEFG'].flatMap(letter => [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => letter + 'x film ' + n + '/f.mkv')).concat('9 lives/f.mkv'), path => ({ video: { title: path.split('/')[0]! } }))
   const gallery = new Gallery({ items, folders, posters: false, layout: 'films', kinds: ['video'] }, all)
   const { letters } = gallery.list('root')
-  assert.deepEqual(letters.slice(0, 3), [{ label: '#', at: 0 }, { label: 'A', at: 1 }, { label: 'B', at: 3 }])
-  assert.deepEqual(gallery.search('cx FILM').tiles.map(tile => tile.type === 'item' && tile.item.video?.title), ['Cx film 1', 'Cx film 2'])
+  assert.deepEqual(letters.slice(0, 3), [{ label: '#', at: 0 }, { label: 'A', at: 1 }, { label: 'B', at: 10 }])
+  assert.deepEqual(gallery.search('cx FILM').tiles.map(tile => tile.type === 'item' && tile.item.video?.title), [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'Cx film ' + n))
   assert.deepEqual(gallery.search('nothing here').tiles, [])
 })
 

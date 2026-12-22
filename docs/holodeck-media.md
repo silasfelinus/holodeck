@@ -5,12 +5,37 @@ is the visual library over the existing authorized media catalog. It has no
 second index, crawler or stream path. It uses the same `/media/libraries`,
 `/folders`, `/items` and `/content` routes that Serendipity's Media tab uses.
 
-- Library tabs (one per provisioned library) plus **Recent**; folder tiles
-  and a breadcrumb trail; library search.
+- **It opens on pictures** (owner direction 2026-12-21: "a front end that just
+  shows me movies, comics, or tv, or 3D assets, or music, or mature (if set to
+  show)"). Each category is one large tile with a cover from inside it. A
+  category with one library opens it; one with several shows them first. Every
+  library has exactly one category, worked out from what it holds
+  (`packages/media-catalog/category.ts`) or set with `"category"` on its entry
+  in `media-config.json`. A mature library is only ever under **Mature**, and
+  that tile, its name and its picture do not exist until mature is switched on.
+- **Then large tiles in one long gallery.** The room service answers
+  `GET /media/libraries/<id>/gallery` with ordered tiles, the length of the
+  whole list and a strip of letters for a long one (60 or more). The page lays
+  the whole list out at once, shows a placeholder for every tile that has not
+  arrived, and asks only for the stretch near the view, two requests at a time.
+  A shelf of thirteen thousand films opens like a shelf of ten.
+- **One tile per thing.** A film or an asset alone in its folder is that film
+  or asset, a folder that holds only another folder opens that one, and
+  television shows stay folders. In a library of 3D models the image files
+  beside a model are its picture or its textures and never tiles of their own:
+  `chair.glb`, `chair.fbx`, `chair_LOD1.glb` and `chair_front.png` are one
+  chair.
+- Album covers and posters saved beside the files (`cover.jpg`, `folder.jpg`,
+  `<name>-poster.jpg`) are used in libraries that list no photos. They appear
+  the next time that library is re-read.
+- Tile pictures are 560 px JPEGs made on the room service (`/card`), three at a
+  time with a short queue, and kept in the photo cache (up to 2 GiB, 24,000
+  pictures). A tile that scrolls away before its turn is never fetched.
+- Search looks through the library on screen: titles, shows, artists, albums
+  and folder names.
 - Movies and Television use **Radarr and Sonarr's own index** when the
   provisioning tool finds them (see below): real titles, years, runtimes,
-  episode names and posters, and no slow walk of the share. Inside a movie
-  genre the films are shown directly, not one folder per film.
+  episode names and posters, and no slow walk of the share.
 - Without Radarr/Sonarr, films and episodes are designed poster tiles with titles cleaned from file names
   (`The.Matrix.1999.1080p…` → *The Matrix · 1999*; `Show.S03E10.Blink…` →
   *Blink · Show · S3 · E10*).
@@ -19,9 +44,8 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   series). The browser stays open so you can keep choosing; the in-room screen
   stays off. Tags (title, artist, album) are used when the file has them.
   MP3, M4A/M4B, AAC, FLAC, Ogg/Opus and WAV are indexed.
-- Photos show real thumbnails. The browser reads each photo (16 MiB or less)
-  through bounded, authorized range requests and shrinks it locally. Thumbnails
-  are kept in memory for the session only.
+- Photos show real pictures, made small on the room service and kept in this
+  browser's memory for the visit only.
 - One click plays the item **privately** on the in-room cinema screen through
   the existing private-viewing grants. A video starts with sound and resumes
   where you stopped. A photo starts a slideshow over the photos in that folder
@@ -452,15 +476,15 @@ at a private directory. A Classic genre label alone is not rights evidence.
 
 With a provisioned persistent index, the room service stores generated JPEGs
 under its validated local index directory in `photo-previews-v1` (outside all
-library roots). Gallery tiles request a maximum 360px thumbnail, not original
-file ranges. Private and shared playback grants prefer a maximum 1600px preview;
+library roots). Library tiles request a maximum 560px card and the Infinite
+Gallery a maximum 360px thumbnail, not original file ranges. Private and shared playback grants prefer a maximum 1600px preview;
 the cinema controls offer **Original quality** for an explicit full image.
 Unsupported conversion falls back to authorized original playback.
 
 The converter uses `HOLODECK_IMAGE_FFMPEG`, the configured video or desktop
-FFmpeg, or the host's existing `ffmpeg` on PATH. It has separate single-job
-thumbnail and preview lanes, fixed pixel and byte budgets, a 15-second encoder
-deadline and a 512 MiB / 4000-file derivative limit. It never changes original
+FFmpeg, or the host's existing `ffmpeg` on PATH. It has three lanes for
+tile pictures, a separate one for clicked photos, fixed pixel and byte budgets, a
+15-second encoder deadline and a 2 GiB / 24,000-file derivative limit. It never changes original
 files. Every cache hit revalidates the source fingerprint and current viewer
 authorization; URLs alone do not grant access. Playback previews additionally
 require the existing cookie-authenticated grant and shared scope when applicable.

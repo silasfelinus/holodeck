@@ -10,7 +10,7 @@ import type { SurfaceRow, WallState } from './mediaBrowser'
 import { posterWallPose, WALL, WALL_BUTTONS, WALL_TILES, wallActionAt, wallTileRect } from './posterWallLayout'
 import type { Rect, WallAction, WallButton } from './posterWallLayout'
 
-export type PosterWallControls = { wallSnapshot(size: number): WallState; wallActivate(action: WallAction, size: number): void; seekFraction(fraction: number): void }
+export type PosterWallControls = { wallSnapshot(size: number): WallState; wallActivate(action: WallAction, size: number): void; artFor(row: SurfaceRow): Promise<string | undefined>; seekFraction(fraction: number): void }
 type Ctx = CanvasRenderingContext2D
 const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '▤', video: '▶', audio: '♪', image: '◩', model: '◈' }
 const LABELS: Record<WallButton, string> = { 'lib-library-prev': '◀', 'lib-library-next': '▶', 'lib-up': '⬆ Up', 'lib-page-prev': '◀ Page', 'lib-page-next': 'Page ▶', 'lib-stop': '■ Stop', 'lib-toggle': 'Play', 'lib-previous': 'Previous', 'lib-next': 'Next' }
@@ -92,9 +92,9 @@ export class PosterWall {
     if (now - this.checked < 200) return
     this.checked = now
     const state = this.state = this.controls.wallSnapshot(WALL_TILES)
-    for (const row of state.rows) if (row.art && !this.art.has(row)) {
+    for (const row of state.rows) if ((row.art || row.picture) && !this.art.has(row)) {
       this.art.set(row, 'loading')
-      void row.art().then(url => {
+      void this.controls.artFor(row).then(url => {
         if (!url) { this.art.set(row, 'none'); return }
         const image = new Image()
         image.onload = () => { this.art.set(row, image); this.loaded++ }

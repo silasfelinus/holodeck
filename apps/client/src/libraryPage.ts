@@ -1,0 +1,196 @@
+// The library on the page: a long gallery of large pictures. Only the tiles
+// near the view exist, each one a placeholder until its details and picture
+// arrive, so a shelf of thirteen thousand films opens like a shelf of ten.
+import { gridFor, tileAt, tilesNear } from './libraryGrid'
+import type { Grid, TileShape } from './libraryGrid'
+import type { LibraryArt } from './libraryArt'
+import type { SurfaceRow, TileSource } from './mediaBrowser'
+
+export function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag)
+  if (className) element.className = className
+  if (text) element.textContent = text
+  return element
+}
+
+const AIM: Record<TileShape, number> = { poster: 210, square: 250, wide: 330 }
+const CAPTION = 48
+const TRACK_ROW = 58
+const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video: '▶', audio: '♪', model: '◆' }
+
+type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
+
+const same = (a: SurfaceRow | undefined, b: SurfaceRow | undefined) => a === b || (!!a && !!b && a.key === b.key && a.label === b.label &&
+  a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress)
+
+export class LibraryPage {
+  #cells = new Map<number, Cell>()
+  #source?: TileSource
+  #grid?: Grid
+  #canvas = node('div', 'media-gallery')
+  #letters = node('nav', 'media-gallery__letters')
+  #pending = 0
+  #scrolls = new Map<string, number>()
+
+  readonly #scroller: HTMLElement
+  readonly #art: LibraryArt
+  constructor(scroller: HTMLElement, art: LibraryArt) {
+    this.#scroller = scroller; this.#art = art
+    this.#letters.setAttribute('aria-label', 'Jump to a letter')
+    scroller.addEventListener('scroll', () => {
+      if (this.#source) this.#scrolls.set(this.#source.key, scroller.scrollTop)
+      this.#soon()
+    }, { passive: true })
+    if ('ResizeObserver' in window) new ResizeObserver(() => { this.#grid = undefined; this.#soon() }).observe(scroller)
+  }
+
+  clear(message = '') {
+    this.#source = undefined; this.#grid = undefined
+    this.#drop()
+    this.#letters.remove()
+    this.#scroller.replaceChildren(...(message ? [node('p', 'media-browser__empty', message)] : []))
+  }
+
+  show(source: TileSource, message?: string) {
+    if (message !== undefined) { this.clear(message); return }
+    const moved = this.#source?.key !== source.key
+    const fresh = moved || this.#source?.layout !== source.layout
+    if (fresh) this.#drop()
+    this.#source = source
+    this.#grid = undefined
+    if (this.#canvas.parentElement !== this.#scroller) this.#scroller.replaceChildren(this.#canvas)
+    this.#canvas.dataset.layout = source.layout
+    this.#draw()
+    if (moved) { this.#scroller.scrollTop = this.#scrolls.get(source.key) ?? 0; this.#draw() }
+    this.#drawLetters(source)
+  }
+
+  #drop() { for (const cell of this.#cells.values()) cell.element.remove(); this.#cells.clear() }
+  #soon() { if (!this.#pending) this.#pending = requestAnimationFrame(() => { this.#pending = 0; this.#draw() }) }
+
+  #layout(source: TileSource): Grid {
+    const width = this.#scroller.clientWidth
+    if (source.layout === 'tracks') return { columns: 1, rows: source.total, total: source.total, tile: width - 32, art: TRACK_ROW - 6, row: TRACK_ROW, gap: 6, pad: 16, height: source.total * TRACK_ROW + 26 }
+    // The front page fills the view with a few full-size pictures.
+    if (source.layout === 'home') return gridFor(source.total, width, { aim: width < 700 ? 300 : 430, shape: 'wide', caption: 0, gap: 16, pad: 16 })
+    const small = width < 600
+    // The strip of letters stands beside the tiles, not on them.
+    const strip = source.letters.length > 3 ? 26 : 0
+    return gridFor(source.total, width - strip, { aim: small ? AIM[source.shape] * .62 : AIM[source.shape], shape: source.shape, caption: CAPTION, gap: small ? 10 : 16, pad: small ? 10 : 16, least: 2 })
+  }
+
+  #draw() {
+    const source = this.#source
+    if (!source || !this.#scroller.clientWidth) return
+    const grid = this.#grid ??= this.#layout(source)
+    this.#canvas.style.height = grid.height + 'px'
+    const { first, last } = tilesNear(grid, this.#scroller.scrollTop, this.#scroller.clientHeight, 2)
+    if (last >= first) source.want(first, last)
+    for (const [index, cell] of this.#cells) if (index < first || index > last) { cell.element.remove(); this.#cells.delete(index) }
+    for (let index = first; index <= last; index++) {
+      const row = source.at(index)
+      let cell = this.#cells.get(index)
+      // A replaced row (its cover or progress changed) is drawn again in place.
+      if (!cell || !same(cell.row, row)) {
+        const element = row ? source.layout === 'tracks' ? this.#track(row, index) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
+        if (cell) {
+          const focused = cell.element.contains(document.activeElement)
+          cell.element.replaceWith(element)
+          if (focused) (element.matches('button') ? element : element.querySelector('button'))?.focus({ preventScroll: true })
+        } else {
+          // Keep reading order the same as the order on screen.
+          const after = [...this.#cells.values()].filter(other => other.index > index).sort((a, b) => a.index - b.index)[0]
+          this.#canvas.insertBefore(element, after?.element ?? null)
+        }
+        cell = { element, row, index }
+        this.#cells.set(index, cell)
+      }
+      const { x, y } = tileAt(grid, index)
+      cell.element.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+      cell.element.style.width = grid.tile + 'px'
+      cell.element.style.setProperty('--art', grid.art + 'px')
+    }
+  }
+
+  #placeholder(layout: TileSource['layout']) {
+    const cell = node('div', layout === 'tracks' ? 'media-track is-loading' : 'media-tile is-loading')
+    cell.setAttribute('aria-hidden', 'true')
+    if (layout !== 'tracks') cell.append(node('span', 'media-tile__art'), node('span', 'media-tile__title'), node('span', 'media-tile__detail'))
+    return cell
+  }
+
+  #picture(row: SurfaceRow, holder: HTMLElement) {
+    if (!row.art && !row.picture) return
+    const img = node('img', 'media-tile__thumb')
+    img.alt = ''; img.decoding = 'async'
+    img.addEventListener('load', () => holder.classList.add('has-picture'))
+    const fit = row.kind === 'model' || (row.kind === 'folder' && row.art?.art.source === 'model')
+    if (fit) img.classList.add('is-whole')
+    holder.append(img)
+    const url = row.picture ?? this.#art.peek(row.art)
+    if (url) { img.src = url; return }
+    holder.classList.add('is-loading')
+    void this.#art.load(row.art!, () => holder.isConnected).then(found => {
+      holder.classList.remove('is-loading')
+      if (found && holder.isConnected) img.src = found
+    })
+  }
+
+  #tile(row: SurfaceRow, layout: TileSource['layout']) {
+    const kind = row.category ? 'category' : row.kind === 'image' ? 'photo' : row.kind
+    const tile = node('button', 'media-tile media-tile--' + kind + (layout === 'home' ? ' media-tile--large' : ''))
+    tile.type = 'button'
+    if (row.category) tile.dataset.category = row.category
+    tile.style.setProperty('--hue', String(row.hue))
+    const art = node('span', 'media-tile__art')
+    if (row.kind !== 'image') art.append(node('span', 'media-tile__marquee', [GLYPH[row.kind], row.label].filter(Boolean).join(' ')))
+    this.#picture(row, art)
+    if (row.resume && row.progress) {
+      const bar = node('span', 'media-tile__progress')
+      bar.style.setProperty('--progress', String(row.progress))
+      art.append(bar)
+    }
+    const words = node('span', 'media-tile__words')
+    words.append(node('span', 'media-tile__title', row.label))
+    if (row.detail) words.append(node('span', 'media-tile__detail', row.detail))
+    tile.append(art, words)
+    tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
+    tile.addEventListener('click', () => row.open())
+    if (!row.remove) return tile
+    const cell = node('div', 'media-recent')
+    const remove = node('button', 'media-recent__remove', '×')
+    remove.type = 'button'
+    remove.setAttribute('aria-label', 'Remove ' + row.label + ' from Recent')
+    remove.addEventListener('click', () => row.remove?.())
+    cell.append(tile, remove)
+    return cell
+  }
+
+  #track(row: SurfaceRow, index: number) {
+    const button = node('button', 'media-track')
+    button.type = 'button'
+    const art = node('span', 'media-track__art')
+    this.#picture(row, art)
+    button.append(node('span', 'media-track__number', String(row.number ?? index + 1)), art, node('span', 'media-track__title', row.label))
+    if (row.detail) button.append(node('span', 'media-track__detail', row.detail))
+    if (row.resume) button.append(node('span', 'media-track__resume', 'resume'))
+    button.title = 'Play ' + row.label
+    button.addEventListener('click', () => row.open())
+    return button
+  }
+
+  #drawLetters(source: TileSource) {
+    if (source.letters.length < 4 || source.layout !== 'grid') { this.#letters.remove(); return }
+    if (this.#letters.dataset.for !== source.key || !this.#letters.isConnected) {
+      this.#letters.dataset.for = source.key
+      this.#letters.replaceChildren(...source.letters.map(({ label, at }) => {
+        const button = node('button', '', label)
+        button.type = 'button'
+        button.setAttribute('aria-label', label === '#' ? 'Jump to numbers' : 'Jump to ' + label)
+        button.addEventListener('click', () => { const grid = this.#grid; if (grid) this.#scroller.scrollTo({ top: Math.max(0, tileAt(grid, at).y - grid.pad) }) })
+        return button
+      }))
+      this.#scroller.after(this.#letters)
+    }
+  }
+}
