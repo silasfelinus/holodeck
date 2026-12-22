@@ -1,13 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, open, readdir, writeFile, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { PrivateMediaCatalog } from '../packages/media-catalog/index.ts'
 import { MediaAccessError } from '../packages/media-catalog/delivery.ts'
 import { localComicArchiver, tarPictures } from '../packages/media-catalog/comics.ts'
+import { rarIndex, rarOf } from '../packages/media-catalog/rar.ts'
 import type { ComicArchiver } from '../packages/media-catalog/comics.ts'
 import { PhotoPreviewCache } from '../packages/media-catalog/photo-previews.ts'
 
@@ -32,11 +33,11 @@ function zip(files: File[]) {
 }
 const vint = (n: number) => { const out: number[] = []; do { out.push(n & 127 | (n > 127 ? 128 : 0)); n = Math.floor(n / 128) } while (n); return Buffer.from(out) }
 /** Uncompressed RAR 5 and RAR 4 archives, written by hand: no tool here makes them. */
-function rar5(files: File[]) {
+function rar5(files: (File & { packed?: boolean; after?: boolean })[], solid = false) {
   const block = (body: Buffer) => { const sized = Buffer.concat([vint(body.length), body]), sum = Buffer.alloc(4); sum.writeUInt32LE(crc32(sized)); return Buffer.concat([sum, sized]) }
-  return Buffer.concat([Buffer.from('526172211a070100', 'hex'), block(Buffer.concat([vint(1), vint(0), vint(0)])),
-    ...files.flatMap(({ name, data }) => { const sum = Buffer.alloc(4), label = Buffer.from(name); sum.writeUInt32LE(crc32(data))
-      return [block(Buffer.concat([vint(2), vint(2), vint(data.length), vint(4), vint(data.length), vint(0o100644), sum, vint(0), vint(1), vint(label.length), label])), data] }),
+  return Buffer.concat([Buffer.from('526172211a070100', 'hex'), block(Buffer.concat([vint(1), vint(0), vint(solid ? 4 : 0)])),
+    ...files.flatMap(({ name, data, packed, after }) => { const sum = Buffer.alloc(4), label = Buffer.from(name); sum.writeUInt32LE(crc32(data))
+      return [block(Buffer.concat([vint(2), vint(2), vint(data.length), vint(4), vint(data.length), vint(0o100644), sum, vint((packed ? 3 << 7 : 0) + (after ? 0x40 : 0)), vint(1), vint(label.length), label])), data] }),
     block(Buffer.concat([vint(5), vint(0), vint(0)]))])
 }
 function rar4(files: File[]) {
@@ -55,6 +56,7 @@ function tar(files: (File & { type?: string })[]) {
 }
 async function* pieces(data: Buffer, size: number) { for (let at = 0; at < data.length; at += size) yield data.subarray(at, at + size) }
 
+const bsdtar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : '/usr/bin/bsdtar'
 async function shelf(t: { after(work: () => Promise<void>): void }, files: Record<string, Buffer>, archiver?: ComicArchiver) {
   const scratch = await mkdtemp(join(tmpdir(), 'holodeck-comics-')), root = join(scratch, 'comics'), index = join(scratch, 'index')
   t.after(() => rm(scratch, { recursive: true, force: true }))
@@ -131,6 +133,54 @@ test('a CBR shows its first picture without being unpacked, is unpacked once whe
   assert.equal(runs, 3, 'its bytes say it is a ZIP')
 })
 
+test('a page of a CBR is read without the rest of the archive', async t => {
+  const seen: Buffer[] = []
+  // Stands in for tar: hands back the page it was given, and notes how much it was given.
+  const archiver: ComicArchiver = async function* (source) {
+    const bytes: Buffer[] = []; for await (const chunk of source) bytes.push(chunk)
+    const all = Buffer.concat(bytes); seen.push(all)
+    for (let at = all.indexOf('ffd8ffe0', 0, 'hex'), n = 0; at >= 0; at = all.indexOf('ffd8ffe0', at + 4, 'hex')) yield { name: 'p' + String(n++).padStart(3, '0') + '.jpg', data: all.subarray(at, at + 4 + 200_000) }
+  }
+  const pages = Array.from({ length: 12 }, (_, i) => ({ name: 'p' + (12 - i) + '.jpg', data: jpeg('page ' + (12 - i) + '.', 200_000) }))
+  const { catalog, index } = await shelf(t, { 'Stored.cbr': rar4(pages), 'Packed.cbr': rar5(pages.map(row => ({ ...row, packed: true }))),
+    'Solid.cbr': rar5(pages.map((row, i) => ({ ...row, packed: true, after: i > 0 })), true) }, archiver)
+  const open = async (name: string) => { const tile = (await tiles(catalog, name))[0]!; assert.ok(tile.type === 'item'); return { id: tile.item.id, pages: (await catalog.comicPages('silas', 'comics', tile.item.id)).pages } }
+  const text = async (id: string) => (await catalog.readRange('silas', 'comics', id)).data.toString('latin1', 0, 16)
+  const stored = await open('stored')
+  assert.equal(stored.pages.length, 12)
+  assert.match(await text(stored.pages[1]!), /page 2\./)
+  assert.match(await text(await catalog.pictureOf('silas', 'comics', stored.id)), /page 1\./, 'the cover is the first page, not the first file')
+  assert.equal(seen.length, 0, 'an uncompressed page needs no archiver')
+  const packed = await open('packed')
+  assert.equal(seen.length, 0, 'the list of pages comes from the headers alone')
+  assert.match(await text(packed.pages[11]!), /page 12\./)
+  await text(packed.pages[11]!)
+  assert.equal(seen.length, 1)
+  assert.ok(seen[0]!.length < 201_000, 'one page was handed over, not the archive')
+  assert.deepEqual(await readdir(join(index, 'comic-pages-v1')).catch(() => []), [])
+  // In a solid archive every page needs the ones before it.
+  assert.equal((await open('solid')).pages.length, 12)
+  assert.ok(seen[1]!.length > 2_400_000)
+  assert.equal((await readdir(join(index, 'comic-pages-v1'))).length, 1)
+})
+
+test('an archive cut down to one page is still one libarchive reads', { skip: !existsSync(bsdtar) && 'no bsdtar here' }, async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'holodeck-rar-'))
+  t.after(() => rm(scratch, { recursive: true, force: true }))
+  for (const [name, data] of Object.entries({ four: rar4([page(1), page(2), page(3)]), five: rar5([page(1), page(2), page(3)]) })) {
+    await writeFile(join(scratch, name), data)
+    const handle = await open(join(scratch, name))
+    try {
+      const index = await rarIndex(handle, data.length)
+      assert.deepEqual(index?.files.map(file => [file.name, file.stored, file.alone]), [1, 2, 3].map(n => ['page ' + n + '.jpg', true, true]))
+      const out = []; for await (const picture of localComicArchiver(bsdtar)(rarOf(handle, index!, index!.files[1]!), AbortSignal.timeout(10_000))) out.push(picture)
+      assert.deepEqual(out.map(picture => picture.name), ['page 2.jpg'])
+      assert.deepEqual(out[0]!.data, page(2).data)
+      assert.equal(await rarIndex(handle, data.length - 300), undefined, 'a torn one is not guessed at')
+    } finally { await handle.close() }
+  }
+})
+
 test('without an archiver a CBR is not offered', async t => {
   const { catalog } = await shelf(t, { 'One.cbr': rar5([page(1)]), 'Two.cbz': zip([page(1)]) })
   assert.deepEqual((await tiles(catalog)).map(tile => tile.type === 'item' && tile.item.name), ['Two.cbz'])
@@ -148,7 +198,6 @@ test('only pictures come out of a tar stream, whatever size its pieces are', asy
   await assert.rejects(async () => { for await (const _ of tarPictures(pieces(stream.subarray(0, 600), 100))) { /* cut short */ } })
 })
 
-const bsdtar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : '/usr/bin/bsdtar'
 test('libarchive opens real RAR 4 and RAR 5 comics', { skip: !existsSync(bsdtar) && 'no bsdtar here' }, async t => {
   const pages = Array.from({ length: 12 }, (_, i) => ({ name: 'Issue/p' + (i + 1) + '.jpg', data: jpeg('page ' + (i + 1), 300_000) }))
   const { catalog } = await shelf(t, { 'Four.cbr': rar4(pages), 'Five.cbr': rar5(pages), 'Torn.cbr': rar5(pages).subarray(0, 100) }, localComicArchiver(bsdtar))

@@ -5,7 +5,7 @@
 // item hands it to SharedMediaPanel's private viewing, which owns playback
 // grants, renewal, cleanup and the in-room cinema screen. No second pipeline.
 import type { SharedMediaPanel } from './sharedMediaPanel'
-import { audioTitle, comicTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePage, resumePoint, videoTitle } from './mediaLibrary'
+import { audioTitle, comicFault, comicTitle, displayTitle, posterHue, progressFraction, RecentMedia, resumePage, resumePoint, videoTitle } from './mediaLibrary'
 import type { RecentEntry, Video } from './mediaLibrary'
 import { MAX_MODEL_BYTES, modelExtension } from './modelFormat'
 import { modelPicture } from './modelPicture'
@@ -263,6 +263,7 @@ export class MediaBrowser {
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(patience)]) : AbortSignal.timeout(patience) })
     if (res.status === 409) throw Object.assign(Error('changed'), { changed: true })
     if (res.status === 503 && (await res.json().catch(() => ({}))).error === 'indexing') throw Object.assign(Error('indexing'), { indexing: true })
+    if (res.status === 403) throw Object.assign(Error('Media unavailable'), { reason: (await res.json().catch(() => ({}))).reason })
     if (!res.ok) throw Error('Media unavailable')
     return res.json()
   }
@@ -635,7 +636,7 @@ export class MediaBrowser {
       if (!opened) throw Error('Not opened')
       this.renderNow()
       this.close()
-    } catch { if (play === this.playEpoch) this.say('Could not open ' + title + '. The file may be damaged, or your access changed.') }
+    } catch (error) { if (play === this.playEpoch) this.say(comicFault(title, error)) }
     finally { if (play === this.playEpoch) this.pendingLibrary = undefined }
   }
 
