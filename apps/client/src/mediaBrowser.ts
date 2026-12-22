@@ -19,11 +19,11 @@ import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTablet
 import { TileArt } from './libraryTileArt'
 import { LibraryFeed } from './libraryFeed'
 import type { FeedPage } from './libraryFeed'
-import { LibraryArt, artRef } from './libraryArt'
+import { LibraryArt, artRef, categoryRef } from './libraryArt'
 import type { ArtRef } from './libraryArt'
 import { LibraryPage, node } from './libraryPage'
 import type { TileShape } from './libraryGrid'
-import { categoriesOf, categoryPicture } from './libraryCategories'
+import { categoriesOf } from './libraryCategories'
 import type { CategoryShelf } from './libraryCategories'
 import type { GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
@@ -51,8 +51,10 @@ export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => vo
   select?: () => void; remove?: () => void; progress?: number; resume?: boolean; category?: CategoryId; number?: number }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
+  /** The full-page picture behind the tiles: the category that is open. */
+  scene?: SurfaceRow
   letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
-type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
+type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; shape?: TileShape; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
 type View = { at: 'home' } | { at: 'recent' } | { at: 'category'; id: CategoryId } | LibraryView
 
 const NOTHING: TileSource = { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
@@ -124,6 +126,8 @@ export class MediaBrowser {
   private videos = new Map<string, Video>()
   private music = new Map<string, Music>()
   private covers = new Map<string, { art?: ArtRef; count?: number } | 'asked'>()
+  // Each category's own picture, once it is known whether there is one.
+  private scenes = new Map<CategoryId, 'asked' | 'none' | 'there'>()
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
@@ -140,7 +144,7 @@ export class MediaBrowser {
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
-    this.art = new LibraryArt(() => panel.catalogAccess(), library => maturity.allows(library), (access, ref) =>
+    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : maturity.allows(ref.library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
     this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
@@ -288,6 +292,7 @@ export class MediaBrowser {
       const data = await this.get('/media/libraries/' + library.id + '/gallery?' + params, signal)
       if (!opaque.test(data.revision) || !Number.isSafeInteger(data.total) || !Array.isArray(data.tiles)) throw Error('Invalid catalog')
       if (offset === 0 && Array.isArray(data.trail)) view.trail = cleanTrail(data.trail)
+      if (offset === 0) view.shape = data.shape === 'poster' ? 'poster' : undefined
       return { revision: data.revision, total: data.total, letters: cleanLetters(data.letters),
         tiles: data.tiles.map((tile: unknown) => this.accept(tile)) } as FeedPage<RawTile>
     }, () => {
@@ -343,7 +348,7 @@ export class MediaBrowser {
     const rows = view.at === 'home' ? this.homeRows() : view.at === 'recent' ? this.recentTiles()
       : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
     return { key: view.at + (view.at === 'category' ? ':' + view.id : ''), total: rows.length, layout: view.at === 'recent' ? 'grid' : 'home',
-      shape: view.at === 'recent' ? 'square' : 'wide', letters: [], at: index => rows[index], want: () => {} }
+      shape: view.at === 'recent' ? 'square' : 'wide', scene: view.at === 'category' ? this.sceneOf(view.id) : undefined, letters: [], at: index => rows[index], want: () => {} }
   }
 
   private homeRows(): SurfaceRow[] {
@@ -360,7 +365,25 @@ export class MediaBrowser {
     const count = covers.reduce((sum, cover) => sum + (cover?.count ?? 0), 0)
     return { key: 'category:' + shelf.id, category: shelf.id, label: shelf.label, kind: 'folder', hue: posterHue(shelf.id),
       detail: only ? (count ? countWords(count, shelf.libraries[0]!) : '') : shelf.libraries.length + ' libraries',
-      picture: categoryPicture(shelf.id), art: covers.find(cover => cover?.art)?.art, open: () => this.openCategory(shelf.id) }
+      art: this.scene(shelf.id) ?? covers.find(cover => cover?.art)?.art, open: () => this.openCategory(shelf.id) }
+  }
+
+  /** A category's full-page picture; until there is one, its tile shows a cover from inside. */
+  private scene(id: CategoryId): ArtRef | undefined {
+    const known = this.scenes.get(id)
+    if (known) return known === 'there' ? categoryRef(id) : undefined
+    this.scenes.set(id, 'asked')
+    void this.art.load(categoryRef(id)).then(url => {
+      if (this.scenes.get(id) !== 'asked') return
+      this.scenes.set(id, url ? 'there' : 'none')
+      if (url && this.view) { this.version++; this.render() }
+    })
+    return undefined
+  }
+  /** The picture behind the tiles of a view: its category's. */
+  private sceneOf(id: CategoryId): SurfaceRow | undefined {
+    const art = this.scene(id)
+    return art && { key: 'scene:' + id, label: '', detail: '', kind: 'folder', hue: posterHue(id), art, open: () => {} }
   }
 
   private libraryRow(library: Library): SurfaceRow {
@@ -386,7 +409,7 @@ export class MediaBrowser {
       const title = row.kind === 'audio' ? audioTitle(row.name, this.music.get(row.itemId)) : row.kind === 'video' ? videoTitle(row.name, this.videos.get(row.itemId)) : displayTitle(row.name, 'image')
       const library = this.libraries.find(library => library.id === row.libraryId)
       const art: GalleryArt | undefined = row.kind === 'image' ? { source: 'card', id: row.itemId }
-        : row.kind === 'video' && library?.posters ? { source: 'poster', of: 'items', id: row.itemId } : undefined
+        : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
       return { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
         art: artRef(row.libraryId, art), progress: progressFraction(row), resume: resumePoint(row) > 0,
         open: () => void this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId]), remove: () => this.forget(row) }
@@ -399,7 +422,7 @@ export class MediaBrowser {
     // An album or a story in parts reads as a numbered list; everything else is pictures.
     const tracks = !view.query && first?.type === 'item' && first.item.kind === 'audio'
     return { key: 'library:' + library.id + ':' + (view.trail.at(-1)?.id ?? '') + ':' + view.query, total: feed.state === 'ready' ? feed.total : feed.state === 'loading' ? 24 : 0,
-      shape: shapeOf(library), layout: tracks ? 'tracks' : 'grid', letters: feed.letters,
+      shape: view.shape ?? shapeOf(library), layout: tracks ? 'tracks' : 'grid', scene: this.sceneOf(library.category), letters: feed.letters,
       want: (from, to) => feed.want(from, to),
       at: index => {
         const held = view.rows.get(index)
@@ -928,7 +951,7 @@ export class MediaBrowser {
   }
 
   private forgetPictures() {
-    this.art.clear(); this.pictures.clear(); this.covers.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
+    this.art.clear(); this.pictures.clear(); this.covers.clear(); this.scenes.clear(); this.names.clear(); this.videos.clear(); this.music.clear()
   }
 }
 

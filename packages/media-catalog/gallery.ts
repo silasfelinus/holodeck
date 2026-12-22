@@ -25,6 +25,8 @@ export type GalleryTile<I extends GalleryItem = GalleryItem> =
 export type GalleryList<I extends GalleryItem = GalleryItem> = { tiles: GalleryTile<I>[]; letters: { label: string; at: number }[] }
 
 type Source<I> = { items: I[]; folders: GalleryFolder[]; posters: boolean; layout: 'files' | 'films' | 'series'; kinds: readonly string[]
+  /** Videos that have artwork in a library whose service does not cover every one. */
+  poster?: (item: I) => boolean
   /** Items whose own bytes can become a picture (photos always can). */
   pictured?: (item: I) => boolean
   /** A folder's own cover picture, such as an album's cover.jpg. */
@@ -123,7 +125,7 @@ export class Gallery<I extends GalleryItem> {
   itemArt(item: I): GalleryArt | undefined {
     if (item.kind === 'image') return { source: 'card', id: item.id }
     if (item.kind === 'model') return item.picture ? { source: 'card', id: item.picture } : { source: 'model', id: item.id, name: item.name, bytes: item.bytes }
-    if (item.kind === 'video' && this.#source.posters) return { source: 'poster', of: 'items', id: item.id }
+    if (item.kind === 'video' && (this.#source.posters || this.#source.poster?.(item))) return { source: 'poster', of: 'items', id: item.id }
     const cover = this.#source.cover?.(item.folder)
     if (cover) return { source: 'card', id: cover }
     return this.#source.pictured?.(item) ? { source: 'card', id: item.id } : undefined

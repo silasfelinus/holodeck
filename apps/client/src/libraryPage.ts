@@ -1,7 +1,7 @@
 // The library on the page: a long gallery of large pictures. Only the tiles
 // near the view exist, each one a placeholder until its details and picture
 // arrive, so a shelf of thirteen thousand films opens like a shelf of ten.
-import { gridFor, tileAt, tilesNear } from './libraryGrid'
+import { fillGrid, gridFor, tallGrid, tileAt, tilesNear } from './libraryGrid'
 import type { Grid, TileShape } from './libraryGrid'
 import type { LibraryArt } from './libraryArt'
 import type { SurfaceRow, TileSource } from './mediaBrowser'
@@ -29,6 +29,7 @@ export class LibraryPage {
   #grid?: Grid
   #canvas = node('div', 'media-gallery')
   #letters = node('nav', 'media-gallery__letters')
+  #scene = node('div', 'media-gallery__scene')
   #pending = 0
   #scrolls = new Map<string, number>()
 
@@ -47,7 +48,7 @@ export class LibraryPage {
   clear(message = '') {
     this.#source = undefined; this.#grid = undefined
     this.#drop()
-    this.#letters.remove()
+    this.#letters.remove(); this.#scene.remove()
     this.#scroller.replaceChildren(...(message ? [node('p', 'media-browser__empty', message)] : []))
   }
 
@@ -63,20 +64,33 @@ export class LibraryPage {
     this.#draw()
     if (moved) { this.#scroller.scrollTop = this.#scrolls.get(source.key) ?? 0; this.#draw() }
     this.#drawLetters(source)
+    this.#drawScene(source)
+  }
+
+  // The open category's picture fills the page behind its tiles.
+  #drawScene(source: TileSource) {
+    const ref = source.scene?.art, url = this.#art.peek(ref)
+    if (!ref) { this.#scene.remove(); return }
+    if (!url) { void this.#art.load(ref).then(found => { if (found && this.#source === source) this.#drawScene(source) }); return }
+    if (this.#scene.dataset.for !== ref.key || !this.#scene.isConnected) {
+      this.#scene.dataset.for = ref.key
+      this.#scene.style.backgroundImage = 'url("' + url + '")'
+      this.#scroller.before(this.#scene)
+    }
   }
 
   #drop() { for (const cell of this.#cells.values()) cell.element.remove(); this.#cells.clear() }
   #soon() { if (!this.#pending) this.#pending = requestAnimationFrame(() => { this.#pending = 0; this.#draw() }) }
 
   #layout(source: TileSource): Grid {
-    const width = this.#scroller.clientWidth
+    const width = this.#scroller.clientWidth, view = this.#scroller.clientHeight
     if (source.layout === 'tracks') return { columns: 1, rows: source.total, total: source.total, tile: width - 32, art: TRACK_ROW - 6, row: TRACK_ROW, gap: 6, pad: 16, height: source.total * TRACK_ROW + 26 }
     // The front page fills the view with a few full-size pictures.
-    if (source.layout === 'home') return gridFor(source.total, width, { aim: width < 700 ? 300 : 430, shape: 'wide', caption: 0, gap: 16, pad: 16 })
+    if (source.layout === 'home') return tallGrid(gridFor(source.total, width, { aim: width < 700 ? 300 : 430, shape: 'wide', caption: 0, gap: 16, pad: 16 }), view)
     const small = width < 600
     // The strip of letters stands beside the tiles, not on them.
     const strip = source.letters.length > 3 ? 26 : 0
-    return gridFor(source.total, width - strip, { aim: small ? AIM[source.shape] * .62 : AIM[source.shape], shape: source.shape, caption: CAPTION, gap: small ? 10 : 16, pad: small ? 10 : 16, least: 2 })
+    return fillGrid(source.total, width - strip, view, 520, { aim: small ? AIM[source.shape] * .62 : AIM[source.shape], shape: source.shape, caption: CAPTION, gap: small ? 10 : 16, pad: small ? 10 : 16, least: 2 })
   }
 
   #draw() {
@@ -124,7 +138,7 @@ export class LibraryPage {
     const img = node('img', 'media-tile__thumb')
     img.alt = ''; img.decoding = 'async'
     img.addEventListener('load', () => holder.classList.add('has-picture'))
-    const fit = row.kind === 'model' || (row.kind === 'folder' && row.art?.art.source === 'model')
+    const fit = row.kind === 'model' || (row.kind === 'folder' && !!row.art && 'art' in row.art && row.art.art.source === 'model')
     if (fit) img.classList.add('is-whole')
     holder.append(img)
     const url = row.picture ?? this.#art.peek(row.art)

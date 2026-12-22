@@ -16,6 +16,23 @@ export function gridFor(total: number, width: number, options: { aim: number; sh
   const rows = Math.ceil(total / columns)
   return { columns, rows, total, tile, art, row, gap: options.gap, pad: options.pad, height: rows ? rows * row - options.gap + options.pad * 2 : 0 }
 }
+/** A front page with room to spare gives it to its pictures. */
+export function tallGrid(grid: Grid, view: number): Grid {
+  if (!grid.rows || grid.height >= view) return grid
+  const more = Math.max(0, Math.min((view - grid.height) / grid.rows, grid.tile * .85 - grid.art))
+  return { ...grid, art: grid.art + more, row: grid.row + more, height: grid.height + more * grid.rows }
+}
+/** A short shelf fills the view with larger tiles instead of leaving it empty. */
+export function fillGrid(total: number, width: number, view: number, tallest: number, options: Parameters<typeof gridFor>[2]): Grid {
+  let best = gridFor(total, width, options)
+  for (let columns = best.columns - 1; columns >= 1; columns--) {
+    const inner = width - options.pad * 2
+    const larger = gridFor(total, width, { ...options, aim: (inner - options.gap * (columns - 1)) / columns, least: 1 })
+    if (larger.height > view || larger.art > tallest) break
+    best = larger
+  }
+  return best
+}
 export function tileAt(grid: Grid, index: number) {
   return { x: grid.pad + index % grid.columns * (grid.tile + grid.gap), y: grid.pad + Math.floor(index / grid.columns) * grid.row }
 }

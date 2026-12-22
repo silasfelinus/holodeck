@@ -13,6 +13,16 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   (`packages/media-catalog/category.ts`) or set with `"category"` on its entry
   in `media-config.json`. A mature library is only ever under **Mature**, and
   that tile, its name and its picture do not exist until mature is switched on.
+- **Each category has its own full-page picture**, on its tile and behind its
+  gallery on the page and the tablet. Kind Robots draws them (requests in
+  Conductor's `projects/art-prompts.yaml`, `holodeck-library-<category>-…`) and
+  they stay on its media host, never in this repository. The room service
+  fetches `images/holodeck/library/<category>.webp` once, checks that it is a
+  picture, and answers `GET /media/categories/<category>/picture` only to
+  someone who has that category, so Mature's follows the mature switch. Until
+  one is drawn the tile shows a cover from inside the category. To change one,
+  draw it again under the same name; it is picked up within six hours or when
+  the room service restarts.
 - **Then large tiles in one long gallery.** The room service answers
   `GET /media/libraries/<id>/gallery` with ordered tiles, the length of the
   whole list and a strip of letters for a long one (60 or more). The page lays
@@ -283,6 +293,37 @@ folder in the personal video folder that it left alone. Without the flag
 nothing personal is configured, and nobody listed only in `--users` can see
 these. `kindrobots/private` is not configured. 3D files play as flat
 side-by-side video for now.
+
+### Jellyfin titles and artwork (opt-in)
+
+Owner direction 2026-12-21: "We also have Jellyfin if it offers api, that would
+allow us to access an index of all mature content". It does. Once, on the PC
+that runs the room service:
+
+```
+git pull; node tools/jellyfin-setup.mjs --media D:\holodeck-media; pm2 restart holodeck-room
+```
+
+The tool finds Jellyfin on the machine that has the shares, asks for an API key
+(Jellyfin: **Dashboard > API Keys > +**) without showing it, checks it, says how
+much of each library Jellyfin has, and writes `jellyfin.json` beside
+`media-config.json`. `--url` names another address; `--off` forgets it.
+
+- It is for the video libraries the catalog walks itself: the personal and
+  other mature shelves, music videos and added folders. Movies and Television
+  keep using Radarr and Sonarr.
+- The files on the share stay the list. Jellyfin adds a title, a year and a
+  picture to a file that is there, matched on the file's name and the folders
+  above it, because Jellyfin sees the share under a path of its own. Something
+  only Jellyfin has cannot be played here and is not named. Two entries that
+  fit a file equally well are both left out.
+- A shelf whose pictures are mostly posters is shown as posters.
+- Who may see a library, and the mature switch and PIN, are decided as before,
+  for the pictures too: they are proxied, and Jellyfin is never linked.
+- Read only: the room service lists items and reads pictures, nothing else
+  (`packages/media-catalog/jellyfin.ts`). The listing is refreshed every half
+  hour in the background. When Jellyfin is away, what was known stays; when it
+  was never set up, or its setting is broken, libraries keep their file names.
 
 ### Adult genre libraries
 
