@@ -168,6 +168,17 @@ function tailscale(args) {
   return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
 }
 
+/**
+ * Why this window may not control pm2, or '' when it may. pm2 answers on one
+ * Windows pipe that keeps the rights of the logon which started it: begun from
+ * an administrator window or over SSH, it refuses an ordinary window (EPERM).
+ */
+export function pm2Refusal(out) {
+  return /EPERM/.test(out) ? 'pm2 was started from an administrator window or an SSH session, so Windows does not let this window control it. ' +
+    'Nothing was built or restarted, and everything pm2 runs keeps running.\n' +
+    'Open PowerShell with Run as administrator and run this again. Do not use  pm2 kill : it stops every pm2 app together.' : ''
+}
+
 const MEDIA_CHECK = 'holodeck-media-check'
 
 /**
@@ -236,6 +247,9 @@ async function up(options) {
       'A sign-in cannot be saved over SSH, only at the PC itself; see the cmdkey notes in Conductor ops/home-server/README.md.')
   })
   console.log('Private media startup configuration validated')
+  // Asked before the build, which takes minutes and would be thrown away.
+  const refusal = pm2Refusal(run('pm2', ['pid', 'holodeck-room']).out)
+  if (refusal) throw new Error(refusal)
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
   const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
   const hosts = options['public-host'] ?? (Array.isArray(previous.publicHosts) ? publicHosts(previous.publicHosts) : [])
