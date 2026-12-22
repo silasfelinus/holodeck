@@ -13,7 +13,7 @@ import { waterLevel } from './heroNightLayout.ts'
 type Vec3 = [number, number, number]
 type Ctx = CanvasRenderingContext2D
 export type SetId = 'hall' | 'jungle' | 'marsh' | 'village' | 'perimeter'
-export const SETS: Record<NamPlace, SetId> = { hall: 'hall', finale: 'hall', quiet: 'jungle', treeline: 'jungle', marsh: 'marsh', village: 'village', dark: 'perimeter' }
+export const SETS: Record<NamPlace, SetId> = { hall: 'hall', wing: 'hall', bare: 'hall', finale: 'hall', quiet: 'jungle', treeline: 'jungle', marsh: 'marsh', village: 'village', dark: 'perimeter' }
 /** Only hands, tools and the night itself are drawn while it lasts. */
 export const NIGHT_LAYER = 0x40000000
 
@@ -236,6 +236,8 @@ type Place = { root: TransformNode; tone: StandardMaterial; sky: StandardMateria
 type Look = { base: Vec3; fire: Vec3; sky: number }
 const LOOKS: Record<NamPlace, Look> = {
   hall: { base: [1, 0.97, 0.92], fire: [0.1, 0.06, 0.02], sky: 1 },
+  wing: { base: [0.9, 0.78, 0.66], fire: [0.1, 0.06, 0.02], sky: 0.8 },
+  bare: { base: [0.94, 0.9, 0.86], fire: [0.1, 0.06, 0.02], sky: 0.7 },
   finale: { base: [1.05, 0.74, 0.5], fire: [1.1, 0.6, 0.2], sky: 1 },
   quiet: { base: [0.5, 0.66, 0.86], fire: [0.1, 0.1, 0.1], sky: 0.62 },
   treeline: { base: [1.15, 0.72, 0.42], fire: [1.3, 0.75, 0.34], sky: 1.1 },
@@ -258,11 +260,12 @@ export class NightWorld {
   private flame: { sheet: FireSheet; texture: Texture } | null = null
   private blastSheet: { sheet: FireSheet; texture: Texture } | null = null
   private blasts: SpriteManager | null = null
-  private readonly puffs: { sprite: Sprite; age: number }[] = []
+  private readonly puffs: { sprite: Sprite; age: number; faint: number }[] = []
   private nextPuff = 0
   private seen: NamPlace | null = null
   private flash = 0
   private readonly tone = new Color3()
+  private bulbs: StandardMaterial | null = null
   /** How high the eyes were as the night began. */
   standing = 1.6
 
@@ -347,7 +350,7 @@ export class NightWorld {
     for (let i = 0; i < BLASTS * 3; i++) {
       const sprite = new Sprite('blast', this.blasts)
       sprite.isVisible = false
-      this.puffs.push({ sprite, age: 9 })
+      this.puffs.push({ sprite, age: 9, faint: 1 })
     }
     for (const [i, building] of [this.jungle(), this.marsh(), this.village(), this.perimeter(), this.hall()].entries()) for (const _ of building) yield 0.5 + i * 0.1
   }
@@ -589,7 +592,7 @@ export class NightWorld {
     for (const r of [4, 8]) for (let i = 0; i < r * 4; i++) { const a = i / (r * 4) * Math.PI * 2; lamps.ball([0.08, 0.08, 0.08], [Math.sin(a) * r * 0.86, 14.6 - r * 0.16, 7 + Math.cos(a) * r], [1, 0.9, 0.66], 0, 6, 4) }
     for (let i = -6; i <= 6; i++) lamps.ball([0.06, 0.07, 0.06], [i * 0.6, 0.05, 2.24], [1, 0.82, 0.5], 0, 6, 4)
     const bulbs = lamps.mesh('hero-night-lamps', this.scene, root)
-    bulbs.material = this.unlit('lamps')
+    bulbs.material = this.bulbs = this.unlit('lamps')
     yield
     // For the last act the jungle has come in and sat down.
     const grown = new Sculpture({ key: [1.2, 0.85, 0.55], from: unit([0.1, 0.5, -0.7]), sky: [0.34, 0.3, 0.24], fog: [0.09, 0.03, 0.02], thick: 0.014 })
@@ -608,15 +611,16 @@ export class NightWorld {
     this.seen = place
     const id = SETS[place]
     this.flash = 0
+    const burning = place === 'finale' || (id !== 'hall' && place !== 'quiet')
     for (const [key, one] of this.places) {
       one.root.setEnabled(key === id)
       for (const { sprite, home } of one.flames) {
-        sprite.isVisible = key === id && place !== 'quiet' && place !== 'hall'
+        sprite.isVisible = key === id && burning
       }
       if (key === id) one.look = LOOKS[place]
     }
     for (const mesh of this.wild) mesh.setEnabled(place === 'finale')
-    for (const mesh of this.glowMeshes) mesh.isVisible = place !== 'quiet' && place !== 'hall'
+    for (const mesh of this.glowMeshes) mesh.isVisible = burning
     this.rain.setEnabled(place === 'marsh' || place === 'dark' || place === 'treeline')
     this.water.setEnabled(place === 'marsh')
     this.water.position.y = waterLevel(this.standing)
@@ -626,8 +630,8 @@ export class NightWorld {
     const matrix = this.root.computeWorldMatrix(true)
     for (const { flames } of this.places.values()) for (const { sprite, home } of flames) Vector3.TransformCoordinatesFromFloatsToRef(...home, matrix, sprite.position)
   }
-  /** Something lands, far enough off. Its sound is the show's. */
-  blast(side: number, near: number) {
+  /** Something lands, far enough off. Its sound is the show's. A `glow` has no hard light in it. */
+  blast(side: number, near: number, glow = false) {
     if (!this.blasts || !this.seen) return
     const inside = SETS[this.seen] === 'hall', away = inside ? 15 - near * 4 : 21 - near * 9
     const x = side * (inside ? 7.5 : 8.5), y = inside ? 3.4 + near * 2.6 : 0.2, size = (inside ? 4 : 5) + near * 4.5
@@ -637,8 +641,9 @@ export class NightWorld {
       puff.sprite.width = puff.sprite.height = size * (i ? 0.7 : 1)
       puff.sprite.invertU = i % 2 === 1
       puff.age = -i * 0.06
+      puff.faint = glow ? 0.45 : 1
     }
-    this.flash = Math.max(this.flash, 0.35 + near * 0.8)
+    this.flash = Math.max(this.flash, (0.35 + near * 0.8) * (glow ? 0.2 : 1))
   }
   /** Muzzle light: his own, at nobody. */
   spark(strength: number) { this.flash = Math.max(this.flash, strength) }
@@ -653,6 +658,7 @@ export class NightWorld {
     const calm = 0.78 + 0.3 * frame.energy + frame.breath * 0.12
     this.tone.copyFromFloats(...([0, 1, 2].map(i => (base[i]! * calm * flick + fire[i]! * lit) * frame.dim) as Vec3))
     place.tone.emissiveColor.copyFrom(this.tone)
+    this.bulbs?.emissiveColor.copyFromFloats(frame.dim, frame.dim, frame.dim)
     ;(place.sky.emissiveTexture as Texture).level = sky * (0.75 + 0.35 * frame.energy + lit * 0.7) * frame.dim
     for (const mesh of this.glowMeshes) if (mesh.isVisible) mesh.visibility = (0.55 + 0.25 * frame.energy + lit * 0.3) * flick * frame.dim
     for (const { sprite } of place.flames) sprite.color.a = frame.dim
@@ -663,7 +669,7 @@ export class NightWorld {
       puff.sprite.isVisible = t >= 0 && t < 1
       if (!puff.sprite.isVisible) continue
       puff.sprite.cellIndex = Math.min(sheet.frames - 1, Math.floor(t ** 0.8 * sheet.frames))
-      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * frame.dim * (frame.soft ? 0.7 : 1)
+      puff.sprite.color.a = Math.min(1, (1 - t) * 2.5) * puff.faint * frame.dim * (frame.soft ? 0.7 : 1)
     }
     if (this.rain.isEnabled(false)) this.rain.position.y = -((clock * 8.5) % 7)
     if (this.water.isEnabled(false)) {

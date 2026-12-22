@@ -161,7 +161,8 @@ Herman, a Vietnam veteran, plays the triangle at Carnegie Hall for the first
 time, and part of him is still in 1968. Choose **Nam Edition** on the desk with
 the triangle in hand and raise the curtain. The room goes away: hands, desk and
 tablet stay, and the hall, a dark jungle, a marsh, a burning village and the
-edge of the light stand around you in turn, for about seven minutes. There are
+edge of the light stand around you in turn, for about ten minutes, from backstage
+to one light left on in the empty hall. There are
 no people in any of them, nobody is hurt, and nothing ends the night early.
 
 - **Triangle**: its sides fly in out of the distance; strike each as it lands.
@@ -174,13 +175,19 @@ no people in any of them, nobody is hurt, and nothing ends the night early.
 - **Breath**: both hands up once the meter is past half.
 - **Sully**, a voice in the dark who needs you to stop tinging, speaks in the
   headset browser's own on-device voice where there is one, and always in
-  captions.
+  captions. Herman and the announcer have captions only for now.
+- **Between the acts** both hands up moves on, once you have seen that part
+  before; in the last scene it does so after the first line.
 - **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
 - On a flat screen: J K L strike, A S D lean and duck, Enter breathes.
 
 `packages/hero/nam/` is the shared half: the music as note data (Tchaikovsky,
 Grieg, Wagner, the Dies irae; all public domain), the sounds, the fire (a small
 fluid simulation run once on the device), the script and the rules.
+`show.ts` plays the running order in `scenes.ts` and hangs every place, shell,
+light and line on the named moments in `landmarks.ts`; a recording only has to
+say when each of them comes. `flashes.ts` turns what would be a fourth flash in
+any one second into a glow.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
 `heroNightLayout.ts` holds the body rules. Nothing is downloaded.
