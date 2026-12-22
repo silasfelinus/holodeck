@@ -29,6 +29,8 @@ export class GalleryEnvironmentView {
   #materials: StandardMaterial[] = []
   #textures: DynamicTexture[] = []
   #seconds = 0
+  #on = false
+  #outside = true
   #due = 0
 
   constructor(scene: Scene, canvas: HTMLCanvasElement, parent: TransformNode) {
@@ -68,7 +70,7 @@ export class GalleryEnvironmentView {
     dome.setEnabled(false)
     panorama.onGeneratedObservable.addOnce(() => {
       if (this.#panorama !== panorama) return
-      dome.setEnabled(this.#root.isEnabled())
+      dome.setEnabled(this.#on)
       this.#canvas.dataset.galleryPanorama = 'ready'
     })
     this.#dome = dome; this.#panorama = panorama
@@ -147,8 +149,16 @@ export class GalleryEnvironmentView {
     this.#pose()
   }
 
+  /** Where the props stand round, and whether they can be seen from there; the panorama always follows the visitor. */
+  stand(centre: readonly [number, number, number], props: boolean) {
+    this.#root.position.copyFromFloats(centre[0], centre[1], centre[2])
+    this.#outside = props
+    this.#root.setEnabled(this.#on && props)
+  }
+
   setEnabled(on: boolean) {
-    this.#root.setEnabled(on)
+    this.#on = on
+    this.#root.setEnabled(on && this.#outside)
     this.#dome?.setEnabled(on && this.#canvas.dataset.galleryPanorama === 'ready')
   }
 

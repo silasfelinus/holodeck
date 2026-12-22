@@ -48,7 +48,7 @@ function toScreen(from: Vec3, p: SurfacePose) {
 }
 
 test('a wall saved before the Dreamscape opens exactly as it was', () => {
-  const { dreamscape: _d, effects: _e, floors: _f, ...rest } = defaultGalleryConfig()
+  const { dreamscape: _d, effects: _e, floors: _f, museum: _m, ...rest } = defaultGalleryConfig()
   const upgraded = parseGalleryConfig({ ...rest, version: 1 })
   assert.deepEqual(upgraded, defaultGalleryConfig())
   assert.equal(upgraded.layout, 'wall-of-wonders')
@@ -68,7 +68,7 @@ test('floors: hidden in the Dreamscape and in space until chosen, kept per layou
   assert.equal(floorShown(withFloor(around(wall, 'cosmic-void'), true)), true)
   assert.deepEqual(withFloor(bare, true), wall, 'back to the default is no change to a saved setup')
   // A setup saved before floors had a switch.
-  const { floors: _f, ...before } = dream({ arrangement: 'ring', distance: 9 })
+  const { floors: _f, museum: _m, ...before } = dream({ arrangement: 'ring', distance: 9 })
   const opened = parseGalleryConfig({ ...before, version: 2 })
   assert.deepEqual(opened, dream({ arrangement: 'ring', distance: 9 }))
   assert.equal(floorShown(opened), false)

@@ -36,9 +36,9 @@ export function aspectRatio(aspect: Aspect) {
   const [w, h] = aspect.split(':').map(Number) as [number, number]
   return w / h
 }
-export const GALLERY_LAYOUTS = ['wall-of-wonders', 'floating-dreamscape'] as const
+export const GALLERY_LAYOUTS = ['wall-of-wonders', 'infinite-museum', 'floating-dreamscape'] as const
 export type GalleryLayout = typeof GALLERY_LAYOUTS[number]
-export const LAYOUT_LABELS: Record<GalleryLayout, string> = { 'wall-of-wonders': 'Wall of Wonders', 'floating-dreamscape': 'Floating Dreamscape' }
+export const LAYOUT_LABELS: Record<GalleryLayout, string> = { 'wall-of-wonders': 'Wall of Wonders', 'infinite-museum': 'Infinite Museum', 'floating-dreamscape': 'Floating Dreamscape' }
 /** 'void' is Phase 1's plain dark room under the visitor's own sky; the others are drawn by galleryEnvironment.ts. */
 export const GALLERY_ENVIRONMENTS = ['void', 'cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const
 export type GalleryEnvironment = typeof GALLERY_ENVIRONMENTS[number]
@@ -72,15 +72,22 @@ export type WallSettings = { rows: number; columns: number; cell: number; spacin
  * default, and nothing ever moves the visitor by itself.
  */
 export type DreamscapeSettings = { arrangement: Arrangement; distance: number; scale: number; density: number; flight: boolean }
+/**
+ * Infinite Museum. storeys: floors in every hall. rooms: how many lie between
+ * one hall and the next. scale: size of every picture. plan: which museum it is;
+ * another number is another building, with other rooms and exhibitions.
+ */
+export type MuseumSettings = { storeys: number; rooms: number; scale: number; plan: number }
 export type ScreenOverride = { screen: string; scale: number; offset: [number, number, number]; aspect: Aspect | null }
 export type GalleryConfig = {
-  /** 2 added the Floating Dreamscape and effects, 3 the floors; older configurations are upgraded as they are read. */
-  version: 3
+  /** 2 added the Floating Dreamscape and effects, 3 the floors, 4 the Infinite Museum; older configurations are upgraded as they are read. */
+  version: 4
   layout: GalleryLayout
   environment: GalleryEnvironment
   tiers: Record<GalleryTier, { count: number; aspect: Aspect }>
   wall: WallSettings
   dreamscape: DreamscapeSettings
+  museum: MuseumSettings
   /** Whether each layout shows its floor: null until someone chooses, which leaves it to floorDefault. */
   floors: Record<GalleryLayout, boolean | null>
   /** The environment's own moving things (jellyfish, birds, bubbles); never the visitor. */
@@ -99,12 +106,18 @@ export const DEFAULT_WALL: WallSettings = { rows: 8, columns: 20, cell: 1.5, spa
 export const DREAMSCAPE_LIMITS = { distance: [4, 18], scale: [0.4, 2], density: [0, 1] } as const
 export const DEFAULT_DREAMSCAPE: DreamscapeSettings = { arrangement: 'sphere', distance: 7, scale: 1, density: 0.5, flight: false }
 
+export const MUSEUM_LIMITS = { storeys: [2, 4], rooms: [2, 5], scale: [0.6, 1.2], plan: [1, 9999] } as const satisfies Record<keyof MuseumSettings, readonly [number, number]>
+export const DEFAULT_MUSEUM: MuseumSettings = { storeys: 3, rooms: 3, scale: 1, plan: 1 }
+
 /** Nobody has chosen yet: every layout follows floorDefault. */
-export const DEFAULT_FLOORS: Record<GalleryLayout, boolean | null> = { 'wall-of-wonders': null, 'floating-dreamscape': null }
-/** Owner direction 2026-12-21: every floor can be hidden, and floating through space starts without one, whichever layout space is behind. */
-export function floorDefault(layout: GalleryLayout, environment: GalleryEnvironment) { return layout !== 'floating-dreamscape' && environment !== 'cosmic-void' }
+export const DEFAULT_FLOORS: Record<GalleryLayout, boolean | null> = { 'wall-of-wonders': null, 'infinite-museum': null, 'floating-dreamscape': null }
+/**
+ * Owner direction 2026-12-21: every floor can be hidden, and floating through space starts without one, whichever layout space is behind.
+ * The museum is a building to climb about in, so its floors start on; hidden, they are clear glass that still carries you.
+ */
+export function floorDefault(layout: GalleryLayout, environment: GalleryEnvironment) { return layout === 'infinite-museum' || (layout !== 'floating-dreamscape' && environment !== 'cosmic-void') }
 export function floorShown(config: Pick<GalleryConfig, 'layout' | 'environment' | 'floors'>) { return config.floors[config.layout] ?? floorDefault(config.layout, config.environment) }
-/** Show or hide the floor of the layout in use; the other layout keeps its own choice. Choosing the default again goes back to following it. */
+/** Show or hide the floor of the layout in use; the other layouts keep their own choice. Choosing the default again goes back to following it. */
 export function withFloor(config: GalleryConfig, shown: boolean): GalleryConfig {
   return parseGalleryConfig({ ...structuredClone(config), floors: { ...config.floors, [config.layout]: shown === floorDefault(config.layout, config.environment) ? null : shown } })
 }
@@ -199,14 +212,21 @@ function groups(value: unknown): GalleryGroup[] {
 
 const V1_KEYS = ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance']
 const V2_KEYS = [...V1_KEYS, 'dreamscape', 'effects']
+const V3_KEYS = [...V2_KEYS, 'floors']
+/** Until version 3 there were two layouts to keep a floor choice for. */
+const V3_FLOORS = ['wall-of-wonders', 'floating-dreamscape'] as const
+function upgradeFloors(row: Record<string, unknown>) { return { ...row, floors: { ...DEFAULT_FLOORS, ...exact(row.floors, V3_FLOORS, 'floors') } } }
 export function parseGalleryConfig(value: unknown): GalleryConfig {
-  // Walls saved before the Floating Dreamscape (version 1) or before floors could be hidden (version 2) still open.
+  // Walls saved before the Floating Dreamscape (version 1), before floors could be hidden (2) or before the Infinite Museum (3) still open.
   const saved = (value as { version?: unknown } | null)?.version
-  const row: Record<string, unknown> = saved === 1 ? { ...exact(value, V1_KEYS, 'gallery config'), version: 3, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true, floors: { ...DEFAULT_FLOORS } }
+  const later = { version: 4, museum: { ...DEFAULT_MUSEUM } }
+  const row: Record<string, unknown> = saved === 1 ? { ...exact(value, V1_KEYS, 'gallery config'), ...later, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true, floors: { ...DEFAULT_FLOORS } }
     // Version 2 had no say over the floor, so each layout follows its default.
-    : saved === 2 ? { ...exact(value, V2_KEYS, 'gallery config'), version: 3, floors: { ...DEFAULT_FLOORS } }
-    : exact(value, [...V2_KEYS, 'floors'], 'gallery config')
-  if (row.version !== 3) throw Error('Unsupported gallery config version')
+    : saved === 2 ? { ...exact(value, V2_KEYS, 'gallery config'), ...later, floors: { ...DEFAULT_FLOORS } }
+    : saved === 3 ? upgradeFloors({ ...exact(value, V3_KEYS, 'gallery config'), ...later })
+    : exact(value, [...V3_KEYS, 'museum'], 'gallery config')
+  if (row.version !== 4) throw Error('Unsupported gallery config version')
+  if (typeof saved === 'number' && saved < 4 && row.layout === 'infinite-museum') throw Error('Invalid layout')
   const tierRow = exact(row.tiers, GALLERY_TIERS, 'tiers')
   const tiers = Object.fromEntries(GALLERY_TIERS.map(tier => {
     const t = exact(tierRow[tier], ['count', 'aspect'], 'tier')
@@ -226,6 +246,11 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     arrangement: oneOf(d.arrangement, ARRANGEMENTS, 'arrangement'), distance: real(d.distance, ...DREAMSCAPE_LIMITS.distance, 'dreamscape distance'),
     scale: real(d.scale, ...DREAMSCAPE_LIMITS.scale, 'dreamscape scale'), density: real(d.density, ...DREAMSCAPE_LIMITS.density, 'dreamscape density'),
     flight: bool(d.flight, 'flight'),
+  }
+  const m = exact(row.museum, Object.keys(MUSEUM_LIMITS), 'museum')
+  const museum: MuseumSettings = {
+    storeys: integer(m.storeys, ...MUSEUM_LIMITS.storeys, 'museum floors'), rooms: integer(m.rooms, ...MUSEUM_LIMITS.rooms, 'museum rooms'),
+    scale: real(m.scale, ...MUSEUM_LIMITS.scale, 'museum picture size'), plan: integer(m.plan, ...MUSEUM_LIMITS.plan, 'museum plan'),
   }
   const f = exact(row.floors, GALLERY_LAYOUTS, 'floors')
   const floors = Object.fromEntries(GALLERY_LAYOUTS.map(l => [l, f[l] === null ? null : bool(f[l], 'floor')])) as GalleryConfig['floors']
@@ -247,8 +272,8 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
   const audio = exact(row.audio, ['focus'], 'audio')
   const perf = exact(row.performance, ['profile', 'maxVideos'], 'performance')
   return {
-    version: 3, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
-    tiers, wall, dreamscape, floors, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
+    version: 4, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
+    tiers, wall, dreamscape, museum, floors, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
     performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') },
   }
 }
@@ -257,18 +282,22 @@ const quiet: GalleryAudio = { muted: true, volume: 0.8 }
 /** The owner's default fleet: 1 giant, 3 midsize, 12 small, 20 auxiliary, test patterns until folders are chosen. */
 export function defaultGalleryConfig(profile: PerformanceProfile = 'desktop'): GalleryConfig {
   return {
-    version: 3, layout: 'wall-of-wonders', environment: 'void',
+    version: 4, layout: 'wall-of-wonders', environment: 'void',
     tiers: Object.fromEntries(GALLERY_TIERS.map(t => [t, { count: TIER_SPEC[t].defaultCount, aspect: '16:9' }])) as GalleryConfig['tiers'],
-    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, floors: { ...DEFAULT_FLOORS }, effects: true,
+    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, museum: { ...DEFAULT_MUSEUM }, floors: { ...DEFAULT_FLOORS }, effects: true,
     groups: GALLERY_TIERS.map(tier => ({ id: tier, name: TIER_SPEC[tier].label + ' screens', members: ['tier:' + tier], program: { kind: 'pattern' }, audio: { ...quiet }, synchronized: false })),
     overrides: [], audio: { focus: true },
     performance: { profile, maxVideos: PERFORMANCE_PROFILES[profile].maxVideos },
   }
 }
 
-/** Switch layout, keeping screens, programs and sound. The Dreamscape floats in its surroundings, so it never opens in the plain dark room. */
+/**
+ * Switch layout, keeping screens, programs and sound. The Dreamscape floats in its surroundings, so it never opens in the plain dark room;
+ * the museum's halls have glass roofs, so it opens under a daylight sky.
+ */
 export function withLayout(config: GalleryConfig, layout: GalleryLayout): GalleryConfig {
-  const environment = layout === 'floating-dreamscape' && config.environment === 'void' ? 'cosmic-void' : config.environment
+  const environment = config.environment !== 'void' ? config.environment : layout === 'floating-dreamscape' ? 'cosmic-void'
+    : layout === 'infinite-museum' && config.layout !== layout ? 'cloud-kingdom' : 'void'
   return parseGalleryConfig({ ...structuredClone(config), layout, environment })
 }
 

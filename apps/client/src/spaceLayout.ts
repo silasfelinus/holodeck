@@ -86,7 +86,11 @@ export function bandStagePoint(local: Vec3): Vec3 {
  * Gallery-local x is to the right of a visitor facing the wall, z toward the
  * wall (north), y up; the viewing spot is the local origin.
  */
-export const GALLERY_SPACE = { origin: [-220, 0, HUB.center[2]] as Vec3, radius: 36, floorRadius: 30 }
+export const GALLERY_SPACE = {
+  origin: [-220, 0, HUB.center[2]] as Vec3, radius: 36, floorRadius: 30,
+  /** The Infinite Museum goes on to the west, north and south for ever, so everything beyond this far east of the origin is the gallery's. */
+  east: 110,
+}
 export function galleryPoint(local: Vec3): Vec3 {
   return [round(GALLERY_SPACE.origin[0] + local[0]), round(local[1]), round(GALLERY_SPACE.origin[2] + local[2])]
 }
@@ -104,7 +108,7 @@ const within = (b: WingBounds, x: number, z: number) =>
  */
 export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
-  if (Math.hypot(x - GALLERY_SPACE.origin[0], z - GALLERY_SPACE.origin[2]) < GALLERY_SPACE.radius) return 'infinite-gallery'
+  if (x < GALLERY_SPACE.origin[0] + GALLERY_SPACE.east) return 'infinite-gallery'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
   if (z < BAND_WING.maxZ && within(BAND_WING, x, z)) return 'band-stage'

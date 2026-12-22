@@ -693,6 +693,7 @@ export async function start(onFirstFrame: () => void) {
     },
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
     screen: id => { if (immersive) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
+    eyes: () => eyeHeight(),
   })
   floors.push(galleryRoom.floor)
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive) galleryRoom.hold(camera.position, false) })
@@ -1563,6 +1564,8 @@ export async function start(onFirstFrame: () => void) {
         const step = walkStep({ x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }, [heading.x, heading.z],
           WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000)
         if (!step.x && !step.z) return
+        // The Infinite Museum knows its own floors, ramps, stairs and walls.
+        if (zone === 'infinite-gallery' && galleryRoom.inMuseum) { galleryRoom.stroll(head.position, step); return }
         // The same position write a teleport makes, a little every frame; height is the headset's own.
         const move = slideStep(step, (dx, dz) => walkBlocked(head.position, dx, dz))
         head.position.x += move.x

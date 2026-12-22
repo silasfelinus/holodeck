@@ -11,6 +11,7 @@ import { buildNexusPortLayouts } from '../../../packages/scene-protocol/nexus-po
 import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
 import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint, galleryPoint } from '../src/spaceLayout.ts'
 import { BOARD, BOARD_BUTTONS } from '../src/galleryBoardLayout.ts'
+import { STOREY } from '../../../packages/gallery-core/museum.ts'
 import { DREAM_BOARD, DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -567,6 +568,22 @@ try {
   await page.locator('#gallery-arrangement').selectOption('spiral')
   await galleryBecomes('galleryArrangement', 'spiral')
   assert.equal(await gallery('unplaced'), '0')
+  // The Infinite Museum: the whole fleet hangs in the first hall and the room behind the nearest door. Next room opens
+  // another place with its own pictures up, the next floor is a storey higher, and the keys walk its floors.
+  await page.locator('#gallery-layout').selectOption('infinite-museum')
+  await galleryBecomes('galleryPlace', 'h0,0')
+  assert.equal(await gallery('floor'), 'on')
+  await galleryBecomes('galleryPlaced', '14')
+  await page.locator('#gallery-next-floor').click()
+  await galleryBecomes('galleryStorey', '2')
+  await page.locator('#gallery-next-room').click()
+  await page.waitForFunction(() => { const d = document.querySelector('#world').dataset; return d.galleryPlace !== 'h0,0' && d.galleryStorey === '2' && d.galleryVisited === '2' }, undefined, { timeout: 30000 })
+  const strollFrom = await gallery('feet')
+  await canvas.focus()
+  await page.keyboard.down('s')
+  await page.waitForFunction(from => { const [x, y, z] = document.querySelector('#world').dataset.galleryFeet.split(',').map(Number), [fx, fy, fz] = from.split(',').map(Number); return Math.hypot(x - fx, z - fz) > 0.3 && Math.abs(y - fy) < 0.01 }, strollFrom, { timeout: 15000 }).finally(() => page.keyboard.up('s'))
+  await page.locator('#gallery-layout').selectOption('floating-dreamscape')
+  await galleryBecomes('galleryArrangement', 'spiral')
   await page.locator('#gallery-panel > summary').click()
   const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
   await canvas.click({ position: { x: lightX, y: lightY } })
@@ -2283,10 +2300,19 @@ try {
   assert.equal(await quest3World.getAttribute('data-gallery-floor'), 'off')
   await quest3Height(eyes)
   assert.equal(await walked('left'), true, 'a hidden floor still carries a walking visitor')
+  // The Infinite Museum: up a floor and through a door without walking, then the stick walks that floor at the same height.
+  await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'infinite-museum'; select.dispatchEvent(new Event('change')) })
+  await quest3Becomes('galleryPlace', 'h0,0')
+  await quest3Click('#gallery-next-floor')
+  await quest3Height(eyes + STOREY)
+  await quest3Click('#gallery-next-room')
+  await quest3Becomes('galleryVisited', '2')
+  assert.equal(await walked('left'), true, 'the stick walks the museum')
+  await quest3Height(eyes + STOREY)
   await quest3Click('#gallery-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
-  console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, walks a hidden floor, and lands back on the hub floor')
+  console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, walks a hidden floor and the upper floor of the Infinite Museum, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())
   assert.equal(await quest3World.getAttribute('data-xr-walk'), 'right/normal')
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'left')

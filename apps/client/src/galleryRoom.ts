@@ -1,18 +1,21 @@
 // The Infinite Gallery (t-032): the programmable screen engine shown as the
-// Wall of Wonders or the Floating Dreamscape. One plane per screen, each with its own still
+// Wall of Wonders, the Infinite Museum or the Floating Dreamscape. One plane per screen, each with its own still
 // texture sized to its tier; live videos draw into one shared texture per
 // decoder, so a synchronized group of twelve screens costs one decoder and one
 // upload. Screens over the video budget keep a still and say why. Everything
 // shown comes through GalleryMedia's authorized catalog reads; nothing is
 // sent to the room or other visitors (private viewing only in Phase 1).
-import { Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
-import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, LAYOUT_LABELS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
+import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
 import { followGroup, openedHere, ownGroup, sameSetup, withOwnProgram } from '../../../packages/gallery-core/editing.ts'
 import { DREAM_BOARD, DREAM_EYE, DREAM_PORTAL, PERCH_RADIUS, clampFlight, clampPerch, floatingDreamscape, flyStep } from '../../../packages/gallery-core/dreamscape.ts'
 import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
+import { BODY, WAY_IN } from '../../../packages/gallery-core/museum.ts'
+import type { Spot } from '../../../packages/gallery-core/museum.ts'
+import { museumSizes } from '../../../packages/gallery-core/museumHang.ts'
 import { ENVIRONMENTS } from '../../../packages/gallery-core/environments.ts'
 import { planDecoders } from '../../../packages/gallery-core/budget.ts'
 import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
@@ -23,6 +26,8 @@ import { GalleryDenied, GalleryMedia, VideoDecoderSlot } from './galleryMedia'
 import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
+import { MuseumView } from './galleryMuseum'
+import type { MuseumChange } from './galleryMuseum'
 import { GALLERY_ARRIVAL, GALLERY_SPACE, galleryPoint } from './spaceLayout'
 import { pagePoint } from './posterWall'
 
@@ -33,6 +38,10 @@ const VIDEO_FPS: Record<GalleryTier, number> = { giant: 30, midsize: 24, small: 
 const STORE_KEY = 'holodeck:gallery-config'
 /** Which saved setup the wall came from, so it can be saved again under its own name next time. */
 const SETUP_KEY = 'holodeck:gallery-setup'
+/** Museum: the way in, the lectern and the arch home, from the middle of a hall. */
+const MUSEUM_ARRIVAL: Vec3 = [WAY_IN, 0, -10.2]
+const MUSEUM_BOARD: Vec3 = [WAY_IN, 1.14, -7.5]
+const MUSEUM_PORTAL: Vec3 = [WAY_IN, 1.5, -11.6]
 const MAX_IMAGE_LOADS = 4
 const POOL_REFRESH = 120_000
 
@@ -67,12 +76,19 @@ export type GalleryTravel = {
   look(): void
   /** Someone clicked or pointed at a screen: open its controls. */
   screen(id: string): void
+  /** How high a headset's eyes are above the floor it stands on. */
+  eyes(): number
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
 function containRect(w: number, h: number, W: number, H: number) {
   const s = Math.min(W / w, H / h)
   return { x: (W - w * s) / 2, y: (H - h * s) / 2, width: w * s, height: h * s }
+}
+
+function setPose(mesh: Mesh, pose: SurfacePose) {
+  mesh.position.copyFromFloats(...pose.position)
+  mesh.rotation.set(-pose.pitch, pose.yaw, 0)
 }
 
 export class GalleryRoom {
@@ -97,6 +113,13 @@ export class GalleryRoom {
   #views = new Map<string, View>()
   #built = false
   #frames?: Mesh
+  #museum?: MuseumView
+  /** Museum: the visitor's feet, gallery-local. On the flat page this is where they stand; in a headset, where the head last was. */
+  #at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
+  /** Museum: the hall the lectern and the way home stand in. */
+  #hall: Vec3 = [0, 0, 0]
+  /** Museum: screens that can be seen, in the visitor's place or through an open door. */
+  #seen: ReadonlySet<string> = new Set()
   #decoders = new Map<string, Decoder>()
   #live = new Set<string>()
   #plannedAt = -Infinity
@@ -243,10 +266,14 @@ export class GalleryRoom {
   #changed() { for (const l of this.#listeners) l() }
 
   get dreaming() { return this.#config.layout === 'floating-dreamscape' }
+  get inMuseum() { return this.#config.layout === 'infinite-museum' }
+  /** The floor and room the visitor is in, in words; nothing outside the museum. */
+  get whereabouts() { return this.inMuseum && this.#museum?.plan ? this.#museum.plan.whereabouts(this.#museum.place, this.#at.feet) : '' }
   /** How the thumbstick moves a visitor here: walk the floor, fly, or stay put and teleport between the rings of light. */
   get movement(): 'walk' | 'fly' | 'still' { return !this.dreaming ? 'walk' : this.#config.dreamscape.flight ? 'fly' : 'still' }
   /** Where a visitor arrives. */
   arrival(): { position: Vec3; target: Vec3; floor: number } {
+    if (this.inMuseum) { const [x, y, z] = MUSEUM_ARRIVAL; return { position: galleryPoint([x, y + BODY.eye, z]), target: galleryPoint([2.4, 4.6, 8]), floor: 0 } }
     if (!this.dreaming) return { ...GALLERY_ARRIVAL, floor: 0 }
     const { distance } = this.#config.dreamscape
     return { position: galleryPoint([0, DREAM_EYE, 0]), target: galleryPoint([0, DREAM_EYE + distance * 0.07, distance]), floor: 0 }
@@ -260,14 +287,36 @@ export class GalleryRoom {
     this.#travel.stand(galleryPoint([x, y + DREAM_EYE, z]), galleryPoint(perch.target), y)
     this.#showPerches()
   }
+  /** Museum: be set down somewhere, a room not seen yet or the next floor. */
+  #stand(spot: Spot | undefined) {
+    if (!spot || !this.#inside) return
+    const [x, y, z] = spot.position
+    this.#at = { x, z, feet: y }
+    this.#travel.stand(galleryPoint([x, y + BODY.eye, z]), galleryPoint(spot.target), y)
+    this.#showPerches()
+    this.#changed()
+  }
+  nextRoom() { if (this.inMuseum) this.#stand(this.#museum?.nextRoom(this.#at.feet)) }
+  nextFloor() { if (this.inMuseum) this.#stand(this.#museum?.nextFloor(this.#at.feet)) }
+  /** The floor nextFloor() leads to, counted from 1; 0 outside the museum. */
+  get floorAbove() { return this.inMuseum && this.#museum?.plan ? this.#museum.nextLevel(this.#at.feet) + 1 : 0 }
+  /** Another building: other rooms, other names, other walls. */
+  newMuseum() {
+    const next = structuredClone(this.#config)
+    next.museum.plan = next.museum.plan % MUSEUM_LIMITS.plan[1] + 1
+    this.setConfig(next)
+  }
   nextPerch() { if (this.#perches.length) this.goPerch((this.#perch + 1) % this.#perches.length) }
 
   /** Apply a new configuration; the screens are placed again only when their shape changed. */
   setConfig(next: GalleryConfig) {
     const config = parseGalleryConfig(structuredClone(next))
-    const shape = (c: GalleryConfig) => JSON.stringify([c.tiers, c.layout === 'floating-dreamscape' ? { ...c.dreamscape, flight: false } : c.wall, c.overrides, c.layout, c.groups.map(g => g.members)])
+    const shape = (c: GalleryConfig) => JSON.stringify([c.tiers, c.layout === 'floating-dreamscape' ? { ...c.dreamscape, flight: false } : c.layout === 'infinite-museum' ? c.museum : c.wall, c.overrides, c.layout, c.groups.map(g => g.members)])
     const before = this.#config
     const rebuild = shape(config) !== shape(before)
+    const building = (c: GalleryConfig) => c.layout + JSON.stringify([c.museum.plan, c.museum.storeys, c.museum.rooms])
+    const moved = config.layout === 'infinite-museum' && building(config) !== building(before)
+    if (moved) this.#at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
     this.#config = config
     this.#runner.configure(config, now())
     this.#pools.clear()
@@ -282,7 +331,7 @@ export class GalleryRoom {
     this.#showFloor()
     if (this.#inside) {
       // A new layout starts at its own arrival spot; a changed one keeps the visitor in the same ring of light.
-      if (config.layout !== before.layout) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches() }
+      if (config.layout !== before.layout || moved) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches() }
       else if (this.dreaming && this.movement === 'still' && (before.dreamscape.flight || (rebuild && this.#perch > 0))) this.goPerch(this.#perch)
     }
     this.#changed()
@@ -304,17 +353,14 @@ export class GalleryRoom {
     this.#built = true
     for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
     this.#views.clear()
-    this.#frames?.dispose()
     const screens = this.#place()
     this.#placeFurniture()
-    const bezels: Mesh[] = []
     const byId = new Map(screens.map(s => [s.id, s]))
     for (const pose of this.#placed.poses) {
       const screen = byId.get(pose.id)!
       const mesh = MeshBuilder.CreatePlane('gallery-screen-' + pose.id, { width: pose.width, height: pose.height }, this.#scene)
       mesh.parent = this.root
-      mesh.position.copyFromFloats(...pose.position)
-      mesh.rotation.set(-pose.pitch, pose.yaw, 0)
+      setPose(mesh, pose)
       mesh.isPickable = true
       mesh.checkCollisions = false
       const aspect = pose.width / pose.height
@@ -328,30 +374,18 @@ export class GalleryRoom {
       material.emissiveTexture = still
       mesh.material = material
       this.#views.set(pose.id, { screen, pose, mesh, material, still, width, height, drawn: '', wanted: '' })
-      // A slim dark bezel just behind the picture.
-      const bezel = MeshBuilder.CreateBox('gallery-bezel', { width: pose.width + 0.1, height: pose.height + 0.1, depth: 0.06 }, this.#scene)
-      bezel.position.copyFromFloats(...pose.position)
-      bezel.rotation.set(-pose.pitch, pose.yaw, 0)
-      bezel.locallyTranslate(new Vector3(0, 0, 0.05))
-      bezels.push(bezel)
     }
-    const frames = bezels.length ? Mesh.MergeMeshes(bezels, true, true, undefined, false, false) : null
-    if (frames) {
-      frames.name = 'gallery-bezels'; frames.parent = this.root; frames.isPickable = false; frames.checkCollisions = false
-      this.#frameMaterial ??= new StandardMaterial('gallery-bezel', this.#scene)
-      this.#frameMaterial.specularColor = new Color3(0.2, 0.2, 0.25)
-      frames.material = this.#frameMaterial
-      this.#frames = frames
-    } else this.#frames = undefined
+    if (this.inMuseum) this.#seeMuseum()
+    this.#frame()
     for (const decoder of [...this.#decoders.values()]) this.#dropDecoder(decoder)
     this.#live.clear()
     this.#plannedAt = -Infinity
     const data = this.#canvas.dataset
     data.galleryScreens = String(screens.length)
-    data.galleryPlaced = String(this.#placed.poses.length)
+    data.galleryPlaced = String(this.inMuseum ? this.#museum!.hanging.poses().length : this.#placed.poses.length)
     data.galleryUnplaced = String(this.#placed.unplaced.length)
     data.galleryLayout = this.#config.layout
-    data.galleryArrangement = this.dreaming ? this.#config.dreamscape.arrangement : 'wall'
+    data.galleryArrangement = this.dreaming ? this.#config.dreamscape.arrangement : this.inMuseum ? 'museum' : 'wall'
     this.#dress()
     this.#setEnabled(this.#inside)
     const outlined = this.#outlined
@@ -359,9 +393,59 @@ export class GalleryRoom {
     this.outline(outlined)
   }
 
+  /** A slim dark bezel just behind every picture that can be seen: one box, drawn once for each. */
+  #frame() {
+    const poses = [...this.#views.values()].filter(v => v.mesh.isEnabled(false)).map(v => v.pose)
+    if (!this.#frames) {
+      this.#frames = MeshBuilder.CreateBox('gallery-bezels', { size: 1 }, this.#scene)
+      this.#frames.parent = this.root; this.#frames.isPickable = false; this.#frames.checkCollisions = false
+      this.#frames.alwaysSelectAsActiveMesh = true
+      this.#frameMaterial ??= new StandardMaterial('gallery-bezel', this.#scene)
+      this.#frameMaterial.specularColor = new Color3(0.2, 0.2, 0.25)
+      this.#frames.material = this.#frameMaterial
+    }
+    const matrices = new Float32Array(Math.max(1, poses.length) * 16), size = new Vector3(), at = new Vector3(), turn = new Quaternion(), back = new Vector3(), matrix = new Matrix()
+    poses.forEach((pose, i) => {
+      size.copyFromFloats(pose.width + 0.1, pose.height + 0.1, 0.06)
+      Quaternion.RotationYawPitchRollToRef(pose.yaw, -pose.pitch, 0, turn)
+      back.copyFromFloats(0, 0, 0.05).rotateByQuaternionToRef(turn, at)
+      at.addInPlaceFromFloats(...pose.position)
+      Matrix.ComposeToRef(size, turn, at, matrix)
+      matrix.copyToArray(matrices, i * 16)
+    })
+    this.#frames.thinInstanceSetBuffer('matrix', matrices, 16, false)
+    this.#frames.setEnabled(poses.length > 0)
+  }
+
+  /** The museum carried some screens to another room, or a door opened or closed: hang them there and hide what is out of sight. */
+  #hang(change: MuseumChange) {
+    const hung = new Map(change.hung.map(h => [h.pose.id, h]))
+    this.#seen = new Set(change.hung.filter(h => h.seen).map(h => h.pose.id))
+    this.#placed = { ...this.#placed, poses: change.hung.map(h => h.pose), unplaced: this.#museum!.hanging.homeless }
+    this.#canvas.dataset.galleryPlaced = String(change.hung.length)
+    if (!this.#built) return
+    for (const [id, view] of this.#views) {
+      const h = hung.get(id)
+      if (!h || h.pose === view.pose) continue
+      view.pose = h.pose
+      setPose(view.mesh, h.pose)
+    }
+    // A new exhibition, not the last one over again. Screens that show one thing together stay together.
+    for (const id of change.moved) {
+      const show = this.#runner.show(id)
+      if ((show.kind === 'image' || show.kind === 'video') && !this.#config.groups.find(g => g.id === show.group)?.synchronized) this.#runner.nextScreen(id, now())
+    }
+    this.#seeMuseum()
+    this.#frame()
+    const outlined = this.#outlined
+    if (outlined) { this.#outlined = null; this.outline(outlined) }
+    this.#plannedAt = -Infinity
+  }
+  #seeMuseum() { for (const [id, view] of this.#views) view.mesh.setEnabled(this.#seen.has(id)) }
+
   /** Light the frame of the screen whose controls are open; null for none. */
   outline(screen: string | null) {
-    const view = screen ? this.#views.get(screen) : undefined
+    const found = screen ? this.#views.get(screen) : undefined, view = found?.mesh.isEnabled(false) ? found : undefined
     const id = view ? screen : null
     if (id === this.#outlined) return
     this.#outlined = id
@@ -391,7 +475,17 @@ export class GalleryRoom {
   #place() {
     this.#placedFor = this.#config
     const screens = galleryScreens(this.#config)
-    if (this.dreaming) {
+    if (!this.inMuseum) this.#environment.stand([0, 0, 0], true)
+    if (this.inMuseum) {
+      const museum = this.#museum ??= this.#openMuseum()
+      if (museum.configure(this.#config, screens, this.#at)) this.#at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
+      // Every screen is made, the ones in store too: they are carried to the next room, never made again.
+      const poses = new Map(museum.hanging.poses().map(p => [p.id, p]))
+      this.#placed = {
+        poses: museumSizes(this.#config, screens).map(({ screen, width, height }) => poses.get(screen.id) ?? { id: screen.id, tier: screen.tier, position: [0, 0, 0], yaw: 0, pitch: 0, width, height }),
+        unplaced: museum.hanging.homeless, note: '',
+      }
+    } else if (this.dreaming) {
       const d = floatingDreamscape(this.#config, screens)
       const moved = d.distance > this.#config.dreamscape.distance + 0.05 ? ' (moved out from ' + this.#config.dreamscape.distance + ' m so all fit)' : ''
       this.#placed = { poses: d.poses, unplaced: d.unplaced, note: ARRANGEMENT_LABELS[d.arrangement].toLowerCase() + ', ' + d.nearest.toFixed(1) + ' to ' + d.farthest.toFixed(1) + ' m away' + moved }
@@ -402,6 +496,23 @@ export class GalleryRoom {
       if (this.#built) this.#buildPerches([])
     }
     return screens
+  }
+
+  #openMuseum() {
+    const museum = new MuseumView(this.#scene, this.root)
+    museum.onHang = change => this.#hang(change)
+    museum.onHall = centre => { this.#hall = centre; this.#placeFurniture() }
+    museum.onSurfaces = meshes => { this.#travel.surfaces(this.#surfaces, meshes); this.#surfaces = meshes }
+    museum.onPlace = place => {
+      this.#buildPerches(museum.plan.spots(place), true)
+      // The sky is seen from the halls only, and its islands and jellyfish keep to the hall's own outside.
+      this.#environment.stand(place.centre, place.kind === 'hall')
+      const data = this.#canvas.dataset
+      data.galleryPlace = place.key; data.galleryPlaceName = place.title; data.galleryVisited = String(museum.visited)
+      this.#changed()
+    }
+    museum.showFloor(floorShown(this.#config))
+    return museum
   }
 
   /** The environment, and the frame and ring colours that go with it. */
@@ -418,10 +529,10 @@ export class GalleryRoom {
 
   /** The lectern and the arch home hang where the layout wants them. */
   #placeFurniture() {
-    const dream = this.dreaming
-    this.#board.position.copyFromFloats(...galleryPoint(dream ? DREAM_BOARD.position : [0, 1.14, 1.6]))
+    const dream = this.dreaming, [hx, , hz] = this.#hall, inHall = ([x, y, z]: Vec3): Vec3 => [hx + x, y, hz + z]
+    this.#board.position.copyFromFloats(...galleryPoint(dream ? DREAM_BOARD.position : this.inMuseum ? inHall(MUSEUM_BOARD) : [0, 1.14, 1.6]))
     this.#board.rotation.x = dream ? DREAM_BOARD.tilt : 0.85
-    for (const mesh of this.#portal) mesh.position.copyFromFloats(...galleryPoint(dream ? DREAM_PORTAL : [0, 1.5, -4.2]))
+    for (const mesh of this.#portal) mesh.position.copyFromFloats(...galleryPoint(dream ? DREAM_PORTAL : this.inMuseum ? inHall(MUSEUM_PORTAL) : [0, 1.5, -4.2]))
   }
 
   /**
@@ -430,7 +541,7 @@ export class GalleryRoom {
    * ray can pick from across the space. The invisible pad under each ring is
    * what the thumbstick's teleport arc lands on.
    */
-  #buildPerches(perches: Perch[]) {
+  #buildPerches(perches: Perch[], walked = false) {
     for (const p of this.#perchMeshes) for (const mesh of [p.ring, p.pad, p.orb, p.target]) mesh.dispose()
     this.#perchMeshes = []
     this.#perches = perches
@@ -458,6 +569,8 @@ export class GalleryRoom {
       for (const mesh of [ring, pad, orb, target]) mesh.checkCollisions = false
       this.#perchMeshes.push({ ring, pad, orb, target })
     }
+    // The museum has floors of its own to walk on as well.
+    if (walked) { this.#showPerches(); return }
     const next = perches.length ? this.#perchMeshes.map(p => p.pad) : [this.floor]
     this.#travel.surfaces(this.#surfaces, next)
     this.#surfaces = next
@@ -479,6 +592,7 @@ export class GalleryRoom {
     for (const mesh of [...this.#portal, this.#board]) mesh.setEnabled(on)
     this.#showFloor()
     this.#environment.setEnabled(on)
+    this.#museum?.setEnabled(on && this.inMuseum)
     this.#showPerches()
   }
 
@@ -490,6 +604,14 @@ export class GalleryRoom {
    */
   #showFloor() {
     const shown = floorShown(this.#config), dream = this.dreaming
+    if (this.inMuseum) {
+      // The museum's floors are its own: hidden, they turn to clear glass that is walked on all the same.
+      this.#museum?.showFloor(shown)
+      this.floor.setEnabled(false)
+      for (const mesh of this.#static) mesh.setEnabled(false)
+      this.#canvas.dataset.galleryFloor = shown ? 'on' : 'off'
+      return
+    }
     this.floor.setEnabled(!dream || (shown && this.#inside))
     this.floor.visibility = shown ? 1 : 0
     this.floor.material = dream ? this.#glassMaterial : this.#floorMaterial
@@ -504,6 +626,7 @@ export class GalleryRoom {
    * this right after it has read the keys, so an outside position is never drawn.
    */
   hold(at: Vector3, immersive: boolean) {
+    if (this.#inside && this.inMuseum) { this.#holdInMuseum(at, immersive); return }
     if (!this.#inside || !this.dreaming) return
     const [ox, , oz] = GALLERY_SPACE.origin
     const local: Vec3 = [at.x - ox, at.y, at.z - oz]
@@ -521,6 +644,30 @@ export class GalleryRoom {
     const perch = this.#perches[this.#perch]
     if (perch) { const kept = clampPerch(local, perch); at.copyFromFloats(kept[0] + ox, kept[1], kept[2] + oz) }
   }
+  /**
+   * On the flat page the walking keys have just moved the camera: take the same step over the museum's floors, up its
+   * ramps and stairs and round its walls. A headset is only followed; its stick goes through stroll().
+   */
+  #holdInMuseum(at: Vector3, immersive: boolean) {
+    const plan = this.#museum?.plan
+    if (!plan) return
+    const [ox, , oz] = GALLERY_SPACE.origin, x = at.x - ox, z = at.z - oz, from = this.#at
+    if (immersive) this.#at = { x, z, feet: at.y - this.#travel.eyes() }
+    // Farther than any step: they were set down here.
+    else if (Math.hypot(x - from.x, z - from.z) > 3 || Math.abs(at.y - BODY.eye - from.feet) > 3) this.#at = { x, z, feet: plan.ground(x, z, at.y - BODY.eye) ?? from.feet }
+    else if (x !== from.x || z !== from.z) this.#at = plan.walk(this.#museum!.open, from, x - from.x, z - from.z)
+    if (!immersive) at.copyFromFloats(this.#at.x + ox, this.#at.feet + BODY.eye, this.#at.z + oz)
+    const best = this.#perches.findIndex(p => Math.abs(p.position[1] - this.#at.feet) < 1 && Math.hypot(p.position[0] - this.#at.x, p.position[2] - this.#at.z) < 2)
+    if (best !== this.#perch) { this.#perch = best; this.#showPerches() }
+  }
+  /** One frame of a headset's walking stick in the museum: along, and up or down with the floor. */
+  stroll(head: Vector3, step: { x: number; z: number }) {
+    const museum = this.#museum
+    if (!museum?.plan || !this.inMuseum) return
+    const [ox, , oz] = GALLERY_SPACE.origin, x = head.x - ox, z = head.z - oz, height = head.y - this.#travel.eyes()
+    const from = { x, z, feet: museum.plan.ground(x, z, height) ?? height }, to = museum.plan.stroll(museum.open, from, step.x, step.z)
+    head.addInPlaceFromFloats(to.x - x, to.feet - from.feet, to.z - z)
+  }
   /** One frame of headset flight, added to the head's position. */
   fly(at: Vector3, axes: { x: number; y: number }, look: Vector3, metresPerSecond: number, seconds: number) {
     const [dx, dy, dz] = flyStep(axes, [look.x, look.y, look.z], metresPerSecond, seconds)
@@ -534,12 +681,18 @@ export class GalleryRoom {
       this.#inside = inside
       this.#setEnabled(inside)
       this.#canvas.dataset.galleryInside = String(inside)
+      if (inside && camera) this.#at = { x: camera.x - GALLERY_SPACE.origin[0], z: camera.z - GALLERY_SPACE.origin[2], feet: camera.y - (immersive ? this.#travel.eyes() : BODY.eye) }
       if (!inside) this.#releaseAll()
       else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
       this.#changed()
     }
     if (!inside) return
     if (camera && immersive) this.hold(camera, true)
+    if (this.inMuseum && this.#museum) {
+      this.#museum.update(this.#at, Math.min(deltaMs, 100) / 1000)
+      this.#canvas.dataset.galleryStorey = String(this.#museum.plan.storeyAt(this.#at.feet) + 1)
+      this.#canvas.dataset.galleryFeet = [this.#at.x, this.#at.feet, this.#at.z].map(v => v.toFixed(2)).join()
+    }
     this.#environment.update(deltaMs, this.#config.effects)
     const t = now()
     // Slideshow deadlines are seconds apart: four checks a second are plenty.
@@ -689,7 +842,7 @@ export class GalleryRoom {
       const at = view.mesh.getAbsolutePosition()
       candidates.push({
         screen: view.screen.id, key: show.key, area: view.pose.width * view.pose.height,
-        distance: camera ? Vector3.Distance(camera, at) : 10, visible: cam ? cam.isInFrustum(view.mesh) : true, videoFirst: view.screen.videoFirst,
+        distance: camera ? Vector3.Distance(camera, at) : 10, visible: view.mesh.isEnabled() && (cam ? cam.isInFrustum(view.mesh) : true), videoFirst: view.screen.videoFirst,
       })
     }
     const plan = planDecoders(candidates, this.#media.available ? this.#config.performance.maxVideos : 0, this.#live)
@@ -778,11 +931,11 @@ export class GalleryRoom {
   #diagnose(requested: number, suspended: number) {
     const pixels = [...this.#views.values()].reduce((sum, v) => sum + v.width * v.height, 0) + [...this.#decoders.values()].reduce((sum, d) => sum + d.width * d.height, 0)
     this.#diagnostics = {
-      screens: galleryScreens(this.#config).length, placed: this.#placed.poses.length, unplaced: this.#placed.unplaced.length,
+      screens: galleryScreens(this.#config).length, placed: this.inMuseum && this.#museum ? this.#museum.hanging.poses().length : this.#placed.poses.length, unplaced: this.#placed.unplaced.length,
       videoCapable: [...this.#views.values()].filter(v => v.screen.videoFirst).length,
       videosRequested: requested, videosLive: [...this.#decoders.values()].filter(d => d.ready).length, videosSuspended: suspended,
       textureMB: Math.round(pixels * 4 / 1024 / 1024 * 10) / 10, imagesLoading: this.#loads, fps: Math.round(this.#fps),
-      note: this.#placed.note,
+      note: this.inMuseum ? this.whereabouts + ', ' + (this.#museum?.visited ?? 0) + ' places visited' : this.#placed.note,
     }
     this.#canvas.dataset.galleryTextureMb = String(this.#diagnostics.textureMB)
     this.#changed()
@@ -863,6 +1016,12 @@ export class GalleryRoom {
     next.dreamscape[field] = Math.round(Math.min(max, Math.max(min, next.dreamscape[field] + step)) * 1000) / 1000
     this.setConfig(next)
   }
+  nudgeMuseum(step: number) {
+    const next = structuredClone(this.#config), [min, max] = MUSEUM_LIMITS.scale
+    next.museum.scale = Math.round(Math.min(max, Math.max(min, next.museum.scale + step)) * 1000) / 1000
+    this.setConfig(next)
+  }
+  #nextLayout() { return GALLERY_LAYOUTS[(GALLERY_LAYOUTS.indexOf(this.#config.layout) + 1) % GALLERY_LAYOUTS.length]! }
   toggleFlight() { const next = structuredClone(this.#config); next.dreamscape.flight = !next.dreamscape.flight; this.setConfig(next) }
   toggleFloor() { this.setConfig(withFloor(this.#config, !floorShown(this.#config))) }
   toggleEffects() { this.setConfig({ ...structuredClone(this.#config), effects: !this.#config.effects }) }
@@ -967,7 +1126,7 @@ export class GalleryRoom {
     const labels: Record<string, string> = {
       pause: this.allPaused() ? 'Resume' : 'Pause all', next: 'Next on all', reshuffle: 'Reshuffle', leave: 'Back to the hub',
       sound: this.soundLabel(), 'curve-less': 'Flatter', 'curve-more': 'Curvier', nearer: 'Nearer', farther: 'Farther',
-      layout: 'Go to the ' + LAYOUT_LABELS[this.dreaming ? 'wall-of-wonders' : 'floating-dreamscape'], environment: 'Around you: ' + ENVIRONMENT_LABELS[this.#config.environment] + ' ▸',
+      layout: 'Go to the ' + LAYOUT_LABELS[this.#nextLayout()], room: 'Next room ▸', up: 'To floor ' + this.floorAbove, 'new-museum': 'Another museum', environment: 'Around you: ' + ENVIRONMENT_LABELS[this.#config.environment] + ' ▸',
       effects: this.effectsLabel(), arrangement: ARRANGEMENT_LABELS[this.#config.dreamscape.arrangement] + ' ▸', smaller: 'Smaller', larger: 'Larger', looser: 'Looser', denser: 'Closer',
       flight: this.#config.dreamscape.flight ? 'Flight: on' : 'Flight: off', spot: 'Next spot', floor: floorShown(this.#config) ? 'Floor: on' : 'Floor: off',
       'saved-prev': '◀', 'saved-next': '▶', 'saved-load': saved ? 'Load ' + saved.name : this.#savedState === 'unavailable' ? 'Saved: sign in' : 'No saved walls',
@@ -993,7 +1152,7 @@ export class GalleryRoom {
     }
     ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
     ctx.fillText(status, 24, 542, BOARD.width - 48)
-    ctx.fillText(this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 588, BOARD.width - 48)
+    ctx.fillText(this.inMuseum ? 'Doors open as you walk up · pick a floating light to stand there, or any screen to change it' : this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 588, BOARD.width - 48)
     this.#boardTexture.update()
     this.#canvas.dataset.galleryBoard = 'drawn'
   }
@@ -1008,13 +1167,16 @@ export class GalleryRoom {
     else if (action === 'curve-more') this.nudgeWall('curvature', 0.15)
     else if (action === 'nearer') { if (this.dreaming) this.nudgeDream('distance', -1); else this.nudgeWall('distance', -2) }
     else if (action === 'farther') { if (this.dreaming) this.nudgeDream('distance', 1); else this.nudgeWall('distance', 2) }
-    else if (action === 'layout') this.setLayout(this.dreaming ? 'wall-of-wonders' : 'floating-dreamscape')
+    else if (action === 'layout') this.setLayout(this.#nextLayout())
+    else if (action === 'room') this.nextRoom()
+    else if (action === 'up') this.nextFloor()
+    else if (action === 'new-museum') this.newMuseum()
     else if (action === 'environment') this.cycleEnvironment()
     else if (action === 'effects') this.toggleEffects()
     else if (action === 'floor') this.toggleFloor()
     else if (action === 'arrangement') this.cycleArrangement()
-    else if (action === 'smaller') this.nudgeDream('scale', -0.15)
-    else if (action === 'larger') this.nudgeDream('scale', 0.15)
+    else if (action === 'smaller') { if (this.inMuseum) this.nudgeMuseum(-0.1); else this.nudgeDream('scale', -0.15) }
+    else if (action === 'larger') { if (this.inMuseum) this.nudgeMuseum(0.1); else this.nudgeDream('scale', 0.15) }
     else if (action === 'looser') this.nudgeDream('density', -0.2)
     else if (action === 'denser') this.nudgeDream('density', 0.2)
     else if (action === 'flight') this.toggleFlight()
@@ -1027,6 +1189,11 @@ export class GalleryRoom {
   }
   pick(info: PickingInfo | null | undefined) {
     if (!this.#inside || !info?.hit) return false
+    // Nothing is picked through one of the museum's walls.
+    if (this.inMuseum && info.ray) {
+      const walls = new Set<AbstractMesh>(this.#museum?.walls), wall = this.#scene.pickWithRay(new Ray(info.ray.origin, info.ray.direction, info.distance), mesh => walls.has(mesh))
+      if (wall?.hit && wall.distance < info.distance - 0.15) return false
+    }
     if (this.#portal.includes(info.pickedMesh!)) { this.#travel.leave(); return true }
     const perch = this.#perchMeshes.findIndex(p => p.target === info.pickedMesh || p.pad === info.pickedMesh)
     if (perch >= 0) { this.goPerch(perch); return true }
@@ -1042,7 +1209,7 @@ export class GalleryRoom {
     if (!this.#inside) return false
     // The far screens and lights are farther than the page's usual reach.
     const far = new Ray(ray.origin, ray.direction, 70)
-    const picks = new Set<AbstractMesh>([this.#board, ...[...this.#views.values()].map(v => v.mesh), ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
+    const picks = new Set<AbstractMesh>([this.#board, ...[...this.#views.values()].filter(v => v.mesh.isEnabled()).map(v => v.mesh), ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
     return this.pick(this.#scene.pickWithRay(far, mesh => picks.has(mesh)))
   }
   /** Board centre in world metres, for the browser smoke and desktop focus. */
@@ -1057,6 +1224,7 @@ export class GalleryRoom {
     for (const p of this.#perchMeshes) for (const mesh of [p.ring, p.pad, p.orb, p.target]) mesh.dispose()
     this.#frameMaterial?.dispose()
     this.#environment.dispose()
+    this.#museum?.dispose()
     this.#boardTexture.dispose()
     for (const m of this.#materials) m.dispose()
     this.root.dispose()
