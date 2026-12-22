@@ -191,7 +191,17 @@ say when each of them comes. `flashes.ts` turns what would be a fourth flash in
 any one second into a glow.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
-`heroNightLayout.ts` holds the body rules. The show's
+`heroNightLayout.ts` holds the body rules.
+
+Carnegie Hall is loaded: `heroNightHall.ts` casts the files that
+[tools/nam-set](../tools/nam-set/README.md) makes, already lit, as about 25 unlit
+meshes and 145 thousand triangles (150 thousand in the last act). They come from Kind Robots through
+`/kr-set`, each checked against its digest. When a core file does not come, the
+hall built in code stands in its place; any other missing file leaves out only
+that piece. `show.ts` turns its curtain, lamps, roses and bare bulb (`hall`, read
+each frame), and `hall.ts` says how each of them looks.
+
+The show's
 paintings (the bill on the easel, one for each act as it opens, the picture in
 the morning paper) come from Kind Robots through the room service's
 `/media/hero/nam/<name>`, for a signed-in player; without them the boards keep

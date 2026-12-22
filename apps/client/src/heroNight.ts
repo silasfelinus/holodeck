@@ -335,8 +335,9 @@ export class HeroNight {
 
   // ---- Memory ----
   /** The show says when the picture changes; with no times, it is one slow fade. */
-  private goTo(place: NamPlace, steps: readonly number[]) {
-    const from = this.place
+  private goTo(place: NamPlace, when: readonly number[] | 'now') {
+    // Even in the same hall something goes: the ropes and the lamp, in a blink.
+    const from = this.place, steps = when === 'now' ? [0] : when
     this.place = place
     this.cut = steps.length ? { steps: steps.map((at, i) => ({ at: at + 0.05, place: i % 2 ? from : place })), slow: false, age: 0, next: 0 } : { steps: [{ at: 0.45, place }], slow: true, age: 0, next: 0 }
   }
@@ -453,6 +454,7 @@ export class HeroNight {
     this.sweep += (lit - this.sweep) * (1 - Math.exp(-delta * 4))
     const wet = this.place === 'marsh' && (immersive ? eye[1] < waterLevel(this.standing) : this.pose.low)
     if (wet) this.world.deepAt(...eye)
+    this.world.stage(show.hall, this.place)
     this.world.update(delta, now / 1000, { energy: show.energy, dim, under: wet, sweep: this.sweep, soft: this.gentle, breath: show.breathing ? 1 : 0 })
 
     // The triangle goes up over the water, and comes down again.
@@ -473,7 +475,7 @@ export class HeroNight {
       if (t < 1) { echo.mesh.scaling.setAll(1 + t * 0.9); echo.mesh.position.z = -t * 0.05; echo.material.alpha = (1 - t) ** 2 * 0.9 }
     }
     this.shownScore += (show.score - this.shownScore) * (1 - Math.exp(-delta * 12))
-    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawLamp(show.lamp, now); this.drawPoster(now)
+    this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawLamp(this.world.furnished && (show.lamp === 'standby' || show.lamp === 'bulb') ? null : show.lamp, now); this.drawPoster(now)
   }
   private tagHands() {
     const roots = this.hooks.hands()
