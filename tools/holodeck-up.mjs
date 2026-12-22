@@ -96,6 +96,7 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
     ...(steam ? { HOLODECK_STEAM: '1', ...(steamDir ? { HOLODECK_STEAM_DIR: steamDir } : {}) } : {}) } : {}
   const apps = [
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
+      min_uptime: '10s', max_restarts: 5, restart_delay: 3000,
       env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv,
         // Unreal vault list on the tablet (admin-only): the converter's workspace.
@@ -178,6 +179,14 @@ async function up(options) {
   }
 
   await mkdir(options.rooms, { recursive: true })
+  // Validate the exact room-service configuration before building or restarting PM2.
+  // The loader emits only fixed diagnostic phases and does not warm the media index.
+  const { loadMediaCatalog } = await import('../apps/room-service/media-config.ts')
+  const { kindRobotsAdapter } = await import('../packages/kr-adapter/index.ts')
+  await loadMediaCatalog({ configPath: join(options.media, 'media-config.json'),
+    keyPath: join(options.media, 'media-id.key'), roomRoot: options.rooms,
+    tlsEnabled: true, identity: kindRobotsAdapter(KR) })
+  console.log('Private media startup configuration validated')
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
   const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
   const hosts = options['public-host'] ?? (Array.isArray(previous.publicHosts) ? publicHosts(previous.publicHosts) : [])
@@ -210,7 +219,6 @@ async function up(options) {
     rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, clientBuild }))
   const started = run('pm2', ['startOrRestart', file, '--update-env'])
   if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
-  run('pm2', ['save'])
 
   const room = 'https://' + name + ':' + options.port, client = 'https://' + name + ':' + options['client-port']
   let healthy = false
@@ -221,9 +229,11 @@ async function up(options) {
   await writeFile(join(options.media, 'holodeck-up.json'), JSON.stringify({ ...previous, name, room, client, publicHosts: hosts, desktop: desktopOn, desktopFfmpeg, steam: steamOn, steamDir, vault }, null, 2) + '\n')
   if (!healthy) {
     console.log('The room service did not answer at ' + room + '. Last log lines:')
-    console.log(run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out.trim())
-    console.log('If it says the media configuration is invalid, pm2 probably cannot see the Alexandria shares.\n' +
-      'Save the share login for every session of this Windows account, then rerun this tool:\n  cmdkey /add:<share host> /user:<share user> /pass')
+    const lastLogs = run('pm2', ['logs', 'holodeck-room', '--lines', '25', '--nostream', '--no-color']).out
+    const phases = [...new Set([...lastLogs.matchAll(/Invalid private media startup configuration \[([a-z-]+)\]/g)].map(match => match[1]))]
+    console.log(phases.length ? 'Recent private media diagnostic phases: ' + phases.join(', ') :
+      'No private media diagnostic phase found. Check PM2 locally without sharing private configuration.')
+    console.log('For root-unavailable, check that the Windows account running PM2 can access every configured share.')
     process.exitCode = 1
     return
   }
@@ -235,6 +245,8 @@ async function up(options) {
     process.exitCode = 1
     return
   }
+  const saved = run('pm2', ['save'])
+  if (!saved.ok) { console.error('Holodeck is healthy, but PM2 save failed'); process.exitCode = 1; return }
   console.log('Client:       ' + client + '  (verified; ' + verified.note + ')')
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
