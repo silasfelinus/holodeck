@@ -3,9 +3,10 @@
 // levels keep the strong beats and fold the lanes together. A recording the
 // player brings gets a chart from its own beats. Pure and deterministic.
 import { lanesInPlay } from './instruments.ts'
-import type { HeroLevel } from './instruments.ts'
+import type { HeroInstrumentId, HeroLevel } from './instruments.ts'
 import type { HeroSong } from './songs.ts'
 import type { SongStrike } from './notation.ts'
+import { spoonsPart, SPOONS_PACE } from './spoons-part.ts'
 import { beatTime } from './tempo.ts'
 
 export type HeroNote = {
@@ -24,10 +25,17 @@ export type HeroChart = {
   lanes: readonly number[]
   goldenCount: number
   longRest: boolean
+  /** An extra clack this near a note, in seconds, is a ghost note: heard, and nothing lost. */
+  ghosts?: number
 }
+
+/** How near a note an extra clack of the spoons still belongs to the run. */
+const GHOSTS: Record<HeroLevel, number> = { easy: 1, medium: 0.6, hard: 0.2 }
 
 /** Shortest wait between two strikes at each level, in beats. */
 const SPACING: Record<HeroLevel, number> = { easy: 2, medium: 1, hard: 0 }
+/** The same in a song that is meant to feel like too many. */
+const RUSH: Record<HeroLevel, number> = { easy: 1, medium: 0.5, hard: 0 }
 
 /** How strong a beat position is: the bar line first, then beats, then offbeats. */
 function weight(beat: number, beatsPerBar: number): number {
@@ -42,11 +50,13 @@ function thin(
   strikes: readonly SongStrike[],
   level: HeroLevel,
   beatsPerBar: number,
+  rush = false,
 ): SongStrike[] {
-  const gap = SPACING[level]
+  const gap = (rush ? RUSH : SPACING)[level]
   const kept: SongStrike[] = []
   for (const strike of strikes) {
-    if (level !== 'hard' && weight(strike.beat, beatsPerBar) === 0) continue
+    const offbeats = level === 'hard' || (rush && level === 'medium')
+    if (!offbeats && weight(strike.beat, beatsPerBar) === 0) continue
     const last = kept[kept.length - 1]
     if (last && strike.beat - (last.beat + last.length) < gap - 0.01) {
       const stronger =
@@ -69,12 +79,20 @@ export function chartForSong(
   song: HeroSong,
   level: HeroLevel,
   speed = 1,
+  instrument: HeroInstrumentId = 'triangle',
 ): HeroChart {
   const seconds = (beat: number) => beatTime(song.tempo, beat) / speed
   const ordered = song.strikes.slice().sort((a, b) => a.beat - b.beat)
-  const notes = thin(ordered, level, song.beatsPerBar).map((strike, i) => ({
+  const spoons = instrument === 'spoons' && !song.longRest
+  const played = spoons
+    ? spoonsPart(song, level)
+    : thin(ordered, level, song.beatsPerBar, song.rush)
+  const lanes = spoons
+    ? played.map((strike) => strike.lane)
+    : played.map((strike, i) => foldLane(strike.lane, level, i))
+  const notes = played.map((strike, i) => ({
     time: seconds(strike.beat),
-    lane: foldLane(strike.lane, level, i),
+    lane: lanes[i]!,
     roll: strike.length
       ? seconds(strike.beat + strike.length) - seconds(strike.beat)
       : 0,
@@ -88,6 +106,7 @@ export function chartForSong(
     lanes: lanesInPlay(level),
     goldenCount: song.golden.length,
     longRest: !!song.longRest,
+    ghosts: spoons ? GHOSTS[level] : 0,
   }
 }
 
@@ -104,18 +123,33 @@ const GOLDEN_BEATS = 16
 const GOLDEN_EVERY = 64
 
 /**
- * A steady cowbell part for a recording: every other beat on easy, every beat
- * on medium, and on hard the offbeats the recording itself leans on. It is
+ * A steady part for a recording: every other beat on easy, every beat on
+ * medium, and on hard the offbeats the recording itself leans on. It is
  * worked out from the beat alone and knows nothing about the tune.
  */
 export function chartForBeats(
   grid: BeatGrid,
   level: HeroLevel,
-  options: { nudge?: number; from?: number } = {},
+  options: {
+    nudge?: number
+    from?: number
+    instrument?: HeroInstrumentId
+  } = {},
 ): HeroChart {
-  const { nudge = 0, from = 0 } = options
+  const { nudge = 0, from = 0, instrument = 'cowbell' } = options
+  const spoons = instrument === 'spoons'
   const notes: HeroNote[] = []
   let golden = -1
+  let palm = false
+  let last = Number.NEGATIVE_INFINITY
+  /** Spoons go down, up, down, up, and start again on the knee after a pause. */
+  const bounce = (time: number, tag: number) => {
+    if (time - last > 0.4) palm = false
+    last = time
+    const lane = level === 'easy' ? 1 : palm ? 2 : 0
+    palm = !palm
+    notes.push({ time, lane, roll: 0, golden: tag })
+  }
   grid.beats.forEach((time, i) => {
     const start = time + nudge
     if (start < from || start < 0 || start > grid.duration - 0.3) return
@@ -124,6 +158,27 @@ export function chartForBeats(
     const isGolden = passage >= GOLDEN_EVERY - GOLDEN_BEATS
     if (isGolden && passage === GOLDEN_EVERY - GOLDEN_BEATS) golden++
     const tag = isGolden && golden >= 0 ? golden : -1
+    if (spoons) {
+      const gap = (grid.beats[i + 1] ?? time + 0.5) - time
+      const pace = SPOONS_PACE[level]
+      if (level === 'easy') {
+        if (gap >= pace || inBar % 2 === 0) bounce(start, tag)
+        return
+      }
+      bounce(start, tag)
+      if (gap / 2 < pace || gap > 1.6) return
+      if (level === 'hard' && inBar === 3 && i % 8 === 7) {
+        // The end of every other bar goes to the fingers.
+        notes.push({ time: start + gap / 2, lane: 1, roll: 0, golden: tag })
+        palm = false
+        return
+      }
+      const quick = level === 'hard' && gap / 4 >= pace
+      if (quick && inBar === 1) bounce(start + gap / 4, tag)
+      bounce(start + gap / 2, tag)
+      if (quick && inBar !== 0) bounce(start + (gap * 3) / 4, tag)
+      return
+    }
     if (level === 'easy') {
       if (inBar % 2 === 0)
         notes.push({ time: start, lane: 1, roll: 0, golden: tag })
@@ -160,5 +215,6 @@ export function chartForBeats(
     lanes: lanesInPlay(level),
     goldenCount: golden + 1,
     longRest: false,
+    ghosts: spoons ? GHOSTS[level] : 0,
   }
 }

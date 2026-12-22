@@ -3,14 +3,19 @@
 // (samples.ts); a note is one source, a filter and a gain, which keeps a full
 // orchestra light enough for a headset. Works on a live or offline context.
 import {
+  BELL_HZ,
   DRUM_SAMPLES,
   applauseSamples,
+  banjoSamples,
+  bellSamples,
   cheerSamples,
   coughSamples,
   cowbellSamples,
   gaspSamples,
   hallSamples,
   pizzSamples,
+  rattleSamples,
+  spoonsSamples,
   timpaniSamples,
   triangleSamples,
   waveSamples,
@@ -30,10 +35,16 @@ const DRUM_LEVEL: Record<DrumVoiceId, number> = {
   crash: 0.3,
   tom: 0.6,
   clap: 0.4,
+  gran: 0.85,
+  cannon: 0.95,
 }
+/** Only a night with cannon in it needs these worked out ahead. */
+const HEAVY: readonly DrumVoiceId[] = ['gran', 'cannon']
 
 /** How much of each voice goes to the hall. */
 const HALL_SEND: Record<HallId, number> = { opera: 0.34, arena: 0.14 }
+
+type Struck = 'timpani' | 'bell'
 
 type Part = {
   wave: WaveKind
@@ -52,7 +63,7 @@ type Part = {
   }
 }
 
-const PARTS: Record<Exclude<SongVoice, 'timpani' | 'pizz'>, Part> = {
+const PARTS: Record<Exclude<SongVoice, Struck | 'pizz' | 'banjo'>, Part> = {
   strings: {
     wave: 'ensemble',
     level: 0.13,
@@ -128,22 +139,35 @@ const PARTS: Record<Exclude<SongVoice, 'timpani' | 'pizz'>, Part> = {
     pan: -0.15,
     tone: { type: 'lowpass', q: 2, sweep: () => [3400, 3400, 1] },
   },
+  squeeze: {
+    wave: 'squeeze',
+    level: 0.11,
+    attack: 0.018,
+    release: 0.07,
+    pan: 0.28,
+    tone: {
+      type: 'lowpass',
+      q: 0.8,
+      sweep: (hz, v) => [1500 + 1700 * v + hz, 1500 + 1700 * v + hz, 1],
+    },
+  },
 }
 
 export type CrowdSound = 'applause' | 'cheer' | 'gasp' | 'cough'
 
 export class HeroSynth {
   readonly context: BaseAudioContext
-  private readonly master: GainNode
-  private readonly music: GainNode
-  private readonly hands: GainNode
-  private readonly house: GainNode
+  protected readonly master: GainNode
+  protected readonly music: GainNode
+  protected readonly hands: GainNode
+  protected readonly house: GainNode
   private readonly echo: ConvolverNode
   private readonly musicEcho: GainNode
   private readonly guitar: AudioNode
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly seats = new Map<string, AudioNode>()
   private ringing: GainNode | null = null
+  private rattles = 0
   private bed: { source: AudioBufferSourceNode; gain: GainNode }[] = []
   /** Taps the finished mix, for lights that follow the music. */
   readonly meter: AnalyserNode
@@ -206,7 +230,7 @@ export class HeroSynth {
     return this.master
   }
 
-  private buffer(
+  protected buffer(
     key: string,
     build: () => Float32Array | Float32Array[],
   ): AudioBuffer {
@@ -235,7 +259,7 @@ export class HeroSynth {
     ])
   }
   /** Works the struck sounds out ahead of the show, one at a time so a page can breathe. */
-  *prepare(): Generator<number> {
+  *prepare(heavy = false): Generator<number> {
     const rate = this.context.sampleRate
     const jobs: (() => void)[] = []
     for (const lane of [0, 1, 2]) {
@@ -245,12 +269,22 @@ export class HeroSynth {
       jobs.push(() =>
         this.buffer(`cowbell-${lane}`, () => cowbellSamples(rate, lane)),
       )
+      jobs.push(() =>
+        this.buffer(`spoons-${lane}`, () => spoonsSamples(rate, lane)),
+      )
     }
+    jobs.push(() =>
+      this.buffer('spoons-muted', () => spoonsSamples(rate, 0, true)),
+    )
+    jobs.push(() => this.buffer('rattle', () => rattleSamples(rate)))
     jobs.push(() =>
       this.buffer('triangle-muted', () => triangleSamples(rate, 1, true)),
     )
-    for (const drum of Object.keys(DRUM_SAMPLES) as DrumVoiceId[])
+    for (const drum of Object.keys(DRUM_SAMPLES) as DrumVoiceId[]) {
+      if (!heavy && HEAVY.includes(drum)) continue
       jobs.push(() => this.buffer(drum, () => DRUM_SAMPLES[drum](rate)))
+    }
+    if (heavy) jobs.push(() => this.buffer('bell', () => bellSamples(rate)))
     jobs.push(() => this.buffer('timpani', () => timpaniSamples(rate)))
     jobs.push(() => this.hallBuffer('arena'))
     for (const sound of ['applause', 'cheer', 'gasp', 'cough'] as const)
@@ -261,7 +295,7 @@ export class HeroSynth {
     }
   }
 
-  private replay(
+  protected replay(
     buffer: AudioBuffer,
     at: number,
     level: number,
@@ -312,6 +346,15 @@ export class HeroSynth {
       ).gain
       return
     }
+    if (instrument === 'spoons') {
+      const buffer = muted
+        ? this.buffer('spoons-muted', () => spoonsSamples(rate, 0, true))
+        : this.buffer(`spoons-${lane}`, () => spoonsSamples(rate, lane))
+      // No two bounces land quite alike.
+      const wobble = 1 + 0.025 * Math.sin(this.rattles++ * 2.4)
+      this.replay(buffer, at, 0.82 * velocity, this.hands, wobble, pan)
+      return
+    }
     this.replay(
       this.buffer(`cowbell-${lane}`, () => cowbellSamples(rate, lane)),
       at,
@@ -319,6 +362,18 @@ export class HeroSynth {
       this.hands,
       1,
       pan,
+    )
+  }
+  /** One bounce of a rake the player is holding on to. */
+  rattle(velocity = 1, at = this.context.currentTime) {
+    const n = this.rattles++
+    this.replay(
+      this.buffer('rattle', () => rattleSamples(this.context.sampleRate)),
+      at,
+      (n % 2 ? 0.46 : 0.58) * velocity,
+      this.hands,
+      0.95 + (n % 4) * 0.04,
+      ((n % 4) - 1.5) * 0.08,
     )
   }
   /** A stick click for the count-in. */
@@ -415,8 +470,21 @@ export class HeroSynth {
       )
       return
     }
+    if (voice === 'bell') {
+      const buffer = this.buffer('bell', () =>
+        bellSamples(this.context.sampleRate),
+      )
+      this.replay(
+        buffer,
+        at,
+        0.2 * velocity,
+        this.seat('bell', 0.4),
+        hertz(event.midi) / BELL_HZ,
+      )
+      return
+    }
     this.sustain(
-      voice as Exclude<SongVoice, 'timpani'>,
+      voice as Exclude<SongVoice, Struck>,
       event.midi,
       at,
       seconds,
@@ -425,7 +493,7 @@ export class HeroSynth {
   }
 
   /** A seat in the band: one panned bus for every note a voice plays. */
-  private seat(voice: string, pan: number): AudioNode {
+  protected seat(voice: string, pan: number): AudioNode {
     let seat = this.seats.get(voice)
     if (!seat) {
       const side = this.context.createStereoPanner()
@@ -456,7 +524,7 @@ export class HeroSynth {
     }
     return loft
   }
-  private filter(type: BiquadFilterType, hz: number, q = 0.7) {
+  protected filter(type: BiquadFilterType, hz: number, q = 0.7) {
     const filter = this.context.createBiquadFilter()
     filter.type = type
     filter.frequency.value = Math.min(hz, this.context.sampleRate * 0.45)
@@ -465,7 +533,7 @@ export class HeroSynth {
   }
 
   private sustain(
-    voice: Exclude<SongVoice, 'timpani'>,
+    voice: Exclude<SongVoice, Struck>,
     midi: number,
     at: number,
     seconds: number,
@@ -484,6 +552,20 @@ export class HeroSynth {
         this.seat('pizz', 0.15),
         hz / base,
       )
+      return
+    }
+    if (voice === 'banjo') {
+      const buffer = this.buffer(`banjo-${base}`, () =>
+        banjoSamples(rate, base),
+      )
+      const { gain } = this.replay(
+        buffer,
+        at,
+        0.26 * velocity,
+        this.seat('banjo', -0.35),
+        hz / base,
+      )
+      gain.gain.setTargetAtTime(SILENT, at + Math.max(0.09, seconds), 0.04)
       return
     }
     const part = PARTS[voice]

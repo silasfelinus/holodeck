@@ -4,7 +4,7 @@
 // and the programming screen on the far wall sets and shows it all. Sound is
 // made in the headset (bandAudio.ts); nothing is sent to the server.
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
-import type { AbstractMesh, Node, PickingInfo, Ray, Scene } from '@babylonjs/core'
+import type { AbstractMesh, Node, PickingInfo, Quaternion, Ray, Scene } from '@babylonjs/core'
 import { autoEvents } from '../../../packages/band/auto.ts'
 import { nextBarStep, retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
 import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, startRecording } from '../../../packages/band/loop.ts'
@@ -35,7 +35,7 @@ import type { OwnTrack } from './heroStage.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
-export type BandTip = { side: Side; position: Vector3 }
+export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | null }
 /** The right controller while a lead instrument (sax or accordion) is in hand. */
 export type LeadInput = { x: number; y: number; trigger: number; putDown: boolean }
 
@@ -98,6 +98,8 @@ export class BandRoom {
   private readonly heldStarts = new Map<string, { position: number; part: string; note: number }>()
   private readonly highway: BandHighway
   private readonly hero: HeroStage
+  /** Hands and tools that stay in sight during Nam Edition; main.ts connects them. */
+  hands: () => Node[] = () => []
   /** The track open in Music, for playing the cowbell along to; main.ts connects it. */
   ownTrack: { current(): OwnTrack | null; pause(): void } = { current: () => null, pause: () => {} }
   /** Trainer settings, the run under way (or just finished), and its first step on the band's clock. */
@@ -296,6 +298,7 @@ export class BandRoom {
       haptic: (side, strength) => this.haptic(side, strength),
       track: () => this.ownTrack.current(),
       pauseMusic: () => this.ownTrack.pause(),
+      hands: () => this.hands(),
     })
 
     // In-hand copies: small enough to hold, pointing away from the palm, with a reminder of the controls.
@@ -882,7 +885,7 @@ export class BandRoom {
     if (info.pickedMesh === stand) { this.putDown(); return true }
     return false
   }
-  release(source: string) { this.stopKey(source) }
+  release(source: string) { this.stopKey(source); this.hero.release(source) }
   pick(info: PickingInfo | null | undefined): boolean {
     const handled = this.press(info, 'mouse')
     // A mouse click on a key plays a short note.

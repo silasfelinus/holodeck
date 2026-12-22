@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { BAND_WING, bandStagePoint } from '../apps/client/src/spaceLayout.ts'
 import { FRONT, STATIONS } from '../apps/client/src/bandStageLayout.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, TRIANGLE_AT, TRIANGLE_BARS,
-  cowbellStrike, deskButtonAt, deskButtons, heroPoint, nearestBar, runwayPoint, segmentDistance, triangleStrike,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM, TRIANGLE_AT, TRIANGLE_BARS,
+  cowbellStrike, deskButtonAt, deskButtons, heroPoint, nearestBar, nearestSpoonPart, runwayPoint, segmentDistance, triangleStrike,
 } from '../apps/client/src/heroStageLayout.ts'
+import { KNEE_TOP, PALM_UNDER, SpoonsMotion } from '../apps/client/src/spoonsMotion.ts'
 import type { DeskView } from '../apps/client/src/heroStageLayout.ts'
 import { HERO_SONGS } from '../packages/hero/songs.ts'
 
@@ -26,10 +27,12 @@ test('the hero theatre fits the left wall, clear of the door and the other instr
     assert.ok(!(ahead > 0 && ahead < 4 && Math.abs(side) < 1.4), 'nothing stands on the runway')
   }
   // Everything the player reaches for is within an arm's length.
-  for (const at of [TRIANGLE_AT, COWBELL_AT, HERO_DESK.at]) assert.ok(Math.hypot(at[0], at[2]) < 1 && at[1] > 0.8 && at[1] < 1.4)
+  for (const at of [TRIANGLE_AT, COWBELL_AT, plus(SPOONS_AT, SPOON_KNEE.at), plus(SPOONS_AT, SPOON_PALM.at), HERO_DESK.at]) assert.ok(Math.hypot(at[0], at[2]) < 1 && at[1] > 0.7 && at[1] < 1.4)
   // The strike line shows over the cowbell from standing eyes.
   const eye = 1.6, [, y, z] = HERO_RUNWAY.near
   assert.ok(eye + (y - eye) * (COWBELL_AT[2] / z) > COWBELL_AT[1] + COWBELL_SIZE[1] / 2)
+  // And over the brass hand's highest finger.
+  assert.ok(eye + (y - eye) * (SPOONS_AT[2] / z) > SPOONS_AT[1] + Math.max(...SPOON_FINGERS.map(([, tip]) => tip[1])))
   assert.deepEqual(runwayPoint(1, 0), HERO_RUNWAY.near)
   assert.deepEqual(runwayPoint(1, 1).map(v => Math.round(v * 1000) / 1000), HERO_RUNWAY.far)
 })
@@ -53,6 +56,52 @@ test('the cowbell knows its heel from its mouth', () => {
     assert.equal(cowbellStrike(plus(COWBELL_AT, [x, 0.3, 0]), plus(COWBELL_AT, [x, 0.05, 0])), lane)
   assert.equal(cowbellStrike(COWBELL_AT, plus(COWBELL_AT, [0.05, 0, 0])), undefined, 'resting inside is silent')
   assert.equal(cowbellStrike(plus(COWBELL_AT, [0, 0.4, 0]), plus(COWBELL_AT, [0, 0.3, 0])), undefined)
+})
+
+/** Plays a path at 72 frames a second and says what sounded, with its speed. */
+function swing(motion: SpoonsMotion, seconds: number, path: (t: number) => [number, number, number]) {
+  const hits: { lane: number; speed: number; at: number }[] = []
+  const start = clock
+  for (; clock - start < seconds; clock += 1 / 72) for (const hit of motion.move(path(clock - start), clock)) hits.push({ ...hit, at: clock - start })
+  return hits
+}
+let clock = 10
+const MIDDLE = (KNEE_TOP + PALM_UNDER) / 2, HALF = (PALM_UNDER - KNEE_TOP) / 2
+/** A bounce that starts on its way down: `reach` 1 just touches both sides. */
+const bounce = (perSecond: number, reach: number) => (t: number): [number, number, number] =>
+  [0.01, MIDDLE - Math.sin(t * Math.PI * perSecond) * HALF * reach, 0]
+
+test('spoons: both ways of a bounce sound, at any pace a wrist can manage', () => {
+  assert.ok(PALM_UNDER - KNEE_TOP > 0.08 && PALM_UNDER - KNEE_TOP < 0.13, 'a short swing')
+  for (const pace of [3, 5, 8, 10]) for (const reach of [1.3, 0.75]) {
+    const hits = swing(new SpoonsMotion(), 4, bounce(pace, reach))
+    assert.ok(Math.abs(hits.length - pace * 4) <= 1, `${pace} a second, reach ${reach}: ${hits.length}`)
+    assert.ok(hits.every((hit, i) => hit.lane === (i % 2 ? 2 : 0)), 'knee, palm, knee, palm')
+  }
+  const slow = swing(new SpoonsMotion(), 2, bounce(4, 1.3)), fast = swing(new SpoonsMotion(), 2, bounce(10, 1.3))
+  assert.ok(fast[3]!.speed > slow[3]!.speed * 1.8, 'a faster swing is louder')
+})
+
+test('spoons: a resting, drifting or half-hearted hand is silent', () => {
+  assert.equal(swing(new SpoonsMotion(), 3, t => [0, KNEE_TOP + 0.002 + Math.sin(t * 60) * 0.004, 0]).length, 0, 'trembling at the knee')
+  assert.equal(swing(new SpoonsMotion(), 3, t => [0, MIDDLE - HALF * 1.5 * Math.sin(t), 0]).length, 0, 'moved about slowly')
+  // Off the knee, a short lift, and down again: two knees, and no palm between.
+  const twice = swing(new SpoonsMotion(), 0.9, t => [0, KNEE_TOP - 0.01 + Math.abs(Math.cos(t * Math.PI * 2.6)) * 0.055, 0])
+  assert.deepEqual([...new Set(twice.map(hit => hit.lane))], [0])
+  assert.equal(swing(new SpoonsMotion(), 2, t => [0.4, ...bounce(6, 1.3)(t).slice(1)] as [number, number, number]).length, 0, 'beside the knee')
+  const motion = new SpoonsMotion()
+  motion.move([0, MIDDLE, 0], 1)
+  assert.deepEqual(motion.move([0, KNEE_TOP - 0.05, 0], 1.5), [], 'tracking lost and found')
+})
+
+test('spoons: one sweep across the hand sounds every finger, either way', () => {
+  for (const way of [-1, 1]) {
+    const hits = swing(new SpoonsMotion(), 0.16, t => [way * (-0.12 + t * 1.6), MIDDLE + 0.02, 0.06])
+    assert.deepEqual(hits.map(hit => hit.lane), [1, 1, 1, 1])
+    assert.ok(hits.at(-1)!.at > hits[0]!.at)
+  }
+  const knee = plus(SPOONS_AT, SPOON_KNEE.at), palm = plus(SPOONS_AT, SPOON_PALM.at)
+  assert.deepEqual([knee, plus(SPOONS_AT, SPOON_FINGERS[1]![1]), palm].map(nearestSpoonPart), [0, 1, 2])
 })
 
 test('the desk offers every song and answers where it is touched', () => {

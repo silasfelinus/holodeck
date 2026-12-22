@@ -31,8 +31,8 @@ type Runtime = {
   /** The timeline's frames as of its last change: show() runs per screen per frame and must not copy. */
   frames: { image: GalleryImage | null }[]
 }
-const programSignature = (program: GalleryProgram, members: readonly string[], synchronized: boolean) =>
-  JSON.stringify([program, members, synchronized])
+const programSignature = (program: GalleryProgram, synchronized: boolean) => JSON.stringify([program, synchronized])
+const imageKey = (image: GalleryImage | null | undefined) => image ? image.libraryId + ':' + image.itemId : ''
 /** Static mode settings are required by the timeline but unused by video groups. */
 const VIDEO_TIMING = { minSeconds: 30, maxSeconds: 30, staticMode: true }
 
@@ -51,7 +51,12 @@ export class GalleryProgramRunner {
   get config() { return this.#config }
   get screens(): readonly GalleryScreen[] { return this.#screens }
 
-  /** Apply a new configuration. Groups whose program and members are unchanged keep their pools and place. */
+  /**
+   * Apply a new configuration. A group whose program is unchanged keeps its
+   * pool and place, and when only its screens change, the ones that stay keep
+   * their pictures. A screen given a group of its own with the same program
+   * carries on with what it was showing.
+   */
   configure(config: GalleryConfig, now: number) {
     // A rebuilt group starts 'loading': the caller asks the catalog again (it may cache by folders).
     this.#config = config
@@ -61,17 +66,47 @@ export class GalleryProgramRunner {
     const next = new Map<string, Runtime>()
     for (const group of config.groups) {
       const list = members.get(group.id) ?? []
-      const signature = programSignature(group.program, list, group.synchronized)
+      const signature = programSignature(group.program, group.synchronized)
       const old = this.#groups.get(group.id)
-      if (old && old.signature === signature) { old.group = group; next.set(group.id, old); continue }
+      if (old && old.signature === signature) { next.set(group.id, old); continue }
       const needsPool = group.program.kind === 'slideshow' || group.program.kind === 'videos'
       const runtime: Runtime = { group, signature, members: list, status: needsPool ? 'loading' : 'ready', paused: false, serials: [], frames: [] }
       if (group.program.kind === 'fixed') runtime.serials = [1]
+      if (needsPool && !old) this.#carryOn(runtime, now)
       next.set(group.id, runtime)
+    }
+    // Only once every new group has taken over what it carries on do the old ones close ranks.
+    for (const group of config.groups) {
+      const runtime = next.get(group.id)!
+      runtime.group = group
+      this.#reseat(runtime, members.get(group.id) ?? [], now)
     }
     this.#groups = next
     this.#index()
-    void now
+  }
+  /** A group's screens changed: those that stay keep their frames. */
+  #reseat(runtime: Runtime, members: string[], now: number) {
+    if (runtime.members.join() === members.join()) return
+    const from = members.map(id => { const i = runtime.members.indexOf(id); return i < 0 ? null : i })
+    const before = this.#frames(runtime)
+    runtime.members = members
+    if (!runtime.timeline || (before === 1 && this.#frames(runtime) === 1 && (runtime.group.synchronized || from[0] === 0))) return
+    const kept = from.length ? from : [0]
+    runtime.timeline.rearrange(kept, now)
+    runtime.serials = kept.map(i => i === null ? 1 : runtime.serials[i] ?? 1)
+    sync(runtime)
+  }
+  /** Screens that leave a group together, keeping its program, take their pictures and videos with them. */
+  #carryOn(runtime: Runtime, now: number) {
+    if (runtime.group.synchronized || !runtime.members.length) return
+    const seats = runtime.members.map(id => this.#byScreen.get(id))
+    const from = seats[0]?.runtime
+    if (!from?.timeline || from.status !== 'ready' || from.signature !== runtime.signature || seats.some(s => s?.runtime !== from)) return
+    runtime.timeline = from.timeline.split(seats.map(s => s!.slot), this.#seedFor(runtime.group.id), now)
+    runtime.serials = seats.map(s => from.serials[s!.slot] ?? 1)
+    runtime.status = 'ready'
+    runtime.paused = from.paused
+    sync(runtime)
   }
   #index() {
     this.#byScreen.clear()
@@ -101,15 +136,17 @@ export class GalleryProgramRunner {
     const p = runtime.group.program
     if (p.kind !== 'slideshow' && p.kind !== 'videos') return
     const frames = this.#frames(runtime)
+    const before = runtime.frames.map(f => imageKey(f.image))
     if (runtime.timeline) runtime.timeline.refresh(items, now)
     else {
       const timing = p.kind === 'slideshow' ? { minSeconds: p.minSeconds, maxSeconds: p.maxSeconds, staticMode: false } : VIDEO_TIMING
       runtime.timeline = new GalleryTimeline(items, this.#seedFor(groupId), frames, now, timing)
       if (runtime.paused) runtime.timeline.pause(true, now)
     }
-    runtime.serials = Array.from({ length: frames }, (_, i) => (runtime.serials[i] ?? 0) + 1)
     runtime.status = items.length ? 'ready' : 'empty'
     sync(runtime)
+    // The folders are asked for again every two minutes: a video still allowed plays on, only a changed one starts.
+    runtime.serials = Array.from({ length: frames }, (_, i) => (runtime.serials[i] ?? 0) + (before[i] && before[i] === imageKey(runtime.frames[i]?.image) ? 0 : 1))
   }
   setStatus(groupId: string, status: Exclude<GroupStatus, 'ready'>) {
     const runtime = this.#groups.get(groupId)
@@ -173,6 +210,16 @@ export class GalleryProgramRunner {
     if (!runtime?.timeline) return
     for (let i = 0; i < this.#frames(runtime); i++) { runtime.timeline.next(i, now); runtime.serials[i] = (runtime.serials[i] ?? 0) + 1 }
     sync(runtime)
+  }
+  /** Next on one screen; a synchronized group moves on together. */
+  nextScreen(screenId: string, now: number) {
+    const at = this.#byScreen.get(screenId)
+    if (!at) return
+    if (at.runtime.group.synchronized) { this.next(at.runtime.group.id, now); return }
+    if (!at.runtime.timeline) return
+    at.runtime.timeline.next(at.slot, now)
+    at.runtime.serials[at.slot] = (at.runtime.serials[at.slot] ?? 0) + 1
+    sync(at.runtime)
   }
   pause(groupId: string, paused: boolean, now: number) {
     const runtime = this.#groups.get(groupId)

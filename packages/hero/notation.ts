@@ -18,9 +18,13 @@ export type SongVoice =
   | 'clav'
   | 'guitar'
   | 'lead'
+  | 'banjo'
+  | 'squeeze'
   | 'timpani'
+  | 'bell'
 
-export type DrumVoiceId = 'kick' | 'snare' | 'hat' | 'crash' | 'tom' | 'clap'
+export type DrumVoiceId =
+  'kick' | 'snare' | 'hat' | 'crash' | 'tom' | 'clap' | 'gran' | 'cannon'
 
 export type SongEvent = {
   beat: number

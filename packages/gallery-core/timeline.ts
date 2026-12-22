@@ -129,6 +129,24 @@ export class GalleryTimeline {
     for(let i=0;i<this.frames.length;i++)if(!this.frames[i]!.pinned)this.replace(i,this.pausedAt??now)
     return this.snapshot()
   }
+  /**
+   * The same show for a different set of screens: each new frame continues an
+   * old one, or starts fresh where it has none (null). Nobody else's picture changes.
+   */
+  rearrange(from:readonly (number|null)[],now:number) {
+    this.time(now)
+    if(!from.length||from.length>MAX_GALLERY_FRAMES)throw Error('Invalid gallery seed or frame count')
+    this.frames=from.map(i=>i===null?{image:null,due:null,pinned:false}:{...this.frame(i)})
+    from.forEach((i,index)=>{if(i===null)this.replace(index,this.pausedAt??now)})
+    return this.snapshot()
+  }
+  /** Some of these frames as a show of their own, carrying on with what each one shows now. */
+  split(from:readonly number[],seed:number,now:number) {
+    this.time(now)
+    const part=new GalleryTimeline([],seed,from.length,now,this.config)
+    part.pool=[...this.pool];part.frames=from.map(i=>({...this.frame(i)}));part.pausedAt=this.pausedAt
+    return part
+  }
   // Replace with a freshly authorized catalog selection. Revoked references
   // disappear even if pinned, paused or in static mode.
   refresh(images:readonly GalleryImage[],now:number) {

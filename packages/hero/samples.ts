@@ -123,6 +123,87 @@ export function cowbellSamples(rate: number, lane: number): Float32Array {
   )
 }
 
+// Two soup spoons held back to back. Each clack is two bowls meeting twice, a
+// few milliseconds apart, over whatever they were knocked against: a thigh, a
+// cupped hand, or the fingers of it one after another.
+const SPOON_PARTIALS = [
+  { hz: 2140, level: 0.7, decay: 0.016 },
+  { hz: 3310, level: 1, decay: 0.02 },
+  { hz: 4870, level: 0.75, decay: 0.014 },
+  { hz: 7230, level: 0.5, decay: 0.009 },
+  { hz: 9900, level: 0.3, decay: 0.006 },
+] as const
+
+function clack(rate: number, seed: number, pitch: number) {
+  const scrape = noise(seed)
+  const sharp = highpass(rate, 3200)
+  const partials = SPOON_PARTIALS.filter((p) => p.hz * pitch < rate * 0.46)
+  const ring = (t: number) => {
+    if (t < 0) return 0
+    let sum = 0
+    for (const p of partials)
+      sum +=
+        p.level *
+        Math.exp(-t / p.decay) *
+        Math.sin(2 * Math.PI * p.hz * pitch * t)
+    return sum * Math.min(1, t * 6000)
+  }
+  return (t: number, bounce: number) =>
+    ring(t) +
+    0.72 * ring(t - bounce) +
+    (t < 0 ? 0 : sharp(scrape()) * 0.9 * Math.exp(-t * 330))
+}
+
+/** Knee, fingers, palm. The fingers are a rake: four clacks climbing the hand. */
+export function spoonsSamples(
+  rate: number,
+  lane: number,
+  muted = false,
+): Float32Array {
+  if (lane === 1 && !muted) {
+    const steps = [0, 0.034, 0.064, 0.091]
+    const clacks = steps.map((_, i) => clack(rate, 71 + i, 0.94 + i * 0.075))
+    return normalise(
+      make(rate, 0.26, (t) =>
+        clacks.reduce(
+          (sum, hit, i) => sum + hit(t - steps[i]!, 0.005) * (0.7 + i * 0.12),
+          0,
+        ),
+      ),
+    )
+  }
+  const hit = clack(rate, 67 + lane, lane === 0 ? 0.92 : 1.06)
+  const cloth = noise(79)
+  const soft = lowpass(rate, lane === 0 ? 420 : 1500)
+  const body = highpass(rate, lane === 0 ? 70 : 420)
+  let phase = 0
+  return normalise(
+    make(rate, muted ? 0.12 : 0.24, (t) => {
+      // A thigh thumps; a cupped hand is a small round room.
+      phase +=
+        (2 * Math.PI * (lane === 0 ? 118 + 90 * Math.exp(-t * 70) : 860)) / rate
+      const under =
+        lane === 0
+          ? 1.25 * Math.sin(phase) * Math.exp(-t * 26)
+          : 0.6 * Math.sin(phase) * Math.exp(-t * 48)
+      const slap = body(soft(cloth())) * 2.2 * Math.exp(-t * 75)
+      return (
+        (muted ? 0.3 : 1) * hit(t, lane === 0 ? 0.007 : 0.0045) +
+        (muted ? 1.4 : 1) * (under + slap)
+      )
+    }),
+  )
+}
+
+/** One bounce of a held rake, light enough to come ten to the second. */
+export function rattleSamples(rate: number): Float32Array {
+  const hit = clack(rate, 83, 1.02)
+  return normalise(
+    make(rate, 0.09, (t) => hit(t, 0.004)),
+    0.8,
+  )
+}
+
 export const DRUM_SAMPLES = {
   kick: (rate: number) => {
     const click = noise(3)
@@ -195,7 +276,42 @@ export const DRUM_SAMPLES = {
       }),
     )
   },
+  /** The big drum at the back, struck with something like regret. */
+  gran: (rate: number) => {
+    const skin = noise(15)
+    const soft = lowpass(rate, 240)
+    let phase = 0
+    return normalise(
+      make(rate, 1.5, (t) => {
+        phase += (2 * Math.PI * (39 + 30 * Math.exp(-t * 22))) / rate
+        return Math.tanh(
+          1.6 * Math.sin(phase) * Math.exp(-t * 3.6) * Math.min(1, t * 400) +
+            soft(skin()) * 2.4 * Math.exp(-t * 26),
+        )
+      }),
+    )
+  },
+  /** One cannon, outdoors, for people who ask for cannon. */
+  cannon: (rate: number) => {
+    const powder = noise(19)
+    const roll = lowpass(rate, 130)
+    const mouth = lowpass(rate, 1500)
+    let phase = 0
+    return normalise(
+      make(rate, 2.8, (t) => {
+        const n = powder()
+        phase += (2 * Math.PI * (30 + 74 * Math.exp(-t * 11))) / rate
+        return Math.tanh(
+          2.1 * Math.sin(phase) * Math.exp(-t * 3) * Math.min(1, t * 500) +
+            mouth(n) * 2.6 * Math.exp(-t * 11) +
+            roll(n) * 5 * Math.exp(-t * 1.35),
+        )
+      }),
+    )
+  },
 } as const
+
+export const BELL_HZ = 311.13
 
 /** Kettledrum tuned to 110 Hz; the player shifts it. */
 export function timpaniSamples(rate: number): Float32Array {
@@ -217,6 +333,31 @@ export function timpaniSamples(rate: number): Float32Array {
           Math.sin(2 * Math.PI * 110 * ratio * t) *
           Math.exp(-t / (decay / 2.4))
       return sum * Math.min(1, t * 500)
+    }),
+  )
+}
+
+/** A tower bell tuned to E flat; the player shifts it. The minor third is what makes it a bell. */
+export function bellSamples(rate: number): Float32Array {
+  const partials = [
+    [0.5, 0.45, 4],
+    [1, 1, 3],
+    [1.19, 0.55, 2.2],
+    [1.5, 0.3, 1.5],
+    [2, 0.7, 1.7],
+    [2.52, 0.3, 0.9],
+    [3.01, 0.24, 0.7],
+    [4.1, 0.18, 0.4],
+  ] as const
+  return normalise(
+    make(rate, 4, (t) => {
+      let sum = 0
+      for (const [ratio, level, decay] of partials)
+        sum +=
+          level *
+          Math.sin(2 * Math.PI * BELL_HZ * ratio * t) *
+          Math.exp(-t / (decay * 0.5))
+      return sum * Math.min(1, t * 900)
     }),
   )
 }
@@ -354,7 +495,8 @@ export function hallSamples(
   )
 }
 
-export type WaveKind = 'ensemble' | 'reed' | 'pipe' | 'deep' | 'edge'
+export type WaveKind =
+  'ensemble' | 'reed' | 'pipe' | 'deep' | 'edge' | 'squeeze'
 
 /** How strong the nth harmonic of each tone colour is. */
 const HARMONICS: Record<WaveKind, (n: number) => number> = {
@@ -363,6 +505,7 @@ const HARMONICS: Record<WaveKind, (n: number) => number> = {
   pipe: (n) => [1, 0.28, 0.07, 0.03][n - 1] ?? 0,
   deep: (n) => (n === 1 ? 1.9 : 0.55 / n),
   edge: (n) => (n % 2 ? 1.25 : 0.75) / n,
+  squeeze: (n) => (n % 2 ? 1.2 : 0.9) / n ** 0.85,
 }
 /** Players of one part are never perfectly together: this many hertz apart. */
 const SPREAD: Record<WaveKind, number> = {
@@ -371,6 +514,7 @@ const SPREAD: Record<WaveKind, number> = {
   pipe: 0,
   deep: 0,
   edge: 1,
+  squeeze: 3,
 }
 
 /**
@@ -421,5 +565,38 @@ export function pizzSamples(rate: number, hz: number): Float32Array {
             Math.exp(-t * 9.5),
         ) * Math.min(1, t * 700),
     ),
+  )
+}
+
+/**
+ * A plucked wire over a drum skin at `hz`: a burst of noise going round a
+ * loop one wave long, losing its brightness on every trip.
+ */
+export function banjoSamples(rate: number, hz: number): Float32Array {
+  const period = rate / hz - 0.38
+  const size = Math.max(2, Math.ceil(period))
+  const part = size - period
+  const pick = noise(89)
+  const line = new Float32Array(size)
+  for (let i = 0; i < size; i++) line[i] = pick()
+  const skin = highpass(rate, 260)
+  const tap = noise(97)
+  const loss = Math.pow(0.001, 1 / (hz * 0.75))
+  let last = 0
+  let held = 0
+  return normalise(
+    make(rate, 0.8, (t, i) => {
+      const at = i % size
+      const now = line[at]!
+      const next = line[(at + 1) % size]!
+      const between = now + (next - now) * part
+      line[at] = loss * (0.62 * between + 0.38 * last)
+      last = between
+      held += 0.35 * (now - held)
+      return (
+        skin(now * 0.75 + held * 0.5) * Math.exp(-t * 2.2) +
+        tap() * 0.2 * Math.exp(-t * 420)
+      )
+    }),
   )
 }

@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HERO_SONGS, heroSong } from '../packages/hero/songs.ts'
+import { HERO_SONGS, heroSong, setlistFor } from '../packages/hero/songs.ts'
 import { chartForBeats, chartForSong } from '../packages/hero/chart.ts'
-import { HERO_INSTRUMENTS, HERO_LEVELS, lanesInPlay } from '../packages/hero/instruments.ts'
+import { HERO_INSTRUMENTS, HERO_LEVELS, lanesInPlay, soundingLane } from '../packages/hero/instruments.ts'
 import { GRANDEUR_READY, HeroRun, ROLL_POINTS, starsFor, titleFor } from '../packages/hero/run.ts'
+import { SPOONS_BURST, SPOONS_PACE, SPOONS_REACH } from '../packages/hero/spoons-part.ts'
+import { spoonShape } from '../packages/hero/spoon-shape.ts'
 import { midiOf, strikes, tune, tuneBeats } from '../packages/hero/notation.ts'
 import { beatTime, timeBeat } from '../packages/hero/tempo.ts'
 
@@ -135,7 +137,97 @@ test('a chart from a recording follows its beats and the nudge', () => {
   assert.ok(Math.abs(nudged.notes[5]!.time - medium.notes[5]!.time + 0.05) < 1e-9)
 })
 
-test('instruments: triangle and cowbell are ready, spoons and harmonica have their place', () => {
+test('instruments: triangle, cowbell and spoons are ready, the harmonica has its place', () => {
   for (const instrument of Object.values(HERO_INSTRUMENTS)) assert.equal(instrument.lanes.length, 3)
-  assert.deepEqual(Object.values(HERO_INSTRUMENTS).filter(i => i.ready).map(i => i.id), ['triangle', 'cowbell'])
+  const ready = Object.values(HERO_INSTRUMENTS).filter(i => i.ready).map(i => i.id)
+  assert.deepEqual(ready, ['triangle', 'cowbell', 'spoons'])
+  // Each has songs of its own at the top of its setlist, and every other song after them.
+  for (const id of ready) {
+    const list = setlistFor(id)
+    assert.ok(list[0]!.bestOn === id && list[1]!.bestOn === id)
+    assert.deepEqual(new Set(list), new Set(HERO_SONGS))
+  }
+})
+
+test('a spoons part is steady, fast and playable by a moving hand', () => {
+  const FINGERS = 1
+  for (const song of HERO_SONGS) {
+    if (song.longRest) { assert.equal(chartForSong(song, 'hard', 1, 'spoons').notes.length, 1); continue }
+    const perBar = HERO_LEVELS.map(level => {
+      const { notes, lanes, ghosts } = chartForSong(song, level, 1, 'spoons')
+      assert.ok(ghosts, 'an extra clack inside a run is forgiven')
+      assert.ok(notes.every(n => lanes.includes(n.lane)))
+      const quickest = level === 'hard' ? SPOONS_BURST : SPOONS_PACE[level]
+      let run = 0
+      notes.forEach((note, i) => {
+        const before = notes[i - 1]
+        if (!before) return
+        const gap = note.time - before.time - before.roll
+        assert.ok(gap >= quickest - 0.006, `${song.id} ${level} ${note.time}: ${gap}`)
+        // Down, up, down, up: the same way twice only after a pause.
+        if (level !== 'easy' && gap < 0.4) assert.notEqual(note.lane, before.lane)
+        // Time to reach the fingers and come back.
+        if (level === 'hard' && (note.lane === FINGERS || before.lane === FINGERS)) assert.ok(gap >= SPOONS_REACH - 0.002)
+        // The quickest bounces come in bursts of three, never in a stream.
+        run = gap < 0.11 ? run + 1 : 0
+        assert.ok(run <= 2, `${song.id} ${note.time}: ${run + 1} at full tilt`)
+      })
+      if (level === 'hard') for (const note of notes) if (note.roll) assert.equal(note.lane, FINGERS)
+      const bars = new Set(notes.map(n => Math.floor((timeBeat(song.tempo, n.time) + 0.02) / 4)))
+      return notes.length / bars.size
+    })
+    // Many notes to the bar is what spoons are for; children on Easy keep the beat.
+    assert.ok(perBar[0]! >= 3 && perBar[0]! <= 4.1 && perBar[1]! >= 6 && perBar[2]! >= 7.3, song.id + ' ' + perBar.map(n => n.toFixed(1)))
+    assert.ok(chartForSong(song, 'hard', 1, 'spoons').notes.length > 1.6 * chartForSong(song, 'hard').notes.length)
+  }
+  const grid = { beats: Array.from({ length: 64 }, (_, i) => 1 + i * 0.5), offbeats: Array.from({ length: 64 }, () => 0.2), duration: 40 }
+  const own = HERO_LEVELS.map(level => chartForBeats(grid, level, { instrument: 'spoons' }).notes)
+  assert.deepEqual(own.map(notes => Math.round(notes.length / 16)), [4, 8, 12])
+  assert.deepEqual(own[1]!.slice(0, 5).map(n => n.lane), [0, 2, 0, 2, 0])
+  assert.deepEqual([0, 1, 2].map(n => soundingLane('spoons', [1], 1, n)), [0, 2, 0], 'one lane still bounces')
+  assert.equal(soundingLane('spoons', [0, 1, 2], 1, 1), 1)
+})
+
+test('ghost notes: an extra clack in a run costs nothing, a loose one does', () => {
+  const chart = chartForSong(heroSong('rakes-of-marshmallow')!, 'medium', 1, 'spoons')
+  const run = new HeroRun(chart), [first, second] = chart.notes as [typeof chart.notes[0], typeof chart.notes[0]]
+  run.strike(first.lane, first.time)
+  assert.deepEqual(run.strike(first.lane, first.time + 0.02), { kind: 'stray', duringRest: false, ghost: true })
+  run.strike(second.lane, second.time)
+  assert.equal(run.tally.combo, 2)
+  const lone = new HeroRun({ ...chart, ghosts: 0 })
+  lone.strike(first.lane, first.time); lone.strike(first.lane, first.time + 0.02)
+  assert.equal(lone.tally.combo, 0)
+})
+
+test('holding on through a roll pays for every bounce and never touches the next note', () => {
+  const run = new HeroRun(chartForSong(heroSong('spoonlight-sonata')!, 'hard', 1, 'spoons'))
+  const at = run.chart.notes.findIndex(n => n.roll > 1), roll = run.chart.notes[at]!, next = run.chart.notes[at + 1]!
+  run.tick(roll.time - 0.05)
+  assert.equal(run.rattle(roll.time), false, 'a roll has to be caught first')
+  run.strike(roll.lane, roll.time)
+  const score = run.tally.score
+  assert.ok(run.rattle(roll.time + 0.01) && run.tally.score === score, 'too soon to pay')
+  assert.ok(run.rattle(roll.time + 0.1) && run.tally.score === score + ROLL_POINTS)
+  assert.ok(run.rattle(roll.time + roll.roll - 0.001))
+  assert.equal(run.judged[at + 1], null)
+  assert.equal(run.rattle(roll.time + roll.roll + 0.01), false)
+  assert.equal(run.strike(next.lane, next.time).kind, 'hit')
+  const free = new HeroRun(run.chart), flick = free.chart.notes.find(n => n.lane === 1)!
+  assert.deepEqual([flick.time - 1, flick.time - 0.05, flick.time].map(t => free.awaits(1, t)), [false, true, true])
+  assert.equal(free.awaits(0, flick.time), false)
+  assert.equal(titleFor('spoons', 5), 'The Sterling Thunder')
+})
+
+test('the spoon is one closed skin with its bowl hollowed toward the player', () => {
+  for (const part of ['whole', 'bowl', 'handle'] as const) {
+    const { positions: p, indices, uvs } = spoonShape(part, 0.6)
+    assert.ok(p.every(Number.isFinite) && Math.max(...indices) < p.length / 3 && uvs.length / 2 === p.length / 3)
+    let volume = 0
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => p.slice(indices[i + k]! * 3, indices[i + k]! * 3 + 3)) as [number[], number[], number[]]
+      volume += (a[0]! * (b[1]! * c[2]! - b[2]! * c[1]!) - a[1]! * (b[0]! * c[2]! - b[2]! * c[0]!) + a[2]! * (b[0]! * c[1]! - b[1]! * c[0]!)) / 6
+    }
+    assert.ok(volume > 0, part + ' faces outward')
+  }
 })

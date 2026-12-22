@@ -26,6 +26,8 @@ export class GalleryMedia {
   #images = new Map<string, Promise<ImageBitmap | undefined>>()
   #pools = new Map<string, { at: number; items: Promise<GalleryImage[]> }>()
   #grantQueue: Promise<unknown> = Promise.resolve()
+  #folderNames = new Map<string, string>()
+  #naming = new Map<string, Promise<void>>()
   readonly #access: () => CatalogAccess | undefined
   readonly #maturity: Maturity
   constructor(access: () => CatalogAccess | undefined, maturity: Maturity) {
@@ -59,8 +61,30 @@ export class GalleryMedia {
       if (!Number.isSafeInteger(data.nextOffset)) break
       offset = data.nextOffset
     }
+    for (const f of out) this.#folderNames.set(libraryId + ':' + f.id, f.name)
     return out
   }
+  /**
+   * The name of a chosen folder: a saved wall holds only its ID. The first
+   * ask for an unknown one walks that library's folder list once, a bounded
+   * number of pages; names live in memory only.
+   */
+  folderName(folder: GalleryFolder): string | undefined {
+    const known = this.#folderNames.get(folder.libraryId + ':' + folder.folderId)
+    if (known !== undefined || !this.available || !this.allows(folder.libraryId) || !slug.test(folder.libraryId)) return known
+    if (!this.#naming.has(folder.libraryId)) this.#naming.set(folder.libraryId, (async () => {
+      let offset = 0
+      for (let page = 0; page < 20; page++) {
+        const data = await this.#json('/media/libraries/' + folder.libraryId + '/folders?offset=' + offset + '&limit=100')
+        for (const f of data.folders ?? []) if (typeof f.id === 'string' && opaque.test(f.id)) this.#folderNames.set(folder.libraryId + ':' + f.id, String(f.name).slice(0, 120))
+        if (!Number.isSafeInteger(data.nextOffset)) return
+        offset = data.nextOffset
+      }
+    })().catch(() => { /* the folder shows by its library's name instead */ }))
+    return undefined
+  }
+  /** Another account or library access: forget what was named. */
+  forgetNames() { this.#folderNames.clear(); this.#naming.clear() }
   /** The authorized pictures or videos under the chosen folders, through the same capped walk the server uses. */
   items(folders: readonly GalleryFolder[], kind: 'image' | 'video'): Promise<GalleryImage[]> {
     for (const f of folders) if (!this.allows(f.libraryId)) return Promise.reject(new GalleryDenied())
@@ -166,8 +190,9 @@ export class GalleryMedia {
     return access ? new VideoDecoderSlot(access, this.#maturity) : undefined
   }
 }
-export class GalleryDenied extends Error {}
-export class GalleryConflictError extends Error {}
+// Named on the instance: a production build shortens class names, and the panel and tablet explain each one.
+export class GalleryDenied extends Error { override name = 'GalleryDenied' }
+export class GalleryConflictError extends Error { override name = 'GalleryConflictError' }
 export type SavedList = { revision: number; hasHiddenGalleries: boolean; galleries: { id: string; name: string; config: GalleryConfig }[] }
 function parseSaved(data: unknown): SavedList {
   const row = data as { revision?: unknown; hasHiddenGalleries?: unknown; galleries?: unknown }

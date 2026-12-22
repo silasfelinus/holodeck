@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findBeats, recount } from '../packages/hero/beats.ts'
-import { DRUM_SAMPLES, applauseSamples, cheerSamples, coughSamples, cowbellSamples, gaspSamples, timpaniSamples, triangleSamples } from '../packages/hero/samples.ts'
+import { DRUM_SAMPLES, applauseSamples, cheerSamples, coughSamples, cowbellSamples, gaspSamples, rattleSamples, spoonsSamples, banjoSamples, timpaniSamples, triangleSamples } from '../packages/hero/samples.ts'
 
 const RATE = 22050
 const energy = (s: Float32Array, from: number, to: number) => {
@@ -12,7 +12,8 @@ const energy = (s: Float32Array, from: number, to: number) => {
 
 test('struck sounds are loud, finite and die away; the triangle rings on, a held one does not', () => {
   const sounds = [
-    ...[0, 1, 2].flatMap(lane => [triangleSamples(RATE, lane), cowbellSamples(RATE, lane)]),
+    ...[0, 1, 2].flatMap(lane => [triangleSamples(RATE, lane), cowbellSamples(RATE, lane), spoonsSamples(RATE, lane)]),
+    spoonsSamples(RATE, 0, true), rattleSamples(RATE), ...[64, 256, 1024].map(hz => banjoSamples(RATE, hz)),
     ...Object.values(DRUM_SAMPLES).map(make => make(RATE)), timpaniSamples(RATE), gaspSamples(RATE), coughSamples(RATE),
   ]
   for (const sound of sounds) {
@@ -25,6 +26,8 @@ test('struck sounds are loud, finite and die away; the triangle rings on, a held
   assert.ok(energy(open, 1, 1.5) > energy(open, 0, 0.1) * 0.01, 'still ringing after a second')
   assert.ok(held.length < RATE / 3)
   assert.ok(energy(cowbellSamples(RATE, 0), 0.15, 0.2) < energy(cowbellSamples(RATE, 2), 0.15, 0.2), 'the mouth rings longer than the heel')
+  // A clack is over at once; a rake is still going when a clack has gone.
+  assert.ok(energy(spoonsSamples(RATE, 2), 0.1, 0.13) < energy(spoonsSamples(RATE, 1), 0.1, 0.13))
   for (const loop of [applauseSamples(RATE, 2, 60), cheerSamples(RATE, 2)]) {
     const parts = [0, 1, 2, 3].map(i => energy(loop, i * 0.4, i * 0.4 + 0.4))
     assert.ok(Math.min(...parts) > Math.max(...parts) * 0.15, 'the crowd keeps going')

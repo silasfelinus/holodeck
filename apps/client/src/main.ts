@@ -86,6 +86,7 @@ import { GalleryRoom } from './galleryRoom'
 import { applyGalleryLighting } from './galleryEnvironment'
 import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
+import { GalleryTablet } from './galleryTablet'
 import type { BandTip } from './bandRoom'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
@@ -681,7 +682,7 @@ export async function start(onFirstFrame: () => void) {
     element<HTMLButtonElement>('media-browser-open').hidden = !available
     if (available !== mediaBrowserAvailable) {
       mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
-      galleryMedia.forgetPools(); galleryRoom.refreshMedia(); galleryPanel.accessChanged()
+      galleryMedia.forgetPools(); galleryMedia.forgetNames(); galleryRoom.refreshMedia(); galleryPanel.accessChanged(); galleryTablet.accessChanged()
     }
   }, 500)
   // The Infinite Gallery (t-032): its own destination, reached through its gate in the hub hall, and from the dock and the tablet.
@@ -695,6 +696,7 @@ export async function start(onFirstFrame: () => void) {
       for (const mesh of after) { teleportSurfaces?.addFloorMesh(mesh); if (!floors.includes(mesh as (typeof floors)[number])) floors.push(mesh as (typeof floors)[number]) }
     },
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
+    screen: id => { if (immersive) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
   })
   floors.push(galleryRoom.floor)
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive) galleryRoom.hold(camera.position, false) })
@@ -721,6 +723,7 @@ export async function start(onFirstFrame: () => void) {
   function goGallery(gate = false) { if (zone !== 'infinite-gallery') throughGate = gate; const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
   function leaveGallery() { const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target) }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
+  const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
@@ -728,11 +731,13 @@ export async function start(onFirstFrame: () => void) {
   // Inside 180°/360° video only the hands, tablet, help card and captions stay
   // visible (t-030); the XR session fills in its controllers once it starts.
   let xrOverlayRoots: () => Node[] = () => []
-  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', () => {
+  const handsAndTools = () => {
     const roots: Node[] = xrOverlayRoots()
     for (const name of ['private-tool-tablet', 'xr-help']) { const node = scene.getNodeByName(name); if (node) roots.push(node) }
     return roots
-  })
+  }
+  const cinema = new CinemaScreen(scene, canvas, 'kind-robots-nexus', handsAndTools)
+  bandRoom.hands = handsAndTools
   sharedMedia.onRecenter(() => cinema.stereo.recenter())
   cinema.station.setStyle(toolkit.connectStation(style => cinema.station.setStyle(style)))
   toolkit.connectMedia(sharedMedia)
@@ -974,7 +979,7 @@ export async function start(onFirstFrame: () => void) {
   }
   sorter.addEventListener('click', () => { void launchSorter() })
   toolkit.connectSorter({ available: sorterAvailable, launch: () => { void launchSorter() } })
-  toolkit.connectGallery({ inside: () => zone === 'infinite-gallery', go: () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery() } })
+  toolkit.connectGallery({ inside: () => zone === 'infinite-gallery', go: () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery() }, controls: galleryTablet })
   chatForm.addEventListener('submit', event => {
     event.preventDefault()
     try {
@@ -1095,7 +1100,8 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
-    if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
+    // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
+    if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1389,11 +1395,12 @@ export async function start(onFirstFrame: () => void) {
     // origin, which is inside the Media Room, until a first frame has rendered.
     const here = scene.activeCamera?.position
     const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
-    if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment() }
+    if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
+    galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
     skyPulse.update(engine.getDeltaTime())
@@ -1688,7 +1695,7 @@ export async function start(onFirstFrame: () => void) {
           for (const controller of xr.input.controllers) {
             const side = controller.inputSource.handedness
             if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
-            tips.push({ side, position: controller.pointer.absolutePosition })
+            tips.push({ side, position: controller.pointer.absolutePosition, rotation: controller.pointer.absoluteRotationQuaternion })
           }
           bandRoom.touch(tips)
         }

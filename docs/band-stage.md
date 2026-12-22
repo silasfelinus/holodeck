@@ -97,35 +97,55 @@ auto, and the time from a live hit to its sound on Quest 2.
 ## Kind Band heroes: the shared core
 
 `packages/hero/` is the renderer-free core of the Kind Band hero games
-(Conductor m14, t-125): Triangle Hero in VR and on the Kind Robots Play page.
+(Conductor m14, t-125): Triangle Hero and Spoons Hero (t-129) in VR and on the
+Kind Robots Play page.
 Kind Robots carries the same files in `utils/kindBand/hero/`; change them
 here first and copy them over whole.
 
 - `scoring.ts`: timing windows, points, combo multiplier and tally. The sax
   and accordion trainers above score through it too.
-- `instruments.ts`: one definition per instrument. Spoons and harmonica have
-  theirs, marked not ready.
-- `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Two
-  public-domain pieces (Grieg, 1875; Offenbach, 1858) and three originals.
+- `instruments.ts`: one definition per instrument. The harmonica has its own,
+  marked not ready.
+- `songs.ts`, `notation.ts`, `tempo.ts`: the setlist as note data. Four
+  arrangements of public-domain music (Beethoven, 1801; Grieg, 1875; Offenbach,
+  1858; two traditional Irish reels) and three originals.
+- `nam/`: Triangle Hero: Nam Edition, described below.
 - `chart.ts`, `run.ts`: charts for three levels, and one performance with
-  rolls, golden passages and Grandeur.
+  rolls, golden passages and Grandeur. Holding on through a roll of spoons
+  keeps them raking.
+- `spoons-part.ts`: the spoons have a part of their own, not a thinned-out
+  triangle part. It fills every beat the band plays with steady bounces, down
+  on the knee and up into the palm, quicker as the song heats up: about 3 to 4
+  notes a bar on Easy, 6 to 8 on Medium and 7 to 11 on Hard, up to 14. Flicks
+  and rakes go on top, with time to reach the fingers and come back.
+- `spoon-shape.ts`: the one spoon both versions draw.
 - `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
   device. No audio file is shipped, fetched or committed.
 - `beats.ts`: follows the beat through a recording the player opens. The
   recording stays on the device; it is never uploaded, stored or committed.
 
-## Triangle Hero in VR
+## Triangle Hero and Spoons Hero in VR
 
 The hero theatre stands on the left wall as you walk in (Conductor holodeck
 t-127; `heroStage.ts`, `heroStageLayout.ts`). Stand at the hanging triangle or
 the cowbell on its post and strike it with either controller, or point and
-pull the trigger. On a flat screen, click it.
+pull the trigger. On a flat screen, click it. For Spoons Hero a pair of spoons
+rides on the controller, and a brass knee and an open brass hand stand there
+instead.
 
-- **Desk**, at your right hand: triangle or cowbell, song, level, practice
+- **Desk**, at your right hand: triangle, cowbell or spoons, song, level, practice
   speed, Raise the curtain. While you play it has Unleash Grandeur and Leave
   the stage.
 - **Parts**: each side of the triangle, and the heel, body and mouth of the
   bell, wears the colour of its lane on the runway. On Easy any strike counts.
+- **Spoons**: the brass hand hangs a short swing above the knee, palm down, so
+  a bounce of the wrist sounds both ways: down on the knee, up into the palm.
+  A sweep sideways rakes the fingers. For a roll, sweep back and forth or hold
+  the trigger. `spoonsMotion.ts` follows the direction of the swing, so a bounce
+  that turns back just short still counts, a faster one is louder, and the
+  bowls sit ahead of the controller so a turn of the wrist is enough. An extra
+  clack inside a run costs nothing. Turn on Haptics in the tablet to feel each
+  clack.
 - **Grandeur**: hold a hand above your head once the meter is past half.
 - **Your own copy**: open a song in Music, then press its name on the desk.
   The same signed-in grant that plays it there is read once more; the beat is
@@ -135,5 +155,37 @@ pull the trigger. On a flat screen, click it.
 - Starting a show stops the band and pauses Music. Walking out ends the show.
 - Best scores and choices are kept in this browser.
 
-Not measured yet: Quest 2 frame rate with the theatre in view, the delay from
-strike to sound, and how the reach feels in the headset.
+## Triangle Hero: Nam Edition in VR
+
+Herman, a Vietnam veteran, plays the triangle at Carnegie Hall for the first
+time, and part of him is still in 1968. Choose **Nam Edition** on the desk with
+the triangle in hand and raise the curtain. The room goes away: hands, desk and
+tablet stay, and the hall, a dark jungle, a marsh, a burning village and the
+edge of the light stand around you in turn, for about seven minutes. There are
+no people in any of them, nobody is hurt, and nothing ends the night early.
+
+- **Triangle**: its sides fly in out of the distance; strike each as it lands.
+  In the marsh it hangs over your head. Away from the hall and the first dark
+  jungle any extra ting counts.
+- **Body**: duck, lean left or right about a hand's width, and bend your knees
+  to go under the water. Everything is measured from your own height as the
+  curtain rises, so it works sitting down. A round that finds you makes Herman
+  flinch and costs him steadiness, nothing else.
+- **Breath**: both hands up once the meter is past half.
+- **Sully**, a voice in the dark who needs you to stop tinging, speaks in the
+  headset browser's own on-device voice where there is one, and always in
+  captions.
+- **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
+- On a flat screen: J K L strike, A S D lean and duck, Enter breathes.
+
+`packages/hero/nam/` is the shared half: the music as note data (Tchaikovsky,
+Grieg, Wagner, the Dies irae; all public domain), the sounds, the fire (a small
+fluid simulation run once on the device), the script and the rules.
+`heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
+unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
+`heroNightLayout.ts` holds the body rules. Nothing is downloaded.
+
+Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
+Edition, the delay from
+strike to sound, and how the reach and a fast bounce of the spoons feel in the
+headset.

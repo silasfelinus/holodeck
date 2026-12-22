@@ -406,8 +406,10 @@ archive-first pack windows run to the end of the pack. Progress is kept in
 are skipped, a stopped pack resumes at its recorded offset, and a pack that
 fails three runs is marked `gave-up` with its last reason, while every other
 pack continues. Before each pack and window the run checks `nvidia-smi`; at or
-above `HOLODECK_GPU_BUSY_PERCENT` (default 60) it stops cleanly so ComfyUI and
-Ollama jobs are never interrupted, and the next run carries on. After the
+above `HOLODECK_GPU_BUSY_PERCENT` (default 60) for a full minute it waits,
+checking every two minutes, so ComfyUI and Ollama jobs are never interrupted.
+If the GPU never frees up it stops as `gpu-busy` at `MAX_HOURS` and the next run
+carries on. `queued` runs do not wait; the watcher retries them. After the
 inventory, each pack is planned without the engine: a pack whose every static
 mesh is held (usually engine references outside the audited allow-list) is
 marked `blocked-dependencies` with its top hold reasons, never `done`, and is
