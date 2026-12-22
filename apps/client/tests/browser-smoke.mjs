@@ -29,7 +29,9 @@ import { verifyArcade } from './arcade-preview.mjs'
 // Prints each change of the room status line, so a dropped room connection
 // shows up in the log next to whichever step fails after it.
 async function watchRoomStatus(target, name) {
-  target.on('console', message => { if (message.text().startsWith('[room status] ')) console.log(name + ' ' + message.text()) })
+  // Lost graphics or a dead page otherwise only show up as an unexplained timeout.
+  target.on('console', message => { if (/^\[room status\] |WebGL|CONTEXT_LOST|context lost/i.test(message.text())) console.log(name + ' ' + message.text().slice(0, 300)) })
+  target.on('crash', () => console.log(name + ' page crashed'))
   await target.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => {
       const status = document.getElementById('status')
