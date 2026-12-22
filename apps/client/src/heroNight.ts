@@ -205,7 +205,7 @@ export class HeroNight {
     this.work = [this.world.prepare(), this.synth.prepareNight()]
   }
   /** Gets the night ready while the player is still choosing. */
-  prepare() { this.wake() }
+  prepare() { this.wake(); this.hooks.picture('act-1') }
   get preparing() { return this.work.length > 0 }
 
   start(level: HeroLevel, gentle: boolean) {
