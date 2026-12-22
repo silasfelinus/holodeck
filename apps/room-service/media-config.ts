@@ -55,17 +55,23 @@ async function boundedFile(path: string, maxBytes: number) {
 // nor room commands can modify roots or media classifications.
 export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCatalog | undefined> {
   if (!options.configPath && !options.keyPath) return undefined
+  let phase = 'startup-options'
   try {
     if (!options.configPath || !options.keyPath || !options.tlsEnabled) return invalid()
+    phase = 'configuration-file'
     const configuration = await boundedFile(options.configPath, 64 * 1024)
-    const key = await boundedFile(options.keyPath, 32)
+    let key: Awaited<ReturnType<typeof boundedFile>> | undefined
     try {
+      phase = 'identity-key-file'
+      key = await boundedFile(options.keyPath, 32)
       if (key.data.length !== 32 || configuration.canonical === key.canonical) invalid()
+      phase = 'configuration-schema'
       const value = record(JSON.parse(configuration.data.toString('utf8')))
       keys(value, ['schemaVersion', 'roots', 'maxEntries', 'maxDepth', 'snapshotMs', 'maxCachedEntries', 'indexDir', 'walkSnapshotMs'],
         ['schemaVersion', 'roots'])
       if (value.schemaVersion !== 1 || !Array.isArray(value.roots) || value.roots.length > 32) invalid()
       const keyFiles: string[] = []
+      phase = 'root-schema-or-arr-key'
       const roots = await Promise.all(value.roots.map(async raw => {
         const row = record(raw)
         const fields = ['id', 'label', 'root', 'enabled', 'allowedUserIds', 'classification', 'kinds']
@@ -83,14 +89,19 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
           return { ...row, arr: { service: arr.service, url: arr.url, base: arr.base, key: apiKey } } as unknown as Root
         } finally { secret.data.fill(0) }
       }))
+      phase = 'room-root'
       const room = await realpath(options.roomRoot).catch(() => resolve(options.roomRoot))
       for (const root of roots) {
+        phase = 'root-path'
         if (typeof root.root !== 'string' || !isAbsolute(root.root)) invalid()
+        phase = 'root-unavailable'
         const canonical = await realpath(root.root)
+        phase = 'privacy-boundary'
         if (keyFiles.some(file => contains(canonical, file)) ||
             contains(canonical, configuration.canonical) || contains(canonical, key.canonical) ||
             contains(canonical, room) || contains(room, canonical)) invalid()
       }
+      phase = 'index-options'
       if (value.indexDir !== undefined && (typeof value.indexDir !== 'string' || !isAbsolute(value.indexDir))) invalid()
       const number = (name: string): number | undefined => {
         const n = value[name]
@@ -98,10 +109,15 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
         if (typeof n !== 'number' || !Number.isSafeInteger(n)) return invalid()
         return n
       }
-      return await PrivateMediaCatalog.create({ identity: options.identity, idKey: key.data, roots,
+      const catalogOptions = { identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
-        indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') })
-    } finally { key.data.fill(0); configuration.data.fill(0) }
-  } catch { return invalid() } // no raw paths or configuration values in errors
+        indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') }
+      phase = 'catalog-initialization'
+      return await PrivateMediaCatalog.create(catalogOptions)
+    } finally { key?.data.fill(0); configuration.data.fill(0) }
+  } catch {
+    // Only fixed phase labels: never include caught errors, paths, keys or config values.
+    throw new Error('Invalid private media startup configuration [' + phase + ']')
+  }
 }
