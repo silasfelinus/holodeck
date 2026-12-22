@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { checkMediaUnderPm2, parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
+import { checkMediaUnderPm2, pm2Refusal, parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
 import { parseDraft } from '../packages/scene-protocol/index.ts'
 
 test('up arguments need an absolute media folder and distinct ports', () => {
@@ -183,4 +183,9 @@ test('a share check repeated under pm2 reports that session and leaves nothing b
     assert.equal((await checkMediaUnderPm2({ media, rooms, pm2: () => ({ ok: false, out: '' }) })).ok, false)
     assert.deepEqual((await readdir(media)).sort(), before)
   } finally { await rm(scratch, { recursive: true, force: true }) }
+})
+
+test('a pm2 pipe this window may not open is explained, and an ordinary answer is not', () => {
+  assert.match(pm2Refusal('Error: connect EPERM \\\\.\\pipe\\rpc.sock\n  errno: -4048'), /scripts\/reup\.ps1/)
+  for (const answer of ['12345\n', '0\n', '', "'pm2' is not recognized"]) assert.equal(pm2Refusal(answer), '')
 })
