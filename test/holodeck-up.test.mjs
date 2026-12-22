@@ -186,6 +186,6 @@ test('a share check repeated under pm2 reports that session and leaves nothing b
 })
 
 test('a pm2 pipe this window may not open is explained, and an ordinary answer is not', () => {
-  assert.match(pm2Refusal('Error: connect EPERM \\\\.\\pipe\\rpc.sock\n  errno: -4048'), /Run as administrator/)
+  assert.match(pm2Refusal('Error: connect EPERM \\\\.\\pipe\\rpc.sock\n  errno: -4048'), /scripts\/reup\.ps1/)
   for (const answer of ['12345\n', '0\n', '', "'pm2' is not recognized"]) assert.equal(pm2Refusal(answer), '')
 })

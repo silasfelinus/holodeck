@@ -176,7 +176,7 @@ function tailscale(args) {
 export function pm2Refusal(out) {
   return /EPERM/.test(out) ? 'pm2 was started from an administrator window or an SSH session, so Windows does not let this window control it. ' +
     'Nothing was built or restarted, and everything pm2 runs keeps running.\n' +
-    'Open PowerShell with Run as administrator and run this again. Do not use  pm2 kill : it stops every pm2 app together.' : ''
+    'Conductor scripts/reup.ps1 moves pm2 back to your normal login and then runs this for you. Or run this again in an administrator window.' : ''
 }
 
 const MEDIA_CHECK = 'holodeck-media-check'
