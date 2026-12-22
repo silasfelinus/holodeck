@@ -460,7 +460,7 @@ try {
   assert.equal(await canvas.getAttribute('data-gallery-screens'), null, 'no screens are built before the first visit')
   // The way in is inside the hall (owner direction 2026-12-21): walk from the spawn, round the core, into the gallery's gate.
   // Short taps up to each corner, one frame to begin with, so a slow runner's long frames cannot carry the walk
-  // past it; on a fast runner one frame hardly moves, so the taps lengthen until they do.
+  // past it; where one frame hardly moves, the taps lengthen until they do.
   const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
   const walkTo = async (axis, target, more, less) => {
     const at = async () => Number(await canvas.getAttribute('data-camera-' + axis))
@@ -479,8 +479,9 @@ try {
     assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
   }
   await canvas.focus()
-  // Past the dressing mirror on the left, across in front of the core, then straight in.
-  await walkTo('z', HUB_SPAWN.position[2] + 4.7, 'w', 's')
+  // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
+  // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
+  await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
   await walkTo('x', HUB.center[0] - 2.7, 'd', 'a')
   await page.keyboard.down('w')
   try {
