@@ -29,21 +29,31 @@ host metadata, not a public catalog.
 
 ## One-time host setup
 
-Run once on Ferngrotto from the existing Holodeck checkout, using the existing
-PM2 installation and actual private paths from the working vault command:
+Let holodeck-up run the converter beside the room service, from the existing
+Holodeck checkout on Ferngrotto:
 
 ```powershell
-cd D:\code\holodeck
-git pull
-pm2 start tools/unreal-vault.mjs --name holodeck-import --interpreter node -- watch 'D:\holodeck-work\vault-inventory-....json' 'D:\holodeck-work' 'E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\holodeck-work\fab-entitlements.json' 'Z:\kindrobots\unreal-private'
-pm2 save
+node tools/holodeck-up.mjs --media D:\holodeck-media --desktop on --steam on --vault D:\holodeck-work --import on
 ```
 
-The example inventory, editor and delivery path must match the existing host
-configuration. Start in the ordinary signed-in Windows session that already
-has access to Alexandria. Existing PM2 startup/resurrection handles restarts.
-Do not install a second converter. If the lock has ambiguous ownership (for
-example a crash before writing the owner record), it intentionally fails
+It adds `holodeck-import` (`unreal-vault.mjs watch latest ...`) to the pm2
+file it already writes for the room service and client, with its arguments
+in a list, so no shell or pm2 command line parses them. Defaults: the editor
+`E:\Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor-Cmd.exe`, the ledger
+`fab-entitlements.json` in the vault workspace and the delivery folder
+`\\100.89.251.10\pc\kindrobots\unreal-private` (Alexandria over Tailscale; a
+mapped Z: drive is not seen by pm2's session); change them with `--unreal-editor` and
+`--vault-delivery`. All of it is remembered on later runs; `--import off`
+leaves it out (then `pm2 delete holodeck-import`).
+
+Do not start it by hand with `pm2 start ... -- watch ...` in PowerShell:
+PowerShell drops the bare `--`, so pm2 reads `watch` as a second script
+("Script not found: ...\watch"), and pm2 has no `--args` command-line option.
+An idle queue logs `"status":"idle"`; an unreachable delivery folder logs
+`"status":"waiting"` with the reason and is retried every minute without
+costing any pack an attempt. Start in the ordinary signed-in Windows session
+that already has access to Alexandria. If the lock has ambiguous ownership
+(for example a crash before writing the owner record), it intentionally fails
 closed until the host operator verifies no converter is running.
 
 ## On the tablet: packs not imported yet
@@ -93,7 +103,7 @@ It then records that folder in `media-config.json` as the library
 the people who have the 3D assets library see or open it.
 
 ```powershell
-node tools/unreal-library.mjs --media D:\holodeck-media --private Z:\kindrobots\unreal-private --work D:\holodeck-work
+node tools/unreal-library.mjs --media D:\holodeck-media --private \\100.89.251.10\pc\kindrobots\unreal-private --work D:\holodeck-work
 pm2 restart holodeck-room
 ```
 
