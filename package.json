@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "up": "node tools/holodeck-up.mjs --media D:/holodeck-media"
   }
 }
