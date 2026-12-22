@@ -8,9 +8,22 @@
 import { modelLibrary } from './category.ts'
 
 export type GalleryKind = 'audio' | 'video' | 'image' | 'model' | 'document'
+/** What Kapowarr knows about one comic file. */
+export type ComicMetadata = {
+  series: string; year?: number
+  /** "12", or "1–6" for a file that holds several issues. */
+  issue?: string
+  /** The issue's own title. */
+  title?: string
+  /** `volume`: its issues are called Volume 1, Volume 2. */
+  form?: 'volume' | 'Collection' | 'One-shot' | 'Hardcover' | 'Omnibus'
+  /** Where it goes in its series. */
+  order?: number
+}
 export type GalleryItem = { id: string; kind: GalleryKind; name: string; folder: string; bytes: number; picture?: string
   metadata?: { title?: string; artist?: string; album?: string }
   video?: { title?: string; show?: string; year?: number; season?: number; episode?: number }
+  comic?: ComicMetadata
   document?: { format: string; pages?: number } }
 export type GalleryFolder = { id: string; name: string; parentId: string | null; poster?: boolean }
 /** Where a tile's picture comes from; every one is asked for with the viewer's own sign-in. */
@@ -38,6 +51,12 @@ const extname = (name: string) => { const at = name.lastIndexOf('.'); return at 
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const stemOf = (name: string) => name.slice(0, name.length - extname(name).length)
 const plain = (text: string) => text.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+/** What a comic is called on its shelf, from what Kapowarr knows about it. */
+export function comicName(comic: ComicMetadata) {
+  return comic.series + (comic.issue === undefined ? '' : (comic.form === 'volume' ? ' · Volume ' : ' #') + comic.issue)
+}
+// Issues sort by their place in the series, so #½ and #1.5 stand where they belong.
+const comicPlace = (comic: ComicMetadata) => comic.series + ' #' + ((comic.order ?? 0) + 1000).toFixed(3).padStart(12, '0')
 const FORMAT_ORDER = ['.glb', '.gltf', '.fbx', '.obj', '.stl']
 /** Lists this long get a strip of letters to jump by. */
 export const LONG_LIST = 60
@@ -168,6 +187,7 @@ export class Gallery<I extends GalleryItem> {
   title(item: I) {
     if (item.kind === 'video' && item.video?.title) return item.video.title
     if (item.kind === 'audio' && item.metadata?.title && !/^\d/.test(item.name)) return item.metadata.title
+    if (item.comic) return comicName(item.comic)
     return plain(stemOf(item.name))
   }
 
@@ -197,7 +217,8 @@ export class Gallery<I extends GalleryItem> {
       return films ? text.replace(article, '') : text
     }
     // Tracks and episodes keep the order their files are numbered in.
-    const order = (tile: GalleryTile<I>) => tile.type === 'item' && (tile.item.kind === 'audio' || tile.item.video?.episode !== undefined) ? tile.item.name : name(tile)
+    const order = (tile: GalleryTile<I>) => tile.type === 'item' && (tile.item.kind === 'audio' || tile.item.video?.episode !== undefined) ? tile.item.name
+      : tile.type === 'item' && tile.item.comic ? comicPlace(tile.item.comic) : name(tile)
     const keyed = tiles.map(tile => ({ tile, folder: tile.type === 'folder' ? 0 : 1, order: order(tile), name: name(tile) }))
     keyed.sort((a, b) => a.folder - b.folder || natural.compare(a.order, b.order))
     const letters: { label: string; at: number }[] = []
@@ -242,7 +263,7 @@ export class Gallery<I extends GalleryItem> {
     if (words.length) {
       for (const folder of this.#folders.values()) if (folder.parentId !== null && this.#count(folder.id) > 0 && match(plain(folder.name))) add(this.#tile(folder))
       for (const items of this.#items.values()) for (const item of items)
-        if (match(plain(stemOf(item.name)), item.video?.title, item.video?.show, item.metadata?.title, item.metadata?.artist, item.metadata?.album)) add({ type: 'item', item, art: this.itemArt(item) })
+        if (match(plain(stemOf(item.name)), item.video?.title, item.video?.show, item.comic?.series, item.comic?.title, item.metadata?.title, item.metadata?.artist, item.metadata?.album)) add({ type: 'item', item, art: this.itemArt(item) })
     }
     const list = this.#arrange(tiles)
     if (this.#lists.size >= 64) this.#lists.delete(this.#lists.keys().next().value!)

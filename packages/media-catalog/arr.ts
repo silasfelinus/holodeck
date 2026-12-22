@@ -4,7 +4,10 @@
 // read still verifies the file on disk (see PrivateMediaCatalog.readRange).
 // The API key stays server-side; posters are proxied, never linked.
 
-export type ArrService = 'radarr' | 'sonarr'
+import { kapowarrAddress } from './kapowarr.ts'
+import type { ComicMetadata } from './gallery.ts'
+
+export type ArrService = 'radarr' | 'sonarr' | 'kapowarr'
 export type VideoMetadata = {
   title?: string; year?: number; show?: string; season?: number; episode?: number
   runtimeMinutes?: number; videoCodec?: string; audioCodec?: string; overview?: string
@@ -13,11 +16,14 @@ export type ArrFile = {
   /** Path segments below the library folder named like the share folder (e.g. after "movies"). */
   segments: string[]
   size: number
-  video: VideoMetadata
-  /** Radarr movie ID or Sonarr series ID, for poster lookup. */
+  video?: VideoMetadata
+  comic?: ComicMetadata
+  /** Radarr movie ID, Sonarr series ID or Kapowarr volume ID, for poster lookup. */
   coverId: number
-  /** Sonarr only: the series folder segments, so the folder can show the series poster. */
+  /** Sonarr and Kapowarr: the series folder segments, so the folder can show the series poster. */
   seriesSegments?: string[]
+  /** Kapowarr: what that folder is called. */
+  seriesName?: string
 }
 export type ArrSource = { service: ArrService; url: string; key: string; folder: string }
 type Fetch = typeof fetch
@@ -111,11 +117,13 @@ async function listSonarr(source: ArrSource, request: Fetch) {
   return files
 }
 
-/** Fetch a poster through Radarr/Sonarr's own media-cover store. */
+/** Fetch a poster through the service's own cover store. */
 export async function arrPoster(source: ArrSource, coverId: number, request: Fetch = fetch) {
   if (!Number.isSafeInteger(coverId) || coverId < 0) throw new Error('Invalid cover')
-  const res = await request(arrUrl(source.url) + '/api/v3/mediacover/' + coverId + '/poster-500.jpg', {
-    headers: { 'X-Api-Key': source.key }, redirect: 'error', signal: AbortSignal.timeout(20_000) })
+  const init = { redirect: 'error' as const, signal: AbortSignal.timeout(20_000) }
+  const res = source.service === 'kapowarr' ? await request(kapowarrAddress(source, '/volumes/' + coverId + '/cover'), init).catch(() => undefined)
+    : await request(arrUrl(source.url) + '/api/v3/mediacover/' + coverId + '/poster-500.jpg', { headers: { 'X-Api-Key': source.key }, ...init })
+  if (!res) return undefined
   if (!res.ok) return undefined
   const length = Number(res.headers.get('content-length') ?? 0)
   if (length > 2 * 1024 * 1024) return undefined

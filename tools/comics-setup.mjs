@@ -49,8 +49,10 @@ export function withComics(config, { folder, off = false } = {}) {
   const taken = others.find(row => same(row.root) === same(root))
   if (taken) throw new Error('That folder is already the library "' + taken.label + '"')
   if (others.length >= 32) throw new Error('There are already 32 libraries, which is the most there can be')
+  // The same folder keeps being listed by Kapowarr (tools/kapowarr-setup.mjs).
+  const held = config.roots.find(row => row.id === 'comics'), arr = held?.arr && same(held.root) === same(root) ? { arr: held.arr } : {}
   const { kinds, label } = ALEXANDRIA_LIBRARIES.find(row => row.id === 'comics')
-  return { ...config, roots: [...others, { id: 'comics', label, root, enabled: true, allowedUserIds: [...like.allowedUserIds], classification: 'reviewed-general', kinds }] }
+  return { ...config, roots: [...others, { id: 'comics', label, root, enabled: true, allowedUserIds: [...like.allowedUserIds], classification: 'reviewed-general', kinds, ...arr }] }
 }
 
 async function main() {
