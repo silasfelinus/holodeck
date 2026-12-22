@@ -1,10 +1,12 @@
 // The Infinite Gallery's desktop panel (t-032): the whole screen engine on
 // the flat page. Layout and environment, screen counts and shapes, the Wall of
 // Wonders and Floating Dreamscape settings, groups and their programs (folders, timing, sync, audio), the
-// video budget, saved walls and the live diagnostics. The headset uses the
-// lectern board in the gallery until the gallery tablet (roadmap Phase 4).
+// one screen at a time, the video budget, saved setups and the live diagnostics.
+// The headset has the same controls on the gallery tablet (galleryTablet.ts).
 import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, PERFORMANCE_PROFILES, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, parseScreenId, withLayout } from '../../../packages/gallery-core/screens'
 import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, GalleryProgram, PerformanceProfile, WallSettings } from '../../../packages/gallery-core/screens'
+import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
+import { galleryScreens } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
 import type { GalleryRoom } from './galleryRoom'
 import type { FolderChoice, GalleryMedia, LibraryChoice } from './galleryMedia'
@@ -19,7 +21,7 @@ const DREAM_FIELDS: { key: 'distance' | 'scale' | 'density'; label: string; step
   { key: 'density', label: 'Density (0 spread out, 1 close together)', step: 0.1 },
 ]
 const PROGRAMS: { kind: GalleryProgram['kind']; label: string }[] = [
-  { kind: 'pattern', label: 'Test pattern' }, { kind: 'slideshow', label: 'Slideshow' }, { kind: 'videos', label: 'Random videos' }, { kind: 'off', label: 'Off' },
+  { kind: 'pattern', label: 'Test pattern' }, { kind: 'slideshow', label: 'Slideshow' }, { kind: 'videos', label: 'Random videos' }, { kind: 'off', label: 'Off' }, { kind: 'fixed', label: 'The one that was kept' },
 ]
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { dataset?: Record<string, string> } = {}, ...children: (Node | string)[]) {
   const node = document.createElement(tag)
@@ -85,6 +87,21 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const applyWall = el('button', { type: 'button', id: 'gallery-apply-wall', textContent: 'Apply wall' })
   wall.append(applyWall)
 
+  // One screen: click it in the gallery, or choose it here.
+  const oneScreen = el('select', { id: 'gallery-screen' })
+  const oneStatus = el('p', { className: 'hint', id: 'gallery-screen-status' })
+  const oneOwn = el('button', { type: 'button', id: 'gallery-screen-own', textContent: 'Give it its own program' })
+  const oneFollow = el('button', { type: 'button', id: 'gallery-screen-follow', textContent: 'Follow its group' })
+  const oneNext = el('button', { type: 'button', textContent: 'Next' }), oneKeep = el('button', { type: 'button', id: 'gallery-screen-keep', textContent: 'Keep this one' })
+  const oneGroup = el('select', { id: 'gallery-screen-group' })
+  const oneScale = el('input', { type: 'number', id: 'gallery-screen-scale', min: '40', max: '160', step: '10' })
+  const oneAspect = el('select', { id: 'gallery-screen-aspect' })
+  oneAspect.add(new Option('Like the others', ''))
+  for (const a of ASPECTS) oneAspect.add(new Option(a, a))
+  const one = el('fieldset', { id: 'gallery-one' }, el('legend', { textContent: 'One screen' }), labelled('Screen', oneScreen), oneStatus,
+    el('div', { className: 'gallery-row' }, oneOwn, oneFollow, oneNext, oneKeep),
+    el('div', { className: 'gallery-row' }, labelled('Group', oneGroup), labelled('Size (%)', oneScale), labelled('Shape', oneAspect)))
+
   // Groups: choose one, give it a program.
   const groupSelect = el('select', { id: 'gallery-group' })
   const program = el('select', { id: 'gallery-program' })
@@ -121,26 +138,31 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const focus = el('input', { type: 'checkbox', id: 'gallery-focus' })
   const perf = el('fieldset', {}, el('legend', { textContent: 'Video and sound' }), labelled('Profile', profile), labelled('Live videos at most', maxVideos), labelled('One group heard at a time', focus))
 
-  const saveName = el('input', { type: 'text', id: 'gallery-save-name', placeholder: 'Name this wall', maxLength: 80 })
-  const save = el('button', { type: 'button', id: 'gallery-save', textContent: 'Save' })
+  const saveName = el('input', { type: 'text', id: 'gallery-save-name', placeholder: 'Name this setup', maxLength: 80 })
+  const save = el('button', { type: 'button', id: 'gallery-save', textContent: 'Save as' })
   const savedSelect = el('select', { id: 'gallery-saved' })
   const load = el('button', { type: 'button', id: 'gallery-load', textContent: 'Load' }), remove = el('button', { type: 'button', textContent: 'Delete' })
+  const saveOver = el('button', { type: 'button', id: 'gallery-save-over', textContent: 'Save' }), undo = el('button', { type: 'button', id: 'gallery-undo', textContent: 'Undo load' })
+  const rename = el('button', { type: 'button', id: 'gallery-rename', textContent: 'Rename to the name above' })
   const reset = el('button', { type: 'button', textContent: 'Default 36 screens' })
   const savedStatus = el('p', { className: 'hint', id: 'gallery-saved-status' })
-  const saved = el('fieldset', {}, el('legend', { textContent: 'Saved walls' }), el('div', { className: 'gallery-row' }, saveName, save),
-    el('div', { className: 'gallery-row' }, savedSelect, load, remove), reset, savedStatus)
+  const saved = el('fieldset', {}, el('legend', { textContent: 'Saved setups' }), savedStatus, el('div', { className: 'gallery-row' }, saveOver, undo), el('div', { className: 'gallery-row' }, saveName, save),
+    el('div', { className: 'gallery-row' }, savedSelect, load, rename, remove), reset)
 
-  root.append(status, travel, diagnostics, place, fleet, wall, dream, groups, perf, saved)
+  root.append(status, travel, diagnostics, place, fleet, wall, dream, one, groups, perf, saved)
 
   // Fields edited since the last Apply keep what was typed until it is applied or the panel reopens.
   const dirty = new Set<EventTarget>()
   root.addEventListener('input', event => { if (event.target) dirty.add(event.target) })
   const keep = (el: HTMLElement) => dirty.has(el) || document.activeElement === el
   let selected = 0
+  /** The group being edited, so another group appearing above it never moves the choice. */
+  let selectedId: string | undefined
   let editFolders: GalleryFolder[] = []
   let libraries: LibraryChoice[] = []
   let trail: string[] = ['root']
   const say = (text: string) => { status.textContent = text }
+  const notSaved = (error: unknown) => say((error as Error)?.name === 'GalleryConflictError' ? 'Another device saved first; your list is refreshed, save again' : 'Not saved: ' + (error as Error).message)
   const current = (): GalleryConfig => structuredClone(room.config)
   const apply = (config: GalleryConfig, done: string) => {
     dirty.clear()
@@ -148,8 +170,44 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   const group = () => room.config.groups[selected]
 
+  let picked: string | null = null
+  let clicked = false
+  function fillOne() {
+    const c = room.config, screens = galleryScreens(c)
+    if (!picked || !screens.some(s => s.id === picked)) picked = screens[0]?.id ?? null
+    if (oneScreen.options.length !== screens.length || oneScreen.options[0]?.value !== screens[0]?.id || oneScreen.options[screens.length - 1]?.value !== screens.at(-1)?.id)
+      oneScreen.replaceChildren(...screens.map(s => new Option(screenLabel(s.id), s.id)))
+    oneOwn.disabled = oneNext.disabled = oneKeep.disabled = !picked
+    if (!picked) { oneStatus.textContent = 'There are no screens'; return }
+    oneScreen.value = picked
+    const own = ownGroup(c, picked), g = groupOf(c, picked)
+    oneStatus.textContent = own ? 'Its own program: ' + programLabel(own.program) : g ? 'Follows ' + g.name + ': ' + programLabel(g.program) : 'In no group: it shows the test pattern'
+    oneOwn.textContent = own ? 'Edit its program below' : 'Give it its own program'
+    oneFollow.disabled = !own
+    oneKeep.textContent = own?.program.kind === 'fixed' ? 'Let go of the kept one' : 'Keep this one'
+    oneGroup.replaceChildren(...(own || !g ? [new Option(own ? 'Its own' : 'None', '')] : []), ...c.groups.filter(x => !isOwnGroup(x)).map(x => new Option(x.name, x.id)))
+    oneGroup.value = own || !g ? '' : g.id
+    if (!keep(oneScale)) oneScale.value = String(Math.round(screenScale(c, picked) * 100))
+    oneAspect.value = screenAspect(c, picked) ?? ''
+  }
+  const change = (work: () => void, done: string) => { dirty.clear(); try { work(); say(done) } catch (error) { say('Not applied: ' + (error as Error).message) } }
+  oneScreen.addEventListener('change', () => { picked = oneScreen.value; clicked = true; fillOne() })
+  oneOwn.addEventListener('click', () => {
+    if (!picked) return
+    const id = picked
+    change(() => { if (!ownGroup(room.config, id)) room.setConfig(withOwnProgram(room.config, id)); selectedId = ownGroupId(id); fill() }, screenLabel(id) + ' has its own program: change it under Groups and programs')
+    groups.scrollIntoView({ block: 'nearest' })
+  })
+  oneFollow.addEventListener('click', () => { if (picked) change(() => room.setConfig(followGroup(room.config, picked!)), screenLabel(picked) + ' follows its group') })
+  oneNext.addEventListener('click', () => { if (picked) room.nextScreen(picked) })
+  oneKeep.addEventListener('click', () => { if (picked) change(() => room.keepScreen(picked!), screenLabel(picked) + ' updated') })
+  oneGroup.addEventListener('change', () => { if (picked && oneGroup.value) change(() => room.setConfig(moveToGroup(room.config, picked!, oneGroup.value)), screenLabel(picked) + ' moved') })
+  oneScale.addEventListener('change', () => { if (picked) change(() => room.setConfig(adjustScreen(room.config, picked!, { scale: Number(oneScale.value) / 100 })), screenLabel(picked) + ' resized') })
+  oneAspect.addEventListener('change', () => { if (picked) change(() => room.setConfig(adjustScreen(room.config, picked!, { aspect: (oneAspect.value || null) as Aspect | null })), screenLabel(picked) + ' reshaped') })
+
   function fill() {
     const c = room.config
+    fillOne()
     for (const tier of GALLERY_TIERS) {
       const count = counts.get(tier)!, aspect = aspects.get(tier)!
       if (!keep(count)) count.value = String(c.tiers[tier].count)
@@ -163,12 +221,17 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     wall.hidden = c.layout !== 'wall-of-wonders'; dream.hidden = c.layout !== 'floating-dreamscape'
     // The Dreamscape has nothing to float in without an environment.
     for (const option of environment.options) option.disabled = option.value === 'void' && c.layout === 'floating-dreamscape'
+    const at = c.groups.findIndex(g => g.id === selectedId)
+    if (at >= 0) selected = at
     if (selected >= c.groups.length) selected = Math.max(0, c.groups.length - 1)
     groupSelect.replaceChildren(...c.groups.map((g, i) => new Option(g.name, String(i))))
     groupSelect.value = String(selected)
     const g = group()
+    selectedId = g?.id
     if (g) {
-      program.value = g.program.kind === 'fixed' ? 'pattern' : g.program.kind
+      program.value = g.program.kind
+      // Kept on a screen, never chosen from a list.
+      for (const option of program.options) if (option.value === 'fixed') option.hidden = option.disabled = g.program.kind !== 'fixed'
       if (document.activeElement !== members) members.value = g.members.join(', ')
       const p = g.program
       minSeconds.value = String(p.kind === 'slideshow' ? p.minSeconds : 30)
@@ -187,11 +250,16 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     pause.textContent = room.allPaused() ? 'Resume all' : 'Pause all'
     travel.textContent = room.inside ? 'Back to the hub' : 'Go to the Infinite Gallery'
     const s = room.saved
-    savedSelect.replaceChildren(...(s.list.length ? s.list.map(g => new Option(g.name, g.id)) : [new Option(s.state === 'unavailable' ? 'Join a private room to save' : 'No saved walls', '')]))
+    savedSelect.replaceChildren(...(s.list.length ? s.list.map(g => new Option(g.name, g.id)) : [new Option(s.state === 'unavailable' ? 'Join a private room to save' : 'No saved setups', '')]))
     savedSelect.value = s.list[s.index]?.id ?? ''
-    load.disabled = remove.disabled = !s.list.length
+    load.disabled = remove.disabled = rename.disabled = !s.list.length
     save.disabled = !media.available
-    savedStatus.textContent = s.hidden ? 'Some saved walls are hidden: they use folders you cannot open on this account now.' : ''
+    const setup = room.setup
+    saveOver.textContent = setup ? 'Save ' + setup.name : 'Save'
+    saveOver.disabled = !media.available || !setup?.changed
+    undo.disabled = !room.canUndoLoad
+    savedStatus.textContent = (setup ? 'Open now: ' + setup.name + (setup.changed ? ' (changed since you saved it)' : '') : 'This wall is not saved under a name yet.') +
+      (s.hidden ? ' Some saved setups are hidden: they use something you cannot open on this account now.' : '')
   }
   function drawDiagnostics() {
     const d = room.diagnostics
@@ -201,7 +269,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   function drawFolders() {
     folderList.replaceChildren(...editFolders.map((f, i) => {
-      const name = folderNames.get(f.libraryId + ':' + f.folderId) ?? f.libraryId + ' folder ' + f.folderId.slice(0, 8)
+      const name = folderNames.get(f.libraryId + ':' + f.folderId) ?? media.folderName(f) ?? 'Folder in ' + f.libraryId
       const drop = el('button', { type: 'button', textContent: 'Remove' })
       drop.addEventListener('click', () => { editFolders.splice(i, 1); drawFolders() })
       return el('li', {}, name + (f.recursive ? ' (with subfolders)' : '') + ' ', drop)
@@ -236,7 +304,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (editFolders.length >= 8 || editFolders.some(x => x.libraryId === f.libraryId && x.folderId === f.folderId)) return
     editFolders.push(f); drawFolders()
   })
-  groupSelect.addEventListener('change', () => { selected = Number(groupSelect.value); fill() })
+  groupSelect.addEventListener('change', () => { selected = Number(groupSelect.value); selectedId = group()?.id; fill() })
   applyFleet.addEventListener('click', () => {
     const c = current()
     for (const tier of GALLERY_TIERS) {
@@ -271,7 +339,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     const kind = program.value as GalleryProgram['kind']
     if ((kind === 'slideshow' || kind === 'videos') && !editFolders.length) { say('Add at least one folder for a ' + (kind === 'slideshow' ? 'slideshow' : 'video playlist')); return }
     g.program = kind === 'slideshow' ? { kind, folders: editFolders, minSeconds: Math.round(Number(minSeconds.value)), maxSeconds: Math.round(Number(maxSeconds.value)) }
-      : kind === 'videos' ? { kind, folders: editFolders } : kind === 'off' ? { kind } : { kind: 'pattern' }
+      : kind === 'videos' ? { kind, folders: editFolders } : kind === 'off' ? { kind } : kind === 'fixed' && g.program.kind === 'fixed' ? g.program : { kind: 'pattern' }
     g.synchronized = synced.checked
     g.audio = { muted: muted.checked, volume: Number(volume.value) }
     if (c.audio.focus && !g.audio.muted) for (const other of c.groups) if (other !== g) other.audio.muted = true
@@ -287,7 +355,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     const created: GalleryGroup = { id: 'group-' + n, name, members: [], program: { kind: 'pattern' }, audio: { muted: true, volume: 0.8 }, synchronized: false }
     // A new group goes first, so the screens named in it leave their tier group.
     c.groups.unshift(created)
-    selected = 0
+    selectedId = created.id
     newName.value = ''
     apply(c, name + ' added: list its screens, choose a program, then Apply group')
   })
@@ -296,7 +364,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     const g = c.groups[selected]
     if (!g) return
     c.groups.splice(selected, 1)
-    selected = 0
+    selected = 0; selectedId = undefined
     apply(c, g.name + ' removed; its screens show the test pattern unless another group lists them')
   })
   pause.addEventListener('click', () => room.pauseAll())
@@ -310,9 +378,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   maxVideos.addEventListener('change', () => { const c = current(); c.performance.maxVideos = Math.round(Number(maxVideos.value)); apply(c, 'Video budget updated') })
   focus.addEventListener('change', () => { const c = current(); c.audio.focus = focus.checked; apply(c, focus.checked ? 'One group heard at a time' : 'Groups may play sound together') })
   save.addEventListener('click', () => {
-    room.saveAs(saveName.value).then(() => { say('Saved ' + saveName.value.trim()); saveName.value = '' },
-      error => say(error?.constructor?.name === 'GalleryConflictError' ? 'Another device saved first; your list is refreshed, save again' : 'Not saved: ' + (error as Error).message))
+    room.saveAs(saveName.value).then(() => { say('Saved ' + saveName.value.trim()); saveName.value = '' }, notSaved)
   })
+  saveOver.addEventListener('click', () => { const name = room.setup?.name; room.saveSetup().then(() => say('Saved ' + name), notSaved) })
+  undo.addEventListener('click', () => { room.undoLoad(); say('Back to the wall you had') })
+  rename.addEventListener('click', () => { if (savedSelect.value) room.renameSaved(savedSelect.value, saveName.value).then(() => { say('Renamed'); saveName.value = '' }, notSaved) })
   savedSelect.addEventListener('change', () => { const i = room.saved.list.findIndex(g => g.id === savedSelect.value); if (i >= 0) room.selectSaved(i - room.saved.index) })
   load.addEventListener('click', () => { if (savedSelect.value) { room.loadSaved(savedSelect.value); say('Loaded ' + savedSelect.selectedOptions[0]?.textContent) } })
   remove.addEventListener('click', () => {
@@ -329,13 +399,25 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     if (!(root as HTMLDetailsElement).open) return
     if (performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics() }
     // Refill only when the wall or the saved list changed, so a group being edited is not reset.
-    const savedKey = JSON.stringify(room.saved) + room.inside + room.allPaused()
+    const savedKey = JSON.stringify([room.saved, room.setup, room.canUndoLoad]) + room.inside + room.allPaused()
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }
     else if (filledSaved !== savedKey) { filledSaved = savedKey; fillStatus() }
   })
   root.addEventListener('toggle', () => { if ((root as HTMLDetailsElement).open) { fill(); void loadLibraries(); void room.refreshSaved() } })
   fill(); drawDiagnostics()
   return {
+    /** The screen being edited, for its lit frame. */
+    screen: () => (root as HTMLDetailsElement).open && room.inside && clicked ? picked : null,
+    /** A screen was clicked in the gallery: open its controls. */
+    openScreen(id: string) {
+      picked = id; clicked = true
+      const drawer = root as HTMLDetailsElement
+      if (!drawer.open) drawer.open = true
+      fill()
+      say(screenLabel(id))
+      // Inside the drawer only: the page itself must not scroll away from the gallery.
+      drawer.scrollTop = Math.max(0, one.offsetTop - 8)
+    },
     /** The private room was joined or left: catalog access changed. */
     accessChanged() { if ((root as HTMLDetailsElement).open) { void loadLibraries(); void room.refreshSaved(); fill() } },
   }

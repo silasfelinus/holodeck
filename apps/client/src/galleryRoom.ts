@@ -8,8 +8,9 @@
 import { Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
 import { ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, LAYOUT_LABELS, defaultGalleryConfig, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withLayout } from '../../../packages/gallery-core/screens.ts'
-import type { GalleryConfig, GalleryScreen, GalleryTier, SurfacePose } from '../../../packages/gallery-core/screens.ts'
+import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
+import { followGroup, openedHere, ownGroup, sameSetup, withOwnProgram } from '../../../packages/gallery-core/editing.ts'
 import { DREAM_BOARD, DREAM_EYE, DREAM_PORTAL, PERCH_RADIUS, clampFlight, clampPerch, floatingDreamscape, flyStep } from '../../../packages/gallery-core/dreamscape.ts'
 import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
 import { ENVIRONMENTS } from '../../../packages/gallery-core/environments.ts'
@@ -30,6 +31,8 @@ const PIXELS: Record<GalleryTier, number> = { giant: 1024, midsize: 640, small: 
 const TINT: Record<GalleryTier, string> = { giant: '#ff5fa2', midsize: '#46bfbd', small: '#ffd23f', auxiliary: '#9b6bff' }
 const VIDEO_FPS: Record<GalleryTier, number> = { giant: 30, midsize: 24, small: 15, auxiliary: 12 }
 const STORE_KEY = 'holodeck:gallery-config'
+/** Which saved setup the wall came from, so it can be saved again under its own name next time. */
+const SETUP_KEY = 'holodeck:gallery-setup'
 const MAX_IMAGE_LOADS = 4
 const POOL_REFRESH = 120_000
 
@@ -62,6 +65,8 @@ export type GalleryTravel = {
   surfaces(before: readonly AbstractMesh[], after: readonly AbstractMesh[]): void
   /** The environment changed: apply its light and sky. */
   look(): void
+  /** Someone clicked or pointed at a screen: open its controls. */
+  screen(id: string): void
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
@@ -79,6 +84,7 @@ export class GalleryRoom {
   #config: GalleryConfig
   #runner: GalleryProgramRunner
   #placed: { poses: readonly SurfacePose[]; unplaced: readonly string[]; note: string } = { poses: [], unplaced: [], note: '' }
+  #placedFor?: GalleryConfig
   #environment: GalleryEnvironmentView
   #perches: Perch[] = []
   #perchMeshes: { ring: Mesh; pad: Mesh; orb: Mesh; target: Mesh }[] = []
@@ -109,6 +115,14 @@ export class GalleryRoom {
   #savedRevision = 0
   #savedHidden = false
   #savedState: 'idle' | 'loading' | 'ready' | 'unavailable' = 'idle'
+  #setup: { id: string; name: string } | null = null
+  /** The wall as it was before the last setup was opened, for Undo. */
+  #beforeLoad?: { config: GalleryConfig; setup: { id: string; name: string } | null }
+  /** What a screen was doing before its picture was kept. */
+  #beforeKeep = new Map<string, GalleryProgram | null>()
+  #outline?: Mesh
+  #outlineMaterial?: StandardMaterial
+  #outlined: string | null = null
   #fps = 0
   #diagnostics: GalleryDiagnostics
   #travel: GalleryTravel
@@ -119,6 +133,7 @@ export class GalleryRoom {
     this.root.position.copyFromFloats(...GALLERY_SPACE.origin)
     this.#environment = new GalleryEnvironmentView(scene, canvas, this.root)
     this.#config = this.#restore()
+    this.#setup = this.#restoreSetup()
     this.#runner = new GalleryProgramRunner(this.#config, 20261221, now())
     const surface = (name: string, hex: string, glow = 0) => {
       const m = new StandardMaterial('gallery-' + name, scene)
@@ -192,6 +207,17 @@ export class GalleryRoom {
     } catch { /* an old or damaged copy: start from the default */ }
     return defaultGalleryConfig(navigator.userAgent.includes('OculusBrowser') ? 'quest2' : 'desktop')
   }
+  #restoreSetup() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SETUP_KEY) ?? 'null')
+      if (raw && typeof raw.id === 'string' && typeof raw.name === 'string') return { id: raw.id.slice(0, 36), name: raw.name.slice(0, 80) }
+    } catch { /* damaged: the wall is still there, only its name is not */ }
+    return null
+  }
+  #nameSetup(setup: { id: string; name: string } | null) {
+    this.#setup = setup
+    try { if (setup) localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); else localStorage.removeItem(SETUP_KEY) } catch { /* private mode */ }
+  }
   #store() { try { localStorage.setItem(STORE_KEY, JSON.stringify(this.#config)) } catch { /* private mode: kept until the page closes */ } }
 
   get config(): GalleryConfig { return this.#config }
@@ -199,6 +225,15 @@ export class GalleryRoom {
   get runner() { return this.#runner }
   get diagnostics() { return this.#diagnostics }
   get saved() { return { list: this.#saved.map(g => ({ id: g.id, name: g.name })), index: this.#savedIndex, state: this.#savedState, hidden: this.#savedHidden } }
+  /** The saved setup this wall came from, and whether it has changed since. */
+  get setup(): { id: string; name: string; changed: boolean } | null {
+    if (!this.#setup) return null
+    const entry = this.#saved.find(g => g.id === this.#setup!.id)
+    return { ...this.#setup, changed: !!entry && !sameSetup(entry.config, this.#config) }
+  }
+  get canUndoLoad() { return !!this.#beforeLoad }
+  /** Every placed screen, for the tablet's map. */
+  get poses(): readonly SurfacePose[] { if (!this.#built && this.#placedFor !== this.#config) this.#place(); return this.#placed.poses }
   subscribe(listener: () => void) { this.#listeners.add(listener); return () => { this.#listeners.delete(listener) } }
   #changed() { for (const l of this.#listeners) l() }
 
@@ -264,17 +299,7 @@ export class GalleryRoom {
     for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
     this.#views.clear()
     this.#frames?.dispose()
-    const screens = galleryScreens(this.#config)
-    if (this.dreaming) {
-      const d = floatingDreamscape(this.#config, screens)
-      const moved = d.distance > this.#config.dreamscape.distance + 0.05 ? ' (moved out from ' + this.#config.dreamscape.distance + ' m so all fit)' : ''
-      this.#placed = { poses: d.poses, unplaced: d.unplaced, note: ARRANGEMENT_LABELS[d.arrangement].toLowerCase() + ', ' + d.nearest.toFixed(1) + ' to ' + d.farthest.toFixed(1) + ' m away' + moved }
-      this.#buildPerches(d.perches)
-    } else {
-      const w = wallOfWonders(this.#config, screens)
-      this.#placed = { poses: w.poses, unplaced: w.unplaced, note: w.columns + ' columns, ' + Math.round(w.sweep) + '° sweep' }
-      this.#buildPerches([])
-    }
+    const screens = this.#place()
     this.#placeFurniture()
     const bezels: Mesh[] = []
     const byId = new Map(screens.map(s => [s.id, s]))
@@ -323,6 +348,54 @@ export class GalleryRoom {
     data.galleryArrangement = this.dreaming ? this.#config.dreamscape.arrangement : 'wall'
     this.#dress()
     this.#setEnabled(this.#inside)
+    const outlined = this.#outlined
+    this.#outlined = null
+    this.outline(outlined)
+  }
+
+  /** Light the frame of the screen whose controls are open; null for none. */
+  outline(screen: string | null) {
+    const view = screen ? this.#views.get(screen) : undefined
+    const id = view ? screen : null
+    if (id === this.#outlined) return
+    this.#outlined = id
+    this.#outline?.dispose()
+    this.#outline = undefined
+    this.#canvas.dataset.galleryOutlined = id ?? 'none'
+    if (!view) return
+    const { pose } = view
+    // Between the picture and its bezel, showing all round.
+    const mesh = MeshBuilder.CreatePlane('gallery-outline', { width: pose.width + 0.22, height: pose.height + 0.22 }, this.#scene)
+    mesh.parent = this.root
+    mesh.position.copyFromFloats(...pose.position)
+    mesh.rotation.set(-pose.pitch, pose.yaw, 0)
+    mesh.locallyTranslate(new Vector3(0, 0, 0.012))
+    if (!this.#outlineMaterial) {
+      const m = new StandardMaterial('gallery-outline', this.#scene)
+      m.disableLighting = true; m.diffuseColor = Color3.Black(); m.specularColor = Color3.Black()
+      m.emissiveColor = Color3.FromHexString('#ffd23f'); m.backFaceCulling = false
+      this.#outlineMaterial = m; this.#materials.push(m)
+    }
+    mesh.material = this.#outlineMaterial
+    mesh.isPickable = false; mesh.checkCollisions = false
+    this.#outline = mesh
+  }
+
+  /** Work out where every screen hangs, without building any. */
+  #place() {
+    this.#placedFor = this.#config
+    const screens = galleryScreens(this.#config)
+    if (this.dreaming) {
+      const d = floatingDreamscape(this.#config, screens)
+      const moved = d.distance > this.#config.dreamscape.distance + 0.05 ? ' (moved out from ' + this.#config.dreamscape.distance + ' m so all fit)' : ''
+      this.#placed = { poses: d.poses, unplaced: d.unplaced, note: ARRANGEMENT_LABELS[d.arrangement].toLowerCase() + ', ' + d.nearest.toFixed(1) + ' to ' + d.farthest.toFixed(1) + ' m away' + moved }
+      if (this.#built) this.#buildPerches(d.perches)
+    } else {
+      const w = wallOfWonders(this.#config, screens)
+      this.#placed = { poses: w.poses, unplaced: w.unplaced, note: w.columns + ' columns, ' + Math.round(w.sweep) + '° sweep' }
+      if (this.#built) this.#buildPerches([])
+    }
+    return screens
   }
 
   /** The environment, and the frame and ring colours that go with it. */
@@ -459,6 +532,11 @@ export class GalleryRoom {
     const next = BOARD_BUTTONS[this.#config.layout].find(b => b.action === 'next')!
     const local = new Vector3(((next.x + next.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], (0.5 - (next.y + next.height / 2) / BOARD.height) * BOARD.metres[1], 0)
     this.#canvas.dataset.galleryNextPoint = pagePoint(this.#scene, this.#canvas, this.#board.getWorldMatrix(), local)
+    this.#canvas.dataset.galleryMovement = this.movement
+    // And where the first big screen is, clear of the board.
+    const big = this.#views.get('giant-0')
+    if (big) this.#canvas.dataset.galleryScreenPoint = pagePoint(this.#scene, this.#canvas, big.mesh.getWorldMatrix(), new Vector3(0, big.pose.height * 0.1, 0))
+    else delete this.#canvas.dataset.galleryScreenPoint
     const light = this.#perchMeshes[(this.#perch + 1) % Math.max(1, this.#perchMeshes.length)]
     if (light) this.#canvas.dataset.galleryPerchPoint = pagePoint(this.#scene, this.#canvas, light.target.getWorldMatrix(), Vector3.Zero())
     else delete this.#canvas.dataset.galleryPerchPoint
@@ -614,11 +692,12 @@ export class GalleryRoom {
         this.#decoders.set(key, decoder)
       }
       this.#applyAudio(decoder)
+      this.#applyPause(decoder)
       if ((decoder.item !== item || decoder.serial !== show.serial) && !decoder.opening && performance.now() >= decoder.retryAt) {
         const d = decoder
         d.opening = true; d.ready = false; d.item = item; d.serial = show.serial
         const fixed = this.#config.groups.find(g => g.id === show.group)?.program.kind === 'fixed'
-        d.slot.open(show.item, fixed).then(() => { d.failures = 0 }, () => this.#videoFailed(d)).finally(() => { d.opening = false })
+        d.slot.open(show.item, fixed).then(() => { d.failures = 0; this.#applyPause(d) }, () => this.#videoFailed(d)).finally(() => { d.opening = false })
       }
     }
     const data = this.#canvas.dataset
@@ -643,6 +722,15 @@ export class GalleryRoom {
     const audio = this.#groupOf(d.key)?.audio ?? { muted: true, volume: 0 }
     d.slot.video.muted = audio.muted
     d.slot.video.volume = audio.volume
+  }
+  /** A paused group's videos hold their frame; everyone else's play. */
+  #applyPause(d: Decoder) {
+    const group = this.#groupOf(d.key), video = d.slot.video
+    if (!group || d.opening || !d.item) return
+    const paused = this.#runner.paused(group.id)
+    // The first frame is drawn before a pause holds it.
+    if (paused && d.ready && !video.paused) video.pause()
+    else if (!paused && video.paused && !video.ended && video.readyState >= 2) void video.play().catch(() => {})
   }
   #drawDecoder(d: Decoder) {
     const video = d.slot.video
@@ -691,8 +779,41 @@ export class GalleryRoom {
   pauseAll() {
     const paused = !this.allPaused()
     for (const g of this.#config.groups) this.#runner.pause(g.id, paused, now())
-    for (const d of this.#decoders.values()) { if (paused) d.slot.video.pause(); else void d.slot.video.play().catch(() => {}) }
+    for (const d of this.#decoders.values()) this.#applyPause(d)
     this.#changed()
+  }
+  pauseGroup(id: string) {
+    this.#runner.pause(id, !this.#runner.paused(id), now())
+    for (const d of this.#decoders.values()) this.#applyPause(d)
+    this.#changed()
+  }
+  groupPaused(id: string) { return this.#runner.paused(id) }
+  nextGroup(id: string) { this.#runner.next(id, now()); this.#plannedAt = -Infinity; this.#changed() }
+  reshuffleGroup(id: string) { this.#runner.reshuffle(id, now()); this.#plannedAt = -Infinity; this.#changed() }
+  nextScreen(id: string) { this.#runner.nextScreen(id, now()); this.#plannedAt = -Infinity; this.#changed() }
+  /** What a screen shows now, in words for its controls. */
+  showing(id: string): 'picture' | 'video' | 'waiting' | 'pattern' | 'off' {
+    const show = this.#runner.show(id)
+    return show.kind === 'image' ? 'picture' : show.kind
+  }
+  /**
+   * Keep what a screen shows now: a program of its own that is just that
+   * picture or video, saved with the setup. Pressed again, the screen goes
+   * back to what it was doing.
+   */
+  keepScreen(id: string) {
+    const own = ownGroup(this.#config, id)
+    if (own?.program.kind === 'fixed') {
+      const before = this.#beforeKeep.get(id)
+      this.#beforeKeep.delete(id)
+      this.setConfig(before ? withOwnProgram(this.#config, id, { program: before }) : followGroup(this.#config, id))
+      return
+    }
+    const show = this.#runner.show(id)
+    if (show.kind !== 'image' && show.kind !== 'video') throw Error('Nothing on this screen to keep yet')
+    const before = own ? structuredClone(own.program) : null
+    this.setConfig(withOwnProgram(this.#config, id, { program: { kind: 'fixed', item: { libraryId: show.item.libraryId, itemId: show.item.itemId, kind: show.kind } } }))
+    this.#beforeKeep.set(id, before)
   }
   allPaused() { return this.#config.groups.length > 0 && this.#config.groups.every(g => this.#runner.paused(g.id)) }
   nextAll() { for (const g of this.#config.groups) this.#runner.next(g.id, now()); this.#plannedAt = -Infinity; this.#changed() }
@@ -746,6 +867,7 @@ export class GalleryRoom {
       this.#saved = data.galleries; this.#savedRevision = data.revision; this.#savedHidden = data.hasHiddenGalleries
       this.#savedIndex = Math.min(this.#savedIndex, Math.max(0, this.#saved.length - 1))
       this.#savedState = 'ready'
+      this.#followSetup()
     } catch { this.#savedState = 'unavailable' }
     this.#changed()
   }
@@ -757,7 +879,44 @@ export class GalleryRoom {
   }
   loadSaved(id?: string) {
     const gallery = id ? this.#saved.find(g => g.id === id) : this.#saved[this.#savedIndex]
-    if (gallery) this.setConfig(gallery.config)
+    if (!gallery) return
+    const before = { config: this.#config, setup: this.#setup }
+    this.#savedIndex = this.#saved.indexOf(gallery)
+    this.#nameSetup({ id: gallery.id, name: gallery.name })
+    this.setConfig(openedHere(gallery.config, this.#config))
+    this.#beforeLoad = before
+    this.#beforeKeep.clear()
+    this.#changed()
+  }
+  /** Back to the wall as it was before the last setup was opened. */
+  undoLoad() {
+    const before = this.#beforeLoad
+    if (!before) return
+    this.#nameSetup(before.setup)
+    this.setConfig(before.config)
+    this.#beforeLoad = undefined
+    this.#changed()
+  }
+  /** The list changed: keep the open setup's name in step, and let go of one that was deleted elsewhere. */
+  #followSetup() {
+    if (!this.#setup) return
+    const entry = this.#saved.find(g => g.id === this.#setup!.id)
+    if (entry) { if (entry.name !== this.#setup.name) this.#nameSetup({ id: entry.id, name: entry.name }) }
+    // A hidden setup still exists: it only names folders this account cannot open now.
+    else if (!this.#savedHidden) this.#nameSetup(null)
+  }
+  /** Save over the setup this wall came from. */
+  async saveSetup() {
+    const entry = this.#setup && this.#saved.find(g => g.id === this.#setup!.id)
+    if (!entry) throw Error('Name this setup first')
+    await this.saveAs(entry.name)
+  }
+  async renameSaved(id: string, name: string) {
+    const trimmed = name.trim().slice(0, 80)
+    if (!trimmed) throw Error('Type a name first')
+    if (!this.#saved.some(g => g.id === id)) throw Error('That setup is gone')
+    if (this.#saved.some(g => g.id !== id && g.name.toLowerCase() === trimmed.toLowerCase())) throw Error('Another setup has that name')
+    await this.#commit(this.#saved.map(g => g.id === id ? { ...g, name: trimmed } : g))
   }
   /** Save the wall as it is now under a name: a new entry, or overwrite the one with that name. */
   async saveAs(name: string) {
@@ -767,7 +926,8 @@ export class GalleryRoom {
     const entry = { id: existing?.id ?? crypto.randomUUID(), name: trimmed, config: structuredClone(this.#config) }
     const galleries = existing ? this.#saved.map(g => g === existing ? entry : g) : [...this.#saved, entry]
     await this.#commit(galleries)
-    this.#savedIndex = this.#saved.findIndex(g => g.id === entry.id)
+    this.#savedIndex = Math.max(0, this.#saved.findIndex(g => g.id === entry.id))
+    this.#nameSetup({ id: entry.id, name: entry.name })
     this.#changed()
   }
   async deleteSaved(id: string) { await this.#commit(this.#saved.filter(g => g.id !== id)) }
@@ -775,6 +935,8 @@ export class GalleryRoom {
     try {
       const data = await this.#media.storeSaved(this.#savedRevision, galleries)
       this.#saved = data.galleries; this.#savedRevision = data.revision; this.#savedHidden = data.hasHiddenGalleries
+      this.#savedIndex = Math.min(this.#savedIndex, Math.max(0, this.#saved.length - 1))
+      this.#followSetup()
     } catch (error) {
       // Someone else (another tab or headset) saved first: show theirs, then let the visitor try again.
       await this.refreshSaved()
@@ -818,7 +980,7 @@ export class GalleryRoom {
     }
     ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
     ctx.fillText(status, 24, 542, BOARD.width - 48)
-    ctx.fillText(this.dreaming ? 'Point at a floating light, or use the teleport stick, to stand somewhere else' : 'Every setting is also on the flat page, under Infinite Gallery', 24, 588, BOARD.width - 48)
+    ctx.fillText(this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · every setting is on the tablet', 24, 588, BOARD.width - 48)
     this.#boardTexture.update()
     this.#canvas.dataset.galleryBoard = 'drawn'
   }
@@ -854,6 +1016,8 @@ export class GalleryRoom {
     if (this.#portal.includes(info.pickedMesh!)) { this.#travel.leave(); return true }
     const perch = this.#perchMeshes.findIndex(p => p.target === info.pickedMesh || p.pad === info.pickedMesh)
     if (perch >= 0) { this.goPerch(perch); return true }
+    const view = info.pickedMesh?.name.startsWith('gallery-screen-') ? this.#views.get(info.pickedMesh.name.slice(15)) : undefined
+    if (view) { this.#travel.screen(view.screen.id); return true }
     if (info.pickedMesh !== this.#board) return false
     const uv = info.getTextureCoordinates()
     const action = uv ? boardActionAt(this.#config.layout, uv.x * BOARD.width, (1 - uv.y) * BOARD.height) : null
@@ -862,9 +1026,9 @@ export class GalleryRoom {
   }
   pickRay(ray: Ray) {
     if (!this.#inside) return false
-    // The far lights are farther than the page's usual reach.
-    const far = this.dreaming ? new Ray(ray.origin, ray.direction, 70) : ray
-    const picks = new Set<AbstractMesh>([this.#board, ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
+    // The far screens and lights are farther than the page's usual reach.
+    const far = new Ray(ray.origin, ray.direction, 70)
+    const picks = new Set<AbstractMesh>([this.#board, ...[...this.#views.values()].map(v => v.mesh), ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
     return this.pick(this.#scene.pickWithRay(far, mesh => picks.has(mesh)))
   }
   /** Board centre in world metres, for the browser smoke and desktop focus. */
@@ -874,6 +1038,7 @@ export class GalleryRoom {
     this.#releaseAll()
     for (const view of this.#views.values()) { view.mesh.dispose(); view.material.dispose(); view.still.dispose() }
     this.#frames?.dispose()
+    this.#outline?.dispose()
     for (const m of [this.floor, ...this.#static, ...this.#portal, this.#board]) m.dispose()
     for (const p of this.#perchMeshes) for (const mesh of [p.ring, p.pad, p.orb, p.target]) mesh.dispose()
     this.#frameMaterial?.dispose()
