@@ -12,7 +12,10 @@ export class CompanionChatError extends Error {
   constructor(code: CompanionChatProblem) { super('Companion chat ' + code); this.code = code }
 }
 
-const REPLY_WAIT_MS = 135_000
+// The home computer answers between pictures, and one picture can take over
+// ten minutes. Kind Robots keeps a turn answerable for 45 minutes.
+const REPLY_WAIT_MS = 46 * 60_000
+const QUICK_POLL_MS = 60_000
 
 export class CompanionChatClient {
   private readonly scope: () => AvatarScope | null
@@ -38,13 +41,14 @@ export class CompanionChatClient {
   async talk(ask: CompanionAsk, progress: (turn: CompanionTurn) => void = () => {}): Promise<CompanionTurn> {
     const generation = this.generation
     let turn = this.turn(await this.post({ action: 'ask', ask }))
-    const deadline = Date.now() + REPLY_WAIT_MS
+    const asked = Date.now()
+    const deadline = asked + REPLY_WAIT_MS
     for (;;) {
       if (generation !== this.generation) throw new CompanionChatError('unavailable')
       progress(turn)
       if (turn.state === 'done' || turn.state === 'failed') return turn
       if (Date.now() > deadline) throw new CompanionChatError('timeout')
-      await this.sleep(1100)
+      await this.sleep(turn.state === 'waiting' && Date.now() - asked > QUICK_POLL_MS ? 3000 : 1100)
       if (generation !== this.generation) throw new CompanionChatError('unavailable')
       const next = this.turn(await this.post({ action: 'reply', jobId: turn.jobId }))
       if (next.jobId !== turn.jobId) throw new CompanionChatError('unavailable')

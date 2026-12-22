@@ -5,9 +5,10 @@ are built but still wait on a live check. Each step says what to try, asks one
 question, and saves the answer the moment a button is pressed. It opens only
 for the owner (a Kind Robots administrator, signed in and in a room).
 
-Status: built and covered by unit tests, a room-service integration test and a
-short section of the browser smoke. **Nothing here has run on a real headset,
-against the live Kind Robots site, or with the real PC desktop yet.**
+Status: run on a Quest by the owner on 2026-12-20 and 21 PT, all 25 steps
+(kind_robots#7733: 11 worked, 12 had a problem, 2 skipped). The tablet button
+and the flat panel were removed afterwards (#268); the saved answers and the
+routes stay.
 
 ## Where it is
 

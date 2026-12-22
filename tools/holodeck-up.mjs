@@ -89,6 +89,10 @@ function clientEnv(name, port, hosts) {
     HOLODECK_PUBLIC_HOSTS: hosts.join(','), HOLODECK_ROOM_PROXY: hosts.length ? room : '' }
 }
 
+// Kind Robots' own site: Serendipity's Media tab there reads this service's
+// private media with the viewer's sign-in. Media routes only (service.ts).
+const KR_SITE = 'https://kindrobots.org'
+
 /** pm2 file for the room service and the client. Paths only, no secrets. */
 export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key, cert, publicHosts = [], desktopFfmpeg = '', steam = false, steamDir = '', vault = '', converter = undefined, clientBuild }) {
   const text = value => JSON.stringify(value)
@@ -102,7 +106,7 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
   const apps = [
     { name: 'holodeck-room', script: 'main.ts', cwd: join(repo, 'apps', 'room-service'), interpreter: node, windowsHide: true,
       min_uptime: '10s', max_restarts: 5, restart_delay: 3000,
-      env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
+      env: { ...tls, HOLODECK_ROOT: rooms, HOLODECK_ORIGINS: origins.join(','), HOLODECK_MEDIA_ORIGINS: KR_SITE, HOLODECK_HOST: ip, HOLODECK_PORT: String(port),
         HOLODECK_MEDIA_CONFIG: join(media, 'media-config.json'), HOLODECK_MEDIA_ID_KEY_FILE: join(media, 'media-id.key'), ...desktopEnv,
         // Unreal vault list on the tablet (admin-only): the converter's workspace.
         ...(vault ? { HOLODECK_VAULT_WORKSPACE: vault } : {}) } },

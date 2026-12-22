@@ -72,6 +72,8 @@ const photoPreviews = media?.photoCacheDirectory
 const service = createRoomService({
   root: HOLODECK_ROOT,
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
+  // Kind Robots pages that may read private media here (Serendipity's Media tab).
+  mediaOrigins: (process.env.HOLODECK_MEDIA_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   identity, tls, media, photoPreviews,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films

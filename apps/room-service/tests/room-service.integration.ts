@@ -1051,6 +1051,34 @@ test('private avatar account route uses only authenticated account and upstream 
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('Kind Robots\' page may read private media with a sign-in, and nothing else here', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-media-origin-'))
+  const page = 'https://kr.example.test'
+  const seen: string[] = []
+  const media = { libraryView: async (bearer: string) => { seen.push(bearer); return { libraries: [] } }, close() {} } as unknown as PrivateMediaCatalog
+  const service = createRoomService({ root, origins: [origin], mediaOrigins: [page], media, identity: kindRobotsAdapter(page, mockFetch) })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const ask = (method: string, path: string, from: string, signedIn = true) => fetch('http://127.0.0.1:' + address.port + path, {
+      method, headers: { Origin: from, ...(signedIn ? { Authorization: 'Bearer ' + identity(1) } : {}) } })
+    const preflight = await ask('OPTIONS', '/media/libraries', page, false)
+    assert.equal(preflight.status, 204)
+    assert.equal(preflight.headers.get('access-control-allow-origin'), page)
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true')
+    assert.match(preflight.headers.get('access-control-allow-headers')!, /Authorization.*Range/)
+    const listed = await ask('GET', '/media/libraries', page)
+    assert.equal(listed.status, 200)
+    assert.equal(listed.headers.get('access-control-allow-origin'), page)
+    assert.deepEqual(seen, [identity(1)])
+    assert.equal((await ask('GET', '/media/libraries', page, false)).status, 403, 'a sign-in is still needed')
+    assert.equal((await ask('GET', '/media/libraries', 'https://foreign.test')).status, 403)
+    for (const path of ['/rooms/list', '/account/avatar', '/media/playlists', '/media/preferences', '/media/gallery-configs', '/media/shared/x', '/media/librariesx'])
+      assert.equal((await ask('OPTIONS', path, page, false)).status, 403, path + ' stays closed to it')
+    assert.equal((await ask('OPTIONS', '/rooms/list', origin, false)).status, 204)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('band songs route keeps each account\'s songs apart with revisions (t-111)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-band-songs-'))
   const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })

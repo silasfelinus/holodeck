@@ -48,6 +48,7 @@ test('a public name reaches rooms through the page, with its origin trusted', as
       rooms: 'D:\\r', media: 'D:\\m', key: 'k', cert: 'c', publicHosts: ['holodeck.kindrobots.org'] }))
     const [room, client] = createRequire(import.meta.url)(file).apps
     assert.equal(room.env.HOLODECK_ORIGINS, 'https://pc.tail1.ts.net:5173,https://holodeck.kindrobots.org')
+    assert.equal(room.env.HOLODECK_MEDIA_ORIGINS, 'https://kindrobots.org', 'Serendipity\'s Media tab may read media')
     assert.equal(room.env.HOLODECK_HOST, '100.70.1.2', 'the room service stays on the tailnet address')
     assert.deepEqual(client.args, ['preview', '--host', '100.70.1.2', '--port', '5173', '--strictPort', '--outDir', 'built-client'])
     assert.equal(client.env.HOLODECK_PUBLIC_HOSTS, 'holodeck.kindrobots.org')
