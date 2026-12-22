@@ -33,6 +33,7 @@ import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '
 import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../packages/gallery-core/configs.ts'
 import type { GalleryItemRef } from '../../packages/gallery-core/screens.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
+import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../packages/media-catalog/media-favorites.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
 import { PlaybackSessions } from './playback.ts'
@@ -180,6 +181,7 @@ export function createRoomService(options: Options) {
   const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
+  const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
@@ -844,6 +846,36 @@ export function createRoomService(options: Options) {
       } catch (error) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof GalleryConflict) respond(res, 409, { error: 'conflict' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
+    if ((url === '/media/favorites' || url === '/media/favorites?mature=1') && options.media && mediaFavorites && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (req.method !== 'GET' && req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        const includeMature = url.endsWith('?mature=1')
+        const visible = (refs: Parameters<PrivateMediaCatalog['authorizedFavorites']>[2]) =>
+          options.media!.authorizedFavorites(bearer, actor.id, refs, includeMature)
+        let refs
+        if (req.method === 'POST') {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+            fail('invalid', 'Expected JSON')
+          const body = await readBody(req)
+          let change: ReturnType<typeof parseFavoriteChange>
+          try { change = parseFavoriteChange(body) } catch { fail('invalid', 'Invalid favorite') }
+          refs = await mediaFavorites.change(actor.id, change!, async ref => (await visible([ref])).length === 1)
+        } else refs = await mediaFavorites.load(actor.id)
+        respond(res, 200, { actorId: actor.id, items: await visible(refs) })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof FavoritesFull) respond(res, 409, { error: 'full' })
           else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()

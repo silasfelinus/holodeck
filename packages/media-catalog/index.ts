@@ -12,6 +12,7 @@ import { readOggMetadata } from './ogg-metadata.ts'
 import { readM4aMetadata } from './m4a-metadata.ts'
 import type { MusicMetadata } from './mp3-metadata.ts'
 import type { PlaylistTrack } from './playlists.ts'
+import { FAVORITE_LIMIT, type FavoriteRef } from './media-favorites.ts'
 import { isAbsolute, join, relative, sep, extname, basename } from 'node:path'
 import type { IdentityAdapter } from '../kr-adapter/index.ts'
 import { arrPoster, arrUrl, listArr } from './arr.ts'
@@ -934,6 +935,41 @@ export class PrivateMediaCatalog {
     }
     if ((await this.#principal(bearer)).id !== actorId) forbidden()
     return refs.filter(ref => allowed.has(ref.libraryId + ':' + ref.itemId))
+  }
+
+  /** Resolve only bookmarked media visible to this caller, once per indexed library. */
+  async authorizedFavorites(bearer: string, actorId: number, refs: readonly FavoriteRef[], includeMature: boolean) {
+    if (refs.length > FAVORITE_LIMIT) forbidden()
+    const actor = await this.#principal(bearer)
+    if (actor.id !== actorId) forbidden()
+    const byLibrary = new Map<string, Set<string>>()
+    for (const ref of refs) {
+      if (!safeId(ref.libraryId) || !opaqueId(ref.itemId)) forbidden()
+      if (!byLibrary.has(ref.libraryId)) byLibrary.set(ref.libraryId, new Set())
+      byLibrary.get(ref.libraryId)!.add(ref.itemId)
+    }
+    const rows: { libraryId: string; item: Item }[] = []
+    for (const [libraryId, ids] of byLibrary) {
+      const root = this.#roots.find(row => row.id === libraryId)
+      if (!root || (!includeMature && matureLibrary(root)) || !await this.#allowed(bearer, root, actor)) continue
+      const catalog = await this.#scan(root)
+      await this.#root(bearer, libraryId, actorId)
+      for (const id of ids) {
+        const entry = catalog.byId.get(id)
+        if (entry && !entry.hidden) rows.push({ libraryId, item: entry.item })
+      }
+    }
+    // Do not return items if the session or a shelf grant changed during another shelf's scan.
+    const current = await this.#principal(bearer)
+    if (current.id !== actorId) forbidden()
+    const stillVisible = new Set<string>()
+    for (const root of this.#roots) {
+      if (byLibrary.has(root.id) && (includeMature || !matureLibrary(root)) && await this.#allowed(bearer, root, current))
+        stillVisible.add(root.id)
+    }
+    return rows.filter(row => stillVisible.has(row.libraryId)).sort((a, b) =>
+      a.item.kind.localeCompare(b.item.kind, 'en') || a.item.name.localeCompare(b.item.name, 'en') ||
+      a.libraryId.localeCompare(b.libraryId, 'en') || a.item.id.localeCompare(b.item.id, 'en'))
   }
 
   async browse(bearer: string, libraryId: string, options: {

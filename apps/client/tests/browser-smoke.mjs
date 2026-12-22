@@ -246,10 +246,10 @@ try {
   }
   const roomAddress = await startRoomService()
   const roomOrigin = 'https://127.0.0.1:' + roomAddress.port
-  const post = (path, body) => new Promise((resolve, reject) => {
+  const post = (path, body, bearer = 'mock.jwt.owner') => new Promise((resolve, reject) => {
     const req = httpsRequest(roomOrigin + path, {
       method: 'POST', ca: cert, headers: { Origin: origin,
-        Authorization: 'Bearer mock.jwt.owner', 'Content-Type': 'application/json' },
+        Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
     }, res => {
       const chunks = []
       res.on('data', chunk => chunks.push(chunk))
@@ -1086,11 +1086,27 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Recent|Comics|Music|Photos|Video')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Favorites|Recent|Comics|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
   assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
+  const mediaStar = xrPage.getByRole('button', { name: 'Add motion to favorites', exact: true })
+  await mediaStar.click()
+  await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).waitFor()
+  await xrPage.getByRole('button', { name: 'Favorites', exact: true }).first().click()
+  await xrPage.locator('#media-browser-grid .media-tile--video', { hasText: 'motion' }).waitFor()
+  await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: 'Videos' }).click()
+  await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: 'All favorites' }).click()
+  await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
+  await xrPage.getByText('No visible favorites yet', { exact: false }).first().waitFor()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  await post('/media/favorites', { libraryId: 'video', itemId: clip, favorite: true }, 'mock.jwt.viewer')
+  await xrPage.getByRole('button', { name: 'Favorites', exact: true }).first().click()
+  await xrPage.locator('#media-browser-grid .media-tile--video', { hasText: 'motion' }).waitFor()
+  await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  console.log('PASS signed-in Favorites adds, filters, opens All, removes and refreshes account favorites')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
   await xrPage.locator('.media-tile--video').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#media-browser')?.hidden === true &&
@@ -1484,6 +1500,19 @@ try {
   assert.equal(await matureTab.count(), 0)
   await enterPin('4172')
   await matureTab.waitFor()
+  await matureTab.click()
+  const matureStar = page.getByRole('button', { name: /Add private.story.fixture to favorites/i })
+  await matureStar.click()
+  await page.getByRole('button', { name: /Remove private.story.fixture from favorites/i }).waitFor()
+  await page.getByRole('button', { name: 'Favorites', exact: true }).first().click()
+  await page.locator('#media-browser-grid .media-tile--audio', { hasText: /private.story.fixture/i }).waitFor()
+  await mature.click()
+  await page.locator('#media-browser-grid .media-tile--audio', { hasText: /private.story.fixture/i }).waitFor({ state: 'detached' })
+  await mature.click()
+  await pinDialog.waitFor()
+  assert.equal(await page.locator('#media-browser-grid .media-tile--audio', { hasText: /private.story.fixture/i }).count(), 0)
+  await enterPin('4172')
+  await page.locator('#media-browser-grid .media-tile--audio', { hasText: /private.story.fixture/i }).waitFor()
   await matureTab.click()
   const shuffleButton = page.locator('#media-browser-shuffle')
   const sourceButton = page.locator('#media-browser-shuffle-source')

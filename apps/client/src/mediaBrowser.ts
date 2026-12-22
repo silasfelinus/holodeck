@@ -51,14 +51,20 @@ type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: 
 /** One picture tile, the same object on every surface that shows it. */
 export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => void; art?: ArtRef
   /** The tablet and wall show a model's details first; the page opens it straight away. */
-  select?: () => void; remove?: () => void; progress?: number; resume?: boolean; category?: CategoryId; number?: number }
+  select?: () => void; remove?: () => void; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   /** The full-page picture behind the tiles: the category that is open. */
   scene?: SurfaceRow
   letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
 type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; shape?: TileShape; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
-type View = { at: 'home' } | { at: 'recent' } | { at: 'category'; id: CategoryId } | LibraryView
+type FavoritesView = { at: 'favorites'; kind?: Kind }
+type View = { at: 'home' } | { at: 'recent' } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView
+
+type FavoriteRow = { libraryId: string; tile: Extract<RawTile, { type: 'item' }> }
+const FAVORITE_TYPES: Readonly<Record<Kind, string>> = { image: 'Pictures', video: 'Videos', audio: 'Audio', model: '3D models', comic: 'Comics' }
+const FAVORITE_ORDER = Object.keys(FAVORITE_TYPES) as Kind[]
+const favoriteKey = (library: string, item: string) => library + ':' + item
 
 const NOTHING: TileSource = { key: 'none', total: 0, shape: 'wide', layout: 'home', letters: [], at: () => undefined, want: () => {} }
 const slug = /^[a-z][a-z0-9-]{0,63}$/
@@ -132,6 +138,12 @@ export class MediaBrowser {
   private view?: View
   private epoch = 0
   private recent: RecentMedia = new RecentMedia(undefined, 'none')
+  private favoriteActor?: number
+  private favorites = new Map<string, FavoriteRow>()
+  private favoriteState: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
+  private favoriteMutation?: string
+  private favoriteRequest?: AbortController
+  private favoriteMessage = ''
   private names = new Map<string, string>()
   private videos = new Map<string, Video>()
   private comics = new Map<string, ComicMetadata>()
@@ -216,7 +228,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.forgetPictures() }
+    if (!available) { this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.forgetPictures() }
   }
 
   get visible() { return !this.root.hidden }
@@ -242,10 +254,11 @@ export class MediaBrowser {
     this.page.clear()
   }
 
-  private async get(path: string, signal?: AbortSignal, patience = 20_000) {
+  private async get(path: string, signal?: AbortSignal, patience = 20_000, json?: unknown) {
     const access = this.panel.catalogAccess()
     if (!access) throw Error('No session')
-    const res = await fetch(access.origin + path, { headers: { Authorization: 'Bearer ' + access.bearer },
+    const res = await fetch(access.origin + path, { method: json === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + access.bearer, ...(json === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: json === undefined ? undefined : JSON.stringify(json),
       credentials: 'omit', cache: 'no-store', redirect: 'error',
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(patience)]) : AbortSignal.timeout(patience) })
     if (res.status === 409) throw Object.assign(Error('changed'), { changed: true })
@@ -268,12 +281,95 @@ export class MediaBrowser {
     try {
       const data = await this.get('/media/libraries')
       if (epoch !== this.epoch) return
+      this.favoriteActor = Number.isSafeInteger(data.actorId) && data.actorId > 0 ? data.actorId : undefined
       if (Number.isSafeInteger(data.actorId)) this.recent = new RecentMedia(window.localStorage, String(data.actorId))
       this.catalog = cleanLibraries(data.libraries)
       this.maturity.learn(this.panel.catalogAccess()?.origin, data.actorId, data.libraries)
       this.renderNow()
       this.show({ at: 'home' })
+      if (this.favoriteState === 'idle') void this.refreshFavorites()
     } catch { if (epoch === this.epoch) { this.say('Media libraries are unavailable. Check the room service media setup.'); this.render() } }
+  }
+
+  private resetFavorites() {
+    this.favoriteRequest?.abort()
+    this.favoriteRequest = undefined
+    this.favorites.clear()
+    this.favoriteState = 'idle'
+    this.favoriteMutation = undefined
+    this.favoriteMessage = ''
+    if (this.view?.at === 'library') this.view.rows.clear()
+    this.version++
+  }
+
+  private async refreshFavorites(change?: { libraryId: string; itemId: string; favorite: boolean }) {
+    const access = this.panel.catalogAccess(), actor = this.favoriteActor
+    if (!access || !actor || this.launcher.disabled || this.favoriteRequest) return
+    const request = new AbortController()
+    this.favoriteRequest = request
+    const mature = this.maturity.enabled
+    if (change) this.favoriteMutation = favoriteKey(change.libraryId, change.itemId)
+    else this.favoriteState = 'loading'
+    this.favoriteMessage = ''
+    if (this.view?.at === 'library') this.view.rows.clear()
+    this.version++; this.render()
+    const current = () => {
+      const now = this.panel.catalogAccess()
+      return !request.signal.aborted && this.favoriteRequest === request && this.favoriteActor === actor &&
+        this.maturity.enabled === mature && now?.origin === access.origin && now.bearer === access.bearer
+    }
+    try {
+      const data = await this.get('/media/favorites' + (mature ? '?mature=1' : ''), request.signal, 20_000, change)
+      if (!current()) return
+      if (data.actorId !== actor || !Array.isArray(data.items)) throw Error('Invalid favorites')
+      const next = new Map<string, FavoriteRow>()
+      for (const row of data.items) {
+        if (!row || typeof row.libraryId !== 'string' || !this.maturity.allows(row.libraryId)) continue
+        try {
+          const item = row.item
+          const art = item?.kind === 'image' || item?.kind === 'document' || item?.kind === 'comic' ? { source: 'card', id: item.id }
+            : item?.kind === 'video' && this.catalog.some(lib => lib.id === row.libraryId && lib.posters) ? { source: 'poster', of: 'items', id: item.id }
+            : undefined
+          const tile = this.accept({ type: 'item', item, art })
+          if (tile.type === 'item') next.set(favoriteKey(row.libraryId, tile.item.id), { libraryId: row.libraryId, tile })
+        } catch { /* An invalid or retired item is never shown. */ }
+      }
+      this.favorites = next
+      this.favoriteState = 'ready'
+    } catch {
+      if (!current()) return
+      if (change) this.favoriteMessage = 'Could not change that favorite. Try again.'
+      else { this.favoriteState = 'error'; this.favorites.clear() }
+    } finally {
+      if (this.favoriteRequest === request) {
+        this.favoriteRequest = undefined
+        this.favoriteMutation = undefined
+        if (this.view?.at === 'library') this.view.rows.clear()
+        this.version++; this.render()
+      }
+    }
+  }
+
+  private favoriteAction(libraryId: string, itemId: string): SurfaceRow['favorite'] {
+    if (!this.favoriteActor || this.favoriteState !== 'ready' || !this.maturity.allows(libraryId)) return
+    const saved = this.favorites.has(favoriteKey(libraryId, itemId))
+    const actor = this.favoriteActor, access = this.panel.catalogAccess()
+    return { saved, busy: !!this.favoriteMutation, toggle: () => {
+      const current = this.panel.catalogAccess()
+      if (!access || actor !== this.favoriteActor || current?.origin !== access.origin || current.bearer !== access.bearer || !this.maturity.allows(libraryId)) return
+      void this.refreshFavorites({ libraryId, itemId, favorite: !this.favorites.has(favoriteKey(libraryId, itemId)) })
+    } }
+  }
+
+  private openFavorites(kind?: Kind) {
+    if (!this.favoriteActor) return
+    // Re-opening the shelf should reflect saves from other devices and fresh
+    // catalog grants. Type filters inside an open shelf use the same snapshot.
+    if (this.view?.at !== 'favorites' && !this.favoriteRequest) this.resetFavorites()
+    this.epoch++
+    this.search.value = ''
+    this.show({ at: 'favorites', kind })
+    if (this.favoriteState !== 'ready') void this.refreshFavorites()
   }
 
   /** Put a view up on every surface. */
@@ -361,14 +457,17 @@ export class MediaBrowser {
   }
 
   private listSource(view: Exclude<View, LibraryView>): TileSource {
-    const rows = view.at === 'home' ? this.homeRows() : view.at === 'recent' ? this.recentTiles()
+    const rows = view.at === 'home' ? this.homeRows() : view.at === 'recent' ? this.recentTiles() : view.at === 'favorites' ? this.favoriteTiles(view)
       : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
-    return { key: view.at + (view.at === 'category' ? ':' + view.id : ''), total: rows.length, layout: view.at === 'recent' ? 'grid' : 'home',
-      shape: view.at === 'recent' ? 'square' : 'wide', scene: view.at === 'category' ? this.sceneOf(view.id) : undefined, letters: [], at: index => rows[index], want: () => {} }
+    const small = view.at === 'recent' || view.at === 'favorites'
+    return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : ''), total: rows.length, layout: small ? 'grid' : 'home',
+      shape: small ? 'square' : 'wide', scene: view.at === 'category' ? this.sceneOf(view.id) : undefined, letters: [], at: index => rows[index], want: () => {} }
   }
 
   private homeRows(): SurfaceRow[] {
     const rows: SurfaceRow[] = this.categories.map(shelf => this.categoryRow(shelf))
+    if (this.favoriteActor) rows.push({ key: 'favorites', label: 'Favorites', detail: 'Your saved media, sorted by type', kind: 'folder', hue: posterHue('favorites'),
+      open: () => this.openFavorites() })
     const recent = this.recentRows().length
     if (recent) rows.push({ key: 'recent', label: 'Recent', detail: recent === 1 ? 'the last thing you opened' : 'the last ' + recent + ' you opened', kind: 'folder', hue: posterHue('recent'),
       open: () => { this.epoch++; this.show({ at: 'recent' }) } })
@@ -432,6 +531,21 @@ export class MediaBrowser {
     })
   }
 
+  private favoriteTiles(view: FavoritesView): SurfaceRow[] {
+    if (this.favoriteState === 'error') return [{ key: 'favorites-retry', label: 'Try again', detail: 'Favorites could not load', kind: 'folder', hue: posterHue('favorites'), open: () => void this.refreshFavorites() }]
+    const entries = [...this.favorites.values()].filter(row => this.maturity.allows(row.libraryId))
+    const scope = view.kind
+    const jump = (label: string, kind?: Kind): SurfaceRow => ({ key: 'favorite-filter:' + (kind ?? 'all'), label, detail: '', kind: 'folder', hue: posterHue(kind ?? 'favorites'),
+      open: () => this.openFavorites(kind) })
+    const filters = scope ? [jump('All favorites')] : entries.length ? FAVORITE_ORDER.filter(kind => entries.some(row => row.tile.item.kind === kind)).map(kind => jump(FAVORITE_TYPES[kind], kind)) : []
+    const rows = entries.filter(row => !scope || row.tile.item.kind === scope).map(({ libraryId, tile }) => {
+      const library = this.libraries.find(row => row.id === libraryId)
+      return library && this.itemRow(library, tile)
+    }).filter((row): row is SurfaceRow => !!row).sort((a, b) => FAVORITE_ORDER.indexOf(a.kind as Kind) - FAVORITE_ORDER.indexOf(b.kind as Kind) ||
+      a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }) || a.key.localeCompare(b.key))
+    return [...filters, ...rows]
+  }
+
   private librarySource(view: LibraryView): TileSource {
     const { library, feed } = view
     const first = feed.at(0)
@@ -459,26 +573,32 @@ export class MediaBrowser {
       return { key: tile.id, label: title.title, detail: [title.detail, countWords(tile.count, library)].filter(Boolean).join(' · '), kind: 'folder', hue: posterHue(tile.id), art,
         open: () => this.openLibrary(library, { id: tile.id, name: title.title }, view.trail) }
     }
+    return this.itemRow(library, tile, view, index)
+  }
+
+  private itemRow(library: Library, tile: Extract<RawTile, { type: 'item' }>, view?: LibraryView, index = 0): SurfaceRow {
     const { item } = tile
+    const art = artRef(library.id, tile.art)
+    const favorite = this.favoriteAction(library.id, item.id)
     if (item.kind === 'model') {
       const ext = modelExtension(item.name)
       const label = tile.title ?? ((ext ? item.name.slice(0, -ext.length) : item.name).replace(/[._-]+/g, ' ').trim() || item.name)
-      const own: SurfaceRow = { key: item.id, label, detail: (ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes), kind: 'model', hue: posterHue(item.id), art,
+      const own: SurfaceRow = { key: item.id, label, detail: (ext ?? '').slice(1).toUpperCase() + ' · ' + megabytes(item.bytes), kind: 'model', hue: posterHue(item.id), art, favorite,
         open: () => void this.showModel(library.id, item, label),
-        select: () => { this.chosen = { library: library.id, item, label, art, tile: own, folder: view.trail.slice(1).map(crumb => crumb.name).join(' / '), status: '' } } }
+        select: () => { this.chosen = { library: library.id, item, label, art, tile: own, folder: view?.trail.slice(1).map(crumb => crumb.name).join(' / ') ?? '', status: '' } } }
       return own
     }
     const entry = this.recent.get(library.id, item.id)
     if (item.kind === 'comic') {
       const title = comicTitle(item.name, item.comic)
-      return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind: 'comic', hue: posterHue(item.id), art,
-        progress: progressFraction(entry), resume: resumePage(entry) > 0, open: () => void this.openComic(library.id, item, this.issuesAfter(view, index)) }
+      return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind: 'comic', hue: posterHue(item.id), art, favorite,
+        progress: progressFraction(entry), resume: resumePage(entry) > 0, open: () => void this.openComic(library.id, item, view ? this.issuesAfter(view, index) : []) }
     }
     const kind = item.kind
     const title = kind === 'video' ? videoTitle(item.name, item.video) : kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
-    return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, number: index + 1,
+    return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
       progress: progressFraction(entry), resume: kind !== 'image' && resumePoint(entry) > 0,
-      open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' ? [item.id] : () => this.neighbours(view, item)) }
+      open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
   }
 
   /** The comics after this one, as far as the shelf on screen has loaded. */
@@ -554,6 +674,11 @@ export class MediaBrowser {
   private emptyMessage() {
     const view = this.view
     if (!view) return undefined
+    if (view.at === 'favorites') {
+      if (this.favoriteState === 'loading' || this.favoriteState === 'idle') return 'Loading favorites…'
+      if (this.favoriteState === 'ready' && !view.kind && !this.favorites.size) return 'No visible favorites yet. Tap a star on any media item to save it.'
+      return undefined
+    }
     if (view.at === 'recent') return this.recentRows().length ? undefined : 'Nothing played yet. Pick a film or a photo album to begin.'
     if (view.at !== 'library') return this.libraries.length ? undefined : 'No movie, television, music or photo libraries are shared with you yet.'
     const { state, total } = view.feed
@@ -566,6 +691,8 @@ export class MediaBrowser {
   private summary() {
     const view = this.view!
     if (view.at === 'home') return 'Choose what to open'
+    if (view.at === 'favorites') return this.favoriteMessage || (this.favoriteState === 'error' ? 'Favorites could not load' : view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites · sorted by type')
+    if (this.favoriteMessage) return this.favoriteMessage
     if (view.at === 'recent') return this.recentRows().length + ' recently opened'
     if (view.at === 'category') return this.tiles().total + ' libraries'
     if (view.feed.state !== 'ready') return 'Loading ' + (view.trail.at(-1)?.name ?? view.library.label) + '…'
@@ -578,6 +705,7 @@ export class MediaBrowser {
     const view = this.view
     if (!view || view.at === 'home') return undefined
     const home = () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) }
+    if (view.at === 'favorites' && view.kind) return () => this.openFavorites()
     if (view.at !== 'library') return home
     if (view.query) return () => this.openLibrary(view.library)
     if (view.trail.length > 2) return () => this.openLibrary(view.library, view.trail.at(-2), view.trail.slice(0, -2))
@@ -638,6 +766,7 @@ export class MediaBrowser {
     const view = this.view
     if (!view || view.at === 'home') return { title: 'Library', path: '' }
     if (view.at === 'recent') return { title: 'Recent', path: '' }
+    if (view.at === 'favorites') return { title: 'Favorites', path: view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites' }
     if (view.at === 'category') return { title: this.categories.find(row => row.id === view.id)?.label ?? '', path: '' }
     return { title: view.library.label, path: view.query ? '“' + view.query + '”' : view.trail.slice(1).map(crumb => crumb.name).join(' / ') }
   }
@@ -665,6 +794,7 @@ export class MediaBrowser {
   /** The front page's stops in order, for the tabs. */
   private stops(): { id: string; label: string; open: () => void }[] {
     return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
+      ...(this.favoriteActor ? [{ id: 'favorites', label: 'Favorites', open: () => this.openFavorites() }] : []),
       { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }) } },
       ...this.categories.map(shelf => ({ id: shelf.id as string, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
   }
@@ -714,7 +844,7 @@ export class MediaBrowser {
 
   private renderRail() {
     const active = this.stopNow()
-    const drawn = JSON.stringify([active, this.catalog.length > 0, this.categories.map(shelf => [shelf.id, shelf.label])])
+    const drawn = JSON.stringify([active, this.catalog.length > 0, !!this.favoriteActor, this.categories.map(shelf => [shelf.id, shelf.label])])
     if (this.rail.dataset.drawn === drawn) return
     this.rail.dataset.drawn = drawn
     this.rail.replaceChildren(...(this.catalog.length ? this.stops() : []).map(stop => {
@@ -730,6 +860,10 @@ export class MediaBrowser {
     const view = this.view
     const home = this.stops()[0]!
     const steps: { name: string; open?: () => void }[] = [{ name: 'Library', open: view?.at === 'home' ? undefined : home.open }]
+    if (view?.at === 'favorites') {
+      steps.push({ name: 'Favorites', open: view.kind ? () => this.openFavorites() : undefined })
+      if (view.kind) steps.push({ name: FAVORITE_TYPES[view.kind] })
+    }
     if (view?.at === 'recent') steps.push({ name: 'Recently opened' })
     if (view?.at === 'category') steps.push({ name: this.heading().title })
     if (view?.at === 'library') {
@@ -946,12 +1080,14 @@ export class MediaBrowser {
       }
       if (this.models?.shown && !this.maturity.allows(this.models.shown.source.library)) this.models.close()
       this.forgetPictures()
+      this.resetFavorites()
       const view = this.view
       if ((view?.at === 'library' && !this.maturity.allows(view.library.id)) || (view?.at === 'category' && !this.categories.some(row => row.id === view.id))) {
         this.epoch++
         this.search.value = ''
         this.show({ at: 'home' })
       } else if (view) this.render()
+      if (this.favoriteActor) void this.refreshFavorites()
     }
     this.renderNow()
   }

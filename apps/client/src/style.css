@@ -197,6 +197,12 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-tile__detail { font-size: .8rem; color: #bda985; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tile__progress { position: absolute; left: .6rem; right: .6rem; bottom: .6rem; height: .22rem; border-radius: 999px; background: #ffffff33; overflow: hidden; }
 .media-recent { display: grid; min-width: 0; }
+.media-favorite { position: absolute; top: .35rem; right: .35rem; z-index: 2; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 1px solid #f2c46b66; border-radius: 50%; background: #130d22ed; color: #ffd98a; padding: 0; font: 700 1.5rem/1 system-ui, sans-serif; cursor: pointer; }
+.media-favorite:hover, .media-favorite:focus-visible, .media-favorite[aria-pressed='true'] { background: #483020; border-color: #ffd98a; }
+.media-favorite[aria-disabled='true'] { cursor: wait; opacity: .65; }
+.media-favorite-track .media-track { padding-right: 3.6rem; }
+.media-favorite-track .media-favorite { top: 50%; transform: translateY(-50%); }
+.media-favorite-track .media-track__detail { max-width: min(18vw, 12rem); }
 .media-recent__remove { position: absolute; top: .35rem; left: .35rem; z-index: 2; width: 1.7rem; height: 1.7rem; padding: 0; display: grid; place-items: center; border: 1px solid #ffffff40; border-radius: 50%; background: #0b0a14d9; color: #ffd98a; font-size: .8rem; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .16s; }
 .media-recent:hover .media-recent__remove, .media-recent__remove:focus-visible { opacity: 1; }
 @media (hover: none) { .media-recent__remove { opacity: 1; } }
