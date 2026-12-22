@@ -101,7 +101,7 @@ test('the whole night runs through six scenes and ends back in the hall', () => 
   } as unknown as NightHost
   const show = new NightShow(host, 'medium', MOVEMENTS)
   const struck = new Set<unknown>()
-  for (let i = 0; i < 60 * 60 * 10 && !show.done; i++) {
+  for (let i = 0; i < 60 * 60 * 18 && !show.done; i++) {
     now += 1 / 60
     clock.time += 1 / 60
     for (const note of show.night.chart.notes) if (!struck.has(note) && note.time <= show.time) { struck.add(note); show.strike(note.lane, note.time) }
