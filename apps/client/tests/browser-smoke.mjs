@@ -246,10 +246,10 @@ try {
   }
   const roomAddress = await startRoomService()
   const roomOrigin = 'https://127.0.0.1:' + roomAddress.port
-  const post = (path, body) => new Promise((resolve, reject) => {
+  const post = (path, body, bearer = 'mock.jwt.owner') => new Promise((resolve, reject) => {
     const req = httpsRequest(roomOrigin + path, {
       method: 'POST', ca: cert, headers: { Origin: origin,
-        Authorization: 'Bearer mock.jwt.owner', 'Content-Type': 'application/json' },
+        Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
     }, res => {
       const chunks = []
       res.on('data', chunk => chunks.push(chunk))
@@ -1101,7 +1101,12 @@ try {
   await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
   await xrPage.getByText('No visible favorites yet', { exact: false }).first().waitFor()
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
-  console.log('PASS signed-in Favorites adds, filters, opens All, and removes media')
+  await post('/media/favorites', { libraryId: 'video', itemId: clip, favorite: true }, 'mock.jwt.viewer')
+  await xrPage.getByRole('button', { name: 'Favorites', exact: true }).first().click()
+  await xrPage.locator('#media-browser-grid .media-tile--video', { hasText: 'motion' }).waitFor()
+  await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  console.log('PASS signed-in Favorites adds, filters, opens All, removes and refreshes account favorites')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
   await xrPage.locator('.media-tile--video').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#media-browser')?.hidden === true &&

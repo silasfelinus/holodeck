@@ -355,6 +355,9 @@ export class MediaBrowser {
 
   private openFavorites(kind?: Kind) {
     if (!this.favoriteActor) return
+    // Re-opening the shelf should reflect saves from other devices and fresh
+    // catalog grants. Type filters inside an open shelf use the same snapshot.
+    if (this.view?.at !== 'favorites' && !this.favoriteRequest) this.resetFavorites()
     this.epoch++
     this.search.value = ''
     this.show({ at: 'favorites', kind })
