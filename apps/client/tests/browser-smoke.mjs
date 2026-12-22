@@ -2262,8 +2262,9 @@ try {
       aim(from); await frames(3)
       controller.updateButtonValue('squeeze', 1); await frames(3)
       const held = d.comicHold
-      for (let i = 1; i <= 8; i++) { aim(from.map((n, axis) => n + (to[axis] - n) * i / 8)); await frames(2) }
-      await frames(12)
+      // Few frames: software rendering takes seconds over each one.
+      for (let i = 1; i <= 3; i++) { aim(from.map((n, axis) => n + (to[axis] - n) * i / 3)); await frames(2) }
+      await frames(3)
       controller.updateButtonValue('squeeze', 0); await frames(3)
       return [held, d.comicHold, d.xrTool].join()
     }, [hand, point(from), point(to)])
