@@ -1,7 +1,9 @@
-// The pages inside a comic. A CBZ is read in place, one page at a time. A CBR
-// is a RAR, which Node cannot open: a local archiver (Windows' own tar.exe is
-// libarchive and reads RAR 4 and 5) turns it into a tar stream once, and the
-// pictures in that stream are kept as a plain ZIP in the private index folder.
+// The pages inside a comic. A CBZ is read in place, one page at a time. So is
+// a CBR whose pages stand on their own (rar.ts): a page kept uncompressed is
+// just read, and a compressed one goes through a local archiver (Windows' own
+// tar.exe is libarchive and reads RAR 4 and 5) by itself. Only a "solid" or
+// unusual CBR is unpacked whole, once, into a plain ZIP in the private index
+// folder.
 // The archiver gets bytes on standard input and never a path, and nothing is
 // extracted to disk under a name an archive chose.
 import type { FileHandle } from 'node:fs/promises'
@@ -15,11 +17,20 @@ import { crc32, inflateRaw } from 'node:zlib'
 import { mediaMime, MediaAccessError } from './delivery.ts'
 import { comicPage, readExactly, zipMembers } from './documents.ts'
 import type { Member } from './documents.ts'
+import { rarIndex, rarOf } from './rar.ts'
+import type { RarFile, RarIndex } from './rar.ts'
 
 const inflate = promisify(inflateRaw)
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 /** The file is where it was listed, but its pages cannot be opened. */
-export class ComicError extends MediaAccessError {}
+export class ComicError extends MediaAccessError {
+  readonly reason: ComicFault
+  /** Worth trying again at once: it ran out of time, or the share did not answer. */
+  readonly passing: boolean
+  constructor(reason: ComicFault = 'damaged', passing = false) { super(); this.reason = reason; this.passing = passing }
+}
+/** `unpack`: the archiver could not. `missing`, `changed`, `linked`: the file is not as it was listed. */
+export type ComicFault = 'damaged' | 'unpack' | 'missing' | 'changed' | 'linked'
 /** One page, unpacked. The photo pipeline takes nothing larger either. */
 export const MAX_PAGE = 64 * 1024 ** 2
 const MAX_PAGES = 2_000
@@ -28,6 +39,8 @@ const HELD_BYTES = 96 * 1024 ** 2
 const STORE_BYTES = 8 * 1024 ** 3
 const STORE_FILES = 400
 const SOURCE_CHUNK = 1024 ** 2
+/** A whole archive may have to come over a slow link first; whoever asks again joins the same run. */
+const WHOLE_MS = 15 * 60_000
 
 export type ComicFormat = 'cbz' | 'cbr'
 /** An already verified, open comic file; `version` names its exact contents. */
@@ -193,15 +206,18 @@ export class ComicReader {
   #ready?: Promise<string>
   #stored = new Map<string, number>()
   #lists = new Map<string, Member[]>()
+  #rars = new Map<string, { index: RarIndex; pages: RarFile[] } | null>()
   // What a page is, so asking about one that was just shown does not unpack it again.
   #known = new Map<string, ComicPage>()
   #held = 0
   // A broken archive is not tried again for every tile that scrolls past.
-  #broken = new Map<string, number>()
+  #broken = new Map<string, { until: number; error: ComicError }>()
   #unpacking = new Map<string, Promise<void>>()
   #covering = new Map<string, Promise<ComicPage>>()
   #unpackLane = lanes(1)
   #coverLane = lanes(2)
+  // Pages someone is reading never wait behind a shelf of covers.
+  #pageLane = lanes(3)
 
   /** Without a private folder or an archiver, only CBZ comics open. */
   constructor(options: { directory?: string; archiver?: ComicArchiver }) {
@@ -226,10 +242,10 @@ export class ComicReader {
     return this.#ready
   }
 
-  #refuse(key: string) { if ((this.#broken.get(key) ?? 0) > performance.now()) throw new ComicError() }
+  #refuse(key: string) { const known = this.#broken.get(key); if (known && known.until > performance.now()) throw known.error }
   #remember(key: string, error: unknown): never {
     if (this.#broken.size > 10_000) this.#broken.clear()
-    if (error instanceof ComicError) this.#broken.set(key, performance.now() + 10 * 60_000)
+    if (error instanceof ComicError && !error.passing) this.#broken.set(key, { until: performance.now() + 10 * 60_000, error })
     throw error
   }
 
@@ -248,8 +264,8 @@ export class ComicReader {
             let bytes = 0
             try {
               const out = new PageFile(file)
-              for await (const picture of this.#archiver!(chunks(source), AbortSignal.timeout(180_000))) await out.add(picture)
-              if (!out.pages) throw new ComicError()
+              for await (const picture of this.#archiver!(chunks(source), AbortSignal.timeout(WHOLE_MS))) await out.add(picture)
+              if (!out.pages) throw new ComicError('unpack')
               bytes = await out.finish()
             } finally { await file.close() }
             await rename(temp, join(directory, name))
@@ -287,7 +303,33 @@ export class ComicReader {
     return list
   }
 
-  async count(source: ComicSource) { return this.#lists.get(source.version)?.length ?? this.#reading(source, async (handle, size) => (await this.#list(source, handle, size)).length) }
+  // A CBR's own list of pages, when each of them can be read without the others.
+  async #apart(source: ComicSource) {
+    if (source.format !== 'cbr') return undefined
+    const known = this.#rars.get(source.version)
+    if (known !== undefined) return known ?? undefined
+    const index = await rarIndex(source.handle, source.size)
+    const pages = index?.files.filter(file => comicPage(file.name) && file.size > 0 && file.size <= MAX_PAGE) ?? []
+    const found = index && pages.length && pages.every(page => page.alone) ? { index, pages: inOrder(pages).slice(0, MAX_PAGES) } : null
+    if (this.#rars.size >= 256) this.#rars.delete(this.#rars.keys().next().value!)
+    this.#rars.set(source.version, found)
+    return found ?? undefined
+  }
+  async #alone(source: ComicSource, index: RarIndex, page: RarFile, lane: ReturnType<typeof lanes>) {
+    if (page.stored) {
+      const data = await readExactly(source.handle, page.size, page.data)
+      if (!data) throw new ComicError()
+      return data
+    }
+    return lane(async () => {
+      try { for await (const picture of this.#archiver!(rarOf(source.handle, index, page), AbortSignal.timeout(120_000))) return picture.data }
+      catch (error) { throw error instanceof ComicError ? error : new ComicError('unpack', true) }
+      throw new ComicError('unpack')
+    })
+  }
+
+  async count(source: ComicSource) { return (await this.#apart(source))?.pages.length ?? await this.#countWhole(source) }
+  async #countWhole(source: ComicSource) { return this.#lists.get(source.version)?.length ?? this.#reading(source, async (handle, size) => (await this.#list(source, handle, size)).length) }
 
   #keep(key: string, data: Buffer): ComicPage {
     const page = { mime: pictureMime(data), size: data.length, head: Buffer.from(data.subarray(0, 64)), data }
@@ -303,6 +345,20 @@ export class ComicReader {
   async page(source: ComicSource, n: number | 'cover', bytes: boolean): Promise<ComicPage> {
     const key = source.version + ':' + n, known = this.#known.get(key)
     if (known && (known.data || !bytes)) return known
+    const apart = await this.#apart(source)
+    if (apart) {
+      // The cover is the first page, as it is in a CBZ.
+      const page = apart.pages[n === 'cover' ? 0 : n]
+      if (!page) throw new ComicError()
+      let work = this.#covering.get(key)
+      if (!work) {
+        this.#refuse(key)
+        work = this.#alone(source, apart.index, page, n === 'cover' ? this.#coverLane : this.#pageLane).then(data => this.#keep(key, data))
+          .catch(error => this.#remember(key, error)).finally(() => { this.#covering.delete(key) })
+        this.#covering.set(key, work)
+      }
+      return work
+    }
     // A CBR that was never opened shows its first picture without being unpacked.
     if (n === 'cover' && source.format === 'cbr') {
       const name = createHash('sha256').update(source.version).digest('hex') + '.zip'
@@ -314,7 +370,7 @@ export class ComicReader {
           this.#refuse(key)
           work = this.#coverLane(async () => {
             for await (const picture of this.#archiver!(chunks(source), AbortSignal.timeout(30_000))) return this.#keep(key, picture.data)
-            throw new ComicError()
+            throw new ComicError('unpack')
           }).catch(error => this.#remember(key, error)).finally(() => { this.#covering.delete(key) })
           this.#covering.set(key, work)
         }

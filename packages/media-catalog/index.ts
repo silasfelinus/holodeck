@@ -1132,6 +1132,8 @@ export class PrivateMediaCatalog {
   async #reading<T>(bearer: string, root: Root, row: Indexed, expectedActorId: number | undefined, read: (handle: FileHandle, version: () => string) => Promise<T>): Promise<T> {
     const target = join(root.canonical, ...row.relativePath.split('/'))
     const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
+      // Kapowarr notes a file's size once and never again, so an edited comic is still that comic.
+      if (row.ino === -1 && row.item.comic && stat.size > 0 && stat.size <= bytesLimit.document) row.item.bytes = stat.size
       if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
       // Listed by Radarr/Sonarr: bind to the first verified on-disk identity.
       if (row.ino === -1) { row.dev = stat.dev; row.ino = stat.ino; row.mtimeMs = stat.mtimeMs; return true }
@@ -1140,7 +1142,12 @@ export class PrivateMediaCatalog {
     try {
       await this.#verifyPath(root, target)
       if (!same(await lstat(target))) forbidden()
-    } catch { this.#invalidate(root); forbidden() }
+    } catch (error) {
+      this.#invalidate(root)
+      if (!row.item.comic) forbidden()
+      // Whoever may read this library is told what is wrong with the file Kapowarr named.
+      throw new ComicError((error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'missing' : await lstat(target).then(info => info.nlink > 1, () => false) ? 'linked' : 'changed')
+    }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!same(await handle.stat())) forbidden()
