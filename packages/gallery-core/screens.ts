@@ -39,11 +39,12 @@ export function aspectRatio(aspect: Aspect) {
 export const GALLERY_LAYOUTS = ['wall-of-wonders', 'infinite-museum', 'floating-dreamscape'] as const
 export type GalleryLayout = typeof GALLERY_LAYOUTS[number]
 export const LAYOUT_LABELS: Record<GalleryLayout, string> = { 'wall-of-wonders': 'Wall of Wonders', 'infinite-museum': 'Infinite Museum', 'floating-dreamscape': 'Floating Dreamscape' }
-/** 'void' is Phase 1's plain dark room under the visitor's own sky; the others are drawn by galleryEnvironment.ts. */
-export const GALLERY_ENVIRONMENTS = ['void', 'cosmic-void', 'oceanic-dream', 'cloud-kingdom'] as const
+/** 'void' is Phase 1's plain dark room under the visitor's own sky, not The Void; the others are drawn by galleryEnvironment.ts, in the owner's order. */
+export const GALLERY_ENVIRONMENTS = ['void', 'cosmic-void', 'oceanic-dream', 'psychedelia', 'cloud-kingdom', 'bioluminescence', 'the-void'] as const
 export type GalleryEnvironment = typeof GALLERY_ENVIRONMENTS[number]
 export const ENVIRONMENT_LABELS: Record<GalleryEnvironment, string> = {
-  void: 'Dark room', 'cosmic-void': 'Cosmic Void', 'oceanic-dream': 'Oceanic Dream', 'cloud-kingdom': 'Cloud Kingdom',
+  void: 'Dark room', 'cosmic-void': 'Cosmic Void', 'oceanic-dream': 'Oceanic Dream', psychedelia: 'Psychedelia', 'cloud-kingdom': 'Cloud Kingdom',
+  bioluminescence: 'Bioluminescence', 'the-void': 'The Void',
 }
 export const ARRANGEMENTS = ['sphere', 'ring', 'spiral', 'cluster'] as const
 export type Arrangement = typeof ARRANGEMENTS[number]
@@ -113,9 +114,10 @@ export const DEFAULT_MUSEUM: MuseumSettings = { storeys: 3, rooms: 3, scale: 1, 
 export const DEFAULT_FLOORS: Record<GalleryLayout, boolean | null> = { 'wall-of-wonders': null, 'infinite-museum': null, 'floating-dreamscape': null }
 /**
  * Owner direction 2026-12-21: every floor can be hidden, and floating through space starts without one, whichever layout space is behind.
+ * The Void is the other place with nothing underfoot; the rest have a sea, clouds or ground a long way down, so the wall keeps its floor there.
  * The museum is a building to climb about in, so its floors start on; hidden, they are clear glass that still carries you.
  */
-export function floorDefault(layout: GalleryLayout, environment: GalleryEnvironment) { return layout === 'infinite-museum' || (layout !== 'floating-dreamscape' && environment !== 'cosmic-void') }
+export function floorDefault(layout: GalleryLayout, environment: GalleryEnvironment) { return layout === 'infinite-museum' || (layout !== 'floating-dreamscape' && environment !== 'cosmic-void' && environment !== 'the-void') }
 export function floorShown(config: Pick<GalleryConfig, 'layout' | 'environment' | 'floors'>) { return config.floors[config.layout] ?? floorDefault(config.layout, config.environment) }
 /** Show or hide the floor of the layout in use; the other layouts keep their own choice. Choosing the default again goes back to following it. */
 export function withFloor(config: GalleryConfig, shown: boolean): GalleryConfig {

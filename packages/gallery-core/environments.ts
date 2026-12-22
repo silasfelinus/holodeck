@@ -25,6 +25,8 @@ export type PropMotion = {
   rise?: { height: number; period: number }
   /** Swells and narrows like a swimming bell. */
   pulse?: { amount: number; period: number }
+  /** Grows and shrinks as a whole by this fraction. */
+  breathe?: { amount: number; period: number }
   /** Dims to this fraction and back. */
   twinkle?: { low: number; period: number }
   phase: number
@@ -66,6 +68,24 @@ export const ENVIRONMENTS: Record<BuiltEnvironment, EnvironmentSpec> = {
     ambient: { intensity: 0.95, color: [1, 0.95, 0.9], ground: [0.66, 0.56, 0.62] },
     sky: [0.62, 0.68, 0.84], ground: [0.66, 0.5, 0.52], sun: { direction: [-0.6, -0.42, -0.55], color: [0.72, 0.54, 0.36] },
     frame: [0.62, 0.5, 0.36], accent: [1, 0.72, 0.42],
+  },
+  psychedelia: {
+    shader: 3, clear: [0.3, 0.14, 0.24],
+    ambient: { intensity: 0.9, color: [1, 0.88, 0.74], ground: [0.3, 0.34, 0.5] },
+    sky: [1, 0.95, 0.95], ground: [0.5, 0.42, 0.56], sun: { direction: [0, -0.3, -1], color: [0.4, 0.28, 0.12] },
+    frame: [0.42, 0.2, 0.1], accent: [1, 0.8, 0.36],
+  },
+  bioluminescence: {
+    shader: 4, clear: [0.02, 0.12, 0.18],
+    ambient: { intensity: 0.75, color: [0.66, 0.92, 1], ground: [0.16, 0.12, 0.3] },
+    sky: [0.92, 0.95, 1], ground: [0.8, 0.8, 0.86], sun: { direction: [0, -0.2, -1], color: [0.06, 0.14, 0.16] },
+    frame: [0.03, 0.12, 0.2], accent: [0.36, 0.95, 1],
+  },
+  'the-void': {
+    shader: 5, clear: [0.004, 0.003, 0.012],
+    ambient: { intensity: 0.5, color: [0.72, 0.62, 1], ground: [0.42, 0.2, 0.72] },
+    sky: [1, 1, 1], ground: [1, 1, 1], sun: { direction: [0, -1, 0], color: [0, 0, 0] },
+    frame: [0.05, 0.03, 0.12], accent: [0.62, 0.42, 1],
   },
 }
 /** The panorama's dome: past every prop, well short of the hub. */
@@ -356,6 +376,155 @@ function clouds(): EnvironmentProp[] {
   return props
 }
 
+// ----- The ground the last three stand on: a storey for giants below the visitor, where their panoramas paint it -----
+const GROUND = -34
+const onGround = (yaw: number, distance: number, y = GROUND): Vec3 => { const p = place(yaw, 0, distance); return [p[0], y, p[2]] }
+/** A round stalk along a bending line; the colour may follow the way up and how squarely the surface faces the visitor. */
+function stalk(m: PropMesh, line: (t: number) => Vec3, radius: (t: number) => number, color: (t: number, facing: number) => Rgb, rows: number, segments: number) {
+  const start = m.positions.length / 3
+  for (let row = 0; row <= rows; row++) {
+    const t = row / rows, at = line(t), toward = unit([-at[0], 0, -at[2]])
+    for (let s = 0; s <= segments; s++) {
+      const a = s / segments * 2 * Math.PI, n: Vec3 = [Math.cos(a), 0, Math.sin(a)], r = radius(t)
+      vertex(m, [at[0] + n[0] * r, at[1], at[2] + n[2] * r], n, color(t, n[0] * toward[0] + n[2] * toward[2]))
+    }
+  }
+  const w = segments + 1
+  for (let row = 0; row < rows; row++) for (let s = 0; s < segments; s++) { const a = start + row * w + s; m.indices.push(a, a + w, a + 1, a + 1, a + w, a + w + 1) }
+}
+
+// ----- Psychedelia: beaded rings round the sun, round-headed pillars and slow ringed balls -----
+const TRIP: Rgb[] = [[0.12, 0.2, 0.62], [0.12, 0.62, 0.68], [1, 0.88, 0.6], [1, 0.52, 0.14], [0.8, 0.14, 0.34]]
+const trip = (t: number): Rgb => { const k = (t - Math.floor(t)) * 5, i = Math.floor(k); return mix(TRIP[i % 5]!, TRIP[(i + 1) % 5]!, k - i) }
+function psychedelic(): EnvironmentProp[] {
+  const random = seeded(131), props: EnvironmentProp[] = []
+  // Three rings of beads, one inside another down the line to the sun.
+  for (const [i, [distance, radius, beads, hue]] of ([[62, 28, 36, 0.66], [84, 27.5, 32, 0.8], [104, 24, 28, 0.5]] as const).entries()) {
+    const ring = empty(), at = place(0, 22.8, distance), out = unit([at[0], at[1] - DREAM_EYE, at[2]]), up = cross(out, [1, 0, 0])
+    for (let b = 0; b < beads; b++) {
+      const a = b / beads * 2 * Math.PI, size = radius * Math.PI / beads * (b % 2 ? 0.8 : 1.16)
+      const centre = [0, 1, 2].map(k => ((k === 0 ? 1 : 0) * Math.cos(a) + up[k]! * Math.sin(a)) * radius) as Vec3
+      ball(ring, size, centre, h => trip(hue + (b % 2) * 0.1 + h * 0.05), 5, 8)
+    }
+    props.push({ name: 'bead-ring-' + i, mesh: ring, material: 'lit', position: at, motion: { breathe: { amount: 0.025, period: 19 + i * 4 }, phase: i * 0.33 } })
+  }
+  // Pillars stand on the plain in loose groves, leaving the river's way to the sun open.
+  const pillars = empty(), feet = empty()
+  for (let i = 0; i < 38; i++) {
+    const yaw = 16 + (i * 137.5) % 328, distance = between(random, 40, 96), foot = onGround(yaw, distance), width = between(random, 1.1, 2.7), height = between(random, 10, 30) + (i % 5 ? 0 : 14)
+    const hue = random(), bands = between(random, 0.35, 0.8)
+    lathe(pillars, [...[0, 0.25, 0.5, 0.75].map(t => [1.3 - 0.4 * t, t * (height - width)] as const), ...[0, 24, 46, 68, 90].map(a => [Math.cos(a * RAD), height - width + Math.sin(a * RAD) * width] as const)]
+      .map(([r, y]) => [r * width, y, mix([0.1, 0.12, 0.3], trip(hue + y / height * bands), 0.3 + 0.7 * Math.min(1, y / height * 1.4))] as const), 10, foot)
+    sprite(feet, [foot[0], foot[1] + 2, foot[2]], width * 7, trip(hue + 0.1), 0.32)
+  }
+  props.push({ name: 'pillars', mesh: pillars, material: 'lit', position: [0, 0, 0] })
+  props.push({ name: 'pillar-pools', mesh: feet, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.7, period: 16 }, phase: 0 } })
+  // Balls banded like targets, always face on to the visitor.
+  for (const [i, [yaw, elevation, distance, radius]] of ([[-52, 16, 54, 6.5], [58, 24, 60, 7.5], [112, 4, 50, 5], [-104, 20, 58, 7], [158, 26, 66, 8.5], [-150, 2, 48, 4.6], [36, -20, 52, 4], [-30, -24, 56, 4.4]] as const).entries()) {
+    const m = empty(), position = place(yaw, elevation, distance), toward = unit([-position[0], DREAM_EYE - position[1], -position[2]]), right = unit(cross([0, 1, 0], toward)), up = cross(toward, right), hue = i * 0.37
+    // Turned so that its pole looks at the visitor and the bands run round it.
+    ball(m, radius, [0, 0, 0], h => { const t = (1 - h) * 3.4, whole = Math.floor(t), part = Math.min(1, (t - whole) * 3.5); return mix(trip(hue + (whole - 1) * 0.31), trip(hue + whole * 0.31), part) }, 16, 24)
+    for (const list of [m.positions, m.normals]) for (let v = 0; v < list.length; v += 3) {
+      const [x, y, z] = [list[v]!, list[v + 1]!, list[v + 2]!]
+      for (let k = 0; k < 3; k++) list[v + k] = right[k]! * x + toward[k]! * y + up[k]! * z
+    }
+    props.push({ name: 'target-' + i, mesh: m, material: 'lit', position, motion: { bob: { height: 1.4, period: 27 + i * 3 }, phase: i * 0.29 } })
+  }
+  for (let c = 0; c < 3; c++) {
+    const bubbles = empty()
+    for (let i = 0; i < 34; i++) { const p = onGround(random() * 360, between(random, 38, 76), between(random, -30, 6)); sprite(bubbles, p, between(random, 0.5, 2.1), trip(random()), 0.55) }
+    props.push({ name: 'bubbles-' + c, mesh: bubbles, material: 'glow', position: [0, 0, 0], motion: { rise: { height: 26, period: 70 + c * 9 }, phase: c / 3 } })
+  }
+  return props
+}
+
+// ----- Bioluminescence: mushrooms as tall as houses, old trunks, spores and fireflies -----
+type Glow = { stem: Rgb; root: Rgb; cap: Rgb; brim: Rgb; gills: Rgb }
+const COLD: Glow = { stem: [0.3, 0.78, 1], root: [0.05, 0.12, 0.44], cap: [0.07, 0.2, 0.62], brim: [0.24, 0.72, 1], gills: [0.55, 0.98, 1] }
+const WARM: Glow = { stem: [1, 0.72, 0.28], root: [0.86, 0.26, 0.06], cap: [0.2, 0.16, 0.66], brim: [0.86, 0.34, 0.88], gills: [1, 0.66, 0.42] }
+function mushroom(m: PropMesh, spots: PropMesh, random: Random, foot: Vec3, height: number, radius: number, lean: Vec3, look: Glow) {
+  const line = (t: number): Vec3 => [foot[0] + lean[0] * t * t, foot[1] + height * t, foot[2] + lean[2] * t * t], top = line(1), thick = radius * 0.2
+  // Brightest under the cap and along the edges, as if lit from inside.
+  stalk(m, line, t => thick * (1.7 - 1.2 * Math.sqrt(t) + 0.55 * t * t), (t, facing) => { const c = mix(look.root, look.stem, Math.min(1, t * 1.25)), k = 1.12 - 0.42 * Math.max(0, facing); return [c[0] * k, c[1] * k, c[2] * k] }, 9, 10)
+  const deep = radius * 0.66
+  lathe(m, [[thick * 0.9, 0, look.gills], [radius * 0.55, -deep * 0.06, mix(look.gills, look.stem, 0.4)], [radius * 0.94, -deep * 0.24, mix(look.brim, look.gills, 0.35)], [radius, -deep * 0.2, look.brim]], 20, top)
+  lathe(m, Array.from({ length: 8 }, (_, i) => { const a = i / 7 * Math.PI / 2; return [Math.cos(a) * radius, -deep * 0.2 + Math.sin(a) * deep, mix(look.brim, look.cap, Math.min(1, i / 2.6))] as const }), 20, top)
+  for (let i = 0; i < 15; i++) {
+    const a = random() * 2 * Math.PI, b = between(random, 0.35, 1.35), p: Vec3 = [top[0] + Math.cos(a) * Math.cos(b) * radius * 1.02, top[1] - deep * 0.2 + Math.sin(b) * deep * 1.02, top[2] + Math.sin(a) * Math.cos(b) * radius * 1.02]
+    // Only those on the side the visitor sees: the far ones would shine through the cap.
+    if (p[0] * (p[0] - top[0]) + p[2] * (p[2] - top[2]) < 0) sprite(spots, p, radius * between(random, 0.05, 0.12), [0.7, 0.95, 1], 0.9)
+  }
+  sprite(spots, [top[0], top[1] - deep * 0.5, top[2]], radius * 3.4, look.gills, 0.2)
+}
+function luminous(): EnvironmentProp[] {
+  const random = seeded(173), props: EnvironmentProp[] = [], spots = empty()
+  // yaw, distance, height above the ground, cap radius: the tallest look down on the visitor and show their gills.
+  const groves: [Glow, [number, number, number, number][]][] = [
+    [COLD, [[-44, 52, 58, 10], [-58, 47, 47, 7.5], [-32, 50, 38, 6], [-50, 42, 25, 4.2], [-66, 43, 32, 5]]],
+    [WARM, [[42, 50, 40, 9], [55, 46, 31, 6.4], [31, 47, 27, 5.4], [47, 40, 19, 4.2], [63, 45, 44, 6]]],
+    [COLD, [[104, 54, 52, 9], [118, 48, 36, 6.2], [92, 47, 28, 5]]],
+    [WARM, [[-112, 52, 44, 8.6], [-126, 46, 30, 5.6], [-100, 45, 24, 4.6]]],
+    [COLD, [[172, 56, 56, 10], [-172, 48, 34, 6], [156, 47, 26, 5]]],
+  ]
+  groves.forEach(([look, list], i) => {
+    const m = empty()
+    for (const [yaw, distance, height, radius] of list) {
+      const foot = onGround(yaw, distance), side = unit([foot[2], 0, -foot[0]]), k = between(random, -5, 5)
+      mushroom(m, spots, random, foot, height, radius, [side[0] * k, 0, side[2] * k], look)
+    }
+    props.push({ name: 'mushrooms-' + i, mesh: m, material: 'lit', position: [0, 0, 0] })
+  })
+  props.push({ name: 'cap-lights', mesh: spots, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.7, period: 14 }, phase: 0 } })
+  // Trunks the mist has not swallowed yet, rising out of sight into the leaves.
+  const trunks = empty()
+  for (const [yaw, distance, width] of [[-9, 68, 2.7], [18, 70, 3], [78, 62, 3.2], [-86, 64, 3.6], [136, 66, 3], [-146, 62, 3.3], [-27, 72, 2.4]] as const) {
+    const foot = onGround(yaw, distance), sway = between(random, -4, 4), turn = random() * 6
+    // Dark in the middle, with the mist's light wrapped round both edges.
+    stalk(trunks, t => [foot[0] + sway * Math.sin(t * 3 + turn), foot[1] + t * 126, foot[2]], t => width * (1 + 1.5 * (1 - t) ** 8 + 0.12 * Math.sin(t * 40 + turn)),
+      (t, facing) => mix(mix([0.03, 0.34, 0.44], [0.008, 0.04, 0.09], Math.min(1, t * 1.5)), [0.008, 0.045, 0.1], Math.min(1, Math.max(0, facing) * 1.7)), 14, 14)
+  }
+  props.push({ name: 'trunks', mesh: trunks, material: 'lit', position: [0, 0, 0] })
+  for (let c = 0; c < 3; c++) {
+    const spores = empty()
+    for (let i = 0; i < 90; i++) sprite(spores, onGround(random() * 360, between(random, 35, 72), between(random, -32, 14)), between(random, 0.12, 0.5), c === 2 ? [1, 0.7, 0.34] : [0.45, 0.92, 1], between(random, 0.5, 0.95))
+    props.push({ name: 'spores-' + c, mesh: spores, material: 'glow', position: [0, 0, 0], motion: { rise: { height: 16, period: 64 + c * 11 }, phase: c / 3 } })
+  }
+  for (let c = 0; c < 2; c++) {
+    const flies = empty()
+    for (let i = 0; i < 26; i++) { const p = place(random() * 360, between(random, -30, 26), between(random, 36, 58)); sprite(flies, p, 0.9, [1, 0.72, 0.3], 0.4); sprite(flies, p, 0.3, [1, 0.94, 0.7], 1) }
+    props.push({ name: 'fireflies-' + c, mesh: flies, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.35, period: 9 + c * 4 }, bob: { height: 1.2, period: 21 + c * 8 }, phase: c * 0.5 } })
+  }
+  return props
+}
+
+// ----- The Void: a floor and a ceiling of dark, their pools of light breathing, and obelisks that never quite meet -----
+function nothing(): EnvironmentProp[] {
+  const random = seeded(211), props: EnvironmentProp[] = [], ceiling = 37
+  const violet: Rgb = [0.42, 0.05, 0.54], blue: Rgb = [0.06, 0.1, 0.62]
+  // Light lying on the two surfaces: a wide faint sheet each, over the pools the panorama paints.
+  const lying = (y: number, yaw: number, distance: number, size: number, color: Rgb, alpha: number) => { const m = empty(); sprite(m, [0, 0, 0], size, color, alpha, [0, y < 0 ? 1 : -1, 0]); return { mesh: m, position: onGround(yaw, distance, y) } }
+  for (const [i, [y, yaw, distance, size, color, alpha]] of ([[GROUND, 0, 66, 70, violet, 0.3], [ceiling, 0, 66, 70, violet, 0.16], [GROUND, 0, 82, 50, blue, 0.2], [ceiling, 0, 82, 50, blue, 0.14]] as const).entries())
+    props.push({ name: 'light-pool-' + i, ...lying(y, yaw, distance, size, color, alpha), material: 'glow', motion: { twinkle: { low: 0.55, period: 22 }, phase: i % 2 ? 0.5 : 0 } })
+  // Obelisks in pairs, one standing and one hanging; they fade into the light at one end and the dark at the other.
+  const pairs = empty()
+  for (const [yaw, distance, width] of [[-36, 70, 2.2], [36, 70, 2.2], [-58, 58, 1.9], [58, 58, 1.9], [-92, 54, 1.8], [92, 54, 1.8], [124, 62, 2], [-124, 62, 2], [158, 72, 2.4], [-158, 72, 2.4]] as const) for (const [y, way] of [[GROUND, 1], [ceiling, -1]] as const) {
+    const foot = onGround(yaw, distance, y), length = 31, tint = mix(violet, blue, Math.min(1, Math.abs(yaw) / 150))
+    const rows = Array.from({ length: 8 }, (_, i) => { const t = i / 7, k = 0.85 * (1 - t) ** 2.4 * (way > 0 ? 1 : 0.7); return [width * (1 - 0.82 * t), way * t * length, [0.004 + tint[0] * k, 0.003 + tint[1] * k, 0.012 + tint[2] * k] as Rgb, i ? 1 : 0] as const })
+    lathe(pairs, way > 0 ? rows : rows.reverse(), 4, foot)
+  }
+  props.push({ name: 'obelisks', mesh: pairs, material: 'veil', position: [0, 0, 0] })
+  // Dust on its way from one pool to the other.
+  for (let c = 0; c < 4; c++) {
+    const dust = empty()
+    for (let i = 0; i < 70; i++) { const ahead = i < 40, p = onGround(ahead ? between(random, -26, 26) : random() * 360, between(random, 36, 74), between(random, -32, 14)); sprite(dust, p, between(random, 0.1, 0.34), random() < 0.5 ? [0.72, 0.5, 1] : [0.45, 0.55, 1], between(random, 0.3, 0.85)) }
+    props.push({ name: 'dust-' + c, mesh: dust, material: 'glow', position: [0, 0, 0], motion: { rise: { height: 20, period: 96 }, phase: c / 4 } })
+  }
+  return props
+}
+const BUILDERS: Record<BuiltEnvironment, () => EnvironmentProp[]> = {
+  'cosmic-void': cosmic, 'oceanic-dream': oceanic, 'cloud-kingdom': clouds, psychedelia: psychedelic, bioluminescence: luminous, 'the-void': nothing,
+}
+
 /** Sky, ground and sun, worked into a solid prop's colours. */
 function bake(mesh: PropMesh, spec: EnvironmentSpec) {
   const sun = unit(spec.sun.direction)
@@ -366,7 +535,7 @@ function bake(mesh: PropMesh, spec: EnvironmentSpec) {
   }
 }
 export function environmentProps(environment: BuiltEnvironment): EnvironmentProp[] {
-  const props = environment === 'cosmic-void' ? cosmic() : environment === 'oceanic-dream' ? oceanic() : clouds()
+  const props = BUILDERS[environment]()
   for (const prop of props) if (prop.material === 'lit') bake(prop.mesh, ENVIRONMENTS[environment])
   return props
 }
@@ -386,6 +555,7 @@ export function propPose(prop: Pick<EnvironmentProp, 'position' | 'motion'>, sec
     opacity *= Math.min(1, t * 6, (1 - t) * 6)
   }
   if (m.pulse) { const k = m.pulse.amount * wave(m.pulse.period); scale[0] = scale[2] = 1 + k; scale[1] = 1 - k * 0.8 }
+  if (m.breathe) for (let i = 0; i < 3; i++) scale[i]! *= 1 + m.breathe.amount * wave(m.breathe.period)
   if (m.twinkle) opacity *= m.twinkle.low + (1 - m.twinkle.low) * (0.5 + 0.5 * wave(m.twinkle.period))
   return { position, yaw, scale, opacity }
 }
