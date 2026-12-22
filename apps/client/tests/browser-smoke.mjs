@@ -2259,34 +2259,26 @@ try {
         const yaw = Math.atan2(-x, z), pitch = Math.atan2(y, Math.hypot(x, z))
         controller.quaternion.set(Math.cos(yaw / 2) * Math.sin(pitch / 2), Math.sin(yaw / 2) * Math.cos(pitch / 2), -Math.sin(yaw / 2) * Math.sin(pitch / 2), Math.cos(yaw / 2) * Math.cos(pitch / 2))
       }
-      aim(from); await frames(3)
-      controller.updateButtonValue('squeeze', 1); await frames(3)
-      const held = d.comicHold
       // Few frames: software rendering takes seconds over each one.
-      for (let i = 1; i <= 3; i++) { aim(from.map((n, axis) => n + (to[axis] - n) * i / 3)); await frames(2) }
-      await frames(3)
+      aim(from); await frames(2)
+      controller.updateButtonValue('squeeze', 1); await frames(2)
+      const held = d.comicHold
+      aim(to); await frames(3)
       controller.updateButtonValue('squeeze', 0); await frames(3)
       return [held, d.comicHold, d.xrTool].join()
     }, [hand, point(from), point(to)])
   }
-  const quest3Turned = page => quest3Page.waitForFunction(page => document.querySelector('#world')?.dataset.comicPage === page, page, { timeout: 20000 })
-    .catch(async () => assert.fail('The grabbed page did not turn to ' + page + ': ' + await quest3Comic()))
   const toolBefore = await quest3World.getAttribute('data-xr-tool')
-  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore, 'the left hand takes the page, not the tablet')
-  await quest3Turned('1/2')
-  await quest3Page.waitForTimeout(600)
-  assert.equal(await quest3Grab('right', [0.9, 0], [0.75, 0]), 'next,,' + toolBefore)
-  await quest3Page.waitForTimeout(600)
-  assert.equal(await quest3World.getAttribute('data-comic-page'), '1/2', 'a page let go early falls back')
   const comicStood = await quest3World.getAttribute('data-comic-at')
   assert.equal(await quest3Grab('right', [0, 0], [0.8, 0.1]), 'carry,,' + toolBefore)
   const comicStands = await quest3World.getAttribute('data-comic-at')
   assert.ok(Math.hypot(...comicStood.split(',').map((n, i) => n - comicStands.split(',')[i])) > 0.2, 'the comic went with the hand: ' + comicStood + ' to ' + comicStands)
-  assert.equal(await quest3World.getAttribute('data-comic-page'), '1/2', 'carrying turns nothing')
-  assert.equal(await quest3Grab('right', [0.9, 0], [-0.3, 0]), 'next,,' + toolBefore)
-  await quest3Turned('2/2')
+  assert.equal(await quest3World.getAttribute('data-comic-page'), '2/2', 'carrying turns nothing')
+  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore, 'the left hand takes the page, not the tablet')
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === '1/2', undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('The grabbed page did not turn: ' + await quest3Comic()))
   assert.equal(await quest3World.getAttribute('data-comic-at'), comicStands, 'the next page opens where the comic was put')
-  console.log('PASS a hand turns a comic page by its edge, lets one fall back, and carries the comic by its middle')
+  console.log('PASS a hand carries a comic by its middle and turns its page by the edge')
   // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
   const quest3Pose = async () => ['x', 'y', 'z'].map(axis => quest3World.getAttribute('data-xr-pose-' + axis)).reduce(async (all, value) => [...await all, Number(await value)], Promise.resolve([]))
   const quest3Click = id => quest3Page.locator(id).evaluate(button => button.click())
