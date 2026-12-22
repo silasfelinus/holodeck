@@ -22,12 +22,14 @@ import type { FoundBeats } from '../../../packages/hero/beats.ts'
 import { HeroSynth } from '../../../packages/hero/synth.ts'
 import { StageClock } from '../../../packages/hero/stage-clock.ts'
 import {
-  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, NIGHT_SONG, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
+  COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_EASEL, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, NIGHT_SONG, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
   TRIANGLE_AT, TRIANGLE_BARS, cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, nearestSpoonPart, runwayPoint, triangleStrike,
 } from './heroStageLayout.ts'
 import type { DeskView, HeroKind } from './heroStageLayout.ts'
 import { SpoonsMotion } from './spoonsMotion.ts'
 import { HeroNight } from './heroNight.ts'
+import { drawBill, drawPaper } from './heroEasel.ts'
+import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -43,6 +45,8 @@ export type HeroHooks = {
   pauseMusic(): void
   /** The player's hands and tools, which stay in sight wherever a show takes them. */
   hands(): Node[]
+  /** A painting for the theatre, or null until it has arrived. */
+  picture(name: NamPicture): ImageBitmap | null
 }
 
 const LEAD: Record<HeroLevel, number> = { easy: 2.4, medium: 2, hard: 1.7 }
@@ -145,6 +149,10 @@ export class HeroStage {
   private strikes = 0
   /** The Nam Edition, built the first time its card is chosen so the hub never pays for it. */
   private built: HeroNight | null = null
+  private readonly easel: Mesh
+  private readonly easelTexture: DynamicTexture
+  private easelKey = ''
+  private paper: { stars: number; review: readonly [string, string] } | null = null
 
   constructor(private readonly scene: Scene, stage: TransformNode, private readonly canvas: HTMLCanvasElement, private readonly hooks: HeroHooks) {
     this.root = new TransformNode('hero-stage', scene)
@@ -487,7 +495,14 @@ export class HeroStage {
     this.deskMesh.rotation.copyFromFloats(desk.tilt, desk.turn, 0)
     this.deskMesh.parent = this.root
     this.deskMesh.material = this.glowing('desk', this.deskTexture)
-    this.meshes.push(board, this.deskMesh)
+    this.easelTexture = this.texture('hero-easel', HERO_EASEL.pixels[0], HERO_EASEL.pixels[1], () => {})
+    this.easel = MeshBuilder.CreatePlane('hero-easel', { width: HERO_EASEL.width, height: HERO_EASEL.height }, scene)
+    this.easel.position.copyFromFloats(...HERO_EASEL.at)
+    this.easel.rotation.y = Math.atan2(HERO_EASEL.at[0], HERO_EASEL.at[2])
+    this.easel.parent = this.root
+    this.easel.material = this.glowing('easel', this.easelTexture)
+    this.easel.setEnabled(false)
+    this.meshes.push(board, this.deskMesh, this.easel)
     merge('desk-post', this.gold, [cyl(0.05, desk.at[1] - 0.06, [desk.at[0] + 0.06, (desk.at[1] - 0.06) / 2, desk.at[2] + 0.1]), cyl(0.34, 0.03, [desk.at[0] + 0.06, 0.015, desk.at[2] + 0.1])])
 
     this.sparks = new ParticleSystem('hero-sparks', SPARKS, scene)
@@ -516,8 +531,10 @@ export class HeroStage {
 
   private get night(): HeroNight {
     return this.built ??= new HeroNight(this.scene, this.root, {
-      context: () => this.hooks.context(), haptic: (side, strength) => this.hooks.haptic(side, strength), hands: () => this.hooks.hands(), desk: this.deskMesh,
-      finished: (result, [quote]) => {
+      context: () => this.hooks.context(), haptic: (side, strength) => this.hooks.haptic(side, strength), hands: () => this.hooks.hands(), desk: this.deskMesh, picture: name => this.hooks.picture(name),
+      finished: (result, review) => {
+        const [quote] = review
+        this.paper = { stars: result.stars, review }
         const key = this.bestKey()
         if (result.score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = result.score; this.save() }
         this.say('★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ' ' + quote, 12)
@@ -702,6 +719,20 @@ export class HeroStage {
     }
     this.boardTexture.update(true)
   }
+  private drawEasel() {
+    const { paper } = this
+    const shown = this.saved.song === NIGHT_SONG && !this.playing
+    const image = shown ? this.hooks.picture(paper ? `papers/stars-${paper.stars}` as NamPicture : 'title-tall') : null
+    const key = !shown || (!paper && !image) ? '' : (paper ? 'paper' + paper.stars : 'bill') + !!image
+    if (key === this.easelKey) return
+    this.easelKey = key
+    this.easel.setEnabled(key !== '')
+    if (!key) return
+    const c = this.easelTexture.getContext() as Ctx, [w, h] = HERO_EASEL.pixels
+    if (paper) drawPaper(c, w, h, image, paper.stars, paper.review)
+    else drawBill(c, w, h, image!)
+    this.easelTexture.update(true)
+  }
   private say(text: string, seconds = 2) { this.message = text; this.messageUntil = performance.now() + seconds * 1000 }
 
   // ---- What the Band Stage asks ----
@@ -827,6 +858,7 @@ export class HeroStage {
       this.saved.instrument = kind
     }
     else if (verb === 'song') {
+      this.paper = null
       this.saved.song = value
       if (value === 'recording') void this.listen()
     } else if (verb === 'level') this.saved.level = value as HeroLevel
@@ -987,6 +1019,7 @@ export class HeroStage {
     if (near !== this.root.isEnabled(false)) this.root.setEnabled(near)
     if (!inside) { if (this.playing) this.stop(); return }
     this.built?.update(delta)
+    this.drawEasel()
     // One sound is worked out per frame, so the first press never drops frames for long.
     if (this.preparing && this.preparing.next().done) this.preparing = null
     const track = this.hooks.track()?.id ?? ''

@@ -44,5 +44,7 @@ export const MOVE_WORDS: Record<BodyMove, string> = { left: 'Lean left', right: 
 export const NIGHT_BOARDS = {
   words: { at: (standing: number): Vec3 => [0, standing - 0.62, 2.1], width: 1.7, height: 0.2, pixels: [1088, 128] as [number, number] },
   move: { at: (standing: number, move: BodyMove): Vec3 => [move === 'left' ? -0.72 : move === 'right' ? 0.72 : 0, standing + (move === 'duck' || move === 'under' ? -0.3 : 0), 1.9], width: 0.62, height: 0.31, pixels: [512, 256] as [number, number] },
+  /** The act's painting, off to the left while its name is up. */
+  poster: { at: (standing: number): Vec3 => [-1.35, standing + 0.1, 2.3], width: 0.8, height: 1.2, pixels: [512, 768] as [number, number] },
   score: { at: (standing: number): Vec3 => [0, standing + 0.86, 3.2], width: 1.9, height: 0.36, pixels: [1024, 192] as [number, number] },
 } as const

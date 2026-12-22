@@ -183,7 +183,11 @@ Grieg, Wagner, the Dies irae; all public domain), the sounds, the fire (a small
 fluid simulation run once on the device), the script and the rules.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
-`heroNightLayout.ts` holds the body rules. Nothing is downloaded.
+`heroNightLayout.ts` holds the body rules. The show's
+paintings (the bill on the easel, one for each act as it opens, the picture in
+the morning paper) come from Kind Robots through the room service's
+`/media/hero/nam/<name>`, for a signed-in player; without them the boards keep
+their plain look. Nothing else is downloaded.
 
 Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
 Edition, the delay from

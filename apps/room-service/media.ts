@@ -19,8 +19,9 @@ const mediaKinds = ['image', 'video', 'audio', 'model', 'document'] as const
 type MediaKind = typeof mediaKinds[number]
 const isKind = (value: string): value is MediaKind => (mediaKinds as readonly string[]).includes(value)
 const isShow = (value: string): value is MediaKind | 'comic' => value === 'comic' || isKind(value)
+const HERO_PICTURE = /^\/media\/hero\/nam\/([a-z0-9-]{1,16}(?:\/[a-z0-9-]{1,16})?)$/
 /** Tile pictures come a screenful at a time, so the service counts them apart from file reads. */
-export const isPictureRequest = (url: string) => /^\/media\/categories\/[a-z]{1,16}\/picture$/.test(url) || /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/(?:items|folders)\/[0-9a-f]{64}\/(?:thumbnail|card|poster)$/.test(url)
+export const isPictureRequest = (url: string) => /^\/media\/categories\/[a-z]{1,16}\/picture$/.test(url) || HERO_PICTURE.test(url) || /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/(?:items|folders)\/[0-9a-f]{64}\/(?:thumbnail|card|poster)$/.test(url)
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
     res: ServerResponse, bearer: string, previews?: PhotoPreviewCache) {
   try {
@@ -118,8 +119,9 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
       return
     }
     const category = /^\/media\/categories\/([a-z]{1,16})\/picture$/.exec(url.pathname)
-    if (category && !url.search) {
-      const image = await catalog.categoryPicture(bearer, category[1]!)
+    const painting = HERO_PICTURE.exec(url.pathname)
+    if ((category || painting) && !url.search) {
+      const image = category ? await catalog.categoryPicture(bearer, category[1]!) : await catalog.namPicture(bearer, painting![1]!)
       if (res.destroyed) return
       res.writeHead(200, { 'Content-Type': image.mime, 'Content-Length': String(image.data.length),
         'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
