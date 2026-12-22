@@ -13,6 +13,16 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   (`packages/media-catalog/category.ts`) or set with `"category"` on its entry
   in `media-config.json`. A mature library is only ever under **Mature**, and
   that tile, its name and its picture do not exist until mature is switched on.
+- **Each category has its own full-page picture**, on its tile and behind its
+  gallery on the page and the tablet. Kind Robots draws them (requests in
+  Conductor's `projects/art-prompts.yaml`, `holodeck-library-<category>-…`) and
+  they stay on its media host, never in this repository. The room service
+  fetches `images/holodeck/library/<category>.webp` once, checks that it is a
+  picture, and answers `GET /media/categories/<category>/picture` only to
+  someone who has that category, so Mature's follows the mature switch. Until
+  one is drawn the tile shows a cover from inside the category. To change one,
+  draw it again under the same name; it is picked up within six hours or when
+  the room service restarts.
 - **Then large tiles in one long gallery.** The room service answers
   `GET /media/libraries/<id>/gallery` with ordered tiles, the length of the
   whole list and a strip of letters for a long one (60 or more). The page lays

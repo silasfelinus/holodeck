@@ -110,6 +110,11 @@ export class LibraryTablet {
     if (!surface.grid.total) { this.#say(ctx, state.status || 'Nothing here yet'); return }
     ctx.save()
     ctx.beginPath(); ctx.rect(LIBRARY_VIEW.x, LIBRARY_VIEW.y, LIBRARY_VIEW.width, LIBRARY_VIEW.height); ctx.clip()
+    const { scene } = surface.source, behind = scene && controls.pictures.get(scene, LIBRARY_VIEW.width)
+    if (behind) {
+      drawPicture(ctx, behind, LIBRARY_VIEW, false)
+      ctx.fillStyle = '#0c1b2a8c'; ctx.fillRect(LIBRARY_VIEW.x, LIBRARY_VIEW.y, LIBRARY_VIEW.width, LIBRARY_VIEW.height)
+    }
     const { first, last } = surface.near()
     const draw = drawerOf(surface.source.layout)
     const width = surface.grid.tile > LIBRARY_PICTURE.small ? LIBRARY_PICTURE.large : LIBRARY_PICTURE.small

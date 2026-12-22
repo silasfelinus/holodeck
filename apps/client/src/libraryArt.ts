@@ -2,9 +2,12 @@
 // with the viewer's own sign-in, and kept as in-memory object URLs for this
 // visit only.
 import type { GalleryArt } from '../../../packages/media-catalog/gallery'
+import type { CategoryId } from '../../../packages/media-catalog/category'
 
 export type ArtAccess = { origin: string; bearer: string }
-export type ArtRef = { key: string; library: string; art: GalleryArt }
+export type ArtRef = { key: string; library: string; art: GalleryArt } | { key: string; category: CategoryId }
+/** A category's own full-page picture. */
+export const categoryRef = (category: CategoryId): ArtRef => ({ key: 'category:' + category, category })
 export const artRef = (library: string, art: GalleryArt | undefined): ArtRef | undefined =>
   art && { key: library + ':' + art.source + ':' + (art.source === 'poster' ? art.of + ':' : '') + art.id, library, art }
 
@@ -21,9 +24,9 @@ export class LibraryArt {
   #active = 0
   #epoch = 0
   readonly #access: () => ArtAccess | undefined
-  readonly #allows: (library: string) => boolean
-  readonly #draw: (access: ArtAccess, ref: ArtRef) => Promise<Blob | undefined>
-  constructor(access: () => ArtAccess | undefined, allows: (library: string) => boolean, draw: (access: ArtAccess, ref: ArtRef) => Promise<Blob | undefined>) {
+  readonly #allows: (ref: ArtRef) => boolean
+  readonly #draw: (access: ArtAccess, ref: Extract<ArtRef, { art: GalleryArt }>) => Promise<Blob | undefined>
+  constructor(access: () => ArtAccess | undefined, allows: (ref: ArtRef) => boolean, draw: (access: ArtAccess, ref: Extract<ArtRef, { art: GalleryArt }>) => Promise<Blob | undefined>) {
     this.#access = access; this.#allows = allows; this.#draw = draw
   }
 
@@ -79,7 +82,7 @@ export class LibraryArt {
 
   async #get(access: ArtAccess, path: string) {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(access.origin + '/media/libraries/' + path, { headers: { Authorization: 'Bearer ' + access.bearer },
+      const res = await fetch(access.origin + '/media/' + path, { headers: { Authorization: 'Bearer ' + access.bearer },
         credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30_000) })
       if (res.status === 503 && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 900 * (attempt + 1))); continue }
       if (!res.ok || !/^image\/(?:jpeg|png|webp|gif|avif)$/.test(res.headers.get('Content-Type') ?? '')) return undefined
@@ -90,14 +93,18 @@ export class LibraryArt {
 
   async #fetch(ref: ArtRef) {
     const access = this.#access()
-    if (!access || !this.#allows(ref.library)) return undefined
-    const { art } = ref
-    const blob = art.source === 'model' ? await this.#draw(access, ref)
-      : art.source === 'poster' ? await this.#get(access, ref.library + '/' + art.of + '/' + art.id + '/poster')
-      // Without a picture converter on the room service, a small original still shows.
-      : await this.#get(access, ref.library + '/items/' + art.id + '/card') ?? await this.#get(access, ref.library + '/items/' + art.id + '/content')
+    if (!access || !this.#allows(ref)) return undefined
+    const blob = 'category' in ref ? await this.#get(access, 'categories/' + ref.category + '/picture') : await this.#inside(access, ref)
     // The sign-in or the mature switch may have changed while it was on its way.
-    return this.#access()?.bearer === access.bearer && this.#allows(ref.library) ? blob : undefined
+    return this.#access()?.bearer === access.bearer && this.#allows(ref) ? blob : undefined
+  }
+
+  async #inside(access: ArtAccess, ref: Extract<ArtRef, { art: GalleryArt }>) {
+    const { art } = ref, library = 'libraries/' + ref.library
+    return art.source === 'model' ? await this.#draw(access, ref)
+      : art.source === 'poster' ? await this.#get(access, library + '/' + art.of + '/' + art.id + '/poster')
+      // Without a picture converter on the room service, a small original still shows.
+      : await this.#get(access, library + '/items/' + art.id + '/card') ?? await this.#get(access, library + '/items/' + art.id + '/content')
   }
 
   clear() {

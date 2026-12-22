@@ -26,6 +26,7 @@ import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
 import type { ArrService, ArrSource, VideoMetadata } from './arr.ts'
 import { JellyfinIndex, jellyfinPicture, jellyfinUrl, matchJellyfin, validJellyfinKey } from './jellyfin.ts'
 import type { JellyfinEntry, JellyfinSource } from './jellyfin.ts'
+import { CategoryPictures } from './category-pictures.ts'
 
 export const defaultMediaLibraries = [
   { id: 'music', label: 'Music', alexandriaRoot: '/mnt/user/pc/music' },
@@ -244,6 +245,7 @@ export class PrivateMediaCatalog {
   // Titles and artwork for walked video libraries (jellyfin.ts); optional.
   #jellyfin?: JellyfinIndex
   #matched = new WeakMap<Catalog, { stamp: number; items: Map<string, JellyfinEntry>; revision: string; poster: boolean }>()
+  #categoryPictures?: CategoryPictures
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
   #documents = new Map<string, DocumentInfo | null>()
@@ -572,6 +574,16 @@ export class PrivateMediaCatalog {
     const actor = await this.#principal(bearer)
     const allowed = await Promise.all(this.#roots.map(root => this.#allowed(bearer, root, actor)))
     return { actorId: actor.id, libraries: this.#roots.filter((_root, index) => allowed[index]).map(publicRoot) }
+  }
+
+  /** A category's own picture, for someone with a library in it: Mature's only while they may see it. */
+  async categoryPicture(bearer: string, id: string) {
+    const has = async () => isCategory(id) && (await this.libraries(bearer)).some(library => library.category === id)
+    if (!isCategory(id) || !await has()) forbidden()
+    this.#categoryPictures ??= new CategoryPictures(this.#fetch, this.#now)
+    const picture = await this.#categoryPictures.get(id)
+    if (!picture || !await has()) forbidden()
+    return picture
   }
 
   async libraries(bearer: string): Promise<Library[]> {

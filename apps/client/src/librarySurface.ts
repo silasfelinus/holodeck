@@ -2,7 +2,7 @@
 // scrolled to, what is under a pointer, and how it follows a hand. Pure, and
 // shared by the tablet and the wall; each draws it in its own way. All
 // lengths are the surface's own texture pixels.
-import { gridFor, Scroll, tileAt, tilesNear, tileUnder } from './libraryGrid.ts'
+import { fillGrid, gridFor, tallGrid, Scroll, tileAt, tilesNear, tileUnder } from './libraryGrid.ts'
 import type { Grid, TileShape } from './libraryGrid.ts'
 import type { TileSource } from './mediaBrowser.ts'
 
@@ -63,21 +63,8 @@ export class LibrarySurface {
     const width = view.width - style.strip
     if (source.layout === 'tracks') return { columns: 1, rows: source.total, total: source.total, tile: width - style.pad * 2, art: style.track, row: style.track + style.gap, gap: style.gap, pad: style.pad,
       height: source.total ? source.total * (style.track + style.gap) - style.gap + style.pad * 2 : 0 }
-    const grid = gridFor(source.total, width, { aim: style.aim[source.layout === 'home' ? 'home' : source.shape], shape: source.shape, caption: 0, gap: style.gap, pad: style.pad, least: 2 })
-    // A front page with room to spare gives it to its pictures.
-    if (source.layout === 'home' && grid.rows && grid.height < view.height) {
-      const more = Math.min((view.height - grid.height) / grid.rows, grid.tile * .85 - grid.art)
-      return { ...grid, art: grid.art + more, row: grid.row + more, height: grid.height + more * grid.rows }
-    }
-    // A short shelf fills the view with larger tiles instead of leaving it empty.
-    let best = grid
-    for (let columns = grid.columns - 1; columns >= 1 && source.layout === 'grid'; columns--) {
-      const inner = width - style.pad * 2
-      const larger = gridFor(source.total, width, { aim: (inner - style.gap * (columns - 1)) / columns, shape: source.shape, caption: 0, gap: style.gap, pad: style.pad })
-      if (larger.height > view.height || larger.art > style.tallest) break
-      best = larger
-    }
-    return best
+    const options = { aim: style.aim[source.layout === 'home' ? 'home' : source.shape], shape: source.shape, caption: 0, gap: style.gap, pad: style.pad, least: 2 }
+    return source.layout === 'home' ? tallGrid(gridFor(source.total, width, options), view.height) : fillGrid(source.total, width, view.height, style.tallest, options)
   }
 
   /** Move by `seconds` of glide; true while the picture is changing. */

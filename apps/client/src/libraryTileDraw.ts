@@ -28,7 +28,7 @@ export function wrapText(ctx: Ctx, text: string, width: number, limit: number) {
 export function roundBox(ctx: Ctx, rect: Rect, radius: number) { ctx.beginPath(); ctx.roundRect(rect.x, rect.y, rect.width, rect.height, radius) }
 
 /** Models are shown whole on a plain ground; everything else fills its tile. */
-const whole = (row: SurfaceRow) => row.kind === 'model' || (row.kind === 'folder' && row.art?.art.source === 'model')
+const whole = (row: SurfaceRow) => row.kind === 'model' || (row.kind === 'folder' && !!row.art && 'art' in row.art && row.art.art.source === 'model')
 
 export function drawPicture(ctx: Ctx, picture: ImageBitmap, rect: Rect, contain: boolean) {
   const scale = (contain ? Math.min : Math.max)(rect.width / picture.width, rect.height / picture.height)

@@ -12,6 +12,3 @@ export function categoriesOf<L extends { label: string; category: CategoryId }>(
     return own.length ? [{ id, label: own.length === 1 ? own[0]!.label : label, libraries: own }] : []
   })
 }
-
-/** A category's own full-page picture, once one has been made; until then its tile shows a cover from inside. */
-export function categoryPicture(_id: CategoryId): string | undefined { return undefined }
