@@ -201,6 +201,8 @@ test('home runs the whole wall', () => {
   assert.ok(find('Floor: on').active, 'the wall starts on its floor')
   press('64 screens'); press('Cosmic Void')
   assert.ok(!find('Floor: off').active, 'and space has none')
+  for (const label of ['Psychedelia', 'Bioluminescence', 'The Void']) { press(label); assert.ok(find(label).active) }
+  assert.equal(room.config.environment, 'the-void')
   assert.equal(galleryScreens(room.config).length, 64)
   assert.ok(find('64 screens').active)
   press('Dreamscape')
