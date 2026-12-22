@@ -36,20 +36,19 @@ export const COWBELL_AT: Vec3 = [0, 0.96, 0.42]
 export const COWBELL_SIZE: Vec3 = [0.42, 0.2, 0.18]
 
 /**
- * What spoons are played on: a brass knee low on the left, and an open brass
- * hand on the right, palm toward it, with its fingers fanned over the middle.
- * The straight way from knee to palm passes under the fingers.
+ * What spoons are played on: a brass knee, and an open brass hand a short
+ * swing above it, palm down, its fingers spread ahead. Bouncing between them
+ * takes about ten centimetres of the wrist; a sweep sideways rakes the
+ * fingers. Either hand can hold the spoons.
  */
-export const SPOONS_AT: Vec3 = [0, 0.97, 0.42]
-export const SPOON_KNEE = { at: [-0.17, -0.12, 0] as Vec3, radius: 0.085 }
-export const SPOON_PALM = { at: [0.16, -0.01, 0] as Vec3, radius: 0.07 }
-export const SPOON_FINGERS: readonly (readonly [Vec3, Vec3])[] = [92, 113, 134, 155].map((degrees, i) => {
-  const a = degrees * Math.PI / 180, reach = [0.2, 0.215, 0.205, 0.18][i]!
-  const along = (r: number): Vec3 => [SPOON_PALM.at[0] + Math.cos(a) * r, SPOON_PALM.at[1] + Math.sin(a) * r, 0]
-  return [along(0.06), along(reach)] as const
+export const SPOONS_AT: Vec3 = [0, 0.92, 0.4]
+export const SPOON_KNEE = { at: [0, -0.15, -0.02] as Vec3, radius: 0.09 }
+export const SPOON_PALM = { at: [0, 0.1, 0.02] as Vec3, radius: 0.075, thick: 0.045 }
+/** Root and tip of each finger, across the hand. They are straight ahead, so a sweep meets them one by one. */
+export const SPOON_FINGERS: readonly (readonly [Vec3, Vec3])[] = [-0.066, -0.022, 0.022, 0.066].map((x, i) => {
+  const [, y, z] = SPOON_PALM.at, long = [0.15, 0.175, 0.17, 0.135][i]!
+  return [[x, y, z + 0.05], [x, y + 0.012, z + 0.05 + long]] as const
 })
-/** A finger and the bowl of a spoon between them. */
-export const SPOON_REACH = 0.03
 
 /** The touch desk at the player's right hand. */
 export const HERO_DESK = { at: [0.82, 1.06, 0.42] as Vec3, width: 0.62, height: 0.56, tilt: 0.75, turn: 0.55, pixels: [620, 560] as [number, number] }
@@ -118,39 +117,13 @@ export function nearestBar(point: Vec3): number {
   return away.indexOf(Math.min(...away))
 }
 
-const NEAR = 0.015
-/** The knee, the palm, or one finger of the four: `lane` is what it plays, `id` which it is. */
-function spoonPartAt(at: Vec3): { lane: number; id: number } | undefined {
-  if (Math.hypot(...sub(at, SPOON_KNEE.at)) <= SPOON_KNEE.radius + NEAR) return { lane: 0, id: 0 }
-  if (Math.hypot(...sub(at, SPOON_PALM.at)) <= SPOON_PALM.radius + NEAR) return { lane: 2, id: 1 }
-  const away = SPOON_FINGERS.map(([a, b]) => segmentDistance(at, at, a, b))
-  const nearest = Math.min(...away)
-  return nearest <= SPOON_REACH ? { lane: 1, id: 2 + away.indexOf(nearest) } : undefined
-}
-/**
- * What the spoons met on the way from one point to the next: 0 the knee, 1 a
- * finger, 2 the palm. Resting on a part is silent; each finger of a rake is
- * met on its own.
- */
-export function spoonsStrike(from: Vec3, to: Vec3): number | undefined {
-  const a = sub(from, SPOONS_AT), b = sub(to, SPOONS_AT)
-  const steps = Math.max(2, Math.ceil(Math.hypot(...sub(b, a)) / 0.012))
-  let last = spoonPartAt(a)?.id
-  for (let i = 1; i <= steps; i++) {
-    const at = a.map((value, k) => value + (b[k]! - value) * i / steps) as Vec3
-    const part = spoonPartAt(at)
-    if (part && part.id !== last) return part.lane
-    last = part?.id
-  }
-  return undefined
-}
 /** The part nearest a point, for a trigger pulled at the knee or the hand. */
 export function nearestSpoonPart(point: Vec3): number {
   const at = sub(point, SPOONS_AT)
   const away = [
     Math.hypot(...sub(at, SPOON_KNEE.at)) - SPOON_KNEE.radius,
     Math.min(...SPOON_FINGERS.map(([a, b]) => segmentDistance(at, at, a, b))),
-    Math.hypot(...sub(at, SPOON_PALM.at)) - SPOON_PALM.radius,
+    Math.hypot(...sub(at, SPOON_PALM.at)) - SPOON_PALM.radius * 0.6,
   ]
   return away.indexOf(Math.min(...away))
 }

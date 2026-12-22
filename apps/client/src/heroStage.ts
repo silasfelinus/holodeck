@@ -23,9 +23,10 @@ import { HeroSynth } from '../../../packages/hero/synth.ts'
 import { StageClock } from '../../../packages/hero/stage-clock.ts'
 import {
   COWBELL_AT, COWBELL_SIZE, HERO_BOARD, HERO_DESK, HERO_KINDS, HERO_RUNWAY, HERO_SPOT, HERO_THEATRE, SPOONS_AT, SPOON_FINGERS, SPOON_KNEE, SPOON_PALM,
-  TRIANGLE_AT, TRIANGLE_BARS, cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, nearestSpoonPart, runwayPoint, spoonsStrike, triangleStrike,
+  TRIANGLE_AT, TRIANGLE_BARS, cowbellLane, cowbellStrike, deskButtonAt, deskButtons, heroLaneX, nearestBar, nearestSpoonPart, runwayPoint, triangleStrike,
 } from './heroStageLayout.ts'
 import type { DeskView, HeroKind } from './heroStageLayout.ts'
+import { SpoonsMotion } from './spoonsMotion.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
@@ -43,16 +44,18 @@ export type HeroHooks = {
 
 const LEAD: Record<HeroLevel, number> = { easy: 2.4, medium: 2, hard: 1.7 }
 const SAVE_KEY = 'holodeck-hero-v1'
-const POOL = 16
+const POOL = 24
 const BARS = 8
 const SPARKS = 90
+/** From the controller's tip to the bowls of the spoons in its grip. */
+const SPOON_AHEAD = 0.1
 /** Fingers met this soon after another belong to the same rake. */
 const RAKE_MS = 260
 /** Between two bounces of a rake held on the trigger. */
 const RATTLE_MS = 85
 const SOUNDS: Record<HeroKind, string> = { triangle: 'tings', cowbell: 'clonks', spoons: 'clacks' }
 const UNLEASHED: Record<HeroKind, string> = { triangle: 'Grandeur!', cowbell: 'More cowbell!', spoons: 'Extra gravy!' }
-const HOW: Record<HeroKind, string> = { triangle: 'Strike the bars', cowbell: 'Strike the bell', spoons: 'Knee, fingers, palm' }
+const HOW: Record<HeroKind, string> = { triangle: 'Strike the bars', cowbell: 'Strike the bell', spoons: 'Bounce: knee, palm. Sweep: fingers' }
 const DISPLAY = 'Georgia, "Times New Roman", serif'
 const PALETTES: Record<string, [string, string]> = {
   'mountain-king': ['#3fd6a0', '#0c2a3a'], galop: ['#ff6a4d', '#4a0d3f'], 'bovine-intervention': ['#ff8a1f', '#3a0d08'],
@@ -80,6 +83,7 @@ export class HeroStage {
   private readonly root: TransformNode
   private readonly toLocal = Matrix.Identity()
   private readonly toLocalTurn = Quaternion.Identity()
+  private readonly bowlTurn = Quaternion.Identity()
   private readonly meshes: AbstractMesh[] = []
   private readonly textures: DynamicTexture[] = []
   private readonly saved = loadSaved()
@@ -131,6 +135,7 @@ export class HeroStage {
   private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
   private readonly lastHit = new Map<string, number>()
   private readonly lastFinger = new Map<Side, number>()
+  private readonly swings: Record<Side, SpoonsMotion> = { left: new SpoonsMotion(), right: new SpoonsMotion() }
   private readonly heldTriggers = new Set<Side>()
   private lastRattle = 0
   private strikes = 0
@@ -350,18 +355,19 @@ export class HeroStage {
     bell.scaling.y = 1
     const cowbell = merge('cowbell', this.gold, [bell, tube([[bw / 2, -bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, bd * 0.45], [bw / 2, bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, -bd * 0.45], [bw / 2, -bh * 0.45, bd * 0.45]], 0.008)], true)
     cowbell.position.copyFromFloats(...COWBELL_AT)
-    // A brass knee on its shin, and a brass hand held open above it.
-    const [kx, ky] = SPOON_KNEE.at, [px, py] = SPOON_PALM.at
+    // A brass knee on its shin, and an open brass hand a short swing above it, palm down.
+    const [, ky, kz] = SPOON_KNEE.at, [px, py, pz] = SPOON_PALM.at
     const palm = ball(SPOON_PALM.radius * 2, SPOON_PALM.at, 16)
-    palm.scaling.z = 0.5
+    palm.scaling.y = SPOON_PALM.thick / (SPOON_PALM.radius * 2)
     const spoons = merge('spoons', surface('brass', '#a9772c', 0.24, 0.7), [
       ball(SPOON_KNEE.radius * 2, SPOON_KNEE.at, 18),
-      tube([[kx, ky, 0], [kx - 0.012, ky - 0.03, 0.1], [kx - 0.03, ky - 0.09, 0.2]], 0.062, 16), ball(0.124, [kx - 0.03, ky - 0.09, 0.2], 12),
-      tube([[kx, ky - 0.03, 0], [kx + 0.004, ky - 0.16, 0.012], [kx, ky - 0.3, 0.02]], 0.05, 16),
+      tube([[0, ky, kz], [0, ky - 0.03, kz + 0.1], [0, ky - 0.1, kz + 0.2]], 0.062, 16), ball(0.124, [0, ky - 0.1, kz + 0.2], 12),
+      tube([[0, ky - 0.03, kz], [0, ky - 0.16, kz + 0.012], [0, ky - 0.3, kz + 0.02]], 0.05, 16),
       palm,
       ...SPOON_FINGERS.flatMap(([a, b]) => [tube([a, b], 0.0135, 12), ball(0.029, b, 10), ball(0.031, a, 8)]),
-      tube([[px + 0.03, py + 0.03, 0], [px + 0.085, py + 0.06, -0.012], [px + 0.1, py + 0.11, -0.014]], 0.0145, 10), ball(0.03, [px + 0.1, py + 0.11, -0.014], 10),
-      tube([[px + 0.02, py - 0.02, 0], [px + 0.07, py - 0.08, 0.004], [px + 0.09, py - 0.16, 0.01]], 0.031, 14),
+      // The thumb to one side, the wrist to the other, and an arm down to its foot, all out of the way of a swing.
+      tube([[px + 0.05, py, pz - 0.01], [px + 0.1, py + 0.012, pz + 0.035], [px + 0.115, py + 0.01, pz + 0.085]], 0.0145, 10), ball(0.03, [px + 0.115, py + 0.01, pz + 0.085], 10),
+      tube([[px - 0.045, py, pz - 0.01], [px - 0.13, py + 0.008, pz], [px - 0.22, py - 0.02, pz + 0.02], [px - 0.26, py - 0.12, pz + 0.05]], 0.029, 14),
     ], true)
     spoons.position.copyFromFloats(...SPOONS_AT)
     this.struck = { triangle, cowbell, spoons }
@@ -378,12 +384,11 @@ export class HeroStage {
       band.position.copyFromFloats(...COWBELL_AT)
       this.bands.cowbell.push(band)
     }
-    const ring = (diameter: number, thickness: number, at: Vec3, up = false) => { const m = MeshBuilder.CreateTorus('o', { diameter, thickness, tessellation: 22 }, scene); m.position.copyFromFloats(...at); if (up) m.rotation.x = Math.PI / 2; return m }
-    // Targets: one laid over the kneecap, one in the palm.
+    const ring = (diameter: number, thickness: number, at: Vec3) => { const m = MeshBuilder.CreateTorus('o', { diameter, thickness, tessellation: 22 }, scene); m.position.copyFromFloats(...at); return m }
+    // Targets: one laid over the kneecap, one worn round the hand.
     const round = (r: number, level: number) => 2 * Math.sqrt(r * r - level * level)
-    const kneeRings = [[0.045, 0.014], [0.074, 0.012]].map(([level, thick]) => ring(round(SPOON_KNEE.radius, level!), thick!, [kx, ky + level!, 0]))
-    const palmDepth = (r: number) => -SPOON_PALM.radius * 0.5 * Math.sqrt(1 - (r / SPOON_PALM.radius) ** 2)
-    const palmRings = [ring(0.092, 0.012, [px, py, palmDepth(0.046)], true), ball(0.03, [px, py, palmDepth(0) + 0.003], 12)]
+    const kneeRings = [[0.045, 0.014], [0.076, 0.012]].map(([level, thick]) => ring(round(SPOON_KNEE.radius, level!), thick!, [0, ky + level!, kz]))
+    const palmRings = [ring(SPOON_PALM.radius * 2, 0.013, SPOON_PALM.at), ring(0.07, 0.011, [px, py + SPOON_PALM.thick / 2 - 0.004, pz]), ring(0.07, 0.011, [px, py - SPOON_PALM.thick / 2 + 0.004, pz])]
     const between = ([a, b]: readonly [Vec3, Vec3], t: number) => a.map((value, i) => value + (b[i]! - value) * t) as Vec3
     for (const [lane, parts] of [kneeRings, SPOON_FINGERS.map(finger => tube([between(finger, 0.42), between(finger, 0.8)], 0.0175, 12)), palmRings].entries()) {
       const band = merge('spoon-band' + lane, this.padMaterials[lane]!, parts)
@@ -415,11 +420,11 @@ export class HeroStage {
         cyl(0.03, COWBELL_AT[1] - 0.1, [0, (COWBELL_AT[1] - 0.1) / 2, COWBELL_AT[2]]), cyl(0.34, 0.025, [0, 0.013, COWBELL_AT[2]]),
       ]),
       spoons: merge('spoons-stand', this.gold, [
-        ...[[kx, ky - 0.3, 0.02], [px + 0.09, py - 0.16, 0.01]].flatMap(([x, y, dz]) => {
+        ...[[0, ky - 0.3, kz + 0.02], [px - 0.26, py - 0.12, pz + 0.05]].flatMap(([x, y, dz]) => {
           const foot = SPOONS_AT[1] + y!, deep = SPOONS_AT[2] + dz!
           return [cyl(0.028, foot, [x!, foot / 2, deep]), cyl(0.11, 0.025, [x!, foot, deep], 0.12), cyl(0.24, 0.025, [x!, 0.013, deep])]
         }),
-        tube([[kx, 0.24, SPOONS_AT[2] + 0.02], [px + 0.09, 0.24, SPOONS_AT[2] + 0.01]], 0.009, 8),
+        tube([[0, 0.24, SPOONS_AT[2] + kz + 0.02], [px - 0.26, 0.24, SPOONS_AT[2] + pz + 0.05]], 0.009, 8),
       ]),
     }
 
@@ -713,24 +718,22 @@ export class HeroStage {
     if (spoons) for (const side of ['left', 'right'] as const) if (!tips.some(tip => tip.side === side)) this.inHand[side].setEnabled(false)
     for (const tip of tips) {
       const at = this.local(tip.position)
-      if (spoons) this.holdSpoons(tip.side, at, tip.rotation)
       const last = this.lastTip.get(tip.side)
       this.lastTip.set(tip.side, { local: at, at: now })
       if (tip.position.y > eyes + 0.1) up = true
+      if (spoons) {
+        // The bowls are ahead of the hand, so a turn of the wrist swings them.
+        const bowl = this.bowlOf(at, tip.rotation)
+        this.holdSpoons(tip.side, bowl, tip.rotation)
+        for (const hit of this.swings[tip.side].move([bowl[0] - SPOONS_AT[0], bowl[1] - SPOONS_AT[1], bowl[2] - SPOONS_AT[2]], now / 1000)) this.spoonHit(tip.side, hit.lane, hit.speed, now)
+        continue
+      }
       if (!last || now - last.at > 100) continue
       const speed = Math.hypot(at[0] - last.local[0], at[1] - last.local[1], at[2] - last.local[2]) / Math.max(0.004, (now - last.at) / 1000)
       if (speed < 0.25) continue
-      const lane = spoons ? spoonsStrike(last.local, at) : this.saved.instrument === 'triangle' ? triangleStrike(last.local, at) : cowbellStrike(last.local, at)
+      const lane = this.saved.instrument === 'triangle' ? triangleStrike(last.local, at) : cowbellStrike(last.local, at)
       if (lane === undefined) continue
       const velocity = Math.min(1, 0.45 + speed / 4)
-      if (spoons && lane === 1) {
-        // The fingers lie between the knee and the palm: they strike when a note
-        // is there for them, and anything else is the rattle of passing by.
-        const raking = now - (this.lastFinger.get(tip.side) ?? -RAKE_MS) < RAKE_MS
-        this.lastFinger.set(tip.side, now)
-        const strikes = this.run && !this.ending && !this.chart?.longRest ? this.run.awaits(1, this.time()) : !raking
-        if (!strikes) { this.rattle(raking ? velocity : velocity * 0.6); this.hooks.haptic(tip.side, 0.25); continue }
-      }
       const key = tip.side + lane
       if (now - (this.lastHit.get(key) ?? 0) < 60) continue
       this.lastHit.set(key, now)
@@ -739,6 +742,26 @@ export class HeroStage {
     }
     this.raised = up ? this.raised || now : 0
     if (this.raised && now - this.raised > 180 && this.ready()) this.unleash()
+  }
+
+  private bowlOf(at: Vec3, rotation?: Quaternion | null): Vec3 {
+    if (!rotation) return at
+    this.toLocalTurn.multiplyToRef(rotation, this.bowlTurn)
+    const ahead = Vector3.Forward().scaleInPlace(SPOON_AHEAD).applyRotationQuaternionInPlace(this.bowlTurn)
+    return [at[0] + ahead.x, at[1] + ahead.y, at[2] + ahead.z]
+  }
+  /** One clack of the pair: louder and with a firmer kick in the grip the faster it swings. */
+  private spoonHit(side: Side, lane: number, speed: number, now: number) {
+    const velocity = Math.min(1, 0.28 + speed * 0.3)
+    if (lane === 1) {
+      // A sweep strikes a finger note if one is there; every other finger is its rattle.
+      const raking = now - (this.lastFinger.get(side) ?? -RAKE_MS) < RAKE_MS
+      this.lastFinger.set(side, now)
+      const strikes = this.run && !this.ending && !this.chart?.longRest ? this.run.awaits(1, this.time()) : !raking
+      if (!strikes) { this.rattle(velocity); this.hooks.haptic(side, 0.2 + velocity * 0.2); return }
+    }
+    this.strike(lane, velocity)
+    this.hooks.haptic(side, 0.25 + velocity * 0.6)
   }
 
   /** The pair rides on the controller while it is near the knee and the hand. */
@@ -879,6 +902,8 @@ export class HeroStage {
     // With one lane in play any part counts, and sounds like the part it is.
     const sounding = this.saved.instrument !== 'spoons' ? played : lane === 1 ? soundingLane('spoons', chart.lanes, played, this.strikes) : lane
     if (outcome.kind === 'stray') {
+      // A clack more than the part asks for, in the middle of a run: heard, and forgiven.
+      if (outcome.ghost) { this.synth!.strike(this.saved.instrument, sounding, velocity * 0.6); return }
       this.synth!.strike(this.saved.instrument, sounding, velocity * 0.7, undefined, !outcome.duringRest)
       if (outcome.duringRest && this.time() > 0) { this.synth!.crowd('gasp', 1); this.say('The house gasps', 1.2) }
       return
