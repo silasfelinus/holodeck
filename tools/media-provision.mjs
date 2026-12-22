@@ -34,6 +34,8 @@ export const ALEXANDRIA_LIBRARIES = [
   // any folder. The house kit and other delivered assets live here.
   { id: 'models', label: '3D assets', folder: ['kindrobots', '3d-assets'], kinds: ['model', 'image'] },
   { id: 'music', label: 'Music', folder: ['music'], kinds: ['audio'] },
+  // Owner direction 2026-12-22: "we use kapowarr for comics, and the folder is /pc/comics".
+  { id: 'comics', label: 'Comics', folder: ['comics'], kinds: ['document'] },
 ]
 
 // Owner direction 2026-12-18: mature audio stories in personal/silas/literotica

@@ -57,6 +57,9 @@ export class SharedMediaPanel {
   private lastProgress = 0
   private audioEndListener?: () => boolean
   private progressListener?: (library: string, item: string, seconds: number, duration: number) => void
+  // An open comic: its pages are the slides, turned by hand and never wrapping round.
+  private slideComic = false
+  private pageListener?: (page: number, count: number) => void
   private slideItems: string[] = []
   private slideLibrary = ''
   private slideIndex = 0
@@ -338,12 +341,18 @@ export class SharedMediaPanel {
     this.controls()
   }
   cinemaFrame(): CinemaFrame | undefined {
-    if (!this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
+    if (this.slideComic || !this.cinema.checked || !this.playback || (!this.privateKind && (!this.state || !this.accepted))) return
     if (this.kindNow() === 'image' && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0)
       return { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, fit: this.cinemaFit, zoom: this.cinemaZoom, revision: this.epoch }
     if (this.kindNow() === 'video' && !this.video.hidden && this.video.readyState >= 2 && this.video.videoWidth > 0)
       return { source: this.video, width: this.video.videoWidth, height: this.video.videoHeight, fit: this.cinemaFit, zoom: this.cinemaZoom,
         caption: this.subtitles.caption(this.mediaTime()) || undefined, stereo: this.privateAudio ? undefined : this.stereoMode }
+  }
+  /** The comic page on show, for the stand in front of the reader; `picture` is missing while the next one loads. */
+  comicPage(): { picture?: { source: HTMLImageElement; width: number; height: number; revision: number } } | undefined {
+    if (!this.slideComic || this.privateKind !== 'image') return
+    const ready = !!this.playback && !this.pending && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0
+    return { picture: ready ? { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, revision: this.epoch } : undefined }
   }
   get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
   returnToRoom() {
@@ -560,7 +569,7 @@ export class SharedMediaPanel {
     if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
     this.converted = undefined; this.streamOffset = 0; this.convertTried = false
     this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
-    this.slideItems = []; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
+    this.slideItems = []; this.slideComic = false; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.sharedStep = false
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
     this.subtitles.clear()
@@ -763,9 +772,15 @@ export class SharedMediaPanel {
     const photoLoaded = !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
     this.slidePrevious.disabled = this.slideNext.disabled = this.slideAuto.disabled = this.slideInterval.disabled = !slides
+    if (this.slideComic) {
+      this.slideAuto.disabled = this.slideInterval.disabled = true
+      if (this.slideIndex === 0) this.slidePrevious.disabled = true
+      if (this.slideIndex >= this.slideItems.length - 1) this.slideNext.disabled = true
+    }
     this.slideAuto.textContent = this.slideRunning ? 'Pause slideshow' : 'Start slideshow'
     this.slideInterval.textContent = 'Interval: ' + this.slideSeconds + 's'
-    this.slideStatus.textContent = this.privateKind === 'image' ? 'Photo ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length + ' · loaded results' :
+    this.slideStatus.textContent = this.slideComic ? 'Page ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length :
+      this.privateKind === 'image' ? 'Photo ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length + ' · loaded results' :
       this.sharedSlides() && this.slideItems.length > 1 ? 'Shared photo ' + (this.slideIndex + 1) + ' / ' + this.slideItems.length + ' · the room follows you' :
       this.state?.kind === 'image' ? 'Shared slideshow · the host changes photos' : 'Private photo slideshow'
   }
@@ -782,9 +797,10 @@ export class SharedMediaPanel {
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
   /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
-  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '') {
+  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '', comic = false) {
     if (!this.canBrowse()) return false
     if (this.privateKind) this.clearMedia()
+    this.slideComic = comic && kind === 'image'
     this.stereoTitle = kind === 'video' ? title.slice(0, 300) : ''
     this.resumeAt = kind !== 'image' && Number.isFinite(resumeAt) && resumeAt > 0 ? resumeAt : 0
     const audio = kind === 'audio'
@@ -798,7 +814,8 @@ export class SharedMediaPanel {
       // Audio has no picture, so the in-room screen stays off.
       this.cinema.checked = !audio
       if (kind !== 'image') { this.mute.checked = false; this.video.muted = false; this.updateMix(this.speechActive) }
-      if (kind === 'image' && this.slideItems.length > 1) { this.slideRunning = true; this.scheduleSlide() }
+      if (kind === 'image' && !this.slideComic && this.slideItems.length > 1) { this.slideRunning = true; this.scheduleSlide() }
+      if (this.slideComic) this.pageListener?.(this.slideIndex, this.slideItems.length)
       this.controls()
     }
     return opened
@@ -871,13 +888,15 @@ export class SharedMediaPanel {
   closePrivate() { if (this.privateKind) { const invite = this.invitation; this.clearMedia(); this.invitation = invite; this.controls() } }
   /** Private playback position reports for resume, at most every few seconds. */
   onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
+  /** The page of a comic just turned to, counted from 0. */
+  onPrivatePage(listener: (page: number, count: number) => void) { this.pageListener = listener }
   onPrivateAudioEnd(listener: () => boolean) { this.audioEndListener = listener }
   /** Current private viewing, for the browser's now-playing strip. */
-  privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number } | undefined {
+  privateNow(): { kind: 'image' | 'video' | 'audio'; library: string; item: string; index: number; count: number; running: boolean; seconds: number; comic?: boolean } | undefined {
     if (!this.privateKind || !this.privateLibrary) return
     if (this.privateAudio) return { kind: 'audio', library: this.privateLibrary, item: this.privateItem,
       index: this.trackIndex, count: Math.max(1, this.trackItems.length), running: !this.video.paused, seconds: 0 }
-    return { kind: this.privateKind, library: this.privateLibrary,
+    return { kind: this.privateKind, library: this.privateLibrary, comic: this.slideComic,
       item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
       index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.privateKind === 'image' ? this.slideRunning : !this.video.paused, seconds: this.slideSeconds }
   }
@@ -903,7 +922,7 @@ export class SharedMediaPanel {
     if (!auth || !this.self || this.state || this.pending || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
       this.slideLibrary = library
-      this.slideItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 500)
+      this.slideItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 2000)
       this.slideIndex = this.slideItems.indexOf(item)
       if (this.slideIndex < 0) { this.slideItems = [item]; this.slideIndex = 0 }
     }
@@ -998,6 +1017,7 @@ export class SharedMediaPanel {
     }
     const auth = this.auth
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
+    if (this.slideComic && !this.slideItems[this.slideIndex + direction]) return
     this.photoWarm?.abort(); this.photoWarm = undefined
     const epoch = ++this.epoch
     window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
@@ -1020,7 +1040,8 @@ export class SharedMediaPanel {
       this.playback = playback; this.pending = false
       this.showPhoto(grant)
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
-      this.message('Private photo · no room invitation')
+      if (this.slideComic) this.pageListener?.(this.slideIndex, this.slideItems.length)
+      this.message(this.slideComic ? 'Comic · only you see it' : 'Private photo · no room invitation')
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
   }
   private warmNextPhoto() {

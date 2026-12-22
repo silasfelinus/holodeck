@@ -197,6 +197,23 @@ try {
   const photoRoot = join(scratch, 'photos')
   await mkdir(photoRoot)
   for (const color of ['red', 'blue']) execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c='+color+':s=64x48', '-frames:v', '1', '-threads', '1', join(photoRoot, color+'.png')])
+  // A comic of two tall pages, a red one and a blue one, as a stored ZIP.
+  const comicRoot = join(scratch, 'comics')
+  await mkdir(comicRoot)
+  const comicParts = [], comicIndex = []
+  for (const [number, color] of ['red', 'blue'].entries()) {
+    const file = join(scratch, color + '-page.png'), name = Buffer.from('page ' + (number + 1) + '.png')
+    execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=' + color + ':s=400x600', '-frames:v', '1', '-threads', '1', file])
+    const data = await readFile(file), local = Buffer.alloc(30), central = Buffer.alloc(46)
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26)
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(name.length, 28)
+    central.writeUInt32LE(Buffer.concat(comicParts).length, 42)
+    comicParts.push(local, name, data); comicIndex.push(central, name)
+  }
+  const comicEnd = Buffer.alloc(22)
+  comicEnd.writeUInt32LE(0x06054b50, 0); comicEnd.writeUInt16LE(2, 8); comicEnd.writeUInt16LE(2, 10)
+  comicEnd.writeUInt32LE(Buffer.concat(comicIndex).length, 12); comicEnd.writeUInt32LE(Buffer.concat(comicParts).length, 16)
+  await writeFile(join(comicRoot, 'Kind Tales 001 (2020).cbz'), Buffer.concat([...comicParts, ...comicIndex, comicEnd]))
   const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
@@ -205,7 +222,9 @@ try {
     { id: 'video', root: videoRoot, label: 'Video', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['video'] },
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['image'] }] })
+      classification: 'reviewed-general', kinds: ['image'] },
+    { id: 'comics', root: comicRoot, label: 'Comics', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['document'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
@@ -1067,9 +1086,9 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Recent|Music|Photos|Video')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Recent|Comics|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
-  assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Music', 'Photos', 'Video'])
+  assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
@@ -1255,7 +1274,26 @@ try {
   await recentTiles.first().getByRole('button', { name: 'Remove ' + dropped + ' from Recent' }).click()
   await xrPage.waitForFunction(count => document.querySelectorAll('#media-browser-grid .media-recent').length === count, recentBefore - 1)
   assert.ok(!(await xrPage.locator('#media-browser-grid .media-tile__title').allTextContents()).includes(dropped))
-  await xrPage.locator('#media-browser-close').click()
+  // A comic: its cover on the shelf, then one large page in front of the reader, turned by clicking its right half.
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-tile--comic .media-tile__title')?.textContent === 'Kind Tales #1')
+  await xrPage.waitForFunction(() => { const img = document.querySelector('.media-tile--comic img'); return !img || (img.complete && img.naturalWidth > 0) })
+  await xrPage.locator('.media-tile--comic').click()
+  const comicPage = text => xrPage.waitForFunction(text => document.querySelector('#world')?.dataset.comicPage === text && document.querySelector('#media-browser')?.hidden, text)
+  await comicPage('1/2')
+  assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false', 'a comic leaves the wide screen alone')
+  assert.equal(await xrPage.locator('#media-browser-now-detail').textContent(), 'Page 1 of 2')
+  assert.equal(await xrPage.locator('#media-browser-prev').isDisabled(), true)
+  if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
+  const stage = await xrPage.locator('#world').boundingBox()
+  await xrPage.locator('#world').click({ position: { x: stage.width / 2 + 40, y: stage.height / 2 } })
+  await comicPage('2/2')
+  assert.equal(await xrPage.locator('#media-browser-next').isDisabled(), true, 'the last page of the last issue')
+  await xrPage.locator('#media-browser-prev').click()
+  await comicPage('1/2')
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === undefined)
+  console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   console.log('PASS one item leaves Recent and the rest stay')
 
   // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
@@ -2148,6 +2186,17 @@ try {
   await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w && w.library !== 'Library' && w.up !== undefined }, undefined, { timeout: 15000 })
     .catch(async () => assert.fail('The wall did not answer the trigger from ' + await quest3World.evaluate(canvas => [canvas.dataset.xrPoseX, canvas.dataset.xrPoseY, canvas.dataset.xrPoseZ].join()) + ': ' + JSON.stringify(await quest3Wall())))
   console.log('PASS library wall in the headset opens a category from the trigger')
+  // Comics is the first category here: open its comic from the wall and turn its page with the trigger.
+  const quest3Comic = () => quest3World.evaluate(canvas => [canvas.dataset.comicPage, canvas.dataset.comicNext, canvas.dataset.posterWall].join(' '))
+  await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Comics' && w.tiles[0] === 'Kind Tales #1' && w.first }, undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('No comic on the wall: ' + await quest3Comic()))
+  await quest3Point((await quest3Wall()).first.slice(0, 3))
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === '1/2', undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('The comic did not open in the headset: ' + await quest3Comic()))
+  await quest3Point((await quest3World.getAttribute('data-comic-next')).split(',').map(Number))
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === '2/2', undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('The page did not turn in the headset: ' + await quest3Comic()))
+  console.log('PASS a comic opens and turns its page from the trigger in the headset')
   // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
   const quest3Pose = async () => ['x', 'y', 'z'].map(axis => quest3World.getAttribute('data-xr-pose-' + axis)).reduce(async (all, value) => [...await all, Number(await value)], Promise.resolve([]))
   const quest3Click = id => quest3Page.locator(id).evaluate(button => button.click())

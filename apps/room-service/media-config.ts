@@ -14,6 +14,7 @@ type Startup = {
   roomRoot: string
   tlsEnabled: boolean
   identity: IdentityAdapter
+  comicArchiver?: CatalogOptions['comicArchiver']
 }
 function invalid(): never { throw new Error('Invalid private media startup configuration') }
 function record(value: unknown): Record<string, unknown> {
@@ -130,7 +131,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       }
       const catalogOptions = { identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
-        jellyfin: await jellyfinSetting(configuration.canonical),
+        jellyfin: await jellyfinSetting(configuration.canonical), comicArchiver: options.comicArchiver,
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
         indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') }
       phase = 'catalog-initialization'

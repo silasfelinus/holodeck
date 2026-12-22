@@ -22,7 +22,10 @@ const pageImage = /\.(?:jpe?g|png|webp|gif|avif)$/i
 // accepted inside a listed container.
 const activeMember = /\.(?:m?js|cjs|exe|dll|so|dylib|bat|cmd|com|scr|ps1|psm1|vbs|vbe|wsf|wsh|sh|bash|jar|msi|app|lnk|hta|py|rb|pl|php|swf|docm|xlsm|pptm|zip|rar|7z|cbz|cbr|epub|tar|gz)$/i
 
-async function readExactly(handle: FileHandle, length: number, position: number) {
+/** A picture that is a page, not a system file or a hidden one. */
+export const comicPage = (name: string) => pageImage.test(name) && !/(?:^|\/)(?:\.|__MACOSX(?:\/|$))/i.test(name)
+
+export async function readExactly(handle: FileHandle, length: number, position: number) {
   const data = Buffer.alloc(length)
   let read = 0
   while (read < length) {
@@ -40,11 +43,11 @@ export function safeMemberName(name: string) {
   return parts.every(part => part !== '' && part !== '.' && part !== '..')
 }
 
-type Member = { name: string; directory: boolean }
+export type Member = { name: string; directory: boolean; method: number; compressed: number; size: number; local: number }
 
 // Central directory only (EOCD + directory), bounded. ZIP64 and spanned
 // archives are refused rather than parsed.
-async function zipMembers(handle: FileHandle, size: number): Promise<Member[] | undefined> {
+export async function zipMembers(handle: FileHandle, size: number): Promise<Member[] | undefined> {
   if (size < 22) return undefined
   const tailLength = Math.min(size, 0xffff + 22)
   const tail = await readExactly(handle, tailLength, size - tailLength)
@@ -87,7 +90,7 @@ async function zipMembers(handle: FileHandle, size: number): Promise<Member[] | 
     const isDirectory = name.endsWith('/') || mode === 0o040000
     if (!isDirectory && activeMember.test(name)) return undefined
     names.add(name.toLowerCase())
-    members.push({ name, directory: isDirectory })
+    members.push({ name, directory: isDirectory, method, compressed, size: uncompressed, local })
     at = next
   }
   return at === directory.length ? members : undefined
@@ -109,8 +112,10 @@ async function epubSignature(handle: FileHandle, size: number) {
  * do not prove the claimed format or the container is unsafe.
  */
 export async function inspectDocument(handle: FileHandle, size: number, extension: string): Promise<DocumentInfo | undefined> {
-  const format = documentFormats[extension.toLowerCase()]
+  let format = documentFormats[extension.toLowerCase()]
   if (!format || !Number.isSafeInteger(size) || size <= 0) return undefined
+  // A comic is often saved under the other one's extension; its first bytes say which it is.
+  if (format === 'cbz' || format === 'cbr') format = (await readExactly(handle, Math.min(size, 4), 0))?.toString('latin1') === 'Rar!' ? 'cbr' : 'cbz'
   if (format === 'pdf') {
     const head = await readExactly(handle, Math.min(size, 1024), 0)
     return head && /^(?:\xef\xbb\xbf)?\s*%PDF-\d\.\d/.test(head.toString('latin1')) ? { format } : undefined
@@ -137,6 +142,6 @@ export async function inspectDocument(handle: FileHandle, size: number, extensio
         !members.some(member => member.name === 'META-INF/container.xml') || !await epubSignature(handle, size)) return undefined
     return { format }
   }
-  const pages = members.filter(member => !member.directory && pageImage.test(member.name)).length
+  const pages = members.filter(member => !member.directory && comicPage(member.name)).length
   return pages > 0 ? { format, pages } : undefined
 }

@@ -1,5 +1,8 @@
 import { PhotoPreviewCache, localPhotoConverter } from '../../packages/media-catalog/photo-previews.ts'
 import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
 import { loadMediaCatalog } from './media-config.ts'
@@ -16,7 +19,12 @@ if (Boolean(HOLODECK_TLS_KEY) !== Boolean(HOLODECK_TLS_CERT)) throw new Error('C
 const tls = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
   ? { key: await readFile(HOLODECK_TLS_KEY), cert: await readFile(HOLODECK_TLS_CERT) } : undefined
 const identity = kindRobotsAdapter(process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org')
+// CBR comics are RAR files. Windows' own tar.exe reads them; elsewhere name a
+// bsdtar with HOLODECK_COMIC_ARCHIVER. Without one, only CBZ comics are shown.
+const archiver = process.env.HOLODECK_COMIC_ARCHIVER ||
+  (process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : '')
 const media = await loadMediaCatalog({ configPath: process.env.HOLODECK_MEDIA_CONFIG,
+  comicArchiver: archiver && existsSync(archiver) ? localComicArchiver(archiver) : undefined,
   keyPath: process.env.HOLODECK_MEDIA_ID_KEY_FILE, roomRoot: HOLODECK_ROOT,
   tlsEnabled: Boolean(tls), identity })
 // Viewers of an admin's first room: the accounts granted Movies or Photos.

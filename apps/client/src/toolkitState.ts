@@ -73,7 +73,7 @@ export function isMusicTabletAction(action: unknown): action is MusicTabletActio
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
   'lib-shuffle-source' | 'lib-shuffle-continue' | 'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back'
-export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model'; picture?: string }
+export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
 export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string }
 export type LibraryTabletState = {

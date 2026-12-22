@@ -16,7 +16,7 @@ export function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
 const AIM: Record<TileShape, number> = { poster: 210, square: 250, wide: 330 }
 const CAPTION = 48
 const TRACK_ROW = 58
-const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video: '▶', audio: '♪', model: '◆' }
+const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video: '▶', audio: '♪', model: '◆', comic: '' }
 
 type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 

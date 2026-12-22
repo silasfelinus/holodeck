@@ -75,8 +75,8 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     // Delivered as bytes for the reader to render; never playback grants.
     case '.pdf': return /^(?:\xef\xbb\xbf)?\s*%PDF-\d\.\d/.test(b.toString('latin1')) ? 'application/pdf' : undefined
     case '.epub': return prefix('504b0304') && ascii(30, 38) === 'mimetype' ? 'application/epub+zip' : undefined
-    case '.cbz': return prefix('504b0304') ? 'application/vnd.comicbook+zip' : undefined
-    case '.cbr': return prefix('526172211a07') ? 'application/vnd.comicbook-rar' : undefined
+    // Either extension is found on either kind of archive.
+    case '.cbz': case '.cbr': return prefix('504b0304') ? 'application/vnd.comicbook+zip' : prefix('526172211a07') ? 'application/vnd.comicbook-rar' : undefined
     case '.txt': case '.md': return utf8Text(b) ? (ext === '.md' ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8') : undefined
     default: return undefined
   }
