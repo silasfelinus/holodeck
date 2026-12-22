@@ -539,6 +539,12 @@ export class NightWorld {
     const gold: Vec3 = [1, 0.72, 0.3], cream: Vec3 = [0.93, 0.8, 0.58], red: Vec3 = [0.42, 0.05, 0.06], wood_: Vec3 = [0.62, 0.38, 0.19]
     for (let i = -14; i < 14; i++) for (let k = 0; k < 5; k++) { const x = i * 0.3, z = -4 + k * 1.25, tone = 0.7 + random() * 0.4; this.floorQuad(body, [[x, 0, z], [x + 0.295, 0, z], [x + 0.295, 0, z + 1.24], [x, 0, z + 1.24]], wood_, [tone, tone, tone * 0.95, tone * 0.95]) }
     body.box([9, 1, 0.12], [0, -0.52, 2.3], gold)
+    // Dark boards under the planks and out to the walls, and the house curtain behind him.
+    const dark: Vec3 = [0.16, 0.08, 0.05]
+    this.floorQuad(body, [[-16, -0.012, -6], [16, -0.012, -6], [16, -0.012, 2.24], [-16, -0.012, 2.24]], dark, [0.6, 0.6, 0.8, 0.8])
+    this.floorQuad(body, [[-40, -1.3, -40], [40, -1.3, -40], [40, -1.3, 40], [-40, -1.3, 40]], dark, [0.3, 0.3, 0.3, 0.3])
+    const drape = (t: number, y: number): Vec3 => { const a = -2.1 + 4.2 * t, fold = 0.16 * Math.sin(t * 150); return [Math.sin(a) * (7.4 + fold), y, 1.6 - Math.cos(a) * (6 + fold)] }
+    for (let i = 0; i < 150; i++) { const p = i / 150, q = (i + 1) / 150, tone = 0.62 + 0.42 * Math.cos(p * 150), next = 0.62 + 0.42 * Math.cos(q * 150); body.quad(drape(q, 0), drape(p, 0), drape(p, 9), drape(q, 9), [0.62, 0.05, 0.07], [next, tone, tone * 0.25, next * 0.25]) }
     // Four horseshoe tiers, each a gilded front with a dark box behind it.
     const curve = (a: number, r: number): [number, number] => [Math.sin(a) * r * 0.82, 7 + Math.cos(a) * r]
     const sides = 112
