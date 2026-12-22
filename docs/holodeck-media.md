@@ -95,9 +95,10 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   renders them (Serendipity t-034). They never get a playback grant. Verdicts
   are kept by file identity, so a refresh re-reads only new or changed files.
 - **Comics open here** (CBZ and CBR; owner direction 2026-12-22: "we use
-  kapowarr for comics, and the folder is /pc/comics"). The library is read
-  straight from the folder Kapowarr keeps, so its series and volumes are the
-  shelves and nothing depends on Kapowarr running. A tile is the comic's own
+  kapowarr for comics, and the folder is /pc/comics"). Once
+  connected, Kapowarr lists the library ([below](#kapowarr-index)): its series
+  are the shelves, with its titles, issue order and covers. Without it the
+  folder itself is read. A tile is the comic's own
   first page. Opening one stands a single large page in front of the reader,
   apart from the wide cinema screen, and it stays there until they have walked
   away and turn a page. Trigger or click the right half for the next page and
@@ -205,6 +206,34 @@ every 30 minutes), but still opens every file on the share and checks it on
 each read. A path Radarr reports outside the library folder is ignored. Posters
 come through the room service, behind the same per-user authorization, at
 `/media/libraries/<id>/(items|folders)/<opaque id>/poster`.
+
+### Kapowarr index
+
+Owner direction 2026-12-22: comics are indexed through Kapowarr's API "like we
+do with sonarr and radarr". After `tools/comics-setup.mjs`, run once:
+
+```
+node tools/kapowarr-setup.mjs --media D:\holodeck-media
+```
+
+It looks for Kapowarr on port 5656 of the machine that has the shares (`--url`
+names another address), takes the API key Kapowarr hands out when it has no
+password or asks for it without showing it, checks the list, writes the key to
+`kapowarr.key`, and gives the comics library an `arr` source. `--off` undoes it.
+
+- Only `GET` requests are made once it is set up: `/api/volumes`, `/api/rootfolder`, one
+  `/api/volumes/<id>` per volume that changed (all of them every six hours), and
+  its cover. Kapowarr accepts its key only as part of the address, so those
+  addresses are never logged, returned or put in an error.
+- Container paths are read from the folder named like the library (`comics`),
+  or else from Kapowarr's own root folder. A root folder counts only if one of
+  its first files is really on the share.
+- A comic Kapowarr has not matched to an issue is not listed. PDF and EPUB
+  files it lists stay out of Holodeck's comics, as before.
+- If Kapowarr does not answer, its last list stays; if there never was one, the
+  folder is walked. Item IDs are the same either way, so reading places survive.
+- The page count is not known from the listing. A file's format is still taken
+  from its own first bytes when it is opened.
 
 ### Libraries without an *arr index (music, photos, music videos)
 

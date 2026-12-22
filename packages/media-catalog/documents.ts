@@ -106,6 +106,11 @@ async function epubSignature(handle: FileHandle, size: number) {
   return header.toString('latin1', start, start + 20) === 'application/epub+zip'
 }
 
+/** A comic is often saved under the other one's extension; its first bytes say which it is. */
+export async function comicFormat(handle: FileHandle, size: number): Promise<'cbz' | 'cbr'> {
+  return (await readExactly(handle, Math.min(size, 4), 0))?.toString('latin1') === 'Rar!' ? 'cbr' : 'cbz'
+}
+
 /**
  * Inspect an already opened, already verified regular file. Returns the
  * document's format (and a comic's page count) or undefined when the bytes
@@ -114,8 +119,7 @@ async function epubSignature(handle: FileHandle, size: number) {
 export async function inspectDocument(handle: FileHandle, size: number, extension: string): Promise<DocumentInfo | undefined> {
   let format = documentFormats[extension.toLowerCase()]
   if (!format || !Number.isSafeInteger(size) || size <= 0) return undefined
-  // A comic is often saved under the other one's extension; its first bytes say which it is.
-  if (format === 'cbz' || format === 'cbr') format = (await readExactly(handle, Math.min(size, 4), 0))?.toString('latin1') === 'Rar!' ? 'cbr' : 'cbz'
+  if (format === 'cbz' || format === 'cbr') format = await comicFormat(handle, size)
   if (format === 'pdf') {
     const head = await readExactly(handle, Math.min(size, 1024), 0)
     return head && /^(?:\xef\xbb\xbf)?\s*%PDF-\d\.\d/.test(head.toString('latin1')) ? { format } : undefined

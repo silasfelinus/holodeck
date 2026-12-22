@@ -35,7 +35,7 @@ export const ALEXANDRIA_LIBRARIES = [
   { id: 'models', label: '3D assets', folder: ['kindrobots', '3d-assets'], kinds: ['model', 'image'] },
   { id: 'music', label: 'Music', folder: ['music'], kinds: ['audio'] },
   // Owner direction 2026-12-22: "we use kapowarr for comics, and the folder is /pc/comics".
-  { id: 'comics', label: 'Comics', folder: ['comics'], kinds: ['document'] },
+  { id: 'comics', label: 'Comics', folder: ['comics'], kinds: ['document'], arr: 'kapowarr' },
 ]
 
 // Owner direction 2026-12-18: mature audio stories in personal/silas/literotica
@@ -367,6 +367,9 @@ async function main() {
     if (found.url) { arr[service] = found; console.log('Using ' + service + (found.version ? ' ' + found.version : '') + ' at ' + found.url + ' for the library index') }
     else console.log('Not using ' + service + ': ' + found.reason + '; that library falls back to walking the share (slow over Tailscale)')
   }
+  // Kapowarr is connected by tools/kapowarr-setup.mjs, and stays connected here.
+  const kapowarr = previousArr(earlier, 'kapowarr')
+  if (kapowarr && await readFile(kapowarr.keyFile).then(() => true, () => false)) { arr.kapowarr = kapowarr; console.log('Keeping kapowarr at ' + kapowarr.url + ' for the comics index') }
   // Custom folders carry over from the last run unless this run names its own
   // (or --clear-folders), so a plain rerun never drops a granted folder.
   const allPrior = previousFolders(earlier)

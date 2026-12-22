@@ -3,6 +3,9 @@
 // Only opaque library/item IDs and display names are stored; never paths,
 // bearers or playback grants.
 
+import { comicName } from '../../../packages/media-catalog/gallery.ts'
+import type { ComicMetadata } from '../../../packages/media-catalog/gallery.ts'
+
 export type MediaKind = 'image' | 'video' | 'audio'
 export type DisplayTitle = { title: string; detail: string }
 export type RecentEntry = {
@@ -117,8 +120,10 @@ export function resumePage(entry: Pick<RecentEntry, 'seconds' | 'duration'> | un
   return entry && entry.duration > 0 && entry.seconds < entry.duration ? entry.seconds : 0
 }
 
-/** "Kind Tales (2020) Volume 01 Issue 003 (digital).cbz" is Kind Tales #3, 2020. */
-export function comicTitle(fileName: string): DisplayTitle {
+/** Kapowarr's own names when it lists the comic; otherwise
+ * "Kind Tales (2020) Volume 01 Issue 003 (digital).cbz" is Kind Tales #3, 2020. */
+export function comicTitle(fileName: string, comic?: ComicMetadata): DisplayTitle {
+  if (comic) return { title: comicName(comic), detail: [comic.title, comic.form !== 'volume' && comic.form, comic.year].filter(Boolean).join(' · ') }
   const stem = words(fileName.replace(/\.[a-z0-9]{2,5}$/i, ''))
   const year = /\((?:[^()]*\D)?((?:19|20)\d{2})(?:\D[^()]*)?\)/.exec(stem)?.[1] ?? ''
   const bare = stem.replace(/\s*[([][^()[\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim()
