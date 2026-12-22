@@ -27,7 +27,7 @@ const CLIP_TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;cod
 const PICTURES = 6
 
 /** Soft moving shapes with some grain, so that it costs about what a real video does. Nothing in it flashes. */
-function drawClip(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, grain: HTMLCanvasElement) {
+function drawClip(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, t: number, w: number, h: number, grain: HTMLCanvasElement) {
   const sky = ctx.createLinearGradient(0, 0, w, h)
   sky.addColorStop(0, 'hsl(' + (200 + 30 * Math.sin(t)) + ' 60% 26%)'); sky.addColorStop(1, 'hsl(' + (290 + 30 * Math.cos(t)) + ' 55% 34%)')
   ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h)
@@ -39,6 +39,20 @@ function drawClip(ctx: CanvasRenderingContext2D, t: number, w: number, h: number
   ctx.globalAlpha = 0.14
   ctx.drawImage(grain, -((t * 97) % 256), -((t * 61) % 256), w + 256, h + 256)
   ctx.globalAlpha = 1
+}
+/**
+ * One picture as a file. An ordinary canvas's toBlob waits in Chrome for the page to be idle, which a page drawing for a
+ * headset never is: a dozen of them took over a minute. An offscreen canvas is encoded at once, off the page's own thread.
+ */
+function picture(width: number, height: number, draw: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void): Promise<Blob | null> {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })
+    if (ctx) { draw(ctx); return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 }) }
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  draw(canvas.getContext('2d', { alpha: false })!)
+  return new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85))
 }
 function grainy(size: number) {
   const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
@@ -63,13 +77,11 @@ export class SpeedMedia implements GallerySource {
   pictureTimes: number[] = []
 
   async make() {
-    const grain = grainy(256), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { alpha: false })!
-    for (const [list, width, height] of [[this.#small, 360, 240], [this.#large, 1600, 1000]] as const) for (let i = 0; i < PICTURES; i++) {
-      canvas.width = width; canvas.height = height
-      drawClip(ctx, i * 0.45, width, height, grain)
-      const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
-      if (blob) list.push(blob)
-    }
+    const grain = grainy(256)
+    const made = (width: number, height: number) => Promise.all(Array.from({ length: PICTURES }, (_, i) =>
+      picture(width, height, ctx => drawClip(ctx, i * 0.45, width, height, grain)).catch(() => null)))
+    const [small, large] = await Promise.all([made(360, 240), made(1600, 1000)])
+    this.#small = small.filter(b => !!b); this.#large = large.filter(b => !!b)
     await this.#record(grain).catch(() => { /* no videos in this browser: the result says so */ })
   }
   async #record(grain: HTMLCanvasElement) {

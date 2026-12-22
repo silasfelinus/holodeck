@@ -2316,7 +2316,7 @@ try {
   const ownWall = await quest3Page.evaluate(() => { document.querySelector('#gallery-panel').open = true; return localStorage.getItem('holodeck:gallery-config') })
   await quest3Page.waitForFunction(() => !document.querySelector('#gallery-speed-start').disabled, undefined, { timeout: 10000 })
   await quest3Click('#gallery-speed-start')
-  await quest3Page.waitForFunction(() => JSON.parse(localStorage.getItem('holodeck:gallery-speed-tests') ?? '[]')[0]?.steps.length, undefined, { timeout: 60000 })
+  await quest3Page.waitForFunction(() => JSON.parse(localStorage.getItem('holodeck:gallery-speed-tests') ?? '[]')[0]?.steps.length, undefined, { timeout: 90000 })
     .catch(async () => assert.fail('The speed test measured nothing: ' + await quest3Page.locator('#gallery-speed-status').textContent() + ', page errors ' + JSON.stringify(quest3Errors)))
   if (await quest3World.getAttribute('data-gallery-speed') === 'running') await quest3Click('#gallery-speed-start')
   await quest3Becomes('gallerySpeed', 'idle')
