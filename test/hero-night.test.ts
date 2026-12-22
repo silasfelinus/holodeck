@@ -103,11 +103,11 @@ function evening(hands: Hands, { level = 'medium' as (typeof LEVELS)[number], or
   const night: Omit<Night, 'show'> & { show?: NightShow } = { now: 0, lines: [], parts: [], places: [], flashes: [], heard: [], leadIns: [], run }
   const dark = () => (night.show?.house ?? 0) < 0.021
   const flash = (glow: boolean) => { if (!glow) night.flashes.push(night.now) }
-  const cut = (steps: readonly number[]) => { if (!dark()) for (const step of steps) night.flashes.push(night.now + step) }
+  const cut = (steps: readonly number[] | 'now') => { if (steps !== 'now' && !dark()) for (const step of steps) night.flashes.push(night.now + step) }
   const host = {
     synth, clock, hush() {}, pop() {}, scene() {}, heard: (id: SceneId) => night.heard.push(id),
     say(line: { id: string; text: string; speed: number }) { const ends = night.now + spokenSeconds(line.text, line.speed); night.lines.push({ id: line.id, at: night.now, ends }); return ends - night.now },
-    place(place: NamPlace, steps: readonly number[]) { night.places.push(place); cut(steps) }, glimpse: (_: NamPlace, steps: readonly number[]) => cut(steps),
+    place(place: NamPlace, steps: readonly number[] | 'now') { night.places.push(place); cut(steps) }, glimpse: (_: NamPlace, steps: readonly number[]) => cut(steps),
     blast: (_: number, __: number, glow: boolean) => flash(glow), flare: flash, flinch: flash,
     struck: (_: number, __: string, glow: boolean) => { if (night.places.at(-1) === 'dark' && !night.show!.scene) flash(glow) },
     recorded: marks && ((m: Movement) => ({ buffer: {} as AudioBuffer, zero: 6.4, leadIn: 6, marks: marks(m.id) })),
@@ -143,7 +143,7 @@ test('the whole night runs from backstage to one light left on, however it is pl
     const name = hands + ' ' + level
     assert.ok(night.show.done, name)
     assert.deepEqual(night.parts.map(part => part.id), ORDER, name)
-    assert.deepEqual(night.places, ['wing', 'hall', 'quiet', 'treeline', 'marsh', 'village', 'dark', 'finale', 'hall', 'bare'], name)
+    assert.deepEqual(night.places, ['backstage', 'hall', 'quiet', 'treeline', 'marsh', 'village', 'dark', 'finale', 'hall', 'afterwards'], name)
     assert.ok(night.now > 12 * 60 && night.now < 15 * 60, name + ' lasts ' + night.now)
     assert.deepEqual(night.heard, ORDER.filter(id => !(id in LANDMARK_BARS)), name)
     const ids = night.lines.map(line => line.id)
@@ -222,7 +222,7 @@ test('each part can be started over, and the night still ends', () => {
     night.show.again()
     assert.ok(night.show.age === 0 && (night.show.scene ?? night.show.movement.id) === id && night.show.score <= score, id)
     night.run()
-    assert.ok(night.show.done && night.places.at(-1) === 'bare', id)
+    assert.ok(night.show.done && night.places.at(-1) === 'afterwards', id)
   }
 })
 
