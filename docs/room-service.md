@@ -41,6 +41,11 @@ Tailscale (MagicDNS and HTTPS Certificates enabled for the tailnet):
 node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
+This works over SSH (Termius) too. An SSH logon has no saved sign-in for the
+file server, so when the launcher cannot open a media share from its own shell
+it repeats the check as a one-shot pm2 app, in the logon that serves the media,
+and goes by that answer. If that fails as well, nothing is restarted.
+
 The host serves a compiled browser release, not Vite's development module graph.
 Rerun the existing command after updating the checkout to build and switch to a
 new release. A failed build leaves the running client untouched. Releases are

@@ -23,7 +23,7 @@
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -168,6 +168,33 @@ function tailscale(args) {
   return { ok: result.status === 0, out: (result.stdout ?? '') + (result.stderr ?? '') }
 }
 
+const MEDIA_CHECK = 'holodeck-media-check'
+
+/**
+ * Repeat the private media check inside pm2's own logon (tools/media-check.mjs).
+ * Resolves { ok, error }. Touches no Holodeck app, and leaves nothing in pm2.
+ */
+export async function checkMediaUnderPm2({ media, rooms, pm2 = args => run('pm2', args), node = process.execPath, timeoutMs = 120000 }) {
+  const base = join(media, 'media-check-' + randomUUID())
+  const file = base + '.config.cjs', result = base + '.json'
+  const app = { name: MEDIA_CHECK, script: join(repo, 'tools', 'media-check.mjs'), cwd: repo, interpreter: node,
+    windowsHide: true, autorestart: false, args: [media, rooms, result] }
+  try {
+    await writeFile(file, 'module.exports = { apps: ' + JSON.stringify([app]) + ' }\n')
+    pm2(['delete', MEDIA_CHECK]) // left over from an interrupted run, if any
+    if (!pm2(['start', file]).ok) return { ok: false, error: 'pm2 could not run the private media check' }
+    for (const deadline = Date.now() + timeoutMs; Date.now() < deadline;) {
+      const outcome = await readFile(result, 'utf8').then(JSON.parse, () => undefined)
+      if (outcome) return outcome
+      await new Promise(done => setTimeout(done, 500))
+    }
+    return { ok: false, error: 'The private media check under pm2 did not finish' }
+  } finally {
+    pm2(['delete', MEDIA_CHECK])
+    for (const path of [file, result, result + '.tmp']) await rm(path, { force: true })
+  }
+}
+
 async function up(options) {
   for (const file of ['media-config.json', 'media-id.key']) if (!existsSync(join(options.media, file)))
     throw new Error(file + ' is not in ' + options.media + '; run tools/media-provision.mjs first')
@@ -198,7 +225,16 @@ async function up(options) {
   const { kindRobotsAdapter } = await import('../packages/kr-adapter/index.ts')
   await loadMediaCatalog({ configPath: join(options.media, 'media-config.json'),
     keyPath: join(options.media, 'media-id.key'), roomRoot: options.rooms,
-    tlsEnabled: true, identity: kindRobotsAdapter(KR) })
+    tlsEnabled: true, identity: kindRobotsAdapter(KR) }).catch(async error => {
+    // Only a share this shell cannot open is worth a second look: over SSH that is
+    // normal, and pm2's logon, which serves the media, decides.
+    if (!error.message.endsWith('[root-unavailable]')) throw error
+    console.log('This shell cannot open every media share (normal over SSH). Checking as pm2, which serves them…')
+    const checked = await checkMediaUnderPm2(options)
+    if (!checked.ok) throw new Error(checked.error + ', also when checked under pm2. Nothing was restarted.\n' +
+      'If it says root-unavailable, pm2\'s own Windows logon cannot open a configured share either: the file server is off, a folder was moved, or that logon has no saved sign-in for that server address.\n' +
+      'A sign-in cannot be saved over SSH, only at the PC itself; see the cmdkey notes in Conductor ops/home-server/README.md.')
+  })
   console.log('Private media startup configuration validated')
   // Keep a room and public names from an earlier run: rerunning "up" after a pull must not forget them.
   const previous = await readFile(join(options.media, 'holodeck-up.json'), 'utf8').then(JSON.parse, () => ({}))
