@@ -536,21 +536,22 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
-  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  // From the ground and straight up the avenue: higher up is a ring of signs, and a click on one of those goes there.
+  const view = await canvas.boundingBox()
+  await canvas.click({ position: { x: view.width / 2, y: view.height / 2 + 30 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await canvas.focus()
   await page.keyboard.down('Space')
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
   } finally { await page.keyboard.up('Space') }
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
-  // Down the avenue: higher up is a ring of signs, and a click on one of those goes there.
-  await canvas.click({ position: { x: 600, y: 420 } })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await page.keyboard.press('r')
   await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
