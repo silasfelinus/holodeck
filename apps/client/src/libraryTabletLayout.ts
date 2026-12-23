@@ -29,6 +29,21 @@ export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside
 export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, width: 50, height: 50 } }
 export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }
 
+/** The open audiobook: its cover, what is being read, a line to scrub along, and large buttons under it. */
+const BOOK_BUTTON = (index: number): Rect => ({ x: 14 + index * 150, y: 416, width: 140, height: 82 })
+const BOOK_SMALL = (x: number, width: number): Rect => ({ x, y: 270, width, height: 54 })
+export const LIBRARY_BOOK = { picture: { x: 14, y: 76, width: 250, height: 250 }, text: { x: 284, y: 82, width: 470 },
+  line: { x: 14, y: 336, width: 740, height: 42 }, times: 394,
+  buttons: [['lib-book-chapter-previous', BOOK_BUTTON(0)], ['lib-previous', BOOK_BUTTON(1)], ['lib-toggle', BOOK_BUTTON(2)], ['lib-next', BOOK_BUTTON(3)], ['lib-book-chapter-next', BOOK_BUTTON(4)],
+    ['lib-book-chapters', BOOK_SMALL(284, 140)], ['lib-book-speed', BOOK_SMALL(434, 190)], ['lib-stop', BOOK_SMALL(634, 120)]] } as const
+export type LibraryBookPress = typeof LIBRARY_BOOK.buttons[number][0]
+/** The button at a point, or how far along the book it is. */
+export function libraryBookAt(x: number, y: number): LibraryBookPress | number | null {
+  const button = LIBRARY_BOOK.buttons.find(([, rect]) => inside(rect, x, y))
+  if (button) return button[0]
+  return inside(LIBRARY_BOOK.line, x, y) ? (x - LIBRARY_BOOK.line.x) / LIBRARY_BOOK.line.width : null
+}
+
 /** A chosen 3D model: its picture as large as the page allows, what it is, and where to put it. */
 export const LIBRARY_MODEL = { picture: { x: 14, y: 76, width: 424, height: 424 }, text: { x: 456, y: 84, width: 298 },
   place: { x: 456, y: 352, width: 298, height: 68 }, remove: { x: 456, y: 432, width: 298, height: 68 } } as const

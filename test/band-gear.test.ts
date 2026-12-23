@@ -5,7 +5,7 @@ import type { GearEvent } from '../packages/band/gear.ts'
 import { GearRelay } from '../packages/band/gear-relay.ts'
 import type { RelayMember } from '../packages/band/gear-relay.ts'
 import { DRUM_PARTS } from '../packages/band/rig.ts'
-import { Lateness, drumChart, keysChart, ukeChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../packages/band/rig-trainer.ts'
+import { Lateness, drumChart, keysChart, ukeChart, nextRound, roundChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../packages/band/rig-trainer.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import type { DrumsPart } from '../packages/band/song.ts'
 import { chordAtBar, pitchClass } from '../packages/band/theory.ts'
@@ -134,6 +134,27 @@ test('the ukulele part follows the band\'s chords, and only the right chord is p
   const event = { from: 'uke', at: 1, type: 'strum', velocity: 1, notes: ringing([0, 4, 7]) } as const
   assert.deepEqual(parseGearSend({ type: 'gear', events: [event] }), { type: 'gear', events: [event] })
   assert.throws(() => parseGearSend({ type: 'gear', events: [{ ...event, notes: [1] }] }))
+})
+
+test('training goes round with the band, with nothing lost at the join', () => {
+  const song = { ...defaultSong(), progression: 'blues' as const }
+  for (const chart of [drumChart({ steps: patternSteps('rock', 16) }, four, 'hard'), keysChart(song, 'medium', 2), ukeChart(song, { strum: 'island' }, 'hard', 2)]) {
+    const seconds = chart.bars * chart.stepsInBar * 60 / four.bpm / 4
+    let run = startRigRun(roundChart(chart), 10, four), rounds = 0, hits = 0
+    // Every note of three rounds, played on time.
+    for (let round = 0; round < 3; round++) for (const note of chart.notes) {
+      const at = 10 + round * seconds + (rigNoteTime(startRigRun(chart, 0, four), note))
+      const next = nextRound(run, at); if (next !== run) rounds++
+      run = rigHit(rigTick(next, at), note.target, at)
+      assert.equal(run.last!.judgement, 'perfect'); hits++
+    }
+    assert.ok(rounds >= 1)
+    assert.deepEqual(run.counts, { perfect: hits, good: 0, miss: 0 })
+  }
+  // The ukulele's chords come round where the band's do.
+  const uke = ukeChart(song, { strum: 'island' }, 'easy', 2), late = rigHit(startRigRun(uke, 0, four), 'strum', 0.05).last!
+  assert.equal(uke.bars % 12, 0)
+  assert.equal(late.late, 0.05)
 })
 
 test('a player whose hits all arrive late is learned from the hits, and then scores', () => {
