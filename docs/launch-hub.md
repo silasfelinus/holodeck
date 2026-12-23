@@ -53,11 +53,14 @@ teleports you between rooms, and nothing closes the page or the VR session.
   seed orb, a halo ring with one orbiting marker per room, and a KIND ROBOTS title
   facing the spawn. Static parts merge into one mesh per material; the layout and
   its Quest 2 budget are unit tested in `test/launch-hub.test.ts`.
-- **Doorways:** seven of the eight walls hold a doorway with a lit frame, a sign
-  and a coloured guide line on the floor from the core. The wall behind the spawn
-  stays plain. Destinations, clockwise from straight ahead:
-  Media Room, Arcade Hall, Cube World, Space Couch, (spawn wall), Tarot Room,
-  Hub Styles, Kind Robots World. The last five are not built; their signs say so.
+- **Doorways:** all eight walls hold a doorway with a lit frame, a sign
+  and a coloured guide line on the floor from the core. Destinations, clockwise
+  from straight ahead: Media Room, Arcade Hall, Cube World, Space Couch, Band
+  Stage (behind the spawn), Tarot Room, Slime City, Kind Robots World. Signs say
+  which are not built.
+- **Slime City** (owner direction 2026-12-23) stands west of the hall, behind a
+  curtain of slime (`docs/slime-city-room.md`). It took the wall of the unbuilt
+  Hub Styles, whose flat preview is still at `?preview=nexus`.
 - **The Infinite Gallery's gate** (owner direction 2026-12-21) stands free in the
   hall between the Media Room and Kind Robots World routes, in place of one
   planter, because all eight walls are taken. It opens like any doorway, moves
@@ -73,10 +76,10 @@ teleports you between rooms, and nothing closes the page or the VR session.
     on the flat page fires a cancelable `holodeck:enter-room` window event and,
     unhandled, opens the Join a room drawer.
   - Cube World has no membrane either: walk into its studio.
-  - Arcade Hall, Space Couch, Tarot Room, Hub Styles and Kind Robots World are
+  - Arcade Hall, Space Couch, Tarot Room and Kind Robots World are
     not built: the doorway says so. On the flat page the status line also links
     the existing flat authoring preview (`?preview=arcade`, `space-couch`,
-    `tarot`, `nexus`) in a new tab.
+    `tarot`) in a new tab.
 - **A doorway never closes the page or ends the VR session** (owner direction
   2026-12-19). A room that is not here yet shows a notice in its doorway for a
   few seconds (`data-hub-notice` on the canvas) and the visitor stays in the hub.

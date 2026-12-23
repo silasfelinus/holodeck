@@ -519,8 +519,8 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
-  // The Media Room's, Cube World's and the Band Stage's doorways stand open, so the hall has three membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -570,6 +570,21 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await frames(3)
   assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
+  // Slime City (t-052), west of the hall: its curtain opens for whoever comes near. This server has none of
+  // the room's files, so the plain room stands, with the game's table in it.
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort())
+  assert.equal(JSON.parse(await canvas.getAttribute('data-slime-city')).open, 0)
+  await page.locator('#reset').click()
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
+  await canvas.focus()
+  await walkTo('x', HUB.center[0] - 3.2, 'd', 'a')
+  await walkTo('z', HUB.center[2], 'w', 's')
+  await page.keyboard.down('a')
+  try {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'slime-city', undefined, { timeout: 15000 })
+  } finally { await page.keyboard.up('a') }
+  await page.waitForFunction(() => { const room = JSON.parse(document.querySelector('#world').dataset.slimeCity); return room.set === 'plain' && room.inside && room.open === 1 }, undefined, { timeout: 15000 })
+  console.log('PASS Slime City opens from the hall and stands without its files')
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
@@ -880,7 +895,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
