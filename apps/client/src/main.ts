@@ -618,7 +618,7 @@ export async function start(onFirstFrame: () => void) {
       // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
-      heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
+      heading.textContent = sharedMode ? 'Private room' : 'Superfamous city'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
       applyEnvironment()
       return
@@ -1265,7 +1265,7 @@ export async function start(onFirstFrame: () => void) {
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
-    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Superfamous city')
   }, connection.sprintTransport())
   let xrAvailable = false
   // Stone and ice work for as long as the page's button is held.
@@ -1551,7 +1551,7 @@ export async function start(onFirstFrame: () => void) {
   // A private room that connects moves nobody; without one, the start is the middle of the city.
   if (startInCity && !sharedMode) goCity()
   canvas.addEventListener('pointerdown', () => canvas.focus())
-  let renderedFrames = 0
+  let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
@@ -1666,9 +1666,10 @@ export async function start(onFirstFrame: () => void) {
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
+    // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
+    if (!opened && (zone !== 'superfamous' || city.isBuilt || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
-      if (renderedFrames === 1) onFirstFrame()
     }
   })
   const resize = () => engine.resize()

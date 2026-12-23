@@ -349,7 +349,10 @@ try {
   await activeFilm.waitFor({ state: 'hidden' })
   // Everybody else starts in the city; the rest of this script begins in the hall that was the start before it.
   await guest.goto(origin, { waitUntil: 'load' })
-  await guest.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 60000 })
+  await guest.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  await guest.locator('#room-opening').waitFor({ state: 'hidden' })
+  assert.equal(await guest.locator('#world').getAttribute('data-zone'), 'superfamous')
+  console.log('PASS the Holodeck starts in the city, standing after ' + Math.round(await guest.evaluate(() => performance.now()) / 100) / 10 + ' s')
   await guest.close()
   console.log('PASS signed-out guest catalog, browse-only title, public art and Classic Shuffle')
   // The instruments page with a pretend drum kit plugged in: a hit shows there and reaches the same account's headset.
