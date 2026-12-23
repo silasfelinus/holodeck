@@ -83,6 +83,7 @@ export class BandRig {
   /** Finding the kit from where the sticks land on it, before any touching. */
   private finding = false
   private readonly finder = new KitFinder()
+  private tried = 0
   private readonly ends = new RestingEnds()
   private readonly spots: Mesh[] = []
   private touches: { part: string; at: Vec3 }[] = []
@@ -625,7 +626,8 @@ export class BandRig {
     })
     if (found.length >= TRACE_ORDER.length) this.found()
     // A kit traced before needs only a few pads, as soon as they can be nothing else.
-    else if (this.saved.lined.drums && found.length >= 4) this.found(true)
+    // Tried once for each new one, because comparing every way to name them takes a moment.
+    else if (this.saved.lined.drums && found.length >= 4 && found.length > this.tried) { this.tried = found.length; this.found(true) }
     this.draw()
   }
   private found(onlyIfSame = false) {
@@ -644,6 +646,7 @@ export class BandRig {
   private startFinding() {
     this.mode = { station: 'drums', kind: 'line-up' }
     this.finding = true
+    this.tried = 0
     this.finder.clear()
     this.touches = []
     this.trail = []
@@ -682,7 +685,7 @@ export class BandRig {
     return true
   }
   /** The layout and the player go where the line-up says. */
-  private settle(station: 'drums' | 'keys' | RigStation, done: LinedUp, status: string) {
+  private settle(station: RigStation, done: LinedUp, status: string) {
     this.mode = null
     this.remember()
     this.rig = done.rig
