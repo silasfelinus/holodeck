@@ -17,12 +17,12 @@ export const HUB_DESTINATIONS = [
   { id: 'slime-city', label: 'Slime City', detail: 'Cards in the sewer · walk in', accent: '#a8e61d', mode: 'flat' },
   { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
   { id: 'infinite-gallery', label: 'Infinite Gallery', detail: 'Screens all around · step in', accent: '#ffdca3', mode: 'gallery' },
-  { id: 'superfamous', label: 'Superfamous', detail: 'Fly the city · step in', accent: '#ff3f9a', mode: 'city' },
+  { id: 'superfamous', label: 'Slime City Streets', detail: 'Fly the city · step in', accent: '#ff3f9a', mode: 'city' },
 ] as const
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery and city: the Infinite Gallery and the Superfamous city, portals that move the visitor to a space of their own; portal: a built room that stands in a place of its own, which its doorway steps into. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery and city: the Infinite Gallery and the streets of Slime City, portals that move the visitor to a space of their own; portal: a built room that stands in a place of its own, which its doorway steps into. */
 export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */

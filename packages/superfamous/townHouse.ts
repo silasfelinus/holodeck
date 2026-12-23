@@ -1,4 +1,4 @@
-// The house at the end of Encore Avenue (owner direction 2026-12-22: "why can't
+// The house at the end of Splice Avenue (owner direction 2026-12-22: "why can't
 // the house with space couch?"). Its living room is the Space Couch's own room,
 // which stands somewhere else entirely; what is here is the outside of it, and
 // how one lies over the other. Walking in and lifting off through the roof, the

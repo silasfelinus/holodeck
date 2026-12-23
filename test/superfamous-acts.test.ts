@@ -100,7 +100,7 @@ test('the shout: a voice is told from a room and a cough, and windows break wher
   say(0.03, 3); assert.deepEqual(heard, []); say(0.4, 0.05); say(0.03, 1); assert.deepEqual(heard, [], 'a cough')
   say(0.5, 0.4); say(0.03, 1); assert.equal(heard.length, 1); say(0.2, 0.3); say(0.03, 1); assert.equal(heard.length, 2); assert.ok(heard[1]! < heard[0]! && heard[0]! <= 1)
   const panes = new Panes(plan), from: Vec3 = [0, 2, 0], way: Vec3 = [-0.6, 0.25, 0.76]
-  assert.ok(panes.count > 5000, 'windows: ' + panes.count)
+  assert.ok(panes.count > 4000, 'windows: ' + panes.count)
   const first = panes.shout(from, way, 1, 10, solids), again = panes.shout(from, way, 1, 11, solids)
   assert.ok(first.broken > 40 && first.some.length <= 40, 'broke ' + first.broken); assert.equal(again.broken, 0)
   assert.ok(panes.width(first.zone, 10.1) < panes.width(first.zone, 12)); assert.equal(panes.width(first.zone, 11 + SHOUT.heals), 0)

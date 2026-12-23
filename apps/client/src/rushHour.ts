@@ -9,9 +9,11 @@ import type { Panel, Part, Vec3 } from '../../../packages/superfamous/plan.ts'
 import { Rush, THINGS } from '../../../packages/superfamous/rush.ts'
 import type { Thing } from '../../../packages/superfamous/rush.ts'
 import { BLADES, SHOPS } from '../../../packages/superfamous/brands.ts'
+import { TURFS, TURF_IDS } from '../../../packages/superfamous/turf.ts'
 import { paperMaterial } from './cityShaders'
-import { AD_CELLS, AD_COUNT, bladeCell, frontCell, paintTally, signCell } from './cityArt'
-import type { Cell, Ctx } from './cityArt'
+import { paintTally } from './cityArt'
+import { AD_CELLS, AD_COUNT, bladeCell, frontCell, signCell } from './streetArt'
+import type { Cell, Ctx } from './streetArt'
 
 const LONG = 26, SHOWN = 8, PIECES = 11, EACH = 14
 type Make = (name: string, parts: readonly Part[], count: number) => AbstractMesh[]
@@ -21,7 +23,7 @@ type Paper = (name: string, list: readonly Shown[], sheet: 'signs' | 'fronts' | 
 const POSTERS = AD_CELLS.slice(0, AD_COUNT).filter(ad => ad.sheet === 1)
 const KINDS = Object.keys(THINGS) as Thing[]
 const part = (shape: Part['shape'], at: Vec3, size: Vec3, color: string, look: Part['look'] = 'plain', more: Partial<Part> = {}): Part => ({ shape, at, size, color, look, seed: 5, ...more })
-const NEON = ['#ff4f9a', '#5fe0e6', '#ffd23f', '#b06cff', '#7dff9a', '#ff8a3b'], PAINT = ['#ff9fb0', '#7d5fff', '#5c8dff', '#ffb56b', '#e05a8a', '#4fc0b0', '#f0e2cc', '#8a5ad0']
+const NEON = ['#ff299e', '#5fe0e6', '#ffc832', '#b4ec1e', '#c77dff', '#ff7a1a'], PAINT = TURF_IDS.flatMap(id => TURFS[id].walls)
 
 /** One stretch of street, made up from its number: two rows of shops and towers, and now and then something overhead. */
 export function streetPiece(seed: number): { parts: Part[]; signs: Shown[]; fronts: Shown[]; ads: Shown[] } {
@@ -39,7 +41,7 @@ export function streetPiece(seed: number): { parts: Part[]; signs: Shown[]; fron
 
       const shop = Math.floor(roll() * SHOPS.length), panes = Math.max(1, Math.round((wide - 1.4) / 2.9)), pane = (wide - 1.4) / panes
       signs.push({ panel: { at: [s * 7.7, 4.47, at], yaw: -s * Math.PI / 2, width: 5.1, height: 1.27 }, cell: signCell(shop) })
-      for (let k = 0; k < panes; k++) fronts.push({ panel: { at: [s * 8.16, 1.85, at + (k - (panes - 1) / 2) * pane], yaw: -s * Math.PI / 2, width: pane - 0.12, height: 2.6 }, cell: frontCell(SHOPS[shop]!.trade, Math.floor(roll() * 8)) })
+      for (let k = 0; k < panes; k++) fronts.push({ panel: { at: [s * 8.16, 1.85, at + (k - (panes - 1) / 2) * pane], yaw: -s * Math.PI / 2, width: pane - 0.12, height: 2.6 }, cell: frontCell(SHOPS[shop]!.turf, Math.floor(roll() * 5)) })
       if (roll() < 0.7) { const y = 6 + roll() * 5, tall = 5 + roll() * 3; parts.push(part('box', [s * 7.4, y - 0.15, at], [tall / 4 + 0.3, tall + 0.3, 0.3], light, 'glow')); signs.push({ panel: { at: [s * 7.4, y + tall / 2, at - 0.17], yaw: Math.PI, width: tall / 4, height: tall }, cell: bladeCell(Math.floor(roll() * BLADES.length)) }) }
       if (roll() < 0.4) for (const e of [-1, 1]) parts.push(part('cone', [x, 4.4 + high, at + e * wide * 0.28], [3, 2.6, 2], color, 'plain', { top: 0 }))
       else if (roll() < 0.5) parts.push(part('box', [s * 8.9, 5.6 + high * 0.35, at], [0.5, Math.min(7, high * 0.45), wide * 0.72], pick(NEON), 'glow'))
@@ -64,11 +66,11 @@ export function streetPiece(seed: number): { parts: Part[]; signs: Shown[]; fron
 const LOOKS: Record<Thing, Part[]> = {
   taxi: [
     part('box', [0, 0.3, 0], [1.9, 0.7, 4.2], '#ffc832'), part('box', [0, 1, 0.2], [1.6, 0.62, 2.2], '#3a2c58'), part('box', [0, 1.6, 0.2], [1.5, 0.1, 2], '#ffc832'), part('box', [0, 0.1, 0], [1.5, 0.14, 3.6], '#5fe0e6', 'glow'),
-    ...[-1, 1].flatMap(s => [part('cone', [s * 0.5, 1.68, 0.2], [0.5, 0.5, 0.3], '#ffc832', 'plain', { top: 0 }), part('ball', [s * 0.6, 0.45, -2.06], [0.42, 0.34, 0.2], '#fff6d0', 'glow')]),
+    ...[-1, 1].flatMap(s => [part('tube', [s * 0.4, 1.6, -0.5], [0.12, 0.6, 0.12], '#e07a2a', 'plain', { roll: -s * 0.2 }), part('ball', [s * 0.48, 2.05, -0.5], [0.42, 0.42, 0.42], '#f2e4c4'), part('ball', [s * 0.48, 2.13, -0.68], [0.2, 0.26, 0.12], '#ff5a2a', 'glow'), part('ball', [s * 0.8, 0.2, -2.1], [0.6, 0.55, 0.8], '#e07a2a')]),
   ],
   cat: [
     part('ball', [0, 0, 0.1], [1.9, 2.3, 1.7], '#fff4e4'), part('ball', [0, 1.75, 0], [1.75, 1.6, 1.5], '#fff4e4'), part('tube', [0, 1.72, 0], [1.3, 0.22, 1.2], '#ff3b5c'), part('ball', [0, 1.4, -0.62], [0.42, 0.42, 0.3], '#ffd23f', 'glow'),
-    ...[-1, 1].flatMap(s => [part('cone', [s * 0.52, 2.95, 0], [0.62, 0.8, 0.4], '#ff8fb4', 'plain', { top: 0 }), part('ball', [s * 0.36, 2.4, -0.68], [0.3, 0.36, 0.14], '#120626')]), part('ball', [0, 2.24, -0.75], [0.2, 0.14, 0.12], '#ff5f8a'), part('ball', [0.82, 2.1, -0.2], [0.55, 1.5, 0.55], '#fff4e4'),
+    ...[-1, 1].flatMap(s => [part('cone', [s * 0.52, 2.95, 0], [0.62, 0.8, 0.4], '#ff8fb4', 'plain', { top: 0 }), part('ball', [s * 0.36, 2.4, -0.68], [0.3, 0.36, 0.14], '#120626')]), part('ball', [0, 2.24, -0.75], [0.2, 0.14, 0.12], '#ff5f8a'), part('ball', [0, 2.78, -0.62], [0.34, 0.4, 0.16], '#b4ec1e', 'glow'), part('ball', [0, 2.82, -0.7], [0.1, 0.32, 0.1], '#120626'), part('ball', [0.82, 2.1, -0.2], [0.55, 1.5, 0.55], '#fff4e4'),
   ],
   fence: [
     part('box', [0, 0.36, 0], [9.2, 0.34, 0.16], '#fff0dc'), ...[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(k => part('box', [k * 1.02, 0.36, -0.02], [0.5, 0.34, 0.18], '#ff3b5c', 'glow')),
@@ -80,9 +82,9 @@ const LOOKS: Record<Thing, Part[]> = {
     ...[-3.4, -1.7, 0, 1.7, 3.4].map(x => part('cone', [x, 1.5, -0.05], [0.8, 0.7, 0.16], '#5fe0e6', 'glow', { top: 0, roll: Math.PI })), ...[-1, 1].map(s => part('tube', [s * 4.8, 0, 0], [0.22, 2.7, 0.22], '#2a1650')),
   ],
   drone: [
-    part('ball', [0, 1.3, 0], [0.8, 0.66, 0.8], '#2a2140'), part('ball', [0, 1.44, -0.34], [0.4, 0.4, 0.26], '#ff3b5c', 'glow'), ...[-1, 1].flatMap(s => [-1, 1].map(z => part('tube', [s * 0.5, 1.8, z * 0.5], [0.56, 0.04, 0.56], '#ff4f9a', 'glow'))),
+    part('ball', [0, 1.3, 0], [0.8, 0.76, 0.8], '#f2e4c4'), part('ball', [0, 1.44, -0.3], [0.46, 0.46, 0.3], '#5fe0e6', 'glow'), part('ball', [0, 1.5, -0.42], [0.14, 0.36, 0.1], '#120626'), ...[-1, 1].flatMap(s => [-1, 1].map(z => part('tube', [s * 0.5, 1.8, z * 0.5], [0.56, 0.04, 0.56], '#ff4f9a', 'glow'))),
   ],
-  crate: [part('box', [0, 0, 0], [1.5, 1.15, 1.5], '#d9a05a', 'brick'), part('box', [0, 0.1, -0.02], [1.1, 0.16, 1.54], '#ffd23f', 'glow'), part('ball', [0, 0.9, 0], [1.1, 0.7, 1.1], '#ff7ac0')],
+  crate: [part('box', [0, 0, 0], [1.5, 1.15, 1.5], '#d9a05a', 'brick'), part('box', [0, 0.1, -0.02], [1.1, 0.16, 1.54], '#ffd23f', 'glow'), part('ball', [0, 0.9, 0], [1.2, 0.8, 1.2], '#d84a70', 'flesh')],
 }
 
 export class RushHour {

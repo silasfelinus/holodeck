@@ -1,13 +1,14 @@
-// The Superfamous city in the headset and on the page (t-053): a fame-mad city of
-// screens, cat shops and stores for heroes and villains, where every visitor has
-// powers: the grip moves you and the trigger does things. What stands where, how
+// Slime City in the headset and on the page (t-053; the owner on 2026-12-23: "the
+// city in Superfamous should be slime city"): six crews' streets of screens, slime
+// and bad ideas (docs/slime-city-streets.md), with Superfamous far above the smog,
+// where it need not look. Every visitor has powers: the grip moves you and the trigger does things. What stands where, how
 // each power behaves and what has been found are pure packages
 // (packages/superfamous); this file draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
 import { Buffer, Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
-import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
+import type { SubMesh, AbstractMesh, BaseTexture, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
 import { OUCH } from '../../../packages/superfamous/brands.ts'
-import { AIRSHIP, CAFE, CITY, RAIL, cityPlan, dice } from '../../../packages/superfamous/plan.ts'
+import { AIRSHIP, CAFE, CITY, EYE, HEART, HEIGHTS, RAIL, cityPlan, dice, liftAt } from '../../../packages/superfamous/plan.ts'
 import type { CityPlan, Gate, Panel, Part, Power, Vec3 } from '../../../packages/superfamous/plan.ts'
 import { castCity, castGround, castThing } from '../../../packages/superfamous/shape.ts'
 import type { Cast } from '../../../packages/superfamous/shape.ts'
@@ -33,9 +34,12 @@ import { ARRIVAL, AVENUES, PLACES, placeOf, spotOf } from '../../../packages/sup
 import type { Avenue, Spot, TownPlace } from '../../../packages/superfamous/town.ts'
 import { RUSH } from '../../../packages/superfamous/rush.ts'
 import { GRAB, Hunt } from '../../../packages/superfamous/hunt.ts'
-import { AD_CELLS, AD_COUNT, BIG_ADS, DUSK, FINALE_CELL, FRONTS, GROUND, SHEET, PLACES_SHEET, SHOUT_CELL, TICKER_SIZE, bladeCell, drawShout, frontCell, paintAds, paintDusk, paintFronts, paintGround, paintPlaces, paintSigns, paintTicker, placeCell, signCell } from './cityArt'
-import type { Cell, Ctx } from './cityArt'
-import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, setGrown, skyMaterial, wallMaterial } from './cityShaders'
+import { DUSK, GROUND, PLACES_SHEET, TICKER_SIZE, paintDusk, paintGround, paintPlaces, paintTicker, placeCell } from './cityArt'
+import { AD_CELLS, AD_COUNT, BIG_ADS, DISPLAY, FINALE_CELL, FRONTS, PAPERS, SHEET, SHOUT_CELL, billCell, bladeCell, civicCell, drawShout, frontCell, paintAds, paintFronts, paintPapers, paintSigns, signCell } from './streetArt'
+import type { Cell, Ctx } from './streetArt'
+import { cityMovers } from './cityMovers'
+import { drawnTiles, plainTiles } from './streetTiles'
+import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, setGrown, skyMaterial, smogMaterial, wallMaterial } from './cityShaders'
 import { CityAudio } from './cityAudio'
 import { ACTS, BOUTS, CityActs, SPELL_TONES, stretch } from './cityActs'
 import type { BoutName } from './cityActs'
@@ -68,13 +72,16 @@ type Holder = 'left' | 'right' | 'page'
 type Doing = { kind: 'fire' } | { kind: 'stone'; block: Block; from: number } | { kind: 'ice' }
 
 const SPARKS = 420
+/** Nearest first, then the ground, the skyline and the sky: what a wall hides is then never painted. */
+const later = (one: SubMesh) => (one.getMesh().metadata as { after?: number } | null)?.after ?? 0
+const nearFirst = (a: SubMesh, b: SubMesh) => later(a) - later(b)
 const TRAIL: readonly Vec3[] = [[1, 0.85, 0.35], [1, 0.45, 0.75], [0.45, 0.85, 1]]
 type Spark = { at: Vec3; way: Vec3; tone: Vec3; size: number; born: number; life: number; drag: number }
 /** `own` is until when it shows something that no picture may cover. */
 type Show = { ad: number; until: number; changed: number; hit: number; own: number }
 type Tab = 'places' | 'powers' | 'games' | 'art'
 const HOVER_KEY = 'holodeck-superfamous-hover'
-const TONES: readonly Vec3[] = [[1, 0.35, 0.72], [0.36, 0.72, 1], [1, 0.74, 0.3], [0.66, 0.4, 1], [0.34, 1, 0.7]]
+const TONES: readonly Vec3[] = [[1, 0.22, 0.62], [0.72, 1, 0.14], [0.24, 0.78, 1], [1, 0.52, 0.16], [0.7, 0.3, 1]]
 
 export class SuperfamousCity {
   readonly root: TransformNode
@@ -137,6 +144,10 @@ export class SuperfamousCity {
   private ended: { game: Game; score: number; place: number | null } | null = null
   private missedAt = -9
   private dusk?: Mesh
+  private ground?: ShaderMaterial
+  private smog?: Mesh
+  /** The lift they are standing in, until they have stepped out of it. */
+  private lift: 'up' | 'down' | null = null
   private signPaper?: ShaderMaterial
   private adPaper?: ShaderMaterial
   private frontPaper?: ShaderMaterial
@@ -173,7 +184,7 @@ export class SuperfamousCity {
   private work?: Generator<void>
   private seconds = 0
   private readonly still: Mesh[] = []
-  private readonly textures: DynamicTexture[] = []
+  private readonly textures: BaseTexture[] = []
   private wall!: ShaderMaterial
   private screens?: { mesh: Mesh; material: ShaderMaterial; uv: Float32Array; show: Float32Array; state: Show[] }
   private ads: DynamicTexture[] = []
@@ -181,7 +192,7 @@ export class SuperfamousCity {
   private sparks: Spark[] = []
   private sparkMesh?: { mesh: Mesh; positions: Float32Array; colors: Float32Array }
   private elements?: { shrines: Map<Power, TransformNode>; gates: Map<string, Mesh>; flames: ShaderMaterial; blocks: AbstractMesh[]; tomatoes: AbstractMesh[] }
-  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[]; lines: AbstractMesh[]; hoops: AbstractMesh[]; spots: AbstractMesh[]; gauge: AbstractMesh; fill: AbstractMesh }
+  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[]; lines: AbstractMesh[]; hoops: AbstractMesh[]; spots: AbstractMesh[]; gauge: AbstractMesh; fill: AbstractMesh; iris: AbstractMesh; heart: AbstractMesh }
   private readonly board: Mesh
   private readonly boardTexture: DynamicTexture
   private readonly arch: Mesh
@@ -255,18 +266,18 @@ export class SuperfamousCity {
     const mesh = new Mesh(name, this.scene), data = new VertexData()
     data.positions = cast.positions; data.indices = cast.indices; data.colors = cast.colors
     data.applyToMesh(mesh)
-    mesh.setVerticesData('face', cast.faces, false, 4)
+    mesh.setVerticesData('lights', cast.lights, false, 4); mesh.setVerticesData('face', cast.faces, false, 4); mesh.setVerticesData('rim', cast.rims, false, 2)
     mesh.parent = this.root
     mesh.isPickable = false
     return mesh
   }
   /** One square as it came: its numbers go to the graphics chip as they are. */
-  private squareOf({ name, positions, colors, faces, indices }: Square) {
+  private squareOf({ name, positions, colors, lights, faces, rims, indices }: Square) {
     const mesh = new Mesh('city-' + name, this.scene), engine = this.scene.getEngine(), data = new VertexData()
     data.positions = positions; data.indices = indices
     data.applyToMesh(mesh)
-    mesh.setVerticesData('face', faces, false, 4)
-    mesh.setVerticesBuffer(new VertexBuffer(engine, new Buffer(engine, colors, false, 4, false, false, true), VertexBuffer.ColorKind, { size: 4, type: VertexBuffer.UNSIGNED_BYTE, normalized: true, useBytes: true, stride: 4 }))
+    mesh.setVerticesData('face', faces, false, 4); mesh.setVerticesData('rim', rims, false, 2)
+    for (const [kind, bytes] of [[VertexBuffer.ColorKind, colors], ['lights', lights]] as const) mesh.setVerticesBuffer(new VertexBuffer(engine, new Buffer(engine, bytes, false, 4, false, false, true), kind, { size: 4, type: VertexBuffer.UNSIGNED_BYTE, normalized: true, useBytes: true, stride: 4 }))
     mesh.parent = this.root; mesh.isPickable = false
     return mesh
   }
@@ -305,14 +316,16 @@ export class SuperfamousCity {
     const sky = MeshBuilder.CreateSphere('city-dusk', { diameter: 900, segments: 12 }, scene)
     const dusk = skyMaterial(scene, DUSK.low)
     dusk.setTexture('dusk', this.sheet('dusk', DUSK.width, DUSK.height, paintDusk, true))
-    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; this.dusk = sky
+    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; sky.metadata = { after: 9e6 }; this.dusk = sky
     yield
-    const ground = groundMaterial(scene, GROUND)
+    const ground = this.ground = groundMaterial(scene, GROUND), tiles = plainTiles(scene)
     ground.setTexture('streets', this.sheet('streets', SHEET, SHEET, paintGround))
     this.floor.material = ground
-    this.floor.metadata = { seenFrom: 400 }
+    this.floor.metadata = { seenFrom: 400, after: 5e6 }
     yield
     this.wall = wallMaterial(scene)
+    for (const material of [this.wall, ground]) material.setTexture('tiles', tiles)
+    this.textures.push(tiles)
     // The city Blender built, if it comes in time; its own plan otherwise.
     while (this.set.coming) yield
     const { squares, street } = this.set
@@ -324,15 +337,20 @@ export class SuperfamousCity {
     for (const cast of squares ?? castCity(plan)) {
       const mesh = 'normals' in cast || Array.isArray(cast.positions) ? this.meshOf(cast as Cast, 'city-' + cast.name) : this.squareOf(cast as Square)
       mesh.material = this.wall
-      mesh.metadata = { seenFrom: cast.name === 'cafe' ? 60 : 400 }
+      mesh.metadata = { seenFrom: 400 }
       this.still.push(mesh)
       yield
     }
     const signs = this.quads('city-signs', [...plan.signs.map(panel => ({ panel, cell: signCell(panel.shop) })), ...plan.blades.map(panel => ({ panel, cell: bladeCell(panel.blade) }))], SHEET, SHEET)
     signs.material = this.signPaper = this.paper('signs', this.sheet('signs', SHEET, SHEET, paintSigns), 1.08)
     yield
-    const fronts = this.quads('city-fronts', plan.fronts.map(panel => ({ panel, cell: frontCell(panel.trade, panel.art) })), FRONTS.width, FRONTS.height)
+    const fronts = this.quads('city-fronts', plan.fronts.map(panel => ({ panel, cell: frontCell(panel.turf, panel.art) })), FRONTS.width, FRONTS.height)
     fronts.material = this.frontPaper = this.paper('fronts', this.sheet('fronts', FRONTS.width, FRONTS.height, paintFronts))
+    yield
+    // What the council put up, and what everybody has pasted and painted on it since.
+    const papers = this.quads('city-papers', [...plan.civic.map(panel => ({ panel, cell: civicCell(panel.sign) })), ...plan.bills.map(panel => ({ panel, cell: billCell(panel.bill) }))], PAPERS, PAPERS)
+    papers.material = this.paper('papers', this.sheet('papers', PAPERS, PAPERS, paintPapers), 1.04)
+    this.still.push(papers)
     yield
     // The cemetery, the laboratory and the zoo, lit from their own lamps.
     for (const place of this.places) for (const cast of castCity({ ...plan, parts: place.parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom: 400 }; this.still.push(mesh); yield }
@@ -349,6 +367,9 @@ export class SuperfamousCity {
     for (const sheet of [0, 1] as const) { this.ads.push(this.sheet('ads-' + sheet, SHEET, SHEET, c => { paintAds(c, sheet, name => this.pictures.get(name)); if (sheet) this.shout(c, OUCH[0]!, SHOUT_CELL) })); yield }
     this.makeScreens()
     this.makeHalos()
+    this.smog = MeshBuilder.CreateDisc('city-smog', { radius: 620, tessellation: 40 }, scene)
+    this.smog.rotation.x = Math.PI / 2; this.smog.bakeCurrentTransformIntoVertices(); this.smog.position.y = HEIGHTS.smog
+    this.smog.material = smogMaterial(scene); this.smog.parent = this.root; this.smog.isPickable = false; this.smog.metadata = { seenFrom: 9000 }; this.smog.setEnabled(false)
     yield
     this.makeMoving()
     yield
@@ -413,33 +434,16 @@ export class SuperfamousCity {
   }
   private makeMoving() {
     const p = (shape: Part['shape'], at: Vec3, size: Vec3, color: string, look: Part['look'] = 'plain', more: Partial<Part> = {}): Part => ({ shape, at, size, color, look, seed: 5, ...more })
-    // The monorail is a cat: ears on every roof and a face on the front.
-    const face = (z: number, turn: number) => [-1, 1].flatMap(s => [p('ball', [s * 0.62, 1.5, z], [0.6, 0.66, 0.2], '#b8ff6a', 'glow'), p('ball', [s * 0.62, 1.53, z + turn * 0.1], [0.16, 0.56, 0.1], '#120626')]).concat(p('ball', [0, 1.05, z + turn * 0.04], [0.34, 0.24, 0.2], '#ff5f8a'))
-    const train = this.thing('train', [
-      p('box', [0, 0.35, 0], [2.6, 2.3, 7.4], '#fff0dc'), p('box', [0, 1.35, 0], [2.66, 0.85, 6.6], '#ffe0a0', 'glow'), p('box', [0, 0.3, 0], [2.7, 0.35, 7.5], '#ff4f9a'), p('box', [0, 2.62, 0], [2.1, 0.2, 6.8], '#ff4f9a'),
-      ...[-1, 1].flatMap(z => [-1, 1].map(s => p('cone', [s * 0.8, 2.6, z * 3.2], [0.9, 0.9, 0.5], '#fff0dc', 'plain', { top: 0 }))), ...face(3.72, 1), ...face(-3.72, -1),
-    ], RAIL.cars)
-    const taxis = this.thing('taxi', [
-      p('box', [0, 0.35, 0], [1.8, 0.62, 4.2], '#ffc832'), p('box', [0, 0.95, -0.2], [1.6, 0.62, 2.2], '#3a2c58'), p('box', [0, 1.56, -0.2], [1.5, 0.1, 2], '#ffc832'),
-      ...[-1, 1].flatMap(s => [p('cone', [s * 0.5, 1.64, -0.2], [0.5, 0.52, 0.3], '#ffc832', 'plain', { top: 0 }), p('ball', [s * 0.6, 0.5, 2.05], [0.36, 0.26, 0.2], '#fff6d0', 'glow'), p('ball', [s * 0.65, 0.5, -2.06], [0.36, 0.2, 0.14], '#ff2b3d', 'glow')]),
-      p('box', [0, 0.18, 0], [1.4, 0.1, 3.4], '#5fe0e6', 'glow'),
-    ], 18)
-    const { length: long, width: wide } = AIRSHIP
-    const hull = this.thing('airship', [
-      p('ball', [0, 0, 0], [wide, wide, long], '#ff86b8'), p('box', [0, wide / 2 - 0.16, -long * 0.02], [wide * 1.0, 0.3, long * 0.72], '#ffd23f'),
-      p('box', [0, -1.7, 1], [2.3, 1.9, 6], '#fff0dc'), p('box', [0, -1.05, 1], [2.36, 0.7, 5.4], '#ffe0a0', 'glow'),
-      ...[-1, 1].flatMap(s => [p('cone', [s * 2.2, wide - 1.5, long * 0.26], [2.6, 3.4, 1.4], '#ff86b8', 'plain', { top: 0, roll: -s * 0.25 }), p('box', [s * 3.4, wide / 2 - 0.2, -long * 0.42], [4.6, 0.3, 3.4], '#ffd23f')]),
-      p('box', [0, wide / 2, -long * 0.42], [0.3, 4.8, 3.4], '#ffd23f'),
-      ...[-1, 1].map(s => p('ball', [s * 1.5, wide / 2 + 0.4, long * 0.46], [1.2, 1.4, 0.7], '#b8ff6a', 'glow')),
-    ], 1)[0]!
+    const { length: long, width: wide } = AIRSHIP, looks = cityMovers()
+    const train = this.thing('train', looks.train, RAIL.cars), taxis = this.thing('taxi', looks.taxi, 18), hull = this.thing('airship', looks.airship, 1)[0]!
     const ship = new TransformNode('city-ship', this.scene)
     ship.parent = this.root; hull.parent = ship
     const sides = this.quads('city-ship-ads', [Math.PI / 2, -Math.PI / 2].map(yaw => ({ panel: { at: [Math.sin(yaw) * (wide / 2 + 0.12), wide / 2, 0], yaw, width: 13, height: 4.6 } as Panel, cell: [0, 110, 1024, 362] as Cell })), SHEET, SHEET)
     sides.parent = ship; sides.material = this.paper('ship-ads', this.ads[0]!, 1.05); sides.metadata = { seenFrom: 400 }
-    const drones = this.thing('drone', [
-      p('ball', [0, -0.35, 0], [0.9, 0.7, 0.9], '#2a2140'), p('ball', [0, -0.22, 0.4], [0.42, 0.42, 0.3], '#5fe0e6', 'glow'), p('ball', [0, -0.12, 0.53], [0.2, 0.2, 0.12], '#120626'), p('box', [0.28, 0.3, 0.2], [0.2, 0.14, 0.2], '#ffffff', 'glow'),
-      ...[-1, 1].flatMap(s => [-1, 1].flatMap(z => [p('box', [s * 0.5, 0.08, z * 0.5], [0.5, 0.06, 0.08], '#8d8aa8', 'plain', { yaw: -s * z * Math.PI / 4 }), p('tube', [s * 0.72, 0.14, z * 0.72], [0.66, 0.03, 0.66], '#ff4f9a')])),
-    ], this.field.drones.length)
+    const drones = this.thing('drone', looks.drone, this.field.drones.length)
+    // What the city keeps an eye on people with, and what two towers share.
+    const iris = this.thing('iris', looks.iris, 1)[0]!, heart = this.thing('heart', looks.heart, 1)[0]!
+    iris.position.set(...EYE.at); heart.position.set(...HEART.at)
     const balls = this.thing('fireball', [p('ball', [0, -0.5, 0], [1, 1, 1], '#fff2b8', 'glow')], 14)
     const orbs = this.thing('orb', [p('ball', [0, -0.34, 0], [0.68, 0.68, 0.68], '#fff3b0', 'glow'), p('ring', [0, -0.03, 0], [1.05, 0.06, 0], '#ff7ac0', 'glow', { tip: 0.5 }), p('ring', [0, -0.03, 0], [1.05, 0.06, 0], '#5fe0e6', 'glow', { tip: -0.7, yaw: 1.2 })], this.plan.orbs.length)
     this.plan.orbs.forEach(([x, y, z], i) => { orbs[i]!.position.set(x, y, z); orbs[i]!.setEnabled(!this.hunt.found.has(i)) })
@@ -448,7 +452,7 @@ export class SuperfamousCity {
     const beams = ([[-59, 59, 0.2], [59, -22, 1.9], [23, 94, 3.4], [-94, 23, 4.6]] as const).map(([x, z, phase], i) => {
       const node = new TransformNode('city-beam-' + i, this.scene), mesh = new Mesh('city-beam', this.scene), data = new VertexData()
       const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
-      for (let k = 0; k <= 10; k++) for (const top of [0, 1]) { const a = k / 10 * Math.PI * 2, r = top ? 9 : 0.9; positions.push(Math.sin(a) * r, top * 130, Math.cos(a) * r); colors.push(1, 0.86, 0.62, top ? 0 : 0.12); uvs.push(0.2, 0) }
+      for (let k = 0; k <= 10; k++) for (const top of [0, 1]) { const a = k / 10 * Math.PI * 2, r = top ? 9 : 0.9; positions.push(Math.sin(a) * r, top * 130, Math.cos(a) * r); colors.push(0.86, 1, 0.42, top ? 0 : 0.10); uvs.push(0.2, 0) }
       for (let k = 0; k < 10; k++) indices.push(k * 2, k * 2 + 2, k * 2 + 3, k * 2, k * 2 + 3, k * 2 + 1)
       data.positions = positions; data.colors = colors; data.uvs = uvs; data.indices = indices; data.applyToMesh(mesh)
       mesh.parent = node; mesh.isPickable = false; mesh.material = this.scene.getMaterialByName('city-beam') ?? glowMaterial(this.scene, 'beam'); mesh.metadata = { seenFrom: 400 }
@@ -462,7 +466,7 @@ export class SuperfamousCity {
     // On the left wrist: how famous you are, and when it is full, a star.
     const gauge = this.thing('gauge', [p('box', [0, 0, 0], [0.034, 0.012, 0.13], '#120626'), p('box', [0, -0.002, 0], [0.042, 0.01, 0.138], '#ffd23f')], 1)[0]!, fill = this.thing('fill', [p('box', [0, 0.008, 0.5], [0.024, 0.01, 1], '#ff4f9a', 'glow')], 1)[0]!
     for (const mesh of [...lines, ...hoops, ...spots, gauge, fill]) mesh.setEnabled(false)
-    this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hoops, spots, gauge, fill }
+    this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hoops, spots, gauge, fill, iris, heart }
   }
   /** What is hidden, under its own column of light; the gates; and what stone and critics throw about. */
   private makeElements() {
@@ -482,8 +486,8 @@ export class SuperfamousCity {
     // Paper with a poster on both sides, and flames on panels.
     const poster = this.sheet('poster', 1024, 912, c => {
       c.fillStyle = '#f3e3c2'; c.fillRect(0, 0, 1024, 912); c.strokeStyle = '#c02a4a'; c.lineWidth = 34; c.strokeRect(34, 34, 956, 844)
-      c.textAlign = 'center'; c.textBaseline = 'middle'; const say = (text: string, y: number, size: number, color: string) => { c.fillStyle = color; c.font = `900 ${size}px Impact, "Arial Narrow Bold", sans-serif`; c.fillText(text, 512, y, 880) }
-      say('CLOSED', 190, 210, '#c02a4a'); say('FOR OUR GRAND RE-OPENING', 340, 78, '#2a1650'); say('THIS WALL IS ONLY PAPER', 500, 84, '#2a1650'); say('NO OPEN FLAMES', 640, 118, '#c02a4a'); say('THE MANAGEMENT IS A CAT', 780, 56, '#2a1650')
+      c.textAlign = 'center'; c.textBaseline = 'middle'; const say = (text: string, y: number, size: number, color: string) => { c.fillStyle = color; c.font = `900 ${size}px ${DISPLAY}`; c.fillText(text, 512, y, 880) }
+      say('CLOSED', 190, 210, '#c02a4a'); say('FOR OUR GRAND RE-OPENING', 340, 78, '#2a1650'); say('THIS WALL IS ONLY PAPER', 500, 84, '#2a1650'); say('NO OPEN FLAMES', 640, 118, '#c02a4a'); say('THE MANAGEMENT IS A SLUG', 780, 56, '#2a1650')
     }), paper = this.paper('poster', poster, 0.92), flames = flameMaterial(this.scene), gates = new Map<string, Mesh>()
     for (const gate of this.plan.gates) {
       const { at: [x, y, z], size: [w, h, d] } = gate
@@ -557,7 +561,7 @@ export class SuperfamousCity {
     this.lay([round.at[0], round.at[1] - round.below, round.at[2]], round.turn)
     const dt = Math.min(0.1, deltaMs / 1000)
     this.seconds += dt; this.world += dt
-    this.runScreens(); this.ticker?.setVector2('shift', { x: this.seconds * 0.012 % 1, y: 0 } as never); this.runMoving()
+    this.runScreens(); this.ticker?.setVector2('shift', { x: this.seconds * 0.012 % 1, y: 0 } as never); this.runMoving(); this.runAir(round.below + 1.65)
   }
   private behind = false
   private laid = ''
@@ -565,7 +569,7 @@ export class SuperfamousCity {
   /** What the city stands on, out to where the evening is: from above it would otherwise end. */
   private farLand() {
     const land = MeshBuilder.CreateDisc('city-far-land', { radius: 1500, tessellation: 48 }, this.scene), paint = new StandardMaterial('city-far-land', this.scene)
-    paint.disableLighting = true; paint.emissiveColor = new Color3(0.66, 0.4, 0.56); paint.specularColor = Color3.Black(); paint.fogEnabled = false
+    paint.disableLighting = true; paint.emissiveColor = new Color3(0.2, 0.11, 0.24); paint.specularColor = Color3.Black(); paint.fogEnabled = false
     land.material = paint; land.rotation.x = Math.PI / 2; land.position.y = -0.4; land.parent = this.root; land.isPickable = false; land.metadata = { seenFrom: 9000 }; land.alwaysSelectAsActiveMesh = true
     return land
   }
@@ -612,6 +616,7 @@ export class SuperfamousCity {
   goTo(id: string) {
     const place = placeOf(id)
     if (!place) { this.visit(ARRIVAL, 'The middle of everything.'); return }
+    if (place.door.kind === 'lift') { this.takeLift('up'); this.canvas.dataset.superfamousPlace = place.id; return }
     this.visit(spotOf(place), `${place.name}. ${place.line}`)
     this.canvas.dataset.superfamousPlace = place.id
   }
@@ -930,7 +935,7 @@ export class SuperfamousCity {
     const art = this.tab === 'art' ? this.art?.tiles() : undefined
     if (this.tab === 'places') {
       ;(Object.keys(AVENUES) as Avenue[]).forEach((id, i) => tiles.push({ id: 'street-' + id, x: 28 + i * 243.4, y: 170, w: 236, h: 56, title: AVENUES[id].name, color: AVENUES[id].color, on: this.street === id }))
-      const here = [{ id: 'middle', name: 'The middle', line: 'Back where the signs are', color: '#ffffff' }, ...PLACES.filter(place => place.avenue === this.street), ...(this.street === 'east' ? [{ id: 'hall', name: 'The old hall', line: 'Through the arch at the cafe', color: '#5fe0e6' }] : [])]
+      const here = [{ id: 'middle', name: 'The middle', line: 'Back where the signs are', color: '#ffffff' }, ...PLACES.filter(place => place.avenue === this.street), ...(this.street === 'east' ? [{ id: 'hall', name: 'The old hall', line: 'Through the arch by the Sommelier', color: '#5fe0e6' }] : [])]
       here.forEach(({ id, name, line, color }, i) => tiles.push({ id: 'place-' + id, x: 28 + (i % 3) * 326, y: 238 + Math.floor(i / 3) * 104, w: 316, h: 96, title: name, line, color }))
     } else if (art) tiles.push(...art.tiles)
     else if (games) PLAYED.forEach(([id, color], i) => tiles.push({ id: 'game-' + id, x: 28 + (i % 3) * 326, y: 172 + Math.floor(i / 3) * 96, w: 316, h: 90, title: GAMES[id].name, line: this.bestOf(id), color }))
@@ -943,7 +948,7 @@ export class SuperfamousCity {
     }
     const fight = !!this.acts.fights.run, last = [{ id: 'close', title: fight ? 'Back to the fight' : 'Close', color: '#ff4f9a' }, ...(fight ? [{ id: 'leave', title: 'Leave the fight', color: '#ffd23f' }] : []), ...(this.tab === 'powers' ? [{ id: 'hover', title: `Hover: ${this.hovers ? 'on' : 'off'}`, color: '#ff9a3b', on: this.hovers }] : []), ...(hand ? [{ id: 'tablet', title: 'Tablet', color: '#7dff9a' }] : []), ...(admin ? [{ id: 'all', title: `All powers: ${this.kit.all ? 'on' : 'off'}`, color: '#d9b3ff', on: this.kit.all }] : [])], wide = 968 / last.length
     last.forEach((t, i) => tiles.push({ ...t, x: 28 + i * wide, y: 660, w: wide - 10, h: 80 }))
-    return { title: this.tab === 'places' ? 'GO SOMEWHERE' : art ? 'YOUR ART HERE' : 'BE SUPER', tiles, notes: [...labels.map(([text, x, y]) => ({ text, x, y, size: 25, color: '#ffd23f' })), ...art?.notes ?? []] }
+    return { title: this.tab === 'places' ? 'GO SOMEWHERE' : art ? 'YOUR ART HERE' : 'YOUR POWERS', tiles, notes: [...labels.map(([text, x, y]) => ({ text, x, y, size: 25, color: '#ffd23f' })), ...art?.notes ?? []] }
   }
   private endPage(): DeckPage {
     const { game, score, place } = this.ended!, unit = units(game, score), list = this.scores.best(game), notes: NonNullable<DeckPage['notes']>[number][] = [{ text: `${score} ${unit}`, x: 512, y: 150, size: 96, align: 'center' }, { text: place === 1 ? 'The best yet' : place ? `Number ${place} on this headset` : 'Not on the board this time', x: 512, y: 226, size: 34, color: '#5fe0e6', align: 'center' }]
@@ -1206,17 +1211,19 @@ export class SuperfamousCity {
   // --- a frame -----------------------------------------------------------
   /** Begin making the city before anyone steps in: called while they are near its gate. */
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
-  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean) {
+  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false) {
     if (inside !== this.inside) {
       this.inside = inside
       this.root.setEnabled(inside)
+      this.scene.setRenderingOrder(0, inside ? nearFirst : null)
       this.atOnce()
       this.canvas.dataset.superfamousInside = String(inside)
       this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.acts.quiet(); this.pageDown = false; this.lastEyes = this.stood = this.visited = this.carried = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
       if (inside) { this.pictures.start(); this.immersive = immersive; if (this.built) this.welcome() } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
-    if (!this.built) { const until = performance.now() + 14; do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
+    // A few pieces between one picture and the next; big bites while a card still hides it all.
+    if (!this.built) { const until = performance.now() + (covered ? 250 : 14); do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
     const dt = Math.min(0.1, deltaMs / 1000)
     this.seconds += dt
     const here = this.local(eyes), velocity = this.body.speed
@@ -1228,7 +1235,7 @@ export class SuperfamousCity {
     this.drawBoard()
     if (!this.built) { if (!this.toast.isEnabled(false)) this.say('The city is on its way up...', 30); this.placeToast(eyes, look); this.opening = true; return }
     if (this.opening) { this.opening = false; this.welcome() }
-    if (this.race) { this.drawSparks(eyes, dt); this.audio.air(speed, 0, 0); this.audio.jet(0); if (this.toast.isEnabled(false)) this.placeToast(eyes, look); return }
+    if (this.race) { this.runAir(here[1]); this.drawSparks(eyes, dt); this.audio.air(speed, 0, 0); this.audio.jet(0); if (this.toast.isEnabled(false)) this.placeToast(eyes, look); return }
     this.rush.prepare()
     this.runMoves(here)
     if (this.pictures.revision !== this.picturesDrawn && this.pictures.settled) this.repaintAds()
@@ -1240,12 +1247,15 @@ export class SuperfamousCity {
     if (this.art) this.canvas.dataset.superfamousArt = String(this.art.hung)
     this.ticker?.setVector2('shift', { x: this.seconds * 0.012 % 1, y: 0 } as never)
     this.runMoving()
+    this.runAir(here[1])
     this.runElements(here, look, dt, slowed)
     this.acts.update(this.world, slowed, dt, here, [this.facing.x, this.facing.y, this.facing.z], this.pageAim(), this.tall * this.size)
     this.town.update(here, dt, this.away)
     if (!immersive && this.pageAim() && !this.deck.open) this.town.point(this.town.aim(this.aiming, here))
     const door = this.away ? null : this.town.entered([here[0], here[1] - this.tall, here[2]])
     if (door !== this.doorway) { this.doorway = door; if (door) { this.travel.enter(door); return } }
+    const lift = this.away ? null : liftAt([here[0], here[1] - this.tall, here[2]])
+    if (lift !== this.lift) { this.lift = lift; if (lift) { this.takeLift(lift); return } }
     this.acts.fights.paused = this.deck.open
     this.acts.fights.bowled(here, this.body.speed, this.seconds, this.acts.landed)
     this.acts.landed = null
@@ -1303,7 +1313,7 @@ export class SuperfamousCity {
     for (let i = 0; i < 40; i++) { const a = i * 2.4, r = 1.5 + (i % 5); this.spark([x, y, z], [Math.cos(a) * r, 1 + i % 4, Math.sin(a) * r], TRAIL[i % 3]!, 0.24, 0.9 + i % 3 * 0.3) }
     this.audio.chime(count)
     this.travel.haptic('left', 0.8); this.travel.haptic('right', 0.8)
-    if (!this.hunt.done) { this.say(`${count} of ${this.hunt.total}. ${['The crowd noticed.', 'Somebody asked for a photo.', 'You are trending.', 'A cat looked at you.', 'Your agent called.'][count % 5]}`); return }
+    if (!this.hunt.done) { this.say(`${count} of ${this.hunt.total}. ${['The crowd noticed.', 'Somebody asked for a photo.', 'You are trending.', 'The Eye looked at you.', 'Your agent called.'][count % 5]}`); return }
     this.party = this.seconds + 26
     this.audio.fanfare()
     this.say('All twelve. You are SUPERFAMOUS.', 9)
@@ -1362,6 +1372,23 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousScreensHit = String(Number(this.canvas.dataset.superfamousScreensHit ?? 0) + 1)
     this.showAds()
   }
+  /** Slime runs, ink follows whoever looks, and above the smog it is a different evening. */
+  private runAir(high: number) {
+    const now = this.seconds % 3600, eye = this.scene.activeCamera?.globalPosition
+    if (eye) for (const mesh of this.still) (mesh.metadata ??= {}).after = mesh.name === 'city-far' ? 4e6 : Vector3.DistanceSquared(mesh.getBoundingInfo().boundingBox.centerWorld, eye)
+    if (this.set.tiles) { const data = this.set.tiles; this.set.tiles = null; void drawnTiles(this.scene, data).then(tiles => { this.textures.push(tiles); for (const material of [this.wall, this.ground!]) { material.setTexture('tiles', tiles); material.setFloat('drawn', 1) } this.canvas.dataset.superfamousTiles = 'drawn' }, () => undefined) }
+    this.wall.setFloat('now', now); this.ground!.setFloat('now', now); if (eye) this.wall.setVector3('eye', eye)
+    const above = Math.min(1, Math.max(0, (high - HEIGHTS.smog + 4) / 8)), over = high > HEIGHTS.smog + 0.4
+    ;(this.dusk!.material as ShaderMaterial).setFloat('above', above)
+    if (this.smog!.isEnabled(false) !== over) this.smog!.setEnabled(over)
+    if (over) (this.smog!.material as ShaderMaterial).setFloat('now', now)
+  }
+  /** Up through the smog to the terrace where the board game is laid, or back down to where people live. */
+  private takeLift(way: 'up' | 'down') {
+    if (way === 'up') this.visit({ feet: HEIGHTS.arrival, look: HEIGHTS.look }, 'Superfamous. Wipe your feet.')
+    else this.visit(spotOf(placeOf('superfamous')!), 'Back down. Nobody waved.')
+    this.canvas.dataset.superfamousLift = way
+  }
   private runMoving() {
     const m = this.moving!, t = this.world
     m.train.forEach((car, i) => { const { at, yaw } = railAt(t * 11 - i * 7.9); car.position.set(...at); car.rotation.y = yaw })
@@ -1371,6 +1398,11 @@ export class SuperfamousCity {
       if (taxi.isEnabled(false) !== there) taxi.setEnabled(there)
       if (loose) { taxi.position.set(loose.at[0], loose.at[1] - 0.7, loose.at[2]); taxi.rotation.set(loose.spin * 0.7, yaw + loose.spin, 0) } else { taxi.position.set(...at); taxi.rotation.set(0, yaw, 0) }
     })
+    // The Eye never blinks, and looks at whoever is here; the heart goes twice and waits.
+    const watched = this.lastEyes ?? [0, 2, 0], ex = watched[0] - EYE.at[0], ey = watched[1] - EYE.at[1], ez = watched[2] - EYE.at[2]
+    m.iris.rotation.set(Math.max(-0.5, Math.min(1.05, -Math.atan2(ey, Math.hypot(ex, ez)))), Math.atan2(ex, ez) + Math.sin(t * 7) * 0.006, 0)
+    const beat = t % 1.15, thump = Math.exp(-(((beat - 0.12) / 0.07) ** 2)) + 0.6 * Math.exp(-(((beat - 0.38) / 0.08) ** 2))
+    m.heart.scaling.set(1 + thump * 0.07, 1 - thump * 0.03, 1 + thump * 0.09)
     const ship = airshipAt(t)
     m.ship.position.set(...ship.at); m.ship.rotation.y = ship.yaw
     const here = this.lastEyes ?? [0, 30, 0]
@@ -1410,7 +1442,7 @@ export class SuperfamousCity {
     const { at: [x, y, z], size: [w, h, d] } = gate, hot = gate.kind === 'paper'
     for (let i = 0; i < 70; i++) this.spark([x + (Math.random() - 0.5) * w, y + Math.random() * h, z + (Math.random() - 0.5) * d], [(Math.random() - 0.5) * 3, 1 + Math.random() * 4, (Math.random() - 0.5) * 3], hot ? [1, 0.3 + Math.random() * 0.5, 0.1] : [0.6, 0.85, 1], 0.5, 0.8 + Math.random() * 0.8, 1)
     if (hot) this.audio.thump(1.6, 6); else this.audio.breath()
-    this.say(hot ? 'The management is a cat. The cat is furious.' : 'Cool.')
+    this.say(hot ? 'The management is a slug. The slug is furious.' : 'Cool.')
     this.canvas.dataset.superfamousOpened = [...this.kit.opened].join(',')
   }
   /** Shrines, stones, breath and critics, one frame of each. */
@@ -1513,7 +1545,7 @@ export class SuperfamousCity {
     const c = this.toastTexture.getContext() as Ctx
     c.fillStyle = '#1a0a34'; c.fillRect(0, 0, 1024, 256)
     c.strokeStyle = '#ffd23f'; c.lineWidth = 12; c.strokeRect(6, 6, 1012, 244)
-    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 ${text.length > 34 ? 56 : 72}px Impact, "Arial Narrow Bold", sans-serif`
+    c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 ${text.length > 34 ? 56 : 72}px ${DISPLAY}`
     const half = text.length > 34 ? text.lastIndexOf(' ', Math.ceil(text.length * 0.56)) : -1
     if (half < 0) c.fillText(text, 512, 132, 960); else { c.fillText(text.slice(0, half), 512, 92, 960); c.fillText(text.slice(half + 1), 512, 168, 960) }
     this.toastTexture.update(true)
@@ -1532,18 +1564,18 @@ export class SuperfamousCity {
     if (key === this.drawnBoard) return
     this.drawnBoard = key
     const c = this.boardTexture.getContext() as Ctx, w = BOARD.width
-    c.fillStyle = '#23104a'; c.fillRect(0, 0, w, BOARD.height); c.strokeStyle = '#ffd23f'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, BOARD.height - 12)
-    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.font = '900 58px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('HOW TO BE SUPER', w / 2, 54, 700)
-    const line = (y: number, name: string, color: string, text: string) => { c.textAlign = 'left'; c.fillStyle = color; c.font = '900 30px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(name, 34, y, 132); c.fillStyle = '#ffffff'; c.font = '600 23px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 176, y, 562) }
+    c.fillStyle = '#1b1424'; c.fillRect(0, 0, w, BOARD.height); c.strokeStyle = '#b4ec1e'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, BOARD.height - 12)
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.font = `900 58px ${DISPLAY}`; c.fillText('HOW TO GET NOTICED', w / 2, 54, 700)
+    const line = (y: number, name: string, color: string, text: string) => { c.textAlign = 'left'; c.fillStyle = color; c.font = `900 30px ${DISPLAY}`; c.fillText(name, 34, y, 132); c.fillStyle = '#ffffff'; c.font = '600 23px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 176, y, 562) }
     const hand = this.immersive, { picks } = this.loadout
     ;([['mobility', MOVES[this.picked].name, '#5fe0e6'], ['attack', ACTS[picks.attack].name, ACTS[picks.attack].color], ['utility', ACTS[picks.utility].name, ACTS[picks.utility].color], ['big', ACTS[picks.big].name, ACTS[picks.big].color]] as const).forEach(([slot, name, color], i) => line(112 + i * 44, name, color, `${SLOTS[slot][hand ? 'hands' : 'page']}: ${['how you move', 'your attack', 'your utility power', 'your big power, charged by fame'][i]}`))
     line(312, hand ? 'X' : 'P', '#ffd23f', 'Change any of them, or play a game.' + (this.kit.found.size ? '' : ' One more is hidden.'))
-    c.fillStyle = '#3a1f70'; c.fillRect(28, 356, w - 56, 74)
-    for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 393, 20, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#120626'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }
+    c.fillStyle = '#2c2338'; c.fillRect(28, 356, w - 56, 74)
+    for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 393, 20, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#0c0812'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }
     for (const [x, wide, id] of BOARD.buttons) {
       if (id === 'powers' && !admin) continue
       const on = id === 'corners' ? this.vignette.enabled : id === 'powers' ? this.kit.all : false
-      c.fillStyle = on ? '#5fe0e6' : '#5a2ad0'; c.fillRect(x, 448, wide, 64); c.textAlign = 'center'; c.fillStyle = on ? '#120626' : '#ffffff'; c.font = '700 25px "Trebuchet MS", Arial, sans-serif'
+      c.fillStyle = on ? '#b4ec1e' : '#6a3a86'; c.fillRect(x, 448, wide, 64); c.textAlign = 'center'; c.fillStyle = on ? '#0c0812' : '#ffffff'; c.font = '700 25px "Trebuchet MS", Arial, sans-serif'
       c.fillText(id === 'corners' ? `Soft corners: ${on ? 'on' : 'off'}` : id === 'powers' ? `All powers: ${on ? 'on' : 'off'}` : 'Start over', x + wide / 2, 481, wide - 16)
     }
     this.boardTexture.update(true)
@@ -1551,10 +1583,10 @@ export class SuperfamousCity {
   }
   private drawArch(texture: DynamicTexture) {
     const c = texture.getContext() as Ctx, g = c.createLinearGradient(0, 0, 0, 674)
-    g.addColorStop(0, '#5fe0e6'); g.addColorStop(1, '#5a2ad0'); c.fillStyle = g; c.fillRect(0, 0, 512, 674)
-    c.strokeStyle = '#ffd23f'; c.lineWidth = 26; c.strokeRect(13, 13, 486, 648)
-    c.fillStyle = '#120626'; c.fillRect(26, 40, 460, 150)
-    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffffff'; c.font = '900 64px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('BACK TO', 256, 82, 440); c.fillText('THE OLD HALL', 256, 150, 440)
+    g.addColorStop(0, '#b4ec1e'); g.addColorStop(1, '#4a2560'); c.fillStyle = g; c.fillRect(0, 0, 512, 674)
+    c.strokeStyle = '#ff299e'; c.lineWidth = 26; c.strokeRect(13, 13, 486, 648)
+    c.fillStyle = '#0c0812'; c.fillRect(26, 40, 460, 150)
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffffff'; c.font = `900 64px ${DISPLAY}`; c.fillText('BACK TO', 256, 82, 440); c.fillText('THE OLD HALL', 256, 150, 440)
     for (let i = 0; i < 5; i++) { c.strokeStyle = `rgba(255,255,255,${0.7 - i * 0.12})`; c.lineWidth = 10; c.beginPath(); c.ellipse(256, 440, 40 + i * 38, 46 + i * 40, 0, 0, Math.PI * 2); c.stroke() }
     texture.update(true)
   }
@@ -1568,7 +1600,7 @@ export class SuperfamousCity {
 
 /** The games on the deck, in the order they are shown. */
 const PLAYED: readonly (readonly [Game, string])[] = [['rush', '#ffd23f'], ['rings', '#ff9a3b'], ['swing', '#5fe0e6'], ['duel', '#ff7a2b'], ['returns', '#b8ff6a'], ['pluck', '#7ab8ff'], ['glass', '#ff4f9a'], ['press', '#ffd23f'], ['prowl', '#b06cff'], ['herd', '#ff9fd0'], ['pads', '#7dff9a'], ['graves', '#8fc47c'], ['lab', '#a4ff4a'], ['zoo', '#4fd0c0']]
-/** The board at the cafe: its picture, and its buttons as left edge, width and what they do. The last is for admins. */
+/** The board on the terrace: its picture, and its buttons as left edge, width and what they do. The last is for admins. */
 const BOARD = { width: 768, height: 540, buttons: [[28, 226, 'corners'], [271, 226, 'again'], [514, 226, 'powers']] as const }
 const tint = (color: string): Vec3 => { const n = parseInt(color.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] }
 /** The four corners of a cell in a sheet, in the order a panel's points are laid down. */

@@ -3,7 +3,7 @@
 import { DynamicTexture, Mesh, Quaternion, Vector3, VertexData } from '@babylonjs/core'
 import type { PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { paperMaterial } from './cityShaders'
-import type { Ctx } from './cityArt'
+import type { Ctx } from './streetArt'
 
 export type Tile = { id: string; x: number; y: number; w: number; h: number; title: string; line?: string; color: string; on?: boolean; faint?: boolean }
 export type DeckPage = { title: string; notes?: readonly { text: string; x: number; y: number; size: number; color?: string; align?: CanvasTextAlign }[]; tiles: readonly Tile[] }

@@ -45,36 +45,42 @@ function signTexture(scene: Scene, name: string, title: string, detail: string, 
   return texture
 }
 
-/** The Superfamous gate: its skyline at dusk, a cat on the tallest tower, and somebody flying past. */
+/** The gate to the streets: Slime City by night, the Eye on its tower, and the sign that used to say something else. */
 function cityGateTexture(scene: Scene, portal: HubPortal) {
   const width = 768, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0]), px = width / portal.membraneSize[0]
   const texture = new DynamicTexture('hub-gate-city', { width, height }, scene, true), c = texture.getContext() as CanvasRenderingContext2D
-  const top = Math.round((HUB_GATE.height - HUB.doorHeight) * px), sky = c.createLinearGradient(0, top, 0, height)
-  for (const [at, color] of [[0, '#1c1050'], [0.45, '#7a2f8f'], [0.7, '#ff6f7a'], [0.82, '#ffc27a'], [1, '#ffd9a0']] as const) sky.addColorStop(at, color)
-  c.fillStyle = sky; c.fillRect(0, 0, width, height)
-  const spread = (n: number) => { const x = Math.sin(n * 91.7) * 43758.5453; return x - Math.floor(x) }, signs = ['#ff3f9a', '#5fe0e6', '#ffd23f', '#9b6bff', '#6fe08a', '#ff7a3d']
-  for (const row of [0, 1]) for (let i = 0; i < 9; i++) {
-    const w = 78 + spread(i + row * 20) * 40, x = (i + (row ? 0 : 0.5)) * width / 8.2 - 40, h = (row ? 230 : 400) + spread(i * 3 + row) * (row ? 170 : 260)
-    c.fillStyle = row ? '#241048' : '#4a1f6e'; c.fillRect(x, height - h, w, h)
-    for (let k = 0; k < h / 26 - 1; k++) for (let n = 0; n < 4; n++) if (spread(i * 31 + k * 7 + n + row * 3) > 0.5) { c.fillStyle = '#ffd98a'; c.globalAlpha = 0.75; c.fillRect(x + 9 + n * (w - 18) / 4, height - h + 14 + k * 26, 11, 13) }
-    c.globalAlpha = 1
-    if (row) { c.fillStyle = signs[i % signs.length]!; c.fillRect(x + 8, height - h * 0.8, w - 16, 58); c.fillStyle = '#ffffff'; c.fillRect(x + 18, height - h * 0.8 + 12, w - 46, 9); c.fillRect(x + 18, height - h * 0.8 + 30, w - 60, 9) }
+  const top = Math.round((HUB_GATE.height - HUB.doorHeight) * px), sky = c.createLinearGradient(0, top, 0, height), ink = '#170f1e', slime = '#b4ec1e'
+  for (const [at, color] of [[0, '#ffcf7a'], [0.07, '#b0406a'], [0.2, '#3a1650'], [0.7, '#6a2a72'], [1, '#5a6a1a']] as const) sky.addColorStop(at, color)
+  c.fillStyle = sky; c.fillRect(0, 0, width, height); c.lineJoin = 'round'; c.strokeStyle = ink
+  const spread = (n: number) => { const x = Math.sin(n * 91.7) * 43758.5453; return x - Math.floor(x) }, signs = ['#ff299e', '#46d8ff', slime, '#ff7a1a', '#ffc832']
+  const oval = (color: string, x: number, y: number, rx: number, ry = rx) => { c.fillStyle = color; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill() }
+  const drip = (x: number, y: number, w: number, long: number, seed: number) => {
+    c.fillStyle = slime; c.lineWidth = 7; c.beginPath(); c.moveTo(x, y)
+    const n = Math.max(2, Math.round(w / 24)); for (let i = 0; i < n; i++) { const a = x + w * i / n, b = x + w * (i + 1) / n, d = long * (0.25 + 0.75 * spread(seed + i * 3)); c.lineTo(a + 3, y + d * 0.4); c.quadraticCurveTo((a + b) / 2, y + d * 1.6, b - 3, y + d * 0.4) }
+    c.lineTo(x + w, y); c.closePath(); c.stroke(); c.fill()
   }
-  // The tower with the ears.
-  const tx = width * 0.68, ty = top + 250
-  c.fillStyle = '#160a30'; c.fillRect(tx - 70, ty, 140, height - ty); c.beginPath(); c.moveTo(tx - 70, ty + 2); c.lineTo(tx - 62, ty - 72); c.lineTo(tx - 14, ty + 2); c.lineTo(tx + 14, ty + 2); c.lineTo(tx + 62, ty - 72); c.lineTo(tx + 70, ty + 2); c.fill()
-  for (const s of [-1, 1]) { c.fillStyle = '#b8ff6a'; c.beginPath(); c.ellipse(tx + s * 32, ty + 52, 21, 25, 0, 0, Math.PI * 2); c.fill(); c.fillStyle = '#160a30'; c.beginPath(); c.ellipse(tx + s * 32, ty + 52, 6, 21, 0, 0, Math.PI * 2); c.fill() }
-  // Somebody super, fist first.
-  c.save(); c.translate(width * 0.32, top + 210); c.rotate(-0.5)
-  c.fillStyle = '#ff3f9a'; c.beginPath(); c.moveTo(-10, -20); c.quadraticCurveTo(-120, -30, -170, 40); c.quadraticCurveTo(-90, 22, -20, 26); c.fill()
-  c.fillStyle = '#ffd23f'; c.beginPath(); c.ellipse(0, 0, 58, 21, 0, 0, Math.PI * 2); c.fill(); c.fillRect(30, -20, 82, 15); c.beginPath(); c.arc(116, -12, 13, 0, Math.PI * 2); c.fill()
-  c.fillStyle = '#2a1650'; c.fillRect(-122, -10, 74, 13); c.fillRect(-114, 6, 72, 13); c.fillStyle = '#ffcf9f'; c.beginPath(); c.arc(68, 6, 20, 0, Math.PI * 2); c.fill()
+  for (const row of [0, 1]) for (let i = 0; i < 9; i++) {
+    const w = 78 + spread(i + row * 20) * 40, x = (i + (row ? 0 : 0.5)) * width / 8.2 - 40, h = (row ? 210 : 380) + spread(i * 3 + row) * (row ? 170 : 240)
+    c.lineWidth = row ? 9 : 5; c.fillStyle = row ? ['#3a2c58', '#4a2a3a', '#2c4a4a'][i % 3]! : '#4a2560'; c.fillRect(x, height - h, w, h + 9); c.strokeRect(x, height - h, w, h + 9)
+    for (let k = 0; k < h / 26 - 1; k++) for (let n = 0; n < 4; n++) if (spread(i * 31 + k * 7 + n + row * 3) > 0.55) { c.fillStyle = k % 5 ? '#ffc84a' : slime; c.fillRect(x + 9 + n * (w - 18) / 4, height - h + 16 + k * 26, 11, 13) }
+    if (row) { c.fillStyle = signs[i % signs.length]!; c.lineWidth = 6; c.fillRect(x + 8, height - h * 0.8, w - 16, 58); c.strokeRect(x + 8, height - h * 0.8, w - 16, 58); c.fillStyle = ink; c.fillRect(x + 18, height - h * 0.8 + 14, w - 46, 9); c.fillRect(x + 18, height - h * 0.8 + 32, w - 60, 9); if (i % 2) drip(x, height - h, w, 60, i * 5) }
+  }
+  // The Eye, on its tower.
+  const tx = width * 0.68, ty = top + 330
+  c.lineWidth = 9; c.fillStyle = '#3a4a78'; c.fillRect(tx - 72, ty, 144, height - ty + 9); c.strokeRect(tx - 72, ty, 144, height - ty + 9); drip(tx - 72, ty, 144, 90, 40)
+  oval(ink, tx, ty - 72, 90); oval('#f6e8c8', tx, ty - 72, 81); oval(ink, tx - 16, ty - 62, 47); oval(slime, tx - 16, ty - 62, 40); oval(ink, tx - 16, ty - 62, 10, 34); oval('#ffffff', tx - 32, ty - 82, 9, 11)
+  c.lineWidth = 4; c.strokeStyle = '#d8404a'; for (let i = 0; i < 8; i++) { const a = -0.6 + i * 0.5; c.beginPath(); c.moveTo(tx + Math.cos(a) * 78, ty - 72 + Math.sin(a) * 78); c.lineTo(tx + Math.cos(a + 0.12) * 56, ty - 72 + Math.sin(a + 0.12) * 56); c.stroke() }
+  c.fillStyle = '#1b1424'; c.fillRect(0, 0, width, top); drip(0, top - 2, width, 60, 77)
+  // The name as printed, and as corrected.
+  c.textAlign = 'left'; c.textBaseline = 'middle'
+  const middle = (HUB_GATE.height - portal.sign[1]) * px, size = 104, face = 'Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif'
+  c.font = `900 ${size}px ${face}`
+  const parts = ['SLIM', 'E', ' CITY'] as const, wide = parts.map(t => c.measureText(t).width), all = wide[0]! + wide[1]! * 1.25 + wide[2]!, k = Math.min(1, (width - 70) / all)
+  c.save(); c.translate(width / 2 - all * k / 2, middle - 26); c.scale(k, k); c.fillStyle = '#f6e8c8'; c.fillText(parts[0], 0, 0); c.fillText(parts[2], wide[0]! + wide[1]! * 1.25, 0)
+  c.translate(wide[0]! + wide[1]! * 0.62, 2); c.rotate(-0.14); c.textAlign = 'center'; c.font = `900 ${size * 1.3}px ${face}`; c.lineWidth = 16; c.strokeStyle = ink; c.strokeText('E', 0, 0); c.fillStyle = slime; c.fillText('E', 0, 0)
+  for (const [x, long] of [[-20, 24], [4, 10], [22, 34]] as const) { c.fillRect(x - 5, size * 0.42, 10, long * 0.6); oval(slime, x, size * 0.42 + long * 0.6, 8, 11) }
   c.restore()
-  c.fillStyle = '#1a0a34'; c.fillRect(0, 0, width, top)
-  c.textAlign = 'center'; c.textBaseline = 'middle'
-  const middle = (HUB_GATE.height - portal.sign[1]) * px
-  c.fillStyle = '#ffd23f'; c.font = '900 96px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(portal.destination.label.toUpperCase(), width / 2, middle - 28, width - 44)
-  c.fillStyle = '#ffffff'; c.font = '44px sans-serif'; c.fillText(portal.destination.detail, width / 2, middle + 52, width - 44)
+  c.textAlign = 'center'; c.fillStyle = '#ffffff'; c.font = '44px sans-serif'; c.fillText(portal.destination.detail, width / 2, middle + 62, width - 44)
   texture.update(true)
   return texture
 }

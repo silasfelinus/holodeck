@@ -171,45 +171,12 @@ export default defineConfig({
           })
         },
       },
-      // The Superfamous city's billboards: the cast's own scenes, as delivered with the board game.
-      '^/kr-cast/[a-z0-9-]+\\.webp$': {
-        target: KR_ORIGIN,
-        changeOrigin: true,
-        secure: true,
-        rewrite: (path) => path.replace(/^\/kr-cast\/([a-z0-9-]+)\.webp$/, '/comet-city-academy/identities/$1/outcomes/hero.webp'),
-        configure: (proxy) => {
-          proxy.on('proxyReq', (request) => {
-            request.removeHeader('cookie')
-            request.removeHeader('authorization')
-          })
-          proxy.on('proxyRes', (response) => {
-            delete response.headers['set-cookie']
-          })
-        },
-      },
-      // The town's shop fronts: each game's own picture and title, wherever Kind Robots keeps it. Only pictures, and only from its public folders.
+      // The town's shop fronts and billboards: each game's own pictures and title, wherever Kind Robots keeps them. Only pictures, and only from its public folders.
       '^/kr-play/([a-z0-9-]+/){1,5}[a-z0-9-]+\\.webp$': {
         target: KR_ORIGIN,
         changeOrigin: true,
         secure: true,
         rewrite: (path) => path.replace('/kr-play/', '/'),
-        configure: (proxy) => {
-          proxy.on('proxyReq', (request) => {
-            request.removeHeader('cookie')
-            request.removeHeader('authorization')
-          })
-          proxy.on('proxyRes', (response) => {
-            delete response.headers['set-cookie']
-          })
-        },
-      },
-      // The same city as Blender built and lit it (tools/superfamous-city/), as delivered with
-      // Kind Robots. Each file is checked against its digest before it is used.
-      '^/kr-city/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
-        target: KR_ORIGIN,
-        changeOrigin: true,
-        secure: true,
-        rewrite: (path) => path.replace('/kr-city/', '/superfamous/city/'),
         configure: (proxy) => {
           proxy.on('proxyReq', (request) => {
             request.removeHeader('cookie')

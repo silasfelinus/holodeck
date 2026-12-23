@@ -103,7 +103,7 @@ import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
 import { paintTableCard } from './cityArt'
-import { CAFE } from '../../../packages/superfamous/plan.ts'
+import { HEIGHTS } from '../../../packages/superfamous/plan.ts'
 import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
@@ -444,7 +444,7 @@ export async function start(onFirstFrame: () => void) {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
-  /** The Superfamous city is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was. */
+  /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was. */
   const startInCity = new URLSearchParams(location.search).get('start') !== 'hall'
   let resetPending = false
   let resetCount = 0
@@ -528,8 +528,8 @@ export async function start(onFirstFrame: () => void) {
       scene.clearColor = new Color4(0.02, 0.035, 0.1, 1)
       ambient.intensity = 0.9
     } else if (zone === 'superfamous') {
-      // The city brings its own dusk.
-      scene.clearColor = new Color4(0.16, 0.08, 0.3, 1)
+      // The city brings its own night.
+      scene.clearColor = new Color4(0.14, 0.06, 0.2, 1)
       ambient.intensity = 0.9
     } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
       // One of the gallery's environments: its light is set.
@@ -622,7 +622,7 @@ export async function start(onFirstFrame: () => void) {
       // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
-      heading.textContent = sharedMode ? 'Private room' : 'Superfamous city'
+      heading.textContent = sharedMode ? 'Private room' : 'Slime City'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
       applyEnvironment()
       return
@@ -839,7 +839,7 @@ export async function start(onFirstFrame: () => void) {
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
-  // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
+  // The city (t-053), Slime City since 2026-12-23: its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
   const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), face: yaw => faceTo(yaw), enter: place => enterRoom(place), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage(), { media: galleryMedia, gallery: () => { const seen = new Set<string>(); return galleryRoom.config.groups.flatMap(g => g.program.kind === 'slideshow' ? g.program.folders : []).filter(f => { const key = f.libraryId + ':' + f.folderId; return !seen.has(key) && !!seen.add(key) }).slice(0, 8) } })
@@ -972,11 +972,11 @@ export async function start(onFirstFrame: () => void) {
   })
   // Slime City, west of the hall (owner direction 2026-12-23): the game on a table over the sewer.
   const slimeRoom = new SlimeRoom(scene, canvas, games, SLIME_STAGE.origin, SLIME_STAGE.yaw)
-  // The real board game, on the cafe's big table, its foot toward the empty chair.
-  const cafeGame = games.add({ name: 'superfamous-table', game: 'superfamous', width: 1.2, paint: paintTableCard })
-  cafeGame.root.parent = city.root
-  cafeGame.root.position.set(CAFE.table[0], CAFE.table[1] + 0.012, CAFE.table[2])
-  cafeGame.root.rotation.set(Math.PI / 2, CAFE.tableYaw, 0)
+  // The real board game, laid for visitors on Superfamous's terrace above the smog.
+  const boardGame = games.add({ name: 'superfamous-table', game: 'superfamous', width: 1.2, paint: paintTableCard })
+  boardGame.root.parent = city.root
+  boardGame.root.position.set(HEIGHTS.table[0], HEIGHTS.table[1] + 0.012, HEIGHTS.table[2])
+  boardGame.root.rotation.set(Math.PI / 2, HEIGHTS.tableYaw, 0)
   // One screen for all of the town's shop fronts: it waits at whichever is nearest.
   const townGame = games.add({ name: 'town-screen', game: 'arcade', width: 3.4 })
   townGame.root.parent = city.root; townGame.root.setEnabled(false)
@@ -1277,7 +1277,7 @@ export async function start(onFirstFrame: () => void) {
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
-    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Superfamous city')
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Slime City')
   }, connection.sprintTransport())
   let xrAvailable = false
   // Stone and ice work for as long as the page's button is held.
@@ -1620,7 +1620,7 @@ export async function start(onFirstFrame: () => void) {
       if (ladder.riding) { if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
     } else ladder.update(camera.position, 0, null, 0, false)
     if (city.toManhole < 25) slimeRoom.prepare()
-    // The Space Couch's house on Encore Avenue: its living room is the room itself, and the city stands round that.
+    // The Space Couch's house on Splice Avenue: its living room is the room itself, and the city stands round that.
     const street = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     if (street && here && houseOpen && comesIn([street[0], street[1] - (immersive ? eyeHeight() : 1.65), street[2]])) {
       const local = houseLocal(street)
@@ -1649,7 +1649,7 @@ export async function start(onFirstFrame: () => void) {
     if (canvas.dataset.house !== String(houseOpen)) canvas.dataset.house = String(houseOpen)
     slimeRoom.update(here, engine.getDeltaTime())
     drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
-    cafeGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, cafeGame.mesh.getAbsolutePosition()) < 9
+    boardGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, boardGame.mesh.getAbsolutePosition()) < 9
     games.update(engine.getDeltaTime(), immersive)
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
@@ -1657,9 +1657,9 @@ export async function start(onFirstFrame: () => void) {
     const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
-    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
+    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
-    const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Superfamous city'
+    const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel

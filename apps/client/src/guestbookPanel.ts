@@ -35,7 +35,7 @@ export class GuestbookPanel {
     close.type = 'button'; close.textContent = 'Close'
     close.addEventListener('click', () => this.dialog.close())
     this.dialog.addEventListener('close', () => { this.epoch++; this.log.replaceChildren(); this.input.value = '' })
-    for (const [place, label] of [['holodeck', 'Holodeck hall'], ['superfamous', 'Superfamous City']] as const) {
+    for (const [place, label] of [['holodeck', 'Holodeck hall'], ['superfamous', 'Slime City']] as const) {
       const button = document.createElement('button')
       button.type = 'button'; button.textContent = label; button.dataset.place = place
       button.addEventListener('click', () => this.open(place))

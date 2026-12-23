@@ -2,7 +2,7 @@
 // a screen or a doorway in it, a name board with something on top that says what
 // it is from down the street, and the ring of signs round the middle. Parts and
 // boxes only, apart from the city's own plan, which the Blender set is made of.
-import { Builder } from './plan.ts'
+import { Builder, LIFT } from './plan.ts'
 import type { Lamp, Panel, Part, Solid, Vec3 } from './plan.ts'
 import { MANHOLE } from './manhole.ts'
 import { house } from './townHouse.ts'
@@ -173,5 +173,8 @@ export function town(places: readonly TownPlace[] = PLACES): Town {
   ringFrame(b, ring, avenues); stands(b, avenues)
   const home = house()
   names.push(...home.names)
+  // Over the lift, on the sides that people come from.
+  const [x, , z] = LIFT.at, y = LIFT.high + 0.95, out = LIFT.size / 2 + 0.16, width = 2.6, height = width * FRONT.board.height / FRONT.board.width
+  for (const yaw of [0, -Math.PI / 2, Math.PI]) { const s = Math.round(Math.sin(yaw)), c = Math.round(Math.cos(yaw)); b.part('box', [x + s * out, y - height / 2 - 0.05, z + c * out], [width + 0.14, height + 0.1, 0.08], '#ffe9a8', 'glow', { yaw }); names.push({ at: [x + s * (out + 0.06), y, z + c * (out + 0.06)], yaw, width, height, place: 'superfamous' }) }
   return { parts: [...b.plan.parts, ...home.parts], solids: [...b.plan.solids, ...home.solids], lamps: [...b.plan.lamps, ...home.lamps], house: { roof: home.roof, shut: home.shut, ajar: home.ajar }, screens, names, ring, avenues }
 }

@@ -1,14 +1,16 @@
-# The Superfamous city
+# The city: getting about, powers and games
 
-A fame-mad superhero city at dusk (Conductor holodeck/t-053): electronic
-billboards, cat shops, and stores for heroes and villains. It is its own space,
+The hub (Conductor holodeck/t-053). It was built as Superfamous's city and has been
+Slime City since 2026-12-23; what it looks like, whose street is whose and why every
+sign has been written on is in [slime-city-streets.md](slime-city-streets.md). Files,
+folders and stored settings keep their older name, `superfamous`. It is its own space,
 x > 300 in the Holodeck's metres (`CITY_SPACE` in `spaceLayout.ts`). Nothing in
 it is shared with a room: each visitor has a city of their own.
 
 **Getting in.** It is where the Holodeck starts, in the middle of the crossing.
-The hall that was the start before it is through the arch at the cafe, on the
+The hall that was the start before it is through the arch by the Sewer Sommelier, on the
 corner behind and to the right, or **The old hall** in the page's dock and on the
-deck; its pink SUPERFAMOUS gate leads back. `?start=hall` in the page's address
+deck; its SLIME CITY gate leads back. `?start=hall` in the page's address
 starts there.
 
 ## The town
@@ -21,10 +23,10 @@ address (`packages/superfamous/town.ts`), on four streets:
 
 | Street | What is there |
 | --- | --- |
-| Encore Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
-| Studio Row, east | Kind Band, Superfamous on the cafe's table, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery |
-| The Deep End, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone |
-| The Frontier, west | Zuzu Showdown, Kind Tarot, Zuzu Ghost Trail, Crystal Street, Monstrique, Zuzu Pinball, Deepheart, Zuzu Shifting Lands, Memory Dungeon, Emperor of Dust, Zuzu Gamebook |
+| Splice Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
+| Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery |
+| The Long Drain, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone |
+| Slag Causeway, west | Zuzu Showdown, Kind Tarot, Zuzu Ghost Trail, Crystal Street, Monstrique, Zuzu Pinball, Deepheart, Zuzu Shifting Lands, Memory Dungeon, Emperor of Dust, Zuzu Gamebook |
 
 - **The ring.** Signs hang round the middle, each in the direction its place
   really lies, near ones lowest, with how far it is. Point at one and press to be
@@ -39,7 +41,9 @@ address (`packages/superfamous/town.ts`), on four streets:
   doorway. Walk in, and the room's own doorway leads back out to the street.
 - **Slime City** is down an open manhole in the alley between The Ruler Is Hooked
   and Cthulhuquarium: step into it. Its ladder, by the wall of tanks, leads up.
-- **The Space Couch's house** is at the top of Encore Avenue. Its living room is
+- **Superfamous**, the board game, is laid on a terrace above the smog. Step into the
+  white lift on the Sommelier's terrace, or choose its sign; the hatch up there leads down.
+- **The Space Couch's house** is at the top of Splice Avenue. Its living room is
   the couch's own room, seen through the open door; the city stands round it while
   somebody is in there, and falls away below as the couch lifts off through the
   roof (`townHouse.ts`).
@@ -146,7 +150,7 @@ starts one too, and puts you at its gate.
 | --- | --- | --- | --- |
 | **Dead Famous** | FAMOUS LAST WORDS, a cemetery, west | Zombies in the tuxedos they were buried in | Knocked down, they lie for five seconds and get up again. Fire, a throw, or one more blow while they lie there finishes them |
 | **Side Effects** | ACCIDENT LABS, east | Mutants with three eyes | Each comes apart into two small quick ones |
-| **Visiting Hours** | THE ZOO OF SECRET IDENTITIES, south | Alien tourists and their saucer | They beam the animals up. Stop one and the animal is put down; let it finish, and that costs a life. So does hitting an animal, which then runs. One being lifted cannot be hurt |
+| **Visiting Hours** | THE BIOLOGICAL MENAGERIE, south | Alien tourists and their saucer | They beam the animals up. Stop one and the animal is put down; let it finish, and that costs a life. So does hitting an animal, which then runs. One being lifted cannot be hurt |
 
 Three lives, waves that grow, and one life back after each. Every power works on
 them: fire, a stone raised under them, ice (frozen ones break easily), a shout,
@@ -171,7 +175,7 @@ comes to them, and the city is where they left it afterwards.
 
 Twelve glowing balls are hidden. They hum when one is near. Found balls, the
 hidden power, opened walls and best scores are remembered on the device
-(`localStorage`). The corners of the view close with speed; the board at the cafe
+(`localStorage`). The corners of the view close with speed; the board on the terrace
 switches that off, and its **Start over** hides everything again (it asks twice).
 
 ## How it is made
@@ -185,32 +189,33 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   Blender set still fits it, and the rules of their fights),
   `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
   and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
-  set) and `brands.ts` (invented shops and ads).
+  set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is
+  written on it).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
   games, `rushHour.ts` the running street
-  and `cityDeck.ts` the panels; `cityArt.ts` paints signs, ads
-  and shop windows on canvases; `cityShaders.ts` has its unlit materials.
-- Billboards of the game's own cast show the scenes Kind Robots already serves
-  with the board game, through the read-only `/kr-cast` proxy. A drawing stands in
-  for any that does not come.
+  and `cityDeck.ts` the panels; `streetArt.ts` paints signs, ads
+  and shop windows on canvases, `cityArt.ts` ground and sky; `streetShaders.ts` and
+  `cityShaders.ts` have its unlit materials, `cityMovers.ts` its train, cabs and eyes.
+- Ten billboards show scenes from the Slime City cards that Kind Robots already serves,
+  through the read-only `/kr-play` proxy. A drawing stands in for any that does not come.
 - **The Blender set.** `tools/superfamous-city/` builds the same plan in Blender
-  with modelled cats, doughnut, statue and cafe, and lights it with Cycles; its
-  README has the steps. The headset fetches it from Kind Robots
-  (`/superfamous/city/`, through the read-only `/kr-city` proxy) and builds the
-  city from the plan alone when it does not come within five seconds.
+  with the monuments sculpted, and lights it with Cycles; `tools/slime-streets/` draws
+  the tiles. Its README has the steps. The headset fetches the set like any room's
+  (`roomSet.ts`) and builds the city from the plan alone when it does not come within
+  eight seconds.
 - No image, model or sound file is stored here.
 
 ## Evidence
 
 `test/superfamous-city.test.ts` floods the city on foot, with stone and in the
 air, and checks that every ball can be reached and that none is in sight from the
-cafe. `test/superfamous-moves.test.ts` flies the jetpack, swings the length of the
+terrace. `test/superfamous-moves.test.ts` flies the jetpack, swings the length of the
 avenue without touching the street or entering a wall, checks that every ring
 hangs free, and has a simple runner finish 1,500 m of six different Rush Hours
 that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
 `test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
 `test/superfamous-fights.test.ts` checks that nothing of the three places stands in the city's blocks, that
 everybody who comes can reach the visitor, and that one who fights clears waves. The browser smoke takes off, throws one
-fireball, and starts and leaves Rush Hour. About 125,000 triangles in all, unlit,
-with one texture at most per surface. **Not yet tried on a physical headset**:
+fireball, and starts and leaves Rush Hour. About 160,000 triangles in all in
+the Blender set, in ten pieces, unlit; a wall reads two of one sheet of tiles. **Not yet tried on a physical headset**:
 frame rate on a Quest 2, how the gestures feel, and comfort at speed.
