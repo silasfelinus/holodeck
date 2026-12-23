@@ -201,7 +201,7 @@ export class BandRoom {
     })
     this.along = new BandPlayAlong(scene, this.rig, {
       song: () => this.song,
-      begin: (station, speed) => this.beginAlong(station, speed),
+      begin: (station, speed, countIn) => this.beginAlong(station, speed, countIn),
       end: () => this.stopTrainer(''),
       now: () => this.audio.now(),
       latency: () => this.audio.latency(),
@@ -942,8 +942,8 @@ export class BandRoom {
     this.startKey(source, 'keys', event.note, event.velocity, !this.along.sound)
     this.along.hit('keys', event.note, at, 'gear')
   }
-  /** The band starts again for the drums or keyboard part, two bars counted in: time to pick up the sticks. */
-  private beginAlong(station: RigStation, speed: number) {
+  /** The band starts again for the drums or keyboard part, counted in for some bars: time to pick up the sticks. */
+  private beginAlong(station: RigStation, speed: number, countIn: number) {
     if (!this.part(station)) return null
     if (this.training) this.stopTrainer('')
     this.putDown()
@@ -953,10 +953,10 @@ export class BandRoom {
     this.playing = false
     this.play()
     const t = this.transport()
-    this.runStart = stepsPerBar(t) * 2
+    this.runStart = stepsPerBar(t) * countIn
     this.canvas.dataset.bandTrainer = station
     this.say('Playing along on the ' + INSTRUMENT_LABELS[station].toLowerCase() + '.')
-    return { origin: stepTime(this.origin, this.runStart, t), transport: t, bar: 2 }
+    return { origin: stepTime(this.origin, this.runStart, t), transport: t, bar: countIn }
   }
   /** The right controller's A while standing on the stage: the kick, which no hand can reach. */
   kick() { if (this.inside && !this.lead && !this.rig.busy) this.pad('kick', 'head', 0.9) }

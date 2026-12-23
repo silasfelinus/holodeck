@@ -329,8 +329,8 @@ export class BandFall {
   }
 
   /** The score panel; `count` is the beats left before the first note, and `best` marks the end. */
-  draw(run: RigRun, title: string, count: number, best: number | null) {
-    const key = JSON.stringify([title, count, run.score, run.combo, run.last?.judgement, run.last?.at, best])
+  draw(run: RigRun, title: string, count: number, best: number | null, training: 0 | { round: number; heard: boolean } = 0) {
+    const key = JSON.stringify([title, count, training, run.score, run.combo, run.last?.judgement, run.last?.at, best])
     if (key === this.drawn) return
     this.drawn = key
     const ctx = this.texture.getContext() as CanvasRenderingContext2D, { width: W, height: H } = PANEL_PX
@@ -347,7 +347,14 @@ export class BandFall {
     } else {
       write(title, 28, 38, '26px sans-serif', '#b9c6e6', 'left')
       if (count > 0) write(String(count), W / 2, 146, 'bold 130px sans-serif', '#ffffff')
-      else {
+      else if (training) {
+        const { last } = run, late = last?.late
+        // Nothing heard is not a mistake here: the real instrument may not be connected.
+        const word = !training.heard || !last ? 'Follow along' : last.heard ? 'Sounds like ' + last.heard : late === undefined ? 'Missed one' : Math.abs(late) <= 0.035 ? 'On the beat' : late > 0 ? 'A little late' : 'A little early'
+        write(word, W / 2, 126, 'bold 66px sans-serif', word === 'On the beat' ? '#7df0b0' : word === 'Follow along' ? '#ffffff' : '#ffd43b')
+        write('Training · round ' + training.round, 28, 206, 'bold 32px sans-serif', '#7fd1ff', 'left')
+        if (run.combo > 1) write(run.combo + ' in a row', W - 28, 206, 'bold 32px sans-serif', '#7fd1ff', 'right')
+      } else {
         write(run.score.toLocaleString('en-US'), 28, 118, 'bold 78px sans-serif', '#ffffff', 'left')
         const times = multiplier(run.combo)
         write('×' + times, W - 28, 112, 'bold 84px sans-serif', times > 1 ? '#ffd43b' : '#56648c', 'right')

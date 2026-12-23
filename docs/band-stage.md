@@ -91,10 +91,13 @@ is drawn.
 - **Play along** on an instrument's board (`bandPlayAlong.ts`,
   `bandFall.ts`): the song's own drum pattern, or a tune in its key, falls onto
   the pads and keys themselves, or its chords come in as strums, while the rest of the band plays. Three levels,
-  three speeds, two bars counted in, and the points, timing windows and combos
+  three speeds, two bars counted in (four for Training with nothing connected), and the points, timing windows and combos
   of every Kind Band game (`packages/band/rig-trainer.ts`). Controllers, fingers
   on the keys and the real instruments all score. An extra tap on a drum is
   free; a wrong key breaks the combo.
+  **Training** goes round until it is stopped, with no points: it can be
+  followed on the real instrument with no cable, and once that is connected it
+  says whether each hit was early, late or on the beat. **Score** plays it once.
 - **The real instruments** (`packages/band/gear.ts`): a Roland TD-17's factory
   notes and an 88-key keyboard, read with the browser's Web MIDI. Plugged into
   the device that shows the stage, *Listen to it* on the board asks the browser
