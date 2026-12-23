@@ -6,7 +6,7 @@
 // is invisible, and what stands in a room too far away to be seen from here.
 import type { AbstractMesh, Scene } from '@babylonjs/core'
 
-/** Metres to an object's nearest side. No room of the Holodeck can be seen across this: the gallery is 200 from the hub, and nothing in it reaches this far. */
+/** Metres to an object's nearest side. No room of the Holodeck can be seen across this: the gallery is 200 from the hub, and nothing in it reaches this far. What can be seen from further, like the Superfamous city's own streets, says so in `metadata.seenFrom`. */
 export const FAR = 150
 /** What is left out for being far or invisible is looked at again after this many frames, a few each frame. */
 const ROUNDS = 40
@@ -64,7 +64,7 @@ export class DrawList {
     this.#known.add(mesh)
     // Where it is now: nobody else works that out while it is left out.
     mesh.computeWorldMatrix()
-    const far = !mesh.infiniteDistance && !mesh.alwaysSelectAsActiveMesh && distance(mesh, at) > FAR
+    const far = !mesh.infiniteDistance && !mesh.alwaysSelectAsActiveMesh && distance(mesh, at) > ((mesh.metadata as { seenFrom?: number } | null)?.seenFrom ?? FAR)
     if (far) this.#far.add(mesh); else this.#far.delete(mesh)
     // What people bump into, or what reacts to being touched, is kept up to date every frame.
     if (far || (!seen(mesh) && !mesh.checkCollisions && !mesh.actionManager)) this.#resting.add(mesh); else this.#resting.delete(mesh)

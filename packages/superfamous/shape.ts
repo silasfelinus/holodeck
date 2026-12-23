@@ -1,0 +1,183 @@
+// Turns the city's parts into triangles with their light already on them, so
+// the headset draws the whole place without one live lamp. Pure numbers: the
+// client copies them into meshes. tools/superfamous-city/ makes a finer set in
+// Blender from the same parts; this is what stands without it.
+import { CITY, LOOKS } from './plan.ts'
+import type { CityPlan, Lamp, Look, Part, Vec3 } from './plan.ts'
+
+/** Positions, light times paint (0 to 1), and per point: metres along and up its wall, its look and its seed. */
+export type Cast = { name: string; positions: number[]; colors: number[]; faces: number[]; indices: number[] }
+
+export function hex(color: string): Vec3 {
+  const n = parseInt(color.slice(1), 16)
+  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]
+}
+const clamp = (v: number, a = 0, b = 1) => v < a ? a : v > b ? b : v
+const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
+
+/** Dusk: a violet sky, the last gold sun low in the west, and the screens' colours running down the walls. */
+const SKY: Vec3 = [0.66, 0.56, 0.9], FLOOR: Vec3 = [0.5, 0.34, 0.5], SUN: Vec3 = [1.05, 0.56, 0.26], TO_SUN: Vec3 = [-0.86, 0.26, 0.44]
+type Source = { at: Vec3; tone: Vec3; reach: number; face?: [number, number] }
+export class Dusk {
+  private readonly cells = new Map<number, Source[]>()
+  constructor(plan: Pick<CityPlan, 'lamps' | 'screens'>) {
+    const put = (source: Source) => {
+      const r = source.reach
+      for (let i = Math.floor((source.at[0] - r) / 16); i <= Math.floor((source.at[0] + r) / 16); i++) for (let k = Math.floor((source.at[2] - r) / 16); k <= Math.floor((source.at[2] + r) / 16); k++) {
+        const key = i * 4096 + k, list = this.cells.get(key)
+        if (list) list.push(source); else this.cells.set(key, [source])
+      }
+    }
+    for (const { at, color, power } of plan.lamps as Lamp[]) { const [r, g, b] = hex(color), p = power * 0.19; put({ at, tone: [r * p, g * p, b * p], reach: 4 + Math.sqrt(power) * 2.4 }) }
+    const tones: Vec3[] = [[1, 0.35, 0.72], [0.36, 0.72, 1], [1, 0.74, 0.3], [0.66, 0.4, 1], [0.34, 1, 0.7]]
+    plan.screens.forEach((screen, i) => {
+      const area = screen.width * screen.height, t = tones[i * 2 % tones.length]!, p = area * 0.17
+      put({ at: screen.at, tone: [t[0] * p, t[1] * p, t[2] * p], reach: 8 + Math.sqrt(area) * 1.9, face: [Math.sin(screen.yaw), Math.cos(screen.yaw)] })
+    })
+  }
+  /** Light arriving at a point that faces this way. */
+  at(x: number, y: number, z: number, nx: number, ny: number, nz: number): Vec3 {
+    const up = ny * 0.5 + 0.5, open = 0.5 + 0.5 * smooth(-4, 34, y), high = smooth(4, 42, y)
+    const sun = Math.max(0, nx * TO_SUN[0] + ny * TO_SUN[1] + nz * TO_SUN[2]) * high
+    const light: Vec3 = [0, 1, 2].map(c => (FLOOR[c]! * (1 - up) + SKY[c]! * up) * open * 0.62 + SUN[c]! * sun) as Vec3
+    for (const s of this.cells.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16)) ?? []) {
+      const dx = s.at[0] - x, dy = s.at[1] - y, dz = s.at[2] - z, d2 = dx * dx + dy * dy + dz * dz
+      if (d2 > s.reach * s.reach) continue
+      const d = Math.sqrt(d2) + 1e-4, toward = (dx * nx + dy * ny + dz * nz) / d
+      let k = clamp(toward * 0.8 + 0.2)
+      if (s.face) k *= clamp(-(dx * s.face[0] + dz * s.face[1]) / d + 0.12)
+      if (!k) continue
+      const fall = 1 - d / s.reach
+      k *= fall * fall / (d2 * 0.55 + 2.4)
+      light[0] += s.tone[0] * k; light[1] += s.tone[1] * k; light[2] += s.tone[2] * k
+    }
+    return light
+  }
+}
+
+type Turn = (x: number, y: number, z: number) => Vec3
+/** Turns about a piece's own middle: roll, then tip, then yaw. */
+export function turner(part: Pick<Part, 'yaw' | 'tip' | 'roll'>): Turn {
+  const { yaw = 0, tip = 0, roll = 0 } = part, cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tip), st = Math.sin(tip), cr = Math.cos(roll), sr = Math.sin(roll)
+  return (x, y, z) => {
+    const ax = x * cr - y * sr, ay = x * sr + y * cr
+    const by = ay * ct - z * st, bz = ay * st + z * ct
+    return [ax * cy + bz * sy, by, -ax * sy + bz * cy]
+  }
+}
+
+class Pile {
+  readonly cast: Cast
+  private readonly dusk: Dusk
+  constructor(name: string, dusk: Dusk) { this.cast = { name, positions: [], colors: [], faces: [], indices: [] }; this.dusk = dusk }
+
+  private point(p: Vec3, n: Vec3, paint: Vec3, look: Look, u: number, v: number, seed: number) {
+    const { positions, colors, faces } = this.cast
+    positions.push(p[0], p[1], p[2])
+    if (look === 'glow') colors.push(paint[0], paint[1], paint[2], 1)
+    else { const l = this.dusk.at(p[0], p[1], p[2], n[0], n[1], n[2]); colors.push(clamp(paint[0] * l[0]), clamp(paint[1] * l[1]), clamp(paint[2] * l[2]), 1) }
+    faces.push(u, v, LOOKS.indexOf(look), seed)
+    return positions.length / 3 - 1
+  }
+  /** A sheet of points, `across` by `up`, seen from the side where across runs to the right. */
+  sheet(across: number, up: number, at: (i: number, k: number) => { p: Vec3; n: Vec3; u: number; v: number }, paint: Vec3, look: Look, seed: number) {
+    const rows: number[][] = []
+    for (let k = 0; k <= up; k++) { const row: number[] = []; for (let i = 0; i <= across; i++) { const { p, n, u, v } = at(i / across, k / up); row.push(this.point(p, n, paint, look, u, v, seed)) } rows.push(row) }
+    for (let k = 0; k < up; k++) for (let i = 0; i < across; i++) { const a = rows[k]![i]!, b = rows[k]![i + 1]!, c = rows[k + 1]![i + 1]!, d = rows[k + 1]![i]!; this.cast.indices.push(a, b, c, a, c, d) }
+  }
+  add(part: Part) {
+    const { shape, at, size: [w, h, d], color, look, seed = 0 } = part, paint = hex(color), turn = turner(part)
+    const cx = at[0], cy = at[1] + h / 2, cz = at[2]
+    const put = (x: number, y: number, z: number): Vec3 => { const t = turn(x, y, z); return [cx + t[0], cy + t[1], cz + t[2]] }
+    const flat = part.yaw || part.tip || part.roll ? turn : (x: number, y: number, z: number): Vec3 => [x, y, z]
+    if (shape === 'box') {
+      // Each side: the way it faces, and which way is right for someone looking at it.
+      const sides: [Vec3, Vec3, Vec3, number, number, number][] = [
+        [[0, 0, 1], [-1, 0, 0], [0, 1, 0], w, h, d], [[0, 0, -1], [1, 0, 0], [0, 1, 0], w, h, d],
+        [[1, 0, 0], [0, 0, 1], [0, 1, 0], d, h, w], [[-1, 0, 0], [0, 0, -1], [0, 1, 0], d, h, w],
+        [[0, 1, 0], [1, 0, 0], [0, 0, 1], w, d, h],
+      ]
+      if (at[1] > 1.6 || part.tip || part.roll) sides.push([[0, -1, 0], [1, 0, 0], [0, 0, -1], w, d, h])
+      sides.forEach(([n, r, u, across, up, deep], i) => {
+        const tall = i < 4, cut = (long: number) => Math.min(6, Math.max(1, Math.round(long / 6.5)))
+        const normal = flat(...n), top = !tall && look !== 'glow' ? 'plain' : look
+        // Every wall starts its windows from its own middle, so corners match.
+        this.sheet(look === 'glow' ? 1 : cut(across), look === 'glow' ? 1 : cut(up), (a, b) => {
+          const s = (a - 0.5) * across, t = (b - 0.5) * up
+          return { p: put(n[0] * deep / 2 + r[0] * s + u[0] * t, n[1] * deep / 2 + r[1] * s + u[1] * t, n[2] * deep / 2 + r[2] * s + u[2] * t), n: normal, u: s + across / 2, v: t + up / 2 }
+        }, paint, top, seed + i)
+      })
+    } else if (shape === 'tube' || shape === 'cone') {
+      const top = part.top ?? 1, wide = Math.max(w, d), around = shape === 'cone' && w !== d ? 4 : wide < 0.6 ? 5 : wide < 3 ? 8 : wide < 8 ? 12 : 20, slope = (1 - top) * wide / 2 / h
+      // A cone that is not round is a cat's ear: four flat sides.
+      const start = around === 4 ? Math.PI / 4 : 0, stretch = around === 4 ? Math.SQRT2 : 1, rows = h > 9 && top > 0 ? 3 : 1
+      const ring = (a: number, r: number): [number, number] => [Math.sin(start - a * Math.PI * 2) * w / 2 * r * stretch, Math.cos(start - a * Math.PI * 2) * d / 2 * r * stretch]
+      const facing = (a: number): Vec3 => { const x = Math.sin(start - a * Math.PI * 2), z = Math.cos(start - a * Math.PI * 2), l = Math.hypot(1, slope); return flat(x / l, slope / l, z / l) }
+      const wall = (from: number, to: number, cuts: number) => this.sheet(cuts, rows, (a, b) => {
+        const t = from + (to - from) * a, [x, z] = ring(t, 1 + (top - 1) * b)
+        return { p: put(x, (b - 0.5) * h, z), n: facing(cuts === 1 ? (from + to) / 2 : t), u: t * Math.PI * wide, v: b * h }
+      }, paint, look, seed)
+      if (around === 4) for (let i = 0; i < 4; i++) wall(i / 4, (i + 1) / 4, 1); else wall(0, 1, around)
+      const lid = (y: number, r: number, n: Vec3, turnBack: boolean) => {
+        const normal = flat(...n), base = this.cast.positions.length / 3, plain = look === 'glow' ? 'glow' : 'plain'
+        this.point(put(0, y, 0), normal, paint, plain, 0, 0, seed)
+        for (let i = 0; i <= around; i++) { const [x, z] = ring(i / around, r); this.point(put(x, y, z), normal, paint, plain, 0, 0, seed) }
+        for (let i = 0; i < around; i++) this.cast.indices.push(base, base + 1 + (turnBack ? i + 1 : i), base + 1 + (turnBack ? i : i + 1))
+      }
+      if (top > 0.02 && wide > 0.25) lid(h / 2, top, [0, 1, 0], true)
+      if ((at[1] > 1.6 || part.tip || part.roll) && wide > 0.4) lid(-h / 2, 1, [0, -1, 0], false)
+    } else if (shape === 'ball') {
+      const big = Math.max(w, h, d), around = big < 1.2 ? 7 : big < 4 ? 9 : big < 30 ? 18 : 22, up = Math.max(4, Math.round(around * 0.55))
+      this.sheet(around, up, (a, b) => {
+        const t = -a * Math.PI * 2, e = (b - 0.5) * Math.PI, x = Math.sin(t) * Math.cos(e), y = Math.sin(e), z = Math.cos(t) * Math.cos(e)
+        const l = Math.hypot(x / w, y / h, z / d) || 1
+        return { p: put(x * w / 2, y * h / 2, z * d / 2), n: flat(x / w / l, y / h / l, z / d / l), u: a * big * 3, v: b * h }
+      }, paint, look, seed)
+    } else if (shape === 'wedge') {
+      const l = Math.hypot(h, w / 2)
+      for (const s of [-1, 1]) {
+        const n = flat(s * h / l, w / 2 / l, 0)
+        this.sheet(Math.max(1, Math.min(6, Math.round(d / 7))), 1, (a, b) => ({ p: put(s * w / 2 * (1 - b), (b - 0.5) * h, s * (a - 0.5) * d), n, u: a * d, v: b * l }), paint, look, seed)
+        const end = flat(0, 0, s)
+        this.sheet(1, 1, (a, b) => ({ p: put(-s * (a - 0.5) * w * (1 - b), (b - 0.5) * h, s * d / 2), n: end, u: a * w, v: b * h }), paint, 'plain', seed)
+      }
+    } else {
+      // A ring: `w` across its middle line, `h` thick.
+      const around = w > 6 ? 28 : 14, tube = h > 1 ? 10 : 5
+      this.sheet(around, tube, (a, b) => {
+        const t = -a * Math.PI * 2, e = b * Math.PI * 2, r = w / 2 + Math.cos(e) * h / 2
+        return { p: put(Math.sin(t) * r, Math.sin(e) * h / 2, Math.cos(t) * r), n: flat(Math.sin(t) * Math.cos(e), Math.sin(e), Math.cos(t) * Math.cos(e)), u: a * w * 3, v: b * h * 3 }
+      }, paint, look, seed)
+    }
+  }
+}
+
+/** Which of the nine squares of the city a part stands in; what is outside it is all one far piece. */
+export function squareOf([x, , z]: Vec3): string {
+  if (Math.max(Math.abs(x), Math.abs(z)) > CITY.half + 4) return 'far'
+  const third = (v: number) => v < -41 ? 0 : v > 41 ? 2 : 1
+  return 'square-' + third(x) + third(z)
+}
+/** The city as ten meshes' worth of triangles. Each step makes one, so no frame has to wait for them all. */
+export function* castCity(plan: CityPlan): Generator<Cast> {
+  const dusk = new Dusk(plan), groups = new Map<string, Part[]>()
+  for (const part of plan.parts) { const key = squareOf(part.at); groups.set(key, [...groups.get(key) ?? [], part]) }
+  for (const [name, parts] of [...groups].sort()) {
+    const pile = new Pile(name, dusk)
+    for (const part of parts) pile.add(part)
+    yield pile.cast
+  }
+}
+/** The ground's own light, on a grid `cells` wide over `size` metres. */
+export function castGround(plan: CityPlan, size: number, cells: number): Cast {
+  const pile = new Pile('ground', new Dusk(plan))
+  pile.sheet(cells, cells, (a, b) => { const x = (a - 0.5) * size, z = (b - 0.5) * size; return { p: [x, 0, z], n: [0, 1, 0], u: a, v: b } }, [1, 1, 1], 'plain', 0)
+  return pile.cast
+}
+/** Things that move carry an even evening light with them. */
+export function castThing(name: string, parts: readonly Part[]): Cast {
+  const even = { at: (_x: number, _y: number, _z: number, nx: number, ny: number): Vec3 => { const k = 0.66 + 0.3 * ny; return [k + 0.2 * Math.max(0, -nx), k + 0.06 * Math.max(0, -nx), k * 1.08] } } as unknown as Dusk
+  const pile = new Pile(name, even)
+  for (const part of parts) pile.add(part)
+  return pile.cast
+}
