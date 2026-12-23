@@ -24,6 +24,11 @@ export async function hangTheArt(page, shots) {
   await page.route('**/media/libraries/photos/items?*', route => { const url = new URL(route.request().url()); url.searchParams.delete('folderId'); url.searchParams.delete('recursive'); return route.continue({ url: url.toString() }) })
   // The page's open drawers lie over the lower part of the picture, where the deck has its last row.
   await page.evaluate(() => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = false })
+  // The share of the crossing's view that is billboards is measured below, and a low wide picture has more of the
+  // empty sides in it: a taller window gives the picture back the shape the measure was made for.
+  const { width } = page.viewportSize()
+  await page.setViewportSize({ width, height: 960 })
+  await page.waitForFunction(() => { const canvas = document.querySelector('#world'); return canvas.clientHeight > 440 && Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < 0.02 }, undefined, { timeout: 10000 })
   await page.locator('#city-enter').click()
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built' && document.querySelector('#world').dataset.superfamousAt)
   const world = page.locator('#world')
