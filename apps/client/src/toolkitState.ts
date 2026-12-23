@@ -99,15 +99,6 @@ export function fitTurn(action: unknown): { axis: FitAxis; degrees: FitStep } | 
 export function isFitTabletAction(action: unknown): action is FitTabletAction {
   return action === 'fit-hands' || action === 'fit-tablet' || action === 'fit-reset' || action === 'walk-stick' || action === 'walk-speed' || action === 'hand-size' || !!fitTurn(action)
 }
-// Left Touch / Touch Plus (Quest 2 and 3) X and Y, xr-standard buttons 4 and 5:
-// play/pause and next for private media. Right B stays hold-to-talk.
-export type QuickMediaAction = 'toggle' | 'next'
-export function quickMediaPresses(before: readonly boolean[], now: readonly boolean[]): QuickMediaAction[] {
-  const out: QuickMediaAction[] = []
-  if (now[0] && !before[0]) out.push('toggle')
-  if (now[1] && !before[1]) out.push('next')
-  return out
-}
 /** Tab bar: four tabs across the 768 px texture. */
 export const TABLET_TABS = [['library-player', 'Menu'], ['library', 'Library'], ['comfort', 'Comfort'], ['looks', 'Looks']] as const
 export const TAB_X = (index: number) => 32 + index * 180
@@ -364,7 +355,6 @@ export function isToolId(value: unknown): value is ToolId {
 export class Toolkit {
   equipped: ToolId | null = null
   preferredTool: ToolId = 'tablet'
-  grip() { this.toggle(this.preferredTool) }
   hand: Hand = 'left'
   snapAngle: SnapAngle = 30
   tabletSize: TabletSize = 'regular'

@@ -41,7 +41,7 @@ except true flight, and a hero carries one power in each slot:
 | Telekinesis | Hold it on a taxi, a drone or a foe, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
 | Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 
-**Big power**, with Y on the left controller (keys 0, minus and equals choose, B
+**Big power**, with X held on the left controller (keys 0, minus and equals choose, B
 uses it), for 35 seconds, and then both triggers do it:
 
 | | In the headset | On the page | Its game |
@@ -58,13 +58,13 @@ leaves the charge alone.
 Which power is in which slot, and which hand uses a slot, are the two tables in
 `packages/superfamous/slots.ts`: a slot is added or split there.
 
-**X on the left controller** (P on the page) opens the deck: every slot, the
+**A tap of X on the left controller** (P on the page) opens the deck: every slot, the
 fourteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
 keeps the big power charged. X also calls off a game, except in a fight, which waits while
-you choose another power. In the city a grip never
-brings the tablet; the tile on the deck does, and X and Y no longer play or skip
-media. R on the page starts Rush Hour. The five best scores of each game are kept
+you choose another power. B or Y brings the
+tablet here as everywhere, and so does its tile on the deck; X no longer plays or
+skips media. R on the page starts Rush Hour. The five best scores of each game are kept
 on the device with three letters each, arcade style.
 
 ## Places to fight

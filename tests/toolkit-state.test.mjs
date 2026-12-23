@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Toolkit, MENU, TABLET_TABS, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction, quickMediaPresses } from '../apps/client/src/toolkitState.ts'
+import { Toolkit, MENU, TABLET_TABS, TAB_X, TOOLS, tabletActionAt, editMediaSearch, isMediaSearchAction, TABLET_SCALE, GRIP_PLACEMENTS, pulseToolkitFeedback, isToolId, isTabletReturn, isLibraryTabletAction } from '../apps/client/src/toolkitState.ts'
 import { LOOKS, isLookId } from '../apps/client/src/visualLooks.ts'
 import { EquipmentPaletteChoice } from '../apps/client/src/equipmentPalette.ts'
 import { nexusStyleKits } from '../packages/scene-protocol/style-kit.ts'
@@ -114,16 +114,16 @@ test('haptic feedback never pulses without opt-in and tolerates missing or faile
 })
 
 
-test('grip opens the Menu first, stows the only panel, and clears its holder on hand change', () => {
+test('the tablet opens on the Menu, stows, and clears its holder on hand change', () => {
   const state = new Toolkit()
   assert.equal(state.page, 'library-player')
   assert.equal(isToolId('clipboard'), false)
   assert.equal(isToolId('__proto__'), false)
-  state.grip()
+  state.equip(state.preferredTool)
   assert.equal(state.equipped, 'tablet')
-  state.grip()
+  state.stow()
   assert.equal(state.equipped, null)
-  state.grip()
+  state.equip(state.preferredTool)
   assert.equal(state.equipped, 'tablet')
   state.setHand('right')
   assert.equal(state.equipped, null)
@@ -223,11 +223,4 @@ test('the Menu page: mature switch, the player, and only what suits what is play
 test('3D and 360 degree video page leads back to the menu', () => {
   for (const [x, y, action] of [[100, 230, 'stereo-prev'], [500, 230, 'stereo-next'], [100, 310, 'stereo-swap'],
     [500, 310, 'stereo-recenter'], [400, 390, 'stereo-auto'], [400, 450, 'library-player']]) assert.equal(tabletActionAt('media-3d', x, y), action)
-})
-
-test('left X and Y act once per press', () => {
-  assert.deepEqual(quickMediaPresses([false, false], [true, false]), ['toggle'])
-  assert.deepEqual(quickMediaPresses([true, false], [true, false]), [], 'holding does not repeat')
-  assert.deepEqual(quickMediaPresses([true, false], [false, true]), ['next'])
-  assert.deepEqual(quickMediaPresses([false, false], [true, true]), ['toggle', 'next'])
 })

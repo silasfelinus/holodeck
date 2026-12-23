@@ -12,12 +12,12 @@ export function helpLines(status: HelpStatus): { text: string; tone: 'title' | '
   const stick = walk === 'left' ? 'Right stick' : walk === 'right' ? 'Left stick' : 'Thumbstick'
   const lines: { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }[] = [
     { text: 'HOLODECK CONTROLS', tone: 'title' },
-    { text: 'Left grip: hold up the tablet · other grip near it: pass', tone: 'body' },
-    { text: 'Grip a comic: pull a page by its edge, or carry it by the middle', tone: 'body' },
+    { text: 'B or Y: open or close the tablet in that hand · hold it: talk', tone: 'body' },
+    { text: 'Grip: take the tablet across, turn a comic by its edge or carry it', tone: 'body' },
     { text: 'Trigger: press buttons (Library, Media, Looks > Station)', tone: 'body' },
     { text: (walk ? (walk === 'left' ? 'Left' : 'Right') + ' stick: walk · ' : '') + stick + ' forward: aim, let go to teleport', tone: 'body' },
     { text: stick + ' left or right: turn · Tablet > Comfort > Fit and walking', tone: 'body' },
-    { text: 'Left X: play or pause · Left Y: next · Right B: hold to talk', tone: 'body' },
+    { text: 'Left X: play or pause · twice: next one', tone: 'body' },
     // Photosensitivity note (t-105); kept small so the card still fits its 600 px texture.
     { text: 'Skies move and can pulse with sound · Tablet > Looks > Sky turns them down or off', tone: 'dim' },
     { text: 'Click the left thumbstick to show or hide this card', tone: 'dim' },

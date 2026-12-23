@@ -969,6 +969,17 @@ try {
     })()
   ` })
   const xrPage = await xrContext.newPage()
+  // Presses a controller button for one headset frame, however slow frames are here, and lets the page answer.
+  const xrTap = (hand, button) => xrPage.evaluate(async ([hand, button]) => {
+    const controller = window.__holodeckTestDevice.controllers[hand], session = window.__holodeckTestSession
+    const frame = () => new Promise(resolve => session.requestAnimationFrame(resolve))
+    controller.updateButtonValue(button, 1)
+    await frame()
+    controller.updateButtonValue(button, 0)
+    for (let i = 0; i < 3; i++) await frame()
+    const { xrTool, xrTabletHolder } = document.querySelector('#world').dataset
+    return xrTool === 'tablet' ? xrTabletHolder : xrTool
+  }, [hand, button])
   await watchRoomStatus(xrPage, 'quest')
   const xrErrors = []
   xrPage.on('pageerror', error => xrErrors.push(error.message))
@@ -988,9 +999,9 @@ try {
     !!document.querySelector('#cube-panel')?.dataset.target)
   await xrPage.evaluate(async () => {
     const controller = window.__holodeckTestDevice.controllers.right
-    controller.updateButtonValue('squeeze', 1)
+    controller.updateButtonValue('a-button', 1)
     await new Promise(resolve => setTimeout(resolve, 250))
-    controller.updateButtonValue('squeeze', 0)
+    controller.updateButtonValue('a-button', 0)
   })
   await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.phase === 'running')
   await xrPage.evaluate(async () => {
@@ -1929,19 +1940,19 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
   assert.equal(await xrPage.evaluate(() => window.__holodeckMicLabels.length), 0,
     'A stowed tablet draws no mute popup')
-  await xrPage.evaluate(async () => {
-    const left = window.__holodeckTestDevice.controllers.left
-    left.updateButtonValue('squeeze', 1)
-    await new Promise(resolve => setTimeout(resolve, 100))
-    left.updateButtonValue('squeeze', 0)
-  })
-  await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold right B to talk'))
-  await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
-  await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
-  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'live')
-  await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 0))
-  await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'false')
-  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
+  // Voice is joined, so a tap is the tablet and never the microphone, and a hold is the microphone and never the tablet.
+  assert.equal(await xrTap('left', 'y-button'), 'left')
+  await xrPage.waitForFunction(() => window.__holodeckMicLabels.includes('Mic muted · Hold B or Y to talk'))
+  assert.equal(await xrPage.locator('#voice-panel').getAttribute('data-talking'), 'false', 'a tap does not talk')
+  for (const [hand, button] of [['left', 'y-button'], ['right', 'b-button']]) {
+    await xrPage.evaluate(([hand, button]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, 1), [hand, button])
+    await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
+    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'live')
+    await xrPage.evaluate(([hand, button]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, 0), [hand, button])
+    await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'false')
+    await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrMic === 'muted')
+    assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-holder'), 'left', 'a hold leaves the tablet where it is')
+  }
   await xrPage.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('b-button', 1))
   await xrPage.waitForFunction(() => document.querySelector('#voice-panel')?.dataset.talking === 'true')
   await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2084,10 +2095,10 @@ try {
       const controller = window.__holodeckTestDevice.controllers.left
       // Edge-on grip under a tilted wrist; the display needs to remain readable.
       controller.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2)
-      controller.updateButtonValue('squeeze', 1)
-      await new Promise(resolve => setTimeout(resolve, 100))
-      controller.updateButtonValue('squeeze', 0)
     })
+    // Owner direction 2026-12-23: a grip is no switch, B and Y are.
+    assert.equal(await xrTap('left', 'squeeze'), 'none', 'a grip does not open the tablet')
+    assert.equal(await xrTap('left', 'y-button'), 'left')
     await xrPage.waitForFunction(tool => document.querySelector('#world')?.dataset.xrTool === tool, 'tablet')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-tablet-page'), 'library-player')
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-equipment-shell'), '#79563e')
@@ -2102,12 +2113,10 @@ try {
     await xrPage.locator('#tool-grip-placement').evaluate(button => button.click())
     assert.equal(await xrPage.locator('#world').getAttribute('data-xr-grip-offset'), '0,0.115,0.13')
     if (cycle === 0) {
-      await xrPage.evaluate(async () => {
-        const controller = window.__holodeckTestDevice.controllers.left
-        controller.updateButtonValue('squeeze', 1)
-        await new Promise(resolve => setTimeout(resolve, 100))
-        controller.updateButtonValue('squeeze', 0)
-      })
+      assert.equal(await xrTap('left', 'squeeze'), 'left', 'a grip does not put it away')
+      assert.equal(await xrTap('right', 'b-button'), 'right', 'B brings it to the right hand')
+      assert.equal(await xrTap('left', 'y-button'), 'left', 'Y brings it back')
+      assert.equal(await xrTap('left', 'y-button'), 'none', 'Y again puts it away')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
     }
     if (cycle === 1) {
@@ -2128,14 +2137,8 @@ try {
       await pass(true)
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletHolder === 'right')
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTabletFacing === 'viewer')
-      await xrPage.evaluate(async () => {
-        const right = window.__holodeckTestDevice.controllers.right
-        right.updateButtonValue('squeeze', 1)
-        await new Promise(resolve => setTimeout(resolve, 100))
-        right.updateButtonValue('squeeze', 0)
-      })
-      await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.xrTool === 'none')
-      console.log('PASS tablet faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
+      assert.equal(await xrTap('right', 'b-button'), 'none')
+      console.log('PASS tablet opens with B or Y in either hand, never by a grip, faces the viewer, rejects distant grabs, passes to the other hand, and stows from the new hand')
     }
     assert.equal(await xrPage.locator('#reset').isDisabled(), true)
     try {

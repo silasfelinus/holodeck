@@ -1127,7 +1127,7 @@ export class MediaBrowser {
     else this.transport(action)
   }
 
-  /** Controller shortcuts for whatever is playing privately (X: play/pause, Y: next). */
+  /** Controller shortcuts for whatever is playing privately (X: play/pause, twice for next). */
   quickAction(action: 'toggle' | 'next') {
     if (!this.panel.privateNow()) return false
     this.transport(action)
