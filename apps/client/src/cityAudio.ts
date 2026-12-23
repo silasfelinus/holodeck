@@ -53,6 +53,23 @@ export class CityAudio {
     gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(volume, t + 0.012); gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds)
     tone.connect(gain).connect(this.out); tone.start(t); tone.stop(t + seconds)
   }
+  private burn?: { gain: GainNode; filter: BiquadFilterNode }
+  private burning = 0
+  /** How many hands are firing the jetpack. */
+  jet(hands: number) {
+    if (hands === this.burning) return
+    this.burning = hands
+    const c = this.ready()
+    if (!c || !this.noise || !this.out) return
+    if (!this.burn) {
+      const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain()
+      source.buffer = this.noise; source.loop = true; filter.type = 'lowpass'; filter.frequency.value = 420; gain.gain.value = 0
+      source.connect(filter).connect(gain).connect(this.out); source.start()
+      this.burn = { gain, filter }
+    }
+    this.burn.gain.gain.setTargetAtTime(hands ? 0.2 + hands * 0.12 : 0, c.currentTime, 0.05); this.burn.filter.frequency.setTargetAtTime(380 + hands * 240, c.currentTime, 0.08)
+  }
+  line() { this.hiss(0.22, 7000, 1200, 0.26); this.note(1400, 0, 0.16, 0.08, 'triangle', 0.35) }
   cast(size: number) { this.hiss(0.32, 2600, 300, 0.2 + 0.2 * size); this.note(190, 0, 0.25, 0.12, 'triangle', 0.4) }
   thump(size: number, metres: number) { const v = 0.55 * size / (1 + metres * 0.06); this.hiss(0.5, 900, 70, v); this.note(92, 0, 0.4, v * 0.8, 'sine', 0.4) }
   breath() { this.hiss(1.1, 6200, 1800, 0.22) }
@@ -62,6 +79,6 @@ export class CityAudio {
   chime(found: number) { const root = 523.25 * 2 ** (Math.min(found, 12) / 12); for (const [i, k] of [1, 1.25, 1.5, 2, 2.5].entries()) this.note(root * k, i * 0.075, 0.9, 0.16) }
   fanfare() { for (const [i, f] of [523, 659, 784, 1047, 784, 1047, 1319].entries()) this.note(f, i * 0.16, i === 6 ? 1.8 : 0.3, 0.16, 'triangle') }
   /** Someone left: the wind drops. */
-  quiet() { const c = this.context; if (!c) return; this.wind?.gain.gain.setTargetAtTime(0, c.currentTime, 0.1); this.hum?.gain.gain.setTargetAtTime(0, c.currentTime, 0.05) }
+  quiet() { const c = this.context; if (!c) return; this.wind?.gain.gain.setTargetAtTime(0, c.currentTime, 0.1); this.hum?.gain.gain.setTargetAtTime(0, c.currentTime, 0.05); this.burn?.gain.gain.setTargetAtTime(0, c.currentTime, 0.05); this.burning = 0 }
   dispose() { void this.context?.close().catch(() => {}); this.context = undefined }
 }

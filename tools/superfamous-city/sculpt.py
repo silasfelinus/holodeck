@@ -246,17 +246,17 @@ def yarn(p):
         spin = mathutils.Euler((tilt, 0, turn)).to_matrix()
         for k in range(count):
             h = (k - (count - 1) / 2) * r * 0.17; ring = math.sqrt(max(0.1, r * r * 1.0 - h * h))
-            m.tube([spin @ V((math.cos(a) * ring, math.sin(a) * ring, h)) for a in np.linspace(0, math.tau, 9)[:-1]], 0.36, p["color"] if (k + count) % 2 else shade(p["color"], 1.35), closed=True, sides=1, steps=3)
+            m.tube([spin @ V((math.cos(a) * ring, math.sin(a) * ring, h)) for a in np.linspace(0, math.tau, 9)[:-1]], 0.36, p["color"] if (k + count) % 2 else shade(p["color"], 1.35), closed=True, sides=0, steps=3)
     m.tube([(r * 0.7, -r * 0.6, -3.4), (r * 1.0, -r * 1.0, -9.6), (r * 1.35, -r * 1.35, -9.9), (r * 1.62, -r * 1.5, -11.0), (r * 1.66, -r * 1.56, -17.0), (r * 1.6, -r * 1.7, -21.5)], 0.3, p["color"], sides=1, steps=4)
     return m
 
 
 def tree(p):
     m, s = Model(), p["size"]
-    m.tube([(0, 0, 0), (0.06 * s, 0.03 * s, 0.9 * s), (0, 0, 1.8 * s)], [0.2 * s, 0.13 * s, 0.1 * s], "#7a5138", sides=1, steps=2)
+    m.tube([(0, 0, 0), (0.06 * s, 0.03 * s, 0.9 * s), (0, 0, 1.8 * s)], [0.2 * s, 0.13 * s, 0.1 * s], "#7a5138", sides=0, steps=1)
     roll = np.random.default_rng(int(abs(p["at"][0] * 97 + p["at"][2] * 13)) % 9999)
     lumps = [((0, 0, 2.45 * s), 1.02 * s)] + [((math.cos(a) * 0.72 * s, math.sin(a) * 0.72 * s, (2.2 + roll.uniform(-0.2, 0.55)) * s), roll.uniform(0.52, 0.74) * s) for a in np.arange(5) * math.tau / 5 + roll.uniform(0, 1)]
-    m.blob(lumps, p["color"], 0.34 * s, 190)
+    m.blob(lumps, p["color"], 0.34 * s, 170 if s > 1.2 else 96)
     return m
 
 
@@ -322,5 +322,6 @@ def models(places):
         for co, no, tri, color, glow in made.pieces:
             points.append(co @ turn.T + at); normals.append(no @ turn.T); paint.append(np.tile(hexed(color), (len(co), 1))); faces.append(tri + base); base += len(co)
             looks.append(np.tile((0, 0, 4 if glow else 0, 0), (len(co), 1)))
-        out.append((square(p["at"]), dict(p=np.concatenate(points), n=np.concatenate(normals), c=np.concatenate(paint), f=np.concatenate(looks).astype("f8"), i=np.concatenate(faces))))
+        # The cafe's furniture is a piece of its own: nobody sees a chair leg from a rooftop.
+        out.append(("cafe" if p["kind"] in ("chair", "table", "parasol") else square(p["at"]), dict(p=np.concatenate(points), n=np.concatenate(normals), c=np.concatenate(paint), f=np.concatenate(looks).astype("f8"), i=np.concatenate(faces))))
     return out

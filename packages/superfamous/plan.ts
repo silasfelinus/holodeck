@@ -39,11 +39,14 @@ export type CityPlan = {
   signs: ShopSign[]; blades: Blade[]; fronts: Front[]; screens: Screen[]; tickers: Ticker[]; lamps: Lamp[]
   orbs: Vec3[]
   shrines: Shrine[]; gates: Gate[]
+  /** The jetpack's course, ring after ring. */
+  rings: Vec3[]
   /** Where the critics sit, and the orb they keep people from. */
   critics: Vec3[]
 }
-export type Power = 'fire' | 'stone' | 'air' | 'ice'
-/** Where a power waits: `at` is the middle of what floats there. */
+/** Three spells and one way of flying. The last is hidden; the rest are everyone's from the start. */
+export type Power = 'fire' | 'stone' | 'ice' | 'soar'
+/** Where a hidden power waits: `at` is the middle of what floats there. */
 export type Shrine = { power: Power; at: Vec3 }
 /** Something in the way until the right power removes it: paper burns, flames are frozen out. `at` is the middle of its foot. */
 export type Gate = { id: string; kind: 'paper' | 'flames'; at: Vec3; size: Vec3; solid: Solid }
@@ -96,7 +99,7 @@ const TRIM: Record<Trade, string> = { cat: '#ff5fa2', hero: '#ffd23f', villain: 
 const GOLD = '#e8b858', STONE = '#efe2cc', DARK = '#2a2140', STEEL = '#8d8aa8'
 
 class Builder {
-  readonly plan: CityPlan = { parts: [], solids: [], sculpts: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [] }
+  readonly plan: CityPlan = { parts: [], solids: [], sculpts: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [], rings: [] }
   private readonly random = dice(20261222)
   private nextShop: Record<Trade, number> = { cat: 0, hero: 0, villain: 0, fame: 0 }
   private readonly shops = Object.fromEntries((['cat', 'hero', 'villain', 'fame'] as const).map(t => [t, SHOPS.map((s, i) => [s, i] as const).filter(([s]) => s.trade === t).map(([, i]) => i)])) as Record<Trade, number[]>
@@ -444,7 +447,6 @@ function coveredArcade(b: Builder, col: number, row: number) {
   b.lamp([x, 4.8, z], '#ffb0c8', 40)
   // Shut for a grand re-opening that needs somebody with a light.
   for (const s of [-1, 1]) b.gate(s < 0 ? 'arcade-west' : 'arcade-east', 'paper', [x + s * (long / 2 + 0.3), 0, z], [0.4, 5.7, 6.4])
-  b.shrine('stone', [x + 4, 1.35, z], '#d9b27a')
 }
 
 /** Cape Park: grass, blossom, a pond and a hero who never gets tired of posing. */
@@ -626,7 +628,7 @@ function criticsCircle(b: Builder, col: number, row: number) {
   b.part('box', [x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4], '#120626'); b.solid([x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4])
   b.ticker([x - long / 2 - 0.3, 5.85, z], WEST, 5.3, 1)
   for (let i = 0; i < 4; i++) { b.lamp([x - 8 + i * 5, 4.6, z], i % 2 ? '#ff9fd0' : '#7dffb0', 34); b.part('box', [x - 8 + i * 5, 5.9, z], [0.5, 0.2, 5.2], i % 2 ? '#ff9fd0' : '#7dffb0', 'glow') }
-  return [bx - 0.2, 1.5, z] as Vec3
+  return [bx - 1, 1.5, z] as Vec3
 }
 
 /** Where the twelve glowing balls are. Not for reading before playing. */
@@ -653,15 +655,16 @@ export function cityPlan(): CityPlan {
   doomTower(b, at.doom[0], at.doom[2]); doughnut(b, at.dough[0], at.dough[2]); theatre(b, at.ego[0], at.ego[2]); clockHouse(b, at.clock[0], at.clock[2])
   shieldHouse(b, at.shield[0], at.shield[2]); park(b, 1, 4); coveredArcade(b, 1, 2)
   const critics = criticsCircle(b, 5, 4)
-  // Fire is in the middle of the crossing, for whoever takes the first few steps. The rest are further, higher or hotter.
-  b.shrine('fire', [0, 1.35, 0], '#ff7a2b'); b.shrine('air', [at.dough[0], 10.1, at.dough[2] - 6.4], '#9ff3ff'); b.shrine('ice', [-23, 71.8, 23], '#7ab8ff')
+  // The hidden power is as high as this city goes.
+  b.shrine('soar', [-23, 71.8, 23], '#d9b3ff')
+  b.plan.rings.push([0, 11, 4], [0, 17, 32], [-20, 24, 41], [-41, 31, 18], [-41, 38, -10], [-41, 30, -41], [-18, 36, -41], [0, 46, -62], [22, 40, -41], [41, 31, -18], [41, 26, 14], [22, 34, 41], [0, 28, 41], [0, 18, 14], [0, 8, -14])
   const taken = new Set(['2,3', '3,3', '2,2', '3,2', '4,4', '1,1', '4,2', '0,3', '3,5', '1,4', '1,2', '5,4'])
   for (let col = 0; col < 6; col++) for (let row = 0; row < 6; row++) {
     if (taken.has(col + ',' + row)) continue
     // Heroes to the north-west, villains to the north-east, cats to the south-west, fame to the south-east.
     const trade: Trade = row >= 3 ? (col <= 2 ? 'hero' : 'villain') : col <= 2 ? 'cat' : 'fame'
     const outer = col === 0 || col === 5 || row === 0 || row === 5
-    b.block(col, row, b.rnd() < 0.2 ? 'cat' : trade, outer ? 22 : 34)
+    b.block(col, row, b.rnd() < 0.2 ? 'cat' : trade, outer ? 30 : 46)
   }
   monorail(b); streetThings(b); hillSign(b); hills(b)
   orbs(b, { ...at, critics })

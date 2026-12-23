@@ -7,7 +7,8 @@ import { Solids } from '../packages/superfamous/solids.ts'
 import { FLY, fistWish, glide, reachOf, reachesOut, stickWish, tunnel } from '../packages/superfamous/flight.ts'
 import { FIRE, FireField, Palm, airshipAt } from '../packages/superfamous/fire.ts'
 import { GRAB, HUNT_KEY, Hunt } from '../packages/superfamous/hunt.ts'
-import { BLOCK, BREATH, CRITICS, Critics, Feet, Kit, KIT_KEY, Quarry, atMouth, breathInto } from '../packages/superfamous/powers.ts'
+import { BLOCK, BREATH, CRITICS, Critics, Kit, KIT_KEY, Quarry, atMouth, breathInto } from '../packages/superfamous/powers.ts'
+import { Body } from '../packages/superfamous/moves.ts'
 import { castCity, castGround } from '../packages/superfamous/shape.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids)
@@ -140,6 +141,7 @@ test('fire: hold to light, throw or point to send, and it stops at the first thi
   assert.ok(Math.abs(airshipAt(12).at[1] - 84) < 2)
 })
 
+const still = { walk: [0, 0, 0] as Vec3, force: [0, 0, 0] as Vec3, ropes: [], look: [0, 0, 1] as Vec3, jump: false, drag: 0, most: 40 }
 /** Everywhere someone gets to on foot, with or without stone, with these gates still shut: standing places as [x, feet, z]. */
 function walked(shut: readonly string[], stone: boolean): Vec3[] {
   const here = new Solids([...plan.solids, ...plan.gates.filter(g => shut.includes(g.id)).map(g => g.solid)]), seen = new Set<number>(), found: Vec3[] = [], queue: Vec3[] = []
@@ -163,19 +165,14 @@ function walked(shut: readonly string[], stone: boolean): Vec3[] {
 }
 const grabs = (places: readonly Vec3[], at: Vec3, near = GRAB) => places.some(([x, h, z]) => Math.min(Math.hypot(x - at[0], h + 1.65 - at[1], z - at[2]), Math.hypot(x - at[0], h + 0.85 - at[1], z - at[2])) < near)
 
-test('the powers come one after another, and each opens what the ones before could not', () => {
-  const [fire, stone, air, ice] = (['fire', 'stone', 'air', 'ice'] as const).map(p => plan.shrines.find(s => s.power === p)!.at) as [Vec3, Vec3, Vec3, Vec3]
+test('some of the twelve are a walk away, some wait behind paper or need lifting to, and true flight is up where only heroes go', () => {
   const paper = plan.gates.filter(g => g.kind === 'paper').map(g => g.id), flames = plan.gates.filter(g => g.kind === 'flames').map(g => g.id)
-  const all = [...paper, ...flames], foot = walked(all, false), lit = walked(flames, false), lifted = walked(flames, true)
-  const TOUCH = 1.6, lane = plan.critics[0]!
-  assert.ok(grabs(foot, fire, TOUCH), 'fire is a walk away'); assert.ok(!solids.trace(eyes, fire), 'and in sight from the cafe')
-  assert.ok(!grabs(foot, stone, TOUCH) && grabs(lit, stone, TOUCH), 'stone waits behind paper')
-  assert.ok(!grabs(lit, air, TOUCH) && grabs(lifted, air, TOUCH), 'air waits where stone lifts to')
-  assert.ok(!grabs(lifted, ice, TOUCH), 'ice waits where only air goes')
-  // How many of the twelve each stage adds. The one behind the critics is walked to, past them.
+  const all = [...paper, ...flames], foot = walked(all, false), lit = walked(flames, false), lifted = walked(flames, true), lane = plan.critics[0]!
   const guarded = (o: Vec3) => Math.hypot(o[0] - lane[0], o[2] - lane[2]) < 4, count = (places: Vec3[], braves = false) => plan.orbs.filter(o => grabs(places, o) && (braves || !guarded(o))).length
   assert.deepEqual([count(foot), count(lit), count(lifted, true)], [2, 3, 6])
   assert.ok(count(foot, true) === 3, 'the critics have only their tomatoes to stop anybody')
+  const soar = plan.shrines.find(s => s.power === 'soar')!.at
+  assert.ok(!grabs(lifted, soar, 1.6) && soar[1] > 70 && solids.free([soar[0], soar[1] + 1, soar[2]], 0.6))
 })
 
 test('flames keep even a flyer out, and frozen or burnt gates are gone', () => {
@@ -191,14 +188,14 @@ test('flames keep even a flyer out, and frozen or burnt gates are gone', () => {
 })
 
 test('stone: a lifting hand raises the street, and whoever stands there goes up with it', () => {
-  const here = new Solids(plan.solids), quarry = new Quarry(here), feet = new Feet(), dough = plan.shrines.find(s => s.power === 'air')!.at
+  const here = new Solids(plan.solids), quarry = new Quarry(here), body = new Body(), dough: Vec3 = [-59, 10.1, -65.4]
   let at: Vec3 = [dough[0], 1.65, dough[2] - 4]
   const spot = quarry.aim([at[0], 1, at[2] + 0.4], [0, -0.98, 0.2], [at[0], 0, at[2]])!
   assert.deepEqual(spot, [at[0], at[2]], 'under your own feet')
   const block = quarry.raise(spot)!
-  for (let i = 0; i < 150; i++) { quarry.lift(block, i / 100); quarry.step(1 / 72); at = feet.move(here, at, [0, 0, 0], 1.65, 1 / 72, true) }
+  for (let i = 0; i < 150; i++) { quarry.lift(block, i / 100); quarry.step(1 / 72); at = body.move(here, at, 1.65, 1 / 72, still) }
   assert.ok(Math.abs(at[1] - 1.65 - BLOCK.high) < 0.1, 'stands at ' + at[1])
-  for (let i = 0; i < 160; i++) at = feet.move(here, at, [0, 0, 0.03], 1.65, 1 / 72, true)
+  for (let i = 0; i < 160; i++) at = body.move(here, at, 1.65, 1 / 72, { ...still, walk: [0, 0, 2.2] })
   assert.ok(Math.hypot(at[0] - dough[0], at[2] - dough[2]) < 1.6 && at[1] > 10, 'on the roof at ' + at)
   assert.equal(quarry.aim([at[0], at[1] - 0.6, at[2]], [0, -1, 0], [at[0], at[1] - 1.65, at[2]]), null, 'roofs do not rise')
   for (let i = 0; i < 8; i++) quarry.raise([-41, -100 + i * 6])
@@ -209,7 +206,7 @@ test('stone: a lifting hand raises the street, and whoever stands there goes up 
 test('the critics turn back anyone who just walks in, and stone gets past them', () => {
   const prize = plan.orbs.find(o => Math.hypot(o[0] - plan.critics[0]![0], o[2] - plan.critics[0]![2]) < 4)!
   const go = (stone: boolean) => {
-    const here = new Solids(plan.solids), critics = new Critics(plan.critics, here), quarry = new Quarry(here), feet = new Feet()
+    const here = new Solids(plan.solids), critics = new Critics(plan.critics, here), quarry = new Quarry(here), body = new Body()
     let at: Vec3 = [prize[0] - 26, 1.65, prize[2]], shove = 0, best = Infinity, next = 0
     for (let now = 0; now < 60; now += 1 / 60) {
       // Up the lane behind one stone after another: a new one ahead, then round it.
@@ -217,10 +214,10 @@ test('the critics turn back anyone who just walks in, and stone gets past them',
       if (stone && now >= next) { const x = at[0] + 3.4; if (prize[0] - x > 1.6 && (!goal || at[0] > goal[0] + 0.9)) { const b = quarry.raise([x, prize[2] + (quarry.blocks.length % 2 ? 1.3 : -1.3)]); if (b) quarry.lift(b, 0.4) } next = now + 0.35 }
       quarry.step(1 / 60)
       const aim = goal ? (at[0] < goal[0] + 1.5 ? goal[1] - Math.sign(goal[1] - prize[2]) * 2.5 : at[2]) : prize[2]
-      const step: Vec3 = [shove > 0 ? -7.5 / 60 : 3.2 / 60, 0, stone ? Math.max(-0.05, Math.min(0.05, aim - at[2])) : 0]
-      at = feet.move(here, at, step, 1.65, 1 / 60, true); shove -= 1 / 60
+      const walk: Vec3 = [shove > 0 ? -7.5 : 3.2, 0, stone ? Math.max(-3, Math.min(3, (aim - at[2]) * 12)) : 0]
+      at = body.move(here, at, 1.65, 1 / 60, { ...still, walk }); shove -= 1 / 60
       for (const e of critics.step(now, 1 / 60, [at[0], at[1] - 0.4, at[2]])) if (e.kind === 'you') shove = CRITICS.shove / 7.5
-      best = Math.min(best, Math.hypot(at[0] - prize[0], at[1] - 0.8 - prize[1], at[2] - prize[2]))
+      best = Math.min(best, Math.hypot(at[0] - prize[0], at[1] - prize[1], at[2] - prize[2]))
     }
     return best
   }
@@ -231,12 +228,13 @@ test('the critics turn back anyone who just walks in, and stone gets past them',
 test('powers are remembered, the admin switch marks nothing as found, and breath comes from the mouth', () => {
   const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) } }
   const kit = new Kit(store, plan.gates)
-  assert.ok(!kit.has('fire') && kit.take('fire') && !kit.take('fire') && kit.open('crater'))
+  assert.ok(kit.has('fire') && kit.has('ice') && !kit.has('soar') && kit.open('crater'))
   kit.all = true
-  assert.ok(kit.has('air')); kit.all = false; assert.ok(!kit.has('air'))
+  assert.ok(kit.has('soar') && !kit.found.size); kit.all = false; assert.ok(!kit.has('soar'))
+  assert.ok(kit.take('soar') && !kit.take('soar'))
   const later = new Kit(store, plan.gates)
-  assert.ok(later.has('fire') && !later.has('ice') && later.opened.has('crater'))
-  kept.set(KIT_KEY, '{"found":["fire","teleport"],"opened":[7,"nowhere"]'); assert.equal(new Kit(store, plan.gates).found.size, 0)
+  assert.ok(later.has('soar') && later.opened.has('crater'))
+  kept.set(KIT_KEY, '{"found":["soar","teleport"],"opened":[7,"nowhere"]'); assert.equal(new Kit(store, plan.gates).found.size, 0)
   kept.set(KIT_KEY, '{"found":["teleport"],"opened":["nowhere"]}'); assert.equal(new Kit(store, plan.gates).opened.size, 0)
   assert.ok(atMouth([0, 1.65, 0], [0, 0, 1], [0.05, 1.5, 0.15])); assert.ok(!atMouth([0, 1.65, 0], [0, 0, 1], [0.2, 1.2, 0.4]))
   const crater = plan.gates.find(g => g.id === 'crater')!, [x, y, z] = crater.at

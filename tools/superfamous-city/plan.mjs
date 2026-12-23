@@ -8,7 +8,7 @@ import { rawCity } from '../../packages/superfamous/shape.ts'
 const plan = cityPlan()
 const round = list => list.map(v => Math.round(v * 1e4) / 1e4)
 writeFileSync(process.argv[2], JSON.stringify({
-  casts: [...rawCity(plan, 3.6)].map(cast => ({ ...cast, positions: round(cast.positions), normals: round(cast.normals), colors: round(cast.colors), faces: round(cast.faces) })),
+  casts: [...rawCity(plan, 4)].map(cast => ({ ...cast, positions: round(cast.positions), normals: round(cast.normals), colors: round(cast.colors), faces: round(cast.faces) })),
   sculpts: plan.sculpts, lamps: plan.lamps,
   panels: [...plan.screens.map(p => ({ ...p, kind: 'screen' })), ...plan.fronts.map(p => ({ ...p, kind: 'front' })), ...plan.signs.map(p => ({ ...p, kind: 'sign' }))],
 }))

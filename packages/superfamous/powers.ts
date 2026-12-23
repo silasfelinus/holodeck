@@ -1,35 +1,37 @@
-// Four elements, found one at a time (owner direction 2026-12-22: "abilities
-// discoverable metroidvania style ... Find flight later"). Fire burns paper,
-// stone lifts and shields, air flies, ice puts out flames and stops things.
-// What has been found and opened is remembered on this device. Pure numbers.
+// The spells: fire burns paper, stone lifts and shields, ice puts out flames and
+// stops things. Everyone has them from the start (owner direction 2026-12-22:
+// "let's not bother unlocking them ... Maybe a few are special and hidden"); true
+// flight is the hidden one. What has been found and opened is remembered on this
+// device. Pure numbers.
 import type { Gate, Power, Solid, Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
 
-export const POWERS: Record<Power, { name: string; color: string; how: string; keys: string; shout: string }> = {
-  fire: { name: 'FIRE', color: '#ff7a2b', how: 'Hold the trigger, then throw.', keys: 'Click to throw.', shout: 'NEW POWER: FIRE' },
-  stone: { name: 'STONE', color: '#d9b27a', how: 'Point at the street, hold the trigger, lift.', keys: 'Press 2, then hold the button on the street.', shout: 'NEW POWER: STONE' },
-  air: { name: 'AIR', color: '#9ff3ff', how: 'Reach out a fist and squeeze. Two go faster.', keys: 'Space goes up. Then just look and go.', shout: 'NEW POWER: FLIGHT' },
-  ice: { name: 'ICE', color: '#7ab8ff', how: 'Hand to your mouth, hold the trigger, breathe out.', keys: 'Press 4, then hold the button.', shout: 'NEW POWER: ICE' },
+export const POWERS: Record<Power, { name: string; color: string; how: string; keys: string }> = {
+  fire: { name: 'FIRE', color: '#ff7a2b', how: 'Hold the trigger, then throw.', keys: 'Click to throw.' },
+  stone: { name: 'STONE', color: '#d9b27a', how: 'Point at the street, hold the trigger, lift.', keys: 'Hold the button on the street.' },
+  ice: { name: 'ICE', color: '#7ab8ff', how: 'Hand to your mouth, hold the trigger, breathe out.', keys: 'Hold the button and look.' },
+  soar: { name: 'TRUE FLIGHT', color: '#d9b3ff', how: 'Reach out a fist and squeeze. Two go faster.', keys: 'Look and go. Space up, C down, Shift fast.' },
 }
-export const POWER_ORDER = ['fire', 'stone', 'air', 'ice'] as const
+export const SPELLS = ['fire', 'stone', 'ice'] as const
+export const HIDDEN = ['soar'] as const
 export const KIT_KEY = 'holodeck.superfamous-powers.v1'
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 export class Kit {
   readonly found = new Set<Power>()
   readonly opened = new Set<string>()
-  /** The admin's switch: every power at once, with nothing marked as found. */
+  /** The admin's switch: the hidden ones too, with nothing marked as found. */
   all = false
   private readonly store: Store | undefined
   constructor(store?: Store, gates: readonly Gate[] = []) {
     this.store = store
     try {
       const saved = JSON.parse(store?.getItem(KIT_KEY) ?? '{}') as { found?: unknown; opened?: unknown }
-      if (Array.isArray(saved?.found)) for (const p of POWER_ORDER) if (saved.found.includes(p)) this.found.add(p)
+      if (Array.isArray(saved?.found)) for (const p of HIDDEN) if (saved.found.includes(p)) this.found.add(p)
       if (Array.isArray(saved?.opened)) for (const { id } of gates) if (saved.opened.includes(id)) this.opened.add(id)
     } catch { /* a damaged record starts over */ }
   }
-  has(power: Power) { return this.all || this.found.has(power) }
+  has(power: Power) { return this.all || !(HIDDEN as readonly Power[]).includes(power) || this.found.has(power) }
   take(power: Power) { if (this.found.has(power)) return false; this.found.add(power); this.save(); return true }
   open(id: string) { if (this.opened.has(id)) return false; this.opened.add(id); this.save(); return true }
   again() { this.found.clear(); this.opened.clear(); this.save() }
@@ -127,24 +129,5 @@ export class Critics {
       t.at = to
     }
     return events
-  }
-}
-
-/** On foot: walks, steps up what is ankle high, and falls gently. Eyes in, eyes out. */
-export class Feet {
-  private falling = 0
-  get inAir() { return this.falling > 0 }
-  move(solids: Solids, eyes: Vec3, step: Vec3, tall: number, seconds: number, falls: boolean): Vec3 {
-    let at = solids.slide(eyes, [step[0], 0, step[2]], tall)
-    const want = Math.hypot(step[0], step[2])
-    if (want > 1e-6 && Math.hypot(at[0] - eyes[0], at[2] - eyes[2]) < want * 0.5) {
-      const up = solids.slide(solids.slide(eyes, [0, 0.45, 0], tall), [step[0], 0, step[2]], tall)
-      if (Math.hypot(up[0] - eyes[0], up[2] - eyes[2]) > want * 0.8) at = up
-    }
-    const feet = at[1] - tall, ground = solids.under(at[0], at[2], feet)
-    if (feet <= ground + 0.02) { this.falling = 0; return [at[0], ground + tall, at[2]] }
-    if (!falls) { this.falling = 0; return at }
-    this.falling = Math.min(7.5, this.falling + 14 * seconds)
-    return [at[0], Math.max(ground, feet - this.falling * seconds) + tall, at[2]]
   }
 }

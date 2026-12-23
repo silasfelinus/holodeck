@@ -164,6 +164,26 @@ def finish(paint, light):
     return np.clip(grey[:, None] + (s - grey[:, None]) * 1.22, 0, 1)
 
 
+def heal(light, bodies):
+    """A point that is inside something else is black, and would drag the wall around it down: it takes after its neighbours."""
+    at, out = 0, light.copy()
+    for d in bodies:
+        n = len(d["p"]); here = light[at:at + n]; bright = here @ np.array([0.2126, 0.7152, 0.0722])
+        ends = np.concatenate([d["i"][:, [0, 1]], d["i"][:, [1, 2]], d["i"][:, [2, 0]]]); ends = np.concatenate([ends, ends[:, ::-1]])
+        total, count = np.zeros(n), np.zeros(n)
+        np.add.at(total, ends[:, 0], bright[ends[:, 1]]); np.add.at(count, ends[:, 0], 1)
+        lost = bright < 0.3 * total / np.maximum(count, 1)
+        for _ in range(3):
+            good = ends[lost[ends[:, 0]] & ~lost[ends[:, 1]]]
+            if not len(good):
+                break
+            sums, counts = np.zeros((n, 3)), np.zeros(n)
+            np.add.at(sums, good[:, 0], out[at:at + n][good[:, 1]]); np.add.at(counts, good[:, 0], 1)
+            found = counts > 0; out[at:at + n][found] = sums[found] / counts[found, None]; lost = lost & ~found
+        at += n
+    return out
+
+
 def main():
     draft, folder = "--draft" in sys.argv, Path(sys.argv[2])
     folder.mkdir(parents=True, exist_ok=True)
@@ -177,9 +197,9 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = sculpt.models(plan["sculpts"])
     for key, body in models:
-        squares[key].append(body)
+        squares.setdefault(key, []).append(body)
     said(len(models), "things modelled,", sum(len(b["i"]) for _, b in models), "triangles")
-    studio = Studio(12 if draft else 96)
+    studio = Studio(12 if draft else 72)
     done = {}
     for name, bodies in squares.items():
         base, faces = 0, []
@@ -197,7 +217,8 @@ def main():
     names = list(done)
     light = studio.probe(np.concatenate([done[n]["p"] for n in names]), np.concatenate([done[n]["n"] for n in names]))
     said("light on every point, middle", np.median(light, 0).round(3))
-    level = 0.62 / np.median(light @ np.array([0.2126, 0.7152, 0.0722]))
+    light = heal(light, [done[n] for n in names])
+    level = 0.43 / np.median(light @ np.array([0.2126, 0.7152, 0.0722]))
     meshes, at = [], 0
     for n in names:
         d = done[n]; here = light[at:at + len(d["p"])] * level; at += len(d["p"])

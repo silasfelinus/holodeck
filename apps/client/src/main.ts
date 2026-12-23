@@ -761,7 +761,7 @@ export async function start(onFirstFrame: () => void) {
   // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
-  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden }, storage())
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage())
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
@@ -769,18 +769,23 @@ export async function start(onFirstFrame: () => void) {
   const cityEnter = element<HTMLButtonElement>('city-enter')
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
-  const cityKeys = new Set<string>(), cityBefore = Vector3.Zero()
+  const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
+  let cityLine = false
+  canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     cityKeys.add(event.code)
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
-    if (/^Digit[1-4]$/.test(event.code) && !event.repeat) city.choose(Number(event.code.slice(5)))
+    if (event.repeat) return
+    if (/^Digit[1-7]$/.test(event.code)) city.choose(Number(event.code.slice(5)))
+    if (event.code === 'KeyP') city.toggleDeck()
+    if (event.code === 'KeyR') city.startRace()
   })
   window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
   window.addEventListener('blur', () => cityKeys.clear())
   camera.onAfterCheckInputsObservable.add(() => {
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
-      city.desktop(camera.position, cityBefore, { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight') }, engine.getDeltaTime() / 1000)
+      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
     cityBefore.copyFrom(camera.position)
   })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
@@ -1145,7 +1150,9 @@ export async function start(onFirstFrame: () => void) {
   let xrAvailable = false
   // Stone and ice work for as long as the page's button is held.
   scene.onPointerObservable.add(info => {
-    if (info.type === PointerEventTypes.POINTERUP) city.release()
+    const second = (info.event as PointerEvent).button === 2
+    if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
+    else if (info.type === PointerEventTypes.POINTERUP) city.release()
     else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // The wheel scrolls the poster wall under the mouse.
@@ -1629,12 +1636,13 @@ export async function start(onFirstFrame: () => void) {
         const height = xr.baseExperience.camera.realWorldHeight
         if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
       })
-      // Superfamous: fists fly, triggers burn, the walking stick goes where the eyes look, A rises.
+      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps and X opens the powers.
       const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const cityFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
-        let stick = { x: 0, y: 0 }, rise = 0
+        let stick = { x: 0, y: 0 }
+        const buttons = { a: false, x: false }
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
@@ -1644,10 +1652,10 @@ export async function start(onFirstFrame: () => void) {
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger, squeeze: pad?.buttons[1]?.pressed === true,
             busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!city.aimsAt(cityRay) })
           if (side === walking.walk && pad?.mapping === 'xr-standard' && !steam.gameKeys) stick = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
-          if (side === 'right' && pad?.buttons[4]?.pressed) rise = 1
+          if (pad?.buttons[4]?.pressed) buttons[side === 'right' ? 'a' : 'x'] = true
         }
         head.getDirectionToRef(AHEAD, heading)
-        city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, rise, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
+        city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
         if (zone === 'superfamous') return
@@ -1683,7 +1691,8 @@ export async function start(onFirstFrame: () => void) {
         const presses = quickMediaPresses(quickHeld, held)
         quickHeld = held
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
-        for (const action of presses) if (mediaBrowser.quickAction(action))
+        // X opens the powers in the city.
+        for (const action of presses) if ((zone !== 'superfamous' || !held[0]) && mediaBrowser.quickAction(action))
           void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
@@ -1787,7 +1796,7 @@ export async function start(onFirstFrame: () => void) {
       toolkit.connectHold(controller => {
         const side = controller.inputSource.handedness
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return false
-        if (zone === 'superfamous' && city.takesSqueeze(side, xr.baseExperience.camera.position, (controller.grip ?? controller.pointer).absolutePosition)) return true
+        if (zone === 'superfamous' && city.takesSqueeze()) return true
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)

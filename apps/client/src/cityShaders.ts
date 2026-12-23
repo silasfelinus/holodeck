@@ -76,14 +76,21 @@ void main() {
 const GROUND_FRAGMENT = /* glsl */ `
 precision highp float;
 varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
-uniform sampler2D streets;
+uniform sampler2D streets; uniform sampler2D light;
+// Whether Blender's light picture is there, how many metres it spans, and what its numbers mean.
+uniform vec3 lit;
 ${HAZE_GLSL}
 float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
 void main() {
-  vec3 c = texture2D(streets, vUV).rgb;
+  vec3 c = texture2D(streets, vUV).rgb, on = vLight * 1.12;
+  if (lit.x > 0.5) {
+    vec2 at = vAt / lit.y + 0.5; vec3 baked = texture2D(light, at).rgb * lit.z; baked *= baked;
+    float inside = smoothstep(0.5, 0.42, max(abs(at.x - 0.5), abs(at.y - 0.5)));
+    on = mix(on, 1.0 - exp(-baked * 1.25), inside);
+  }
   float near = 1.0 - smoothstep(3.0, 14.0, vDeep);
   if (near > 0.0) c *= 1.0 + near * 0.16 * (roll(floor(vAt * 38.0)) - 0.5);
-  gl_FragColor = vec4(distant(c * vLight * 1.12, vDeep), 1.0);
+  gl_FragColor = vec4(distant(c * on, vDeep), 1.0);
 }`
 
 const PAPER_VERTEX = /* glsl */ `
@@ -175,7 +182,7 @@ function made(scene: Scene, name: string, vertexSource: string, fragmentSource: 
   return material
 }
 export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'face'], ['warmth']); m.setFloat('warmth', 1); return m }
-export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span'], ['streets']); m.setFloat('span', span); return m }
+export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span', 'lit'], ['streets', 'light']); m.setFloat('span', span); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])
 /** Tongues of fire climbing a panel: uv is metres across and share of its height; the third number is the panel's own height. */

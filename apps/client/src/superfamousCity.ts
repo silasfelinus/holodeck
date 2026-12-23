@@ -1,8 +1,8 @@
 // The Superfamous city in the headset and on the page (t-053): a fame-mad city of
-// screens, cat shops and stores for heroes and villains. A visitor starts on foot
-// and finds fire, stone, air and ice. What stands where, how each power behaves
-// and what has been found are pure packages (packages/superfamous); this file
-// draws them and passes input in.
+// screens, cat shops and stores for heroes and villains, where every visitor has
+// powers: the grip moves you and the trigger does things. What stands where, how
+// each power behaves and what has been found are pure packages
+// (packages/superfamous); this file draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
 import { Buffer, DynamicTexture, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Ray, Scene, ShaderMaterial } from '@babylonjs/core'
@@ -14,16 +14,22 @@ import type { Cast } from '../../../packages/superfamous/shape.ts'
 import { STREET_LIGHT } from '../../../packages/superfamous/set.ts'
 import type { Square } from '../../../packages/superfamous/set.ts'
 import { Solids } from '../../../packages/superfamous/solids.ts'
-import { FLY, fistWish, glide, reachOf, reachesOut, stickWish, tunnel } from '../../../packages/superfamous/flight.ts'
+import { FLY, fistWish, glide, reachOf, stickWish, tunnel } from '../../../packages/superfamous/flight.ts'
 import { FireField, Palm, airshipAt } from '../../../packages/superfamous/fire.ts'
 import type { FireEvent } from '../../../packages/superfamous/fire.ts'
-import { BLOCK, BREATH, Critics, CRITICS, Feet, Kit, POWERS, POWER_ORDER, Quarry, atMouth, breathInto, breathOn } from '../../../packages/superfamous/powers.ts'
+import { BLOCK, BREATH, Critics, CRITICS, Kit, POWERS, Quarry, SPELLS, atMouth, breathInto, breathOn } from '../../../packages/superfamous/powers.ts'
 import type { Block } from '../../../packages/superfamous/powers.ts'
+import { Body, Course, GAMES, JET, MOVES, MOVE_ORDER, RING, RUN, SWING, Scores, Streak, shoot, thrust } from '../../../packages/superfamous/moves.ts'
+import type { Game, Move, Push, Rope } from '../../../packages/superfamous/moves.ts'
+import { RUSH } from '../../../packages/superfamous/rush.ts'
 import { GRAB, Hunt } from '../../../packages/superfamous/hunt.ts'
 import { AD_CELLS, AD_COUNT, BIG_ADS, DUSK, FINALE_CELL, FRONTS, GROUND, SHEET, SHOUT_CELL, TICKER_SIZE, bladeCell, drawShout, frontCell, paintAds, paintDusk, paintFronts, paintGround, paintSigns, paintTicker, signCell } from './cityArt'
 import type { Cell, Ctx } from './cityArt'
 import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, skyMaterial, wallMaterial } from './cityShaders'
 import { CityAudio } from './cityAudio'
+import { CityDeck } from './cityDeck'
+import type { DeckPage, Tile } from './cityDeck'
+import { RushHour } from './rushHour'
 import { ComfortVignette } from './comfortVignette'
 import type { CityPictures } from './cityPictures'
 import type { CitySet } from './citySet'
@@ -32,10 +38,14 @@ import { CITY_SPACE, cityPoint } from './spaceLayout'
 /** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
 export type CityStick = { x: number; y: number }
-/** `admin` is whether this visitor may switch every power on at once. */
-export type CityTravel = { leave(): void; haptic(side: 'left' | 'right', strength: number): void; admin(): boolean }
+/** A on the right controller jumps, X on the left opens the powers. */
+export type CityButtons = { a: boolean; x: boolean }
+export type CityKeys = { up: boolean; down: boolean; fast: boolean; line: boolean }
+/** `admin` is whether this visitor may switch the hidden powers on. */
+export type CityTravel = { leave(): void; haptic(side: 'left' | 'right', strength: number): void; admin(): boolean; tablet(): void }
+type Holder = 'left' | 'right' | 'page'
 /** What a held trigger is doing. */
-type Doing = { kind: 'fire' } | { kind: 'stone'; block: Block; from: number } | { kind: 'ice' } | { kind: 'nothing' }
+type Doing = { kind: 'fire' } | { kind: 'stone'; block: Block; from: number } | { kind: 'ice' }
 
 const SPARKS = 260
 const TRAIL: readonly Vec3[] = [[1, 0.85, 0.35], [1, 0.45, 0.75], [0.45, 0.85, 1]]
@@ -53,7 +63,27 @@ export class SuperfamousCity {
   readonly kit: Kit
   readonly quarry = new Quarry(this.solids)
   readonly critics = new Critics(this.plan.critics, this.solids)
-  private readonly feet = new Feet()
+  private readonly body = new Body()
+  readonly scores: Scores
+  /** What the grip does. */
+  private move: Move = 'jet'
+  private readonly ropes: Record<Holder, Rope | null> = { left: null, right: null, page: null }
+  private readonly gripped = { left: false, right: false, page: false }
+  private readonly from: Record<Holder, Vec3> = { left: [0, 0, 0], right: [0, 0, 0], page: [0, 0, 0] }
+  private readonly tapped = { a: false, x: false }
+  private pace = 0
+  private readonly course: Course
+  private readonly streak = new Streak()
+  private readonly deck: CityDeck
+  private readonly rush: RushHour
+  /** A run in progress: the floor it began on, the way across, the runner's own height, and how far off the street or down they are. */
+  private race: { base: Vec3; right: Vec3; ahead: Vec3; high: number; up: number; rising: number; low: number; x: number; hidden: Node[]; cry: string; until: number } | null = null
+  private ended: { score: number; place: number | null } | null = null
+  private missedAt = -9
+  private dusk?: Mesh
+  private signPaper?: ShaderMaterial
+  private adPaper?: ShaderMaterial
+  private frontPaper?: ShaderMaterial
   private readonly doing: { left: Doing | null; right: Doing | null; page: Doing | null } = { left: null, right: null, page: null }
   private readonly chill = new Map<string, number>()
   private breath: { from: Vec3; way: Vec3 } | null = null
@@ -62,16 +92,13 @@ export class SuperfamousCity {
   private immersive = false
   private pageRay: Ray | null = null
   private pageHeld = 0
-  /** The power a click uses on the page; the newest one found, or the one a number key chose. */
+  /** The spell a click uses on the page. */
   private chosen: Power = 'fire'
   private sure = -9
   readonly field = new FireField(this.solids)
   readonly audio = new CityAudio()
   private readonly vignette: ComfortVignette
   private readonly palms = { left: new Palm(), right: new Palm() }
-  private readonly flying = { left: false, right: false }
-  private readonly squeezed = { left: false, right: false }
-  private speed: Vec3 = [0, 0, 0]
   private inside = false
   private built = false
   private work?: Generator<void>
@@ -85,7 +112,7 @@ export class SuperfamousCity {
   private sparks: Spark[] = []
   private sparkMesh?: { mesh: Mesh; positions: Float32Array; colors: Float32Array }
   private elements?: { shrines: Map<Power, TransformNode>; gates: Map<string, Mesh>; flames: ShaderMaterial; blocks: AbstractMesh[]; tomatoes: AbstractMesh[] }
-  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[] }
+  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[]; lines: AbstractMesh[]; hoops: AbstractMesh[] }
   private readonly board: Mesh
   private readonly boardTexture: DynamicTexture
   private readonly arch: Mesh
@@ -103,12 +130,20 @@ export class SuperfamousCity {
     this.hunt = new Hunt(this.plan.orbs, storage)
     this.kit = new Kit(storage, this.plan.gates)
     this.shutGates()
-    this.chosen = this.newest()
+    this.scores = new Scores(storage)
+    this.course = new Course(this.plan.rings)
     this.root = new TransformNode('superfamous-city', scene)
     this.root.position.set(...CITY_SPACE.origin)
     this.floor = this.meshOf(castGround(this.plan, CITY_SPACE.ground, 68), 'walkable-floor-superfamous')
     this.floor.isPickable = true
     this.vignette = new ComfortVignette(scene)
+    this.deck = new CityDeck(scene)
+    this.rush = new RushHour(scene, (name, parts, count) => this.thing(name, parts, count), (name, list, sheet) => {
+      const windows = sheet === 'fronts', mesh = this.quads('city-' + name, list, windows ? FRONTS.width : SHEET, windows ? FRONTS.height : SHEET)
+      mesh.material = sheet === 'signs' ? this.signPaper! : windows ? this.frontPaper! : this.adPaper ??= this.paper('rush-ads', this.ads[1]!, 1.05)
+      return mesh
+    })
+    this.rush.root.parent = this.root
     const panel = (name: string, place: Panel, width: number, height: number) => {
       const texture = new DynamicTexture(name, { width, height }, scene, true), mesh = this.quads(name, [{ panel: place, cell: [0, 0, width, height] }], width, height)
       const material = paperMaterial(scene, name)
@@ -123,7 +158,7 @@ export class SuperfamousCity {
     this.toast.parent = null; this.toast.renderingGroupId = 2; this.toast.setEnabled(false)
     this.drawArch(arch.texture)
     this.root.setEnabled(false)
-    canvas.dataset.superfamous = 'ready'
+    canvas.dataset.superfamous = 'ready'; canvas.dataset.superfamousMove = this.move
   }
 
   // --- making it ---------------------------------------------------------
@@ -181,7 +216,7 @@ export class SuperfamousCity {
     const sky = MeshBuilder.CreateSphere('city-dusk', { diameter: 900, segments: 12 }, scene)
     const dusk = skyMaterial(scene, DUSK.low)
     dusk.setTexture('dusk', this.sheet('dusk', DUSK.width, DUSK.height, paintDusk, true))
-    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true
+    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; this.dusk = sky
     yield
     const ground = groundMaterial(scene, GROUND)
     ground.setTexture('streets', this.sheet('streets', SHEET, SHEET, paintGround))
@@ -200,15 +235,15 @@ export class SuperfamousCity {
     for (const cast of squares ?? castCity(plan)) {
       const mesh = 'normals' in cast || Array.isArray(cast.positions) ? this.meshOf(cast as Cast, 'city-' + cast.name) : this.squareOf(cast as Square)
       mesh.material = this.wall
-      mesh.metadata = { seenFrom: 400 }
+      mesh.metadata = { seenFrom: cast.name === 'cafe' ? 60 : 400 }
       this.still.push(mesh)
       yield
     }
     const signs = this.quads('city-signs', [...plan.signs.map(panel => ({ panel, cell: signCell(panel.shop) })), ...plan.blades.map(panel => ({ panel, cell: bladeCell(panel.blade) }))], SHEET, SHEET)
-    signs.material = this.paper('signs', this.sheet('signs', SHEET, SHEET, paintSigns), 1.08)
+    signs.material = this.signPaper = this.paper('signs', this.sheet('signs', SHEET, SHEET, paintSigns), 1.08)
     yield
     const fronts = this.quads('city-fronts', plan.fronts.map(panel => ({ panel, cell: frontCell(panel.trade, panel.art) })), FRONTS.width, FRONTS.height)
-    fronts.material = this.paper('fronts', this.sheet('fronts', FRONTS.width, FRONTS.height, paintFronts))
+    fronts.material = this.frontPaper = this.paper('fronts', this.sheet('fronts', FRONTS.width, FRONTS.height, paintFronts))
     yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
     const tickers = this.quads('city-tickers', plan.tickers.map(panel => { const long = panel.width / panel.height * TICKER_SIZE.height; return { panel, cell: [panel.offset * TICKER_SIZE.width, 0, long, TICKER_SIZE.height] as Cell } }), TICKER_SIZE.width, TICKER_SIZE.height)
@@ -324,20 +359,19 @@ export class SuperfamousCity {
       node.parent = this.root; node.position.set(x, z === 59 ? 0 : 20, z); node.metadata = { phase }
       return node
     })
-    this.moving = { train, taxis, ship, drones, balls, orbs, beams }
+    // A line to swing on, one metre of it, and the rings of the runway: the one to fly through and the one after it.
+    const lines = this.thing('line', [p('tube', [0, 0, 0], [0.045, 1, 0.045], '#d8fbff', 'glow')], 3)
+    const hoops = ['#ffd23f', '#8a5ad0'].map((color, i) => this.thing('hoop-' + i, [p('ring', [0, -0.25, 0], [RING * 2, 0.5, 0], color, 'glow', { tip: Math.PI / 2 })], 1)[0]!)
+    for (const mesh of [...lines, ...hoops]) mesh.setEnabled(false)
+    this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hoops }
   }
-  /** The four powers on their stands, each under its own column of light; the gates; and what stone and critics throw about. */
+  /** What is hidden, under its own column of light; the gates; and what stone and critics throw about. */
   private makeElements() {
     const p = (shape: Part['shape'], at: Vec3, size: Vec3, color: string, look: Part['look'] = 'plain', more: Partial<Part> = {}): Part => ({ shape, at, size, color, look, seed: 3, ...more })
-    const looks: Record<Power, Part[]> = {
-      fire: [p('ball', [0, -0.42, 0], [0.8, 0.8, 0.8], '#ff7a2b', 'glow'), p('cone', [0, 0.05, 0], [0.76, 0.95, 0.76], '#ff9a3b', 'glow', { top: 0 }), p('cone', [0.2, 0.1, 0.1], [0.4, 0.6, 0.4], '#ffd23f', 'glow', { top: 0, roll: -0.3 }), p('cone', [-0.22, 0.06, -0.08], [0.38, 0.55, 0.38], '#ffd23f', 'glow', { top: 0, roll: 0.35 })],
-      stone: [p('box', [0, -0.45, 0], [0.75, 0.75, 0.75], '#d9b27a', 'plain', { yaw: 0.5, tip: 0.5 }), p('box', [0.42, 0.2, 0.1], [0.34, 0.34, 0.34], '#efd09a', 'plain', { yaw: 1, roll: 0.6 }), p('box', [-0.4, 0.28, -0.12], [0.26, 0.26, 0.26], '#c9965a', 'plain', { yaw: 0.2, tip: 0.8 }), p('ball', [0, -0.2, 0], [0.95, 0.12, 0.95], '#ffe0a0', 'glow')],
-      air: [0, 1, 2].map(i => p('ring', [0, -0.36 + i * 0.34, 0], [0.55 + i * 0.32, 0.11, 0], i % 2 ? '#ffffff' : '#9ff3ff', 'glow', { tip: 0.18, yaw: i * 2 })),
-      ice: [p('cone', [0, -0.1, 0], [0.42, 0.9, 0.42], '#bfe4ff', 'glow', { top: 0 }), p('cone', [0, -0.95, 0], [0.42, 0.9, 0.42], '#7ab8ff', 'glow', { top: 0, tip: Math.PI }), p('cone', [0.32, -0.35, 0.1], [0.26, 0.6, 0.26], '#7ab8ff', 'glow', { top: 0, roll: -0.7 }), p('cone', [-0.32, -0.35, -0.1], [0.26, 0.6, 0.26], '#ffffff', 'glow', { top: 0, roll: 0.7 })],
-    }
+    const wings = [0, 1, 2].map(i => p('ring', [0, -0.36 + i * 0.34, 0], [0.55 + i * 0.32, 0.11, 0], i % 2 ? '#ffffff' : '#d9b3ff', 'glow', { tip: 0.18, yaw: i * 2 }))
     const beam = this.scene.getMaterialByName('city-beam') ?? glowMaterial(this.scene, 'beam'), shrines = new Map<Power, TransformNode>()
     for (const { power, at } of this.plan.shrines) {
-      const node = new TransformNode('city-shrine-' + power, this.scene), body = this.thing('power-' + power, looks[power], 1)[0]!, tone = tint(POWERS[power].color)
+      const node = new TransformNode('city-shrine-' + power, this.scene), body = this.thing('power-' + power, wings, 1)[0]!, tone = tint(POWERS[power].color)
       const column = new Mesh('city-column-' + power, this.scene), data = new VertexData(), positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
       for (let k = 0; k <= 8; k++) for (const top of [0, 1]) { const a = k / 8 * Math.PI * 2; positions.push(Math.sin(a) * 0.5, 1.1 + top * 60, Math.cos(a) * 0.5); colors.push(...tone, top ? 0 : 0.2); uvs.push(0.2, 0) }
       for (let k = 0; k < 8; k++) indices.push(k * 2, k * 2 + 2, k * 2 + 3, k * 2, k * 2 + 3, k * 2 + 1)
@@ -388,7 +422,6 @@ export class SuperfamousCity {
     for (const [power, node] of this.elements.shrines) node.setEnabled(!this.kit.found.has(power))
     for (const [id, mesh] of this.elements.gates) mesh.setEnabled(!this.kit.opened.has(id))
   }
-  private newest(): Power { return [...POWER_ORDER].reverse().find(power => power !== 'air' && this.kit.has(power)) ?? 'fire' }
   private makeSparks() {
     const mesh = new Mesh('city-sparks', this.scene), data = new VertexData(), positions = new Float32Array(SPARKS * 12), colors = new Float32Array(SPARKS * 16), uvs: number[] = [], indices: number[] = []
     for (let i = 0; i < SPARKS; i++) { uvs.push(-1, -1, 1, -1, 1, 1, -1, 1); indices.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3) }
@@ -406,65 +439,255 @@ export class SuperfamousCity {
   }
   private local(v: { x: number; y: number; z: number }): Vec3 { const [ox, oy, oz] = CITY_SPACE.origin; return [v.x - ox, v.y - oy, v.z - oz] }
 
-  /** A squeeze from a hand held out belongs to flight; from a hand near the body it stays the tablet's. */
-  takesSqueeze(side: 'left' | 'right', head: Vector3, hand: Vector3): boolean {
-    if (!this.inside || !this.kit.has('air') || !reachesOut([head.x, head.y, head.z], [hand.x, hand.y, hand.z])) return false
-    this.flying[side] = true
-    return true
-  }
+  /** In the city a closing hand always moves its owner; the tablet is a tile on the deck. */
+  takesSqueeze() { return this.inside }
   /** One headset frame: moves the head, throws what was thrown. `tall` is how high these eyes are above their own floor. */
-  headset(head: Vector3, look: Vector3, tall: number, hands: readonly CityHand[], stick: CityStick, rise: number, stickSpeed: number, seconds: number, gentle: boolean) {
-    const eyes: Vec3 = [head.x, head.y, head.z], pulls = []
-    for (const hand of hands) {
-      if (!hand.squeeze || hand.busy) this.flying[hand.side] = false
-      this.squeezed[hand.side] = hand.squeeze
-      const at: Vec3 = [hand.at.x, hand.at.y, hand.at.z]
-      if (this.flying[hand.side]) { const pull = reachOf(eyes, at); if (pull) pulls.push(pull) }
-    }
-    const here = this.local(head), flies = this.kit.has('air'), was = this.stood
+  headset(head: Vector3, look: Vector3, tall: number, hands: readonly CityHand[], stick: CityStick, buttons: CityButtons, stickSpeed: number, seconds: number, gentle: boolean) {
+    const jump = buttons.a && !this.tapped.a, menu = buttons.x && !this.tapped.x
+    this.tapped.a = buttons.a; this.tapped.x = buttons.x
+    if (menu) this.toggleDeck(head, look)
+    const here = this.local(head), was = this.stood
+    if (this.race) { this.racing(here, tall, seconds, stick.x, jump, stick.y > 0.6); head.set(...cityPoint(here)); this.stood = [...here]; return }
     // A teleport stops at the first wall, as walking would.
     if (was && Math.hypot(here[0] - was[0], here[2] - was[2]) > 0.9) {
       const wall = this.solids.trace([was[0], was[1] - 0.6, was[2]], [here[0], here[1] - 0.6, here[2]], 0.3)
       if (wall?.solid) { here[0] = was[0]; here[1] = was[1]; here[2] = was[2] }
     }
-    const fists = fistWish(pulls, gentle), feet = here[1] - tall, onGround = !flies || feet - this.solids.under(here[0], here[2], feet) < 0.12, lift = flies ? rise : 0
-    // On the street the stick walks, at a hero's pace; in the air it flies where the eyes look.
-    const sticks = stickWish(stick, onGround ? [look.x, 0, look.z] : [look.x, look.y, look.z], onGround ? stickSpeed * 1.6 : stickSpeed * 4, lift)
-    this.go(here, [fists[0] + sticks[0], fists[1] + sticks[1], fists[2] + sticks[2]], tall, seconds, onGround && !pulls.length && !lift)
+    const points: Vec3[] = [], pulls = [], facing: Vec3 = [look.x, look.y, look.z]
+    for (const hand of hands) {
+      const { side } = hand, held = hand.squeeze && !hand.busy, at = this.local(hand.at), way: Vec3 = [hand.point.x, hand.point.y, hand.point.z]
+      if (held) points.push(way)
+      if (this.move === 'soar' && held) { const pull = reachOf([head.x, head.y, head.z], [hand.at.x, hand.at.y, hand.at.z]); if (pull) pulls.push(pull) }
+      if (this.move === 'jet' && held) { this.exhaust(at, way); this.travel.haptic(side, 0.18) }
+      this.hang(side, held, at, way, facing)
+    }
+    for (const side of ['left', 'right'] as const) if (!hands.some(hand => hand.side === side)) this.hang(side, false, here, facing, facing)
+    if (this.move === 'jet') this.audio.jet(points.length)
+    const run = this.move === 'speed', push = Math.min(1, Math.hypot(stick.x, stick.y)), top = this.quicken(run, push, seconds, gentle)
+    if (this.move === 'soar' && (pulls.length || buttons.a || !this.body.grounded)) {
+      const fists = fistWish(pulls, gentle), sticks = stickWish(stick, facing, stickSpeed * 4, buttons.a ? 1 : 0)
+      this.soar(here, [fists[0] + sticks[0], fists[1] + sticks[1], fists[2] + sticks[2]], tall, seconds)
+    } else {
+      const walk = stickWish(stick, [look.x, 0, look.z], run ? top : stickSpeed * 1.6), calm = gentle ? 0.55 : 1
+      this.travelTo(here, tall, seconds, { walk, force: this.move === 'jet' ? thrust(points) : [0, 0, 0], ropes: this.held(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : SWING.drag, most: (this.move === 'jet' ? JET.most : SWING.most) * calm })
+    }
     this.stood = [...here]
     head.set(...cityPoint(here))
-    for (const hand of hands) this.palm(hand, here, look, feet)
+    for (const hand of hands) this.palm(hand, here, look, here[1] - tall)
   }
-  /** Eases toward a wish, moves, and stops at walls. Writes the new place into `here`. */
-  private go(here: Vec3, wish: Vec3, tall: number, seconds: number, walking: boolean) {
-    const dt = Math.min(0.1, seconds)
+  /** Quick legs take a moment to get going. */
+  private quicken(run: boolean, push: number, seconds: number, gentle: boolean) {
+    this.pace = run && push > 0.2 ? Math.min(RUN.most * (gentle ? 0.55 : 1), Math.max(6, this.pace) + RUN.gain * Math.min(0.1, seconds)) : 0
+    return this.pace
+  }
+  private held() { return [this.ropes.left, this.ropes.right, this.ropes.page].filter((rope): rope is Rope => !!rope) }
+  private letGo() { this.ropes.left = this.ropes.right = this.ropes.page = null; this.audio.jet(0) }
+  /** A closing hand shoots a line, an opening one lets it go with a small leap. */
+  private hang(side: Holder, held: boolean, at: Vec3, way: Vec3, look: Vec3) {
+    this.from[side] = at
+    const before = this.gripped[side]
+    this.gripped[side] = held
+    if (this.ropes[side] && (!held || this.move !== 'swing')) { this.ropes[side] = null; if (!this.body.grounded && !this.held().length) this.body.speed[1] += SWING.leap }
+    if (this.move !== 'swing' || !held || before) return
+    const rope = shoot(this.solids, at, way, look)
+    this.ropes[side] = rope
+    if (!rope) { if (this.seconds - this.missedAt > 5) { this.missedAt = this.seconds; this.say('Nothing there to hang from. Aim at a building.') } return }
+    this.audio.line()
+    if (side !== 'page') this.travel.haptic(side, 0.8)
+    for (let i = 0; i < 8; i++) this.spark(rope.anchor, [(Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4], [0.7, 0.95, 1], 0.22, 0.4, 1)
+    this.canvas.dataset.superfamousLines = String(Number(this.canvas.dataset.superfamousLines ?? 0) + 1)
+  }
+  private exhaust(at: Vec3, way: Vec3) {
+    for (let i = 0; i < 2; i++) this.spark([at[0] + way[0] * 0.35, at[1] + way[1] * 0.35, at[2] + way[2] * 0.35], [way[0] * 16 + (Math.random() - 0.5) * 2.4, way[1] * 16 + (Math.random() - 0.5) * 2.4, way[2] * 16 + (Math.random() - 0.5) * 2.4], [1, 0.45 + Math.random() * 0.35, 0.16], 0.2, 0.34)
+  }
+  /** One step of a body with weight. Writes the new place into `here`. */
+  private travelTo(here: Vec3, tall: number, seconds: number, push: Push) {
+    const from: Vec3 = [...here], shoved = this.seconds < this.shove.until, to = this.body.move(this.solids, here, tall, seconds, shoved ? { ...push, walk: [this.shove.x, 0, this.shove.z], ropes: [], jump: false } : push)
+    this.arrived(from, to, tall)
+    here[0] = to[0]; here[1] = to[1]; here[2] = to[2]
+    if (this.body.landed < 11) return
+    // A landing worth a photograph.
+    for (let i = 0; i < 36; i++) { const a = i * 0.349 * 0.5; this.spark([to[0] + Math.sin(a) * 0.6, to[1] - tall + 0.12, to[2] + Math.cos(a) * 0.6], [Math.sin(a) * 9, 0.8, Math.cos(a) * 9], [1, 0.8, 0.5], 0.3, 0.55, 2) }
+    this.audio.thump(1.3, 1); this.travel.haptic('left', 1); this.travel.haptic('right', 1)
+  }
+  /** True flight: eases toward a wish, hangs still without one, and stops at walls. */
+  private soar(here: Vec3, wish: Vec3, tall: number, seconds: number) {
+    const dt = Math.min(0.1, seconds), from: Vec3 = [...here]
     if (this.seconds < this.shove.until) wish = [this.shove.x, 0, this.shove.z]
-    if (walking) {
-      const to = this.feet.move(this.solids, here, [wish[0] * dt, 0, wish[2] * dt], tall, dt, !this.kit.has('air'))
-      this.speed = [wish[0], (to[1] - here[1]) / Math.max(dt, 1e-3), wish[2]]
-      here[0] = to[0]; here[1] = to[1]; here[2] = to[2]
-      return
-    }
-    this.speed = glide(this.speed, wish, seconds)
-    const step = this.speed.map(v => v * dt) as Vec3
-    if (!step[0] && !step[1] && !step[2]) return
-    const to = this.solids.slide(here, step, tall)
+    const speed = this.body.speed = glide(this.body.speed, wish, seconds), step = speed.map(v => v * dt) as Vec3, to = this.solids.slide(here, step, tall)
     // What a wall stopped does not push on.
-    for (let i = 0; i < 3; i++) if (Math.abs(to[i]! - here[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-4) this.speed[i] = 0
+    for (let i = 0; i < 3; i++) if (Math.abs(to[i]! - here[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-4) speed[i] = 0
+    this.body.grounded = wish[1] <= 0 && to[1] - tall - this.solids.under(to[0], to[2], to[1] - tall) < 0.06
+    this.arrived(from, to, tall)
     here[0] = to[0]; here[1] = to[1]; here[2] = to[2]
   }
-  /** The flat page: turns the camera's own small step into flight. */
-  desktop(position: Vector3, before: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number) {
-    const dt = Math.min(0.1, Math.max(0.001, seconds)), want: Vec3 = [(position.x - before.x) / dt, (position.y - before.y) / dt, (position.z - before.z) / dt], push = Math.hypot(...want)
-    const here = this.local(before), feet = here[1] - 1.65, up = Number(keys.up) - Number(keys.down)
-    // On foot until the air is found, and again whenever someone who can fly has landed.
-    const walking = !this.kit.has('air') || (!up && feet - this.solids.under(here[0], here[2], feet) < 0.12), level = Math.hypot(want[0], want[2])
-    const speed = Math.min(1, push / 4) * (walking ? keys.fast ? 7.5 : 4.2 : keys.fast ? FLY.boost : FLY.cruise)
-    const wish: Vec3 = push <= 0.05 ? [0, 0, 0] : walking ? level > 1e-3 ? [want[0] / level * speed, 0, want[2] / level * speed] : [0, 0, 0] : [want[0] / push * speed, want[1] / push * speed, want[2] / push * speed]
-    if (!walking) wish[1] += up * FLY.rise * (keys.fast ? 2 : 1)
-    this.go(here, wish, 1.65, dt, walking)
+  /** The two games that go on by themselves: rings on a jetpack, and metres without touching the street. */
+  private arrived(from: Vec3, to: Vec3, tall: number) {
+    if (this.move === 'jet') {
+      const event = this.course.step(from, to, this.stepped)
+      if (event) { this.audio.chime('time' in event ? 12 : event.passed); this.travel.haptic('left', 0.6); this.travel.haptic('right', 0.6); this.burst(to) }
+      if (event && 'time' in event) this.scored('rings', event.time)
+      else if (event) this.say(event.passed === 1 ? 'The runway is open. Go!' : `${event.passed} of ${this.plan.rings.length} · ${this.course.seconds.toFixed(1)} s`, 1.6)
+      if (this.course.seconds > 240) { this.course.stop(); this.say('The runway has closed for the evening.') }
+    } else if (this.course.running) this.course.stop()
+    const before = Math.floor(this.streak.metres / 250), metres = this.streak.step(from, to, this.held().length > 0, this.body.grounded && to[1] - tall < 0.3)
+    if (metres !== null && metres > 60) this.scored('swing', metres)
+    else if (this.streak.going && Math.floor(this.streak.metres / 250) > before) this.say(`${Math.floor(this.streak.metres / 250) * 250} m off the pavement`, 1.6)
+  }
+  private burst([x, y, z]: Vec3) { for (let i = 0; i < 24; i++) { const a = i * 2.4; this.spark([x, y - 0.4, z], [Math.cos(a) * 5, Math.sin(a) * 5, Math.sin(a * 1.7) * 5], [1, 0.82, 0.3], 0.24, 0.6, 1) } }
+  /** A game has ended: into the book, and out loud. */
+  private scored(game: Game, score: number) {
+    const place = this.scores.add(game, score), { name, unit } = GAMES[game], said = `${game === 'rings' ? score.toFixed(1) : Math.round(score)} ${unit}`
+    this.canvas.dataset.superfamousScore = `${game}:${said}:${place ?? '-'}`
+    if (place === 1) this.audio.fanfare()
+    this.say(`${name}: ${said}. ${place === 1 ? 'The best yet!' : place ? `Number ${place} on the board.` : 'Not a record.'}`, 6)
+    return place
+  }
+  private stepped = 1 / 72
+  /** The flat page: turns the camera's own small step into the same moves. */
+  desktop(position: Vector3, before: Vector3, look: Vector3, keys: CityKeys, seconds: number) {
+    const dt = Math.min(0.1, Math.max(0.001, seconds)), want: Vec3 = [(position.x - before.x) / dt, (position.y - before.y) / dt, (position.z - before.z) / dt], push = Math.hypot(...want), facing: Vec3 = [look.x, look.y, look.z]
+    const here = this.local(before), jump = keys.up && !this.tapped.a
+    this.tapped.a = keys.up; this.stepped = dt
+    if (this.race) { const { right } = this.race; this.racing(here, 1.65, dt, push > 0.05 ? Math.max(-1, Math.min(1, (want[0] * right[0] + want[2] * right[2]) / push)) : 0, jump, keys.down); this.stood = [...here]; position.set(...cityPoint(here)); return }
+    const level = Math.hypot(want[0], want[2]), flat: Vec3 = push > 0.05 && level > 1e-3 ? [want[0] / level, 0, want[2] / level] : [0, 0, 0], going = flat[0] || flat[2] ? 1 : 0
+    if (this.move === 'soar' && (keys.up || !this.body.grounded)) {
+      const speed = Math.min(1, push / 4) * (keys.fast ? FLY.boost : FLY.cruise), wish: Vec3 = push <= 0.05 ? [0, 0, 0] : [want[0] / push * speed, want[1] / push * speed, want[2] / push * speed]
+      wish[1] += (Number(keys.up) - Number(keys.down)) * FLY.rise * (keys.fast ? 2 : 1)
+      this.soar(here, wish, 1.65, dt)
+    } else {
+      const jet = this.move === 'jet', burn = jet && keys.up, top = this.quicken(this.move === 'speed', going, dt, false), pace = this.move === 'speed' ? top : keys.fast ? 7.5 : 4.2
+      this.hang('page', keys.line, [here[0], here[1] - 0.4, here[2]], [look.x, look.y + 0.15, look.z], facing)
+      if (burn) this.exhaust([here[0], here[1] - 1.2, here[2]], [0, -1, 0])
+      this.audio.jet(burn ? 2 : 0)
+      this.travelTo(here, 1.65, dt, { walk: [flat[0] * pace, 0, flat[2] * pace], force: burn ? [flat[0] * 11, 16, flat[2] * 11] : [0, 0, 0], ropes: this.held(), look: facing, jump: jump && !jet, drag: jet ? JET.drag : SWING.drag, most: jet ? JET.most : SWING.most })
+    }
     this.stood = [...here]
     position.set(...cityPoint(here))
+  }
+
+  // --- the deck and Rush Hour ---------------------------------------------
+  setMove(move: Move) {
+    if (move === 'soar' && !this.kit.has('soar')) { this.say('One way to move is still hidden.'); return }
+    this.move = move; this.letGo(); this.course.stop(); this.pace = 0
+    this.canvas.dataset.superfamousMove = move
+    this.say(`${MOVES[move].name}. ${this.immersive ? MOVES[move].how : MOVES[move].keys}`, 6)
+  }
+  private allPowers() {
+    this.kit.all = !this.kit.all
+    if (!this.kit.all && !this.kit.has('soar') && this.move === 'soar') this.move = 'jet'
+    this.say(this.kit.all ? 'Every power is yours.' : 'The hidden ones are hidden again.')
+  }
+  /** The page's P, and X on the left controller. */
+  toggleDeck(eyes?: Vector3, look?: Vector3) {
+    if (!this.inside) return
+    if (this.race) { this.leaveRace(); this.say('Back in the city.'); return }
+    if (this.deck.open) { this.deck.hide(); this.ended = null; return }
+    const at = eyes ?? (this.lastEyes ? new Vector3(...cityPoint(this.lastEyes)) : null)
+    if (at) this.deck.show(this.powerPage(), at, look ?? this.facing)
+  }
+  private redeck(page: DeckPage) { if (this.lastEyes) this.deck.show(page, new Vector3(...cityPoint(this.lastEyes)), this.facing) }
+  private bestOf(game: Game) { const top = this.scores.best(game)[0]; return top ? `Best: ${top.score} ${GAMES[game].unit}, ${top.who}` : 'No record yet' }
+  private powerPage(): DeckPage {
+    const hand = this.immersive, tiles: Tile[] = [], admin = this.travel.admin()
+    MOVE_ORDER.forEach((id, i) => { const m = MOVES[id], mine = id !== 'soar' || this.kit.has('soar'); tiles.push({ id: 'move-' + id, x: 28 + i * 244, y: 134, w: 236, h: 156, title: mine ? m.name : '???', line: mine ? hand ? m.how : m.keys : 'Hidden, where only heroes go.', color: m.color, on: this.move === id, faint: !mine }) })
+    SPELLS.forEach((id, i) => { const m = POWERS[id]; tiles.push({ id: 'spell-' + id, x: 28 + i * 326, y: 338, w: 316, h: 142, title: m.name, line: hand ? m.how : m.keys, color: m.color, on: !hand && this.chosen === id }) })
+    ;(['rush', 'rings', 'swing'] as const).forEach((id, i) => tiles.push({ id: 'game-' + id, x: 28 + i * 326, y: 528, w: 316, h: 110, title: GAMES[id].name, line: this.bestOf(id), color: ['#ffd23f', '#ff9a3b', '#5fe0e6'][i]! }))
+    const last = [{ id: 'close', title: 'Close', color: '#ff4f9a' }, ...(hand ? [{ id: 'tablet', title: 'Tablet', color: '#7dff9a' }] : []), ...(admin ? [{ id: 'all', title: `All powers: ${this.kit.all ? 'on' : 'off'}`, color: '#d9b3ff', on: this.kit.all }] : [])], wide = 968 / last.length
+    last.forEach((t, i) => tiles.push({ ...t, x: 28 + i * wide, y: 660, w: wide - 10, h: 80 }))
+    return { title: 'YOUR POWERS', tiles, notes: [{ text: hand ? 'Your grip moves you' : 'Moving: keys 1 to 4', x: 30, y: 112, size: 27, color: '#ffd23f' }, { text: hand ? 'Your trigger casts, by where your hand is' : 'Spells: keys 5 to 7, then the mouse', x: 30, y: 316, size: 27, color: '#ffd23f' }, { text: 'Games', x: 30, y: 506, size: 27, color: '#ffd23f' }] }
+  }
+  private endPage(): DeckPage {
+    const { score, place } = this.ended!, list = this.scores.best('rush'), notes: NonNullable<DeckPage['notes']>[number][] = [{ text: `${score} m`, x: 512, y: 150, size: 96, align: 'center' }, { text: place === 1 ? 'The best yet' : place ? `Number ${place} on this headset` : 'Not on the board this time', x: 512, y: 226, size: 34, color: '#5fe0e6', align: 'center' }]
+    list.forEach((row, i) => notes.push({ text: `${i + 1}   ${row.who}   ${Math.round(row.score)} m`, x: 60, y: 300 + i * 56, size: 40, color: place === i + 1 ? '#ffd23f' : '#ffffff' }))
+    const tiles: Tile[] = [{ id: 'game-rush', x: 28, y: 640, w: 480, h: 100, title: 'Run again', color: '#ffd23f' }, { id: 'close', x: 518, y: 640, w: 478, h: 100, title: 'Back to the city', color: '#ff4f9a' }]
+    if (place) for (let k = 0; k < 3; k++) { const x = 560 + k * 140; tiles.push({ id: `up-${k}`, x, y: 280, w: 128, h: 80, title: '+', color: '#5fe0e6' }, { id: `down-${k}`, x, y: 500, w: 128, h: 80, title: '-', color: '#5fe0e6' }); notes.push({ text: list[place - 1]!.who[k]!, x: x + 64, y: 432, size: 96, align: 'center' }) }
+    return { title: GAMES.rush.name, notes, tiles }
+  }
+  private pressTile(id: string) {
+    const [kind, what] = id.split('-') as [string, string]
+    if (kind === 'move') { this.setMove(what as Move); if (this.move === what) this.deck.hide(); return }
+    if (kind === 'spell') { const m = POWERS[what as Power]; this.chosen = what as Power; this.say(`${m.name}. ${this.immersive ? m.how : m.keys}`, 6); if (!this.immersive) this.deck.hide(); return }
+    if (kind === 'up' || kind === 'down') { if (this.ended?.place) { this.scores.letter('rush', this.ended.place, Number(what), kind === 'up' ? 1 : -1); this.redeck(this.endPage()) } return }
+    if (id === 'all') { if (this.travel.admin()) { this.allPowers(); this.redeck(this.powerPage()) } return }
+    this.deck.hide(); this.ended = null
+    if (id === 'tablet') this.travel.tablet()
+    else if (id === 'game-rush') this.startRace()
+    else if (id === 'game-rings') { this.setMove('jet'); this.say('Fly through the gold ring over the crossing. The clock starts there.', 8) }
+    else if (id === 'game-swing') { this.setMove('swing'); this.say('Swing as far as you can. Touch the street and it ends.', 8) }
+  }
+  startRace() {
+    if (!this.built || this.race || !this.lastEyes) return
+    const [x, y, z] = this.lastEyes, feet = this.solids.under(x, z, y - 1), flat = Math.hypot(this.facing.x, this.facing.z) || 1, ahead: Vec3 = [this.facing.x / flat, 0, this.facing.z / flat]
+    this.deck.hide(); this.letGo(); this.course.stop(); this.streak.going = false; this.body.still(); this.quarry.clear()
+    const hidden: Node[] = []
+    for (const node of this.root.getChildren(undefined, true)) if (node !== this.dusk && node !== this.rush.root && node !== this.sparkMesh?.mesh && node.isEnabled(false)) { node.setEnabled(false); hidden.push(node) }
+    this.race = { base: [x, feet, z], right: [ahead[2], 0, -ahead[0]], ahead, high: 0, up: 0, rising: 0, low: 0, x: 0, hidden, cry: '', until: 0 }
+    this.rush.begin(Math.floor(Math.random() * 1e9), [x, feet, z], Math.atan2(ahead[0], ahead[2]))
+    this.canvas.dataset.superfamousRush = 'running'
+    this.audio.fanfare()
+    this.say(this.immersive ? 'Lean or push the stick to dodge. A jumps. Duck under the banners.' : 'A and D dodge, Space jumps, C ducks. P stops.', 5)
+  }
+  private leaveRace() {
+    const race = this.race
+    if (!race) return
+    for (const node of race.hidden) node.setEnabled(true)
+    this.rush.end(); this.race = null; this.body.still()
+    this.canvas.dataset.superfamousRush = 'over'
+  }
+  /** One frame of a run: where the runner is across the street, off it and down, and what they ran into. */
+  private racing(here: Vec3, tall: number, seconds: number, sideways: number, jump: boolean, duck: boolean) {
+    const race = this.race!, run = this.rush.run!, dt = Math.min(0.05, seconds), { base, right, ahead } = race
+    race.high ||= tall
+    let x = (here[0] - base[0]) * right[0] + (here[2] - base[2]) * right[2]
+    // A teleport is no way to dodge.
+    if (Math.abs(x - race.x) > 0.9) x = race.x
+    if (Math.abs(sideways) > 0.15) x += sideways * 7 * dt
+    race.x = x = Math.max(-RUSH.half, Math.min(RUSH.half, x))
+    const along = Math.max(-0.8, Math.min(0.8, (here[0] - base[0]) * ahead[0] + (here[2] - base[2]) * ahead[2]))
+    if (jump && !race.up) race.rising = RUSH.jump
+    race.rising -= RUSH.weight * dt; race.up = Math.max(0, race.up + race.rising * dt)
+    if (!race.up) race.rising = Math.max(0, race.rising)
+    race.low += ((duck ? 0.7 : 0) - race.low) * (1 - Math.exp(-dt / 0.06))
+    here[0] = base[0] + right[0] * x + ahead[0] * along; here[1] = base[1] + tall - race.low + race.up; here[2] = base[2] + right[2] * x + ahead[2] * along
+    // Whoever is tall or seated ducks by the same share of themselves.
+    for (const event of run.step(dt, { x, y: (tall - race.low) * 1.65 / race.high + race.up }, race.up)) {
+      if (event.kind === 'close') { race.cry = 'CLOSE! +10'; race.until = this.seconds + 0.5; this.audio.pop(); continue }
+      this.audio.thump(1.6, 0); this.travel.haptic('left', 1); this.travel.haptic('right', 1)
+      if (event.kind === 'hit') { race.cry = ['OUCH!', 'HEADLINES!', 'WATCH IT!'][Math.floor(Math.random() * 3)]!; race.until = this.seconds + 0.8; continue }
+      const score = event.score
+      here[0] = base[0]; here[1] = base[1] + tall; here[2] = base[2]
+      this.leaveRace()
+      this.ended = { score, place: this.scored('rush', score) }
+      this.lastEyes = [...here]; this.redeck(this.endPage())
+      return
+    }
+    // Wind and road dust rushing by.
+    for (let i = 0; i < 2; i++) { const side = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 3.5), out = 22 + Math.random() * 14, at = [0, 1, 2].map(k => base[k]! + right[k]! * side + ahead[k]! * out + (k === 1 ? 0.3 + Math.random() * 4 : 0)) as Vec3; this.spark(at, [-ahead[0] * run.speed * 1.4, 0, -ahead[2] * run.speed * 1.4], [0.5, 0.75, 1], 0.07, 0.8) }
+    if (this.seconds > race.until) race.cry = ''
+    this.rush.draw(race.cry)
+    this.canvas.dataset.superfamousMetres = String(Math.floor(run.metres))
+  }
+  /** Lines, rings and what quick legs leave behind. */
+  private runMoves(here: Vec3) {
+    const m = this.moving!, feet: Vec3 = [here[0], here[1] - 1.4, here[2]]
+    ;(['left', 'right', 'page'] as const).forEach((side, i) => {
+      const rope = this.ropes[side], mesh = m.lines[i]!
+      if (mesh.isEnabled(false) !== !!rope) mesh.setEnabled(!!rope)
+      if (!rope) return
+      const [x, y, z] = this.from[side], dx = rope.anchor[0] - x, dy = rope.anchor[1] - y, dz = rope.anchor[2] - z, long = Math.hypot(dx, dy, dz) || 1
+      mesh.position.set(x, y, z); mesh.scaling.y = long
+      mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, new Vector3(dx / long, dy / long, dz / long), mesh.rotationQuaternion ?? new Quaternion())
+    })
+    m.hoops.forEach((hoop, i) => {
+      const n = this.course.next + i, ring = this.move === 'jet' ? this.plan.rings[n] : undefined
+      if (hoop.isEnabled(false) !== !!ring) hoop.setEnabled(!!ring)
+      if (!ring) return
+      const a = this.plan.rings[Math.max(0, n - 1)]!, b = this.plan.rings[Math.min(this.plan.rings.length - 1, n + 1)]!
+      hoop.position.set(...ring); hoop.rotation.y = Math.atan2(b[0] - a[0], b[2] - a[2]); hoop.scaling.setAll(i ? 0.8 : 1 + Math.sin(this.seconds * 5) * 0.03)
+    })
+    const pace = Math.hypot(this.body.speed[0], this.body.speed[2])
+    if (this.move === 'speed' && pace > 10 && this.body.grounded) for (const s of [-1, 1]) this.spark([feet[0] + s * 0.15, feet[1], feet[2]], [0, 0.2, 0], s > 0 ? [1, 0.82, 0.25] : [1, 0.35, 0.7], 0.26, 0.9)
   }
   private palm(hand: CityHand, eyes: Vec3, look: Vector3, feet: number) {
     const { side } = hand, palm = this.palms[side], at: Vec3 = this.local(hand.at), point: Vec3 = [hand.point.x, hand.point.y, hand.point.z], doing = this.doing[side]
@@ -486,11 +709,9 @@ export class SuperfamousCity {
   }
   /** What a trigger starts, by where the hand is: at the mouth it breathes, pointed at the street it lifts, anywhere else it burns. */
   private begin(at: Vec3, point: Vec3, eyes: Vec3, look: Vec3, feet: number): Doing {
-    if (this.kit.has('ice') && atMouth(eyes, look, at)) { this.audio.breath(); return { kind: 'ice' } }
-    if (this.kit.has('stone')) { const block = this.dig(at, point, [eyes[0], feet, eyes[2]]); if (block) return { kind: 'stone', block, from: at[1] } }
-    if (this.kit.has('fire')) return { kind: 'fire' }
-    if (!this.kit.found.size) this.say('Nothing happens. Yet.')
-    return { kind: 'nothing' }
+    if (atMouth(eyes, look, at)) { this.audio.breath(); return { kind: 'ice' } }
+    const block = this.dig(at, point, [eyes[0], feet, eyes[2]])
+    return block ? { kind: 'stone', block, from: at[1] } : { kind: 'fire' }
   }
   private dig(hand: Vec3, point: Vec3, feet: Vec3): Block | null {
     const spot = this.quarry.aim(hand, point, feet), block = spot && this.quarry.raise(spot)
@@ -498,22 +719,20 @@ export class SuperfamousCity {
     return block
   }
   private throwFire(from: Vec3, way: Vec3, size: number) {
-    this.field.cast(from, way, size, this.seconds, this.speed)
+    this.field.cast(from, way, size, this.seconds, this.body.speed)
     this.audio.cast(size)
     this.canvas.dataset.superfamousCasts = String(Number(this.canvas.dataset.superfamousCasts ?? 0) + 1)
   }
-  /** Which power the page's clicks use. */
+  /** The page's number keys: ways to move, then spells. */
   choose(number: number) {
-    const power = POWER_ORDER[number - 1]
-    if (!power) return
-    if (!this.kit.has(power)) { this.say('Not found yet.'); return }
-    if (power !== 'air') this.chosen = power
-    this.say(`${POWERS[power].name}. ${POWERS[power].keys}`)
+    const move = MOVE_ORDER[number - 1], spell = SPELLS[number - 1 - MOVE_ORDER.length]
+    if (move) this.setMove(move)
+    else if (spell) { this.chosen = spell; this.say(`${POWERS[spell].name}. ${POWERS[spell].keys}`) }
   }
   /** The page's button goes down: stone and ice work while it is held. */
   press(ray: Ray, info: PickingInfo | null | undefined) {
     this.pageRay = ray; this.pageHeld = this.seconds
-    if (info?.pickedMesh === this.arch || info?.pickedMesh === this.board || !this.kit.has(this.chosen) || this.chosen === 'fire') return
+    if (info?.pickedMesh === this.arch || info?.pickedMesh === this.board || info?.pickedMesh === this.deck.mesh || this.race || this.chosen === 'fire') return
     const from = this.local(ray.origin), way: Vec3 = [ray.direction.x, ray.direction.y, ray.direction.z]
     if (this.chosen === 'ice') { this.doing.page = { kind: 'ice' }; this.audio.breath(); return }
     const block = this.dig(from, way, [from[0], from[1] - 1.65, from[2]])
@@ -523,13 +742,13 @@ export class SuperfamousCity {
   /** A click on the page. True when it was for the city. */
   pick(info: PickingInfo | null | undefined, ray?: Ray | null): boolean {
     if (this.answers(info)) return true
-    if (!ray || this.chosen !== 'fire') return false
-    if (!this.kit.has('fire')) { this.say('Nothing happens. Yet.'); return false }
+    if (!ray || this.race || this.chosen !== 'fire') return false
     const way = ray.direction.normalizeToNew()
     this.throwFire(this.local(ray.origin.add(way.scale(1.4)).add(new Vector3(0, -0.45, 0))), [way.x, way.y, way.z], 1)
     return true
   }
   private answers(info: PickingInfo | null | undefined) {
+    if (info?.pickedMesh === this.deck.mesh) { const tile = this.deck.tile(info); if (tile) this.pressTile(tile.id); return true }
     if (info?.pickedMesh === this.arch) { this.travel.leave(); return true }
     if (info?.pickedMesh !== this.board) return false
     const x = (info.getTextureCoordinates()?.x ?? 0) * BOARD.width, button = BOARD.buttons.find(b => x >= b[0] && x < b[0] + b[1])
@@ -537,16 +756,18 @@ export class SuperfamousCity {
     if (button[2] === 'corners') this.vignette.enabled = !this.vignette.enabled
     else if (button[2] === 'powers') {
       if (!this.travel.admin()) return true
-      this.kit.all = !this.kit.all; this.chosen = this.newest()
-      this.say(this.kit.all ? 'Every power is yours.' : 'Back to the ones you found.')
+      this.allPowers()
     } else if (this.seconds - this.sure < 5) {
-      this.hunt.again(); this.kit.again(); this.quarry.clear(); this.shutGates(); this.showElements(); this.chosen = 'fire'; this.sure = -9
+      this.hunt.again(); this.kit.again(); this.quarry.clear(); this.shutGates(); this.showElements(); if (this.move === 'soar' && !this.kit.has('soar')) this.setMove('jet'); this.sure = -9
       this.moving?.orbs.forEach(orb => orb.setEnabled(true)); this.say('Hidden again. Off you go.')
     } else { this.sure = this.seconds; this.say('Press again to hide it all again.', 5) }
     return true
   }
   /** Whether this ray points at the way out or the board: then a trigger is a press and not a power. */
   aimsAt(ray: Ray): PickingInfo | null {
+    const deck = this.deck.aim(ray)
+    if (deck) return deck
+    if (this.race) return null
     for (const mesh of [this.arch, this.board]) { const hit = mesh.isEnabled() ? ray.intersectsMesh(mesh as never) : null; if (hit?.hit) { hit.pickedMesh ??= mesh; return hit } }
     return null
   }
@@ -560,19 +781,24 @@ export class SuperfamousCity {
       this.inside = inside
       this.root.setEnabled(inside)
       this.canvas.dataset.superfamousInside = String(inside)
-      this.speed = [0, 0, 0]; this.lastEyes = this.stood = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
+      this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.lastEyes = this.stood = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
       if (inside) { this.pictures.start(); if (this.hunt.found.size) this.say(`${this.hunt.found.size} of ${this.hunt.total} found so far`) } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + 14; do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
     const dt = Math.min(0.1, deltaMs / 1000)
     this.seconds += dt
-    const here = this.local(eyes)
+    const here = this.local(eyes), velocity = this.body.speed
     this.lastEyes = here; this.immersive = immersive
-    const speed = Math.hypot(...this.speed)
-    this.vignette.update(immersive ? camera : null, tunnel(this.speed), dt)
+    if (look) this.facing.copyFrom(look)
+    this.deck.follow(eyes)
+    const speed = this.race ? this.rush.run!.speed : Math.hypot(...velocity)
+    this.vignette.update(immersive ? camera : null, this.race ? 0.35 : tunnel(velocity), dt)
     this.drawBoard()
     if (!this.built) return
+    if (this.race) { this.drawSparks(eyes, dt); this.audio.air(speed, 0, 0); this.audio.jet(0); if (this.toast.isEnabled(false)) this.placeToast(eyes, look); return }
+    this.rush.prepare()
+    this.runMoves(here)
     if (this.pictures.revision !== this.picturesDrawn && this.pictures.settled) this.repaintAds()
     this.collect(here)
     this.runScreens()
@@ -581,7 +807,7 @@ export class SuperfamousCity {
     this.runElements(here, look, dt)
     for (const event of this.field.step(this.seconds, dt)) this.struck(event, here)
     // Whoever has found all twelve leaves stars behind them.
-    if (this.hunt.done && speed > 5 && this.seconds - this.trailAt > 0.03) { this.trailAt = this.seconds; this.spark([here[0] - this.speed[0] * 0.05 + (Math.random() - 0.5) * 0.5, here[1] - 0.9, here[2] - this.speed[2] * 0.05 + (Math.random() - 0.5) * 0.5], [0, 0, 0], TRAIL[Math.floor(Math.random() * 3)]!, 0.2, 1.4) }
+    if (this.hunt.done && speed > 5 && this.seconds - this.trailAt > 0.03) { this.trailAt = this.seconds; this.spark([here[0] - this.body.speed[0] * 0.05 + (Math.random() - 0.5) * 0.5, here[1] - 0.9, here[2] - this.body.speed[2] * 0.05 + (Math.random() - 0.5) * 0.5], [0, 0, 0], TRAIL[Math.floor(Math.random() * 3)]!, 0.2, 1.4) }
     this.drawSparks(eyes, dt)
     const hum = this.hunt.hum(here)
     let side = 0
@@ -735,23 +961,22 @@ export class SuperfamousCity {
       const long = Math.hypot(event.way[0], event.way[2]) || 1
       this.shove = { until: t + CRITICS.shove / 7.5, x: event.way[0] / long * 7.5, z: event.way[2] / long * 7.5 }
       this.travel.haptic('left', 0.7); this.travel.haptic('right', 0.7)
-      this.say(['The critics are unmoved.', 'One star.', 'Derivative.', 'We have seen it before.', this.kit.has('stone') ? 'Put something between you and them.' : 'You need something solid to hide behind.'][Math.floor(Math.random() * 5)]!)
+      this.say(['The critics are unmoved.', 'One star.', 'Derivative.', 'We have seen it before.', 'Put something solid between you and them.'][Math.floor(Math.random() * 5)]!)
       this.canvas.dataset.superfamousSplats = String(Number(this.canvas.dataset.superfamousSplats ?? 0) + 1)
     }
     e.tomatoes.forEach((mesh, i) => { const tomato = this.critics.tomatoes[i]; if (mesh.isEnabled(false) !== !!tomato) mesh.setEnabled(!!tomato); if (tomato) { mesh.position.set(...tomato.at); mesh.rotation.x = t * 9 } })
   }
   private takePower(power: Power, at: Vec3) {
     if (!this.kit.take(power)) return
-    const { name, color, how, keys, shout } = POWERS[power], tone = tint(color)
+    const { name, color } = POWERS[power], tone = tint(color)
     this.showElements()
-    if (power !== 'air') this.chosen = power
     for (let i = 0; i < 60; i++) { const a = i * 2.4, r = 2 + (i % 5) * 1.3; this.spark(at, [Math.cos(a) * r, (i % 7) * 0.9, Math.sin(a) * r], tone, 0.34, 1 + i % 4 * 0.3) }
     this.audio.fanfare(); this.travel.haptic('left', 1); this.travel.haptic('right', 1)
-    this.say(`${name}. ${this.immersive ? how : keys}`, 9)
+    if (power === 'soar') this.setMove('soar')
     this.canvas.dataset.superfamousPowers = [...this.kit.found].join(',')
     // The whole city hears about it.
     const c = this.ads[1]!.getContext() as Ctx
-    this.shout(c, shout, SHOUT_CELL); this.ads[1]!.update(true); this.shoutUntil = this.seconds + 6
+    this.shout(c, 'NEW POWER: ' + name, SHOUT_CELL); this.ads[1]!.update(true); this.shoutUntil = this.seconds + 6
     for (const one of this.screens!.state) { one.ad = SHOUT_CELL; one.hit = -99; one.changed = this.seconds + Math.random() * 0.8; one.until = this.seconds + 5 + Math.random() * 2 }
     this.showAds()
   }
@@ -770,6 +995,7 @@ export class SuperfamousCity {
     if (this.sparks.length >= SPARKS) this.sparks.shift()
     this.sparks.push({ at: [...at], way: [...way], tone, size, born: this.seconds, life, drag })
   }
+  private readonly facing = new Vector3(0, 0, 1)
   private readonly right = new Vector3()
   private readonly up = new Vector3()
   private drawSparks(eyes: Vector3, dt: number) {
@@ -821,13 +1047,9 @@ export class SuperfamousCity {
     const c = this.boardTexture.getContext() as Ctx, w = BOARD.width
     c.fillStyle = '#23104a'; c.fillRect(0, 0, w, BOARD.height); c.strokeStyle = '#ffd23f'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, BOARD.height - 12)
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.font = '900 58px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('HOW TO BE SUPER', w / 2, 54, 700)
-    // Four powers: what each does once it is yours, and a light to walk toward until then.
-    POWER_ORDER.forEach((power, i) => {
-      const { name, color, how, keys } = POWERS[power], mine = this.kit.has(power), y = 120 + i * 62
-      c.fillStyle = mine ? color : '#3a1f70'; c.beginPath(); c.arc(58, y, 22, 0, Math.PI * 2); c.fill()
-      c.textAlign = 'left'; c.fillStyle = mine ? color : '#8f7cc0'; c.font = '900 34px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(mine ? name : '???', 96, y, 110)
-      c.fillStyle = mine ? '#ffffff' : '#8f7cc0'; c.font = '600 25px "Trebuchet MS", Arial, sans-serif'; c.fillText(mine ? this.immersive ? how : keys : 'Look for its light in the sky.', 214, y, 520)
-    })
+    const line = (y: number, name: string, color: string, text: string) => { c.textAlign = 'left'; c.fillStyle = color; c.font = '900 30px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(name, 34, y, 132); c.fillStyle = '#ffffff'; c.font = '600 23px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 176, y, 562) }
+    ;[...(['jet', 'swing', 'speed'] as const).map(id => MOVES[id]), ...SPELLS.map(id => POWERS[id])].forEach((power, i) => line(104 + i * 35, power.name, power.color, this.immersive ? power.how : power.keys))
+    line(318, this.immersive ? 'X' : 'P', '#ffd23f', 'All your powers, and three games.' + (this.kit.found.size ? '' : ' One more power is hidden.'))
     c.fillStyle = '#3a1f70'; c.fillRect(28, 356, w - 56, 74)
     for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 393, 20, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#120626'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }
     for (const [x, wide, id] of BOARD.buttons) {

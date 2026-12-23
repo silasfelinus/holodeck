@@ -531,20 +531,25 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
-  // Superfamous (t-053): from the dock to its cafe, on foot straight ahead to the first power, one fireball, and back.
+  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
   await canvas.focus()
-  await page.keyboard.down('w')
+  await page.keyboard.down('Space')
   try {
-    await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousPowers === 'fire', undefined, { timeout: 60000 })
-  } finally { await page.keyboard.up('w') }
+    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
+  } finally { await page.keyboard.up('Space') }
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
   await canvas.click({ position: { x: 400, y: 200 } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
+  await page.keyboard.press('r')
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
+  await page.keyboard.press('p')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
