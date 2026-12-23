@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ASSETS } from '../tools/mesh-comparison.mjs'
-import { executionTimes, gpuMeter, parseArgs, patiently, pickSettings, readReferences, registerReferences } from '../tools/mesh-comparison-run.mjs'
+import { executionTimes, findArchive, gpuMeter, parseArgs, patiently, pickSettings, readReferences, registerReferences, shareRoots } from '../tools/mesh-comparison-run.mjs'
 
 async function archive(spoil) {
   const root = await mkdtemp(join(tmpdir(), 'mesh-archive-'))
@@ -51,6 +51,8 @@ test('the run needs an explicit word on rights, and passes on no secrets', () =>
   assert.equal(parseArgs([...paths, '--check']).rights, false)
   assert.equal(parseArgs([...paths, '--rights-cleared']).rights, true)
   assert.throws(() => parseArgs([...paths, '--rights-cleared', '--meshy']), /Unknown/)
+  // PowerShell drops an empty argument, which used to blame the next one.
+  assert.throws(() => parseArgs(['--archive', '--out', 'b', '--rights-cleared']), /Unknown or empty option: --archive/)
   const picked = pickSettings({ KR_MESH_INPUT_ROOT: 'here' }, { KR_MESH_INPUT_ROOT: 'relay', KR_MESH_STAGING_ROOT: 'relay', KR_RELAY_TOKEN: 'secret' })
   assert.equal(picked.KR_MESH_INPUT_ROOT, 'here')
   assert.equal(picked.KR_MESH_STAGING_ROOT, 'relay')
@@ -76,4 +78,20 @@ test('a site that is away for a moment does not end the run, and one that stays 
   calls = 0
   await assert.rejects(patiently(async () => { calls++; throw new Error('gone') }, 3, 1), /gone/)
   assert.equal(calls, 3)
+})
+
+test('the archive is found wherever it was unzipped, and its zip only when nothing else is', async t => {
+  assert.deepEqual(shareRoots({ KR_MESH_PRIVATE_DELIVERY_ROOT: '\\\\box\\pc\\kindrobots\\3d-assets', KR_MEDIA_IMAGES_DIR: 'Z:/kindrobots/images', KR_SHARE_PROBE_PATH: 'Z:/ai/models' }), ['\\\\box\\pc', 'Z:'])
+  assert.deepEqual(shareRoots({}), [])
+  const root = await mkdtemp(join(tmpdir(), 'mesh-find-')), made = await archive()
+  t.after(() => Promise.all([root, made].map(path => rm(path, { recursive: true, force: true }))))
+  await mkdir(join(root, 'Downloads'))
+  assert.equal(await findArchive([root]), null)
+  const zip = join(root, 'Downloads', 'Kind-Universe-Mesh-Competition (1).zip')
+  await writeFile(zip, 'zip')
+  assert.equal(await findArchive([root]), zip)
+  const deep = join(root, 'stuff', 'mesh', 'inner')
+  await mkdir(deep, { recursive: true })
+  await cp(made, deep, { recursive: true })
+  assert.equal(await findArchive([root]), deep)
 })

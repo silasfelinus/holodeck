@@ -5,9 +5,9 @@
 import { spawn, execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
-import { homedir, totalmem } from 'node:os'
-import { join, resolve } from 'node:path'
+import { copyFile, cp, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
+import { homedir, platform, totalmem } from 'node:os'
+import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { ASSETS, buildComparison, inspectLocalJob, reconcileComparison, recordComparison, submitNextLocal } from './mesh-comparison.mjs'
@@ -70,6 +70,58 @@ export async function readReferences(archive) {
   }
   check(new Set(Object.values(references).map(r => r.sha256)).size === ASSETS.length, 'Two pictures are identical')
   return references
+}
+
+const ZIP = 'Kind-Universe-Mesh-Competition.zip'
+const SKIP = new Set(['node_modules', '.git', 'appdata', 'windows', 'program files', 'program files (x86)', 'programdata', '$recycle.bin', 'system volume information', 'models', 'steamapps', 'steamlibrary', 'proc', 'sys', 'dev'])
+
+/** The unzipped archive, or else its zip, wherever it was put: nearest folders first. */
+export async function findArchive(roots, seconds = 180) {
+  const until = Date.now() + seconds * 1000
+  let level = [...new Set(roots)], zip = null
+  for (let depth = 0; depth < 9 && level.length; depth++) {
+    const below = []
+    for (const folder of level) {
+      if (Date.now() > until) return zip
+      const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
+      const names = new Set(entries.map(entry => entry.name))
+      if (names.has('manifest.json') && names.has('references') && existsSync(join(folder, 'references', 'rubber-duck.png'))) return folder
+      const packed = entries.find(entry => entry.isFile() && /^kind-universe-mesh-competition.*\.zip$/i.test(entry.name))
+      if (packed) zip ??= join(folder, packed.name)
+      for (const entry of entries) if (entry.isDirectory() && !SKIP.has(entry.name.toLowerCase())) below.push(join(folder, entry.name))
+    }
+    level = below
+  }
+  return zip
+}
+/** Where the relay's own settings say the media share is, so its downloads folder can be looked in too. */
+export function shareRoots(relayEnv) {
+  const found = ['KR_MESH_PRIVATE_DELIVERY_ROOT', 'KR_MEDIA_IMAGES_DIR', 'KR_SHARE_PROBE_PATH']
+    .map(key => /^(.*?)[\\/](?:kindrobots|ai)(?:[\\/]|$)/i.exec(String(relayEnv[key] ?? '').trim())?.[1]).filter(Boolean)
+  return [...new Set(found)]
+}
+async function openArchive(given, out, relayEnv) {
+  if (given) { check(existsSync(join(given, 'references')), 'No references folder in ' + given); return resolve(given) }
+  const unpacked = join(out, 'archive')
+  say('Looking for the ten pictures on this PC, which can take a few minutes')
+  const drives = platform() === 'win32' ? ['C:\\', 'D:\\', 'E:\\'].filter(existsSync) : []
+  if (existsSync(join(unpacked, 'manifest.json'))) return unpacked
+  const likely = [homedir(), ...shareRoots(relayEnv)].map(root => join(root, 'downloads', 'mesh'))
+  const found = await findArchive(likely, 60) ?? await findArchive([homedir(), ...drives])
+  check(found, 'Neither the unzipped folder nor ' + ZIP + ' turned up. Looked in ' + [...likely, homedir(), ...drives].join(', '))
+  say((/\.zip$/i.test(found) ? 'Unzipping ' : 'Found them in ') + found)
+  await mkdir(unpacked, { recursive: true })
+  if (!/\.zip$/i.test(found)) {
+    // Kept beside the results, so a share that goes away later cannot stop the run. The manifest goes last: it marks a whole copy.
+    await cp(join(found, 'references'), join(unpacked, 'references'), { recursive: true })
+    await copyFile(join(found, 'manifest.json'), join(unpacked, 'manifest.json'))
+    return unpacked
+  }
+  // Windows' own tar reads zip files.
+  await run(platform() === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'bsdtar', ['-xf', found, '-C', unpacked], { windowsHide: true })
+  const inside = await findArchive([unpacked], 20)
+  check(inside && !/\.zip$/i.test(inside), basename(found) + ' does not hold the expected pictures')
+  return inside
 }
 
 /** Only the named mesh settings, from this shell or else from the running relay. */
@@ -256,10 +308,10 @@ export function parseArgs(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--rights-cleared') options.rights = true
     else if (args[i] === '--check') options.check = true
-    else { check(names[args[i]] && args[i + 1] !== undefined, 'Unknown or empty option: ' + args[i]); options[names[args[i]]] = args[++i] }
+    else { check(names[args[i]] && args[i + 1] && !args[i + 1].startsWith('--'), 'Unknown or empty option: ' + args[i]); options[names[args[i]]] = args[++i] }
   }
   options.seed = Number(options.seed)
-  check(options.archive && options.out, 'Usage: node tools/mesh-comparison-run.mjs --archive FOLDER --out FOLDER --rights-cleared [--check]')
+  check(options.out, 'Usage: node tools/mesh-comparison-run.mjs --out FOLDER --rights-cleared [--archive FOLDER] [--check]')
   check(options.rights || options.check, 'Add --rights-cleared to say that these ten pictures are yours to use')
   return options
 }
@@ -281,11 +333,11 @@ async function prepare(options) {
   const homes = [options.conductor && join(options.conductor, 'ops', 'home-server'), relay.pm_cwd, relay.cwd].filter(Boolean)
   settings.probe = homes.map(home => join(home, 'relay_mesh_blender_probe.py')).find(existsSync)
   check(settings.probe, 'Cannot find the relay\'s Blender script. Add --conductor D:\\code\\conductor')
-  settings.references = await readReferences(resolve(options.archive))
-  say('All ten pictures match the archive manifest')
   await api(token)('/api/art/queue/stats?summary=true')
   say('Kind Robots accepts this PC\'s sign-in')
   await mkdir(settings.out, { recursive: true })
+  settings.references = await readReferences(await openArchive(options.archive, settings.out, relay))
+  say('All ten pictures match the archive manifest')
   const cache = join(settings.out, 'model-files.json'), weights = await readJson(cache, {})
   for (const profile of ['mv-turbo', 'v2.1']) {
     const file = await checkpointFile(profile, settings.comfy, options.checkpoints)
@@ -336,7 +388,9 @@ async function main(args) {
   say('All ' + total + ' are done. The results are in ' + join(settings.out, 'evidence'))
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// pm2 imports the script from its own wrapper, and names it in pm_exec_path.
+const started = [process.argv[1], process.env.pm_exec_path].filter(Boolean).map(path => pathToFileURL(resolve(path)).href.toLowerCase())
+if (started.includes(import.meta.url.toLowerCase())) {
   main(process.argv.slice(2)).catch(error => {
     console.error('Stopped: ' + error.message + '\nNothing is lost; the same command carries on from here.')
     process.exitCode = 1

@@ -120,9 +120,12 @@ the unzipped archive, Kind Robots' token in the window (`KR_API_TOKEN`), and the
 mesh settings that kr-relay already has; it reads those few by name from pm2.
 
 ```powershell
-node tools/mesh-comparison-run.mjs --archive FOLDER --out FOLDER --check
-node tools/mesh-comparison-run.mjs --archive FOLDER --out FOLDER --rights-cleared
+node tools/mesh-comparison-run.mjs --out FOLDER --check
+node tools/mesh-comparison-run.mjs --out FOLDER --rights-cleared
 ```
+
+It looks for the unzipped archive, or its zip, on the PC's drives; `--archive FOLDER`
+names it instead. Under `pm2 start ... --no-autorestart` it outlives a remote session.
 
 `--check` looks at everything and uploads or queues nothing. `--rights-cleared` is
 the operator's own statement that the ten pictures may be used; the tool never
