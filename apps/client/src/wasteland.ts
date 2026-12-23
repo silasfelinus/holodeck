@@ -62,6 +62,7 @@ export class Wasteland {
   readonly sound = new WasteSound()
   private inside = false
   private built = false
+  private checked = -9
   private work: Generator<void> | undefined
   private seconds = 0
   private wall!: ShaderMaterial
@@ -294,6 +295,8 @@ export class Wasteland {
     if (!immersive && look) this.mouse()
     this.canvas.dataset.wastelandAt = here.map(v => v.toFixed(1)).join(',')
     this.canvas.dataset.wastelandFront = this.at?.id ?? ''
+    // What the drawing itself could not make of a material; a check asks.
+    if (this.seconds - this.checked > 2) { this.checked = this.seconds; this.canvas.dataset.wastelandBroken = [...new Set([this.wall, this.ground, ...this.eyed])].filter(m => m.getEffect()?.getCompilationError()).map(m => m.name).join(); this.canvas.dataset.wastelandHaunts = [this.haunts!.rules.crows.length, this.haunts!.rules.shapes.filter(s => s.here > 0).length, this.haunts!.rules.watchers.filter(w => w.on).length].join() }
   }
 
   /** How far to the side they could be seeing something, as a cosine, with a little over. */

@@ -217,8 +217,8 @@ void main() {
     for (int i = 0; i < 3; i++) { float k = float(i) - 1.0; d = min(d, limb(q, vec2(0.165, 0.28), vec2(0.165 + k * 0.030, 0.16 + abs(k) * 0.02), 0.007, 0.001)); }
     eyes = min(length((p - vec2(0.026, 0.785)) * vec2(1.0, 2.2)), length((p - vec2(-0.022, 0.787)) * vec2(1.0, 2.2))) - 0.009;
   } else {
-    float kind = floor(who - 1.5), sway = sin(now * 0.4 + kind) * 0.02; p.x += sway; vec2 q = vec2(abs(p.x), p.y);
-    d = limb(q, vec2(0.0, -0.1), vec2(0.26, 0.10), 0.16, 0.10); d = min(d, limb(q, vec2(0.0, 0.1), vec2(0.0, 0.42), 0.10, 0.15));
+    float kind = floor(who - 1.5), sway = sin(now * 0.4 + kind) * 0.02; p.x = p.x * 0.62 + sway; vec2 q = vec2(abs(p.x), p.y);
+    d = limb(q, vec2(0.0, -0.1), vec2(0.26, 0.10), 0.16, 0.10); d = min(d, limb(q, vec2(0.0, -0.1), vec2(0.0, 0.22), 0.30, 0.09)); d = min(d, limb(q, vec2(0.0, 0.1), vec2(0.0, 0.44), 0.10, 0.145));
     // Ears tell who it is: a hare, a jackal, a stag, a pig, somebody in a hat, and one with none at all.
     if (kind < 0.5) d = min(d, limb(q, vec2(0.06, 0.52), vec2(0.13, 0.92), 0.040, 0.012)); else if (kind < 1.5) { d = min(d, limb(q, vec2(0.09, 0.50), vec2(0.16, 0.74), 0.055, 0.004)); d = min(d, limb(p, vec2(0.0, 0.40), vec2(0.22, 0.33), 0.09, 0.035)); }
     else if (kind < 2.5) { d = min(d, limb(q, vec2(0.05, 0.54), vec2(0.24, 0.72), 0.016, 0.010)); d = min(d, limb(q, vec2(0.24, 0.72), vec2(0.27, 0.95), 0.010, 0.002)); d = min(d, limb(q, vec2(0.15, 0.64), vec2(0.13, 0.84), 0.010, 0.002)); } else if (kind < 3.5) d = min(d, limb(q, vec2(0.11, 0.50), vec2(0.19, 0.58), 0.045, 0.015));
