@@ -165,7 +165,7 @@ export class SlimeRoom {
       box([0.3, 8, sewer.end - D], [s * (sewer.half + 0.15), 1.5, (sewer.end + D) / 2], '#2c4a48')
       box([sewer.half - sewer.canal, 1, sewer.end - D], [s * (sewer.half + sewer.canal) / 2, sewer.walk - 0.5, (sewer.end + D) / 2], '#37605a')
     }
-    box([2 * W, SLIME.door.height, 0.1], [0, H - 0.05 + 1.4, 0], '#5a3050')
+    box([2 * SLIME.door.half, H - SLIME.door.height, 0.1], [0, (H + SLIME.door.height) / 2, 0], '#5a3050')
     box([2 * arch.half, arch.sill, 0.5], [0, arch.sill / 2, D + 0.15], '#76506c')
     box([2 * arch.half, H - arch.crown + 0.6, 0.4], [0, H - 0.2, D + 0.1], '#5a3050')
     box([2 * sewer.half, 0.3, sewer.end - D], [0, sewer.crown, (sewer.end + D) / 2], '#22383c')
