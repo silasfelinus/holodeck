@@ -22,7 +22,7 @@ export async function click(page, [right, up, ahead], pitch = 0) {
 export const tile = (page, x, y, pitch = 0) => { const up = (384 - y) / 1024 * 1.5; return click(page, [(x / 1024 - 0.5) * 1.5, -0.16 + up * Math.cos(0.1), 1.35 + up * Math.sin(0.1)], pitch) }
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
 /** Short steps into a zone: on a slow runner one long frame of a held key slides far past its door. */
-const stepInto = async (page, key, zone) => {
+export const stepInto = async (page, key, zone) => {
   const world = page.locator('#world')
   for (let step = 0; step < 90 && await world.getAttribute('data-zone') !== zone; step++) {
     await page.keyboard.down(key)
