@@ -2,10 +2,10 @@
 // one mutation, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
 import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
-import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
+import { CUBE_STAGE, WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
-import { click } from './city-town.mjs'
+import { click, stepInto } from './city-town.mjs'
 
 const told = page => page.evaluate(() => { const { zone, town, superfamousPlace, wizbattle, xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return { zone, town, superfamousPlace, wizbattle: wizbattle ? JSON.parse(wizbattle) : null, xr: [xrPoseX, xrPoseY, xrPoseZ].map(Number) } })
 async function until(page, what, test, arg, timeout = 60000) {
@@ -26,10 +26,16 @@ export async function playWizBattle(page, shots) {
   await click(page, [sign.at[0], sign.at[1] - 1.75, sign.at[2]], Math.atan2(0.95, 20))
   await until(page, 'Cube World\'s front', () => document.querySelector('#world').dataset.superfamousPlace === 'cube-world')
   await page.waitForTimeout(500)
-  await page.keyboard.down('w'); try { await isIn(page, 'cube-world') } finally { await page.keyboard.up('w') }
-  await page.waitForTimeout(700); await picture('studio')
-  // The doorman on the left of the gate shows people in.
-  await click(page, [2.4, -0.45, 4.8])
+  await stepInto(page, 'w', 'cube-world')
+  // The doorman on the left of the gate shows people in, from wherever the last step ended once it has.
+  const standing = () => page.evaluate(() => { const { cameraX, cameraZ } = document.querySelector('#world').dataset; return [Number(cameraX), Number(cameraZ)] })
+  let at = await standing()
+  for (let was = [NaN]; was[0] !== at[0] || was[1] !== at[1]; at = await standing()) { was = at; await page.waitForTimeout(400) }
+  await picture('studio')
+  const doorman = wizGatePoint([-2.3, 1.2, -0.75]), dx = doorman[0] - at[0], dz = doorman[2] - at[1], s = Math.sin(CUBE_STAGE.yaw), c = Math.cos(CUBE_STAGE.yaw)
+  const right = c * dx - s * dz, ahead = s * dx + c * dz
+  assert.ok(ahead > 1.2 && right / ahead < 0.72, 'the doorman is in sight: ' + JSON.stringify({ at, right, ahead }))
+  await click(page, [right, doorman[1] - 1.65, ahead])
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true })
   await picture('console')
   for (const [x, y] of [SEVEN, HARD]) await click(page, [x, y + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
