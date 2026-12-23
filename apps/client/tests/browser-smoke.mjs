@@ -1036,7 +1036,7 @@ try {
     document.querySelector('#cube-panel')?.dataset.phase === 'paused')
   await xrPage.locator('#cube-enter').click()
   assert.equal(await xrPage.locator('#cube-panel').isVisible(), false)
-  console.log('PASS Quest emulator stationary Cube World grip start, native trigger hit and system exit')
+  console.log('PASS Quest emulator stationary Cube World A button start, native trigger hit and system exit')
   await xrPage.locator('#cube-enter').click()
   await xrPage.locator('#cube-mode').selectOption('carnage')
   await xrPage.locator('#cube-hand').selectOption('right')
