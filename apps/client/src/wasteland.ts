@@ -36,7 +36,7 @@ import { WasteHaunts } from './wasteHaunts'
 import { WasteRift } from './wasteRift'
 import type { WasteSet } from './wasteSet'
 import { CUTOUT_SHEET } from './wasteCutouts'
-import { FalseFront, cutoutSheet } from './wasteGallery'
+import { DustwaterRange, cutoutSheet } from './wasteGallery'
 import { BootHill } from './wasteShootout'
 import type { WasteStage } from './wasteShootout'
 import { WasteSound } from './wasteSound'
@@ -84,7 +84,7 @@ export class Wasteland {
   private here: Vec3 | null = null
   haunts: WasteHaunts | null = null
   private hill: BootHill | null = null
-  private alley: FalseFront | null = null
+  private alley: DustwaterRange | null = null
   private guns: WasteGuns | null = null
   private splinters: Splinters | null = null
   private hands: readonly WasteHand[] = []
@@ -177,7 +177,7 @@ export class Wasteland {
     yield* hill.make()
     this.hill = hill
     yield* cutoutSheet(cutouts)
-    this.alley = new FalseFront(this.stage('false-front', big, small), { cutouts, board: this.sheet('alley-board', 1280, 256) }, this.eyed, this.best('false-front', 0).best)
+    this.alley = new DustwaterRange(this.stage('dustwater-range', big, small), { cutouts, board: this.sheet('range-board', 1536, 256) }, this.eyed, this.best('dustwater-range', 0).best)
     this.alley.update(0, [0, 1.65, 0], this.down)
     yield
     for (const mesh of this.still) { mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true }
@@ -336,6 +336,7 @@ export class Wasteland {
       down[side] = immersive ? !!hand && hand.way.y < -0.8 : this.keys.load
       // A trigger that was already down when they walked in does not count.
       if (!hand || hand.busy || !armed) { this.pulled[side] = true; continue }
+      if (this.playing === alley) alley.touch(this.local(hand.at))
       if (hand.trigger && !this.pulled[side] && !down[side]) this.fire(side, new Ray(hand.from, hand.way, 90))
       this.pulled[side] = hand.trigger
     }
@@ -356,7 +357,7 @@ export class Wasteland {
     const { game } = hill
     this.canvas.dataset.wastelandArmed = String(armed)
     this.canvas.dataset.wastelandHill = [game.phase, game.stretch, game.left, game.hearts, game.score].join()
-    this.canvas.dataset.wastelandAlley = [alley.game.phase, alley.game.wave, alley.game.strikes, alley.game.score].join()
+    this.canvas.dataset.wastelandAlley = [alley.game.phase, alley.game.round, alley.game.hearts, alley.game.score].join()
   }
 
   /** Whoever is near looks round, and the nearest has something to say. */

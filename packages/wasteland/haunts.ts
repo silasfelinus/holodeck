@@ -41,7 +41,7 @@ export const SCARECROWS: readonly { kind: Dummy; at: Vec3; yaw: number }[] = [
 
 /** Somewhere a shape can stand, a long way from any lamp. `y` for the ones on roofs. */
 export const LURKS: readonly Vec3[] = [
-  [-20.4, 0, -13.6], [-19.6, 0, 3], [-20, 0, 15.2], [-19.4, 0, 28], [20.6, 0, 16], [21, 0, -12.6], [-15.5, 0, -37], [14.5, 0, -34.5], [10.5, 0, -25.4], [-10, 0, -24.8], [0, 0, 36.4], [-6.4, 0, 43], [6.8, 0, 51], [-30, 0, -46], [24, 0, -49], [-37.4, 0, 9],
+  [-20.4, 0, -13.6], [-19.6, 0, 3], [-20, 0, 15.2], [-19.4, 0, 28], [18.4, 0, 14.6], [21, 0, -12.6], [-14.6, 0, -36.6], [14.5, 0, -34.5], [10.5, 0, -25.4], [-10, 0, -24.8], [0, 0, 36.4], [-6.4, 0, 43], [6.8, 0, 51], [-30, 0, -46], [24, 0, -49], [-37.4, 0, 9],
   [-1.8, 8.5, 16.2], [3, 8.5, 16.2], [18.4, 0, 24.6], [-24, 0, -28.6],
 ]
 export type Sight = { eyes: Vec3; /** Which way they look, a stride long. */ gaze: Vec3; /** Half of how wide they see, as a cosine. */ wide: number }

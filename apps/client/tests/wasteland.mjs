@@ -67,16 +67,15 @@ export async function walkTheWasteland(page, shots) {
   await byThePost(page, 'showdown')
   await until(page, 'the Showdown', () => document.querySelector('#world').dataset.wastelandFront === 'showdown')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-wasteland-showdown.png' }) }
-  // The shooting gallery: a shot at its board begins it.
+  // The shooting gallery: a shot at the target in its yard begins it.
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
   await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'gallery')
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
   await page.waitForTimeout(400);
   [x, y, z] = await at(page)
-  const over = RANGE.board.at
-  // Off its middle: the page's Watch together lies over the top of a low picture there.
-  await click(page, [z - over[2] + 1.6, over[1] - 0.25 - y, over[0] - x])
+  const over = RANGE.start.at
+  await click(page, [z - over[2], over[1] - y, over[0] - x])
   await until(page, 'the alley', () => document.querySelector('#world').dataset.wastelandAlley.startsWith('on'))
   if (shots) { await page.waitForTimeout(1600); await page.screenshot({ path: shots + '/holodeck-wasteland-alley.png' }) }
   // Boot Hill: walking in begins it, and C is down behind something.

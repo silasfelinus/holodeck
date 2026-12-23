@@ -92,7 +92,7 @@ export class Pile {
       if (top > 0.02 && wide > 0.05) lid(h / 2, top, 1)
       if ((at[1] > 0.6 || part.tip || part.roll) && wide > 0.1) lid(-h / 2, 1, -1)
     } else if (shape === 'ball') {
-      const big = Math.max(w, h, d), around = big < 0.2 ? 7 : big < 1.2 ? 11 : 18, up = Math.max(4, Math.round(around * 0.6))
+      const big = Math.max(w, h, d), around = big < 0.17 ? 5 : big < 0.2 ? 7 : big < 1.2 ? 11 : 18, up = Math.max(big < 0.17 ? 3 : 4, Math.round(around * 0.6))
       this.sheet(around, up, (a, b) => {
         const t = -a * Math.PI * 2, e = (b - 0.5) * Math.PI, x = Math.sin(t) * Math.cos(e), y = Math.sin(e), z = Math.cos(t) * Math.cos(e), l = Math.hypot(x / w, y / h, z / d) || 1
         return { p: put(x * w / 2, y * h / 2, z * d / 2), n: turn(x / w / l, y / h / l, z / d / l), u: a * big * 3, v: b * h }

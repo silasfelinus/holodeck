@@ -89,7 +89,7 @@ export class WasteSound {
     tone.connect(band); band.connect(loud); loud.connect(side); side.connect(on.master); tone.onended = () => side.disconnect(); tone.start(now); tone.stop(now + 0.9)
   }
   /** What the bell does when the wind is right: not a ring. */
-  private hum() {
+  hum() {
     const on = this.ready
     if (!on) return
     for (const [pitch, much] of [[98, 0.05], [147.5, 0.028], [233, 0.014]] as const) {
@@ -136,6 +136,14 @@ export class WasteSound {
   bell() { this.note('sine', 1760, 1750, 0.5, 0.12); this.note('sine', 3530, 3500, 0.25, 0.05) }
   buzz() { this.note('sawtooth', 130, 110, 0.35, 0.14) }
   flip(at: Vec3, here: Vec3) { this.burst(0.2, 0.06, 1900, 500, at, here); this.note('triangle', 260, 140, 0.07, 0.16, at, here) }
+  /** Something comes up, and it is hungry. */
+  snarl(at: Vec3, here: Vec3) { const low = 62 + Math.random() * 40; this.note('sawtooth', low * 2.6, low, 0.55, 0.13, at, here); this.note('square', low * 1.03, low * 0.6, 0.6, 0.07, at, here, 0.03); this.burst(0.2, 0.4, 2400, 300, at, here) }
+  /** A lid, thrown back. */
+  lid(at: Vec3, here: Vec3) { this.note('triangle', 210, 80, 0.1, 0.36, at, here); this.burst(0.26, 0.09, 1700, 260, at, here); this.note('sawtooth', 500, 760, 0.16, 0.025, at, here, 0.02) }
+  /** What the hands were holding, let go of. */
+  magic(at: Vec3, here: Vec3) { for (let i = 0; i < 7; i++) this.note('sine', 220 * 2 ** (i * 5 / 12), 110 * 2 ** (i * 5 / 12), 0.9, 0.07, at, here, i * 0.05); this.burst(0.4, 0.8, 5200, 200, at, here) }
+  /** The barrel organ, by itself, for as long as everything is worth shooting. */
+  organ() { [0, 3, 7, 12, 11, 7, 3, 7, 0, 3, 8, 12, 11, 8, 7, 3, 0].forEach((n, i) => { const pitch = 294 * 2 ** (n / 12); this.note('square', pitch, pitch * 0.997, 0.2, 0.028, undefined, undefined, i * 0.17); if (i % 3 === 0) this.note('triangle', pitch / 4, pitch / 4, 0.3, 0.09, undefined, undefined, i * 0.17) }) }
   glass(at: Vec3, here: Vec3) { for (let i = 0; i < 6; i++) this.note('sine', 2400 + Math.random() * 2600, 2000 + Math.random() * 1500, 0.12, 0.06, at, here, i * 0.022) }
   dispose() { void this.context?.close().catch(() => {}); this.context = this.master = this.noise = null }
 }
