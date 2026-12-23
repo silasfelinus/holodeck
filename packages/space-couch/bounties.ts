@@ -61,7 +61,9 @@ export function offers(board: number, done: number): readonly Bounty[] {
   // Three pins to a board: a different kind is missing from each.
   return all.filter((_, i) => i !== [3, 0, 1, 2][board % 4])
 }
-export const bountyOf = (ledger: Ledger): Bounty | null => ledger.bounty.taken === null ? null : offers(ledger.bounty.board, ledger.bounty.done)[ledger.bounty.taken] ?? null
+/** What is on the board for this couch: with a piano aboard, everything pays a tenth more. */
+export const pinned = (ledger: Ledger): readonly Bounty[] => offers(ledger.bounty.board, ledger.bounty.done).map(o => ledger.house.includes('piano') ? { ...o, pay: Math.round(o.pay * 1.1) } : o)
+export const bountyOf = (ledger: Ledger): Bounty | null => ledger.bounty.taken === null ? null : pinned(ledger)[ledger.bounty.taken] ?? null
 /** One line on what is left to do. */
 export function bountyTodo(ledger: Ledger): string {
   const b = bountyOf(ledger)

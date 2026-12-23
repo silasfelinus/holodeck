@@ -67,8 +67,8 @@ export type DashView =
   | { kind: 'climb'; label: string; degrees: number }
   | { kind: 'map'; flight: Flight; trip: Trip; auto: boolean; credits: number; marks: readonly Mark[]; goal: Vec3 | null }
 /** Something on the armrest map that is not an encounter. */
-export type Mark = { at: Vec3; kind: 'bar' | 'camp' | 'quest' | 'springsteel' | 'velvetite' | 'lumenite' | 'lint' | 'creature' | 'visitor' | 'port' | 'bounty' }
-const MARKS: Record<Mark['kind'], [tone: string, size: number]> = { bar: ['#ff5fa2', 0.03], camp: ['#ffb35c', 0.024], quest: ['#ffffff', 0.046], bounty: ['#ff5a4a', 0.056], port: ['#c79bff', 0.022], springsteel: ['#b9cbe0', 0.011], velvetite: ['#ff5fc0', 0.011], lumenite: ['#5ff0ff', 0.011], lint: ['#8d8d98', 0.011], creature: ['#a6ff7a', 0.016], visitor: ['#ff5a4a', 0.024] }
+export type Mark = { at: Vec3; kind: 'bar' | 'camp' | 'quest' | 'springsteel' | 'velvetite' | 'lumenite' | 'lint' | 'creature' | 'visitor' | 'port' | 'bounty' | 'lost' | 'comet' }
+const MARKS: Record<Mark['kind'], [tone: string, size: number]> = { bar: ['#ff5fa2', 0.03], camp: ['#ffb35c', 0.024], quest: ['#ffffff', 0.046], bounty: ['#ff5a4a', 0.056], lost: ['#ffb060', 0.016], comet: ['#c9f2ff', 0.02], port: ['#c79bff', 0.022], springsteel: ['#b9cbe0', 0.011], velvetite: ['#ff5fc0', 0.011], lumenite: ['#5ff0ff', 0.011], lint: ['#8d8d98', 0.011], creature: ['#a6ff7a', 0.016], visitor: ['#ff5a4a', 0.024] }
 /** The map's middle is the Sun; this many metres reach its edge. */
 const MAP_REACH = 292 / 0.45
 /** What a spot on the armrest's map is, out there. */

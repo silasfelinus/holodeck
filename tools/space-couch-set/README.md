@@ -8,6 +8,7 @@ lit in Blender.
 pip install bpy numpy pillow            # Blender as a library, no window
 SET=../../../kind_robots/public/holodeck/sets/space-couch
 python room.py $SET                     # everything; about half an hour on four cores
+python mend.py $SET                     # paints over folds of cushion the light never reached; once
 python manifest.py $SET                 # the list Holodeck checks
 ```
 

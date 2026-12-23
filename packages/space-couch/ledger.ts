@@ -8,6 +8,8 @@ export const MINERALS = {
   velvetite: { name: 'Velvetite', tone: '#d2447f', worth: 9 },
   lumenite: { name: 'Lumenite', tone: '#ffd75e', worth: 14 },
   lint: { name: 'Lint of unknown origin', tone: '#9de0b1', worth: 22 },
+  /** Only ever out of a comet's tail. */
+  ice: { name: 'Comet ice', tone: '#c9f2ff', worth: 18 },
 } as const
 export type Mineral = keyof typeof MINERALS
 export const MINERAL_IDS = Object.keys(MINERALS) as Mineral[]
@@ -16,7 +18,7 @@ export type Side = 'pirates' | 'bastards' | 'refugees'
 
 export type Cost = { credits: number } & Partial<Cargo>
 export type Upgrade = { id: UpgradeId; name: string; levels: readonly { cost: Cost; does: string }[] }
-export type UpgradeId = 'autopilot' | 'springs' | 'remote' | 'cling' | 'ottoman' | 'wrap' | 'cushion' | 'screen' | 'disco' | 'blasters' | 'bubble'
+export type UpgradeId = 'autopilot' | 'springs' | 'remote' | 'cling' | 'ottoman' | 'wrap' | 'cushion' | 'screen' | 'disco' | 'blasters' | 'bubble' | 'wax'
 export const UPGRADES: readonly Upgrade[] = [
   { id: 'autopilot', name: 'Autopilot', levels: [{ cost: { credits: 40 }, does: 'NEXT STOP flies you there by itself.' }] },
   { id: 'springs', name: 'Faster springs', levels: [{ cost: { credits: 60, springsteel: 2 }, does: 'A third faster.' }, { cost: { credits: 120, springsteel: 5 }, does: 'Two thirds faster.' }, { cost: { credits: 240, springsteel: 8, lumenite: 2 }, does: 'Twice as fast. Hold your drink.' }] },
@@ -28,6 +30,7 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: 'wrap', name: 'Bubble wrap', levels: [{ cost: { credits: 110, lumenite: 2 }, does: 'Pirates bounce off. It is very satisfying.' }] },
   { id: 'cushion', name: 'The other cushion', levels: [{ cost: { credits: 90, velvetite: 3 }, does: 'Inspectors never look under it.' }] },
   { id: 'screen', name: 'Better TV', levels: [{ cost: { credits: 100, lumenite: 2 }, does: 'A screen half as big again, back home.' }, { cost: { credits: 260, lumenite: 4, lint: 1 }, does: 'And one on an arm, so you can play out here.' }] },
+  { id: 'wax', name: 'Comet wax', levels: [{ cost: { credits: 80, ice: 4 }, does: 'The push out of a comet\'s tail lasts twice as long.' }] },
   { id: 'disco', name: 'Disco bubble', levels: [{ cost: { credits: 35 }, does: 'No use whatsoever.' }] },
 ]
 export const upgrade = (id: string) => UPGRADES.find(u => u.id === id)
@@ -45,11 +48,16 @@ export type Ledger = {
   flags: readonly string[]
   /** The bounty board: which one is up, what was taken from it and how far that has got, and how many are done. */
   bounty: { board: number; taken: number | null; stage: number; crates: number; done: number }
+  /** Lost furniture that is home, and what has come out from between the cushions. */
+  house: readonly string[]
+  crumbs: readonly string[]
+  /** There is something between the cushions now. */
+  rummage: boolean
 }
-const NONE: Cargo = { springsteel: 0, velvetite: 0, lumenite: 0, lint: 0 }
+const NONE: Cargo = { springsteel: 0, velvetite: 0, lumenite: 0, lint: 0, ice: 0 }
 export const NEW_LEDGER: Ledger = {
-  credits: 25, cargo: NONE, levels: { autopilot: 0, springs: 0, remote: 0, cling: 0, ottoman: 0, wrap: 0, cushion: 0, screen: 0, disco: 0, blasters: 0, bubble: 0 },
-  standing: { pirates: 0, bastards: 0, refugees: 0 }, scans: [], quests: { done: [], active: null, count: 0 }, flags: [], bounty: { board: 0, taken: null, stage: 0, crates: 0, done: 0 },
+  credits: 25, cargo: NONE, levels: { autopilot: 0, springs: 0, remote: 0, cling: 0, ottoman: 0, wrap: 0, cushion: 0, screen: 0, disco: 0, blasters: 0, bubble: 0, wax: 0 },
+  standing: { pirates: 0, bastards: 0, refugees: 0 }, scans: [], quests: { done: [], active: null, count: 0 }, flags: [], bounty: { board: 0, taken: null, stage: 0, crates: 0, done: 0 }, house: [], crumbs: [], rummage: false,
 }
 
 /** Whatever was stored, made safe: an old, odd or edited note never stops anyone playing. */
@@ -68,13 +76,14 @@ export function readLedger(stored: string | null | undefined): Ledger {
     scans: words(raw.scans), flags: words(raw.flags),
     quests: { done: words(quests.done), active: typeof quests.active === 'string' ? quests.active : null, count: whole(quests.count, 0, 99, 0) },
     bounty: { board: whole(bounty.board, 0, 1e6, 0), taken: typeof bounty.taken === 'number' ? whole(bounty.taken, 0, 3, 0) : null, stage: whole(bounty.stage, 0, 1, 0), crates: whole(bounty.crates, 0, 60, 0), done: whole(bounty.done, 0, 1e6, 0) },
+    house: words(raw.house), crumbs: words(raw.crumbs), rummage: raw.rummage === true,
   }
 }
 export const writeLedger = (ledger: Ledger) => JSON.stringify({ v: 1, ...ledger })
 
 /** Everything in the hold, somebody else's crates included. */
 export const carried = (ledger: Ledger) => MINERAL_IDS.reduce((n, id) => n + ledger.cargo[id], ledger.bounty.crates)
-export const room = (ledger: Ledger) => [8, 16, 30, 60][ledger.levels.ottoman]!
+export const room = (ledger: Ledger) => [8, 16, 30, 60][ledger.levels.ottoman]! + (ledger.house.includes('fridge') ? 6 : 0)
 export const speedOf = (ledger: Ledger) => [1, 1.33, 1.66, 2][ledger.levels.springs]!
 /** Shots a second from each arm, what each is worth, and how many hits the bubble takes. */
 export const armsOf = (ledger: Ledger) => ({ rate: ledger.levels.blasters ? 6 : 4, power: ledger.levels.blasters > 1 ? 2 : 1, shield: 9 + 3 * ledger.levels.bubble })

@@ -17,9 +17,10 @@ import { bountyOf, bountyTarget } from '../../../packages/space-couch/bounties.t
 import { FOE, MOST_BOLTS, MOST_SHOTS, fightStep, startFight } from '../../../packages/space-couch/dogfight.ts'
 import type { Fight, Gun } from '../../../packages/space-couch/dogfight.ts'
 import { THING_NAMES } from '../../../packages/space-couch/fleet.ts'
-import { COMING, GOING, landed, lostFight, lostRaid, newCosmos, panelOf, press as pressRow, prompt, shakeOff, stepCosmos, wonFight, wonRaid } from '../../../packages/space-couch/cosmos.ts'
+import { COMING, GOING, hearing, home, landed, lostFight, lostRaid, newCosmos, panelOf, place, placesFor, press as pressRow, prompt, reachIn, shakeOff, stepCosmos, wonFight, wonRaid } from '../../../packages/space-couch/cosmos.ts'
 import type { Cosmos, Panel } from '../../../packages/space-couch/cosmos.ts'
-import { CREATURES, DEPOSITS, IONE, PLACES, place, stopFor } from '../../../packages/space-couch/finds.ts'
+import { FURNITURE, SIGNALS, ZERO_BODY, carry, comet, inTail, lost, meetComet } from '../../../packages/space-couch/extras.ts'
+import { CREATURES, DEPOSITS, IONE, PLACES, stopFor } from '../../../packages/space-couch/finds.ts'
 import { armsOf, carried, has, readLedger, room as holdRoom, speedOf, writeLedger } from '../../../packages/space-couch/ledger.ts'
 import type { Mineral } from '../../../packages/space-couch/ledger.ts'
 import { questTarget } from '../../../packages/space-couch/quests.ts'
@@ -30,6 +31,7 @@ import type { MeshData, Vec3 } from '../../../packages/space-couch/sculpt.ts'
 import { RAID_OUT, drawDash, drawFight, drawNote, drawPanel, drawRace, drawRaid, drawSideButton, drawSign, drawTv, mapSpot, rowAt } from './spaceCouchScreens'
 import type { DashView, Mark, TvPicture } from './spaceCouchScreens'
 import { SkyMeshes } from './spaceCouchMeshes'
+import { CouchExtras, GAP } from './spaceCouchExtras'
 import { FLAT_GUN, SpaceCouchRaid } from './spaceCouchRaid'
 import type { PackedMesh } from '../../../packages/space-couch/sky.ts'
 import { loadCouchSet } from './spaceCouchSet'
@@ -55,7 +57,7 @@ export type CouchHost = {
 }
 export type CouchMode = 'room' | 'ascent' | 'flight' | 'homeward' | 'descent'
 type Sticks = { left: { x: number; y: number }; right: { x: number; y: number } }
-type Press = 'lid' | 'launch' | 'quick' | 'side' | 'seat' | 'card' | 'door' | 'tv'
+type Press = 'lid' | 'launch' | 'quick' | 'side' | 'seat' | 'card' | 'door' | 'tv' | 'gap'
 const NO_STICKS: Sticks = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } }
 const ROOF_OPEN = 1.75
 /** Seen from the cushion: the card sits low, so whoever is talking stays in view above it. */
@@ -259,6 +261,8 @@ export class SpaceCouchRoom {
     ottoman.position.set(-0.72, 0, 1.02)
     const seat = MeshBuilder.CreateBox('space-couch-seat', { width: 2.2, height: 0.62, depth: 0.95 }, scene)
     seat.parent = this.#couch; seat.position.set(0, 0.72, -0.05); seat.visibility = 0; seat.checkCollisions = false
+    const gap = MeshBuilder.CreateBox('space-couch-gap', { width: 0.2, height: 0.22, depth: 0.7 }, scene)
+    gap.parent = this.#couch; gap.position.copyFromFloats(...GAP); gap.visibility = 0; gap.checkCollisions = false; gap.setEnabled(false)
     // The way out: the hall, from in here.
     const door = MeshBuilder.CreatePlane('space-couch-door', { width: ROOM.doorWidth, height: ROOM.doorHeight }, scene)
     door.parent = this.#room; door.position.set(0, ROOM.doorHeight / 2, -0.12); door.rotation.y = Math.PI; door.checkCollisions = true
@@ -271,8 +275,8 @@ export class SpaceCouchRoom {
     const blue = this.mesh('space-couch-sky', skyMesh(), this.#root, this.shared('blue', m => { m.backFaceCulling = false }))
     blue.alwaysSelectAsActiveMesh = true
     blue.alphaIndex = 0
-    this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'quick'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(tv.mesh, 'tv')
-    return { room, couch, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, bigger, ottoman, seat, door, blue }
+    this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'quick'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(gap, 'gap'); this.target(tv.mesh, 'tv')
+    return { room, couch, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, bigger, ottoman, seat, gap, door, blue }
   }
 
   // ----- The room from Blender -----
@@ -422,7 +426,9 @@ export class SpaceCouchRoom {
     const craft = Object.fromEntries(CRAFT.map(id => { const m = always(this.mesh('space-couch-craft-' + id, kit.take('craft-' + id), solar)); m.setEnabled(false); return [id, m] })) as Record<Craft, Mesh>
     const beam = MeshBuilder.CreateCylinder('space-couch-beam', { height: 1, diameter: 0.03, tessellation: 6 }, scene), beamLook = this.look('beam')
     beam.parent = this.#root; beam.material = beamLook; beamLook.alphaMode = Constants.ALPHA_ADD; beamLook.alpha = 0.85; beam.isPickable = false; beam.alwaysSelectAsActiveMesh = true; beam.setEnabled(false)
-    return { portLights, bountyLight, things, crates, recliners, boss, shots, bolts, blasters, bursts, eyes, head, sign, placeLights, jobLight, deposits, creatures, craft, beam, beamLook }
+    const tone = (name: string, parent: TransformNode, [r, g, b]: Vec3) => { const mesh = light(name, new Color3(r, g, b)); mesh.parent = parent; return mesh }
+    const extras = new CouchExtras({ room: this.#room, couch: this.#couch, solar, mesh: (name, data, parent) => this.mesh(name, data, parent), glow: (name, data, parent) => this.seeThrough(name, data, parent, 'glow', 4), light: tone, ease: (mesh, to, facing, time) => this.ease(mesh, to, facing, time) }, kit)
+    return { extras, portLights, bountyLight, things, crates, recliners, boss, shots, bolts, blasters, bursts, eyes, head, sign, placeLights, jobLight, deposits, creatures, craft, beam, beamLook }
   }
 
   // ----- State others read -----
@@ -449,6 +455,7 @@ export class SpaceCouchRoom {
     if (/^Digit[1-8]$/.test(event.code) && Number(event.code.slice(5)) <= rows) this.choose(Number(event.code.slice(5)) - 1)
     else if (rows === 1 && event.code === 'Enter') this.choose(0)
     else if (this.#raid && event.code === 'KeyX') this.leaveRaid()
+    else if (event.code === 'KeyR' && this.#mode === 'room') this.press('gap')
     else if (event.code === 'KeyO') this.press('lid')
     else if (event.code === 'KeyL') this.press('launch')
     else if (event.code === 'KeyK') this.press('quick')
@@ -516,6 +523,7 @@ export class SpaceCouchRoom {
     this.#pressedAt = now
     if (what === 'door') { if (this.#mode === 'room') { const at = this.#eye; this.release(); this.#host.leave([at.x, at.y, at.z]) } return }
     if (what === 'tv') return
+    if (what === 'gap') { this.rummage(); return }
     if (what === 'seat') { if (!this.#seated && this.#mode === 'room') this.sitDown(); return }
     if (what === 'lid') { if (this.#mode === 'room') { this.#lidOpen = !this.#lidOpen; this.#sound.start(); this.#sound.click(); this.#host.haptic(0.4, 30) } return }
     if (this.#lid < 0.6) return
@@ -527,6 +535,15 @@ export class SpaceCouchRoom {
     else if (this.#mode === 'flight') { if (this.#auto) { this.#auto = false; this.#goal = null } else this.pilot(null) }
     else this.skip()
   }
+  /** A hand between the cushions. */
+  private rummage() {
+    const got = this.#mode === 'room' && this.#seated && this.#sky ? reachIn(this.#cosmos, Math.random) : null
+    if (!got) return
+    this.#cosmos = got.cosmos; this.#sky!.extras.show(got.found, this.#clock); this.keepNotes()
+    this.#sound.start(); this.#sound.notes(got.found.alive ? [523.3, 659.3, 587.3, 784] : [392, 523.3, 659.3], 0.11, 0.5); this.#host.haptic(0.7, 120)
+  }
+  /** Every world, and the one that is only there once it has been found. */
+  private bodies() { return placesFor(this.#cosmos.ledger).length > PLACES.length ? WITH_ZERO : BODIES }
   /** Lets go of whoever is talking and hands over to the autopilot, if there is one. */
   private pilot(goal: Goal | null) {
     if (this.#fight || this.#cosmos.raiding) return
@@ -544,18 +561,23 @@ export class SpaceCouchRoom {
   }
   /** A tap on the map: whatever is nearest to it. */
   private headFor([x, z]: [number, number]) {
-    const known: Goal[] = [...PLACES, ...this.marks().filter(m => !['visitor', 'bar', 'camp', 'port', 'quest'].includes(m.kind)).map(m => ({ at: m.at, reach: 11 }))]
+    const known: Goal[] = [...placesFor(this.#cosmos.ledger), ...this.marks().filter(m => !['visitor', 'bar', 'camp', 'port', 'quest', 'comet'].includes(m.kind)).map(m => ({ at: m.at, reach: 11 }))]
     const stops: Goal[] = [...known, ...ENCOUNTERS.filter(e => !this.#trip.met.includes(e.id)), ...WORLDS.map(w => ({ at: w.at, reach: (w.radius + 7) / 0.75 }))]
     const best = stops.map(goal => ({ goal, off: Math.hypot(goal.at[0] - x, goal.at[2] - z) })).sort((a, b) => a.off - b.off)[0]
+    // A comet does not wait: go to where it is going to be.
+    const ice = comet(this.#clock).at
+    if (Math.hypot(ice[0] - x, ice[2] - z) < Math.min(26, best?.off ?? 26)) { const to = meetComet(this.#clock, this.#flight.at, 15 * this.#host.pace() * speedOf(this.#cosmos.ledger)); this.pilot({ at: [to[0], to[1] + 4.2, to[2]], reach: 4, look: ice }); return }
     if (best && best.off < 45) this.pilot({ ...stopFor(best.goal), look: best.goal.at })
   }
   /** What the armrest map shows besides the worlds and the people. */
   private marks(): Mark[] {
-    const { ledger, mined, visitor } = this.#cosmos, job = questTarget(ledger, mined), bounty = bountyTarget(ledger)
+    const { ledger, mined, visitor } = this.#cosmos, job = questTarget(ledger, mined), bounty = bountyTarget(ledger), ears = has(ledger, 'ears')
     return [
-      ...(ledger.levels.remote > 0 ? DEPOSITS.filter(d => !mined.includes(d.id)).map((d): Mark => ({ at: d.at, kind: d.mineral })) : []),
-      ...(ledger.levels.remote > 1 ? CREATURES.filter(c => !ledger.scans.includes(c.id)).map((c): Mark => ({ at: c.at, kind: 'creature' })) : []),
-      ...PLACES.map((p): Mark => ({ at: p.at, kind: p.id === 'camp' ? 'camp' : p.id === 'serendipity' ? 'bar' : 'port' })),
+      ...(ledger.levels.remote > 0 || ears ? DEPOSITS.filter(d => !mined.includes(d.id)).map((d): Mark => ({ at: d.at, kind: d.mineral })) : []),
+      ...(ears ? FURNITURE.filter(f => !ledger.house.includes(f.id) && this.#cosmos.towing !== f.id).map((f): Mark => ({ at: f.at, kind: 'lost' })) : []),
+      ...(ledger.levels.remote > 1 || ears ? CREATURES.filter(c => !ledger.scans.includes(c.id)).map((c): Mark => ({ at: c.at, kind: 'creature' })) : []),
+      { at: comet(this.#clock).at, kind: 'comet' },
+      ...placesFor(ledger).map((p): Mark => ({ at: p.at, kind: p.id === 'camp' ? 'camp' : p.id === 'serendipity' ? 'bar' : 'port' })),
       ...(visitor && visitor.stage !== 'going' ? [{ at: this.berth(), kind: 'visitor' } as Mark] : []),
       ...(job ? [{ at: job.at, kind: 'quest' } as Mark] : []),
       ...(bounty ? [{ at: bounty.at, kind: 'bounty' } as Mark] : []),
@@ -690,7 +712,20 @@ export class SpaceCouchRoom {
     this.#roof = Math.max(0, this.#roof - s / 3)
     this.scenery({ ...ascentAt(0), roof: smooth(0, 1, this.#roof) }, this.#flash)
     this.drawTv({ kind: 'title' })
+    this.atHome(s)
     this.#sound.set({ rumble: 0, wind: 0, frost: 0, hum: 0, drive: 0 })
+  }
+  /** Furniture, the shelf, and whatever is between the cushions. */
+  private atHome(s: number) {
+    const sky = this.#sky, { toast } = this.#cosmos, waiting = this.#seated && !!sky && this.#cosmos.ledger.rummage
+    this.#built!.gap.setEnabled(waiting)
+    if (!sky) return
+    sky.extras.update(this.#cosmos, { flying: false, atHome: true, at: this.#flight.at, yaw: 0, clock: this.#clock, still: this.#reduced, near: v => v, rushed: false })
+    if (toast) this.#cosmos = { ...this.#cosmos, toast: toast.left > s ? { ...toast, left: toast.left - s } : null }
+    const words = !this.#seated ? null : toast ? toast.words : waiting ? 'Something moved between the cushions. ' + (this.#hands ? 'Point at the gap beside you and pull the trigger.' : 'R to reach in.') : null
+    if (words === null) return
+    sky.card.mesh.setEnabled(true)
+    if (words !== this.#drawn.card) { this.#drawn.card = words; drawNote(sky.card.ctx, sky.card.width, sky.card.height, words, null); sky.card.texture.update() }
   }
   private climb(s: number) {
     this.#t += s
@@ -711,7 +746,7 @@ export class SpaceCouchRoom {
     if (hands) { this.#auto = false; this.#goal = null; this.#facing = null }
     let steer: Steer = by
     if (this.#auto && this.#goal) {
-      const { at, reach, look } = this.#goal, pilot = autopilot(this.#flight, [at[0], at[1] - 1.6, at[2]], reach * 0.75, BODIES)
+      const { at, reach, look } = this.#goal, pilot = autopilot(this.#flight, [at[0], at[1] - 1.6, at[2]], reach * 0.75, this.bodies())
       steer = pilot.there ? STILL : pilot
       if (pilot.there) { this.#auto = false; this.#facing = look ?? at; this.#goal = null }
     }
@@ -723,7 +758,10 @@ export class SpaceCouchRoom {
     // Nobody is left behind mid-sentence: the couch idles while a card is open, unless it is pushed.
     const talking = this.panel() !== null
     const was = this.#flight.at
-    this.#flight = flyStep(this.#flight, steer, s, BODIES, this.#host.pace() * speedOf(this.#cosmos.ledger) * (talking ? 0.5 : 1))
+    this.#flight = flyStep(this.#flight, steer, s, this.bodies(), this.#host.pace() * speedOf(this.#cosmos.ledger) * (talking ? 0.5 : 1) * (this.#cosmos.burst ? 1.9 : 1))
+    // In a comet's tail you go where it goes, and it wanders under you.
+    const tail = !talking && !this.#fight && !this.#race && inTail(this.#clock - s, this.#flight.at)
+    if (tail) { const { at: to, yaw } = carry(this.#clock - s, s, this.#flight.at, this.#flight.yaw), c = Math.cos(yaw), n = Math.sin(yaw), push = 1.5 * Math.sin(this.#clock * 0.83) * s; this.#flight = { ...this.#flight, at: [to[0] + c * push, to[1] + 0.9 * Math.sin(this.#clock * 1.27) * s, to[2] - n * push], yaw: wrap(yaw) }; if (!this.#reduced) this.#host.haptic(0.08, 30) }
     const at = this.#flight.at
     if (this.#fight) this.fighting(s, was)
     else if (this.#race) this.racing(s)
@@ -734,7 +772,7 @@ export class SpaceCouchRoom {
       if (!met.open || before || !this.#auto || !this.#goal?.look || this.#goal.look === encounter(met.open.id)!.at) this.#trip = met
       if (this.#trip.open && this.#trip.open.id !== before) { if (this.#auto) this.#facing = encounter(this.#trip.open.id)!.at; this.#auto = false; this.#goal = null; this.#sound.meet(); this.#host.haptic(0.4, 80) }
     }
-    this.happen(s, at, by.thrust > 0.5)
+    this.happen(s, at, by.thrust > 0.5, tail)
     this.solarAt(at, this.#flight.yaw, 1)
     this.scenery({ ...ascentAt(TIMES.arrive), done: true }, this.#flash, true)
     this.meetings()
@@ -742,8 +780,8 @@ export class SpaceCouchRoom {
     sky.film.uOffset = (this.#clock * 0.004) % 1
   }
   /** Visitors, places, mining and scanning. */
-  private happen(s: number, at: Vec3, fleeing: boolean) {
-    const { cosmos, happened } = stepCosmos(this.#cosmos, { at, busy: this.#trip.open !== null || this.#race !== null || this.#fight !== null, using: this.#using || this.#keys.has('KeyF'), seconds: s, luck: Math.random, bound: this.#auto ? this.#goal?.look : null })
+  private happen(s: number, at: Vec3, fleeing: boolean, tail: boolean) {
+    const { cosmos, happened } = stepCosmos(this.#cosmos, { at, busy: this.#trip.open !== null || this.#race !== null || this.#fight !== null, using: this.#using || this.#keys.has('KeyF'), seconds: s, luck: Math.random, bound: this.#auto ? this.#goal?.look : null, tail })
     this.#cosmos = cosmos
     for (const what of happened) {
       if (what === 'coming') this.#sound.notes(cosmos.visitor && visit(cosmos.visitor.id)!.craft === 'cruiser' ? [660, 520, 660, 520] : [330, 392], 0.16, 0.5)
@@ -754,6 +792,9 @@ export class SpaceCouchRoom {
         if (!at || this.#goal?.look !== at.at) { this.#auto = false; this.#goal = null; if (at) this.#facing = at.at }
       }
       else if (what === 'fight') this.openFire()
+      else if (what === 'tuned') { this.#sound.notes([880, 0, 880, 0, 1174.7, 1568], 0.1, 0.4); this.#host.haptic(0.6, 90) }
+      else if (what === 'surf') { this.#auto = false; this.#goal = null; this.#facing = null; this.#sound.notes([392, 523.3, 659.3, 784, 1046.5], 0.06, 0.8) }
+      else if (what === 'ice') { this.#sound.notes([1568, 2093], 0.05, 0.4); this.#host.haptic(0.4, 40) }
       else if (what === 'full') this.#sound.notes([262, 208], 0.14, 0.4)
       else { this.#sound.notes(what === 'mined' ? [523.3, 784] : [784, 987.8, 1318.5], 0.09, 0.45); this.#host.haptic(0.7, 60) }
     }
@@ -802,7 +843,7 @@ export class SpaceCouchRoom {
     if (!kit.ready()) return false
     const { bubble } = this.#cosmos.ledger.levels, couch = this.#couch.getChildMeshes(true).find(m => m.name === 'space-couch-couch') as Mesh | undefined
     const light = (name: string, parent: TransformNode, tone: Vec3) => { const mesh = MeshBuilder.CreatePlane('space-couch-' + name, { size: 1 }, this.#scene), m = this.look(name); m.emissiveColor = new Color3(...tone); m.opacityTexture = this.soft(); m.alphaMode = Constants.ALPHA_ADD; m.disableDepthWrite = true; mesh.parent = parent; mesh.material = m; mesh.billboardMode = Mesh.BILLBOARDMODE_ALL; mesh.isPickable = false; mesh.alphaIndex = 5; return mesh }
-    this.#raid = new SpaceCouchRaid({ scene: this.#scene, parent: this.#root, couch, mesh: (name, data, parent) => this.mesh(name, data, parent), light }, id, kit, [RIDER.x, this.riderEyes()[1], RIDER.z], 6 + bubble, Math.floor(Math.random() * 1e6))
+    this.#raid = new SpaceCouchRaid({ scene: this.#scene, parent: this.#root, couch, mesh: (name, data, parent) => this.mesh(name, data, parent), light }, id, kit, [RIDER.x, this.riderEyes()[1], RIDER.z], 6 + bubble + (this.#cosmos.ledger.house.includes('armchair') ? 1 : 0), Math.floor(Math.random() * 1e6))
     this.#raidKit = null; this.#flash = 1; this.#aims = []; this.#auto = false; this.#goal = null; this.#flight = { ...this.#flight, speed: 0 }
     this.#couch.setEnabled(false); this.#sound.notes([220, 277, 330, 440], 0.13, 0.6); this.#host.haptic(0.6, 120)
     return true
@@ -878,7 +919,7 @@ export class SpaceCouchRoom {
     this.scenery(d, Math.max(still?.fade ?? 0, this.#flash, 1 - smooth(0.1, 1.1, this.#t)))
     if (!d.above) this.drawTv({ kind: 'title' })
     this.#sound.set({ rumble: d.above ? 0.1 : 0.4 * (1 - d.bubble) * (d.height > 0.05 ? 1 : 0), wind: d.above ? 0.2 * d.sky : 0.5 * clamp(d.height / 40), frost: 0, hum: 1 - d.sky, drive: 0 })
-    if (d.landed) { this.#mode = 'room'; this.#roof = 0; this.#lidOpen = true; this.#satAt = this.#clock; this.#host.haptic(0.7, 90); this.#sound.notes([523.3, 392], 0.16, 0.6) }
+    if (d.landed) { this.#mode = 'room'; this.#roof = 0; this.#lidOpen = true; this.#satAt = this.#clock; this.#cosmos = home(this.#cosmos); this.keepNotes(); this.#host.haptic(0.7, 90); this.#sound.notes([523.3, 392], 0.16, 0.6) }
   }
 
   /** The couch is at `at` in the solar system, facing `yaw`; the system is `scale` times its size. */
@@ -973,7 +1014,8 @@ export class SpaceCouchRoom {
     sky.hoops.setEnabled(flying && !!race); sky.hoop.setEnabled(flying && !!race)
     if (race) { const h = HOOPS[Math.min(race.hoop, HOOPS.length - 1)]!; sky.hoop.position.copyFromFloats(...h.at); sky.hoop.rotation.y = h.yaw; sky.hoop.scaling.setAll(1 + 0.025 * Math.sin(t * 7)) }
     this.others(flying)
-    const fight = flying ? this.#fight : null, panel = flying ? this.panel() : null, note = flying && this.#cosmos.raiding ? 'Marjoram hands you something that hums. Bix locks a drawer. One moment.' : flying && !panel && !race && !fight ? prompt(this.#cosmos, at, this.#hands ? 'Hold the trigger' : 'Hold F') : null
+    sky.extras.update(this.#cosmos, { flying, atHome: false, at, yaw, clock: t, still: this.#reduced, near: nearby, rushed: !!this.#fight || this.#cosmos.surf !== null })
+    const stray = flying ? hearing(this.#cosmos, at) : null, fight = flying ? this.#fight : null, panel = flying ? this.panel() : null, note = flying && this.#cosmos.raiding ? 'Marjoram hands you something that hums. Bix locks a drawer. One moment.' : flying && !panel && !race && !fight ? prompt(this.#cosmos, at, this.#hands ? 'Hold the trigger' : 'Hold F') ?? (stray ? 'Channel ' + stray.signal.channel + ': ' + (stray.strength < 0.35 ? 'mostly snow' : stray.strength < 0.7 ? 'a voice, under the snow' : 'nearly, nearly') : null) : null
     sky.card.mesh.setEnabled(!!panel || (flying && !!race) || !!fight || note !== null)
     const { ctx, width, height, texture } = sky.card
     if (panel) {
@@ -992,7 +1034,7 @@ export class SpaceCouchRoom {
       const ahead = race.hoop >= Math.floor(race.rival), key = 'race' + race.hoop + ahead
       if (key !== this.#drawn.card) { this.#drawn.card = key; drawRace(ctx, width, height, { hoop: race.hoop, of: HOOPS.length, ahead }); texture.update() }
     } else if (note !== null) {
-      const work = this.#cosmos.toast ? null : this.#cosmos.work, done = work ? Math.round(work.done * 16) / 16 : null, key = 'note' + note + done
+      const work = this.#cosmos.toast ? null : this.#cosmos.work, tuning = stray && note.startsWith('Channel ' + stray.signal.channel + ':') && !this.#cosmos.toast ? stray.strength : null, done = work ? Math.round(work.done * 16) / 16 : tuning === null ? null : Math.round(tuning * 24) / 24, key = 'note' + note + done
       if (key !== this.#drawn.card) { this.#drawn.card = key; drawNote(ctx, width, height, note, done); texture.update() }
     }
   }
@@ -1059,14 +1101,14 @@ export class SpaceCouchRoom {
       this.ease(mesh, spot, toCouchFrom(spot, at) + (visitor.stage === 'going' ? Math.PI * smooth(0, 0.25, k) : 0), 0.35)
     }
     // From the armrest to whatever is being worked on.
-    const target = flying && work ? work.kind === 'hook' ? (b => b?.kind === 'fetch' ? { at: b.at } : undefined)(bountyOf(ledger)) : (work.kind === 'mine' ? DEPOSITS : CREATURES).find(x => x.id === work.id) : undefined
+    const towed = lost(this.#cosmos.towing), tow = flying && towed && !this.#fight ? this.#sky!.extras.towedAt() : null, target = tow && !work ? { at: tow } : flying && work ? work.kind === 'tow' ? lost(work.id) : work.kind === 'tune' ? SIGNALS.find(x => x.id === work.id) : work.kind === 'hook' ? (b => b?.kind === 'fetch' ? { at: b.at } : undefined)(bountyOf(ledger)) : (work.kind === 'mine' ? DEPOSITS : CREATURES).find(x => x.id === work.id) : undefined
     sky.beam.setEnabled(!!target)
-    if (target && work) {
+    if (target) {
       const yaw = -this.#flight.yaw, c = Math.cos(yaw), s = Math.sin(yaw), p = target.at.map((v, i) => v - at[i]!) as Vec3, from = new Vector3(CONSOLE.launch[0], CONSOLE.launch[1] + 0.15, CONSOLE.launch[2] + 0.45), to = new Vector3(p[0] * c + p[2] * s, p[1], p[2] * c - p[0] * s), long = to.subtract(from), far = long.length()
       sky.beam.position.copyFrom(from).addInPlace(to).scaleInPlace(0.5)
       sky.beam.rotation.set(Math.acos(clamp(long.y / far, -1, 1)), Math.atan2(long.x, long.z), 0)
       const fat = 1 + 0.5 * Math.sin(t * 31); sky.beam.scaling.set(fat, far, fat)
-      if (work.kind === 'mine') sky.beamLook.emissiveColor.set(1, 0.7, 0.25); else sky.beamLook.emissiveColor.set(0.35, 1, 0.85)
+      if (work?.kind === 'mine') sky.beamLook.emissiveColor.set(1, 0.7, 0.25); else sky.beamLook.emissiveColor.set(0.35, 1, 0.85)
     }
     const disco = ledger.levels.disco > 0 && flying, glow = sky.skin.emissiveColor
     if (this.#hurt > 0) glow.set(0.8 * this.#hurt, 0.12 * this.#hurt, 0.1 * this.#hurt)
@@ -1119,7 +1161,7 @@ export class SpaceCouchRoom {
   }
   private publish() {
     const d = this.#canvas.dataset, f = this.#flight.at
-    const next = { couchMode: this.#mode, couchSeated: String(this.#seated), couchLid: this.#lid > 0.99 ? 'open' : this.#lid < 0.01 ? 'shut' : 'moving', couchMeeting: this.#trip.open ? this.#trip.open.id + (this.#trip.open.said === null ? '' : ':said') : '', couchMet: this.#trip.met.join(','), couchPanel: this.panel()?.key ?? '', couchCredits: String(this.#cosmos.ledger.credits), couchHold: carried(this.#cosmos.ledger) + '/' + holdRoom(this.#cosmos.ledger), couchJob: this.#cosmos.ledger.quests.active ?? '', couchFight: this.#fight ? this.#fight.foes.length + ':' + this.#fight.shield : '', couchRaid: this.#raid ? [this.#raid.raid.arena.id, this.#raid.raid.stage, this.#raid.raid.health].join(':') : '', couchBounty: this.#cosmos.ledger.bounty.taken === null ? '' : (bountyOf(this.#cosmos.ledger)?.kind ?? '') + ':' + this.#cosmos.ledger.bounty.stage, couchVisitor: this.#cosmos.visitor ? this.#cosmos.visitor.id + ':' + this.#cosmos.visitor.stage : '', couchAt: this.#mode === 'flight' ? f.map(v => v.toFixed(1)).join(',') : '' }
+    const next = { couchMode: this.#mode, couchSeated: String(this.#seated), couchLid: this.#lid > 0.99 ? 'open' : this.#lid < 0.01 ? 'shut' : 'moving', couchMeeting: this.#trip.open ? this.#trip.open.id + (this.#trip.open.said === null ? '' : ':said') : '', couchMet: this.#trip.met.join(','), couchPanel: this.panel()?.key ?? '', couchCredits: String(this.#cosmos.ledger.credits), couchHold: carried(this.#cosmos.ledger) + '/' + holdRoom(this.#cosmos.ledger), couchJob: this.#cosmos.ledger.quests.active ?? '', couchFight: this.#fight ? this.#fight.foes.length + ':' + this.#fight.shield : '', couchRaid: this.#raid ? [this.#raid.raid.arena.id, this.#raid.raid.stage, this.#raid.raid.health].join(':') : '', couchTowing: this.#cosmos.towing ?? '', couchHouse: this.#cosmos.ledger.house.join(), couchRummage: String(this.#cosmos.ledger.rummage), couchSurf: this.#cosmos.surf ? String(this.#cosmos.surf.ice) : '', couchBounty: this.#cosmos.ledger.bounty.taken === null ? '' : (bountyOf(this.#cosmos.ledger)?.kind ?? '') + ':' + this.#cosmos.ledger.bounty.stage, couchVisitor: this.#cosmos.visitor ? this.#cosmos.visitor.id + ':' + this.#cosmos.visitor.stage : '', couchAt: this.#mode === 'flight' ? f.map(v => v.toFixed(1)).join(',') : '' }
     for (const [key, value] of Object.entries(next)) if (d[key] !== value) d[key] = value
   }
 
@@ -1134,6 +1176,7 @@ export class SpaceCouchRoom {
 }
 /** The hall's side of the doorway. */
 const HALL_DOOR = couchPoint([0, 0, 0]).map((v, i) => i ? v : v - COUCH_SPACE.away) as Vec3
+const WITH_ZERO = [...BODIES, ZERO_BODY]
 const CLEAR = { space: new Color4(0.004, 0.006, 0.02, 1) }
 const toCouchFrom = (from: Vec3, at: Vec3) => Math.atan2(from[0] - at[0], from[2] - at[2])
 /** Where someone arrives through the hall's doorway: this far in. */

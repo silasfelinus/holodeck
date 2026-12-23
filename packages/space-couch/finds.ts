@@ -19,7 +19,7 @@ export const IONE = {
   at: [-89, 0, -11] as Vec3, yaw: 0.295, head: [0, 13, 0] as Vec3, look: -0.9, bar: 24, casino: 14.5,
   bodies: [{ at: [-89, 13, -11] as Vec3, radius: 10.6 }, { at: [-66, -8, -18] as Vec3, radius: 5.5 }, { at: [-75, 1.5, -15.3] as Vec3, radius: 5.6 }, { at: [-88, -14, -11] as Vec3, radius: 14 }],
 }
-export type PlaceId = 'serendipity' | 'camp' | 'oasis' | 'zoo' | 'velvet'
+export type PlaceId = 'serendipity' | 'camp' | 'oasis' | 'zoo' | 'velvet' | 'zero'
 export type Place = { id: PlaceId; name: string; at: Vec3; reach: number; /** Where a couch looks best from: the autopilot stops here, facing the place. */ berth: Vec3 }
 export const PLACES: readonly Place[] = [
   { id: 'serendipity', name: 'Serendipity', at: [-66, 2.5, -18], reach: 12.5, berth: [-59.4, 2, -25.4] },
@@ -33,10 +33,10 @@ export const place = (id: string) => PLACES.find(p => p.id === id)
 /** Where to stop for something at `at`. */
 export const stopFor = (it: { at: Vec3; reach: number; berth?: Vec3 }) => it.berth ? { at: it.berth, reach: 3.2 } : { at: it.at, reach: it.reach }
 
-export type Deposit = { id: string; at: Vec3; mineral: Mineral; amount: number; turn: number }
+export type Deposit = { id: string; at: Vec3; mineral: Exclude<Mineral, 'ice'>; amount: number; turn: number }
 const random = seeded(139)
 const belt = (i: number, n: number): Vec3 => { const a = (i + 0.2 + 0.6 * random()) / n * 2 * Math.PI, r = BELT.inner + 4 + random() * (BELT.outer - BELT.inner - 8); return [Math.sin(a) * r, 1 + random() * 5, Math.cos(a) * r] }
-const seam = (mineral: Mineral, at: Vec3, amount: number, i: number): Deposit => ({ id: mineral + '-' + i, at, mineral, amount, turn: random() * 6.28 })
+const seam = (mineral: Deposit['mineral'], at: Vec3, amount: number, i: number): Deposit => ({ id: mineral + '-' + i, at, mineral, amount, turn: random() * 6.28 })
 /** Springsteel in the belt, velvetite near warm worlds, lumenite round cold ones, lint where nobody would look. */
 export const DEPOSITS: readonly Deposit[] = [
   ...Array.from({ length: 12 }, (_, i) => seam('springsteel', belt(i, 12), 2, i)),

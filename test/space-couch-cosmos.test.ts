@@ -31,7 +31,7 @@ const wait = (c: Cosmos, at: Vec3, seconds: number, more: { busy?: boolean; usin
   return { c, happened }
 }
 const atBar = (ledger: Ledger) => wait(newCosmos(ledger), place('serendipity')!.at, 0.1).c
-const rich = (over: Partial<Ledger> = {}): Ledger => ({ ...NEW_LEDGER, credits: 5000, cargo: { springsteel: 30, velvetite: 30, lumenite: 30, lint: 9 }, ...over })
+const rich = (over: Partial<Ledger> = {}): Ledger => ({ ...NEW_LEDGER, credits: 5000, cargo: { springsteel: 30, velvetite: 30, lumenite: 30, lint: 9, ice: 9 }, ...over })
 
 test('the notebook survives a round trip, and nonsense in it never stops play', () => {
   const ledger = { ...rich(), scans: ['ibis'], flags: ['sign'], quests: { done: ['glass'], active: 'itch', count: 0 } }
@@ -48,7 +48,7 @@ test('minerals and shy creatures are where a couch can get at them', () => {
     for (const other of [...ENCOUNTERS, ...PLACES]) assert.ok(gap(it.at, other.at) > 3, `${it.id} is not on top of ${other.id}`)
   }
   assert.equal(new Set([...DEPOSITS, ...CREATURES].map(x => x.id)).size, DEPOSITS.length + CREATURES.length)
-  for (const mineral of Object.keys(MINERALS) as Mineral[]) assert.ok(DEPOSITS.some(d => d.mineral === mineral))
+  for (const mineral of Object.keys(MINERALS) as Mineral[]) if (mineral !== 'ice') assert.ok(DEPOSITS.some(d => d.mineral === mineral))
 })
 
 test('the autopilot reaches everywhere worth going, round Ione and the planets', () => {
@@ -121,7 +121,7 @@ test('the medicine can be brought home to the camp', () => {
 })
 
 test('every upgrade can be bought to its last level, and never for less than it costs', () => {
-  let c = say(atBar(rich({ cargo: { springsteel: 99, velvetite: 99, lumenite: 99, lint: 99 } })), 'Upgrades')
+  let c = say(atBar(rich({ cargo: { springsteel: 99, velvetite: 99, lumenite: 99, lint: 99, ice: 99 } })), 'Upgrades')
   for (let page = 0; page < Math.ceil(UPGRADES.length / 3); page++) {
     for (let row = 0; row < panelOf(c)!.rows.length - 2; row++) for (let i = 0; i < 4; i++) { const before = c.ledger; c = press(c, row, () => 0); assert.ok(c.ledger === before || c.ledger.credits < before.credits) }
     c = say(c, 'More')
@@ -183,7 +183,7 @@ test('whatever is pressed, in any order, nobody is stuck, in debt, or shown more
       assert.ok(panel.text.length < (panel.rows.length > 4 ? 240 : 260), `${panel.key}: ${panel.text.length} "${panel.text}"`)
       for (const r of panel.rows) assert.ok(r.label.length <= 34, r.label)
       c = press(c, Math.floor(random() * panel.rows.length), random)
-      assert.ok(c.ledger.credits >= 0 && carried(c.ledger) <= Math.max(room(c.ledger), 99)); assert.deepEqual(readLedger(writeLedger(c.ledger)), c.ledger)
+      assert.ok(c.ledger.credits >= 0 && carried(c.ledger) <= Math.max(room(c.ledger), 120)); assert.deepEqual(readLedger(writeLedger(c.ledger)), c.ledger)
     }
   }
   assert.ok(affords(NEW_LEDGER, { credits: 20 }))
@@ -197,6 +197,6 @@ test('everyone out there is whole, and light enough for a headset', () => {
   sound('Ione', ioneMesh(), 40000); sound('an eye', ioneEyeMesh(), 3000); sound('the camp', campMesh(), 28000); sound('ottoman', ottomanMesh(), 3000)
   for (const c of CREATURES) { assert.ok(CREATURE_MAKERS[c.id], c.id); sound(c.id, creatureMesh(c.id), 4500) }
   for (const craft of ['loveseat', 'cruiser', 'shuttle', 'vending'] as const) sound(craft, craftMesh(craft), 12000)
-  for (const mineral of Object.keys(MINERALS) as Mineral[]) sound(mineral, depositMesh(mineral), 8000)
+  for (const mineral of Object.keys(MINERALS) as Mineral[]) if (mineral !== 'ice') sound(mineral, depositMesh(mineral), 8000)
   assert.equal(IONE_EYES.length, 2)
 })

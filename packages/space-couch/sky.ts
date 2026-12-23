@@ -4,6 +4,8 @@
 import { CREATURE_MAKERS, campMesh, craftMesh, creatureMesh, depositMesh, ioneEyeMesh, ioneMesh } from './cast.ts'
 import { THING_NAMES, blasterMesh, chesterfieldMesh, cratesMesh, oasisMesh, reclinerMesh, shotMesh, thingMesh, velvetMesh, zooMesh } from './fleet.ts'
 import { auditorMesh, barMesh, buoyMesh, cakeMesh, cocoaMesh, counterfeitMesh, courierMesh, hoopGlowMesh, hoopsMesh, koiMesh, moxMesh, passengerMesh, tardigradeMesh } from './figures.ts'
+import { FURNITURE } from './extras.ts'
+import { CRUMB_IDS, cometMesh, crumbMesh, furnitureMesh, strayMesh, tailMesh, zeroMesh } from './oddments.ts'
 import { cloudMesh, flakesMesh, frostMesh, groundMesh, mistMesh, solarMesh, starsMesh, veilMesh } from './places.ts'
 import type { MeshData } from './sculpt.ts'
 
@@ -19,6 +21,8 @@ export const SKY_MAKERS: Readonly<Record<string, () => MeshData>> = {
   recliner: reclinerMesh, chesterfield: chesterfieldMesh, blaster: blasterMesh, shot: () => shotMesh(true), bolt: () => shotMesh(false), crates: cratesMesh, oasis: oasisMesh, zoo: zooMesh, velvet: velvetMesh,
   ...Object.fromEntries(THING_NAMES.map(id => ['thing-' + id, () => thingMesh(id)])),
   ...creatures,
+  ...Object.fromEntries(FURNITURE.map(f => ['house-' + f.id, () => furnitureMesh(f.id)])), ...Object.fromEntries(CRUMB_IDS.map(id => ['crumb-' + id, () => crumbMesh(id)])),
+  comet: cometMesh, tail: tailMesh, zero: zeroMesh, stray: strayMesh,
 }
 /** A mesh in lists that cross from a worker without being copied. */
 export type PackedMesh = { positions: Float32Array; normals: Float32Array; colors: Float32Array; uvs: Float32Array; indices: Uint32Array }

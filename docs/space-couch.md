@@ -19,6 +19,7 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Skip the ride up or down; with an autopilot, fly to the next stop | the small button behind it | click it, or N |
 | Fly | left stick ahead, back and turn; right stick up, down and turn | W S, A D, Space and Q |
 | Fire the armrests, in a fight | each trigger fires its own side, where that hand points | hold the mouse button or F, at the pointer |
+| Reach between the cushions, at home | point at the gap beside you and pull the trigger | R |
 | In a mission: duck | lower your head, or stick back | hold S, C or Shift |
 | In a mission: move up when it is clear, or tell the squad who | stick forward | W |
 | In a mission: leave | the button on the dial, twice | X, twice |
@@ -65,6 +66,19 @@ space bar; and upgrades to steer itself, go faster and get better gear and TVs.
   moved. `skirmish.ts` is the rules, `arenas.ts` the places and people,
   `raids.ts` the words, `spaceCouchRaid.ts` the view; a place is only modelled
   once somebody says they will go in.
+- **The flying living room**: five pieces of lost furniture drift about out
+  there. Hold on to one to put it on the beam, and get it home: it stands in the
+  room from then on, flies beside the couch on every trip, and each does one
+  small thing for you.
+- **Between the cushions**: every trip leaves something in the gap beside you.
+  Reach in once you are home. Twelve finds, some alive; they live along the top
+  of the couch's back.
+- **Lost channels**: three stray televisions broadcast out there. The card says
+  how well one is coming in, so warmer and colder lead to it; hold it steady to
+  tune it in. All three together lead to Channel Zero, which is on no chart.
+- **Comet surfing**: a comet goes round every minute or so. In its tail you go
+  where it goes and catch comet ice, and leaving it gives a push. It is on the
+  armrest map; a tap flies you to where it is going to be.
 - **Ports**: Serendipity, the camp by Pluto, the Mirage (an oasis), the Zoo of
   Reasonable Animals, and the Velvet Nebula, a bordello kept to PG-13: velvet,
   a band, dancing, and being listened to, run by the people who work there.
