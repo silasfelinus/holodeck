@@ -32,6 +32,8 @@ import type { DashView, Mark, TvPicture } from './spaceCouchScreens'
 import { SkyMeshes } from './spaceCouchMeshes'
 import { FLAT_GUN, SpaceCouchRaid } from './spaceCouchRaid'
 import type { PackedMesh } from '../../../packages/space-couch/sky.ts'
+import { loadCouchSet } from './spaceCouchSet'
+import type { CouchSet } from './spaceCouchSet'
 import { SpaceCouchSound } from './spaceCouchSound'
 import { COUCH_SPACE, couchLocal, couchPoint } from './spaceLayout'
 
@@ -233,7 +235,7 @@ export class SpaceCouchRoom {
       return box
     }
     const solids = roomSolids(), walls = solids.walls.map(solid), couchSolid = solid(solids.couch)
-    this.mesh('space-couch-couch', couchMesh(), this.#couch, couchLook)
+    const couch = this.mesh('space-couch-couch', couchMesh(), this.#couch, couchLook)
     const lampshade = this.mesh('space-couch-lamp', couchGlow(), this.#couch)
     const lid = this.mesh('space-couch-lid', lidMesh(), this.#couch, couchLook)
     lid.position.copyFromFloats(...LID.hinge)
@@ -270,7 +272,41 @@ export class SpaceCouchRoom {
     blue.alwaysSelectAsActiveMesh = true
     blue.alphaIndex = 0
     this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'quick'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(tv.mesh, 'tv')
-    return { room, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, bigger, ottoman, seat, door, blue }
+    return { room, couch, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, bigger, ottoman, seat, door, blue }
+  }
+
+  // ----- The room from Blender -----
+  #set: CouchSet | null = null
+  #setAsked = false
+  #setShown = false
+  /** Asked for as someone nears the doorway, so that it is usually there before they are. */
+  private askForSet() {
+    if (this.#setAsked) return
+    this.#setAsked = true
+    this.#canvas.dataset.couchSet = 'loading'
+    void loadCouchSet(this.#scene).then(set => { this.#set = set; this.#canvas.dataset.couchSet = set ? 'ready' : 'none' })
+  }
+  /** Swaps the shapes built in code for the modelled ones. Everything else, buttons and light and roof, stays. */
+  private showSet(set: CouchSet) {
+    this.#setShown = true
+    const b = this.#built!, { shapes, looks } = set
+    const wear = (mesh: Mesh, part: keyof typeof shapes) => {
+      const shape = shapes[part], v = new VertexData()
+      v.positions = shape.positions; v.normals = shape.normals; v.uvs = shape.uvs; v.uvs2 = shape.uvs2; v.indices = shape.indices
+      mesh.geometry?.dispose()
+      v.applyToMesh(mesh)
+      mesh.material = looks[part]
+    }
+    wear(b.room, 'things'); wear(b.couch, 'couch'); wear(b.lid, 'lid')
+    for (const part of ['walls', 'floor'] as const) {
+      const mesh = new Mesh('space-couch-set-' + part, this.#scene)
+      mesh.parent = this.#room; mesh.isPickable = false; mesh.applyFog = false
+      wear(mesh, part)
+    }
+    // Still the floor that teleports land on and feet are checked against; only its picture is the other one.
+    this.floor.visibility = 0
+    b.lampshade.setEnabled(false)
+    this.#canvas.dataset.couchSet = 'shown'
   }
 
   /** Everything above the roof, put together once it has been modelled. */
@@ -603,7 +639,9 @@ export class SpaceCouchRoom {
       this.#root.setEnabled(inside)
       if (!inside && this.#built?.game) this.#built.game.active = false
     }
+    if (inside || (eye && Math.hypot(eye.x - HALL_DOOR[0], eye.z - HALL_DOOR[2]) < 6)) this.askForSet()
     if (!inside || !eye || !this.#built) return
+    if (this.#set && !this.#setShown) this.showSet(this.#set)
     this.#eye.copyFrom(eye)
     this.finishSky()
     const s = clamp(deltaMs / 1000, 0, 0.25), here = couchLocal([eye.x, eye.y, eye.z])
@@ -878,6 +916,7 @@ export class SpaceCouchRoom {
     // It really does get cold.
     const cold = away ? a.cold : 0, tint = this.shared('couch').emissiveColor
     tint.set(1 - 0.42 * cold, 1 - 0.2 * cold, 1 + 0.1 * cold)
+    this.#set?.looks.couch.emissiveColor.copyFrom(tint)
     sky.frost.setEnabled(cold > 0.03); sky.frost.scaling.set(1, 1, 1); sky.frost.visibility = smooth(0.05, 0.75, cold)
     sky.flakes.setEnabled(cold > 0.05); sky.flakes.visibility = cold; sky.flakes.position.y = -2.4 - (this.#clock * 1.5) % 2
     b.lampshade.position.set(0.004 * a.shake * Math.sin(this.#clock * 71), 0, 0.004 * a.shake * Math.cos(this.#clock * 57))
@@ -1093,6 +1132,8 @@ export class SpaceCouchRoom {
     this.#soft?.dispose()
   }
 }
+/** The hall's side of the doorway. */
+const HALL_DOOR = couchPoint([0, 0, 0]).map((v, i) => i ? v : v - COUCH_SPACE.away) as Vec3
 const CLEAR = { space: new Color4(0.004, 0.006, 0.02, 1) }
 const toCouchFrom = (from: Vec3, at: Vec3) => Math.atan2(from[0] - at[0], from[2] - at[2])
 /** Where someone arrives through the hall's doorway: this far in. */

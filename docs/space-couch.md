@@ -82,6 +82,10 @@ own saves are never touched.
 
 ## How it is built
 
+- `tools/space-couch-set/` models and lights the living room in Blender. The
+  files live with Kind Robots (`public/holodeck/sets/space-couch/`);
+  `spaceCouchSet.ts` loads them as someone nears the doorway, and the room built
+  in code stands until they arrive, or if they never do.
 - `packages/space-couch/` holds everything without a renderer: `room.ts` (the
   living room, couch and armrest), `voyage.ts` (the timing of the ride, and
   flight), `places.ts` (town, clouds, globe, solar system), `encounters.ts`,
