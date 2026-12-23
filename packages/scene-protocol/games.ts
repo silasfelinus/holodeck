@@ -8,6 +8,7 @@
 import { desktopText, parseDesktopCommand } from './desktop.ts'
 import type { DesktopButton } from './desktop.ts'
 
+type GamePath = `/play/${string}` | '/play' | '/art'
 /**
  * `path` is where the game opens. `within` are the Kind Robots paths that
  * belong to it: leaving them brings the game back to its start.
@@ -16,7 +17,38 @@ export const GAMES = {
   'slime-city': { label: 'Slime City', path: '/play/slime-city', within: ['/play/slime-city'] },
   'space-couch': { label: 'Space Couch', path: '/play/game-of-captains', within: ['/play/game-of-captains'] },
   superfamous: { label: 'Superfamous', path: '/play/superfamous', within: ['/play/superfamous'] },
-} as const satisfies Record<string, { label: string; path: `/play/${string}`; within: readonly `/play/${string}`[] }>
+  // The rest of the Play section, each on its own street of the Superfamous city (packages/superfamous/town.ts).
+  // The arcade opens the other games from its hall.
+  arcade: { label: 'Kind Robots Arcade', path: '/play/arcade', within: ['/play/arcade', '/play'] },
+  'prom-of-doom': { label: 'Prom of Doom', path: '/play/comet-city-academy', within: ['/play/comet-city-academy'] },
+  'save-the-plumber': { label: 'Save the Plumber', path: '/play/save-the-plumber', within: ['/play/save-the-plumber'] },
+  mandarin: { label: 'Mandarin Tutor', path: '/play/mandarin', within: ['/play/mandarin'] },
+  'space-princess': { label: 'Space Princess', path: '/play/rainbow-bullet-hell-space-princess', within: ['/play/rainbow-bullet-hell-space-princess'] },
+  'hopeful-hues': { label: 'Hopeful Hues', path: '/play/hopeful-hues', within: ['/play/hopeful-hues'] },
+  'bhop-ring': { label: 'Bhop Ring', path: '/play/bhop-ring', within: ['/play/bhop-ring'] },
+  'bespoke-abode': { label: 'Bespoke Abode', path: '/play/bespoke-abode', within: ['/play/bespoke-abode'] },
+  hybridizer: { label: 'Hybridizer', path: '/play/hybridizer', within: ['/play/hybridizer'] },
+  'video-studio': { label: 'Video Studio', path: '/play/video-generator', within: ['/play/video-generator', '/play/music-video'] },
+  'art-studio': { label: 'Art Studio', path: '/art', within: ['/art'] },
+  'sliding-tile-gallery': { label: 'Sliding Tile Gallery', path: '/play/sliding-tile-gallery', within: ['/play/sliding-tile-gallery'] },
+  'checkmate-chaos': { label: 'Checkmate Chaos', path: '/play/checkmate-chaos', within: ['/play/checkmate-chaos'] },
+  chessweeper: { label: 'Chessweeper', path: '/play/chessweeper', within: ['/play/chessweeper'] },
+  'ruler-hooked': { label: 'The Ruler Is Hooked', path: '/play/ruler-hooked', within: ['/play/ruler-hooked'] },
+  'downward-mobility': { label: 'Downward Mobility', path: '/play/shifting-desks', within: ['/play/shifting-desks'] },
+  aquarium: { label: 'Cthulhuquarium', path: '/play/aquarium', within: ['/play/aquarium'] },
+  ecotone: { label: 'Ecotone', path: '/play/ecotone', within: ['/play/ecotone'] },
+  'zuzu-showdown': { label: 'Zuzu Showdown', path: '/play/zuzu-showdown', within: ['/play/zuzu-showdown'] },
+  tarot: { label: 'Kind Tarot', path: '/play/tarot', within: ['/play/tarot'] },
+  'zuzu-ghost-trail': { label: 'Zuzu Ghost Trail', path: '/play/zuzu-ghost-trail', within: ['/play/zuzu-ghost-trail'] },
+  'crystal-street': { label: 'Crystal Street', path: '/play/crystal-street', within: ['/play/crystal-street'] },
+  monstrique: { label: 'Monstrique', path: '/play/monstrique', within: ['/play/monstrique'] },
+  'zuzu-pinball': { label: 'Zuzu Pinball', path: '/play/zuzu-pinball', within: ['/play/zuzu-pinball'] },
+  deepheart: { label: 'Deepheart', path: '/play/deepheart', within: ['/play/deepheart'] },
+  'zuzu-shifting-lands': { label: 'Zuzu Shifting Lands', path: '/play/zuzu-shifting-lands', within: ['/play/zuzu-shifting-lands'] },
+  'memory-dungeon': { label: 'Memory Dungeon', path: '/play/memory', within: ['/play/memory'] },
+  'emperor-of-dust': { label: 'Emperor of Dust', path: '/play/emperor-of-dust', within: ['/play/emperor-of-dust'] },
+  'zuzu-gamebook': { label: 'Zuzu Gamebook', path: '/play/zuzu-gamebook', within: ['/play/zuzu-gamebook'] },
+} as const satisfies Record<string, { label: string; path: GamePath; within: readonly GamePath[] }>
 export type GameId = keyof typeof GAMES
 export const isGameId = (value: unknown): value is GameId => typeof value === 'string' && Object.hasOwn(GAMES, value)
 

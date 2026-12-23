@@ -94,6 +94,9 @@ import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
+import { ManholeRide } from './manholeRide'
+import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../packages/superfamous/townHouse.ts'
+import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
 import { paintTableCard } from './cityArt'
@@ -102,7 +105,7 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -438,6 +441,8 @@ export async function start(onFirstFrame: () => void) {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
+  /** The Superfamous city is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was. */
+  const startInCity = new URLSearchParams(location.search).get('start') !== 'hall'
   let resetPending = false
   let resetCount = 0
   function spawn(pose?: Pose) {
@@ -452,7 +457,8 @@ export async function start(onFirstFrame: () => void) {
     camera.movement.resetRotationVelocity()
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
-    if (!pose) {
+    if (!pose && startInCity) goCity()
+    else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
       camera.setTarget(new Vector3(...HUB_SPAWN.target))
     } else {
@@ -613,7 +619,7 @@ export async function start(onFirstFrame: () => void) {
       // visitor stays where they stand, in VR or not: the space is still here.
       delete canvas.dataset.roomRevision
       delete canvas.dataset.roomObjects
-      heading.textContent = sharedMode ? 'Private room' : 'Kind Robots launch hub'
+      heading.textContent = sharedMode ? 'Private room' : 'Superfamous city'
       legend.textContent = sharedMode ? 'NO AUTHORIZED SCENE' : 'LOCAL DEMO'
       applyEnvironment()
       return
@@ -783,6 +789,7 @@ export async function start(onFirstFrame: () => void) {
     camera.rotationQuaternion = null
     camera.position.set(...to)
     camera.setTarget(new Vector3(...target))
+    cityBefore.copyFrom(camera.position)
   }
   function stopWalking() {
     heldMove = 0
@@ -795,10 +802,36 @@ export async function start(onFirstFrame: () => void) {
   function carry(to: Vec3) {
     if (immersive) { const eyes = scene.activeCamera!.position; eyes.x = to[0]; eyes.z = to[2] } else camera.position.set(...to)
   }
+  /** The same step sideways into a place that is turned the other way round: `turn` radians, with everything in sight turned as much. */
+  function carryTurned(to: Vec3, turn: number) {
+    const eyes = scene.activeCamera!, from = eyes.position.clone(), about = Quaternion.RotationAxis(Vector3.Up(), turn)
+    const move = (at: Vector3) => { const x = at.x - from.x, z = at.z - from.z, c = Math.cos(turn), s = Math.sin(turn); at.x = to[0] + c * x + s * z; at.z = to[2] - s * x + c * z }
+    if (!immersive) {
+      camera.position.set(...to)
+      if (camera.rotationQuaternion) camera.rotationQuaternion = about.multiply(camera.rotationQuaternion); else camera.rotation.y += turn
+      camera.cameraDirection.applyRotationQuaternionInPlace(about)
+      cityBefore.copyFrom(camera.position)
+      return
+    }
+    // Each eye has its own camera, already set for this frame.
+    for (const eye of [eyes, ...eyes.rigCameras] as { position: Vector3; rotationQuaternion?: Quaternion | null }[]) { move(eye.position); if (eye.rotationQuaternion) eye.rotationQuaternion = about.multiply(eye.rotationQuaternion) }
+  }
+  /** Turns a visitor on the spot to face this way, without moving their eyes. */
+  function faceTo(yaw: number) {
+    if (!immersive) { camera.rotationQuaternion = null; camera.rotation.set(0, yaw, 0); return }
+    const eyes = scene.activeCamera!, ahead = eyes.getForwardRay(1).direction, head = eyes as unknown as { rotationQuaternion: Quaternion }
+    head.rotationQuaternion = Quaternion.RotationAxis(Vector3.Up(), yaw - Math.atan2(ahead.x, ahead.z)).multiply(head.rotationQuaternion)
+  }
   /** Someone who came through the hall's gate steps back out of it; from the dock or tablet they return to the hub's start. */
   let throughGate = false
-  function goGallery(gate = false) { if (zone !== 'infinite-gallery') throughGate = gate; const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
-  function leaveGallery() { const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target) }
+  /** The gallery was opened from somewhere in the city, by the dock or the tablet: that is where leaving it goes. */
+  let galleryFromCity = false
+  function goGallery(gate = false) { if (zone !== 'infinite-gallery') { throughGate = gate; galleryFromCity = zone === 'superfamous' } const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
+  function leaveGallery() {
+    if (cityDoor) { toStreet(cityDoor); return }
+    if (galleryFromCity) { goCity(); return }
+    const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target)
+  }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
@@ -806,10 +839,27 @@ export async function start(onFirstFrame: () => void) {
   // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
-  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage())
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), face: yaw => faceTo(yaw), enter: place => enterRoom(place), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage())
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
+  /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
+  let cityDoor: TownPlace | null = null
+  function enterRoom(place: TownPlace) {
+    if (place.door.kind !== 'room') return
+    cityDoor = place
+    if (place.door.room === 'infinite-gallery') { goGallery(); return }
+    const { position, yaw } = ROOM_ENTRY[place.door.room]
+    standAt(position, [position[0] + Math.sin(yaw) * 4, position[1], position[2] + Math.cos(yaw) * 4])
+    if (immersive) faceTo(yaw)
+  }
+  /** Back out on the street they came in from. */
+  function toStreet(place: TownPlace) {
+    cityDoor = null
+    const spot = city.outside(place)
+    standAt(spot.position, spot.target)
+    if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2]))
+  }
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   const cityEnter = element<HTMLButtonElement>('city-enter')
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
@@ -833,8 +883,13 @@ export async function start(onFirstFrame: () => void) {
   })
   window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
   window.addEventListener('blur', () => cityKeys.clear())
+  /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
+  const HOUSE_DOOR = cityPoint([HOUSE.door[0], HOUSE.floor, HOUSE.door[2]]), COUCH_ROUND = cityRound(COUCH_DOOR.at, COUCH_DOOR.yaw)
+  let houseOpen = false
+  /** The ladder between the city's alley and Slime City. */
+  const ladder = new ManholeRide()
   camera.onAfterCheckInputsObservable.add(() => {
-    if (!immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
+    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
     cityBefore.copyFrom(camera.position)
   })
@@ -917,6 +972,10 @@ export async function start(onFirstFrame: () => void) {
   cafeGame.root.parent = city.root
   cafeGame.root.position.set(CAFE.table[0], CAFE.table[1] + 0.012, CAFE.table[2])
   cafeGame.root.rotation.set(Math.PI / 2, CAFE.tableYaw, 0)
+  // One screen for all of the town's shop fronts: it waits at whichever is nearest.
+  const townGame = games.add({ name: 'town-screen', game: 'arcade', width: 3.4 })
+  townGame.root.parent = city.root; townGame.root.setEnabled(false)
+  city.town.surface = townGame
   toolkit.connectDesktop({
     snapshot: () => desktop.snapshot(),
     activate: action => {
@@ -1207,7 +1266,7 @@ export async function start(onFirstFrame: () => void) {
     else camera.attachControl(canvas, true)
     if (active) { enter.disabled = true; reset.disabled = true }
     else { enter.disabled = !xrAvailable; reset.disabled = false }
-    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
+    heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Superfamous city')
   }, connection.sprintTransport())
   let xrAvailable = false
   // Stone and ice work for as long as the page's button is held.
@@ -1490,8 +1549,10 @@ export async function start(onFirstFrame: () => void) {
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
   }
+  // A private room that connects moves nobody; without one, the start is the middle of the city.
+  if (startInCity && !sharedMode) goCity()
   canvas.addEventListener('pointerdown', () => canvas.focus())
-  let renderedFrames = 0
+  let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
@@ -1541,12 +1602,37 @@ export async function start(onFirstFrame: () => void) {
     // The camera's own position: its derived world position reads as the
     // origin, which is inside the Media Room, until a first frame has rendered.
     const here = scene.activeCamera?.position
-    const nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
-    if (nextZone !== zone) { zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
+    if (here && (zone === 'superfamous' ? !city.away && city.isBuilt : zone === 'slime-city') || ladder.riding) {
+      const was = ladder.riding
+      ladder.update(here!, immersive ? eyeHeight() : 1.65, zone === 'superfamous' ? 'city' : 'room', engine.getDeltaTime() / 1000, !immersive)
+      if (ladder.riding !== was) canvas.dataset.ladder = ladder.riding ? zone === 'superfamous' ? 'down' : 'up' : 'off'
+      if (ladder.riding) { if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
+    } else ladder.update(camera.position, 0, null, 0, false)
+    if (city.toManhole < 25) slimeRoom.prepare()
+    // The Space Couch's house on Encore Avenue: its living room is the room itself, and the city stands round that.
+    const street = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
+    if (street && here && houseOpen && comesIn([street[0], street[1] - (immersive ? eyeHeight() : 1.65), street[2]])) {
+      const local = houseLocal(street), to = couchPoint(local)
+      spaceCouch.inCity(true)
+      carryTurned([to[0], here.y, to[2]], COUCH_ROUND.turn)
+    } else if (here && zone === 'space-couch' && spaceZone([here.x, here.y, here.z]) === 'space-couch') { // and not reset, or sent somewhere else from the dock or the tablet
+      const out = spaceCouch.outToStreet(here)
+      if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
+    }
+    let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
+    // The doorway of a room entered from the city's street is that street's, not the hall's.
+    if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
+    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
+    if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
     spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
+    const couchBelow = zone === 'space-couch' ? spaceCouch.below : null
+    if (couchBelow === null) city.backdrop(null)
+    houseOpen = spaceCouch.showFromStreet(street && zone === 'superfamous' && Math.hypot(street[0] - HOUSE.door[0], street[2] - HOUSE.door[2]) < HOUSE.near ? HOUSE_DOOR : null, HOUSE.yaw)
+    city.openHouse(houseOpen)
+    if (canvas.dataset.house !== String(houseOpen)) canvas.dataset.house = String(houseOpen)
     slimeRoom.update(here, engine.getDeltaTime())
     drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
     cafeGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, cafeGame.mesh.getAbsolutePosition()) < 9
@@ -1558,7 +1644,8 @@ export async function start(onFirstFrame: () => void) {
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
-    const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'
+    if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
+    const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Superfamous city'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
@@ -1580,9 +1667,10 @@ export async function start(onFirstFrame: () => void) {
     } else { voice.updateListener(null); sharedMedia.updateSpatial(null, null); sharedMedia.updateMix(false) }
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
+    // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
+    if (!opened && (zone !== 'superfamous' || city.isBuilt || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
-      if (renderedFrames === 1) onFirstFrame()
     }
   })
   const resize = () => engine.resize()
@@ -1729,7 +1817,7 @@ export async function start(onFirstFrame: () => void) {
       const cityX = new TapHold()
       const cityFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous') { cityX.step(null, 0); return }
-        if (floorPending !== undefined) return
+        if (floorPending !== undefined || ladder.riding) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         let stick = { x: 0, y: 0 }
         const buttons = { a: false, deck: false, big: false }
@@ -1753,7 +1841,7 @@ export async function start(onFirstFrame: () => void) {
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (zone === 'superfamous') return
+        if (zone === 'superfamous' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')

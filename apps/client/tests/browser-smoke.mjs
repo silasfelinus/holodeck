@@ -2,7 +2,8 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
-import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
+import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -327,7 +328,7 @@ try {
   // Use the same signed-out entry point a phone or desktop viewer sees.
   const guest = await context.newPage()
   await guest.setViewportSize({ width: 390, height: 844 })
-  await guest.goto(origin, { waitUntil: 'load' })
+  await guest.goto(origin + '/?start=hall', { waitUntil: 'load' })
   await guest.locator('#guest-media-open').click()
   const guestDialog = guest.locator('#guest-media')
   const listing = guestDialog.locator('li', { hasText: 'Listing only' })
@@ -346,6 +347,12 @@ try {
     document.querySelector('#guest-media-film')?.currentTime > .05, firstFilm)
   await guestDialog.getByRole('button', { name: 'Stop' }).click()
   await activeFilm.waitFor({ state: 'hidden' })
+  // Everybody else starts in the city; the rest of this script begins in the hall that was the start before it.
+  await guest.goto(origin, { waitUntil: 'load' })
+  await guest.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  await guest.locator('#room-opening').waitFor({ state: 'hidden' })
+  assert.equal(await guest.locator('#world').getAttribute('data-zone'), 'superfamous')
+  console.log('PASS the Holodeck starts in the city, standing after ' + Math.round(await guest.evaluate(() => performance.now()) / 100) / 10 + ' s')
   await guest.close()
   console.log('PASS signed-out guest catalog, browse-only title, public art and Classic Shuffle')
   // The instruments page with a pretend drum kit plugged in: a hit shows there and reaches the same account's headset.
@@ -428,7 +435,7 @@ try {
   })
   try {
     const rendererRequested = page.waitForRequest('**/assets/main-*.js')
-    await Promise.all([page.goto(origin, { waitUntil: 'domcontentloaded' }), rendererRequested])
+    await Promise.all([page.goto(origin + '/?start=hall', { waitUntil: 'domcontentloaded' }), rendererRequested])
     await page.locator('#room-opening').waitFor({ state: 'visible' })
     assert.match(await page.locator('#room-opening-status').innerText(), /Opening the 3D room/)
     assert.equal(await page.locator('#world').getAttribute('data-rendered-frames'), null)
@@ -535,25 +542,29 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
-  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  // From the ground and straight up the avenue: higher up is a ring of signs, and a click on one of those goes there.
+  const view = await canvas.boundingBox()
+  await canvas.click({ position: { x: view.width / 2, y: view.height / 2 + 30 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await canvas.focus()
   await page.keyboard.down('Space')
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
   } finally { await page.keyboard.up('Space') }
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
-  await canvas.click({ position: { x: 400, y: 200 } })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await page.keyboard.press('r')
   await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await packTheCouch(page)
+  await walkTheTown(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
@@ -985,7 +996,7 @@ try {
   xrPage.on('pageerror', error => xrErrors.push(error.message))
   const xrConsoleErrors = []
   xrPage.on('console', message => { if (message.type() === 'error') xrConsoleErrors.push(message.text().slice(0, 300)) })
-  await xrPage.goto(origin, { waitUntil: 'load' })
+  await xrPage.goto(origin + '/?start=hall', { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.deepEqual(await xrPage.evaluate(async () => ({
     installed: navigator.xr instanceof IWER.XRSystem,
@@ -2306,7 +2317,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) await rideTheCouchInXR(xrPage)
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await rideTheCouchInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2363,7 +2374,7 @@ try {
   const quest3Page = await quest3Context.newPage()
   const quest3Errors = []
   quest3Page.on('pageerror', error => quest3Errors.push(error.message))
-  await quest3Page.goto(origin, { waitUntil: 'load' })
+  await quest3Page.goto(origin + '/?start=hall', { waitUntil: 'load' })
   // The third page of the run: on a slow runner its scene is still being built long after 'load', and a click cannot land until it is.
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 })
   await quest3Page.locator('.connection > summary').click()

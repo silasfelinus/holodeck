@@ -121,6 +121,8 @@ const couchFrame = (away: number, radial: number, tangent: number, y: number): V
   return [HUB.center[0] + s * radial + c * tangent, y, HUB.center[2] + away + c * radial - s * tangent]
 }
 export function couchPoint(local: Vec3): Vec3 { return couchFrame(COUCH_SPACE.away, COUCH_SPACE.radial + local[2], local[0], local[1]) }
+/** The way into the room: its doorway's middle, and the heading of somebody who walks in. */
+export const COUCH_DOOR = { at: couchPoint([0, 0, 0]), yaw: COUCH_SPACE.yaw }
 export function couchLocal(at: Vec3): Vec3 {
   const s = Math.sin(COUCH_SPACE.yaw), c = Math.cos(COUCH_SPACE.yaw), dx = at[0] - HUB.center[0], dz = at[2] - HUB.center[2] - COUCH_SPACE.away
   return [c * dx - s * dz, at[1], s * dx + c * dz - COUCH_SPACE.radial]
@@ -142,6 +144,10 @@ export const CITY_SPACE = { origin: [600, 0, 0] as Vec3, west: 300, ground: 400 
 export function cityPoint(local: Vec3): Vec3 {
   return [CITY_SPACE.origin[0] + local[0], CITY_SPACE.origin[1] + local[1], CITY_SPACE.origin[2] + local[2]]
 }
+
+/** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
+const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
+export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
 export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch'
 
