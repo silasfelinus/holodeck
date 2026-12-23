@@ -7,9 +7,9 @@ import numpy as np
 KINDS = {"f4": 5126, "u1": 5121, "u4": 5125}
 
 
-def write(path, meshes):
+def write(path, meshes, plan):
     """meshes: (name, {attribute: array}, triangles). Positions stay in the game's own axes."""
-    book = {"asset": {"version": "2.0", "generator": "holodeck tools/superfamous-city"}, "buffers": [{}], "bufferViews": [], "accessors": [], "meshes": [], "nodes": [], "scenes": [{"nodes": list(range(len(meshes)))}], "scene": 0}
+    book = {"asset": {"version": "2.0", "generator": "holodeck tools/superfamous-city", "extras": {"plan": plan}}, "buffers": [{}], "bufferViews": [], "accessors": [], "meshes": [], "nodes": [], "scenes": [{"nodes": list(range(len(meshes)))}], "scene": 0}
     blob = b""
 
     def keep(array, target, **more):

@@ -224,7 +224,7 @@ def main():
         d = done[n]; here = light[at:at + len(d["p"])] * level; at += len(d["p"])
         glows = np.round(d["f"][:, 2]) == GLOW
         meshes.append((n, dict(POSITION=swap(d["p"]).astype("f4"), COLOR_0=np.round(np.where(glows[:, None], d["c"], finish(d["c"], here)) * 255).astype("u1"), TEXCOORD_0=d["f"][:, :2].astype("f4"), TEXCOORD_1=d["f"][:, 2:].astype("f4")), d["i"].astype("u4")))
-    glb.write(folder / "city-squares.glb", meshes)
+    glb.write(folder / "city-squares.glb", meshes, plan["mark"])
     street = studio.street(256 if draft else 1024) * level
     # Halves of the square root, so that the dark end keeps its steps and a bright spot has room.
     picture = np.clip(np.sqrt(np.clip(street, 0, None)) / 1.6, 0, 1)

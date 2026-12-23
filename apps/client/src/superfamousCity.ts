@@ -145,7 +145,7 @@ export class SuperfamousCity {
     })
     this.rush.root.parent = this.root
     const panel = (name: string, place: Panel, width: number, height: number) => {
-      const texture = new DynamicTexture(name, { width, height }, scene, true), mesh = this.quads(name, [{ panel: place, cell: [0, 0, width, height] }], width, height)
+      const texture = new DynamicTexture(name, { width: 1024, height: height > 256 ? 1024 : 256 }, scene, true), mesh = this.quads(name, [{ panel: place, cell: [0, 0, width, height] }], 1024, height > 256 ? 1024 : 256)
       const material = paperMaterial(scene, name)
       material.setTexture('picture', texture); material.setVector2('shift', { x: 0, y: 0 } as never); material.backFaceCulling = false
       mesh.material = material
@@ -753,7 +753,7 @@ export class SuperfamousCity {
     if (info?.pickedMesh === this.deck.mesh) { const tile = this.deck.tile(info); if (tile) this.pressTile(tile.id); return true }
     if (info?.pickedMesh === this.arch) { this.travel.leave(); return true }
     if (info?.pickedMesh !== this.board) return false
-    const x = (info.getTextureCoordinates()?.x ?? 0) * BOARD.width, button = BOARD.buttons.find(b => x >= b[0] && x < b[0] + b[1])
+    const x = (info.getTextureCoordinates()?.x ?? 0) * 1024, button = BOARD.buttons.find(b => x >= b[0] && x < b[0] + b[1])
     if (!button) return true
     if (button[2] === 'corners') this.vignette.enabled = !this.vignette.enabled
     else if (button[2] === 'powers') {
@@ -777,7 +777,7 @@ export class SuperfamousCity {
 
   // --- a frame -----------------------------------------------------------
   /** Begin making the city before anyone steps in: called while they are near its gate. */
-  prepare() { this.set.start(); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
+  prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
   update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean) {
     if (inside !== this.inside) {
       this.inside = inside

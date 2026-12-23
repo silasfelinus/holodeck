@@ -1496,7 +1496,7 @@ export async function start(onFirstFrame: () => void) {
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
     // Its first pieces are made while someone takes the last steps to its gate.
     const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
-    if (toCity < 7) citySet.start()
+    if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
     const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'

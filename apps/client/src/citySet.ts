@@ -3,7 +3,8 @@
 // digest. When it does not come, or not in time, the city builds itself from its
 // own plan and looks a little plainer.
 import { fetchSet } from '../../../packages/hero/nam/pieces.ts'
-import { readSquares } from '../../../packages/superfamous/set.ts'
+import { planMark, readSquares } from '../../../packages/superfamous/set.ts'
+import type { CityPlan } from '../../../packages/superfamous/plan.ts'
 import type { Square } from '../../../packages/superfamous/set.ts'
 
 /** How long a visitor who is already there waits for it. */
@@ -13,13 +14,13 @@ export class CitySet {
   street: ImageBitmap | null = null
   private state: 'idle' | 'waiting' | 'over' = 'idle'
   private since = 0
-  start() {
+  start(plan: CityPlan) {
     if (this.state !== 'idle') return
     this.state = 'waiting'; this.since = performance.now()
     void fetchSet('/kr-city', 'city').then(async files => {
       const squares = files?.get('city-squares.glb'), street = files?.get('city-street.webp')
       if (!squares || !street) return
-      const read = readSquares(squares), picture = await createImageBitmap(new Blob([street], { type: 'image/webp' }))
+      const read = readSquares(squares, planMark(plan)), picture = await createImageBitmap(new Blob([street], { type: 'image/webp' }))
       // Too late: the plain one already stands.
       if (this.state === 'waiting') { this.squares = read; this.street = picture }
     }, () => undefined).then(() => { this.state = 'over' }, () => { this.state = 'over' })

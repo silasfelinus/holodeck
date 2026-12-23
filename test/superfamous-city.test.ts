@@ -9,6 +9,7 @@ import { FIRE, FireField, Palm, airshipAt } from '../packages/superfamous/fire.t
 import { GRAB, HUNT_KEY, Hunt } from '../packages/superfamous/hunt.ts'
 import { BLOCK, BREATH, CRITICS, Critics, Kit, KIT_KEY, Quarry, atMouth, breathInto } from '../packages/superfamous/powers.ts'
 import { Body } from '../packages/superfamous/moves.ts'
+import { planMark, readSquares } from '../packages/superfamous/set.ts'
 import { castCity, castGround } from '../packages/superfamous/shape.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids)
@@ -239,4 +240,25 @@ test('powers are remembered, the admin switch marks nothing as found, and breath
   assert.ok(atMouth([0, 1.65, 0], [0, 0, 1], [0.05, 1.5, 0.15])); assert.ok(!atMouth([0, 1.65, 0], [0, 0, 1], [0.2, 1.2, 0.4]))
   const crater = plan.gates.find(g => g.id === 'crater')!, [x, y, z] = crater.at
   assert.ok(breathInto([x, y + 7, z], [0, -1, 0], crater.solid)); assert.ok(!breathInto([x, y + 7, z], [0, 1, 0], crater.solid)); assert.ok(BREATH.seconds < 2)
+})
+
+test('a set from Blender is read whole, and only when it was built from this plan', () => {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), colors = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]), on = new Float32Array([0, 0, 1, 0, 0, 1]), kind = new Float32Array([4, 7, 4, 7, 4, 7]), corners = new Uint32Array([0, 1, 2])
+  const file = (indices: Uint32Array, mark: string) => {
+    const parts = [positions, colors, on, kind, indices], views: { byteOffset: number; byteLength: number }[] = []
+    let at = 0; for (const part of parts) { views.push({ byteOffset: at, byteLength: part.byteLength }); at += part.byteLength }
+    const accessors = [[5126, 3], [5121, 3], [5126, 3], [5126, 3], [5125, 3]].map(([componentType, count], bufferView) => ({ bufferView, componentType, count, type: '' }))
+    let head = JSON.stringify({ asset: { version: '2.0', extras: { plan: mark } }, accessors, bufferViews: views, meshes: [{ name: '0-0', primitives: [{ attributes: { POSITION: 0, COLOR_0: 1, TEXCOORD_0: 2, TEXCOORD_1: 3 }, indices: 4 }] }] })
+    head += ' '.repeat((4 - head.length % 4) % 4)
+    const bytes = new Uint8Array(28 + head.length + at), view = new DataView(bytes.buffer)
+    view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, bytes.length, true); view.setUint32(12, head.length, true); view.setUint32(16, 0x4e4f534a, true)
+    bytes.set(new TextEncoder().encode(head), 20); view.setUint32(20 + head.length, at, true); view.setUint32(24 + head.length, 0x004e4942, true)
+    parts.forEach((part, i) => bytes.set(new Uint8Array(part.buffer), 28 + head.length + views[i]!.byteOffset))
+    return bytes.buffer
+  }
+  const mark = planMark(plan), [square] = readSquares(file(corners, mark), mark)!
+  assert.match(mark, /^[0-9a-f]{8}$/); assert.equal(mark, planMark(cityPlan()))
+  assert.deepEqual([square!.name, [...square!.faces.slice(0, 8)], [...square!.indices]], ['0-0', [0, 0, 4, 7, 1, 0, 4, 7], [0, 1, 2]])
+  assert.equal(readSquares(file(corners, 'deadbeef'), mark), null, 'another plan'); assert.equal(readSquares(file(new Uint32Array([0, 1, 3]), mark), mark), null, 'a corner that is not there')
+  assert.equal(readSquares(new ArrayBuffer(64), mark), null)
 })
