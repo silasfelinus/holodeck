@@ -1614,7 +1614,7 @@ export async function start(onFirstFrame: () => void) {
       const local = houseLocal(street), to = couchPoint(local)
       spaceCouch.inCity(true)
       carryTurned([to[0], here.y, to[2]], COUCH_ROUND.turn)
-    } else if (here && zone === 'space-couch') {
+    } else if (here && zone === 'space-couch' && spaceZone([here.x, here.y, here.z]) === 'space-couch') { // and not reset, or sent somewhere else from the dock or the tablet
       const out = spaceCouch.outToStreet(here)
       if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
     }

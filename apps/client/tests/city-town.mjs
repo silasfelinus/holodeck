@@ -59,6 +59,9 @@ export async function walkTheTown(page, shots) {
   await hold(page, 's', () => isIn(page, 'superfamous'))
   const [x, , z] = HOUSE.door
   await near(page, x, z, 4)
+  // In again, and off to the middle by the dock: nobody is sent through the house's door on the way.
+  await hold(page, 'w', () => isIn(page, 'space-couch'))
+  await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
   console.log('PASS the town: a sign to a shop front, the deck to an alley, down the ladder to Slime City, and in and out of the Space Couch\'s house')
 }
 

@@ -463,7 +463,8 @@ export class SpaceCouchRoom {
    */
   showFromStreet(door: Vec3 | null, yaw = 0): boolean {
     if (this.#inside) return false
-    if (!door) { if (this.#shown) { this.#shown = false; this.settle(); this.#root.setEnabled(false) } return false }
+    // Put away, it is the hall's room again until somebody comes in from the street.
+    if (!door) { if (this.#shown) { this.#shown = this.#city = this.#street = false; this.settle(); this.#root.setEnabled(false) } return false }
     this.askForSet()
     // Its own shapes first, the modelled ones when they come: a frame each.
     if (!this.#built) { this.open(); return false }
