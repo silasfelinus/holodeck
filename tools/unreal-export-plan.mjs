@@ -22,20 +22,28 @@ const stockDependencies = new Set([
 // Stock engine material functions are node graphs: they shape a material but
 // carry no Epic artwork into an exported model, so the whole class is accepted
 // (Ferngrotto vault survey 2026-12-18: FlattenNormal, WorldAlignedBlend,
-// Blend_Lighten and similar held every mesh in real packs). Engine textures,
-// engine materials and meshes, /Script modules beyond the audited one, plugins
-// and missing /Game paths stay blocked.
+// Blend_Lighten and similar held every mesh in real packs). Engine meshes,
+// /Script modules beyond the audited ones, plugins and missing /Game paths stay blocked.
 const engineFunction = /^\/Engine\/Functions\/[A-Za-z0-9_]+(?:\/[A-Za-z0-9_-]+)+$/
 const engineBlendFunctions = new Set([
   '/Engine/EngineMaterials/BlendFunc_DefBase',
   '/Engine/EngineMaterials/BlendFunc_DefBlend',
 ])
+// Epic's own small textures and materials, installed with the engine. Owner
+// decision 2026-12-23: usable in the private library. Each model that uses one
+// is marked, because it needs a licence check before any public release.
+const engineContent = /^\/Engine\/(?:EngineMaterials|EngineResources|EngineVolumetrics|EngineDebugMaterials|Engine_MI_Shaders|ArtTools)(?:\/[A-Za-z0-9_-]+)+$/
+// Code modules an animated body refers to. They hold no artwork and are never copied.
+const characterModules = new Set(['Engine', 'PhysicsCore', 'ClothingSystemRuntimeCommon', 'ClothingSystemRuntimeInterface',
+  'ClothingSystemRuntimeNv', 'ChaosCloth', 'AnimGraphRuntime', 'AnimationCore', 'AnimationModifiers',
+  'AnimationBlueprintLibrary', 'AnimationData', 'IKRig', 'ControlRig', 'RigVM', 'NavigationSystem', 'InterchangeCore',
+  'InterchangeEngine', 'InterchangeFactoryNodes', 'InterchangePipelines'].map(name => '/Script/' + name))
 function check(condition, message) {
   if (!condition) throw Error(message)
 }
 
 // Planning only: never authorization to load, export or distribute assets.
-export function planStaticMeshExports(bytes, review, selected) {
+export function planStaticMeshExports(bytes, review, selected, { characters = false } = {}) {
   check(Buffer.isBuffer(bytes), 'Expected exact inventory bytes')
   const inventorySha256 = hash(bytes)
   const report = JSON.parse(bytes.toString('utf8'))
@@ -66,9 +74,10 @@ export function planStaticMeshExports(bytes, review, selected) {
     const reasons = new Set()
     const visited = new Set()
     const reviewedPacks = new Set()
-    const engineReferences = new Set()
+    const engineReferences = new Set(), engineArt = new Set()
     const root = objectPath.slice(0, objectPath.lastIndexOf('.'))
-    if (candidate.className !== 'StaticMesh') reasons.add('Only static meshes are supported by this pilot')
+    if (!(characters ? ['SkeletalMesh', 'AnimSequence'] : ['StaticMesh']).includes(candidate.className))
+      reasons.add('Only static meshes are supported by this pilot')
     if (!safeName.test(objectPath.slice(objectPath.lastIndexOf('.') + 1))) reasons.add('Unsupported object name')
     const pending = new Set([root])
     while (pending.size) {
@@ -80,9 +89,12 @@ export function planStaticMeshExports(bytes, review, selected) {
         break
       }
       visited.add(path)
-      if ((stockDependencies.has(path) || engineFunction.test(path) || engineBlendFunctions.has(path)) && typeof report.engine === 'string' &&
+      const art = engineContent.test(path) && !engineBlendFunctions.has(path)
+      if ((art || stockDependencies.has(path) || engineFunction.test(path) || engineBlendFunctions.has(path) ||
+          (characters && characterModules.has(path))) && typeof report.engine === 'string' &&
           /^5\.7\.\d+(?:-|$)/.test(report.engine)) {
         engineReferences.add(path)
+        if (art) engineArt.add(path)
         continue
       }
       if (!packagePath.test(path)) {
@@ -111,6 +123,7 @@ export function planStaticMeshExports(bytes, review, selected) {
       status: reasons.size ? 'blocked' : 'eligible-for-export-review',
       reasons: [...reasons].sort(), registryPackages: [...visited].sort(),
       engineReferences: [...engineReferences].sort(),
+      ...(engineArt.size ? { engineContent: [...engineArt].sort() } : {}),
       evidence: [...reviewedPacks].sort().map(pack => ({ pack, reference: approvals.get(pack).evidence })),
       proposedFilename: hash(objectPath).slice(0, 32) + '.glb', executable: false,
     }

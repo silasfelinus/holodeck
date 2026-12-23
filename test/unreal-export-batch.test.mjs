@@ -57,3 +57,35 @@ test('interrupted batch retains per-item failures and never trusts unreceipted o
     assert.throws(() => collectBatch(root, batch), /Fresh registry/)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('animals are paired with clips that share their skeleton, everyday clips first', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fab-characters-'))
+  try {
+    const source = join(root, 'pack'), mount = 'Unicorns', at = name => '/Game/' + mount + '/' + name
+    mkdirSync(source)
+    const row = (name, className, dependencies = []) => ({ packageName: at(name), assetName: name.split('/').pop(), className, dependencies })
+    const inventory = Buffer.from(JSON.stringify({ schemaVersion: 1, engine: '5.7.4', assets: [
+      row('Skel', 'Skeleton'), row('Other', 'Skeleton'), row('Mat', 'Material', ['/Engine/EngineResources/Black']),
+      row('SK_Unicorn', 'SkeletalMesh', [at('Skel'), at('Mat'), '/Script/ClothingSystemRuntimeNv']),
+      row('Attack', 'AnimSequence', [at('Skel')]), row('Idle_01', 'AnimSequence', [at('Skel')]),
+      row('Broken', 'AnimSequence', [at('Skel'), '/Plugin/Missing']), row('Dance', 'AnimSequence', [at('Other')]),
+      row('Rock', 'StaticMesh', [at('Mat')]), row('Tree', 'StaticMesh'),
+    ] }))
+    const ledger = { schemaVersion: 1, packs: [{ sourcePath: source, mount, license: 'fab-standard-personal', ueOnly: false,
+      privateProjectUse: true, registryPilot: true, entitlement: { kind: 'fab-library-record', reference: 'synthetic acquired record fixture' } }] }
+    const batch = prepareBatch(inventory, ledger, source, { kind: 'characters', limit: 5 })
+    assert.equal(batch.kind, 'characters')
+    assert.deepEqual(batch.requests.map(r => r.objectPath), [at('SK_Unicorn') + '.SK_Unicorn'])
+    assert.deepEqual(batch.requests[0].clips, [at('Idle_01') + '.Idle_01', at('Attack') + '.Attack'])
+    assert.equal(batch.requests[0].clipsLeftOut, 1)
+    assert.equal(batch.requests[0].publicRelease, 'needs-licence-check')
+    // Ordinary batches keep their old shape, so earlier archives still match.
+    const plain = prepareBatch(inventory, ledger, source)
+    assert.equal('kind' in plain, false)
+    assert.equal('publicRelease' in plain.requests.find(r => r.objectPath.endsWith('Tree')), false)
+    const revisit = prepareBatch(inventory, ledger, source, { kind: 'engine-textures' })
+    assert.deepEqual(revisit.requests.map(r => r.objectPath), [at('Rock') + '.Rock'])
+    assert.throws(() => prepareBatch(inventory, { ...ledger, packs: [] }, source, { kind: 'characters' }), /held/)
+    assert.throws(() => prepareBatch(inventory, ledger, source, { kind: 'other' }), /Unknown conversion kind/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

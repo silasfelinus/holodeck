@@ -110,6 +110,11 @@ test('a chosen 3D model: a large picture, Place and Remove; the picture is not a
   assert.equal(libraryModelAt(place.x + 5, place.y + 5), 'lib-model-place')
   assert.equal(libraryModelAt(remove.x + 5, remove.y + 5), 'lib-model-remove')
   assert.equal(libraryModelAt(picture.x + 10, picture.y + 10), null)
+  // An animal's animations are switched on the foot of its picture, and only then.
+  const { clip } = LIBRARY_MODEL
+  assert.equal(libraryModelAt(clip.x + 5, clip.y + 5), null)
+  assert.equal(libraryModelAt(clip.x + 5, clip.y + 5, true), 'lib-model-clip')
+  assert.equal(libraryModelAt(remove.x + 5, remove.y + 5, true), 'lib-model-remove')
   assert.ok(picture.width >= 400)
 })
 

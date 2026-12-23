@@ -62,7 +62,7 @@ export function deliverBatch(source, batchFolder, ledgerPath, deliveryRoot) {
   const inventory = readFileSync(ordinary(join(folder, 'inventory.json')))
   // Re-evaluate current pack entitlement and full deterministic dependency plan.
   const expected = prepareBatch(inventory, json(resolve(ledgerPath)), vault,
-    { offset: request.offset, limit: request.limit })
+    { offset: request.offset, limit: request.limit, kind: request.kind })
   check(JSON.stringify(request) === JSON.stringify(expected), 'Batch no longer matches current approved plan')
   const batch = collectBatch(folder, expected)
   const delivered = [], held = [...batch.held]
