@@ -53,6 +53,20 @@ function vista(c: Ctx, place: TownPlace, cell: Cell) {
   else for (let i = 0; i < 9; i++) box((i % 3 - 1) * 0.14, (Math.floor(i / 3) - 1) * 0.13 - 0.04, 0.1, ['#ffdca3', '#5fe0e6', '#ff5fa2', '#b06cff'][i * 5 % 4]!, 1.2)
 }
 
+/** The farm and the wood have no picture on the site: what is there, seen through the gate. */
+function country(c: Ctx, place: TownPlace, cell: Cell) {
+  const [x, y, w, h] = cell, farm = place.id === 'farm', at = (u: number, v: number): [number, number] => [x + u * w, y + v * h]
+  const sky = c.createLinearGradient(x, y, x, y + h); sky.addColorStop(0, '#2a1450'); sky.addColorStop(1, farm ? '#c0507a' : '#1f6a6a'); c.fillStyle = sky; c.fillRect(x, y, w, h); c.fillStyle = farm ? '#5a3a30' : '#173f36'; c.fillRect(x, y + h * 0.6, w, h * 0.4)
+  c.strokeStyle = INK; c.lineWidth = h * 0.03; c.lineJoin = 'round'
+  const draw = (color: string, path: () => void) => { c.beginPath(); path(); c.closePath(); c.fillStyle = color; c.stroke(); c.fill() }
+  if (farm) {
+    draw('#b02a3c', () => { c.moveTo(...at(0.08, 0.66)); c.lineTo(...at(0.08, 0.42)); c.lineTo(...at(0.19, 0.28)); c.lineTo(...at(0.3, 0.42)); c.lineTo(...at(0.3, 0.66)) })
+    for (const [top, wide, color] of [[0.34, 0.27, '#d8982e'], [0.18, 0.23, '#e8b640'], [0.05, 0.15, '#ffd868']] as const) draw(color, () => { c.moveTo(...at(0.6 - wide, top + 0.34)); c.quadraticCurveTo(...at(0.6 - wide * 0.8, top), ...at(0.6, top)); c.quadraticCurveTo(...at(0.6 + wide * 0.8, top), ...at(0.6 + wide, top + 0.34)) })
+  } else for (const [u, v, r, color] of [[0.22, 0.3, 0.17, '#2a7ac0'], [0.76, 0.24, 0.2, '#d8307e'], [0.5, 0.42, 0.12, '#e0702a']] as const) {
+    draw('#e6d2c0', () => c.rect(x + (u - 0.022) * w, y + v * h, 0.044 * w, (0.68 - v) * h)); draw(color, () => { c.moveTo(...at(u - r, v + 0.06)); c.bezierCurveTo(...at(u - r, v - 0.3), ...at(u + r, v - 0.3), ...at(u + r, v + 0.06)) })
+    c.fillStyle = '#fff6e8'; for (const [a, b] of [[-0.5, -0.02], [0.1, -0.1], [0.55, 0]] as const) { c.beginPath(); c.arc(x + (u + a * r) * w, y + (v + b) * h, h * 0.03, 0, 7); c.fill() }
+  }
+}
 
 const inked = (c: Ctx, text: string, x: number, y: number, color: string, pen: number) => { c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = pen; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y) }
 /** Slime hanging into a cell from its top edge, no two alike. */
@@ -75,7 +89,7 @@ export function paintTown(c: Ctx, name: SheetName, i: number, image: Picture | n
     if (i % 3 === 1) ooze(c, cell, (i * 0.37) % 0.6, 90 + i % 4 * 30, 46, i)
     c.restore(); return
   }
-  if (image) cover(c, image, cell); else if (place.door.kind === 'room') vista(c, place, cell); else wash(c, place.color, cell)
+  if (image) cover(c, image, cell); else if (place.door.kind === 'room') vista(c, place, cell); else if (place.door.kind === 'edge') country(c, place, cell); else wash(c, place.color, cell)
   if (name === 'scenes') {
     if (!image && place.door.kind !== 'room') { fitted(c, place.name, 44, w - 24); inked(c, place.name, x + w / 2, y + h * 0.5, '#ffffff', 7) }
     c.restore(); return

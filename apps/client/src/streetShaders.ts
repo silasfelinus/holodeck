@@ -151,7 +151,8 @@ void main() {
   vec2 ox = dFdx(vAt), oy = dFdy(vAt);
   vec3 tile = vec3(0.86, 0.0, 0.5);
   if (drawn > 0.5 && vDeep < 90.0) tile = paving > 0.5 ? textureGrad(tiles, vec3(vAt.yx / 4.4, 10.0), ox.yx / 4.4, oy.yx / 4.4).rgb : textureGrad(tiles, vec3(vAt / 5.2, 11.0), ox / 5.2, oy / 5.2).rgb;
-  vec3 paint = texture2D(streets, vUV).rgb;
+  // The drawing of the streets ends where the city does; past it there is only dirt.
+  vec3 paint = max(abs(vUV.x - 0.5), abs(vUV.y - 0.5)) > 0.499 ? vec3(0.27, 0.19, 0.32) : texture2D(streets, vUV).rgb;
   float most = max(on.r, max(on.g, on.b)), bright = 1.0 - exp(-most * 1.5), value = mix(bright, floor(bright * 4.0 + 0.5 + (tile.b - 0.5) * 0.85) / 4.0, 0.55);
   vec3 hue = on / (most + 1e-4); hue = mix(vec3(dot(hue, vec3(0.333))), hue, 0.9);
   vec3 c = paint * mix(vec3(1.0), hue, 0.7) * (0.10 + 1.45 * value);
