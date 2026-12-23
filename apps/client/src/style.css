@@ -44,7 +44,7 @@ details[open] > summary::before { content: '－'; }
 #manifestation-panel > :not(summary) { margin-inline: 1.2rem; }
 #manifestation-panel .movement { margin-top: .4rem; }
 
-.stage { position: relative; flex: 1 1 auto; min-height: min(62dvh, 46rem); overflow: hidden; border: 1px solid #4a5fa8; border-radius: 1.4rem; background: #18203f; box-shadow: 0 20px 50px #0008; }
+.stage { position: relative; flex: 1 1 0; min-height: clamp(8rem, 32dvh, 15rem); overflow: hidden; border: 1px solid #4a5fa8; border-radius: 1.4rem; background: #18203f; box-shadow: 0 20px 50px #0008; }
 canvas { display: block; touch-action: none; outline-offset: -3px; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* This doorway is styled by the HTML entry, before the room's renderer loads. */
@@ -123,7 +123,30 @@ footer { display: grid; gap: .6rem; }
 .dock { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1.2rem; padding: .7rem 1rem; background: var(--card); border: 1px solid var(--card-edge); border-radius: 1.4rem; }
 .dock > div:first-child { flex: 1 1 11rem; }
 .dock-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-#enter { padding-inline: 1.6rem; font-size: 1.05rem; }
+/* VR entry stays above the canvas; secondary controls may wrap independently. */
+.console:not(:has(.drawers > details[open], #flat-settings[open])) { height: 100dvh; min-height: 0; }
+.console:not(:has(.drawers > details[open], #flat-settings[open])) .stage { min-height: 5rem; }
+.console:not(:has(.drawers > details[open], #flat-settings[open])) > footer { min-height: 0; max-height: 26dvh; overflow: auto; scrollbar-gutter: stable; }
+.launch-header > :first-child { flex: 1 1 12rem; min-width: 0; }
+.vr-entry { display: grid; justify-items: start; gap: .18rem; }
+#enter { padding-inline: 1rem; font-size: 1.05rem; white-space: nowrap; }
+#xr-status { max-inline-size: 20rem; color: var(--soft); font-size: .76rem; overflow-wrap: anywhere; }
+@media (max-width: 48rem) {
+  .launch-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .launch-header .header-actions { grid-column: 1 / -1; gap: .35rem; }
+  .launch-header .header-actions .status { padding: .3rem .55rem; }
+  .launch-header .header-actions button { min-height: 2.6rem; padding-block: .35rem; font-size: .88rem; }
+  .launch-header .header-actions .media-launch::before { content: none; }
+  .vr-entry { max-inline-size: 9rem; }
+  .dock { padding: .45rem .65rem; gap: .4rem .65rem; }
+  .dock button, .launch-header .header-actions button { padding-inline: .65rem; }
+}
+@media (max-height: 34rem) {
+  .console { gap: .4rem; padding-block: .35rem; }
+  .launch-header .eyebrow, .dock .hint { display: none; }
+  .launch-header { gap: .35rem .65rem; }
+  .dock > div:first-child:not(:has(#hub-status:not(:empty))) { display: none; }
+}
 #enter:not(:disabled) { background: linear-gradient(180deg, #2fb8a9, #1f8f84); border-color: var(--accent); color: #04211e; }
 .settings { background: var(--card); border: 1px solid var(--card-edge); border-radius: 1.4rem; justify-self: start; }
 .settings[open] { justify-self: stretch; padding: 0 1.2rem 1rem; }
