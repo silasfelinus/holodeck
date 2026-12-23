@@ -633,12 +633,13 @@ export class WizBattle {
     figure.show(shown && !(mine && !this.inBox))
     if (!shown) return
     const was = this.before.get(f.id), at = was ? lerp3(was.at, f.at, k) : f.at
-    // Buddies are nothing but balls with an eye.
+    // Buddies are nothing but balls with an eye. Your own are drawn small, or they would sit in front of whoever you shoot at.
+    const near = mine && !this.inBox ? 0.42 : 1
     for (let i = 0; i < build.buds; i++) {
       const b = budAt({ at, id: f.id }, i, build.buds, match.state.tick + k), flap = Math.sin(this.seconds * 30 + i), look = this.own.set(eye.x - this.home.x - b[0], eye.y - this.home.y - b[1], eye.z - this.home.z - b[2]).normalize(), skin = rgb(coatOf(f.coat).skin)
-      for (const side of [-1, 1]) fx.draw('goo', [b[0] + side * 0.17 * Math.cos(f.yaw), b[1] + 0.09 + flap * 0.05, b[2] - side * 0.17 * Math.sin(f.yaw)], 0.09, [0.85, 1, 1], 0.95)
-      fx.draw('ball', b, 0.16, skin); fx.draw('ball', [b[0] + look.x * 0.12, b[1] + 0.04 + look.y * 0.12, b[2] + look.z * 0.12], 0.075, WHITE); fx.draw('ball', [b[0] + look.x * 0.17, b[1] + 0.04 + look.y * 0.17, b[2] + look.z * 0.17], 0.03, [0.1, 0.05, 0.15])
-      if (match.state.tick >= f.guardAt && build.guard) fx.draw('ring', b, 0.27, CYAN, 0.8, null, false, 0, 0.5)
+      for (const side of [-1, 1]) fx.draw('goo', [b[0] + side * 0.17 * near * Math.cos(f.yaw), b[1] + (0.09 + flap * 0.05) * near, b[2] - side * 0.17 * near * Math.sin(f.yaw)], 0.09 * near, [0.85, 1, 1], 0.95)
+      fx.draw('ball', b, 0.16 * near, skin); fx.draw('ball', [b[0] + look.x * 0.12 * near, b[1] + 0.04 * near + look.y * 0.12 * near, b[2] + look.z * 0.12 * near], 0.075 * near, WHITE); fx.draw('ball', [b[0] + look.x * 0.17 * near, b[1] + 0.04 * near + look.y * 0.17 * near, b[2] + look.z * 0.17 * near], 0.03 * near, [0.1, 0.05, 0.15])
+      if (match.state.tick >= f.guardAt && build.guard) fx.draw('ring', b, 0.27 * near, CYAN, 0.8, null, false, 0, 0.5)
     }
     if (mine && !this.inBox) return
     figure.grow(f.taken.length + f.weapon + f.coat, () => growBody(f.taken, f.coat, f.weapon))

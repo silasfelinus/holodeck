@@ -158,7 +158,8 @@ void main() {
     vec3 way = along.xyz / len, over = cross(way, eye - at); over /= max(length(over), 1e-4);
     at += way * (q.x * 0.5 + 0.5) * len + over * q.y * size;
   } else { // Turned to whoever looks, and never so near that it is all they see.
-    size = min(size, length(eye - at) * (what.x < 5.5 || what.x > 7.5 ? 1.1 : what.x < 6.5 ? 0.38 : 0.55));
+    float most = what.x > 6.5 && what.x < 7.5 ? 0.26 : what.x > 5.5 && what.x < 6.5 ? 0.38 : what.x > 4.5 && what.x < 5.5 || what.x > 1.5 && what.x < 2.5 ? 0.42 : what.x > 0.5 && what.x < 1.5 ? 0.3 : 0.9;
+    size = min(size, length(eye - at) * most);
     float c = cos(along.w), s = sin(along.w); at += (right * (q.x * c - q.y * s) + up * (q.x * s + q.y * c)) * size;
   }
   vOn = q; vTint = tint; vWhat = what;
