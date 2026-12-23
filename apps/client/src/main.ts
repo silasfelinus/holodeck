@@ -933,7 +933,7 @@ export async function start(onFirstFrame: () => void) {
   function goHunt(back?: { position: Vec3; target: Vec3 }, quick = false) {
     if (zone === 'finders-keepers') return
     const at = scene.activeCamera?.position, ahead = scene.activeCamera?.getForwardRay(1).direction
-    huntFrom = back ?? (at && ahead ? { position: [at.x, at.y, at.z], target: [at.x + ahead.x * 4, at.y, at.z + ahead.z * 4] } : null)
+    huntFrom = back ?? (at && ahead ? { position: [at.x, at.y, at.z], target: [at.x + ahead.x * 4, at.y + ahead.y * 4, at.z + ahead.z * 4] } : null)
     hunt.enter(zone === 'superfamous' ? 'Back to the city' : 'Back', quick)
     const [x, y, z] = HUNT_SPACE.origin
     standAt([x, y + 1.6, z], [x, y + 1.35, z + 4])

@@ -576,6 +576,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
   await packTheCouch(page)
   await walkTheTown(page, shots)
+  await playWizBattle(page, shots)
+  await walkTheWasteland(page, shots)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
   await page.locator('#hunt-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
@@ -583,8 +585,6 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-finders-keepers.png') })
   await page.locator('#hunt-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
-  await playWizBattle(page, shots)
-  await walkTheWasteland(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
