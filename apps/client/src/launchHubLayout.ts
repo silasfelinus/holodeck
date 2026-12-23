@@ -258,7 +258,8 @@ export function portalAt(position: Vec3, portals: HubPortal[], reach = HUB.reach
     const radial = Math.sin(portal.yaw) * dx + Math.cos(portal.yaw) * dz
     const tangent = Math.cos(portal.yaw) * dx - Math.sin(portal.yaw) * dz
     if (Math.abs(tangent) > portal.membraneSize[0] / 2) continue
-    if (position[1] > portal.membraneSize[1] + 0.6) continue
+    // On the page a long frame's step over a planter's rim lifts the eyes above a doorway in a wall: it still answers.
+    if (position[1] > (portal.freestanding ? portal.membraneSize[1] : HUB.wallHeight) + 0.6) continue
     // From the approach inside the hall to just past the wall: not the room beyond it.
     // The gate has a solid back, so nobody comes at it from behind.
     const past = portal.freestanding ? 0 : HUB.wallThickness / 2 + 0.5

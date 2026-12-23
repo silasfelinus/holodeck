@@ -1552,7 +1552,7 @@ export async function start(onFirstFrame: () => void) {
       return
     }
     if (destination.mode === 'gallery') { goGallery(true); return }
-    if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, at.y, at.z], COUCH_ENTRY_DEPTH)); return }
+    if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, HUB_SPAWN.position[1], at.z], COUCH_ENTRY_DEPTH)); return }
     if (destination.mode === 'city') { goCity(); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
