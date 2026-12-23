@@ -79,7 +79,7 @@ export class LibraryTablet {
     const bar = libraryBarAt(x, y, returning, state.up || !!state.model || !!state.book)
     if (bar === 'back') { controls.tabletActivate(state.model ? 'lib-model-back' : state.book ? 'lib-book-back' : 'lib-up'); return 'pressed' }
     if (bar) return bar
-    const model = state.model && libraryModelAt(x, y)
+    const model = state.model && libraryModelAt(x, y, !!state.model.clip)
     if (model) { controls.tabletActivate(model); return 'pressed' }
     const book = state.book && !state.model ? libraryBookAt(x, y) : null
     if (typeof book === 'number') { controls.seekFraction(book); return 'pressed' }
@@ -151,7 +151,7 @@ export class LibraryTablet {
   }
 
   #drawModel(ctx: Ctx, model: NonNullable<LibraryTabletState['model']>) {
-    const { picture: box, text, place, remove } = LIBRARY_MODEL
+    const { picture: box, text, place, remove, clip } = LIBRARY_MODEL
     roundBox(ctx, box, 14); ctx.fillStyle = '#24384a'; ctx.fill()
     const picture = model.tile && this.#controls?.pictures.get(model.tile, box.width)
     ctx.textBaseline = 'middle'
@@ -167,6 +167,7 @@ export class LibraryTablet {
     for (const line of wrapText(ctx, model.status || (model.shown ? 'In front of you. Only you can see it.' : 'Only you will see it.'), text.width, 3)) { ctx.fillText(line, text.x, y + 6); y += 26 }
     this.#button(ctx, model.shown ? 'Move in front of me' : 'Place in front of me', place, true)
     this.#button(ctx, 'Remove', remove, false, !model.shown)
+    if (model.clip) this.#button(ctx, fitText(ctx, 'Next move · ' + model.clip, clip.width - 30), clip, false)
   }
 
   #drawBook(ctx: Ctx, book: NonNullable<LibraryTabletState['book']>) {
