@@ -90,6 +90,12 @@ export function drawTile(ctx: Ctx, row: SurfaceRow | undefined, picture: ImageBi
     ctx.fillStyle = '#00000090'; ctx.fillRect(rect.x, rect.y + rect.height - text * .35, rect.width, text * .35)
     ctx.fillStyle = '#65e6cf'; ctx.fillRect(rect.x, rect.y + rect.height - text * .35, rect.width * row.progress, text * .35)
   }
+  if (row.read) {
+    ctx.font = '700 ' + text * .8 + 'px ' + FACE; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    const badge = { x: rect.x + text * .4, y: rect.y + text * .4, width: ctx.measureText('✓ Read').width + text * .9, height: text * 1.4 }
+    roundBox(ctx, badge, text * .7); ctx.fillStyle = '#0b0a14e0'; ctx.fill()
+    ctx.fillStyle = '#8ff0dc'; ctx.fillText('✓ Read', badge.x + badge.width / 2, badge.y + badge.height / 2 + 1)
+  }
   ctx.restore()
   if (look.lit) { roundBox(ctx, { x: rect.x + 2, y: rect.y + 2, width: rect.width - 4, height: rect.height - 4 }, look.radius); ctx.lineWidth = text * .25; ctx.strokeStyle = '#ffd98a'; ctx.stroke() }
 }
