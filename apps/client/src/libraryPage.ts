@@ -50,6 +50,8 @@ export class LibraryPage {
     for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => {
       if (this.#pressed) setTimeout(() => { this.#pressed = false; this.#soon() })
     }, true)
+    // The press has landed: whatever it changes is drawn at once.
+    window.addEventListener('click', () => { this.#pressed = false }, true)
     if ('ResizeObserver' in window) new ResizeObserver(() => { this.#grid = undefined; this.#soon() }).observe(scroller)
   }
 
