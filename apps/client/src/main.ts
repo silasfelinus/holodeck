@@ -93,6 +93,7 @@ import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
+import { ManholeRide } from './manholeRide'
 import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
@@ -859,8 +860,10 @@ export async function start(onFirstFrame: () => void) {
   })
   window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
   window.addEventListener('blur', () => cityKeys.clear())
+  /** The ladder between the city's alley and Slime City. */
+  const ladder = new ManholeRide()
   camera.onAfterCheckInputsObservable.add(() => {
-    if (!immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
+    if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
       city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
     cityBefore.copyFrom(camera.position)
   })
@@ -1571,6 +1574,12 @@ export async function start(onFirstFrame: () => void) {
     // The camera's own position: its derived world position reads as the
     // origin, which is inside the Media Room, until a first frame has rendered.
     const here = scene.activeCamera?.position
+    if (here && (zone === 'superfamous' ? !city.away && city.isBuilt : zone === 'slime-city') || ladder.riding) {
+      const was = ladder.riding
+      ladder.update(here!, immersive ? eyeHeight() : 1.65, zone === 'superfamous' ? 'city' : 'room', engine.getDeltaTime() / 1000, !immersive)
+      if (ladder.riding) { if (!was) canvas.dataset.ladder = zone; if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
+    } else ladder.update(camera.position, 0, null, 0, false)
+    if (city.toManhole < 25) slimeRoom.prepare()
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
@@ -1750,7 +1759,7 @@ export async function start(onFirstFrame: () => void) {
       // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps and X opens the powers.
       const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
       const cityFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined) return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined || ladder.riding) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         let stick = { x: 0, y: 0 }
         const buttons = { a: false, x: false, y: false }
@@ -1770,7 +1779,7 @@ export async function start(onFirstFrame: () => void) {
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (zone === 'superfamous') return
+        if (zone === 'superfamous' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')

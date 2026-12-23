@@ -16,6 +16,9 @@ import { fetchRoomSet } from './roomSet'
 import { SLIME, SLIME_DRIPS, SLIME_PICTURES, SLIME_TABLE, curtainOpen, dripAt, inSlimeCity, slimeSolids } from './slimeCityLayout.ts'
 import { CURTAIN, EYE, GLASS, GOO, INKED, OUTLINE, PICTURES, PUDDLE, RIVER } from './slimeShaders'
 import { SlimeSound } from './slimeSound'
+import { MANHOLE, cutShaft } from '../../../packages/superfamous/manhole.ts'
+import type { Cut } from '../../../packages/superfamous/manhole.ts'
+import { shaftMesh } from './manholeRide'
 
 type Vec3 = [number, number, number]
 /** x, y, z and size. */
@@ -109,6 +112,9 @@ export class SlimeRoom {
     this.table.root.parent = this.inside
     this.table.root.position.set(...SLIME_TABLE.position)
     this.table.root.rotation.x = SLIME_TABLE.tilt
+    // The way up to the city's alley.
+    const [x, z] = MANHOLE.room, shaft = shaftMesh(scene, 'room', this.inside, [x, MANHOLE.drop, z], 0)
+    this.owned.push(shaft.material!)
     this.inside.setEnabled(false)
     this.tell()
   }
@@ -175,6 +181,8 @@ export class SlimeRoom {
     for (const [x, z] of tanks) box([tank.radius * 1.6, 2.6, tank.radius * 1.6], [x!, 1.3, z!], '#5f8a1c')
     for (const [x, z] of stools) box([0.36, 0.65, 0.36], [x!, 0.33, z!], '#b02a68')
     const mesh = Mesh.MergeMeshes(made, true, true)!
+    const whole = VertexData.ExtractFromMesh(mesh), open = cutShaft({ positions: whole.positions!, normals: whole.normals!, colors: whole.colors!, indices: whole.indices! } as Cut, MANHOLE.room, MANHOLE.radius + 0.05, 3)
+    if (open.positions !== whole.positions) { const data = new VertexData(); Object.assign(data, open); data.applyToMesh(mesh) }
     mesh.name = 'slime-city-plain'
     mesh.parent = node
     mesh.isPickable = false
@@ -236,6 +244,8 @@ export class SlimeRoom {
     return { mesh, pools }
   }
 
+  /** Somebody is on their way: at the curtain, or up in the city's alley. */
+  prepare() { if (this.state === 'waiting') void this.fetch() }
   private async fetch() {
     this.state = 'fetching'
     let built = false
@@ -261,7 +271,8 @@ export class SlimeRoom {
       const positions = read(VertexBuffer.PositionKind), normals = read(VertexBuffer.NormalKind)
       // glTF looks down -z and is right-handed; the room looks up +z. One mirror does both.
       for (let i = 2; i < positions.length; i += 3) { positions[i]! *= -1; normals[i]! *= -1 }
-      shapes.set(mesh.name, { positions, normals, uv: read(VertexBuffer.UVKind), uv2: read(VertexBuffer.UV2Kind), color: read(VertexBuffer.ColorKind), indices: Uint32Array.from(indices) } as never)
+      // The shaft to the city comes down through the vault.
+      shapes.set(mesh.name, cutShaft({ positions, normals, uv: read(VertexBuffer.UVKind), uv2: read(VertexBuffer.UV2Kind), color: read(VertexBuffer.ColorKind), indices: Uint32Array.from(indices) } as Cut, MANHOLE.room, MANHOLE.radius + 0.05, 3) as never)
     }
     container.dispose()
     const [tiles, light, pictures] = await Promise.all([this.tiles(bytes('slime-tiles.webp')), this.picture(bytes('slime-light.webp'), false), this.picture(bytes('slime-pictures.webp'), true)])
@@ -336,7 +347,7 @@ export class SlimeRoom {
     const eye = viewer ? Vector3.TransformCoordinates(viewer, this.toRoom) : new Vector3(0, 0, -99)
     const here: Vec3 = [eye.x, eye.y, eye.z], inside = inSlimeCity(here)
     const near = Math.hypot(eye.x, eye.z)
-    if (this.state === 'waiting' && near < 7.5) void this.fetch()
+    if (near < 7.5) this.prepare()
     this.time += seconds * (this.reducedMotion ? 0.35 : 1)
     this.open = curtainOpen(here, this.open, seconds)
     this.curtain.setFloat('open', this.open)

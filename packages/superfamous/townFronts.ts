@@ -4,6 +4,7 @@
 // boxes only, apart from the city's own plan, which the Blender set is made of.
 import { Builder } from './plan.ts'
 import type { Lamp, Panel, Part, Solid, Vec3 } from './plan.ts'
+import { MANHOLE } from './manhole.ts'
 import { AVENUES, PLACES, PORCH, RING, ringSigns } from './town.ts'
 import type { Avenue, RingSign, TownPlace } from './town.ts'
 
@@ -110,6 +111,23 @@ function front(b: Builder, place: TownPlace, screens: TownPanel[], names: TownPa
   s.lamp([0, 3.4, deep + 2.2], 16, mix(color, CREAM, 0.35)); s.lamp([0, high + low + 1.4, 2.6], 9)
 }
 
+/** The mouth of Slime City's alley: a sign over it, a hole with its lid off, and what came up out of it. */
+function alley(b: Builder, place: TownPlace, names: TownPanel[]) {
+  const s = new Stand(b, place), { color, id } = place, lime = '#a8e61d', r = MANHOLE.radius, wide = 2.5
+  // Over the alley's mouth, five and a half metres out toward the avenue.
+  s.p('box', [0, 3.1, 5.55], [wide + 0.1, 0.72, 0.16], DARK); s.p('box', [0, 3.82, 5.55], [wide + 0.1, 0.07, 0.24], color, 'glow'); s.p('box', [0, 3.04, 5.55], [wide + 0.1, 0.07, 0.24], color, 'glow')
+  names.push({ at: s.at([0, 3.46, 5.65]), yaw: place.yaw, width: 2.4, height: 0.53, place: id })
+  for (const [x, long] of [[-1.05, 0.7], [-0.7, 0.35], [-0.2, 0.5], [0.45, 0.85], [0.8, 0.4], [1.1, 0.6]] as const) { s.p('tube', [x, 3.06 - long, 5.6], [0.09, long, 0.09], lime, 'glow'); s.p('ball', [x, 2.98 - long, 5.6], [0.17, 0.2, 0.17], lime, 'glow') }
+  s.p('box', [0, 4.35, 5.6], [0.34, 0.6, 0.14], color, 'glow'); s.p('cone', [0, 3.92, 5.6], [0.95, 0.5, 0.16], color, 'glow', { top: 0, roll: Math.PI })
+  // The rim, the lid thrown against the wall, and a barrier around the far side.
+  s.p('ring', [0, 0, 0], [r * 2 + 0.14, 0.12, 0], '#8d8aa8'); s.p('ring', [0, 0.02, 0], [r * 2 + 0.42, 0.06, 0], lime, 'glow')
+  s.p('tube', [0.98, 0.05, -0.4], [1.12, 0.08, 1.12], '#6f6a86', 'plain', { roll: -1.2 }); s.p('tube', [0.93, 0.07, -0.4], [0.8, 0.08, 0.8], '#8d8aa8', 'plain', { roll: -1.2 })
+  for (const k of [-0.8, 0.8]) { s.p('cone', [k, 0, -1.25], [0.42, 0.75, 0.42], '#ff7a2b', 'plain', { top: 0.12 }); s.p('box', [k, 0, -1.25], [0.5, 0.05, 0.5], '#ff7a2b') }
+  s.p('box', [0, 0.62, -1.25], [1.7, 0.16, 0.07], GOLD)
+  for (const [x, z, w, d] of [[-0.75, 0.9, 0.9, 0.7], [0.35, 1.5, 1.2, 0.8], [-0.3, 2.6, 0.7, 1.1], [0.55, 3.7, 0.5, 0.6]] as const) s.p('ball', [x, -0.05, z], [w, 0.12, d], lime)
+  s.lamp([0, 0.4, 0.3], 6, lime); s.lamp([0, 3, 4.2], 9)
+}
+
 function ringFrame(b: Builder, ring: readonly RingSign[], avenues: Town['avenues']) {
   for (const { place, at: [x, y, z], yaw } of ring) {
     const back = 0.05, ox = Math.sin(yaw), oz = Math.cos(yaw)
@@ -146,7 +164,7 @@ function stands(b: Builder, avenues: Town['avenues']) {
 /** Everything the town adds to the city, but the ways in with a file of their own. */
 export function town(places: readonly TownPlace[] = PLACES): Town {
   const b = new Builder(), screens: TownPanel[] = [], names: TownPanel[] = [], ring = ringSigns(places)
-  for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names)
+  for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names); else if (place.door.kind === 'manhole') alley(b, place, names)
   const avenues = (['north', 'east', 'south', 'west'] as const).map((avenue, i) => { const a = i * Math.PI / 2; return { avenue, at: [Math.sin(a) * RING.radius, AVENUE_SIGN.y, Math.cos(a) * RING.radius] as Vec3, yaw: a + Math.PI, width: AVENUE_SIGN.width, height: AVENUE_SIGN.height } })
   ringFrame(b, ring, avenues); stands(b, avenues)
   return { parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, screens, names, ring, avenues }

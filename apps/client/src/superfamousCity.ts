@@ -46,7 +46,10 @@ import { RushHour } from './rushHour'
 import { ComfortVignette } from './comfortVignette'
 import type { CityPictures } from './cityPictures'
 import type { CitySet } from './citySet'
-import { CITY_SPACE, cityPoint } from './spaceLayout'
+import { CITY_SPACE, SLIME_STAGE, cityPoint } from './spaceLayout'
+import { MANHOLE, cutShaft } from '../../../packages/superfamous/manhole.ts'
+import type { Cut } from '../../../packages/superfamous/manhole.ts'
+import { shaftMesh } from './manholeRide'
 
 /** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
@@ -189,7 +192,9 @@ export class SuperfamousCity {
     this.course = new Course(this.plan.rings)
     this.root = new TransformNode('superfamous-city', scene)
     this.root.position.set(...CITY_SPACE.origin)
-    this.floor = this.meshOf(castGround(this.plan, CITY_SPACE.ground, 68), 'walkable-floor-superfamous')
+    this.floor = this.meshOf(cutShaft(castGround(this.plan, CITY_SPACE.ground, 68) as Cast & Cut, MANHOLE.city, MANHOLE.radius), 'walkable-floor-superfamous')
+    // The same way round as in the room below, so that nobody is turned on the way.
+    shaftMesh(scene, 'city', this.root, [MANHOLE.city[0], 0, MANHOLE.city[1]], SLIME_STAGE.yaw)
     this.floor.isPickable = true
     this.town = new CityTown({ scene, root: this.root, plan: this.plan, wall: () => this.wall, mesh: (cast, name) => this.meshOf(cast, name), thing: (name, parts) => this.thing(name, parts, 1)[0] as Mesh })
     for (const solid of this.town.plan.solids) this.solids.add(solid)
@@ -512,11 +517,16 @@ export class SuperfamousCity {
 
   // --- the visitor -------------------------------------------------------
   get isInside() { return this.inside }
+  get isBuilt() { return this.built }
   /** In a run, where nothing of the city is near, or another size than its tables were made for. */
   get away() { return !!this.race || this.size !== 1 }
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }
+  /** Somebody else is moving the visitor: they stay where they are put. */
+  carriedOff() { this.body.still(); this.letGo(); this.stood = null; this.springing = this.next = null; this.deck.hide() }
+  /** How far from the way down to Slime City they are. */
+  get toManhole() { return this.lastEyes && this.isInside ? Math.hypot(this.lastEyes[0] - MANHOLE.city[0], this.lastEyes[2] - MANHOLE.city[1]) : Infinity }
   /** Out on the pavement, just come through this door. */
   outside(place: TownPlace) { this.doorway = place; return this.pose(this.town.outside(place)) }
   private pose({ feet: [x, y, z], look }: Spot): { position: Vec3; target: Vec3 } { return { position: cityPoint([x, y + 1.65, z]), target: cityPoint(look) } }
