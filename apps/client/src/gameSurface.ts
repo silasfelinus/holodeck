@@ -124,7 +124,7 @@ export class GameSurface {
     // Someone who walks away leaves the game waiting; coming back sits them down again.
     if (mine && this.absent > 4000 && (view.phase === 'playing' || view.phase === 'opening')) { this.resume = true; this.blur(); client.pause() }
     else if (this.resume && this.active) { this.resume = false; if (view.phase === 'idle' && (mine || !this.games.owner)) this.start() }
-    if (!mine) { if (this.live || this.shown === '') this.draw(view); return }
+    if (!mine) { this.draw(view); return }
     if (view.phase !== 'playing') this.draw(view)
     const picture = client.takePicture()
     if (picture) {

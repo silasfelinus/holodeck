@@ -9,7 +9,7 @@ const layout = hubLayout()
 
 test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world', 'infinite-gallery', 'superfamous'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
@@ -19,7 +19,7 @@ test('one doorway per room, each on its own side; only an open walk-in room behi
   assert.equal(HUB_SIDES['media-room'], 0, 'the Media Room is straight ahead of the spawn')
   assert.equal(layout.portals.length, HUB_DESTINATIONS.length)
   // Flat previews are offered as links only to the client's own fixed preview routes.
-  assert.deepEqual(Object.values(HUB_PREVIEW_ROUTES).sort(), ['arcade', 'nexus', 'space-couch', 'tarot'])
+  assert.deepEqual(Object.values(HUB_PREVIEW_ROUTES).sort(), ['arcade', 'space-couch', 'tarot'])
   for (const d of HUB_DESTINATIONS) assert.equal(d.mode === 'preview', d.id in HUB_PREVIEW_ROUTES, d.id)
   assert.equal(hubDestination('../etc'), undefined)
 })
@@ -144,7 +144,7 @@ for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city
 test('a doorway never closes the page or the VR session: unbuilt rooms say so', () => {
   const door = (id: string) => hubDestination(id)!
   for (const immersive of [false, true]) {
-    for (const id of ['arcade', 'space-couch', 'tarot', 'hub-styles', 'kind-robots-world']) {
+    for (const id of ['arcade', 'space-couch', 'tarot', 'kind-robots-world']) {
       assert.match(hubDoorNotice(door(id), immersive) ?? '', /Not built yet/, id)
     }
   }
@@ -153,6 +153,7 @@ test('a doorway never closes the page or the VR session: unbuilt rooms say so', 
     assert.equal(hubDoorNotice(door('media-room'), immersive), undefined)
     assert.equal(hubDoorNotice(door('cube-world'), immersive), undefined)
     assert.equal(hubDoorNotice(door('band-stage'), immersive), undefined)
+    assert.equal(hubDoorNotice(door('slime-city'), immersive), undefined)
   }
   // Every sign says up front which rooms are not built.
   for (const d of HUB_DESTINATIONS) {

@@ -101,7 +101,8 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import { CITY_SPACE, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, SLIME_STAGE, spaceZone } from './spaceLayout'
+import { SlimeRoom } from './slimeRoom'
 import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -126,7 +127,8 @@ export async function start(onFirstFrame: () => void) {
     stencil: true,
   })
   const scene = new Scene(engine)
-  new DrawList(scene).attach()
+  const drawList = new DrawList(scene)
+  drawList.attach()
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
   const showBuild = () => {
     const stamp = document.getElementById('build-stamp')
@@ -869,6 +871,8 @@ export async function start(onFirstFrame: () => void) {
     if (focused) camera.detachControl()
     else if (!cubeArena.active) camera.attachControl(canvas, true)
   })
+  // Slime City, west of the hall (owner direction 2026-12-23): the game on a table over the sewer.
+  const slimeRoom = new SlimeRoom(scene, canvas, games, SLIME_STAGE.origin, SLIME_STAGE.yaw)
   // The real board game, on the cafe's big table, its foot toward the empty chair.
   const cafeGame = games.add({ name: 'superfamous-table', game: 'superfamous', width: 1.2, paint: paintTableCard })
   cafeGame.root.parent = city.root
@@ -1501,6 +1505,8 @@ export async function start(onFirstFrame: () => void) {
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
+    slimeRoom.update(here, engine.getDeltaTime())
+    drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
     cafeGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, cafeGame.mesh.getAbsolutePosition()) < 9
     games.update(engine.getDeltaTime(), immersive)
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
@@ -1552,6 +1558,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.dispose()
     bandRoom.dispose()
     galleryRoom.dispose()
+    slimeRoom.dispose()
     city.dispose()
     games.dispose()
     cinema.dispose()

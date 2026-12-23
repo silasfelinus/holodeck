@@ -193,6 +193,7 @@ export class LaunchHub {
       wingFloor.rotation.y = spec.yaw
       wingFloor.material = floorMaterial
       wingFloor.checkCollisions = true
+      if (spec.hidden) wingFloor.visibility = 0
       this.floors.push(wingFloor)
     }
 

@@ -14,7 +14,7 @@ export const HUB_DESTINATIONS = [
   { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
   { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · not built yet', accent: '#ff5fa2', mode: 'preview' },
   { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · not built yet', accent: '#9b6bff', mode: 'preview' },
-  { id: 'hub-styles', label: 'Hub Styles', detail: 'Room styles · not built yet', accent: '#5fd35f', mode: 'preview' },
+  { id: 'slime-city', label: 'Slime City', detail: 'Cards in the sewer · walk in', accent: '#a8e61d', mode: 'flat' },
   { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
   { id: 'infinite-gallery', label: 'Infinite Gallery', detail: 'Screens all around · step in', accent: '#ffdca3', mode: 'gallery' },
   { id: 'superfamous', label: 'Superfamous', detail: 'Fly the city · step in', accent: '#ff3f9a', mode: 'city' },
@@ -27,7 +27,7 @@ export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
 export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
-  arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot', 'hub-styles': 'nexus',
+  arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot',
 }
 
 export const HUB = {
@@ -58,9 +58,10 @@ export const HUB = {
 export const HUB_GATE = { radial: 7.2, width: HUB.doorWidth, height: 3.8, post: 0.18, back: 0.12, standOff: 2 }
 /** Side index (0 = straight ahead of the spawn, clockwise from above) for each destination; side 4 is the wall behind the spawn. A half stands between two sides, free of the walls. */
 export const HUB_SIDES: Record<HubDestinationId, number> = {
-  // Built rooms open onto the hall's straight sides (north, east and south), where their wings fit square.
+  // Built rooms open onto the hall's straight sides, where their wings fit square.
   // The Band Stage (owner direction 2026-12-21) takes the last free wall, behind the spawn: turn round to see the band.
-  'media-room': 0, arcade: 1, 'cube-world': 2, 'space-couch': 3, 'band-stage': 4, tarot: 5, 'hub-styles': 6, 'kind-robots-world': 7,
+  // Slime City (owner direction 2026-12-23) has the west wall, which held the sign of the unbuilt Hub Styles.
+  'media-room': 0, arcade: 1, 'cube-world': 2, 'space-couch': 3, 'band-stage': 4, tarot: 5, 'slime-city': 6, 'kind-robots-world': 7,
   'infinite-gallery': 7.5, superfamous: 0.5,
 }
 /** Destinations with a free-standing gate of the hall's glow in place of a doorway in a wall, each at a half side between two walls. */
@@ -70,7 +71,7 @@ export const HUB_CLICK_REACH = 6
 /** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */
 export const HUB_SPAWN = { position: [0, 1.65, HUB.center[2] - 6.5] as Vec3, target: [0, 1.65, HUB.center[2] + 1.5] as Vec3 }
 /** Doorways that stand open: the room behind them is part of the same space, so there is no membrane to click. */
-export const HUB_WALK_IN: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['media-room', 'cube-world', 'band-stage'])
+export const HUB_WALK_IN: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['media-room', 'cube-world', 'band-stage', 'slime-city'])
 /** Quest 2 floor (72 FPS): parts merge into one draw call per material. */
 export const HUB_BUDGET = { parts: 170, materials: 13 }
 

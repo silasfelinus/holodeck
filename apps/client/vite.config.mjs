@@ -155,6 +155,22 @@ export default defineConfig({
           })
         },
       },
+      // Rooms made in Blender (tools/*-set), as delivered with Kind Robots; checked the same way.
+      '^/kr-room/[a-z0-9-]+/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-room/', '/holodeck/sets/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       // The Superfamous city's billboards: the cast's own scenes, as delivered with the board game.
       '^/kr-cast/[a-z0-9-]+\\.webp$': {
         target: KR_ORIGIN,
