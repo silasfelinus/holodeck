@@ -1,3 +1,5 @@
+import { GuestbookTablet } from './guestbookTablet'
+import { GuestbookPanel } from './guestbookPanel'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import type { AssetContainer } from '@babylonjs/core'
 import { parseMeshReference } from '../../../packages/scene-protocol/mesh-catalog'
@@ -1083,7 +1085,12 @@ export async function start(onFirstFrame: () => void) {
   desktopShare.addEventListener('click', () => desktop.share(!desktop.snapshot().sharing))
   desktopGuests.addEventListener('click', () => desktop.guestControl(!desktop.snapshot().guestControl))
   const voice = new VoicePanel(command => connection.sendVoice(command))
+  const guestbook = new GuestbookPanel(body => connection.guestbook(body), () => zone === 'superfamous')
+  const guestbookTablet = new GuestbookTablet(body => connection.guestbook(body))
+  toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   const connection = new RoomConnection(renderShared, state => {
+    guestbookTablet.setAvailable(state === 'connected')
+    guestbook.setAvailable(state === 'connected')
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }

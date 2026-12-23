@@ -1,3 +1,4 @@
+import { Guestbooks, guestbookPlace } from './guestbook.ts'
 import type { PhotoPreviewCache } from '../../packages/media-catalog/photo-previews.ts'
 import { meshReference, parseMeshReference, editMeshTransform, isMeshTransformAction } from '../../packages/scene-protocol/mesh-catalog.ts'
 import { MediaAccessError } from '../../packages/media-catalog/delivery.ts'
@@ -210,6 +211,7 @@ export function createRoomService(options: Options) {
   const comicPlaces = options.media ? new ComicPlaces(options.root, options.media) : undefined
   let comicRequests = 0
   // Band Stage songs (t-111), per account, whether or not private media is set up.
+  const guestbooks = new Guestbooks(options.root)
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
   // Real drums and keys playing the Band Stage: notes pass between one account's own pages and are not kept.
@@ -1186,7 +1188,7 @@ export function createRoomService(options: Options) {
       } finally { requests-- }
       return
     }
-    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue)$/.exec(url)
+    const match = /^\/rooms\/([0-9a-f-]+)\/(ticket|art-sorter|cube-world|sprint-start|sprint-submit|sprint-best|sprint-cancel|sprint-leaderboard|sprint-withdraw|manifestation-read|manifestation-publish|manifestation-list|manifestation-preview|manifestation-ticket|art-collections|mesh-catalog|mesh-place|mesh-transform|mesh-model|character-identity|desktop-ticket|steam-library|steam-status|steam-cover|steam-launch|steam-quit|vault-list|vault-queue|guestbook)$/.exec(url)
     if (url !== '/rooms' && !match) { respond(res, 404, { error: 'not-found' }); return }
     if (requests >= 32) { respond(res, 503, { error: 'busy' }); return }
     requests++
@@ -1205,6 +1207,34 @@ export function createRoomService(options: Options) {
       const roomId = roomIdentifier(match![1])
       const body = await readBody(req)
       const session: Session = { bearer, actor, roomId, until: Date.now() + ticketMs }
+      if (match![2] === 'guestbook') {
+        if (!options.tls || req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+          fail('forbidden', 'Secure JSON required')
+        const result = await serialize(roomId, async () => {
+          const fresh = await authenticate(bearer)
+          if (fresh.id !== actor.id) fail('forbidden', 'Identity changed')
+          const snapshot = await store(session).read(roomId, actor.id)
+          const owner = snapshot.access.ownerId === actor.id
+          const place = guestbookPlace(body?.place)
+          if (body?.action === 'read') {
+            exact(body, body.before === undefined ? ['place', 'action'] : ['place', 'action', 'before'])
+            const page = await guestbooks.page(roomId, place, body.before)
+            return { ...page, entries: page.entries.map(entry => ({ ...entry, canRemove: owner || entry.author === actor.id })) }
+          }
+          if (body?.action === 'sign') {
+            exact(body, ['place', 'action', 'text'])
+            return { entry: await guestbooks.sign(roomId, place, actor.id, body.text) }
+          }
+          if (body?.action === 'remove') {
+            exact(body, ['place', 'action', 'id'])
+            await guestbooks.remove(roomId, place, actor.id, owner, body.id)
+            return { removed: true }
+          }
+          return fail('invalid', 'Unknown guestbook action')
+        })
+        respond(res, 200, result)
+        return
+      }
       if (match![2].startsWith('steam-')) {
         // Steam library: only from the desktop's own addresses, only for a
         // freshly confirmed Kind Robots admin who is a member of this room.
