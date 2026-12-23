@@ -96,6 +96,9 @@ test('a closed hand holds a stick that leaves it past the thumb; an open one hol
   assert.ok(Math.abs(Math.hypot(stick.tip.x - stick.butt.x, stick.tip.y - stick.butt.y, stick.tip.z - stick.butt.z) - STICK.ahead - STICK.behind) < 1e-9)
   assert.equal(stickInHand(at({ ...fist, 'middle-finger-tip': [0, 0, 0.17] })), undefined)
   assert.equal(stickInHand(() => undefined), undefined)
+  // A grip that loosens a little on a stroke keeps the stick, and does not take one up.
+  const loose = at({ ...fist, 'middle-finger-tip': [0, 0, 0.105] })
+  assert.ok(stickInHand(loose, true) && !stickInHand(loose))
 })
 
 test('the synth\'s keys answer the right spot', () => {

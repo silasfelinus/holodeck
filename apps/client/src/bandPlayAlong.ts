@@ -5,7 +5,7 @@
 // all; Score plays it once and counts when each hit was struck. A hit may come
 // from a controller, a finger, or the real pad or key it lies over
 // (gearInput.ts). bandRoom.ts keeps the band in time and makes the sound.
-import { Lateness, drumChart, keysChart, ukeChart, nextRound, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, roundChart, startRigRun } from '../../../packages/band/rig-trainer.ts'
+import { Lateness, drumChart, keysChart, ukeChart, nextRound, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, roundChart, startRigRun, waiting } from '../../../packages/band/rig-trainer.ts'
 import type { RigRun, RigTarget } from '../../../packages/band/rig-trainer.ts'
 import type { TrainerLevel } from '../../../packages/band/trainer.ts'
 import { STEPS_PER_BEAT, stepSeconds } from '../../../packages/band/clock.ts'
@@ -18,7 +18,7 @@ import type { BandRig } from './bandRig.ts'
 import type { PlayView } from './bandRigLayout.ts'
 
 /** Whose hands: what comes over a wire is late by a different amount from a controller's touch. */
-export type HitBy = 'hand' | 'gear' | 'ear'
+export type HitBy = 'hand' | 'gear' | 'ear' | 'motion'
 export type PlayHooks = {
   song(): Song
   /** Starts the band at this share of its tempo, `countIn` bars before the part; answers when the part's first step sounds, and which bar of the song that is. Null when this instrument is not in the song. */
@@ -29,6 +29,8 @@ export type PlayHooks = {
   latency(): number
   gear(station: RigStation): { way: string | null; canAsk: boolean; hint: string }
   askGear(station: RigStation): void
+  /** Whether the headset sees the player's own hands. */
+  hands(): boolean
 }
 type Saved = { training: boolean; level: TrainerLevel; speed: number; sound: boolean; best: Record<string, number>; late: Partial<Record<HitBy, number>> }
 
@@ -40,11 +42,11 @@ const TWICE = 650
 const STARTER: Record<RigStation, RigTarget | null> = { drums: 'crash', keys: 108, uke: null }
 const NAME: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
 const START: Record<RigStation, string> = { drums: 'Press Start, or hit your real crash twice.', keys: 'Press Start, or play your real top key twice.', uke: 'Press Start: two bars are counted in while you pick it up.' }
-/** Following it on the real one, with no cable: there is nothing to tell the game, so it only shows. */
-const FOLLOW: Record<RigStation, string> = { drums: 'Follow the prompts on your real kit. It needs no cable.', keys: 'Follow the prompts on your real keyboard. It needs no cable.', uke: 'Follow the strums on your real ukulele.' }
+/** On the real one with no cable: the headset sees the hands, and not the feet. */
+const WATCHED: Record<RigStation, string> = { drums: 'Play your real kit. The headset watches your sticks, so it needs no cable. It can\'t see your feet, so the kick is not counted.', keys: 'Play your real keyboard. The headset watches your fingers, so it needs no cable.', uke: '' }
 const HOW: Record<RigStation, string> = { drums: 'The long bar is the kick.', keys: 'Hold it for as long as its bar.', uke: 'Any strum in time counts; the right chord makes it perfect.' }
 /** Seconds a hit may still be on its way: a strum is listened to before it is known. */
-const GRACE: Record<HitBy, number> = { hand: 0.02, gear: 0.1, ear: 0.42 }
+const GRACE: Record<HitBy, number> = { hand: 0.02, gear: 0.1, ear: 0.42, motion: 0.25 }
 const title = (level: string) => level[0]!.toUpperCase() + level.slice(1)
 
 function load(): Saved {
@@ -53,7 +55,7 @@ function load(): Saved {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (!raw || typeof raw !== 'object') return fresh
     const best = Object.fromEntries(Object.entries(raw.best ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])))
-    const late = Object.fromEntries((['hand', 'gear', 'ear'] as const).flatMap(by => Number.isFinite(raw.late?.[by]) ? [[by, raw.late[by]]] : []))
+    const late = Object.fromEntries((['hand', 'gear', 'ear', 'motion'] as const).flatMap(by => Number.isFinite(raw.late?.[by]) ? [[by, raw.late[by]]] : []))
     return { training: raw.training !== false, level: LEVELS.includes(raw.level) ? raw.level : fresh.level, speed: SPEEDS.includes(raw.speed) ? raw.speed : fresh.speed, sound: raw.sound === true, best, late }
   } catch { return fresh }
 }
@@ -84,7 +86,7 @@ export class BandPlayAlong {
 
   view(station: RigStation): PlayView {
     const { way, canAsk, hint } = this.hooks.gear(station), running = this.playing === station, { training } = this.saved
-    const start = training ? (way ? START[station] : FOLLOW[station]) + ' It goes round until you press Stop.' : way ? START[station] : hint
+    const start = (way ? START[station] : WATCHED[station] || hint) + (training ? ' It goes round until you press Stop.' : '')
     return { training, level: title(this.saved.level), speed: this.saved.speed, best: training ? null : this.saved.best[this.bestKey(station)] ?? null, running, gear: way, canAsk, sound: station === 'uke' ? null : this.saved.sound,
       status: running ? 'Play each one as it lands. ' + HOW[station] : [this.status[station], start].filter(Boolean).join(' ') }
   }
@@ -104,14 +106,14 @@ export class BandPlayAlong {
     const song = this.hooks.song(), part = song.instruments.find(i => i.kind === station)
     const { level, training } = this.saved
     // With nothing connected the player presses Start and then has to pick up the sticks.
-    const begun = this.hooks.begin(station, this.saved.speed, training && !this.hooks.gear(station).way ? 4 : 2)
+    const begun = this.hooks.begin(station, this.saved.speed, this.hooks.gear(station).way ? 2 : 4)
     if (!begun || !part) { this.status[station] = NAME[station] + (station === 'drums' ? ' are' : ' is') + ' not in this song: add ' + (station === 'drums' ? 'them' : 'it') + ' on the big screen\'s Band tab.'; return }
     const chart = part.kind === 'drums' ? drumChart(part, begun.transport, level) : part.kind === 'uke' ? ukeChart(song, part, level, begun.bar) : keysChart(song, level, begun.bar)
     this.station = station
     this.run = startRigRun(training ? roundChart(chart) : chart, begun.origin, begun.transport)
     const heard = this.hooks.latency()
-    this.late = { hand: new Lateness(this.saved.late.hand ?? heard), gear: new Lateness(this.saved.late.gear ?? heard), ear: new Lateness(this.saved.late.ear ?? heard) }
-    this.by = 'hand'
+    this.late = { hand: new Lateness(this.saved.late.hand ?? heard), gear: new Lateness(this.saved.late.gear ?? heard), ear: new Lateness(this.saved.late.ear ?? heard), motion: new Lateness(this.saved.late.motion ?? heard) }
+    this.by = this.hooks.gear(station).way ? 'gear' : station !== 'uke' && this.hooks.hands() ? 'motion' : 'hand'
     this.round = training ? 1 : 0
     this.heardAny = false
     this.status[station] = ''
@@ -140,12 +142,15 @@ export class BandPlayAlong {
     if (this.run.last !== run.last && this.run.last) this.fall.burst(target, this.run.last.judgement, this.hooks.now() - this.hooks.latency())
   }
 
+  /** What the prompts ask for at audio time `at`, so a stroke seen between two pads can go to the right one. */
+  asked(station: RigStation, at: number): RigTarget[] { return this.run && this.playing === station ? waiting(this.run, at - this.late!.motion.seconds) : [] }
+
   /** Every frame while the player is on the stage. */
   update() {
     if (!this.run) return
     const station = this.station!, now = this.hooks.now(), heard = now - this.hooks.latency()
     // A note is missed only once a hit on it could no longer be on its way.
-    this.run = rigTick(this.run, now - Math.max(0, this.late![this.by].seconds) - GRACE[this.by])
+    this.run = rigTick(this.run, now - Math.max(0, this.late![this.by].seconds) - GRACE[this.by], note => this.by === 'motion' && note.target === 'kick')
     const beats = (rigNoteTime(this.run, { step: 0, target: 0, length: 0, hand: 'right' }) - heard) / (stepSeconds(this.run.transport) * STEPS_PER_BEAT)
     this.fall.update(this.run, heard)
     this.fall.draw(this.run, NAME[station] + ' · ' + title(this.saved.level) + ' · ' + Math.round(this.saved.speed * 100) + '%', Math.max(0, Math.ceil(beats)), null, this.round && { round: this.round, heard: this.heardAny })

@@ -10,8 +10,9 @@ import { HAND_BONES, HAND_JOINTS, STICK, stickInHand } from './handJoints.ts'
 import type { P3 } from './handJoints.ts'
 
 export type HandSide = 'left' | 'right'
+const TIPS = HAND_JOINTS.filter(name => name.endsWith('-tip'))
 /** `stick` is a hand closed round one, whose fingertip is nowhere near what it strikes. */
-export type TrackedFinger = { side: HandSide; position: Vector3; rotation: null; stick: boolean }
+export type TrackedFinger = { side: HandSide; position: Vector3; rotation: null; stick: boolean; /** What strikes: the stick's tip, or the first finger's. */ end: Vector3; /** All five fingertips, thumb first. */ fingertips: Vector3[] }
 
 export class TrackedHands {
   private readonly bones: Mesh
@@ -21,6 +22,7 @@ export class TrackedHands {
   private readonly owned: { dispose(): void }[] = []
   /** The fingertips that can touch and measure, as of the last frame. */
   readonly fingers: TrackedFinger[] = []
+  private readonly holding = new Set<HandSide>()
 
   constructor(scene: Scene) {
     const skin = new StandardMaterial('tracked-hand', scene)
@@ -78,8 +80,10 @@ export class TrackedHands {
         this.bone(this.matrices, bones++, a, b, Math.min(a.r, b.r) * 1.9, Math.min(a.r, b.r))
       }
       const tip = at.get('index-finger-tip')!
-      const stick = sticks ? stickInHand(name => at.get(name)) : undefined
-      this.fingers.push({ side, position: new Vector3(tip.x, tip.y, tip.z), rotation: null, stick: !!stick })
+      const stick = sticks ? stickInHand(name => at.get(name), this.holding.has(side)) : undefined
+      if (stick) this.holding.add(side); else this.holding.delete(side)
+      const vector = (p: P3) => new Vector3(p.x, p.y, p.z)
+      this.fingers.push({ side, position: vector(tip), rotation: null, stick: !!stick, end: vector(stick?.tip ?? tip), fingertips: TIPS.map(name => vector(at.get(name)!)) })
       if (stick) this.bone(this.stickMatrices, held++, stick.butt, stick.tip, STICK.wide, 0)
     }
     this.show(this.bones, bones)

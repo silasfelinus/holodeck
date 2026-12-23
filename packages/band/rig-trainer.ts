@@ -99,7 +99,8 @@ export type RigRun = Tally & {
   /** Step 0 of the chart sounds at this audio time. */
   origin: number
   transport: Transport
-  judged: (Judgement | null)[]
+  /** 'free' is a note that was not asked for: it counts neither way. */
+  judged: (Judgement | 'free' | null)[]
   /** Everything before this note is judged. */
   from: number
   last: { judgement: Judgement; target: RigTarget; at: number; /** Seconds after the note, for a hit on one. */ late?: number; /** The chord heard in place of the right one. */ heard?: string } | null
@@ -114,6 +115,23 @@ function judge(run: RigRun, index: number, judgement: Judgement, at: number, lat
   let from = run.from
   while (from < judged.length && judged[from]) from++
   return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at, ...(late === undefined ? {} : { late }), ...(heard ? { heard } : {}) } }
+}
+function pass(run: RigRun, index: number): RigRun {
+  const judged = run.judged.slice()
+  judged[index] = 'free'
+  let from = run.from
+  while (from < judged.length && judged[from]) from++
+  return { ...run, judged, from }
+}
+/** What is waiting to be hit about now. */
+export const waiting = (run: RigRun, at: number, within = 0.22): RigTarget[] => {
+  const out: RigTarget[] = []
+  for (let i = run.from; i < run.chart.notes.length; i++) {
+    const note = run.chart.notes[i]!, off = rigNoteTime(run, note) - at
+    if (off > within) break
+    if (!run.judged[i] && off > -within) out.push(note.target)
+  }
+  return out
 }
 /** The waiting note a hit on `target` at `at` is nearest to, and how late it was. */
 function nearest(run: RigRun, target: RigTarget, at: number): { index: number; late: number } | undefined {
@@ -144,11 +162,14 @@ export function rigHit(run: RigRun, target: RigTarget, at: number, notes?: reado
   }
   return run.chart.station !== 'keys' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
 }
-export function rigTick(run: RigRun, now: number): RigRun {
+/** Notes nobody played in time are missed, but for those `free` names: the kick, say, where only the hands are seen. */
+export function rigTick(run: RigRun, now: number, free: (note: RigNote) => boolean = () => false): RigRun {
   let next = run
   for (let i = run.from; i < run.chart.notes.length; i++) {
     if (now - rigNoteTime(run, run.chart.notes[i]!) <= WINDOWS.good) break
-    if (!next.judged[i]) next = judge(next, i, 'miss', now)
+    if (next.judged[i]) continue
+    if (free(run.chart.notes[i]!)) next = pass(next, i)
+    else next = judge(next, i, 'miss', now)
   }
   return next
 }
@@ -163,7 +184,7 @@ export function nextRound(run: RigRun, now: number): RigRun {
 }
 export const rigFinished = (run: RigRun) => run.from >= run.chart.notes.length
 export function rigResult(run: RigRun): { accuracy: number; stars: 0 | 1 | 2 | 3 } {
-  const accuracy = accuracyOf(run, run.chart.notes.length)
+  const accuracy = accuracyOf(run, run.chart.notes.length - run.judged.filter(j => j === 'free').length)
   return { accuracy, stars: accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0 }
 }
 
