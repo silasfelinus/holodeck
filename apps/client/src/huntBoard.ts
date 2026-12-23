@@ -1,0 +1,222 @@
+// The clerk's board and everything else in Finders Keepers that is written down:
+// paper, stamps and buttons on a canvas. It only paints and says where its buttons
+// are; huntRoom.ts decides what they do.
+import type { Classification, HuntItem, Medal, Outcome, Vec3 } from '../../../packages/finders-keepers/contract.ts'
+import { PROFILES } from '../../../packages/finders-keepers/contract.ts'
+import { DEPARTMENT, RANKS } from '../../../packages/finders-keepers/words.ts'
+import { build } from '../../../packages/finders-keepers/shape.ts'
+import type { Stance } from '../../../packages/finders-keepers/space.ts'
+
+export const BOARD = { width: 1024, height: 1152, /** Metres across. */ wide: 0.8 } as const
+export const BUBBLE = { width: 768, height: 400, wide: 0.92 } as const
+export const CARD = { width: 640, height: 352, wide: 0.34 } as const
+export const CLOCK = { width: 512, height: 128, wide: 0.36 } as const
+type Ctx = CanvasRenderingContext2D
+export type Button = { id: string; x: number; y: number; w: number; h: number }
+export type Row = { id: string; name: string; line: string; classification: Classification; medal: Medal | null; best: number | null; window: number | null }
+export type OrderView = { item: HuntItem; tint: number; name: string; count: number; found: number }
+export type Settings = { size: number; stance: Stance; crouch: boolean; sound: boolean; music: boolean }
+export type BoardView = { settings: Settings; floor: string; leave: string } & (
+  | { page: 'bureau'; name: string; rows: readonly Row[] }
+  | { page: 'floor'; sizes: readonly { size: number; fits: boolean }[]; headset: boolean }
+  | { page: 'memo'; row: Row; incident: string; text: string; order: string; orders: readonly OrderView[]; mistakes: number | null }
+  | { page: 'manifest'; row: Row; orders: readonly OrderView[]; wrong: number; chances: number | null; cleared: number; paused: boolean }
+  | { page: 'report'; row: Row; incident: string; outcome: Outcome; medal: Medal | null; record: boolean; found: number; wanted: number; wrong: number; cleared: number; seconds: number; longest: number; remark: string; next: string | null }
+)
+const INK = '#1c1026', PAPER = '#fff1cf', RED = '#d8402f', TEAL = '#2f9f98', GOLD = '#e8a92e', FADED = '#7a5f6e'
+export const MEDAL_COLORS: Readonly<Record<Medal, string>> = { bronze: '#c87a3f', silver: '#b9c2d6', gold: '#f2bd2e', platinum: '#a9e6e4' }
+const FAT = '900 {}px "Cooper Black", "Souvenir", Georgia, "Noto Serif", serif', TYPE = '700 {}px "Courier New", "Cutive Mono", "Noto Sans Mono", monospace'
+const font = (face: string, size: number) => face.replace('{}', String(Math.round(size)))
+export const minutes = (seconds: number) => { const s = Math.max(0, Math.ceil(seconds)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') }
+
+export function wrap(ctx: Ctx, text: string, width: number): string[] {
+  const lines: string[] = []
+  for (const part of text.split('\n')) { let line = ''; for (const word of part.split(' ')) { const next = line ? line + ' ' + word : word; if (line && ctx.measureText(next).width > width) { lines.push(line); line = word } else line = next } lines.push(line) }
+  return lines
+}
+/** Text in a box, as large as fits. Answers how far down it went. */
+export function fit(ctx: Ctx, text: string, face: string, [x, y, w, h]: readonly [number, number, number, number], most: number, align: 'left' | 'center' = 'left', least = 18): number {
+  let size = most, lines: string[] = []
+  for (; size > least; size -= 2) { ctx.font = font(face, size); lines = wrap(ctx, text, w); if (lines.length * size * 1.2 <= h && lines.every(line => ctx.measureText(line).width <= w)) break }
+  ctx.textAlign = align; ctx.textBaseline = 'top'
+  const top = align === 'center' ? y + (h - lines.length * size * 1.2) / 2 : y
+  lines.forEach((line, i) => ctx.fillText(line, align === 'center' ? x + w / 2 : x, top + i * size * 1.2))
+  return top + lines.length * size * 1.2
+}
+const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r) }
+
+const pictures = new Map<string, { faces: { points: [number, number][]; z: number; fill: string }[]; size: number }>()
+/** A thing drawn from its own model, seen from a little above. */
+export function drawItem(ctx: Ctx, item: HuntItem, tint: number, cx: number, cy: number, size: number, tilt = 0) {
+  if (!Array.isArray(item.model)) return
+  const key = item.id + '/' + tint
+  let made = pictures.get(key)
+  if (!made) {
+    const g = build(item.model, undefined, undefined, false), color = item.tints?.[tint]?.color ?? '#ffffff', own = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255), yaw = 0.55, pitch = 0.32
+    const put = (i: number): Vec3 => { const x = g.positions[i * 3]!, y = g.positions[i * 3 + 1]!, z = g.positions[i * 3 + 2]!, a = x * Math.cos(yaw) - z * Math.sin(yaw), b = x * Math.sin(yaw) + z * Math.cos(yaw); return [-a, y * Math.cos(pitch) - b * Math.sin(pitch), y * Math.sin(pitch) + b * Math.cos(pitch)] }
+    const faces: { points: [number, number][]; z: number; fill: string }[] = []
+    let most = 0
+    for (let i = 0; i < g.indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => put(g.indices[i + k]!)) as [Vec3, Vec3, Vec3], turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+      for (const p of [a, b, c]) most = Math.max(most, Math.abs(p[0]), Math.abs(p[1]))
+      if (turn < 0) continue
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const, n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const, light = (n[1] * 0.75 - n[0] * 0.4 + n[2] * 0.5) / (Math.hypot(...n) || 1), k = light > 0.42 ? 1 : light > 0 ? 0.82 : 0.6, at = g.indices[i]! * 4, code = g.colors[at + 3]!
+      faces.push({ points: [a, b, c].map(p => [p[0], p[1]] as [number, number]), z: a[2] + b[2] + c[2], fill: 'rgb(' + [0, 1, 2].map(j => Math.round(255 * k * (code < 0.75 ? own[j]! : g.colors[at + j]!))).join() + ')' })
+    }
+    faces.sort((a, b) => a.z - b.z); made = { faces, size: most }; pictures.set(key, made)
+  }
+  const k = size / 2 / made.size
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilt); ctx.lineJoin = 'round'
+  const each = (draw: (path: [number, number][], fill: string) => void) => { for (const f of made!.faces) draw(f.points, f.fill) }
+  const path = (points: [number, number][]) => { ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x * k, -y * k) : ctx.moveTo(x * k, -y * k)); ctx.closePath() }
+  ctx.strokeStyle = INK; ctx.lineWidth = Math.max(5, size * 0.05); each(points => { path(points); ctx.stroke() })
+  ctx.lineWidth = 1; each((points, fill) => { path(points); ctx.fillStyle = ctx.strokeStyle = fill; ctx.fill(); ctx.stroke() })
+  ctx.restore()
+}
+export function drawMedal(ctx: Ctx, medal: Medal | null, x: number, y: number, r: number) {
+  ctx.save(); ctx.translate(x, y); ctx.lineWidth = r * 0.12; ctx.strokeStyle = INK
+  if (!medal) { ctx.setLineDash([r * 0.2, r * 0.16]); ctx.strokeStyle = FADED; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(0, 0, r * 0.8, 0, 7); ctx.stroke(); ctx.restore(); return }
+  for (const k of [-1, 1]) { ctx.fillStyle = k < 0 ? RED : TEAL; ctx.beginPath(); ctx.moveTo(k * r * 0.1, r * 0.4); ctx.lineTo(k * r * 0.75, r * 1.65); ctx.lineTo(k * r * 0.35, r * 1.5); ctx.lineTo(k * r * 0.05, r * 1.75); ctx.closePath(); ctx.fill(); ctx.stroke() }
+  ctx.fillStyle = MEDAL_COLORS[medal]; ctx.beginPath(); for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2, d = r * (i % 2 ? 0.9 : 1.04); ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d) } ctx.closePath(); ctx.fill(); ctx.stroke()
+  // Its face, which has seen the paperwork.
+  ctx.fillStyle = PAPER; for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(k * r * 0.27, -r * 0.14, r * 0.2, r * 0.27, 0, 0, 7); ctx.fill(); ctx.stroke() }
+  ctx.fillStyle = INK; for (const k of [-1, 1]) { ctx.beginPath(); ctx.arc(k * r * 0.27 + r * 0.05, -r * 0.08, r * 0.09, 0, 7); ctx.fill() }
+  ctx.beginPath(); ctx.arc(0, r * 0.22, r * 0.36, medal === 'bronze' ? 0.3 : 0.1, Math.PI - (medal === 'bronze' ? 0.3 : 0.1)); ctx.stroke()
+  ctx.restore()
+}
+function paper(ctx: Ctx, w: number, h: number) {
+  ctx.fillStyle = PAPER; ctx.fillRect(0, 0, w, h)
+  ctx.fillStyle = 'rgba(200,120,60,.07)'; for (let i = 0; i < 60; i++) { const a = Math.sin(i * 91.7) * 0.5 + 0.5, b = Math.sin(i * 47.3 + 2) * 0.5 + 0.5; ctx.beginPath(); ctx.arc(a * w, b * h, 6 + a * b * 60, 0, 7); ctx.fill() }
+  ctx.strokeStyle = 'rgba(150,80,40,.35)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(w * 0.86, h * 0.9, 62, 0.4, 6.1); ctx.stroke()
+}
+
+/** Paints a page; answers with its buttons, in canvas pixels. `hot` is the one pointed at. */
+export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Button[] {
+  const { width: W, height: H } = BOARD, buttons: Button[] = [], M = 56
+  const button = (id: string, text: string, x: number, y: number, w: number, h: number, fill = TEAL, ink = PAPER) => {
+    const on = hot === id; buttons.push({ id, x, y, w, h })
+    ctx.fillStyle = INK; rounded(ctx, x + 4, y + 7, w, h, 20); ctx.fill()
+    ctx.fillStyle = on ? '#ffe27a' : fill; rounded(ctx, x, on ? y + 3 : y, w, h, 20); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.stroke()
+    ctx.fillStyle = on ? INK : ink; fit(ctx, text, FAT, [x + 14, y + 6 + (on ? 3 : 0), w - 28, h - 10], h > 90 ? 46 : 34, 'center')
+  }
+  const title = (text: string, small: string) => {
+    ctx.fillStyle = INK; ctx.fillRect(0, 0, W, 128); ctx.fillStyle = GOLD; ctx.fillRect(0, 128, W, 8)
+    ctx.fillStyle = PAPER; fit(ctx, text, FAT, [M, 22, W - M * 2, 62], 56); ctx.fillStyle = GOLD; fit(ctx, small, TYPE, [M, 86, W - M * 2, 34], 25)
+  }
+  const stamp = (text: string, x: number, y: number, color: string, tilt = -0.12, size = 46) => { ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.font = font(FAT, size); const w = ctx.measureText(text).width + 44; ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 7; ctx.globalAlpha = 0.86; rounded(ctx, -w / 2, -size * 0.8, w, size * 1.6, 10); ctx.stroke(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 0, 3); ctx.restore() }
+  const say = (text: string, y: number, size = 30, color = INK, face = TYPE, h = 400) => { ctx.fillStyle = color; return fit(ctx, text, face, [M, y, W - M * 2, h], size) }
+  ctx.save(); paper(ctx, W, H); ctx.lineCap = 'round'
+
+  if (view.page === 'bureau') {
+    title(DEPARTMENT.bureau, DEPARTMENT.name + '. ' + 'Site: ' + view.name)
+    view.rows.forEach((row, i) => {
+      const y = 170 + i * 176, on = hot === 'open:' + row.id
+      buttons.push({ id: 'open:' + row.id, x: M - 16, y, w: W - M * 2 + 32, h: 158 })
+      ctx.fillStyle = INK; rounded(ctx, M - 12, y + 7, W - M * 2 + 32, 158, 18); ctx.fill(); ctx.fillStyle = on ? '#ffe27a' : '#ffe3a8'; rounded(ctx, M - 16, y, W - M * 2 + 32, 158, 18); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.stroke()
+      ctx.fillStyle = INK; fit(ctx, row.name, FAT, [M + 8, y + 16, 690, 50], 42); ctx.fillStyle = FADED; fit(ctx, row.line, TYPE, [M + 8, y + 66, 690, 32], 25, 'left', 16)
+      ctx.fillStyle = RED; fit(ctx, PROFILES[row.classification].label + (row.window ? ', ' + minutes(row.window) : ', no hurry') + (row.best !== null ? '. Best ' + minutes(row.best) : ''), TYPE, [M + 8, y + 110, 690, 32], 27)
+      drawMedal(ctx, row.medal, W - M - 66, y + 62, 40)
+    })
+    button('floor', 'Your floor: ' + view.floor, M - 16, 892, W - M * 2 + 32, 74, '#8a5cc4')
+  } else if (view.page === 'floor') {
+    title(DEPARTMENT.space, 'Form 2x2-B: how much of the room is yours?')
+    const row = (label: string, y: number, options: readonly { id: string; text: string; on: boolean; off?: boolean }[]) => {
+      ctx.fillStyle = INK; fit(ctx, label, FAT, [M, y, W - M * 2, 44], 34)
+      const w = (W - M * 2 - 20 * (options.length - 1)) / options.length
+      options.forEach((o, i) => { if (o.off) { ctx.globalAlpha = 0.35; ctx.fillStyle = INK; fit(ctx, o.text, TYPE, [M + i * (w + 20), y + 54, w, 84], 28, 'center'); ctx.globalAlpha = 1 } else button(o.id, o.text, M + i * (w + 20), y + 52, w, 86, o.on ? RED : '#c9a27a', o.on ? PAPER : INK) })
+    }
+    const walk = view.settings.stance === 'walk'
+    row('How will you be working?', 166, [{ id: 'stance:walk', text: 'Walking about', on: walk }, { id: 'stance:stand', text: 'Standing still', on: view.settings.stance === 'stand' }, { id: 'stance:sit', text: 'Sitting', on: view.settings.stance === 'sit' }])
+    if (walk) {
+      row('Clear floor', 336, view.sizes.map(({ size, fits }) => ({ id: 'size:' + size, text: size + ' x ' + size + ' m', on: view.settings.size === size, off: !fits })))
+      row('Knees', 506, [{ id: 'crouch:on', text: 'Can crouch', on: view.settings.crouch }, { id: 'crouch:off', text: 'Nothing on the floor, please', on: !view.settings.crouch }])
+    } else { ctx.fillStyle = INK; fit(ctx, 'Everything comes to you. Point at a thing and squeeze: it flies to your hand. The right stick turns you.', TYPE, [M, 350, W - M * 2, 250], 34) }
+    if (view.headset) { ctx.fillStyle = FADED; fit(ctx, 'Stand in the middle of your clear floor, face the way you like, then press this:', TYPE, [M, 690, W - M * 2, 74], 28); button('centre', 'I am in the middle', M, 772, W - M * 2, 92, '#8a5cc4') }
+    button('done', 'File it', M, 892, W - M * 2, 74)
+  } else if (view.page === 'memo') {
+    title('MEMO', DEPARTMENT.motto)
+    ctx.fillStyle = RED; fit(ctx, view.incident, TYPE, [M, 160, 560, 40], 34); stamp(PROFILES[view.row.classification].label.toUpperCase(), W - 230, 196, RED, 0.08, 38)
+    ctx.fillStyle = INK; fit(ctx, view.row.name, FAT, [M, 212, 610, 96], 44)
+    const y = say(view.text, 322, 34, INK, TYPE, 250)
+    say(view.order, y + 18, 34, RED, TYPE, 86)
+    const shown = view.orders.slice(0, 4), wide = (W - M * 2) / shown.length
+    shown.forEach((o, i) => { const x = M + wide * (i + 0.5); ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(x, 730, Math.min(150, wide * 0.46), 112, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, x, 722, 200, 0.5); ctx.fillStyle = INK; fit(ctx, o.count + ' x ' + o.name, TYPE, [x - wide / 2 + 8, 846, wide - 16, 34], 27, 'center') })
+    ctx.fillStyle = FADED; fit(ctx, (view.row.window ? minutes(view.row.window) + ' on the clock' : 'Take all the time you like') + (view.mistakes ? '. ' + view.mistakes + ' mistakes and CHOMP walks out' : ''), TYPE, [M, 160, 560, 40].map((v, i) => i === 1 ? 880 : i === 2 ? W - M * 2 : v) as unknown as [number, number, number, number], 24, 'center')
+    button('start', 'Start', M, 916, 420, 100, RED); button('again', 'Another one', M + 440, 916, 230, 100, '#c9a27a', INK); button('bureau', 'All jobs', M + 690, 916, W - M * 2 - 690, 100, '#c9a27a', INK)
+  } else if (view.page === 'manifest') {
+    title(DEPARTMENT.manifest, view.row.name + '. ' + PROFILES[view.row.classification].label)
+    const many = Math.max(1, view.orders.length), high = Math.min(300, 560 / many)
+    view.orders.slice(0, 6).forEach((o, i) => {
+      const y = 270 + i * high
+      ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(M + 120, y + high / 2, 122, high * 0.42, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, M + 120, y + high / 2, Math.min(230, high * 0.86), 0.5)
+      ctx.fillStyle = INK; fit(ctx, o.name, FAT, [M + 270, y + high * 0.12, W - M * 2 - 270, 54], 46)
+      const gap = Math.min(62, (W - M * 2 - 290) / Math.max(1, o.count))
+      for (let k = 0; k < o.count; k++) { const x = M + 300 + k * gap, cy = y + high * 0.62; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 22, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = RED; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x - 14, cy); ctx.lineTo(x - 3, cy + 14); ctx.lineTo(x + 20, cy - 20); ctx.stroke() } }
+    })
+    ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; fit(ctx, 'Hay disturbed: ' + view.cleared, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
+    if (view.paused) stamp('ON HOLD', W / 2, 560, RED, -0.16, 110)
+    button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
+  } else {
+    title(DEPARTMENT.report, view.incident + '. ' + view.row.name)
+    ctx.fillStyle = INK; const good = view.outcome === 'complete'
+    fit(ctx, good ? 'All relocated' : view.outcome === 'expired' ? 'Out of time' : view.outcome === 'struck-out' ? 'CHOMP walked out' : 'Unsolved', FAT, [M, 164, 560, 76], 62)
+    if (view.record) stamp('PERSONAL BEST', W - 250, 210, TEAL, 0.1, 36)
+    drawMedal(ctx, view.medal, W - 220, 420, 118)
+    ctx.fillStyle = view.medal ? RED : FADED; fit(ctx, view.medal ? RANKS[view.medal] : 'No medal. There is a leaflet.', FAT, [W - 390, 660, 340, 76], 30, 'center')
+    const rows: [string, string][] = [['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], ['Hay disturbed', String(view.cleared)]]
+    rows.forEach(([a, b], i) => { const y = 268 + i * 82; ctx.fillStyle = FADED; fit(ctx, a, TYPE, [M, y, 320, 30], 25); ctx.fillStyle = INK; fit(ctx, b, FAT, [M, y + 28, 500, 48], 40) })
+    ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.setLineDash([14, 10]); ctx.beginPath(); ctx.moveTo(M, 752); ctx.lineTo(W - M, 752); ctx.stroke(); ctx.setLineDash([])
+    say(view.remark, 774, 34, INK, TYPE, 124)
+    if (view.next) button('next', 'Next job', M, 916, 350, 100, RED); button('again', view.next ? 'Same again' : 'Again', M + (view.next ? 372 : 0), 916, view.next ? 270 : 400, 100, view.next ? '#c9a27a' : RED, view.next ? INK : PAPER); button('bureau', 'All jobs', M + (view.next ? 664 : 424), 916, W - M * 2 - (view.next ? 664 : 424), 100, '#c9a27a', INK)
+  }
+  const third = (W - M * 2 - 40) / 3
+  button('sound', view.settings.sound ? 'Sound: on' : 'Sound: off', M, 1046, third, 74, '#3f78b8'); button('music', view.settings.music ? 'Music: on' : 'Music: off', M + third + 20, 1046, third, 74, '#3f78b8'); button('leave', view.leave, M + (third + 20) * 2, 1046, third, 74, INK)
+  ctx.strokeStyle = INK; ctx.lineWidth = 10; ctx.strokeRect(5, 5, W - 10, H - 10)
+  ctx.restore()
+  return buttons
+}
+export const under = (buttons: readonly Button[], x: number, y: number) => buttons.find(b => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y - 6 && y <= b.y + b.h + 6)?.id ?? null
+
+/** `right`: whoever talks stands to its right. */
+export function paintBubble(ctx: Ctx, text: string, right = true) {
+  const { width: W, height: H } = BUBBLE
+  ctx.clearRect(0, 0, W, H); ctx.save(); ctx.lineJoin = 'round'
+  const tail = () => { const k = right ? 1 : -1, x = right ? W - 170 : 170; ctx.moveTo(x - k * 50, H - 104); ctx.quadraticCurveTo(x + k * 10, H - 40, x + k * 128, H - 12); ctx.quadraticCurveTo(x + k * 50, H - 60, x + k * 44, H - 108); ctx.closePath() }
+  for (const [color, grow] of [[INK, 11], ['#fff8e6', 0]] as const) { ctx.fillStyle = ctx.strokeStyle = color; ctx.lineWidth = grow * 2 + 1; ctx.beginPath(); ctx.roundRect(24, 22, W - 48, H - 122, 92); ctx.fill(); if (grow) ctx.stroke(); ctx.beginPath(); tail(); ctx.fill(); if (grow) ctx.stroke() }
+  ctx.fillStyle = INK; fit(ctx, text, FAT, [68, 44, W - 136, H - 168], 62, 'center', 22)
+  ctx.restore()
+}
+/** What is printed on a thing, on a parcel label. */
+export function paintCard(ctx: Ctx, name: string, label: string) {
+  const { width: W, height: H } = CARD
+  ctx.clearRect(0, 0, W, H); ctx.save()
+  ctx.fillStyle = PAPER; rounded(ctx, 8, 8, W - 16, H - 16, 30); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 12; ctx.stroke(); ctx.save(); ctx.clip(); ctx.fillStyle = RED; ctx.fillRect(0, 0, W, 86); ctx.restore(); ctx.stroke()
+  ctx.fillStyle = PAPER; fit(ctx, name, FAT, [40, 22, W - 80, 58], 46); ctx.fillStyle = INK; fit(ctx, label, TYPE, [40, 108, W - 80, H - 132], 40)
+  ctx.restore()
+}
+export function paintClock(ctx: Ctx, left: number | null, paused: boolean) {
+  const { width: W, height: H } = CLOCK, late = left !== null && left <= 30
+  ctx.clearRect(0, 0, W, H); ctx.save(); ctx.fillStyle = late ? RED : INK; rounded(ctx, 6, 6, W - 12, H - 12, 26); ctx.fill(); ctx.strokeStyle = GOLD; ctx.lineWidth = 8; ctx.stroke()
+  ctx.fillStyle = GOLD; fit(ctx, DEPARTMENT.window, TYPE, [24, 14, W - 48, 28], 23, 'center'); ctx.fillStyle = PAPER; fit(ctx, paused ? 'on hold' : left === null ? 'no hurry' : minutes(left), FAT, [24, 42, W - 48, 78], 66, 'center'); ctx.restore()
+}
+export const SIGNS = { width: 1024, height: 768, cell: [512, 256] as const }
+/** Six signs to a sheet. */
+export function paintSigns(ctx: Ctx, notices: readonly string[]) {
+  const [w, h] = SIGNS.cell; ctx.clearRect(0, 0, SIGNS.width, SIGNS.height)
+  notices.slice(0, 6).forEach((text, i) => { const x = i % 2 * w, y = Math.floor(i / 2) * h; ctx.save(); ctx.translate(x, y); ctx.fillStyle = [PAPER, '#ffd84f', '#f6a5a0', PAPER, '#a8dcd4', PAPER][i]!; ctx.beginPath(); ctx.moveTo(12, 20); ctx.lineTo(w - 16, 10); ctx.lineTo(w - 10, h - 18); ctx.lineTo(18, h - 10); ctx.closePath(); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 9; ctx.stroke(); ctx.fillStyle = INK; fit(ctx, text, FAT, [38, 24, w - 76, h - 52], 58, 'center', 20); for (const k of [34, w - 34]) { ctx.beginPath(); ctx.arc(k, 32, 7, 0, 7); ctx.fill() } ctx.restore() })
+}
+export const MAT = 1024
+/** What the player stands on. Text reads from its middle, looking ahead. */
+export function paintMat(ctx: Ctx, walk: boolean, size: number) {
+  ctx.clearRect(0, 0, MAT, MAT); ctx.save()
+  const edge = walk ? 46 : 0, band = (x: number, y: number, w: number, h: number) => { ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.fillStyle = '#ffd23f'; ctx.fillRect(x, y, w, h); ctx.fillStyle = INK; for (let i = -MAT; i < MAT * 2; i += 74) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 37, 0); ctx.lineTo(i + 37 - MAT, MAT); ctx.lineTo(i - MAT, MAT); ctx.fill() } ctx.restore() }
+  if (walk) {
+    ctx.fillStyle = '#d9a468'; ctx.fillRect(0, 0, MAT, MAT)
+    ctx.strokeStyle = 'rgba(90,40,40,.28)'; ctx.lineWidth = 5; for (let i = 0; i < 90; i++) { const x = (Math.sin(i * 78.2) * 0.5 + 0.5) * MAT, y = (Math.sin(i * 31.4 + 1) * 0.5 + 0.5) * MAT, a = i * 1.7; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 26, y + Math.sin(a) * 26); ctx.stroke() }
+    band(0, 0, MAT, edge); band(0, MAT - edge, MAT, edge); band(0, 0, edge, MAT); band(MAT - edge, 0, edge, MAT)
+  } else { ctx.fillStyle = '#d9a468'; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.49, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 60; ctx.beginPath(); ctx.arc(MAT / 2, MAT / 2, MAT * 0.44, 0, 7); ctx.stroke(); ctx.strokeStyle = INK; ctx.setLineDash([60, 60]); ctx.stroke(); ctx.setLineDash([]) }
+  ctx.fillStyle = 'rgba(60,24,40,.62)'
+  for (const k of [-1, 1]) { ctx.save(); ctx.translate(MAT / 2 + k * 62, MAT / 2); ctx.rotate(k * 0.14); ctx.beginPath(); ctx.ellipse(0, -34, 36, 60, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.ellipse(0, 58, 27, 30, 0, 0, 7); ctx.fill(); ctx.restore() }
+  fit(ctx, DEPARTMENT.space.toUpperCase(), FAT, [MAT * 0.2, MAT * 0.63, MAT * 0.6, 60], 44, 'center'); fit(ctx, walk ? size + ' x ' + size + ' m. Do not pace outside it.' : 'Pacing suspended.', TYPE, [MAT * 0.2, MAT * 0.7, MAT * 0.6, 40], 30, 'center')
+  ctx.restore()
+}
