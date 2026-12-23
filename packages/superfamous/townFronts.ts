@@ -9,7 +9,7 @@ import type { Avenue, RingSign, TownPlace } from './town.ts'
 
 /** The screen at a front, and the board with the name on it. Metres; heights are of their middles. */
 export const FRONT = { screen: { width: 3.4, height: 2.125, y: 1.87 }, board: { width: 7.1, height: 1.57, y: 4.82 }, door: { width: 2.3, height: 2.85 } } as const
-/** Four boards low on the ring that name the avenues. */
+/** Four boards low on the ring that name the avenues, and the same names again on the taxi stands. */
 export const AVENUE_SIGN = { width: 2.1, height: 0.465, y: 2.42 }
 export type TownPanel = Panel & { place: string }
 export type Town = {
@@ -127,15 +127,20 @@ function ringFrame(b: Builder, ring: readonly RingSign[], avenues: Town['avenues
   b.part('tube', [0, 0, 0], [2.2, 0.03, 2.2], GOLD); b.part('tube', [0, 0, 0], [1.7, 0.05, 1.7], NIGHT)
 }
 
-/** A taxi stand on its own island between the lanes, one on each arm of the crossing. */
-function stands(b: Builder) {
-  for (let i = 0; i < 4; i++) {
-    const yaw = i * Math.PI / 2, c = Math.round(Math.cos(yaw)), s = Math.round(Math.sin(yaw)), at = (x: number, y: number, z: number): Vec3 => [x * c + z * s, y, -x * s + z * c], size = (w: number, h: number, d: number): Vec3 => c ? [w, h, d] : [d, h, w]
-    b.part('box', at(12, 0, -5.8), size(5.2, 0.14, 0.52), '#a596ad')
-    b.wall(at(12, 0.14, -5.8), size(4.8, 2.4, 0.18), mix('#ffc832', NIGHT, 0.3), 'shutter')
-    b.part('box', at(12, 2.54, -5.8), size(5.2, 0.12, 0.56), '#ffc832'); b.part('box', at(12, 2.5, -5.8), size(5, 0.05, 0.6), CREAM, 'glow')
-    for (const k of [-1, 1]) b.part('cone', at(12 + k * 1.2, 2.66, -5.8), size(0.7, 0.72, 0.4), '#ffc832', 'plain', { top: 0 })
-  }
+/** A taxi stand on its own island between the lanes, one on each arm of the crossing, with the avenue's name on both sides. */
+function stands(b: Builder, avenues: Town['avenues']) {
+  (['north', 'east', 'south', 'west'] as const).forEach((avenue, i) => {
+    const yaw = i * Math.PI / 2, c = Math.round(Math.cos(yaw)), s = Math.round(Math.sin(yaw)), { color } = AVENUES[avenue]
+    // Along its avenue, and across it to the right of somebody walking out.
+    const at = (out: number, y: number, aside: number): Vec3 => [aside * c + out * s, y, -aside * s + out * c], size = (long: number, h: number, thick: number): Vec3 => c ? [thick, h, long] : [long, h, thick]
+    b.part('box', at(12, 0, 5.8), size(4, 0.14, 0.52), '#a596ad')
+    b.wall(at(12, 0.14, 5.8), size(3.6, 2.1, 0.16), NIGHT)
+    b.part('box', at(12, 2.24, 5.8), size(4, 0.1, 0.56), '#ffc832'); b.part('box', at(12, 0.3, 5.8), size(3.64, 0.1, 0.2), color, 'glow')
+    for (const k of [-1, 1]) {
+      b.part('cone', at(12 + k * 1.1, 2.34, 5.8), size(0.5, 0.5, 0.3), '#ffc832', 'plain', { top: 0 })
+      avenues.push({ avenue, at: at(12, 1.5, 5.8 + k * 0.1), yaw: yaw + k * Math.PI / 2, width: 3.3, height: 0.73 })
+    }
+  })
 }
 
 /** Everything the town adds to the city, but the ways in with a file of their own. */
@@ -143,6 +148,6 @@ export function town(places: readonly TownPlace[] = PLACES): Town {
   const b = new Builder(), screens: TownPanel[] = [], names: TownPanel[] = [], ring = ringSigns(places)
   for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names)
   const avenues = (['north', 'east', 'south', 'west'] as const).map((avenue, i) => { const a = i * Math.PI / 2; return { avenue, at: [Math.sin(a) * RING.radius, AVENUE_SIGN.y, Math.cos(a) * RING.radius] as Vec3, yaw: a + Math.PI, width: AVENUE_SIGN.width, height: AVENUE_SIGN.height } })
-  ringFrame(b, ring, avenues); stands(b)
+  ringFrame(b, ring, avenues); stands(b, avenues)
   return { parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, screens, names, ring, avenues }
 }

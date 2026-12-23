@@ -10,7 +10,7 @@ import type { CityPlan, Panel, Part, Vec3 } from '../../../packages/superfamous/
 import { castCity } from '../../../packages/superfamous/shape.ts'
 import type { Cast } from '../../../packages/superfamous/shape.ts'
 import { AVENUES, PLACES, RING, spotOf } from '../../../packages/superfamous/town.ts'
-import type { TownPlace } from '../../../packages/superfamous/town.ts'
+import type { Avenue, TownPlace } from '../../../packages/superfamous/town.ts'
 import { FRONT, town } from '../../../packages/superfamous/townFronts.ts'
 import type { Cell, Ctx } from './cityArt'
 import { paperMaterial } from './cityShaders'
@@ -27,6 +27,8 @@ const SHEETS = {
 type SheetName = keyof typeof SHEETS
 const sizeOf = (name: SheetName) => { const { w, h, across, extra } = SHEETS[name]; return { width: w * across, height: h * Math.ceil((PLACES.length + extra) / across) } }
 const cellOf = (name: SheetName, i: number): Cell => { const { w, h, across } = SHEETS[name]; return [i % across * w, Math.floor(i / across) * h, w, h] }
+
+const AVENUE_ORDER = Object.keys(AVENUES) as Avenue[]
 
 /** Kind Robots' own pictures, through this page's /kr-play proxy. One that does not come leaves the painted card. */
 async function picture(path: string): Promise<ImageBitmap | null> {
@@ -56,6 +58,18 @@ function wash(c: Ctx, color: string, [x, y, w, h]: Cell) {
   c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = '#ffffff14'
   for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; c.beginPath(); c.moveTo(x + w / 2, y + h * 0.55); c.arc(x + w / 2, y + h * 0.55, w, a, a + Math.PI / 12); c.fill() }
   c.restore()
+}
+
+/** A look into a room that has no picture of its own: a corridor of its colour, with what it is for at the end. */
+function vista(c: Ctx, place: TownPlace, cell: Cell) {
+  wash(c, place.color, cell)
+  const [x, y, w, h] = cell, cx = x + w / 2, cy = y + h * 0.46
+  c.strokeStyle = place.color; c.lineWidth = Math.max(1, h / 90)
+  for (const k of [1, 0.72, 0.52, 0.38]) c.strokeRect(cx - h * 0.62 * k, cy - h * 0.56 * k, h * 1.24 * k, h * 1.1 * k)
+  const box = (dx: number, dy: number, size: number, color: string, wide = 1) => { c.fillStyle = color; c.fillRect(cx + dx * h - size * wide * h / 2, cy + dy * h - size * h / 2, size * wide * h, size * h) }
+  if (place.id === 'media-room') { box(0, -0.04, 0.24, '#fff6e8', 1.6); c.fillStyle = place.color; c.beginPath(); c.moveTo(cx - h * 0.045, cy - h * 0.11); c.lineTo(cx + h * 0.075, cy - h * 0.04); c.lineTo(cx - h * 0.045, cy + h * 0.03); c.fill() }
+  else if (place.id === 'cube-world') for (const [dx, dy, size, color] of [[-0.13, 0.1, 0.15, '#5fe0e6'], [0.12, 0.12, 0.13, '#ffd23f'], [0, -0.09, 0.14, '#ff7a59'], [0.17, -0.16, 0.08, '#fff6e8'], [-0.18, -0.2, 0.07, '#fff6e8']] as const) box(dx, dy, size, color)
+  else for (let i = 0; i < 9; i++) box((i % 3 - 1) * 0.14, (Math.floor(i / 3) - 1) * 0.13 - 0.04, 0.1, ['#ffdca3', '#5fe0e6', '#ff5fa2', '#b06cff'][i * 5 % 4]!, 1.2)
 }
 
 export type TownHost = {
@@ -95,7 +109,7 @@ export class CityTown {
     const upright = ([x, y, w, h]: Cell, panel: Panel): Cell => { const wide = Math.min(w, h * panel.width / panel.height); return [x + (w - wide) / 2, y, wide, h] }
     still.push(
       this.panels('scenes', plan.screens.map(panel => ({ panel, cell: upright(cellOf('scenes', index(panel.place)), panel) })), 90),
-      this.panels('names', [...plan.names.map(panel => ({ panel, cell: cellOf('names', index(panel.place)) })), ...plan.avenues.map((panel, i) => ({ panel, cell: cellOf('names', PLACES.length + i) }))], 170),
+      this.panels('names', [...plan.names.map(panel => ({ panel, cell: cellOf('names', index(panel.place)) })), ...plan.avenues.map(panel => ({ panel, cell: cellOf('names', PLACES.length + AVENUE_ORDER.indexOf(panel.avenue)) }))], 170),
     )
     yield
     this.ring = this.panels('ring', plan.ring.map(({ place, at, yaw }) => ({ panel: { at, yaw, width: RING.wide, height: RING.tall }, cell: cellOf('ring', index(place.id)) })), 60, RING.tilt)
@@ -112,7 +126,7 @@ export class CityTown {
     const c = texture.getContext() as Ctx
     c.fillStyle = DARK; c.fillRect(0, 0, width, height)
     PLACES.forEach((_, i) => this.paint(c, name, i, null))
-    if (name === 'names') this.plan.avenues.forEach(({ avenue }, i) => {
+    if (name === 'names') AVENUE_ORDER.forEach((avenue, i) => {
       const [x, y, w, h] = cellOf('names', PLACES.length + i), { name: said, color } = AVENUES[avenue]
       c.fillStyle = DARK; c.fillRect(x, y, w, h); c.fillStyle = color; c.textAlign = 'center'; c.textBaseline = 'middle'; fit(c, said, 84, w - 40); c.fillText(said, x + w / 2, y + h / 2 + 4)
     })
@@ -129,9 +143,9 @@ export class CityTown {
       else { fit(c, place.name, 88, w - 36); c.lineWidth = 7; c.strokeStyle = place.color; c.shadowColor = place.color; c.shadowBlur = 18; c.strokeText(place.name, x + w / 2, y + h / 2 + 4); c.shadowBlur = 0; c.fillStyle = '#fff6e8'; c.fillText(place.name, x + w / 2, y + h / 2 + 4) }
       c.restore(); return
     }
-    if (image) cover(c, image, cell); else wash(c, place.color, cell)
+    if (image) cover(c, image, cell); else if (place.door.kind === 'room') vista(c, place, cell); else wash(c, place.color, cell)
     if (name === 'scenes') {
-      if (!image) { fit(c, place.name, 44, w - 24); c.fillStyle = '#ffffff'; c.fillText(place.name, x + w / 2, y + h * 0.5) }
+      if (!image && place.door.kind !== 'room') { fit(c, place.name, 44, w - 24); c.fillStyle = '#ffffff'; c.fillText(place.name, x + w / 2, y + h * 0.5) }
       c.restore(); return
     }
     const g = c.createLinearGradient(x, y + h * 0.36, x, y + h); g.addColorStop(0, '#12062600'); g.addColorStop(0.55, '#120626e0'); g.addColorStop(1, DARK); c.fillStyle = g; c.fillRect(x, y + h * 0.36, w, h * 0.64)
