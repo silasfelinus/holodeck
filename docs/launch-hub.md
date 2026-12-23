@@ -65,7 +65,9 @@ teleports you between rooms, and nothing closes the page or the VR session.
   (`HUB_GATE`, `hubGateReturn`). Its frame uses the hall's glow and its sign and
   picture are one texture, so the hall stays at its 40 draw-call budget. The
   dressing mirror stands 0.4 m further left so it does not hide the gate from
-  the spawn. A new destination needs its way in here, inside the hall.
+  the spawn. A new destination needs its way in here, inside the hall. Another
+  gate needs only its id in `HUB_GATES` and a half side in `HUB_SIDES`. The halo
+  ring's markers are one mesh, which leaves the hall under its draw-call budget.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).
