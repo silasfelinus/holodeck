@@ -40,7 +40,7 @@ export class Loadout {
   of(side: 'left' | 'right' | 'page'): Act { return this.picks[side === 'page' ? this.click : TRIGGERS[side]] }
 }
 
-export const FAME = { lasts: 35, rests: 110, drone: 0.09, ad: 0.06, ring: 0.07, metres: 0.2, leap: 0.03, orb: 0.5, game: 0.35 }
+export const FAME = { lasts: 35, rests: 110, drone: 0.09, foe: 0.05, ad: 0.06, ring: 0.07, metres: 0.2, leap: 0.03, orb: 0.5, game: 0.35 }
 /** What charges a big power: being seen. It comes back slowly by itself, and quickly by showing off. */
 export class Fame {
   charge = 1

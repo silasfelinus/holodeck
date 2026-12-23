@@ -38,7 +38,7 @@ except true flight, and a hero carries one power in each slot:
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
-| Telekinesis | Hold it on a taxi or a drone, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
+| Telekinesis | Hold it on a taxi, a drone or a foe, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
 | Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 
 **Big power**, with Y on the left controller (keys 0, minus and equals choose, B
@@ -50,7 +50,7 @@ uses it), for 35 seconds, and then both triggers do it:
 | Beast mode | Hold a trigger and slash; the grip blinks, and finds a drone or a foe by itself | Click to slash, F to blink | **Nine Lives**: be beside them and slash before they have aimed |
 | Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
 
-A big power is charged by **fame**: drones popped, ads hit, rings, long swings,
+A big power is charged by **fame**: drones popped, foes beaten, ads hit, rings, long swings,
 leaps, glowing balls and finished games, and slowly by itself. The bar on the left
 wrist shows it. It has to be full to start. A game lends the powers it needs and
 leaves the charge alone.
@@ -59,12 +59,33 @@ Which power is in which slot, and which hand uses a slot, are the two tables in
 `packages/superfamous/slots.ts`: a slot is added or split there.
 
 **X on the left controller** (P on the page) opens the deck: every slot, the
-eleven games with their best scores, the tablet, and for a signed-in Kind Robots
+fourteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
-keeps the big power charged. X also calls off a game. In the city a grip never
+keeps the big power charged. X also calls off a game, except in a fight, which waits while
+you choose another power. In the city a grip never
 brings the tablet; the tile on the deck does, and X and Y no longer play or skip
 media. R on the page starts Rush Hour. The five best scores of each game are kept
 on the device with three letters each, arcade style.
+
+## Places to fight
+
+Owner direction 2026-12-22: "Some City locations should be conducive to combat":
+a cemetery with "reanimated zombies", a lab with "bio mutants", a zoo with "aliens
+:don't hurt animals". They lie at the ends of the avenues. Walking in begins the
+fight, and going well away for seven seconds ends it with the score so far. The deck
+starts one too, and puts you at its gate.
+
+| | Where | Who comes | What is special |
+| --- | --- | --- | --- |
+| **Dead Famous** | FAMOUS LAST WORDS, a cemetery, west | Zombies in the tuxedos they were buried in | Knocked down, they lie for five seconds and get up again. Fire, a throw, or one more blow while they lie there finishes them |
+| **Side Effects** | ACCIDENT LABS, east | Mutants with three eyes | Each comes apart into two small quick ones |
+| **Visiting Hours** | THE ZOO OF SECRET IDENTITIES, south | Alien tourists and their saucer | They beam the animals up. Stop one and the animal is put down; let it finish, and that costs a life. So does hitting an animal, which then runs. One being lifted cannot be hurt |
+
+Three lives, waves that grow, and one life back after each. Every power works on
+them: fire, a stone raised under them, ice (frozen ones break easily), a shout,
+telekinesis on them or a taxi into them, claws, a giant's fists and feet, cats, and
+running through or leaping onto them. They bite, throw bones, slime and small stars,
+and shoot at whoever sits on a roof.
 
 **The microphone** is opened only while the trigger is held with Super shout
 in hand, and closed when it is let go. Only loudness is read; nothing is recorded or
@@ -93,6 +114,8 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   their light already on them), `solids.ts`, `moves.ts` (jetpack, lines, running, the
   ring course and the scores), `rush.ts` (Rush Hour), `flight.ts`, `fire.ts`,
   `powers.ts` (spells and what is hidden), `runes.ts` (drawn shapes), `bouts.ts`,
+  `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
+  Blender set still fits it, and the rules of their fights),
   `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
   and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `hunt.ts`, `set.ts` (reads the Blender
   set) and `brands.ts` (invented shops and ads).
@@ -118,7 +141,9 @@ cafe. `test/superfamous-moves.test.ts` flies the jetpack, swings the length of t
 avenue without touching the street or entering a wall, checks that every ring
 hangs free, and has a simple runner finish 1,500 m of six different Rush Hours
 that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
-`test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games. The browser smoke takes off, throws one
-fireball, and starts and leaves Rush Hour. About 110,000 triangles in all, unlit,
+`test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
+`test/superfamous-fights.test.ts` checks that nothing of the three places stands in the city's blocks, that
+everybody who comes can reach the visitor, and that one who fights clears waves. The browser smoke takes off, throws one
+fireball, and starts and leaves Rush Hour. About 125,000 triangles in all, unlit,
 with one texture at most per surface. **Not yet tried on a physical headset**:
 frame rate on a Quest 2, how the gestures feel, and comfort at speed.

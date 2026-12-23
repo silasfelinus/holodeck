@@ -100,7 +100,7 @@ const PAINT: Record<Trade, readonly string[]> = {
 const TRIM: Record<Trade, string> = { cat: '#ff5fa2', hero: '#ffd23f', villain: '#7dff6a', fame: '#5fe0e6' }
 const GOLD = '#e8b858', STONE = '#efe2cc', DARK = '#2a2140', STEEL = '#8d8aa8'
 
-class Builder {
+export class Builder {
   readonly plan: CityPlan = { parts: [], solids: [], sculpts: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [], rings: [] }
   private readonly random = dice(20261222)
   private nextShop: Record<Trade, number> = { cat: 0, hero: 0, villain: 0, fame: 0 }
