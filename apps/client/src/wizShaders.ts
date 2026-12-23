@@ -150,7 +150,7 @@ uniform mat4 world; uniform mat4 view; uniform mat4 viewProjection; uniform vec3
 varying vec2 vOn; varying vec4 vTint; varying vec4 vWhat;
 void main() {
   vec3 at = (world * vec4(place.xyz, 1.0)).xyz, right = vec3(view[0][0], view[1][0], view[2][0]), up = vec3(view[0][1], view[1][1], view[2][1]);
-  vec2 q = position.xy; float size = place.w, len = length(along.xyz);
+  vec2 q = position.xy; float seen = 1.0, size = place.w, len = length(along.xyz);
   if (what.y > 0.5) { // Lies flat on something: along is which way that faces.
     vec3 n = along.xyz / max(len, 1e-4); vec3 r = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(vec3(0.0, 1.0, 0.0), n)), u = cross(n, r); float c = cos(along.w), s = sin(along.w);
     at += (r * (q.x * c - q.y * s) + u * (q.x * s + q.y * c)) * size + n * 0.02;
@@ -159,10 +159,10 @@ void main() {
     at += way * (q.x * 0.5 + 0.5) * len + over * q.y * size;
   } else { // Turned to whoever looks, and never so near that it is all they see.
     float most = what.x > 6.5 && what.x < 7.5 ? 0.26 : what.x > 5.5 && what.x < 6.5 ? 0.38 : what.x > 4.5 && what.x < 5.5 || what.x > 1.5 && what.x < 2.5 ? 0.42 : what.x > 0.5 && what.x < 1.5 ? 0.3 : 0.9;
-    size = min(size, length(eye - at) * most);
+    float far = length(eye - at); size = min(size, far * most); if (what.x < 10.5) seen = smoothstep(0.45, 1.7, far);
     float c = cos(along.w), s = sin(along.w); at += (right * (q.x * c - q.y * s) + up * (q.x * s + q.y * c)) * size;
   }
-  vOn = q; vTint = tint; vWhat = what;
+  vOn = q; vTint = vec4(tint.rgb, tint.a * seen); vWhat = what;
   gl_Position = viewProjection * vec4(at, 1.0);
 }`
 /** What: 0 glow, 1 ball, 2 flame, 3 ring, 4 goo, 5 star, 6 word, 7 smoke, 8 bolt, 9 streak, 10 splat, 11 mark. `what` is kind, flat, age (0 to 1), seed. */
