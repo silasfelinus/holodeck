@@ -414,6 +414,8 @@ try {
   await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
+  // A room's Blender-built set is fetched when someone comes near it: here none can be, and its plain room stands instead.
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort())
   await watchRoomStatus(page, 'desktop')
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -573,9 +575,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await frames(3)
   assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
-  // Slime City (t-052), west of the hall: its curtain opens for whoever comes near. This server has none of
-  // the room's files, so the plain room stands, with the game's table in it.
-  await page.route('https://raw.githubusercontent.com/**', route => route.abort())
+  // Slime City (t-052), west of the hall: its curtain opens for whoever comes near. None of the room's
+  // files can be fetched here, so the plain room stands, with the game's table in it.
   assert.equal(JSON.parse(await canvas.getAttribute('data-slime-city')).open, 0)
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])

@@ -42,4 +42,5 @@ mirrors. From the hall it is one: nothing behind the curtain is drawn while it h
 once a visitor is well inside, the hall and the other rooms are left out in turn
 (`DrawList.hide`). `test/slime-city.test.ts` covers the plan.
 
-Nothing here has been seen on a physical headset yet.
+In an emulated Quest 2, standing at the table and pulling the trigger opens the live game, passes
+its intro and picks a crew. Nothing here has been seen on a physical headset yet.
