@@ -2,49 +2,55 @@
 // the cinema screen, whose wide picture leaves a tall page too small to read.
 // It stays where it was opened, or where a hand put it, until the reader has
 // walked away from it. A hand turns its page by pulling an edge across.
-import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, Texture, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
+import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, PageStick, pageSide, rolled, rollRadius } from './comicLayout'
 import type { ComicAction, ComicHold } from './comicLayout'
+import type { ComicPicture } from './comicPages'
 import { fitText, roundBox } from './libraryTileDraw'
 
-/** The page to show; `picture` is missing while the next one is on its way. */
+/** The page to show, missing while it is on its way, and the ones either side of it as they arrive. */
 export type ComicView = { key: string; title: string; page: number; count: number; previous: boolean; next: boolean
-  picture?: { source: HTMLImageElement; width: number; height: number; revision: number } }
+  picture?: ComicPicture; before?: ComicPicture; after?: ComicPicture }
 
 type Eyes = { head: Vector3; ahead: Vector3; floor: number }
 type Side = 'left' | 'right'
 /** One hand's hold. `reach` is how far along its pointing ray the paper is; without one the hand is on the paper itself. */
 type Hold = { side: Side; what: ComicHold; reach?: number; at: [number, number]; point: Vector3; pulled: number; speed: number; ready: boolean }
 /** The page being turned: `fold` runs from the outer edge (flat) to the spine (over). */
-type Leaf = { way: 'previous' | 'next'; held: number; fold: number; aim: number; going?: 'over' | 'back' }
+type Leaf = { way: 'previous' | 'next'; id: string; width: number; held: number; fold: number; aim: number; going?: 'over' | 'back' }
+/** A page ready on the graphics card. */
+type Sheet = { texture: DynamicTexture; width: number; height: number }
 const COLUMNS = 24
+/** The page on show, the ones either side, and the one being turned. */
+const SHEETS = 4
 
 export class ComicStand {
   private page: AbstractMesh
   private foot: AbstractMesh
   private surface: StandardMaterial
-  private texture?: DynamicTexture
+  private sheets = new Map<string, Sheet>()
   private bar: DynamicTexture
   private at?: { x: number; z: number }
   private key = ''
-  private revision = -1
+  private shown = ''
   private drawn = ''
   private sticks = { left: new PageStick(), right: new PageStick() }
   private readonly act: (action: ComicAction) => void
   private view?: ComicView
   private size = { width: 1, height: 1 }
-  /** Bare paper: under a page being turned, and until the next one arrives. */
+  /** What lies under a turned page when the next one has not arrived. */
   private paper: StandardMaterial
   private leafFace: StandardMaterial
   private leafBack: StandardMaterial
   private leafMesh: Mesh
   private leafUnder: Mesh
+  /** Holds the turning page where the comic stands, at its own size: the page under it can be another. */
+  private leafRoot: TransformNode
   private leafShape = new Float32Array((COLUMNS + 1) * 6)
   private leafShade = new Float32Array((COLUMNS + 1) * 8).fill(1)
   private leaf?: Leaf
   private hold?: Hold
-  private moved = false
   private turnedAt = 0
   private readonly spot = new Vector3()
 
@@ -66,13 +72,14 @@ export class ComicStand {
     this.foot.material = footing
     for (const mesh of [this.page, this.foot]) { mesh.isPickable = true; mesh.setEnabled(false) }
     this.paper = plain('comic-paper')
-    this.paper.emissiveColor = new Color3(.56, .53, .47)
+    this.paper.emissiveColor = new Color3(.07, .05, .12)
     this.leafFace = plain('comic-leaf'); this.leafBack = plain('comic-leaf-back')
     this.leafFace.backFaceCulling = this.leafBack.backFaceCulling = true
     this.leafBack.emissiveColor = new Color3(.7, .67, .6)
     // The same sheet drawn from its other side.
     this.leafBack.sideOrientation = this.leafFace.sideOrientation === 0 ? 1 : 0
-    // A strip of columns in the page's own space, so it goes wherever the page does.
+    this.leafRoot = new TransformNode('comic-leaf', scene)
+    // A strip of columns in the page's own space.
     const data = new VertexData(), indices: number[] = [], uvs: number[] = []
     for (let i = 0; i <= COLUMNS; i++) {
       uvs.push(i / COLUMNS, 0, i / COLUMNS, 1)
@@ -83,7 +90,7 @@ export class ComicStand {
     data.applyToMesh(this.leafMesh, true)
     this.leafUnder = this.leafMesh.clone('comic-leaf-back')
     this.leafMesh.material = this.leafFace; this.leafUnder.material = this.leafBack
-    for (const mesh of [this.leafMesh, this.leafUnder]) { mesh.parent = this.page; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.setEnabled(false) }
+    for (const mesh of [this.leafMesh, this.leafUnder]) { mesh.parent = this.leafRoot; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.setEnabled(false) }
   }
 
   get open() { return this.page.isEnabled() }
@@ -91,40 +98,40 @@ export class ComicStand {
   update(view: ComicView | undefined, eyes: () => Eyes | undefined) {
     this.view = view
     if (!view) {
-      if (this.key) { this.hold = undefined; this.moved = false; this.flat(); this.leafFace.emissiveTexture = null; delete this.canvas.dataset.comicAt; delete this.canvas.dataset.comicHold; this.key = ''; this.revision = -1; this.drawn = ''; this.at = undefined; this.page.setEnabled(false); this.foot.setEnabled(false); this.surface.emissiveTexture = null; this.texture?.dispose(); this.texture = undefined; delete this.canvas.dataset.comicPage; delete this.canvas.dataset.comicNext }
+      if (this.key) { this.hold = undefined; this.flat(); delete this.canvas.dataset.comicAt; delete this.canvas.dataset.comicHold; this.key = ''; this.shown = ''; this.drawn = ''; this.at = undefined; this.page.setEnabled(false); this.foot.setEnabled(false); this.clear(); delete this.canvas.dataset.comicPage; delete this.canvas.dataset.comicReady; delete this.canvas.dataset.comicNext }
       return
     }
     const fresh = view.key !== this.key, { picture } = view
-    if (picture && (fresh || picture.revision !== this.revision)) {
+    if (picture && (fresh || picture.id !== this.shown)) {
       const viewer = eyes()
-      if (!viewer || !this.paint(picture)) return
-      // The next issue opens where a hand put this one.
-      if ((fresh && !this.moved) || !this.at || Math.hypot(viewer.head.x - this.at.x, viewer.head.z - this.at.z) > COMIC.leftBehind) this.place(viewer)
-      this.key = view.key; this.revision = picture.revision
-      const size = this.size = pageMetres(picture.width, picture.height)
-      this.page.scaling.set(size.width, size.height, 1)
+      if (!viewer || !this.sheet(picture)) return
+      // Another page, or the next issue, opens where this one stands.
+      if (!this.at || Math.hypot(viewer.head.x - this.at.x, viewer.head.z - this.at.z) > COMIC.leftBehind) this.place(viewer)
+      this.key = view.key; this.shown = picture.id
+      this.size = pageMetres(picture.width, picture.height)
       this.page.setEnabled(true); this.foot.setEnabled(true)
       // A new page lies under one still on its way over, and takes a hand's hold off the old one.
       if (this.leaf && this.leaf.going !== 'over') this.flat()
       if (this.hold && this.hold.what !== 'carry') this.drop()
-      this.page.material = this.surface; this.turnedAt = 0
+      this.lay(picture.id); this.turnedAt = 0
+      if (!this.leaf) this.leafFace.emissiveTexture = this.surface.emissiveTexture
       this.canvas.dataset.comicPage = view.page + '/' + view.count
       this.spots()
       // Made ready now, so the first grab does not wait for it.
       void this.leafFace.forceCompilationAsync(this.leafMesh).catch(() => {}); void this.leafBack.forceCompilationAsync(this.leafUnder).catch(() => {})
-    }
+    } else if (this.open) this.ready(view)
     if (this.open) { this.settle(); this.label(view) }
   }
 
   private place({ head, ahead, floor }: Eyes) {
     const { position: [x, y, z], yaw } = comicPose([head.x, head.y, head.z], [ahead.x, ahead.z], floor)
-    this.moved = false
     if (this.hold?.what === 'carry') this.drop()
     this.stand(x, y, z, yaw, head)
   }
   private stand(x: number, y: number, z: number, yaw: number, head: Vector3) {
     this.page.position.set(x, y, z); this.page.rotation.set(0, yaw, 0)
     this.foot.position.set(x, y - COMIC.tall / 2 - COMIC.gap - COMIC.foot / 2, z); this.foot.rotation.set(0, yaw, 0)
+    this.leafRoot.position.set(x, y, z); this.leafRoot.rotation.set(0, yaw, 0)
     this.at = { x: head.x, z: head.z }
   }
   /** For the browser smoke: the page's middle, and a point on the half that turns on. */
@@ -165,9 +172,11 @@ export class ComicStand {
     const what = bar ? 'carry' : comicHold(at[0] / width + .5, this.view)
     if (what !== 'carry') {
       // One page at a time: the last one has to have landed and the next one arrived.
-      if (this.leaf || !this.view.picture || this.view.picture.revision !== this.revision || this.turnedAt) return true
-      this.leaf = { way: what, held: Math.min(width, Math.max(width / 2, this.fromSpine(what, at[0]))), fold: width, aim: width }
-      this.page.material = this.paper
+      if (this.leaf || this.view.picture?.id !== this.shown || this.turnedAt) return true
+      this.leaf = { way: what, id: this.shown, width, held: Math.min(width, Math.max(width / 2, this.fromSpine(what, at[0]))), fold: width, aim: width }
+      this.leafFace.emissiveTexture = this.sheets.get(this.shown)?.texture ?? null
+      this.leafRoot.scaling.set(width, height, 1)
+      this.lay(this.beneath()?.id)
       this.bend()
       this.leafMesh.setEnabled(true); this.leafUnder.setEnabled(true)
     }
@@ -192,7 +201,6 @@ export class ComicStand {
       const { head, floor } = eyes, { point, at } = hold
       const pose = carriedPose([point.x, point.y, point.z], at, [head.x, head.y, head.z], floor, this.page.rotation.y)
       this.stand(...pose.position, pose.yaw, head)
-      this.moved = true
       this.spots()
       return false
     }
@@ -233,7 +241,7 @@ export class ComicStand {
   }
 
   private settle() {
-    const leaf = this.leaf, width = this.size.width, step = Math.min(.05, this.scene.getEngine().getDeltaTime() / 1000)
+    const leaf = this.leaf, width = leaf?.width ?? 1, step = Math.min(.05, this.scene.getEngine().getDeltaTime() / 1000)
     if (leaf) {
       if (leaf.going === 'over') leaf.fold -= width * step / .28
       else leaf.fold += ((leaf.going === 'back' ? width * 1.02 : leaf.aim) - leaf.fold) * Math.min(1, step * (leaf.going ? 12 : 20))
@@ -244,15 +252,37 @@ export class ComicStand {
       else this.bend()
     }
     // A turn that brought no other page: show the one that was there.
-    if (this.turnedAt && !this.leaf && this.view?.picture?.revision === this.revision && performance.now() - this.turnedAt > 6000) this.flat()
+    if (this.turnedAt && !this.leaf && this.view?.picture?.id === this.shown && performance.now() - this.turnedAt > 6000) this.flat()
   }
-  /** Takes the turned page away; bare paper waits for the next one. */
+  /** Takes the turned page away, leaving what was under it. */
   private lift() { this.leaf = undefined; this.leafMesh.setEnabled(false); this.leafUnder.setEnabled(false) }
-  private flat() { this.lift(); this.turnedAt = 0; this.page.material = this.surface }
+  private flat() { this.lift(); this.turnedAt = 0; if (this.shown) this.lay(this.shown) }
+  /** The page that the one in hand uncovers. */
+  private beneath() { return this.leaf?.way === 'next' ? this.view?.after : this.leaf && this.view?.before }
+  /** Puts a page on the stand, or nothing while it has not arrived. */
+  private lay(id: string | undefined) {
+    const sheet = id === undefined ? undefined : this.sheets.get(id)
+    if (sheet) { this.surface.emissiveTexture = sheet.texture; this.page.scaling.set(sheet.width, sheet.height, 1) }
+    this.page.material = sheet ? this.surface : this.paper
+  }
+  /** Gets a page either side onto the graphics card before it is needed, one a frame and never while one is turning. */
+  private ready(view: ComicView) {
+    if (view.picture?.id !== this.shown) return
+    if (this.leaf) {
+      const under = this.leaf.going === 'over' ? undefined : this.beneath()
+      if (under && this.page.material === this.paper && this.sheet(under)) this.lay(under.id)
+      return
+    }
+    const missing = [view.after, view.before].find(picture => picture && !this.sheets.has(picture.id))
+    if (missing) this.sheet(missing)
+    // For the browser smoke: which sides can be turned to without a wait.
+    const ready = [view.before && this.sheets.has(view.before.id) && 'before', view.after && this.sheets.has(view.after.id) && 'after'].filter(Boolean).join()
+    if (this.canvas.dataset.comicReady !== ready) this.canvas.dataset.comicReady = ready
+  }
   private bend() {
     const leaf = this.leaf
     if (!leaf) return
-    const { width } = this.size, radius = rollRadius(width), next = leaf.way === 'next'
+    const { width } = leaf, radius = rollRadius(width), next = leaf.way === 'next'
     for (let i = 0; i <= COLUMNS; i++) {
       const u = i / COLUMNS, { across, lift, facing } = rolled((next ? u : 1 - u) * width, Math.max(0, leaf.fold), radius)
       const x = (next ? across : width - across) / width - .5, z = -lift - .004, shade = .66 + .34 * Math.abs(facing)
@@ -263,24 +293,39 @@ export class ComicStand {
     this.leafMesh.updateVerticesData(VertexBuffer.ColorKind, this.leafShade)
   }
 
-  private paint(picture: NonNullable<ComicView['picture']>) {
-    const { width, height } = pagePixels(picture.width, picture.height)
-    const held = this.texture?.getSize()
-    if (!this.texture || held?.width !== width || held.height !== height) {
-      this.texture?.dispose()
-      // Smaller copies of the page keep its lettering still while the reader's head moves.
-      this.texture = new DynamicTexture('comic-page', { width, height }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE)
-      this.texture.anisotropicFilteringLevel = 4
-      this.surface.emissiveTexture = this.leafFace.emissiveTexture = this.texture
+  /** The page as a texture, kept while it is near. */
+  private sheet(picture: ComicPicture): Sheet | undefined {
+    const ready = this.sheets.get(picture.id)
+    if (ready) return ready
+    const { width, height } = pagePixels(picture.width, picture.height), { view } = this
+    const near = [picture.id, view?.picture?.id, view?.before?.id, view?.after?.id, this.leaf?.id]
+    let texture: DynamicTexture | undefined
+    // A page that is no longer near gives up its place, and its texture when the size fits.
+    for (const [id, sheet] of this.sheets) if (!near.includes(id)) {
+      const size = sheet.texture.getSize()
+      if (!texture && size.width === width && size.height === height) { texture = sheet.texture; this.sheets.delete(id) }
+      else if (this.sheets.size >= SHEETS) { this.discard(sheet); this.sheets.delete(id) }
     }
+    if (!texture) {
+      // Smaller copies of the page keep its lettering still while the reader's head moves.
+      texture = new DynamicTexture('comic-page', { width, height }, this.scene, true, Texture.TRILINEAR_SAMPLINGMODE)
+      texture.anisotropicFilteringLevel = 4
+    }
+    const sheet = { texture, ...pageMetres(picture.width, picture.height) }
     try {
-      const ctx = this.texture.getContext()
+      const ctx = texture.getContext()
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height)
-      ctx.drawImage(picture.source, 0, 0, width, height)
-      this.texture.update()
-      return true
-    } catch { return false }
+      ctx.drawImage(picture.source as CanvasImageSource, 0, 0, width, height)
+      texture.update()
+    } catch { this.discard(sheet); return undefined }
+    this.sheets.set(picture.id, sheet)
+    return sheet
   }
+  private discard({ texture }: Sheet) {
+    for (const material of [this.surface, this.leafFace]) if (material.emissiveTexture === texture) material.emissiveTexture = null
+    texture.dispose()
+  }
+  private clear() { for (const sheet of this.sheets.values()) this.discard(sheet); this.sheets.clear() }
 
   private label(view: ComicView) {
     const drawn = JSON.stringify([view.title, view.page, view.count, view.previous, view.next, !!view.picture])
@@ -322,7 +367,7 @@ export class ComicStand {
   }
   dispose() {
     this.leafMesh.dispose(false, true); this.leafUnder.dispose(false, true)
-    this.texture?.dispose(); this.bar.dispose(); this.page.dispose(); this.foot.dispose(false, true)
+    this.clear(); this.leafRoot.dispose(); this.bar.dispose(); this.page.dispose(); this.foot.dispose(false, true)
     this.paper.dispose(); this.surface.dispose()
   }
 }

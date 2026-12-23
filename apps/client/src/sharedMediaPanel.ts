@@ -14,6 +14,8 @@ import type { MediaCommand, MediaEvent, SharedMediaState } from '../../../packag
 import { FLAT_VIDEO, STEREO_PRESETS, StereoChoices, chooseMode, isImmersive, isFlatVideo, presetLabel, stepPreset } from './stereoVideo'
 import type { StereoMode, StereoSource } from './stereoVideo'
 import { httpRangeReader, probeStereo } from './stereoMetadata'
+import { ComicPages, pagesAround } from './comicPages'
+import type { ComicPicture } from './comicPages'
 const slug = /^[a-z][a-z0-9-]{0,63}$/
 const opaque = /^[0-9a-f]{64}$/
 function el<T extends HTMLElement>(id: string): T { return document.getElementById('shared-media-' + id) as T }
@@ -48,6 +50,13 @@ export class SharedMediaPanel {
   // An open comic: its pages are the slides, turned by hand and never wrapping round.
   private slideComic = false
   private pageListener?: (page: number, count: number) => void
+  // Its pages near the one being read are loaded ahead (comicPages.ts); the grant
+  // it was opened with stays, and losing that closes the comic.
+  private comicAfter?: string
+  private comicPhoto?: { id: string; url: string }
+  private comicPages = new ComicPages((library, id, signal) => this.loadComicPage(library, id, signal),
+    picture => { if (picture.id === this.slideItems[this.slideIndex]) this.showComicPage() },
+    () => { if (this.slideComic && this.privateKind === 'image') this.mediaFailure('This page would not load. Open the comic again to carry on from here.') })
   private slideItems: string[] = []
   private slideLibrary = ''
   private slideIndex = 0
@@ -336,10 +345,55 @@ export class SharedMediaPanel {
         caption: this.subtitles.caption(this.mediaTime()) || undefined, stereo: this.privateAudio ? undefined : this.stereoMode }
   }
   /** The comic page on show, for the stand in front of the reader; `picture` is missing while the next one loads. */
-  comicPage(): { picture?: { source: HTMLImageElement; width: number; height: number; revision: number } } | undefined {
+  comicPage(): { picture?: ComicPicture; before?: ComicPicture; after?: ComicPicture } | undefined {
     if (!this.slideComic || this.privateKind !== 'image') return
-    const ready = !!this.playback && !this.pending && !this.image.hidden && this.image.complete && this.image.naturalWidth > 0
-    return { picture: ready ? { source: this.image, width: this.image.naturalWidth, height: this.image.naturalHeight, revision: this.epoch } : undefined }
+    const { slideItems: pages, slideIndex: at } = this
+    return { picture: this.comicPages.get(pages[at]), before: this.comicPages.get(pages[at - 1]), after: this.comicPages.get(at + 1 < pages.length ? pages[at + 1] : this.comicAfter) }
+  }
+  /** The first page of the issue that follows, to have ready at the end of this one. */
+  comicFollowedBy(page: string | undefined) {
+    if (!this.slideComic || (page !== undefined && !opaque.test(page))) return
+    this.comicAfter = page
+    this.comicPages.want(this.slideLibrary, pagesAround(this.slideItems, this.slideIndex, page))
+  }
+  private stepComicPage(direction: -1 | 1) {
+    if (this.privateKind !== 'image' || !this.slideItems[this.slideIndex + direction]) return
+    this.slideIndex += direction
+    this.readComicPage()
+    this.pageListener?.(this.slideIndex, this.slideItems.length)
+  }
+  private readComicPage() {
+    this.comicPages.want(this.slideLibrary, pagesAround(this.slideItems, this.slideIndex, this.comicAfter))
+    this.showComicPage(); this.controls()
+  }
+  /** The page in the control panel's own picture, which fullscreen shows. */
+  private showComicPage() {
+    const picture = this.comicPages.get(this.slideItems[this.slideIndex]), last = this.comicPhoto
+    if (picture?.id === last?.id && last) return
+    this.comicPhoto = picture?.blob && { id: picture.id, url: URL.createObjectURL(picture.blob) }
+    if (this.comicPhoto) { this.image.hidden = false; this.image.src = this.comicPhoto.url }
+    else { this.image.hidden = true; this.image.removeAttribute('src') }
+    if (last) URL.revokeObjectURL(last.url)
+  }
+  /** One page through a grant of its own, given back as soon as the bytes are in. */
+  private async loadComicPage(library: string, id: string, signal: AbortSignal): Promise<ComicPicture> {
+    const auth = this.auth
+    if (!auth || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(id)) throw Error('Not allowed')
+    const playback = new MediaPlayback(auth.origin, () => auth.bearer)
+    try {
+      const grant = await playback.open(library, id)
+      if (!grant.mime.startsWith('image/')) throw Error('Not a page')
+      const read = async (url: string) => {
+        signal.throwIfAborted()
+        const response = await fetch(url, { credentials: 'include', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) })
+        if (!response.ok || !/^image\//.test(response.headers.get('Content-Type') ?? '')) throw Error('Page unavailable')
+        const blob = await response.blob(), source = await createImageBitmap(blob)
+        return { id, source, width: source.width, height: source.height, blob }
+      }
+      // A busy or missing converter must not stop the reader: the page itself will do.
+      try { return await read(grant.previewUrl ?? grant.url) }
+      catch (error) { if (signal.aborted || !grant.previewUrl) throw error; return await read(grant.url) }
+    } finally { void playback.close().catch(() => {}) }
   }
   get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
   returnToRoom() {
@@ -499,6 +553,10 @@ export class SharedMediaPanel {
     if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
     this.converted = undefined; this.streamOffset = 0; this.convertTried = false
     this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
+    if (this.slideComic) {
+      this.comicPages.leave(); this.comicAfter = undefined
+      if (this.comicPhoto) { URL.revokeObjectURL(this.comicPhoto.url); this.comicPhoto = undefined }
+    }
     this.slideItems = []; this.slideComic = false; this.slideLibrary = ''; this.slideIndex = 0; this.slideRunning = false; this.slideSeconds = 10
     this.sharedStep = false
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
@@ -699,7 +757,8 @@ export class SharedMediaPanel {
     this.stereoControls()
     this.backToRoom.hidden = !this.insideCinema
     this.cinemaStatus.textContent = visual ? (this.privateKind ? 'Private screen · only you' : 'Local screen · shared timeline') : 'Choose authorized photo or video'
-    const photoLoaded = !!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0
+    // A comic turns whether or not the page has arrived; the stand says when one is still on its way.
+    const photoLoaded = this.slideComic || (!!this.playback && !this.pending && this.image.complete && this.image.naturalWidth > 0)
     const slides = (this.privateKind === 'image' || (this.sharedSlides() && !this.sharedStep)) && this.slideItems.length > 1 && photoLoaded
     this.slidePrevious.disabled = this.slideNext.disabled = this.slideAuto.disabled = this.slideInterval.disabled = !slides
     if (this.slideComic) {
@@ -855,6 +914,7 @@ export class SharedMediaPanel {
       this.slideItems = [...new Set(siblings.filter(value => opaque.test(value)))].slice(0, 2000)
       this.slideIndex = this.slideItems.indexOf(item)
       if (this.slideIndex < 0) { this.slideItems = [item]; this.slideIndex = 0 }
+      if (this.slideComic) this.readComicPage()
     }
     const epoch = ++this.epoch
     this.privateKind = kind; this.pending = true; this.privateAudio = audio
@@ -876,7 +936,7 @@ export class SharedMediaPanel {
       }
       this.convertTried = !grant.convertible
       this.playback = playback; this.pending = false
-      if (kind === 'image') { this.showPhoto(grant) }
+      if (kind === 'image') { if (!this.slideComic) this.showPhoto(grant) }
       else {
         this.video.hidden = false; this.video.src = grant.url
         if (!audio) { void this.subtitles.load(library, item); this.startStereo(library + ':' + item, httpRangeReader(grant.url, { credentials: 'include' })) }
@@ -884,7 +944,7 @@ export class SharedMediaPanel {
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
       // Music sounds from the jukebox. If the browser will not start the audio graph it stays plain stereo.
       if (audio && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
-      this.message('Private viewing · no room invitation or autoplay')
+      this.message(this.slideComic ? 'Comic · only you see it' : 'Private viewing · no room invitation or autoplay')
       return true
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }
   }
@@ -945,9 +1005,9 @@ export class SharedMediaPanel {
       this.controls()
       return
     }
+    if (this.slideComic) { this.stepComicPage(direction); return }
     const auth = this.auth
     if (!auth || this.privateKind !== 'image' || this.pending || !this.playback || this.slideItems.length < 2) return
-    if (this.slideComic && !this.slideItems[this.slideIndex + direction]) return
     this.photoWarm?.abort(); this.photoWarm = undefined
     const epoch = ++this.epoch
     window.clearTimeout(this.slideTimer); window.clearTimeout(this.renew)
@@ -970,8 +1030,7 @@ export class SharedMediaPanel {
       this.playback = playback; this.pending = false
       this.showPhoto(grant)
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
-      if (this.slideComic) this.pageListener?.(this.slideIndex, this.slideItems.length)
-      this.message(this.slideComic ? 'Comic · only you see it' : 'Private photo · no room invitation')
+      this.message('Private photo · no room invitation')
     } catch { if (epoch === this.epoch) this.mediaFailure('Slideshow authorization unavailable') }
   }
   private warmNextPhoto() {

@@ -118,7 +118,10 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   flick, and it turns, and otherwise it falls back. Close the grip on the middle
   or the bar to carry the comic: it faces you, the thumbstick brings it nearer or
   sends it off, and later pages and issues open there until you walk away. A grip
-  on the comic never opens the tablet. After the last page, Next opens the next issue on the
+  on the comic never opens the tablet. The pages either side load ahead, each
+  through its own short private grant that is given back once the bytes are in,
+  and so does the first page of the next issue near the end of this one
+  (`comicPages.ts`); at most five are held, in memory only. After the last page, Next opens the next issue on the
   shelf. A comic opens where it was left.
   - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
     per page, in reading order. A page ID reads, plays, shares and renews like a

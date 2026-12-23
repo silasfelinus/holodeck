@@ -153,6 +153,7 @@ export class MediaBrowser {
   private scenes = new Map<CategoryId, 'asked' | 'none' | 'there'>()
   // The comic that is open, and the ones after it in the folder it was opened from.
   private comic?: { library: string; item: string; title: string; later: Issue[] }
+  private nextIssue?: { item: string; pages: Promise<string[]> }
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
@@ -188,7 +189,7 @@ export class MediaBrowser {
     }
     maturity.subscribe(() => this.renderMaturity())
     panel.onPrivateProgress((library, item, seconds, duration) => this.recent.progress(library, item, seconds, duration))
-    panel.onPrivatePage((page, count) => { if (this.comic) this.recent.progress(this.comic.library, this.comic.item, page, count - 1); this.renderNow() })
+    panel.onPrivatePage((page, count) => { if (this.comic) { this.recent.progress(this.comic.library, this.comic.item, page, count - 1); if (page >= count - 3) this.readyNextIssue() } this.renderNow() })
     this.launcher.addEventListener('click', () => { if (this.root.hidden) void this.open(); else this.close() })
     document.getElementById('media-browser-close')!.addEventListener('click', () => this.close())
     this.root.addEventListener('keydown', event => { if (event.key === 'Escape') this.close() })
@@ -622,9 +623,8 @@ export class MediaBrowser {
     this.say('Opening ' + title + '…')
     this.pendingLibrary = library
     try {
-      // A CBR is unpacked the first time it is opened, which can take a while for a big one.
-      const data = await this.get('/media/libraries/' + library + '/items/' + issue.id + '/pages', undefined, 180_000)
-      const pages = (Array.isArray(data.pages) ? data.pages : []).filter((id: unknown): id is string => typeof id === 'string' && opaque.test(id))
+      const pages = await (this.nextIssue?.item === issue.id ? this.nextIssue.pages : this.comicPages(library, issue.id))
+      this.nextIssue = undefined
       if (play !== this.playEpoch || !this.maturity.allows(library)) return
       if (!pages.length) throw Error('No pages')
       if (this.panel.privateNow()) this.panel.closePrivate()
@@ -640,12 +640,26 @@ export class MediaBrowser {
     finally { if (play === this.playEpoch) this.pendingLibrary = undefined }
   }
 
+  /** A comic's pages in order. A CBR is unpacked the first time it is opened, which can take a while for a big one. */
+  private async comicPages(library: string, item: string): Promise<string[]> {
+    const data = await this.get('/media/libraries/' + library + '/items/' + item + '/pages', undefined, 180_000)
+    return (Array.isArray(data.pages) ? data.pages : []).filter((id: unknown): id is string => typeof id === 'string' && opaque.test(id))
+  }
+  /** Near the end of an issue: the next one's pages, and its first page's picture, so it follows without a wait. */
+  private readyNextIssue() {
+    const { comic } = this, next = comic?.later[0]
+    if (!comic || !next || this.nextIssue?.item === next.id) return
+    const pages = this.comicPages(comic.library, next.id), ready = this.nextIssue = { item: next.id, pages }
+    pages.then(ids => { if (this.nextIssue === ready && this.comic === comic) this.panel.comicFollowedBy(ids[0]) },
+      () => { if (this.nextIssue === ready) this.nextIssue = undefined })
+  }
+
   /** What stands in front of the reader while a comic is open. */
   comicView(): ComicView | undefined {
     const now = this.panel.privateNow(), page = now?.comic ? this.panel.comicPage() : undefined
     if (!now || !page || !this.comic) return undefined
     return { key: this.comic.library + ':' + this.comic.item, title: this.comic.title, page: now.index + 1, count: now.count,
-      previous: now.index > 0, next: now.index < now.count - 1 || this.comic.later.length > 0, picture: page.picture }
+      previous: now.index > 0, next: now.index < now.count - 1 || this.comic.later.length > 0, picture: page.picture, before: page.before, after: page.after }
   }
   comicActivate(action: ComicAction) { if (action === 'close') this.stopPlaying(); else this.transport(action) }
 

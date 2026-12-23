@@ -1354,6 +1354,7 @@ try {
   assert.equal(await xrPage.locator('#media-browser-now-detail').textContent(), 'Page 1 of 2')
   assert.equal(await xrPage.locator('#media-browser-prev').isDisabled(), true)
   if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
   const stage = await xrPage.locator('#world').boundingBox()
   await xrPage.locator('#world').click({ position: { x: stage.width / 2 + 40, y: stage.height / 2 } })
   await comicPage('2/2')
@@ -2301,18 +2302,16 @@ try {
       const held = d.comicHold
       aim(to); await frames(3)
       controller.updateButtonValue('squeeze', 0); await frames(3)
-      return [held, d.comicHold, d.xrTool].join()
+      return [held, d.comicHold, d.xrTool, d.comicPage].join()
     }, [hand, point(from), point(to)])
   }
   const toolBefore = await quest3World.getAttribute('data-xr-tool')
   const comicStood = await quest3World.getAttribute('data-comic-at')
-  assert.equal(await quest3Grab('right', [0, 0], [0.8, 0.1]), 'carry,,' + toolBefore)
+  assert.equal(await quest3Grab('right', [0, 0], [0.8, 0.1]), 'carry,,' + toolBefore + ',2/2', 'carrying turns nothing')
   const comicStands = await quest3World.getAttribute('data-comic-at')
   assert.ok(Math.hypot(...comicStood.split(',').map((n, i) => n - comicStands.split(',')[i])) > 0.2, 'the comic went with the hand: ' + comicStood + ' to ' + comicStands)
-  assert.equal(await quest3World.getAttribute('data-comic-page'), '2/2', 'carrying turns nothing')
-  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore, 'the left hand takes the page, not the tablet')
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === '1/2', undefined, { timeout: 20000 })
-    .catch(async () => assert.fail('The grabbed page did not turn: ' + await quest3Comic()))
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'before', undefined, { timeout: 20000 })
+  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore + ',1/2', 'the left hand takes the page, not the tablet, and the one before is there at once')
   assert.equal(await quest3World.getAttribute('data-comic-at'), comicStands, 'the next page opens where the comic was put')
   console.log('PASS a hand carries a comic by its middle and turns its page by the edge')
   // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
