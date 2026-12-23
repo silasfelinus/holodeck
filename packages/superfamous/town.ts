@@ -23,11 +23,12 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * What is behind a door. `game`: the real Kind Robots game, played on the screen
  * at its front. `room`: a room of the Holodeck, walked into. `lift`: the way up to
  * the terrace where the board game is laid. `manhole` and `house` are ways in of their own.
+ * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`).
  */
 export type Door =
   | { kind: 'game'; game: string }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' }
-  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' }
+  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'edge' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
   /** The middle of the wall it stands against at street level, and which way that wall faces (0 north, a quarter turn east). */
@@ -70,6 +71,8 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'downward-mobility', name: 'Downward Mobility', line: 'The elevator only goes down', avenue: 'south', color: '#b8ff6a', door: { kind: 'game', game: 'downward-mobility' }, at: [-12.1, -53.6], yaw: E, width: 8.4, art: channel('shifting-desks'), title: title('shifting-desks') },
   { id: 'aquarium', name: 'Cthulhuquarium', line: 'Feed the things in the tank', avenue: 'south', color: '#4fd0a8', door: { kind: 'game', game: 'aquarium' }, at: [12.1, -64.7], yaw: W, width: 8.4, art: channel('aquarium'), title: title('aquarium') },
   { id: 'ecotone', name: 'Ecotone', line: 'A festival, a fog, a very long banana slug', avenue: 'south', color: '#8fd06a', door: { kind: 'game', game: 'ecotone' }, at: [-12.1, -64.4], yaw: E, width: 8.4, art: channel('ecotone'), title: title('ecotone') },
+  { id: 'farm', name: 'Slime City Farm', line: 'It used to be a small field', avenue: 'south', color: '#ffcf5a', door: { kind: 'edge' }, at: [42, -111], yaw: N, width: 7 },
+  { id: 'wood', name: 'Overflow Wood', line: 'Where the drain comes out, things grow', avenue: 'south', color: '#4fe0b0', door: { kind: 'edge' }, at: [-42, -111], yaw: N, width: 7 },
 
   // West, where the lamps get further apart.
   { id: 'zuzu-showdown', name: 'Zuzu Showdown', line: 'Nine fighters, one koala', avenue: 'west', color: '#ff9a3b', door: { kind: 'game', game: 'zuzu-showdown' }, at: [-17.5, 11.9], yaw: S, width: 8.4, art: 'zuzu-showdown-art/hall-card', title: title('zuzu-showdown') },

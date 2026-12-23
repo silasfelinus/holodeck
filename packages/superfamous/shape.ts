@@ -149,6 +149,37 @@ class Pile {
         const l = Math.hypot(x / w, y / h, z / d) || 1
         return { p: put(x * w / 2, y * h / 2, z * d / 2), n: flat(x / w / l, y / h / l, z / d / l), u: a * big * 3, v: b * h }
       }, paint, look, seed)
+    } else if (shape === 'turned') {
+      // Whatever a potter could make: round one line, over the top and down the inside if the outline goes there.
+      const line = part.outline ?? [[1, 0], [1, 1]], lumps = part.lumps ?? 0, big = Math.max(w, d), around = big < 0.8 ? 6 : big < 2 ? 8 : big < 6 ? 12 : big < 12 ? 16 : 22
+      const lean = (i: number): [number, number] => { const [a, b] = [line[i]!, line[i + 1]!], x = (b[0] - a[0]) * big / 2, y = (b[1] - a[1]) * h, l = Math.hypot(x, y) || 1; return [y / l, -x / l] }
+      let along = 0
+      for (let i = 0; i + 1 < line.length; i++) {
+        const [r0, y0] = line[i]!, [r1, y1] = line[i + 1]!, own = lean(i), long = Math.hypot((r1 - r0) * big / 2, (y1 - y0) * h), from = along
+        // Two stretches that nearly go on in one line are rounded into each other; a sharp turn stays sharp.
+        const [low, high] = [i ? lean(i - 1) : own, i + 2 < line.length ? lean(i + 1) : own].map(next => next[0] * own[0] + next[1] * own[1] > 0.45 ? [own[0] + next[0], own[1] + next[1]] : own) as [[number, number], [number, number]]
+        this.sheet(around, 1, (a, b) => {
+          const t = -a * Math.PI * 2, r = r0 + (r1 - r0) * b, up = y0 + (y1 - y0) * b, n = b ? high : low, l = Math.hypot(...n), bump = 1 + lumps * (Math.sin(t * 3 + seed + up * 5) + Math.sin(t * 5 + seed * 1.7 - up * 9) * 0.7), x = Math.sin(t), z = Math.cos(t)
+          return { p: put(x * r * bump * w / 2, (up - 0.5) * h, z * r * bump * d / 2), n: flat(x * n[0] / l, n[1] / l, z * n[0] / l), u: a * Math.PI * big, v: from + b * long }
+        }, paint, look, seed)
+        along += long
+      }
+    } else if (shape === 'hose') {
+      const line = part.path ?? [], n = line.length - 1, around = Math.max(w, d) < 0.35 ? 4 : Math.max(w, d) < 1.4 ? 6 : 10
+      const way = (i: number): Vec3 => { const a = line[Math.max(0, i - 1)]!, b = line[Math.min(n, i + 1)]!, v: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+      const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l] }
+      // Each bend carries the last one's own side along, so that it never twists.
+      const frames: [Vec3, Vec3][] = []; let side: Vec3 = Math.abs(way(0)[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0], along = 0
+      for (let i = 0; i <= n; i++) { const f = way(i), across = unit(cross(f, side)); side = cross(across, f); frames.push([across, side]) }
+      const far = line.map((p, i) => i ? along += Math.hypot(p[0] - line[i - 1]![0], p[1] - line[i - 1]![1], p[2] - line[i - 1]![2]) : 0)
+      // Given a height, it is a ribbon that lies that far above its points.
+      if (n > 0 && h) this.sheet(2, n, (a, b) => {
+        const i = Math.round(b * n), f = way(i), l = Math.hypot(f[0], f[2]) || 1, wide = w + (d - w) * b, off = (0.5 - a) * wide
+        return { p: [at[0] + line[i]![0] - f[2] / l * off, at[1] + line[i]![1] + h, at[2] + line[i]![2] + f[0] / l * off], n: [0, 1, 0], u: a * wide, v: far[i]! }
+      }, paint, look, seed, [(w + d) / 2, along]); else if (n > 0) this.sheet(around, n, (a, b) => {
+        const i = Math.round(b * n), [across, up] = frames[i]!, t = a * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), r = (w + (d - w) * b) / 2, m: Vec3 = [across[0] * c + up[0] * s, across[1] * c + up[1] * s, across[2] * c + up[2] * s]
+        return { p: [at[0] + line[i]![0] + m[0] * r, at[1] + line[i]![1] + m[1] * r, at[2] + line[i]![2] + m[2] * r], n: m, u: a * Math.PI * Math.max(w, d), v: far[i]! }
+      }, paint, look, seed)
     } else if (shape === 'wedge') {
       const l = Math.hypot(h, w / 2)
       for (const s of [-1, 1]) {

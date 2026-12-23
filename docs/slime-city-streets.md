@@ -71,6 +71,27 @@ The cemetery (Famous Last Words), Accident Labs and the Biological Menagerie lie
 the ends of three streets and are for fighting in. The animals in the Menagerie are
 never to be hurt.
 
+## Where the drain comes out
+
+Everything that goes down The Long Drain comes up again at the south end, either side of
+the Menagerie, and things grow on it. Nobody fights at either place.
+
+- **Slime City Farm**, to the east. One small field, fenced for one small haystack. The
+  haystack did not stop: it is on its fourth load, 18 metres high, leans on its props and
+  has begun on the barn. Corn with eyes, pumpkins that carved themselves, cabbages with
+  ideas, beans that wave. The two-headed scarecrow is the last member of the council still
+  at his post. A pump brings up what the field drinks.
+- **Overflow Wood**, to the west. The Drain's own pipe empties into a stream, and the
+  stream feeds mushrooms as high as houses, trees that have been drinking, and hollow
+  logs, one to walk through. Its lanterns were not hung by anybody.
+
+Each keeps room for a way in to **Finders Keepers**, which is a project of its own
+(Conductor `finders-keepers`): The Haystack Incident at the farm, Fairy Difficult in the
+wood. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
+says where its poster, medals, best time and quick start go on a bare plank wall, where
+somebody stands to read them, and which mouth will open. Until that game brings its hunts
+the mouths are nailed up, with a notice from the Department of Misplaced Things.
+
 ## Superfamous, above
 
 Over the smog, 88 metres up, it is a clean gold evening. Superfamous stands there on
@@ -89,7 +110,8 @@ card texts, the ten billboard pictures, the green-lit look.
 
 Made up for these streets, and open to change by the owner: what "slim" meant (a budget,
 never a body), the council, Slimmy, the shops' names, the posters and ads, the street
-names, the monuments other than the Jaws' and the Eye's crews, the train and cabs, and how
+names, the monuments other than the Jaws' and the Eye's crews, the train and cabs, the farm
+and the wood (the owner asked for both; their look was made up here), and how
 Superfamous hangs over it all.
 
 ## How it is drawn
