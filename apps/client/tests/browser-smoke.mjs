@@ -1014,10 +1014,12 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.xr === 'active' &&
     !!document.querySelector('#cube-panel')?.dataset.target)
   await xrPage.evaluate(async () => {
-    const controller = window.__holodeckTestDevice.controllers.right
-    controller.updateButtonValue('a-button', 1)
-    await new Promise(resolve => setTimeout(resolve, 250))
-    controller.updateButtonValue('a-button', 0)
+    const controller = window.__holodeckTestDevice.controllers.right, session = window.__holodeckTestSession
+    // A button is only pressed once a frame has seen it up.
+    for (const value of [0, 1, 0]) {
+      controller.updateButtonValue('a-button', value)
+      for (let i = 0; i < 2; i++) await new Promise(resolve => session.requestAnimationFrame(resolve))
+    }
   })
   await xrPage.waitForFunction(() => document.querySelector('#cube-panel')?.dataset.phase === 'running')
   await xrPage.evaluate(async () => {
