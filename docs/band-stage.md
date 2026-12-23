@@ -164,7 +164,7 @@ the triangle in hand and raise the curtain. The room goes away: hands, desk and
 tablet stay, and the hall, a dark jungle, a marsh, a burning village and the
 edge of the light stand around you in turn, for about fourteen minutes, from
 backstage to one light left on in the empty hall. There are no people in any of
-them, nobody is hurt, and nothing ends the night early.
+them and nobody is hurt. An act can stop, and is then offered again.
 
 - **Triangle**: its sides fly in out of the distance; strike each as it lands.
   In the marsh it hangs over your head. Away from the hall and the first dark
@@ -178,6 +178,16 @@ them, nobody is hurt, and nothing ends the night early.
   the **announcer** are recorded, and always in captions.
 - **Between the acts** both hands up moves on, once you have seen that part
   before; in the last scene it does so after the first line.
+- **The orchestra** stays for as long as you play what is written. Miss too much
+  and the act stops: ring the triangle to go again, or put both hands up to go
+  again and never be stopped. **He plays on** on the desk turns stopping off.
+- **Noise**: in the first dark jungle a second meter fills with every ting that is
+  not written. Sully warns twice, then the act stops. **Hears my room** on the desk lets the
+  microphone count too, for that scene only. It is off until you turn it on, the
+  browser asks first (take the headset off to answer the first time), and nothing
+  is kept or sent.
+- **Calm**, **It builds** or **It blazes** sets how far the light, rings and sparks grow while you keep
+  time. How well it all went picks one of six endings.
 - **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
 - On a flat screen: J K L strike, A S D lean and duck, Enter breathes.
 
@@ -187,7 +197,8 @@ fluid simulation run once on the device), the script and the rules.
 `show.ts` plays the running order in `scenes.ts` and hangs every place, shell,
 light and line on the named moments in `landmarks.ts`; a recording only has to
 say when each of them comes. `flashes.ts` turns what would be a fourth flash in
-any one second into a glow.
+any one second into a glow. `stakes.ts` holds both meters, the glow and the
+endings; `listen.ts` hears the room and takes out what the game itself plays.
 `heroNight.ts` runs it here, `heroNightWorld.ts` builds the places as merged
 unlit meshes (about 20 draw calls and 30 to 60 thousand triangles in view), and
 `heroNightLayout.ts` holds the body rules.

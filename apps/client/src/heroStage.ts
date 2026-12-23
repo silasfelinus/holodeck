@@ -28,6 +28,9 @@ import {
 import type { DeskView, HeroKind } from './heroStageLayout.ts'
 import { SpoonsMotion } from './spoonsMotion.ts'
 import { HeroNight } from './heroNight.ts'
+import { BUILDS, ENDINGS } from '../../../packages/hero/nam/stakes.ts'
+import type { Build, EndingId } from '../../../packages/hero/nam/stakes.ts'
+import { ENDING_NAMES } from '../../../packages/hero/nam/words.ts'
 import type { SceneId } from '../../../packages/hero/nam/scenes.ts'
 import { drawBill, drawPaper } from './heroEasel.ts'
 import type { NamPicture } from '../../../packages/media-catalog/hero-pictures.ts'
@@ -71,9 +74,9 @@ const PALETTES: Record<string, [string, string]> = {
   'spoonlight-sonata': ['#6f9bff', '#0a1236'], 'rakes-of-marshmallow': ['#ffa63d', '#0f3a34'], [NIGHT_SONG]: ['#ff7a2e', '#160a08'], recording: ['#e2483d', '#1c0a33'],
 }
 
-type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number>; gentle: boolean; heard: SceneId[] }
+type Saved = { instrument: HeroKind; song: string; level: HeroLevel; speed: number; nudge: number; best: Record<string, number>; gentle: boolean; heard: SceneId[]; falls: boolean; build: Build; room: boolean; endings: EndingId[] }
 function loadSaved(): Saved {
-  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {}, gentle: false, heard: [] }
+  const fresh: Saved = { instrument: 'triangle', song: 'mountain-king', level: 'easy', speed: 1, nudge: 0, best: {}, gentle: false, heard: [], falls: true, build: 'builds', room: false, endings: [] }
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}') as Partial<Saved>
     return {
@@ -85,6 +88,10 @@ function loadSaved(): Saved {
       best: raw.best && typeof raw.best === 'object' ? raw.best : {},
       gentle: raw.gentle === true,
       heard: Array.isArray(raw.heard) ? raw.heard : [],
+      falls: raw.falls !== false,
+      build: BUILDS.find(build => build === raw.build) ?? 'builds',
+      room: raw.room === true,
+      endings: Array.isArray(raw.endings) ? raw.endings : [],
     }
   } catch { return fresh }
 }
@@ -538,10 +545,13 @@ export class HeroStage {
       remember: scene => { if (!this.saved.heard.includes(scene)) { this.saved.heard.push(scene); this.save() } },
       finished: (result, review) => {
         const [quote] = review
+        const { ending, score } = result, left = ending === 'curtain'
+        if (!this.saved.endings.includes(ending)) this.saved.endings.push(ending)
+        this.save()
         this.paper = { stars: result.stars, review }
         const key = this.bestKey()
-        if (result.score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = result.score; this.save() }
-        this.say('★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ' ' + quote, 12)
+        if (!left && score > (this.saved.best[key] ?? 0)) { this.saved.best[key] = score; this.save() }
+        this.say(ENDING_NAMES[ending] + ' · ' + (left ? quote : '★'.repeat(result.stars) + '☆'.repeat(5 - result.stars) + ` · ending ${this.saved.endings.length} of ${ENDINGS.length}`), 12)
         this.canvas.dataset.hero = 'done:' + result.stars
         this.deskKey = ''
       },
@@ -642,7 +652,8 @@ export class HeroStage {
     const state = this.copyState === 'working' ? 'working' : !track && !this.copy ? 'none'
       : this.copy && (!track || track.id === this.copy.id) ? 'done' : this.copyFailed && this.copyFailed === track?.id ? 'failed' : 'ready'
     const { instrument, song, level, speed, nudge } = this.saved
-    return { instrument, song, level, speed, nudge, playing: this.playing, gentle: this.saved.gentle, songs: setlistFor(instrument), copy: { title: track?.title ?? this.copy?.title ?? '', state } }
+    const { gentle, falls, build, room } = this.saved
+    return { instrument, song, level, speed, nudge, playing: this.playing, gentle, falls, build, room, stopped: !!this.built?.stopped, songs: setlistFor(instrument), copy: { title: track?.title ?? this.copy?.title ?? '', state } }
   }
   private drawDesk() {
     const view = this.view()
@@ -662,16 +673,16 @@ export class HeroStage {
       c.strokeStyle = b.active || go ? '#ffe3a0' : '#6d4c2a'; c.lineWidth = b.active ? 4 : 2
       c.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2)
       c.fillStyle = go ? '#2b0d08' : '#fff3dc'
-      c.font = `bold ${b.h > 75 ? 38 : b.label.length > 24 ? 21 : 25}px ${b.h > 75 ? DISPLAY : 'sans-serif'}`
+      c.font = `bold ${b.h > 75 ? 38 : b.w < 150 ? 19 : b.label.length > 24 ? 21 : 25}px ${b.h > 75 ? DISPLAY : 'sans-serif'}`
       c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 16)
       c.globalAlpha = 1
     }
     if (this.playing) {
       const night = !!this.built?.playing
       c.fillStyle = '#fff3dc'; c.font = `bold 34px ${DISPLAY}`
-      c.fillText(night ? 'Strike, lean and duck' : HOW[this.saved.instrument], W / 2, 48, W - 40)
+      c.fillText(view.stopped ? 'The act stopped' : night ? 'Strike, lean and duck' : HOW[this.saved.instrument], W / 2, 48, W - 40)
       c.font = '24px sans-serif'; c.fillStyle = '#e8cfa0'
-      c.fillText(night ? 'Both hands up: breathe' : 'Hand above your head: Grandeur', W / 2, 100, W - 40)
+      c.fillText(view.stopped ? 'Ring the triangle to go again' : night ? 'Both hands up: breathe' : 'Hand above your head: Grandeur', W / 2, 100, W - 40)
     }
     this.deskTexture.update(true)
   }
@@ -869,6 +880,12 @@ export class HeroStage {
     else if (verb === 'speed') this.saved.speed = Number(value)
     else if (verb === 'nudge') this.saved.nudge = value === '0' ? 0 : Math.max(-400, Math.min(400, this.saved.nudge + Number(value)))
     else if (verb === 'gentle') this.saved.gentle = value === 'on'
+    else if (verb === 'falls') this.saved.falls = value === 'on'
+    else if (verb === 'build') this.saved.build = BUILDS.find(build => build === value) ?? 'builds'
+    else if (verb === 'room') {
+      this.saved.room = false
+      if (value === 'on') void this.askForRoom()
+    }
     else if (verb === 'start') { this.start(); return }
     else if (verb === 'stop') { this.stop(); return }
     else if (verb === 'grandeur') { this.unleash(); return }
@@ -876,6 +893,15 @@ export class HeroStage {
     this.save()
     this.dress()
     this.boardKey = ''
+  }
+  /** The browser asks the player for the microphone itself, and lets go of it again until Sully wants quiet. */
+  private async askForRoom() {
+    this.say('May Sully hear your room?', 20)
+    const answer = await this.night.askForRoom()
+    this.saved.room = answer === 'yes'
+    this.say(answer === 'yes' ? 'Sully will hear your room' : answer === 'flat' ? 'Leave VR, allow the microphone, and come back' : 'No microphone. It plays without', 6)
+    this.save()
+    this.deskKey = this.boardKey = ''
   }
   private save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.saved)) } catch { /* storage is optional */ } }
 
@@ -915,7 +941,8 @@ export class HeroStage {
     if (this.saved.song === NIGHT_SONG) {
       this.hooks.hush()
       this.hooks.pauseMusic()
-      this.night.start(this.saved.level, this.saved.gentle)
+      const { level, gentle, falls, build, room } = this.saved
+      this.night.start(level, { gentle, falls, build, room })
       this.say('Setting the stage', 60)
       this.canvas.dataset.hero = 'playing:' + NIGHT_SONG
       return
@@ -945,6 +972,8 @@ export class HeroStage {
   }
   stop() {
     if (this.built?.playing) {
+      // Leaving with the curtain down is an ending of its own.
+      if (this.built.leave()) return
       this.built.stop()
       this.messageUntil = 0
       this.canvas.dataset.hero = 'ready'

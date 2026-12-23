@@ -3,7 +3,7 @@
 // hangs in reach, or overhead in the marsh. They duck, lean and go under with
 // their own body. The night itself (what is played, what lands, what Sully
 // says) is packages/hero/nam, shared with the Kind Robots play page.
-import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, Texture, TransformNode, Vector3 } from '@babylonjs/core'
+import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, Camera, InstancedMesh, Node, Observer, Scene } from '@babylonjs/core'
 import { HERO_INSTRUMENTS } from '../../../packages/hero/instruments.ts'
 import type { HeroLevel } from '../../../packages/hero/instruments.ts'
@@ -15,6 +15,9 @@ import type { FriendLine } from '../../../packages/hero/nam/line.ts'
 import { MOVEMENTS } from '../../../packages/hero/nam/night.ts'
 import type { BodyMove, NamPlace, NightResult, Pose } from '../../../packages/hero/nam/night.ts'
 import type { Lamp, SceneId } from '../../../packages/hero/nam/scenes.ts'
+import { RoomMic } from '../../../packages/hero/nam/listen.ts'
+import { UNSURE } from '../../../packages/hero/nam/stakes.ts'
+import type { Build } from '../../../packages/hero/nam/stakes.ts'
 import { NightOrchestra, soundFrom } from '../../../packages/hero/nam/recordings.ts'
 import { NightShow } from '../../../packages/hero/nam/show.ts'
 import type { PopTone, StrikeLook } from '../../../packages/hero/nam/show.ts'
@@ -53,6 +56,9 @@ class LightClock extends StageClock {
 const LEAD: Record<HeroLevel, number> = { easy: 2.6, medium: 2.3, hard: 2 }
 const POOL = 14
 const ROUNDS = 4
+const SPARKS = 48
+/** How soon after an act stops the two hands up are an answer to that. */
+const ANSWER_AFTER = 3
 const WARN = 1.6
 const SEATING = 9000
 const loadSound = soundFrom(['/kr-sound/share/', '/kr-sound/app/'])
@@ -61,6 +67,9 @@ const FLAT_KEYS: Record<string, BodyMove> = { KeyA: 'left', ArrowLeft: 'left', K
 const FLAT_STRIKES: Record<string, number> = { KeyJ: 0, KeyK: 1, KeyL: 2, Space: 1 }
 
 type BoardName = keyof typeof NIGHT_BOARDS
+/** How the player wants the night to go. */
+export type NightWishes = { gentle: boolean; falls: boolean; build: Build; room: boolean }
+type Spark = { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }
 type Board = { mesh: Mesh; texture: DynamicTexture; key: string }
 
 export class HeroNight {
@@ -88,7 +97,15 @@ export class HeroNight {
   private seatedBy = 0
   private work: Iterator<number>[] = []
   private show: NightShow | null = null
-  private waiting: { level: HeroLevel; gentle: boolean } | null = null
+  private waiting: { level: HeroLevel; wishes: NightWishes } | null = null
+  private readonly mic = new RoomMic()
+  private roomCounts = false
+  private readonly sparks: Mesh
+  private readonly sparkAt = new Float32Array(SPARKS * 9)
+  private readonly spark: Spark[] = Array.from({ length: SPARKS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 }))
+  private nextSpark = 0
+  private drift = 0
+  private power = 0
   private gentle = false
   private place: NamPlace = 'hall'
   private cut: { steps: readonly { at: number; place: NamPlace }[]; slow: boolean; age: number; next: number } | null = null
@@ -177,6 +194,15 @@ export class HeroNight {
         return copy
       }))
     }
+    // One mesh of small slivers, thrown off the steel while he keeps time.
+    this.sparks = new Mesh('t', scene)
+    const slivers = new VertexData()
+    slivers.positions = this.sparkAt
+    slivers.indices = Array.from({ length: SPARKS * 3 }, (_, i) => i)
+    slivers.applyToMesh(this.sparks, true)
+    keep(this.sparks, 'sparks', plain('sparks', new Color3(1, 0.84, 0.5)), this.rig)
+    this.sparks.alwaysSelectAsActiveMesh = true
+    this.sparks.setEnabled(false)
     const strip = keep(MeshBuilder.CreateBox('t', { width: 0.022, height: 0.022, depth: 1 }, scene), 'tail', plain('tail', new Color3(1, 0.88, 0.55), 0.55), this.rig)
     strip.isVisible = false
     for (let i = 0; i < 9; i++) { const copy = strip.createInstance('hero-night-tail' + i); copy.parent = this.rig; copy.isPickable = false; copy.layerMask = NIGHT_LAYER; copy.setEnabled(false); this.tails.push(copy) }
@@ -207,7 +233,9 @@ export class HeroNight {
 
   // ---- What the theatre asks ----
   get playing() { return this.show !== null || this.waiting !== null }
-  get ready() { return !!this.show && (this.show.canSkip || !this.show.scene) && !this.show.breathing && (this.show.canSkip || this.show.night.run.grandeur >= GRANDEUR_READY) }
+  /** An act has stopped: a ting goes again, both hands go again for good. */
+  get stopped() { return !!this.show?.offer }
+  get ready() { return this.stopped ? this.show!.age > ANSWER_AFTER : !!this.show && (this.show.canSkip || !this.show.scene) && !this.show.breathing && (this.show.canSkip || this.show.night.run.grandeur >= GRANDEUR_READY) }
   analyser(): AnalyserNode | null { return this.show && this.synth ? this.synth.meter : null }
   private wake() {
     if (this.synth) { void this.hooks.context().resume(); return }
@@ -231,17 +259,39 @@ export class HeroNight {
   prepare() { this.wake(); this.hooks.picture('act-1'); void this.voices.prepare(this.visits + 1) }
   get preparing() { return this.work.length > 0 }
 
-  start(level: HeroLevel, gentle: boolean) {
+  /** Asks for the microphone, and lets go of it again: it is only wanted while Sully wants quiet. */
+  async askForRoom(): Promise<'yes' | 'no' | 'flat'> {
+    if (!RoomMic.available) return 'no'
+    if (this.scene.activeCamera?.getClassName() === 'WebXRCamera') {
+      // The browser's question cannot be seen from in here.
+      const known = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null)
+      if (known?.state === 'prompt') return 'flat'
+    }
+    this.wake()
+    const allowed = await this.mic.open(this.hooks.context(), this.synth!.meter)
+    this.mic.close()
+    return allowed ? 'yes' : 'no'
+  }
+  /** Home with the curtain down, if it is down. */
+  leave(): boolean {
+    if (!this.show?.offer) return false
+    this.show.leave()
+    return true
+  }
+  start(level: HeroLevel, wishes: NightWishes) {
     void this.voices.prepare(++this.visits)
     const again = !!this.synth
     this.wake()
     if (again) this.seat()
-    this.waiting = { level, gentle }
+    this.waiting = { level, wishes }
   }
   private raise() {
-    const { level, gentle } = this.waiting!
+    const { level, wishes } = this.waiting!
+    const { gentle, falls, build, room } = wishes
     this.waiting = null
     this.gentle = gentle
+    this.roomCounts = room
+    this.power = 0
     // Everything is measured from where their head is now.
     const eye = this.scene.activeCamera!.globalPosition
     const parent = this.root.parent as TransformNode
@@ -273,6 +323,12 @@ export class HeroNight {
       flinch: glow => { this.blink = Math.max(this.blink, glow ? 0.4 : 0.75); for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, 1) },
       struck: (lane, look, glow) => this.struck(lane, look, glow),
       heard: scene => this.hooks.remember(scene),
+      surge: step => {
+        for (let lane = 0; lane < 3; lane++) { this.flash[lane] = 1; this.echoes[lane]!.age = -0.07 * lane; this.shower(lane, 3 + step * 3) }
+        for (const hand of ['left', 'right'] as const) this.hooks.haptic(hand, 0.25 + step * 0.1)
+      },
+      listen: on => { if (!on) this.mic.close(); else if (this.roomCounts) void this.mic.open(this.hooks.context(), this.synth!.meter).then(allowed => { this.roomCounts = allowed }) },
+      room: delta => this.mic.hear(delta),
       pop: (text, tone) => { this.pop = { text, tone, until: performance.now() + 700 } },
       recorded: ({ id, song }) => this.orchestra!.take(id, song),
       scene: movement => {
@@ -282,7 +338,7 @@ export class HeroNight {
         if (next) void this.orchestra!.prepare(next)
         this.title = { text: movement.song.title + ' · ' + movement.place, until: performance.now() + 5200, act: MOVEMENTS.indexOf(movement) + 1 }
       },
-    }, level, MOVEMENTS, { gentle, heard: this.hooks.heard() })
+    }, level, MOVEMENTS, { gentle, falls, build, heard: this.hooks.heard() })
   }
   private settle() {
     this.root.computeWorldMatrix(true)
@@ -300,6 +356,8 @@ export class HeroNight {
     if (!this.show) return
     this.show.stop()
     this.show = null
+    this.mic.close()
+    this.sparks.setEnabled(false)
     this.hush()
     this.scene.onBeforeCameraRenderObservable.remove(this.before)
     this.scene.onAfterCameraRenderObservable.remove(this.after)
@@ -371,6 +429,7 @@ export class HeroNight {
     this.flash[lane] = 1
     const echo = this.echoes[lane]!
     echo.age = 0
+    if (this.power > 0.12) this.shower(lane, Math.round(2 + this.power * (look === 'perfect' ? 12 : 6)))
     if (this.place === 'dark' && !this.show?.scene) { this.world.spark(glow ? 0.12 : 0.5); this.fire(lane) }
   }
   private shots: { mesh: Mesh; age: number; x: number; y: number }[] = []
@@ -379,12 +438,46 @@ export class HeroNight {
     const mesh = this.rounds[ROUNDS - 1]!
     this.shots = [{ mesh, age: 0, x: (lane - 1) * 0.6, y: 0.4 }]
   }
-  strike(lane: number) { this.show?.strike(lane) }
+  private shower(lane: number, count: number) {
+    if (this.gentle) count = Math.ceil(count / 3)
+    const [a, b] = TRIANGLE_BARS[lane]!
+    for (let i = 0; i < count; i++) {
+      const one = this.spark[this.nextSpark]!, t = 0.25 + Math.random() * 0.5, way = Math.random() * Math.PI * 2, out = 0.2 + Math.random() * 0.6
+      this.nextSpark = (this.nextSpark + 1) % SPARKS
+      one.x = a[0] + (b[0] - a[0]) * t; one.y = a[1] + (b[1] - a[1]) * t; one.z = 0.02
+      one.vx = one.x * 1.6 + Math.cos(way) * out; one.vy = one.y * 1.6 + Math.sin(way) * out + 0.25; one.vz = 0.1 + Math.random() * 0.5
+      one.life = 0.3 + Math.random() * 0.4
+    }
+  }
+  private flySparks(delta: number) {
+    if (this.power > 0.3 && !this.gentle) { this.drift += delta * this.power * 16; while (this.drift > 1) { this.drift--; this.shower(Math.floor(Math.random() * 3), 1) } }
+    let flying = false
+    this.spark.forEach((one, i) => {
+      const at = i * 9
+      one.life -= delta
+      if (one.life <= 0) { this.sparkAt.fill(0, at, at + 9); return }
+      flying = true
+      one.vy -= 1.6 * delta
+      one.x += one.vx * delta; one.y += one.vy * delta; one.z += one.vz * delta
+      // A sliver along its own flight, thinner as it cools.
+      const w = 0.004 * Math.min(1, one.life * 4), s = 0.03
+      this.sparkAt.set([one.x - w, one.y, one.z, one.x + w, one.y, one.z, one.x - one.vx * s, one.y - one.vy * s, one.z - one.vz * s], at)
+    })
+    if (flying || this.sparks.isEnabled(false)) this.sparks.updateVerticesData(VertexBuffer.PositionKind, this.sparkAt)
+    this.sparks.setEnabled(flying)
+  }
+  strike(lane: number) { this.mic.touched(); this.show?.strike(lane) }
   press(world: Vector3) { this.strike(nearestBar(this.atRig(this.local(world)))) }
   private local(world: Vector3): Vec3 { const v = Vector3.TransformCoordinates(world, this.toLocal); return [v.x, v.y, v.z] }
   /** The theatre's own hit test knows the triangle where it hangs on its stand. */
   private atRig(at: Vec3): Vec3 { const p = this.rig.position; return [at[0] - p.x + TRIANGLE_AT[0], at[1] - p.y + TRIANGLE_AT[1], at[2] - p.z + TRIANGLE_AT[2]] }
-  breathe() { return this.show?.breathe() ?? false }
+  breathe() {
+    const { show } = this
+    if (!show?.offer) return show?.breathe() ?? false
+    if (!this.ready) return false
+    show.playOn()
+    return true
+  }
 
   touch(tips: { side: Side; position: Vector3; rotation?: Quaternion | null }[]) {
     if (!this.show) return
@@ -449,7 +542,7 @@ export class HeroNight {
     if (show.done) {
       const { result } = show
       this.stop()
-      this.hooks.finished(result, nightReview(result.stars))
+      this.hooks.finished(result, nightReview(result.stars, result.ending))
       return
     }
     const { night, time } = show
@@ -461,7 +554,10 @@ export class HeroNight {
     const wet = this.place === 'marsh' && (immersive ? eye[1] < waterLevel(this.standing) : this.pose.low)
     if (wet) this.world.deepAt(...eye)
     this.world.stage(show.hall, this.place)
-    this.world.update(delta, now / 1000, { energy: show.energy, dim, under: wet, sweep: this.sweep, soft: this.gentle, breath: show.breathing ? 1 : 0 })
+    const wanted = show.scene ? 0 : show.glow.power
+    this.power += (wanted - this.power) * (1 - Math.exp(-delta * 0.9))
+    this.flySparks(delta)
+    this.world.update(delta, now / 1000, { energy: show.energy + 0.6 * this.power, dim: dim * (1 + (this.gentle ? 0.12 : 0.3) * this.power), under: wet, sweep: this.sweep, soft: this.gentle, breath: show.breathing ? 1 : 0 })
 
     // The triangle goes up over the water, and comes down again.
     const [x, y, z] = triangleAt(this.place, this.standing)
@@ -477,8 +573,8 @@ export class HeroNight {
       const echo = this.echoes[lane]!
       echo.age += delta
       const t = echo.age / 0.42
-      echo.mesh.setEnabled(t < 1)
-      if (t < 1) { echo.mesh.scaling.setAll(1 + t * 0.9); echo.mesh.position.z = -t * 0.05; echo.material.alpha = (1 - t) ** 2 * 0.9 }
+      echo.mesh.setEnabled(t < 1 && t >= 0)
+      if (t < 1 && t >= 0) { echo.mesh.scaling.setAll(1 + t * (0.9 + 0.9 * this.power)); echo.mesh.position.z = -t * 0.05; echo.material.alpha = (1 - t) ** 2 * 0.9 }
     }
     this.shownScore += (show.score - this.shownScore) * (1 - Math.exp(-delta * 12))
     this.drawWords(show); this.drawMove(coming?.move ?? null, coming ? coming.time - time : 0, coming?.state === 'held'); this.drawScore(show, now); this.drawLamp(this.world.furnished && (show.lamp === 'standby' || show.lamp === 'bulb') ? null : show.lamp, now); this.drawPoster(now)
@@ -590,6 +686,20 @@ export class HeroNight {
   }
   private drawScore(show: NightShow, now: number) {
     this.boards.score.mesh.position.copyFromFloats(...NIGHT_BOARDS.score.at(this.standing))
+    if (show.offer) {
+      const { why } = show.offer
+      this.board('score', 'stopped' + why, (c, w, h) => {
+        c.fillStyle = 'rgba(5,4,5,0.72)'; c.fillRect(0, 0, w, h)
+        c.fillStyle = '#f2c063'; c.font = `bold 58px ${DISPLAY}`; c.fillText(why === 'noise' ? 'They heard that' : 'The orchestra stopped', w / 2, 46, w - 40)
+        c.fillStyle = '#fff3dc'; c.font = 'bold 36px sans-serif'; c.fillText('Ring the triangle: go again', w / 2, 108, w - 40)
+        c.fillStyle = '#e8cfa0'; c.font = '30px sans-serif'; c.fillText('Both hands up: go again, and never stop', w / 2, 156, w - 40)
+      })
+      return
+    }
+    if (show.asked) {
+      this.board('score', 'asked', (c, w, h) => { c.fillStyle = '#ffe9b8'; c.font = `bold 64px ${DISPLAY}`; c.fillText('Once more', w / 2, h / 2) })
+      return
+    }
     if (show.scene) {
       this.board('score', show.canSkip ? 'skip' : '', (c, w, h) => { c.fillStyle = '#e8cfa0'; c.font = `34px ${DISPLAY}`; c.fillText('Both hands up: go on', w / 2, h / 2) })
       return
@@ -598,18 +708,21 @@ export class HeroNight {
     if (this.pop && now > this.pop.until) this.pop = null
     const headline = now < this.title.until ? this.title.text : this.pop?.text ?? ''
     const score = Math.round(this.shownScore)
-    this.board('score', [score, run.tally.combo, run.multiplier, Math.round(night.nerve * 24), Math.round(run.grandeur * 24), headline, this.ready, show.breathing].join('|'), (c, w, h) => {
+    const { orchestra, noise } = show, { step } = show.glow
+    this.board('score', [score, run.tally.combo, run.multiplier, Math.round(night.nerve * 24), Math.round(orchestra * 40), noise === null ? '' : Math.round(noise * 40), step, this.mic.live, Math.round(run.grandeur * 24), headline, this.ready, show.breathing].join('|'), (c, w, h) => {
       c.fillStyle = 'rgba(5,4,5,0.5)'; c.fillRect(0, 0, w, h)
       c.fillStyle = this.pop && !(now < this.title.until) ? { gold: '#ffe08a', perfect: '#fffaf0', good: '#c8f0e4', miss: '#b9aaa6' }[this.pop.tone] : '#f2c063'
       c.font = `bold 54px ${DISPLAY}`; c.fillText(headline, w / 2, 44, w - 40)
       c.textAlign = 'left'; c.fillStyle = '#fff3dc'; c.font = 'bold 46px sans-serif'; c.fillText(score.toLocaleString('en-US'), 28, 106, 380)
-      c.textAlign = 'right'; c.font = 'bold 34px sans-serif'; c.fillText(run.multiplier + '×   ' + run.tally.combo + ' in a row', w - 28, 106, 420)
+      c.textAlign = 'right'; c.font = 'bold 34px sans-serif'; c.fillText(run.multiplier + '×   ' + run.tally.combo + ' in a row' + (step ? '   ' + '✦'.repeat(step) : ''), w - 28, 106, 520)
       const meter = (x: number, value: number, color: string, name: string) => {
-        c.fillStyle = '#000'; c.fillRect(x, 140, 300, 20); c.fillStyle = color; c.fillRect(x + 2, 142, 296 * Math.min(1, value), 16)
-        c.textAlign = 'left'; c.fillStyle = '#e8cfa0'; c.font = '24px sans-serif'; c.fillText(name, x + 314, 151)
+        c.fillStyle = '#000'; c.fillRect(x, 134, 304, 20); c.fillStyle = color; c.fillRect(x + 2, 136, 300 * Math.min(1, value), 16)
+        c.textAlign = 'left'; c.fillStyle = '#e8cfa0'; c.font = '25px sans-serif'; c.fillText(name, x, 173, 304)
       }
-      meter(28, night.nerve, '#d98a34', night.nerve < 0.25 ? 'Shaking' : night.nerve < 0.5 ? 'Holding on' : 'Steady')
-      meter(520, run.grandeur, '#ffe2a0', show.breathing ? 'Breathing' : this.ready ? 'Both hands up!' : 'Breath')
+      meter(28, orchestra, orchestra < UNSURE ? '#ff5a3c' : '#e9b04a', orchestra < UNSURE ? 'Orchestra: losing you' : orchestra < 0.55 ? 'Orchestra: unsure' : 'Orchestra: with you')
+      if (noise === null) meter(360, night.nerve, '#8fc0c4', night.nerve < 0.25 ? 'Shaking' : night.nerve < 0.5 ? 'Holding on' : 'Steady')
+      else meter(360, noise, noise < 0.35 ? '#5fa86e' : noise < 0.75 ? '#ffc04a' : '#ff4a2c', noise < 0.35 ? (this.mic.live ? 'Noise: your room counts' : 'Noise: hardly any') : noise < 0.75 ? 'Noise: too much' : 'Noise: they can hear you')
+      meter(692, run.grandeur, '#ffe2a0', show.breathing ? 'Breathing' : this.ready ? 'Both hands up!' : 'Breath')
     })
   }
 
