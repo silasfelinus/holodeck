@@ -64,6 +64,8 @@ export const CAFE = {
   look: [-12, 11, 14] as Vec3,
   /** The table the board game is played on: the middle of its top. */
   table: [17.6, 0.76, -14.2] as Vec3, tableSize: 1.5,
+  /** Which way the game's top edge points: away from the chair nearest whoever arrives. */
+  tableYaw: Math.PI * 0.32,
   board: { at: [13.1, 1.55, -14.4] as Vec3, yaw: Math.PI * 0.86, width: 1.5, height: 1.05 } as Panel,
   /** The way back to the hub, behind whoever arrives. */
   arch: { at: [19.6, 1.45, -22.6] as Vec3, yaw: -0.8, width: 2.2, height: 2.9 } as Panel,

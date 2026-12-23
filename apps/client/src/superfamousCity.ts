@@ -433,6 +433,8 @@ export class SuperfamousCity {
 
   // --- the visitor -------------------------------------------------------
   get isInside() { return this.inside }
+  /** In a run, where nothing of the city is near. */
+  get away() { return !!this.race }
   arrival(): { position: Vec3; target: Vec3 } {
     const [x, , z] = CAFE.arrival
     return { position: cityPoint([x, 1.65, z]), target: cityPoint(CAFE.look) }

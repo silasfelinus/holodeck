@@ -13,6 +13,7 @@ import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
 import { fixedDesktopInput, windowsDesktopInput } from './desktop-input.ts'
 import { SteamShelf, windowsSteamHost } from './steam.ts'
 import { VaultShelf } from './vault.ts'
+import { findGameBrowser, gameBrowser } from './game-browser.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -72,6 +73,15 @@ function vaultShelf() {
   if (!/^([A-Za-z]:\\|\/)/.test(workspace)) throw new Error('HOLODECK_VAULT_WORKSPACE must be a full path')
   return new VaultShelf(workspace)
 }
+// Kind Robots games on Holodeck's tables and screens (t-045): on wherever
+// Chrome or Edge is installed. Nothing starts until someone sits down to play.
+// HOLODECK_GAMES=0 switches it off; HOLODECK_GAME_BROWSER names another browser.
+function gameHost() {
+  if (process.env.HOLODECK_GAMES === '0') return undefined
+  const binary = findGameBrowser()
+  if (!binary) { console.log('Kind Robots games: no Chrome or Edge found, so the game tables stay off'); return undefined }
+  return gameBrowser({ origin: process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org', binary })
+}
 // Use a configured local executable or the host's existing FFmpeg, never a
 // remote conversion service. The catalog validates the private cache root.
 const photoPreviews = media?.photoCacheDirectory
@@ -95,6 +105,7 @@ const service = createRoomService({
   desktop,
   steam: steamShelf(),
   vault: vaultShelf(),
+  games: gameHost(),
   desktopOrigins: (process.env.HOLODECK_DESKTOP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })

@@ -151,6 +151,18 @@ export function drawShout(c: Ctx, w: number, h: number, text: string, a: string,
   c.restore()
 }
 
+/** The cafe table's card, while nobody is playing the board game on it. */
+export function paintTableCard(c: Ctx, card: { title: string; line: string; note: string }) {
+  const w = 1280, h = 800
+  c.fillStyle = '#5a2ad0'; c.fillRect(0, 0, w, h); burst(c, w / 2, h * 0.4, w, 26, '#6d3ce0')
+  c.strokeStyle = '#ffd23f'; c.lineWidth = 26; c.strokeRect(13, 13, w - 26, h - 26)
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = '#120626'
+  c.font = `900 210px ${DISPLAY}`; c.lineWidth = 34; c.strokeText(card.title.toUpperCase(), w / 2, h * 0.36, w - 130); c.fillStyle = '#ff4f9a'; c.fillText(card.title.toUpperCase(), w / 2, h * 0.36, w - 130)
+  c.font = `900 92px ${DISPLAY}`; c.lineWidth = 18; c.strokeText(card.line, w / 2, h * 0.62, w - 160); c.fillStyle = '#ffd23f'; c.fillText(card.line, w / 2, h * 0.62, w - 160)
+  c.font = '600 38px "Trebuchet MS", Arial, sans-serif'; c.fillStyle = '#ffffff'
+  wrap(c, card.note, w - 260).slice(0, 2).forEach((line, i) => c.fillText(line, w / 2, h * 0.79 + i * 48))
+}
+
 /** Where each picture sits in a sheet: [x, y, width, height] in pixels. */
 export type Cell = [number, number, number, number]
 export const SHEET = 2048
