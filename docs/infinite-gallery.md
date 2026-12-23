@@ -315,7 +315,15 @@ and never stored.
   sound focus, pause, next, reshuffle, nearer or farther, layout, surroundings, floor,
   motion, saved walls, back to the hub; flatter or curvier on the wall;
   arrangement, size, density, flight and next spot in the Dreamscape; next room, next floor,
-  picture size and another museum in the museum.
+  picture size and another museum in the museum. It hides the way the Holodeck's help
+  card does (owner direction 2026-12-22): up for 20 seconds on arriving, then away. A
+  click of the left thumbstick hides it, or brings it up in front of you, wherever you
+  are, for 60 seconds; every press on it starts another 60. One left behind in another
+  room is brought over by the same click. In the gallery that click is the board's;
+  everywhere else it is the help card's. With hands instead of controllers there is no
+  stick to call it with, so it stays up. On the flat page it goes and comes back with
+  the page's other panels, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
+  the time for both cards.
 
 Not possible yet: choosing files that lie directly in a library's top level (a
 program takes folders), and picking a fixed picture by name.

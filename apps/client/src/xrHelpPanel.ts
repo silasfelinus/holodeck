@@ -1,15 +1,18 @@
 // The in-VR help card: shown in front of you for 20 seconds each time you
 // enter VR, and toggled with a left thumbstick click. World-placed (not
-// head-locked), unpickable, local only.
+// head-locked), unpickable, local only. A place with instructions of its own
+// (the Infinite Gallery's board) answers the same click while someone is in it.
 import { Color3, DynamicTexture, MeshBuilder, StandardMaterial, Vector3, WebXRState } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience } from '@babylonjs/core'
 import { helpLines } from './xrHelpLines'
 import type { HelpStatus } from './xrHelpLines'
 import { teleportHand } from './xrFit'
+import { CARD_SECONDS, TimedCard, cardClick } from './timedCard'
+import type { PlaceCard } from './timedCard'
 
 const W = 1024, H = 600
 export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: HTMLCanvasElement,
-    status: () => Omit<HelpStatus, 'controllers' | 'teleport'>) {
+    status: () => Omit<HelpStatus, 'controllers' | 'teleport'>, place: PlaceCard) {
   const plane = MeshBuilder.CreatePlane('xr-help', { width: 1.1, height: 1.1 * H / W }, scene)
   plane.isPickable = false
   plane.setEnabled(false)
@@ -20,7 +23,8 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   material.disableLighting = true
   material.backFaceCulling = false
   plane.material = material
-  let hideAt = 0, last = ''
+  const card = new TimedCard()
+  let last = ''
   let clickHeld = false
 
   function current(): HelpStatus {
@@ -51,22 +55,25 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
     }
     texture.update()
   }
-  function show(seconds = 20) {
-    const camera = xr.baseExperience.camera
-    const forward = camera.getDirection(Vector3.Forward())
+  /** The level way the visitor is looking. */
+  function ahead() {
+    const forward = xr.baseExperience.camera.getDirection(Vector3.Forward())
     forward.y = 0
     if (forward.lengthSquared() < 1e-4) forward.set(0, 0, 1)
-    forward.normalize()
+    return forward.normalize()
+  }
+  function show(seconds = CARD_SECONDS.arriving) {
+    const camera = xr.baseExperience.camera, forward = ahead()
     plane.position.copyFrom(camera.position.add(forward.scale(1.4)))
     plane.position.y = camera.position.y - 0.05
     plane.lookAt(camera.position.add(forward.scale(3)))
     last = ''
     draw()
     plane.setEnabled(true)
-    hideAt = performance.now() + seconds * 1000
+    card.show(seconds)
     canvas.dataset.xrHelp = 'shown'
   }
-  function hide() { plane.setEnabled(false); hideAt = 0; canvas.dataset.xrHelp = 'hidden' }
+  function hide() { plane.setEnabled(false); card.hide(); canvas.dataset.xrHelp = 'hidden' }
 
   const stateObserver = xr.baseExperience.onStateChangedObservable.add(value => {
     if (value === WebXRState.IN_XR) window.setTimeout(() => { if (xr.baseExperience.state === WebXRState.IN_XR) show() }, 600)
@@ -75,10 +82,17 @@ export function attachXRHelp(scene: Scene, xr: WebXRDefaultExperience, canvas: H
   const frame = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
     const left = xr.input.controllers.find(c => c.inputSource.handedness === 'left')?.inputSource.gamepad
     const pressed = left?.mapping === 'xr-standard' && left.buttons[3]?.pressed === true
-    if (pressed && !clickHeld) { if (plane.isEnabled()) hide(); else show(60) }
+    if (pressed && !clickHeld) {
+      const head = xr.baseExperience.camera.position, here = place.here()
+      const todo = cardClick(card.shown, { here, near: here && place.near(head) })
+      if (todo === 'hide') { hide(); place.hide() }
+      else if (todo === 'place') place.call(head, ahead())
+      else show(CARD_SECONDS.called)
+    }
+    if (left?.mapping !== 'xr-standard' || !left.buttons[3]) place.stay()
     clickHeld = pressed
-    if (!plane.isEnabled()) return
-    if (performance.now() > hideAt) { hide(); return }
+    if (card.expire()) hide()
+    if (!card.shown) return
     draw()
   })
   scene.onDisposeObservable.addOnce(() => {
