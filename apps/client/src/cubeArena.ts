@@ -493,8 +493,8 @@ export class CubeArena {
         const buttons = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
           for (const side of ['left', 'right'] as const) {
             const pad = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')?.gamepad
-            const pressed = this.immersive && this.calibrated && pad?.mapping === 'xr-standard' ? pad.buttons[4]?.pressed ?? null : null
-            if (lower[side].step(pressed, 0, false).tap) this.toggleRun()
+            const { tap } = lower[side].step(pad?.mapping === 'xr-standard' ? pad.buttons[4]?.pressed ?? null : null, 0, false)
+            if (tap && this.immersive && this.calibrated) this.toggleRun()
           }
         })
         const visibility = () => { if (session.visibilityState !== 'visible') this.pause() }
