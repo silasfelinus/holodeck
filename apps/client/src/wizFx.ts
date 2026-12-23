@@ -116,8 +116,10 @@ export class WizFx {
     this.walls.count = Math.min(MOST.walls, this.stuck); this.changed = true
   }
   boom(at: Vec3, size: number, tone: Rgb, hot: boolean) {
-    this.flash(at, [tone[0] * 4.2, tone[1] * 4.2, tone[2] * 4.2], size * 3.6 + 2, 0.45)
-    this.bit('star', at, { tone, size: size * 0.55, grows: size * 1.9, life: 0.16, turn: random(0, 6) })
+    const bright = this.plenty < 1 ? 1.8 : 4.2
+    this.flash(at, [tone[0] * bright, tone[1] * bright, tone[2] * bright], size * 3.6 + 2, 0.45)
+    // Whoever asked for less gets no white burst, and half the light.
+    if (this.plenty >= 1) this.bit('star', at, { tone, size: size * 0.55, grows: size * 1.9, life: 0.16, turn: random(0, 6) })
     this.bit('glow', at, { tone, size: size * 1.9, life: 0.35, alpha: 1.3 })
     this.bit('ring', at, { tone: [1, 0.95, 0.75], size: size * 0.4, grows: size * 5.2, life: 0.36 })
     this.bit('ring', at, { tone, size: size * 0.3, grows: size * 3.4, life: 0.42, flat: [0, 1, 0] })
