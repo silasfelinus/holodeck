@@ -2,9 +2,11 @@
 // right of someone walking in, y up, z from the doorway toward the far wall;
 // spaceLayout.ts bandStagePoint() maps it to the world). Everyone faces the
 // programming screen on the far wall while they play, so the programming is
-// always in view. Pure data with the hit tests, unit tested.
-import { DRUM_VOICES } from '../../../packages/band/kits.ts'
+// always in view. The drums, the keyboard and the ukulele are laid out like the
+// owner's real ones and can be moved: packages/band/rig.ts and
+// bandRigLayout.ts. Pure data with the hit tests, unit tested.
 import type { DrumVoice } from '../../../packages/band/kits.ts'
+import type { DrumPart } from '../../../packages/band/rig.ts'
 
 type Vec3 = [number, number, number]
 
@@ -40,32 +42,16 @@ export function looperButtonAt(u: number, v: number): number | undefined {
   return u < 0.5 ? 4 : 5
 }
 
-/** Drum pads around the drummer: offset from the drum station, pad radius, pad-top height. */
-export const DRUM_PADS: Record<DrumVoice, { at: [number, number]; radius: number; height: number }> = {
-  kick: { at: [0, 0.05], radius: 0.24, height: 0.62 },
-  snare: { at: [-0.42, -0.08], radius: 0.19, height: 0.82 },
-  hat: { at: [-0.78, 0.02], radius: 0.17, height: 0.98 },
-  'open-hat': { at: [-0.86, 0.42], radius: 0.17, height: 1.12 },
-  clap: { at: [0.42, -0.08], radius: 0.17, height: 0.82 },
-  'low-tom': { at: [0.78, 0.04], radius: 0.2, height: 0.9 },
-  'high-tom': { at: [0.18, 0.4], radius: 0.17, height: 1.02 },
-  crash: { at: [0.72, 0.5], radius: 0.24, height: 1.34 },
+/** What each pad of the kit sounds like: the hi-hat opens toward its edge, as a half-open one does. */
+export const PAD_VOICES: Record<DrumPart, DrumVoice> = {
+  snare: 'snare', 'tom-1': 'high-tom', 'tom-2': 'mid-tom', 'tom-3': 'low-tom', hat: 'hat', crash: 'crash', ride: 'ride', kick: 'kick', 'hat-pedal': 'hat',
 }
+export const padVoice = (part: DrumPart, zone: 'head' | 'rim' | 'edge' = 'head'): DrumVoice => part === 'hat' && zone === 'edge' ? 'open-hat' : PAD_VOICES[part]
+/** The pad that lights when a voice sounds, for the ones the kit has: the clap has none. */
+export const padFor = (voice: DrumVoice): DrumPart | undefined =>
+  voice === 'open-hat' ? 'hat' : (Object.keys(PAD_VOICES) as DrumPart[]).find(part => PAD_VOICES[part] === voice)
 
-/** The drum pad a stage-local point is in: within its radius, just above or into its face. */
-export function padAt(local: Vec3, slack = 0.03): DrumVoice | undefined {
-  const [sx, , sz] = STATIONS.drums
-  for (const voice of DRUM_VOICES) {
-    const pad = DRUM_PADS[voice]
-    const dx = local[0] - (sx + pad.at[0]), dz = local[2] - (sz + pad.at[1])
-    if (Math.hypot(dx, dz) > pad.radius + slack) continue
-    if (local[1] < pad.height - 0.1 || local[1] > pad.height + 0.05) continue
-    return voice
-  }
-  return undefined
-}
-
-/** Two octaves and a top note: 15 white keys plus the top C, 10 black keys. */
+/** The synth's keybed, two octaves and a top note: 15 white keys plus the top C, 10 black keys. */
 export const KEYBED = { whiteWidth: 0.056, whiteDepth: 0.16, height: 0.96, blackDepth: 0.1, blackWidth: 0.032, keys: 25 }
 const WHITE_STEPS = [0, 2, 4, 5, 7, 9, 11]
 export const isBlack = (semitone: number) => !WHITE_STEPS.includes(((semitone % 12) + 12) % 12)
@@ -97,12 +83,4 @@ export function keyAt(x: number, z: number): number | undefined {
   }
   const index = keys.findIndex(k => !k.black && Math.abs(x - k.x) <= KEYBED.whiteWidth / 2)
   return index >= 0 ? index : undefined
-}
-
-/** The ukulele's strum zone, relative to its station: a box a swipe passes through. */
-export const UKE_STRUM = { at: [0, 1.2, 0] as Vec3, size: [0.34, 0.3, 0.2] as Vec3 }
-export function inStrumZone(local: Vec3): boolean {
-  const [sx, , sz] = STATIONS.uke
-  const [ax, ay, az] = UKE_STRUM.at, [w, h, d] = UKE_STRUM.size
-  return Math.abs(local[0] - sx - ax) <= w / 2 && Math.abs(local[1] - ay) <= h / 2 && Math.abs(local[2] - sz - az) <= d / 2
 }

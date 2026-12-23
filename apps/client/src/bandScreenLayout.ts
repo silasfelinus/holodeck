@@ -76,7 +76,7 @@ function row(ids: readonly string[], labels: readonly string[], x: number, y: nu
 }
 
 /** Where the drum grid, the chord lane and the previews put a step: shared by the layout and the playhead. */
-const GRID = { x: 150, y: 240, cellH: 42, rowGap: 4, right: 1250 }
+const GRID = { x: 150, y: 240, cellH: 36, rowGap: 4, right: 1250 }
 function gridCell(stepsInBar: number) { return (GRID.right - GRID.x) / stepsInBar }
 const LANE = { x: 40, y: 440, w: 1200, h: 110 }
 const ROLL = { x: 40, y: 360, w: 1200, h: 260 }
@@ -211,16 +211,16 @@ export function screenLayout(view: ScreenView): ScreenLayout {
       } else {
         texts.push({ text: 'Each sound: tune, length and level, on top of the kit.', x: 30, y: CONTENT_Y + 140, size: 20, color: 'muted' })
         DRUM_VOICES.forEach((voice, r) => {
-          const y = CONTENT_Y + 160 + r * 50
+          const y = CONTENT_Y + 158 + r * 41
           const t = part.tweaks[voice]
-          texts.push({ text: DRUM_LABELS[voice], x: 30, y: y + 21, size: 22, color: 'bright' })
+          texts.push({ text: DRUM_LABELS[voice], x: 30, y: y + 18, size: 22, color: 'bright' })
           ;([['tune', 'Tune', t.tune], ['decay', 'Length', t.decay], ['level', 'Level', t.level]] as const).forEach(([key, label, value], k) => {
             const x = 220 + k * 340
-            buttons.push({ id: 'tweak:' + part.id + ':' + voice + ':' + key + ':-', label: '−', x, y, w: 56, h: 42 })
-            texts.push({ text: label + ' ' + pct(value), x: x + 130, y: y + 21, size: 20, align: 'center' })
-            buttons.push({ id: 'tweak:' + part.id + ':' + voice + ':' + key + ':+', label: '+', x: x + 204, y, w: 56, h: 42 })
+            buttons.push({ id: 'tweak:' + part.id + ':' + voice + ':' + key + ':-', label: '−', x, y, w: 56, h: 36 })
+            texts.push({ text: label + ' ' + pct(value), x: x + 130, y: y + 18, size: 20, align: 'center' })
+            buttons.push({ id: 'tweak:' + part.id + ':' + voice + ':' + key + ':+', label: '+', x: x + 204, y, w: 56, h: 36 })
           })
-          buttons.push({ id: 'audition:' + part.id + ':' + voice, label: 'Hear', x: 1170, y, w: 76, h: 42 })
+          buttons.push({ id: 'audition:' + part.id + ':' + voice, label: 'Hear', x: 1170, y, w: 76, h: 36 })
         })
       }
     }

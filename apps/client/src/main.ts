@@ -90,6 +90,7 @@ import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
 import type { BandTip } from './bandRoom'
+import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
 import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
@@ -1799,6 +1800,29 @@ export async function start(onFirstFrame: () => void) {
       }
       // Controller tips strike drum pads, touch keys and swipe the ukulele; a lead instrument in hand takes the right stick.
       let bandTeleportParked = false
+      // The Band Stage's real-kit instruments (bandRig.ts): lining up moves the
+      // player so the drawn ones lie over the real ones. The tracking space of
+      // that moment is kept, so walking off and coming back is one press.
+      const camera = xr.baseExperience.camera
+      let bandSpot: { station: string; space?: XRReferenceSpace; settle: number } | null = null
+      bandRoom.player = {
+        move: (station, turn, about, step) => {
+          const c = Math.cos(turn), s = Math.sin(turn), dx = camera.position.x - about[0], dz = camera.position.z - about[2]
+          camera.position.x = about[0] + dx * c + dz * s + step[0]
+          camera.position.z = about[2] - dx * s + dz * c + step[2]
+          camera.rotationQuaternion = Quaternion.RotationAxis(Vector3.Up(), turn).multiply(camera.rotationQuaternion)
+          bandSpot = { station, settle: 3 }
+          canvas.dataset.bandSpot = station
+        },
+        canReturn: station => bandSpot?.station === station && !!bandSpot.space && bandSpot.space !== manager.referenceSpace,
+        comeBack: () => { if (bandSpot?.space) manager.referenceSpace = bandSpot.space },
+      }
+      const bandRecentred = () => { if (!bandSpot) return; bandSpot = null; canvas.dataset.bandSpot = 'none'; bandRoom.recentred() }
+      // The headset hands over its tracking space a moment after the session starts.
+      let tracking: XRReferenceSpace | undefined
+      const trackedHands = new TrackedHands(scene)
+      let bandKickHeld = false
+      let bandAway = false
       let bandPutDownHeld = false
       const bandFrame = manager.onXRFrameObservable.add(() => {
         const inStage = immersive && zone === 'band-stage' && session.visibilityState === 'visible'
@@ -1809,8 +1833,17 @@ export async function start(onFirstFrame: () => void) {
             if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
             tips.push({ side, position: controller.pointer.absolutePosition, rotation: controller.pointer.absoluteRotationQuaternion })
           }
-          bandRoom.touch(tips)
+          bandRoom.touch(tips, trackedHands.fingers)
         }
+        trackedHands.update(session.visibilityState === 'visible' ? manager.currentFrame : null, session.inputSources, manager.referenceSpace, inStage)
+        if (tracking !== manager.baseReferenceSpace) {
+          tracking?.removeEventListener?.('reset', bandRecentred)
+          tracking = manager.baseReferenceSpace
+          tracking?.addEventListener?.('reset', bandRecentred)
+        }
+        if (bandSpot && bandSpot.settle > 0 && --bandSpot.settle === 0) bandSpot.space = manager.referenceSpace
+        const away = !!bandSpot?.space && bandSpot.space !== manager.referenceSpace
+        if (away !== bandAway) { bandAway = away; bandRoom.placed() }
         const lead = inStage && bandRoom.leadActive
         // The held sax or accordion rides on the right controller.
         const rightController = xr.input.controllers.find(input => input.inputSource.handedness === 'right' && input.inputSource.targetRayMode === 'tracked-pointer')
@@ -1823,10 +1856,13 @@ export async function start(onFirstFrame: () => void) {
             else features.attachFeature(WebXRFeatureName.TELEPORTATION)
           } catch { /* teleport keeps its last state */ }
         }
-        if (!lead) { bandPutDownHeld = false; return }
         const right = Array.from(session.inputSources).find(input => input.handedness === 'right' && input.targetRayMode === 'tracked-pointer')
         const pad = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad : undefined
         const a = pad?.buttons[4]?.pressed === true
+        // A is the kick drum, which no hand can reach, until an instrument in hand needs it.
+        if (inStage && !lead && a && !bandKickHeld && !desktopScreen.showing) bandRoom.kick()
+        bandKickHeld = a
+        if (!lead) { bandPutDownHeld = a; return }
         bandRoom.leadInput({ x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0, trigger: pad?.buttons[0]?.value ?? 0, putDown: a && !bandPutDownHeld })
         bandPutDownHeld = a
       })
@@ -1855,6 +1891,11 @@ export async function start(onFirstFrame: () => void) {
         bandRoom.release('left'); bandRoom.release('right')
         bandRoom.leadInput({ x: 0, y: 0, trigger: 0, putDown: true })
         bandHaptic = () => {}
+        tracking?.removeEventListener?.('reset', bandRecentred)
+        bandRoom.player = { move: () => {}, canReturn: () => false, comeBack: () => {} }
+        bandRoom.placed()
+        delete canvas.dataset.bandSpot
+        trackedHands.dispose()
         steam.releaseKeys()
         desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)
@@ -1946,6 +1987,8 @@ export async function start(onFirstFrame: () => void) {
             'immersive-vr',
             'local-floor',
             xr.renderTarget,
+            // The player's own hands are drawn once the controllers are put down (trackedHands.ts); without them nothing changes.
+            { optionalFeatures: ['hand-tracking'] },
           )
         }
       } catch {

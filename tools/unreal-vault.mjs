@@ -321,6 +321,11 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
     if (['failed', 'gave-up'].includes(record.status) && /^ENOENT\b.*lstat/.test(record.reason ?? '') &&
         String(record.reason).includes(privateRoot)) { record.status = 'pending'; record.attempts = 0 }
     if (['failed', 'gave-up'].includes(record.status) && /scratch budget exceeded/i.test(record.reason ?? '')) { record.status = 'pending'; record.attempts = 0 }
+    // Once only: attempts spent before one bad model stopped blocking its batch.
+    if (['failed', 'gave-up'].includes(record.status) && !record.partialRetry &&
+        record.reason === 'Incomplete window; retain receipts and retry this offset') {
+      record.status = 'pending'; record.attempts = 0; record.partialRetry = true
+    }
     if (record.status === 'done' || record.status === 'gave-up') continue
     // Only canonical Fab packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
@@ -367,6 +372,8 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
           { offset: record.nextOffset, limit: 25, maxWindows: 8, reclaim: true })
         record.delivered = (record.delivered ?? 0) + result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
+        const skipped = result.windows.flatMap(w => w.skipped ?? [])
+        if (skipped.length) record.skipped = [...(record.skipped ?? []), ...skipped]
         // A stopped group may already have committed earlier windows. Persist
         // their cursor and evidence before reporting the failure.
         record.nextOffset = result.nextOffset
@@ -378,7 +385,8 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         if (again) { stop = 'gpu-busy: ' + again; break }
       }
       record.status = record.nextOffset === null ? 'done' : 'pending'
-      progress(pack.pack + ': ' + record.status + ', ' + record.delivered + ' models delivered')
+      progress(pack.pack + ': ' + record.status + ', ' + record.delivered + ' models delivered' +
+        (record.skipped?.length ? ', ' + record.skipped.length + ' skipped' : ''))
     } catch (error) {
       record.reason = String(error.message).slice(0, 500)
       if (/scratch budget exceeded|Not enough space/i.test(record.reason)) { record.attempts--; record.status = 'pending'; stop = 'scratch-budget: ' + record.reason; save(); continue }
@@ -484,8 +492,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.log(JSON.stringify(counts, null, 2))
       console.table(packs.filter(r => r.inventory).map(r => ({ status: r.status, pack: r.pack.slice(0, 50),
-        exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0,
+        exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0, skipped: r.skipped?.length ?? 0,
         reason: r.status === 'failed' || r.status === 'gave-up' ? String(r.reason ?? '').slice(0, 160) : '' })))
+      const skipped = packs.flatMap(r => (r.skipped ?? []).map(s => ({ pack: r.pack.slice(0, 40),
+        model: s.objectPath.split('.').pop().slice(0, 50), error: s.error.slice(0, 100) })))
+      if (skipped.length) console.table(skipped.slice(0, 60))
       console.table([...reasons].sort((a, b) => b[1].objects - a[1].objects).slice(0, 40)
         .map(([reason, n]) => ({ objects: n.objects, packs: n.packs, reason })))
       process.exit(0)

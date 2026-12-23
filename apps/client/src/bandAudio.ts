@@ -121,7 +121,7 @@ export class BandAudio {
     if (sound.noise > 0) {
       const source = this.noiseSource(at, sound.decay * 1.2)
       const filter = c.createBiquadFilter()
-      if (voice === 'hat' || voice === 'open-hat' || voice === 'crash') { filter.type = 'highpass'; filter.frequency.value = sound.pitch * (0.6 + 0.3 * sound.tone) }
+      if (voice === 'hat' || voice === 'open-hat' || voice === 'crash' || voice === 'ride') { filter.type = 'highpass'; filter.frequency.value = sound.pitch * (0.6 + 0.3 * sound.tone) }
       else { filter.type = 'bandpass'; filter.frequency.value = sound.pitch * (voice === 'snare' ? 8 : 1.4) * (0.5 + sound.tone); filter.Q.value = 0.8 }
       const gain = c.createGain()
       gain.gain.setValueAtTime(SILENT, at)

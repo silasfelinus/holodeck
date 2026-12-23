@@ -176,7 +176,8 @@ export function attachControllerHands(
       const source = controller.inputSource
       if (
         source.targetRayMode !== 'tracked-pointer' ||
-        !source.gripSpace || !controller.grip ||
+        // A tracked hand is drawn as itself (trackedHands.ts).
+        source.hand || !source.gripSpace || !controller.grip ||
         (source.handedness !== 'left' && source.handedness !== 'right')
       ) {
         remove(controller)
