@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { inspectFile } from './inspect-glb.mjs'
@@ -79,16 +79,19 @@ export function buildComparison(manifest) {
     cloudExecution: 'disabled; comparison accepts offline exports only' }
 }
 
-export async function recordComparison(manifest, key, observation, inputPath, rawPath, runtimePath) {
+export async function recordComparison(manifest, key, observation, inputPath, rawPath, runtimePath, masterPath) {
   const run = buildComparison(manifest).runs.find(row => row.requestKey === key)
   check(run, 'Unknown run')
+  const inputInfo = await stat(inputPath)
+  check(inputInfo.isFile() && inputInfo.size > 0 && inputInfo.size <= 32 * 1024 * 1024, 'Reference size outside limits')
   const input = await readFile(inputPath)
   check(input.length > 0 && input.length <= 32 * 1024 * 1024, 'Reference size outside limits')
   const inputSha256 = createHash('sha256').update(input).digest('hex')
   check(inputSha256 === run.expectedInputSha256, 'Reference bytes mismatch')
   const receipt = { ...observation, requestKey: key, inputSha256,
     raw: rawPath ? inspectFile(rawPath, { sourceBundle: true }) : null,
-    runtime: runtimePath ? inspectFile(runtimePath) : null }
+    runtime: runtimePath ? inspectFile(runtimePath) : null,
+    master: masterPath ? inspectFile(masterPath) : null }
   validateReceipt(run, receipt, manifest)
   return receipt
 }
@@ -107,7 +110,7 @@ function validateReceipt(run, r, manifest) {
   check(cents(r.chargedCents) && (run.provider !== 'local' || r.chargedCents === 0), 'Invalid provider charge')
   if (run.provider !== 'local') check(str(r.billingReference), 'Missing cloud billing evidence')
   if (r.status === 'failed') {
-    check(str(r.failure) && r.raw === null && r.runtime === null && r.scores === null &&
+    check(str(r.failure) && r.raw === null && r.runtime === null && !r.master && r.scores === null &&
       r.catalog === null, 'Failed run must not claim a deliverable')
     return false
   }
@@ -115,14 +118,14 @@ function validateReceipt(run, r, manifest) {
     return obj(v) && digest(v.sha256) && id(v.bytes) && id(v.estimatedDefinitionTriangles) &&
       Number.isSafeInteger(v.embeddedImages) && v.embeddedImages >= 0
   }
-  check(inspection(r.raw) && (r.runtime === null || inspection(r.runtime)), 'Missing inspected GLB')
+  check(inspection(r.raw) && (r.runtime === null || inspection(r.runtime)) && (!r.master || inspection(r.master)), 'Missing inspected GLB')
   check(r.scores === null || (keys(r.scores, SCORES) && SCORES.every(k =>
     Number.isInteger(r.scores[k]) && r.scores[k] >= 1 && r.scores[k] <= 5)), 'Invalid visual scores')
   check(r.scores === null || str(r.reviewer), 'Reviewer required for scores')
   check(r.maxTexturePixels === null || id(r.maxTexturePixels), 'Texture dimensions must be measured or null')
   check(r.catalog === null || (run.provider === 'local' && r.catalog.jobId === r.jobId &&
     digest(r.catalog.deliveryReceiptSha256) && ['private-delivery', 'approved'].includes(r.catalog.state) &&
-    (r.catalog.sha256 === r.raw.sha256 || r.catalog.sha256 === r.runtime?.sha256)), 'Catalog evidence mismatch')
+    (r.catalog.sha256 === r.raw.sha256 || r.catalog.sha256 === r.runtime?.sha256 || r.catalog.sha256 === r.master?.sha256)), 'Catalog evidence mismatch')
   const triangles = run.budget === 'prop' ? 10000 : 30000
   return Boolean(r.runtime && r.runtime.estimatedDefinitionTriangles <= triangles &&
     r.runtime.bytes <= 5 * 1024 * 1024 && r.runtime.embeddedImages > 0 &&

@@ -81,7 +81,7 @@ node tools/mesh-comparison.mjs plan MANIFEST.json
 node tools/mesh-comparison.mjs report MANIFEST.json RECEIPTS.json
 node tools/mesh-comparison.mjs submit-next MANIFEST.json RECEIPTS.json
 node tools/mesh-comparison.mjs status MANIFEST.json REQUEST_KEY JOB_ID
-node tools/mesh-comparison.mjs record MANIFEST.json REQUEST_KEY OBSERVATION.json INPUT.png RAW.glb RUNTIME.glb
+node tools/mesh-comparison.mjs record MANIFEST.json REQUEST_KEY OBSERVATION.json INPUT.png RAW.glb RUNTIME.glb MASTER.glb
 ```
 
 Start with receipts JSON `[]`. Explicit submit-next uses existing
@@ -94,7 +94,7 @@ the exact staged reference digest from the relay, checkpoint digest, actual
 model version, settings, UTC timestamp, host conditions and measured timings.
 Unknown measurements must be null. The failed case omits the GLB paths;
 observe its failure, not a synthetic output. Keep all observations outside
-Git. For the successful case raw and runtime GLB files are inspected and
+Git. For the successful case raw and runtime GLB files (and optional delivered master, if separate) are inspected and
 hashed locally; append one recorded receipt to the array. Record desktop
 and real Quest evidence separately; virtual XR is not a headset measurement.
 
