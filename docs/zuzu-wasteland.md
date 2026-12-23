@@ -12,7 +12,7 @@ tear stands in it now, with two broken coils beside it and somebody else's deser
 running out over the floor. Walk in, and you walk out at the south end of Dustwater
 Crossing, still walking: the world is turned round you, not you (`rift.ts`,
 `carryTurned` in `main.ts`). The way back is the same tear from the other side. Through
-it each place is seen all the way round, by the way you look.
+it each place is seen by the way you look, so walking past shows more of it.
 
 On the ring of signs and the deck it is **Zuzu's Wasteland**. `?start=wasteland` in the
 page's address begins there. In the Holodeck's metres it lies far to the south

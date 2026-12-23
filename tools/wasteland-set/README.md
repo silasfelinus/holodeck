@@ -17,7 +17,7 @@ venv/bin/python tools/wasteland-set/manifest.py $SET
 `$SET` then holds `waste-town.glb` (a mesh for each piece of ground, `folk-<id>` for
 whoever stands about, `foe-<id>-<piece>` for whoever comes up out of Boot Hill),
 `waste-light.webp` (the light on the sand), `waste-tiles.webp`, and two pictures of
-what is seen through the tear, all the way round from its middle: `view-waste.webp`
+what is seen through the tear from its middle, half the way round and 135° up and down: `view-waste.webp`
 and `view-lab.webp`. Those two are drawn from the finished set with the client's own
 shaders; keep the old ones when only small things have moved. All of it is generated
 and belongs to Kind Robots, so none of it is kept here; the headset checks each file

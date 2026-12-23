@@ -19,7 +19,7 @@ export class WasteRift {
   constructor(private readonly scene: Scene, name: 'lab' | 'waste', private readonly tear: Tear, other: Tear, parent: TransformNode, mesh: (cast: Cast, name: string) => Mesh) {
     this.root = new TransformNode('rift-' + name, scene)
     this.root.parent = parent; this.root.position.set(...tear.at)
-    this.material = wasteRift(scene, name, name === 'lab' ? 1 : 0, other.yaw - tear.yaw - Math.PI)
+    this.material = wasteRift(scene, name, name === 'lab' ? 1 : 0, other.yaw - tear.yaw - Math.PI, other.yaw)
     this.material.backFaceCulling = false
     // Each eye looks through it from where it is, or the far place would be only a picture on a card.
     this.material.onBindObservable.add(() => { const eye = scene.activeCamera?.globalPosition; if (eye) this.material.getEffect()?.setVector3('eye', eye) })
@@ -32,7 +32,7 @@ export class WasteRift {
   look(picture: ImageBitmap | null) {
     if (!picture || this.view) return
     const view = this.view = new DynamicTexture(this.card.name + '-view', { width: picture.width, height: picture.height }, this.scene, false)
-    view.getContext().drawImage(picture, 0, 0); view.update(true); view.wrapU = Texture.WRAP_ADDRESSMODE; view.wrapV = Texture.CLAMP_ADDRESSMODE
+    view.getContext().drawImage(picture, 0, 0); view.update(true); view.wrapU = view.wrapV = Texture.CLAMP_ADDRESSMODE
     this.material.setTexture('farSide', view); this.material.setFloat('seen', 1)
   }
   update(dt: number) {

@@ -183,15 +183,17 @@ void main() {
 
 /**
  * The tear itself: a hole with ragged, burning edges, and beyond it another place. What
- * is seen there is that place all the way round, drawn once into a picture and looked
- * up by the way somebody looks, so that walking past it shows more of it. `turn` is
- * how far the other place lies turned; `seen` whether the picture has come.
+ * is seen there is that place, drawn once into a picture and looked up by the way
+ * somebody looks, so that walking past it shows more of it. The picture has half of
+ * all the way round, and three quarters of all the way up: nobody looks back through a
+ * hole. `ahead` is which way its middle looks, `turn` how far the other place lies
+ * turned; `seen` whether the picture has come.
  */
 export const RIFT_VERTEX = /* glsl */ `
 precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying vec3 vAt;
 void main() { vUV = uv * 2.0 - 1.0; vec4 at = world * vec4(position, 1.0); vAt = at.xyz; gl_Position = viewProjection * at; }`
 export const RIFT_FRAGMENT = /* glsl */ `
-precision highp float; varying vec2 vUV; varying vec3 vAt; uniform vec3 eye; uniform float now; uniform float turn; uniform float side; uniform float seen; uniform sampler2D farSide;
+precision highp float; varying vec2 vUV; varying vec3 vAt; uniform vec3 eye; uniform float now; uniform float turn; uniform float side; uniform float seen; uniform float ahead; uniform sampler2D farSide;
 ${EVENING_GLSL}
 void main() {
   vec2 p = vUV * 1.32; float a = atan(p.y, p.x), r = length(p);
@@ -205,7 +207,7 @@ void main() {
   // Near the edge the other place is pulled about like cloth.
   way.xz += vec2(-p.y, p.x) * bend * 0.35 * sin(now * 2.2 + a * 3.0); way.y += bend * 0.20 * sin(now * 3.1 + a * 5.0); way = normalize(way);
   float s = sin(turn), c = cos(turn); vec3 d = vec3(c * way.x + s * way.z, way.y, -s * way.x + c * way.z), beyond;
-  if (seen > 0.5) beyond = texture2D(farSide, vec2(atan(d.x, d.z) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5)).rgb;
+  if (seen > 0.5) { float k = sin(ahead), l = cos(ahead); beyond = texture2D(farSide, vec2(atan(l * d.x - k * d.z, k * d.x + l * d.z) / 3.14159265 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 2.35619449 + 0.5)).rgb; }
   else if (side > 0.5) beyond = d.y > 0.0 ? skyAt(d) : mix(hazeAt(d), vec3(0.50, 0.24, 0.14), smoothstep(0.0, -0.16, d.y));
   else beyond = mix(vec3(0.34, 0.50, 0.10), mix(vec3(0.62, 0.20, 0.52), vec3(0.16, 0.08, 0.26), smoothstep(0.0, 0.5, d.y)), smoothstep(-0.12, 0.10, d.y));
   beyond = mix(beyond, INK, smoothstep(0.93, 0.97, fract(in_ * 9.0 - now * 0.35)) * bend * 0.8);
