@@ -26,7 +26,18 @@ export function plexStandIn({ films = [], shows = [], episodes = [], collections
   /** As if watched on the television. */
   const watchElsewhere = (key, seconds, at = now()) => { state.places.set(String(key), seconds); state.at.set(String(key), at) }
 
+  /** The next answer for this path is made now and handed over only on release. */
+  const held = new Map()
+  const hold = path => { let release; held.set(path, new Promise(resolve => { release = resolve })); return { release } }
+
   const request = async (address, init = {}) => {
+    const path = new URL(address).pathname, wait = held.get(path)
+    held.delete(path)
+    const response = await respond(address, init)
+    await wait
+    return response
+  }
+  const respond = async (address, init = {}) => {
     const url = new URL(address), headers = init.headers ?? {}, method = init.method ?? 'GET', token = headers['X-Plex-Token']
     if (Object.values(TOKENS).some(secret => address.includes(secret))) throw Error('A sign-in was put into an address')
     if (!headers['X-Plex-Client-Identifier'] && url.pathname !== '/identity') throw Error('No device named')
@@ -82,5 +93,5 @@ export function plexStandIn({ films = [], shows = [], episodes = [], collections
     if (path === '/photo/:/transcode') return new Response(picture, { headers: { 'Content-Type': 'image/jpeg' } })
     return new Response('', { status: 404 })
   }
-  return { request, state, watchElsewhere, source: { url: HOUSE, client: 'holodeck-stand-in', accounts: [{ user: 1, ...TOKENS }] } }
+  return { request, hold, state, watchElsewhere, source: { url: HOUSE, client: 'holodeck-stand-in', accounts: [{ user: 1, ...TOKENS }] } }
 }
