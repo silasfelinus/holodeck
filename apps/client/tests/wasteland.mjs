@@ -11,14 +11,15 @@ import { click, tile, until } from './city-town.mjs'
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
 const at = async page => (await world(page, 'wastelandAt')).split(',').map(Number)
+const LOOK = Math.atan2(0.95, 20)
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
 
-/** From anywhere in the city: by the deck to the laboratory, with the far side made. */
+/** From the middle of the city, where the eyes are a little up: by the deck to the laboratory, with the far side made. */
 async function toTheTear(page) {
   await page.locator('#world').focus()
   await page.keyboard.press('p'); await page.waitForTimeout(400)
-  await tile(page, 389, 198); await page.waitForTimeout(400)
-  await tile(page, 838, 494)
+  await tile(page, 389, 198, LOOK); await page.waitForTimeout(400)
+  await tile(page, 838, 494, LOOK)
   await until(page, 'the laboratory', () => document.querySelector('#world').dataset.superfamousPlace === 'zuzu-wasteland')
   await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built')
   await page.waitForTimeout(500)
@@ -32,6 +33,8 @@ async function byThePost(page, id) {
   await click(page, [board[0] + 0.3 - x, board[1] - y, board[2] - z])
 }
 export async function walkTheWasteland(page, shots) {
+  // The page's open drawers lie over the lower part of the picture, where the deck has its last row.
+  const open = await page.evaluate(() => { const list = [...document.querySelectorAll('details[data-drawer]')].filter(d => d.open); for (const drawer of list) drawer.open = false; return list.map(d => d.id) })
   await toTheTear(page)
   await page.waitForTimeout(800)
   if (shots) await page.screenshot({ path: shots + '/holodeck-wasteland-tear.png' })
@@ -70,6 +73,7 @@ export async function walkTheWasteland(page, shots) {
   await until(page, 'getting up', () => Number(document.querySelector('#world').dataset.wastelandAt.split(',')[1]) > 1.5)
   if (shots) { await page.waitForTimeout(4500); await page.screenshot({ path: shots + '/holodeck-wasteland-boot-hill.png' }) }
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
+  await page.evaluate(open => { for (const id of open) document.getElementById(id).open = true }, open)
   console.log('PASS the accident in the laboratory: in, out and in again on foot, by the signpost to a game, a round in the alley and a shot on Boot Hill')
 }
 

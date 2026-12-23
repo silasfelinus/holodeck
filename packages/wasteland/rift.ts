@@ -11,7 +11,7 @@ export type Tear = { at: Vec3; yaw: number; half: readonly [number, number] }
 export const LAB_RIFT: Tear = { at: [133.4, 1.85, -3.5], yaw: -Math.PI / 2, half: [1.7, 1.85] }
 export const TOWN_RIFT: Tear = RIFT
 /** Where a sign in the city puts down whoever wants to go: a few steps short of it, looking in. */
-export const LAB_SPOT = { feet: [127.6, 0, -3.5] as Vec3, look: [133.4, 1.8, -3.5] as Vec3 }
+export const LAB_SPOT = { feet: [127.6, 0, -3.5] as Vec3, look: [133.4, 1.65, -3.5] as Vec3 }
 
 export type Step = { to: Vec3; /** How far the world turns round them, from above, clockwise. */ turn: number }
 /** Whether the way from `was` to `now`, both at eye height, went into `from`; and where in front of `to` it comes out. */
