@@ -113,6 +113,31 @@ private paths or secrets. The recorder verifies inputs and GLB structure,
 not the truth of operator-entered ratings, billing or telemetry.
 Use local zero billed API cost; track electricity and labor separately.
 
+## One command on the render PC
+
+`tools/mesh-comparison-run.mjs` does the local half from start to finish. It needs
+the unzipped archive, Kind Robots' token in the window (`KR_API_TOKEN`), and the
+mesh settings that kr-relay already has; it reads those few by name from pm2.
+
+```powershell
+node tools/mesh-comparison-run.mjs --archive FOLDER --out FOLDER --check
+node tools/mesh-comparison-run.mjs --archive FOLDER --out FOLDER --rights-cleared
+```
+
+`--check` looks at everything and uploads or queues nothing. `--rights-cleared` is
+the operator's own statement that the ten pictures may be used; the tool never
+assumes it. The run registers each picture privately once, then submits one job,
+waits for it, and records it before sending the next, at priority 0 so other art
+goes first. Stop it at any time: the same command carries on, with the same
+request keys, so nothing is queued twice.
+
+What it measures: ComfyUI's own start and end for the prompt (load, sampling,
+decode and export together, as `inferenceMs`), whole-card peak memory and energy
+from nvidia-smi, SHA-256 of the actual model file, picture and outputs, and the
+relay's Blender pass from the raw model straight to 10k or 30k triangles. System
+memory, texture time and separate export time stay null. Raw models stay in the
+relay's staging folder; `OUT/evidence` holds the smaller copies and receipts.
+
 ## Meshy Premium month / optional fal exports
 
 There are deliberately no cloud credentials, outbound upload or paid API calls
