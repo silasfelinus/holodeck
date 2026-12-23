@@ -31,7 +31,7 @@ void main() {
 export const WALL_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
 varying vec3 vPaint; varying vec3 vLight; varying vec2 vOn; varying vec2 vRim; varying float vLook; varying float vSeed; varying float vDeep; varying float vUp; varying vec3 vAt;
-uniform sampler2DArray tiles; uniform float warmth; uniform vec4 broken[6]; uniform vec3 eye; uniform float now;
+uniform sampler2DArray tiles; uniform float drawn; uniform float warmth; uniform vec4 broken[6]; uniform vec3 eye; uniform float now;
 ${HAZE_GLSL}${LIGHT_GLSL}
 /** Metres that one tile covers, by look. */
 vec2 spanOf(float look) {
@@ -66,7 +66,10 @@ void main() {
   vec2 span = spanOf(look), on = vOn / span;
   bool goo = abs(look - 9.0) < 0.5, windows = look > 0.5 && look < 3.5;
   if (goo) on.y += now * 0.05;
-  vec3 tile = texture(tiles, vec3(on + (windows ? vec2(0.0) : vec2(seed * 0.37, seed * 0.61)), look)).rgb;
+  // Far off a drawing is only a grey, and before the drawn sheet comes there is none: neither is looked up.
+  vec2 ox = dFdx(vOn), oy = dFdy(vOn);
+  vec3 tile = vec3(0.86, 0.0, 0.5);
+  if (windows || goo || (drawn > 0.5 && vDeep < 130.0)) tile = textureGrad(tiles, vec3(on + (windows ? vec2(0.0) : vec2(seed * 0.37, seed * 0.61)), look), ox / span, oy / span).rgb;
   // Superfamous is scrubbed twice a day: hardly a speck, and white stays white.
   float clean = smoothstep(90.0, 100.0, vUp);
   if (!windows) tile.r = mix(tile.r, 1.0, clean * 0.92);
@@ -103,9 +106,9 @@ void main() {
   } else c = mix(c, vec3(0.44, 0.62, 0.06) * (0.16 + 0.85 * value) * (0.5 + 0.6 * tile.r), tile.g * (1.0 - clean) * 0.75 * smoothstep(9.0, 0.5, vUp));
 
   // What fourteen metres of any big wall have been through: soot, and slime from every ledge. Floors and roofs only have the soot.
-  if (vRim.y > 3.0 && vRim.x > 3.0 && !goo && clean < 0.5) {
+  if (drawn > 0.5 && vRim.y > 3.0 && vRim.x > 3.0 && !goo && clean < 0.5 && vDeep < 200.0) {
     vec3 up = cross(dFdx(vAt), dFdy(vAt)); float upright = step(abs(up.y), 0.7 * length(up));
-    vec3 grime = texture(tiles, vec3(vOn / 14.0 + seed * vec2(0.317, 0.0), 4.0)).rgb;
+    vec3 grime = textureGrad(tiles, vec3(vOn / 14.0 + seed * vec2(0.317, 0.0), 4.0), ox / 14.0, oy / 14.0).rgb;
     c *= 1.0 - 0.42 * grime.r;
     float slime = upright * smoothstep(0.42, 0.55, grime.g) * step(0.45, roll(vec2(floor(vOn.x / 14.0 + seed * 0.317), seed)));
     vec3 ooze = mix(vec3(0.36, 0.56, 0.04), vec3(0.72, 0.95, 0.12), smoothstep(0.6, 0.95, grime.g)) * (0.45 + 0.75 * value);
@@ -129,7 +132,7 @@ void main() {
 export const GROUND_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
 varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
-uniform sampler2D streets; uniform sampler2D light; uniform sampler2DArray tiles; uniform float now;
+uniform sampler2D streets; uniform sampler2D light; uniform sampler2DArray tiles; uniform float drawn; uniform float now;
 // Whether Blender's light picture is there, how many metres it spans, and what its numbers mean.
 uniform vec3 lit;
 ${HAZE_GLSL}${LIGHT_GLSL}
@@ -145,7 +148,9 @@ void main() {
     on = mix(on, baked, smoothstep(0.5, 0.42, max(abs(at.x - 0.5), abs(at.y - 0.5))));
   }
   float kerb = min(within(vAt.x), within(vAt.y)), step_ = fwidth(kerb) + 1e-4, paving = smoothstep(0.0, step_, kerb);
-  vec3 road = texture(tiles, vec3(vAt / 5.2, 11.0)).rgb, slab = texture(tiles, vec3(vAt.yx / 4.4, 10.0)).rgb, tile = mix(road, slab, paving);
+  vec2 ox = dFdx(vAt), oy = dFdy(vAt);
+  vec3 tile = vec3(0.86, 0.0, 0.5);
+  if (drawn > 0.5 && vDeep < 90.0) tile = paving > 0.5 ? textureGrad(tiles, vec3(vAt.yx / 4.4, 10.0), ox.yx / 4.4, oy.yx / 4.4).rgb : textureGrad(tiles, vec3(vAt / 5.2, 11.0), ox / 5.2, oy / 5.2).rgb;
   vec3 paint = texture2D(streets, vUV).rgb;
   float most = max(on.r, max(on.g, on.b)), bright = 1.0 - exp(-most * 1.5), value = mix(bright, floor(bright * 4.0 + 0.5 + (tile.b - 0.5) * 0.85) / 4.0, 0.55);
   vec3 hue = on / (most + 1e-4); hue = mix(vec3(dot(hue, vec3(0.333))), hue, 0.9);

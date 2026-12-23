@@ -6,7 +6,7 @@
 // (packages/superfamous); this file draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
 import { Buffer, Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
-import type { AbstractMesh, BaseTexture, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
+import type { SubMesh, AbstractMesh, BaseTexture, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
 import { OUCH } from '../../../packages/superfamous/brands.ts'
 import { AIRSHIP, CAFE, CITY, EYE, HEART, HEIGHTS, RAIL, cityPlan, dice, liftAt } from '../../../packages/superfamous/plan.ts'
 import type { CityPlan, Gate, Panel, Part, Power, Vec3 } from '../../../packages/superfamous/plan.ts'
@@ -72,6 +72,9 @@ type Holder = 'left' | 'right' | 'page'
 type Doing = { kind: 'fire' } | { kind: 'stone'; block: Block; from: number } | { kind: 'ice' }
 
 const SPARKS = 420
+/** Nearest first, then the ground, the skyline and the sky: what a wall hides is then never painted. */
+const later = (one: SubMesh) => (one.getMesh().metadata as { after?: number } | null)?.after ?? 0
+const nearFirst = (a: SubMesh, b: SubMesh) => later(a) - later(b)
 const TRAIL: readonly Vec3[] = [[1, 0.85, 0.35], [1, 0.45, 0.75], [0.45, 0.85, 1]]
 type Spark = { at: Vec3; way: Vec3; tone: Vec3; size: number; born: number; life: number; drag: number }
 /** `own` is until when it shows something that no picture may cover. */
@@ -313,12 +316,12 @@ export class SuperfamousCity {
     const sky = MeshBuilder.CreateSphere('city-dusk', { diameter: 900, segments: 12 }, scene)
     const dusk = skyMaterial(scene, DUSK.low)
     dusk.setTexture('dusk', this.sheet('dusk', DUSK.width, DUSK.height, paintDusk, true))
-    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; this.dusk = sky
+    sky.material = dusk; sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; sky.metadata = { after: 9e6 }; this.dusk = sky
     yield
     const ground = this.ground = groundMaterial(scene, GROUND), tiles = plainTiles(scene)
     ground.setTexture('streets', this.sheet('streets', SHEET, SHEET, paintGround))
     this.floor.material = ground
-    this.floor.metadata = { seenFrom: 400 }
+    this.floor.metadata = { seenFrom: 400, after: 5e6 }
     yield
     this.wall = wallMaterial(scene)
     for (const material of [this.wall, ground]) material.setTexture('tiles', tiles)
@@ -1208,17 +1211,19 @@ export class SuperfamousCity {
   // --- a frame -----------------------------------------------------------
   /** Begin making the city before anyone steps in: called while they are near its gate. */
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
-  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean) {
+  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false) {
     if (inside !== this.inside) {
       this.inside = inside
       this.root.setEnabled(inside)
+      this.scene.setRenderingOrder(0, inside ? nearFirst : null)
       this.atOnce()
       this.canvas.dataset.superfamousInside = String(inside)
       this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.acts.quiet(); this.pageDown = false; this.lastEyes = this.stood = this.visited = this.carried = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
       if (inside) { this.pictures.start(); this.immersive = immersive; if (this.built) this.welcome() } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
-    if (!this.built) { const until = performance.now() + 14; do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
+    // A few pieces between one picture and the next; big bites while a card still hides it all.
+    if (!this.built) { const until = performance.now() + (covered ? 250 : 14); do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
     const dt = Math.min(0.1, deltaMs / 1000)
     this.seconds += dt
     const here = this.local(eyes), velocity = this.body.speed
@@ -1370,7 +1375,8 @@ export class SuperfamousCity {
   /** Slime runs, ink follows whoever looks, and above the smog it is a different evening. */
   private runAir(high: number) {
     const now = this.seconds % 3600, eye = this.scene.activeCamera?.globalPosition
-    if (this.set.tiles) { const data = this.set.tiles; this.set.tiles = null; void drawnTiles(this.scene, data).then(tiles => { this.textures.push(tiles); for (const material of [this.wall, this.ground!]) material.setTexture('tiles', tiles); this.canvas.dataset.superfamousTiles = 'drawn' }, () => undefined) }
+    if (eye) for (const mesh of this.still) (mesh.metadata ??= {}).after = mesh.name === 'city-far' ? 4e6 : Vector3.DistanceSquared(mesh.getBoundingInfo().boundingBox.centerWorld, eye)
+    if (this.set.tiles) { const data = this.set.tiles; this.set.tiles = null; void drawnTiles(this.scene, data).then(tiles => { this.textures.push(tiles); for (const material of [this.wall, this.ground!]) { material.setTexture('tiles', tiles); material.setFloat('drawn', 1) } this.canvas.dataset.superfamousTiles = 'drawn' }, () => undefined) }
     this.wall.setFloat('now', now); this.ground!.setFloat('now', now); if (eye) this.wall.setVector3('eye', eye)
     const above = Math.min(1, Math.max(0, (high - HEIGHTS.smog + 4) / 8)), over = high > HEIGHTS.smog + 0.4
     ;(this.dusk!.material as ShaderMaterial).setFloat('above', above)

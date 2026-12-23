@@ -87,8 +87,8 @@ function made(scene: Scene, name: string, vertexSource: string, fragmentSource: 
 }
 /** Haze is measured in the city's own metres, for giants too. */
 export function setGrown(scene: Scene, size: number) { for (const material of scene.materials) if (material instanceof ShaderMaterial && material.name.startsWith('city-')) material.setFloat('grown', size) }
-export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'lights', 'face', 'rim'], ['warmth', 'broken', 'eye', 'now'], ['tiles']); m.setFloat('warmth', 1); m.setFloat('now', 0); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
-export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'lights'], ['span', 'lit', 'now'], ['streets', 'light', 'tiles']); m.setFloat('span', span); m.setFloat('now', 0); return m }
+export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'lights', 'face', 'rim'], ['warmth', 'broken', 'eye', 'now', 'drawn'], ['tiles']); m.setFloat('warmth', 1); m.setFloat('drawn', 0); m.setFloat('now', 0); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
+export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'lights'], ['span', 'lit', 'now', 'drawn'], ['streets', 'light', 'tiles']); m.setFloat('span', span); m.setFloat('drawn', 0); m.setFloat('now', 0); return m }
 /** The top of the smog, for eyes above it. */
 export const smogMaterial = (scene: Scene) => { const m = made(scene, 'smog', SMOG_VERTEX, SMOG_FRAGMENT, ['position'], ['now']); m.setFloat('now', 0); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }

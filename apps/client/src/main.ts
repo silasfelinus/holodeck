@@ -1657,7 +1657,7 @@ export async function start(onFirstFrame: () => void) {
     const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
-    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
+    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
     const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
