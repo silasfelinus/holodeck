@@ -38,6 +38,8 @@ import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../pack
 import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../packages/media-catalog/media-favorites.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
+import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
+import type { SavedRigFile } from '../../packages/band/rig-store.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
@@ -186,6 +188,7 @@ export function createRoomService(options: Options) {
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
+  const bandRigs = new BandRigStore(options.root)
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
   const galleryConfigs = options.media ? new GalleryConfigStore(options.root) : undefined
   const gallerySpeedTests = options.media ? new SpeedResultStore(options.root) : undefined
@@ -816,6 +819,34 @@ export function createRoomService(options: Options) {
           if (error instanceof SongConflict) respond(res, 409, { error: 'conflict' })
           else if (error instanceof SongShelfFull) respond(res, 409, { error: 'full' })
           else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
+    if (url === '/band/rig' && !closing) {
+      // The layout of the account's own instruments on the Band Stage: { action: 'load' } or { action: 'save', saved }.
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const actor = await authenticate(bearerOf(req))
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, { actorId: actor.id, saved: await bandRigs.load(actor.id) })
+        } else {
+          exact(body, ['action', 'saved'])
+          if (body.action !== 'save') fail('invalid', 'Invalid action')
+          let saved: SavedRigFile
+          try { saved = parseSavedRig(body.saved) } catch { fail('invalid', 'Invalid rig') }
+          await bandRigs.save(actor.id, saved!)
+          respond(res, 200, { actorId: actor.id, saved: saved! })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }

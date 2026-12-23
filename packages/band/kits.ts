@@ -3,11 +3,13 @@
 // settings for the client's Web Audio drum voices, so no sample file is
 // shipped, fetched or committed. Each voice can be retuned per song.
 
-export const DRUM_VOICES = ['kick', 'snare', 'hat', 'open-hat', 'clap', 'low-tom', 'high-tom', 'crash'] as const
+export const DRUM_VOICES = ['kick', 'snare', 'hat', 'open-hat', 'clap', 'low-tom', 'high-tom', 'crash', 'mid-tom', 'ride'] as const
 export type DrumVoice = typeof DRUM_VOICES[number]
 export const DRUM_LABELS: Record<DrumVoice, string> = {
-  kick: 'Kick', snare: 'Snare', hat: 'Hi-hat', 'open-hat': 'Open hat', clap: 'Clap', 'low-tom': 'Low tom', 'high-tom': 'High tom', crash: 'Crash',
+  kick: 'Kick', snare: 'Snare', hat: 'Hi-hat', 'open-hat': 'Open hat', clap: 'Clap', 'low-tom': 'Low tom', 'high-tom': 'High tom', crash: 'Crash', 'mid-tom': 'Mid tom', ride: 'Ride',
 }
+/** Added on 2026-12-23 with the real kit's third tom and ride: songs saved before then have no rows for them. New voices go last, because loops keep a voice by its place in the list. */
+export const LATER_VOICES: readonly DrumVoice[] = ['mid-tom', 'ride']
 
 /** Synthesis settings for one drum voice. */
 export type VoiceSound = {
@@ -36,6 +38,8 @@ export const KITS = {
       'low-tom': { pitch: 100, decay: 0.35, noise: 0.15, tone: 0.3, level: 0.75 },
       'high-tom': { pitch: 160, decay: 0.28, noise: 0.15, tone: 0.3, level: 0.7 },
       crash: { pitch: 6000, decay: 1.3, noise: 1, tone: 0.75, level: 0.35 },
+      'mid-tom': { pitch: 128, decay: 0.31, noise: 0.15, tone: 0.3, level: 0.72 },
+      ride: { pitch: 5200, decay: 0.9, noise: 1, tone: 0.6, level: 0.3 },
     }),
   },
   '808': {
@@ -48,6 +52,8 @@ export const KITS = {
       'low-tom': { pitch: 82, decay: 0.5, noise: 0, tone: 0.2, level: 0.7 },
       'high-tom': { pitch: 130, decay: 0.4, noise: 0, tone: 0.2, level: 0.65 },
       crash: { pitch: 7000, decay: 1, noise: 1, tone: 0.8, level: 0.28 },
+      'mid-tom': { pitch: 104, decay: 0.45, noise: 0, tone: 0.2, level: 0.68 },
+      ride: { pitch: 6400, decay: 0.7, noise: 1, tone: 0.65, level: 0.24 },
     }),
   },
   electro: {
@@ -60,6 +66,8 @@ export const KITS = {
       'low-tom': { pitch: 120, decay: 0.2, noise: 0.05, tone: 0.6, level: 0.7 },
       'high-tom': { pitch: 200, decay: 0.16, noise: 0.05, tone: 0.6, level: 0.65 },
       crash: { pitch: 8000, decay: 0.7, noise: 1, tone: 1, level: 0.3 },
+      'mid-tom': { pitch: 155, decay: 0.18, noise: 0.05, tone: 0.6, level: 0.68 },
+      ride: { pitch: 7600, decay: 0.5, noise: 1, tone: 0.8, level: 0.26 },
     }),
   },
   lofi: {
@@ -72,6 +80,8 @@ export const KITS = {
       'low-tom': { pitch: 92, decay: 0.3, noise: 0.2, tone: 0.1, level: 0.65 },
       'high-tom': { pitch: 140, decay: 0.25, noise: 0.2, tone: 0.1, level: 0.6 },
       crash: { pitch: 4500, decay: 1.1, noise: 1, tone: 0.4, level: 0.28 },
+      'mid-tom': { pitch: 114, decay: 0.27, noise: 0.2, tone: 0.1, level: 0.62 },
+      ride: { pitch: 4000, decay: 0.8, noise: 1, tone: 0.35, level: 0.24 },
     }),
   },
   hand: {
@@ -84,6 +94,8 @@ export const KITS = {
       'low-tom': { pitch: 150, decay: 0.22, noise: 0.1, tone: 0.4, level: 0.75 },
       'high-tom': { pitch: 240, decay: 0.16, noise: 0.1, tone: 0.4, level: 0.7 },
       crash: { pitch: 3200, decay: 0.5, noise: 0.95, tone: 0.5, level: 0.3 },
+      'mid-tom': { pitch: 190, decay: 0.19, noise: 0.1, tone: 0.4, level: 0.72 },
+      ride: { pitch: 3600, decay: 0.4, noise: 1, tone: 0.45, level: 0.26 },
     }),
   },
 } as const

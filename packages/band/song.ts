@@ -5,7 +5,7 @@
 // that were played, not recordings.
 import { clampBpm, clampSwing } from './clock.ts'
 import type { Transport } from './clock.ts'
-import { DRUM_PATTERN_IDS, DRUM_VOICES, KIT_IDS, NEUTRAL_TWEAK, TWEAK_LIMITS, patternSteps } from './kits.ts'
+import { DRUM_PATTERN_IDS, DRUM_VOICES, KIT_IDS, LATER_VOICES, NEUTRAL_TWEAK, TWEAK_LIMITS, patternSteps } from './kits.ts'
 import type { DrumPatternId, DrumVoice, KitId, VoiceTweak } from './kits.ts'
 import { PROGRESSION_IDS } from './theory.ts'
 import type { MusicKey, ProgressionId } from './theory.ts'
@@ -170,6 +170,11 @@ function bool(value: unknown, what: string): boolean {
   if (typeof value !== 'boolean') throw new SongError(what)
   return value
 }
+/** A drum table saved before a voice existed gets that voice silent and untouched, so older songs still open. */
+function withLaterVoices(table: unknown, empty: () => unknown): unknown {
+  if (!table || typeof table !== 'object' || Array.isArray(table)) return table
+  return { ...Object.fromEntries(LATER_VOICES.map(voice => [voice, empty()])), ...table }
+}
 const ID = /^(drums|keys|synth|mic|looper|uke|sax|accordion)-\d{1,2}$/
 
 function parseInstrument(value: unknown, stepsInBar: number): Instrument {
@@ -185,8 +190,8 @@ function parseInstrument(value: unknown, stepsInBar: number): Instrument {
   if (base.mode === 'auto' && !AUTO_KINDS.has(kind)) throw new SongError('auto mode')
   switch (kind) {
     case 'drums': {
-      const stepsRow = record(row.steps, DRUM_VOICES, 'drum steps')
-      const tweaksRow = record(row.tweaks, DRUM_VOICES, 'drum tweaks')
+      const stepsRow = record(withLaterVoices(row.steps, () => Array.from({ length: stepsInBar }, () => 0)), DRUM_VOICES, 'drum steps')
+      const tweaksRow = record(withLaterVoices(row.tweaks, () => ({ ...NEUTRAL_TWEAK })), DRUM_VOICES, 'drum tweaks')
       const steps = {} as Record<DrumVoice, number[]>, tweaks = {} as Record<DrumVoice, VoiceTweak>
       for (const voice of DRUM_VOICES) {
         const cells = stepsRow[voice]
