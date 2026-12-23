@@ -31,6 +31,8 @@ import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, roomFor } from '../../../pa
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
+import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
+import { WasteRift } from './wasteRift'
 import { ARRIVAL, AVENUES, PLACES, placeOf, spotOf } from '../../../packages/superfamous/town.ts'
 import type { Avenue, Spot, TownPlace } from '../../../packages/superfamous/town.ts'
 import { RUSH } from '../../../packages/superfamous/rush.ts'
@@ -76,7 +78,7 @@ type Doing = { kind: 'fire' } | { kind: 'stone'; block: Block; from: number } | 
 const SPARKS = 420
 /** Nearest first, then the ground, the skyline and the sky: what a wall hides is then never painted. */
 const later = (one: SubMesh) => (one.getMesh().metadata as { after?: number } | null)?.after ?? 0
-const nearFirst = (a: SubMesh, b: SubMesh) => later(a) - later(b)
+export const nearFirst = (a: SubMesh, b: SubMesh) => later(a) - later(b)
 const TRAIL: readonly Vec3[] = [[1, 0.85, 0.35], [1, 0.45, 0.75], [0.45, 0.85, 1]]
 type Spark = { at: Vec3; way: Vec3; tone: Vec3; size: number; born: number; life: number; drag: number }
 /** `own` is until when it shows something that no picture may cover. */
@@ -384,6 +386,7 @@ export class SuperfamousCity {
     this.makeElements()
     yield
     this.makeSparks()
+    this.rift = new WasteRift(scene, 'lab', LAB_RIFT, TOWN_RIFT, this.root, (cast, name) => { const mesh = this.meshOf(cast, name); mesh.material = this.wall; return mesh })
     for (const mesh of this.still) { mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true }
     this.built = true
     this.canvas.dataset.superfamous = 'built'
@@ -628,6 +631,7 @@ export class SuperfamousCity {
     if (!place) { this.visit(ARRIVAL, 'The middle of everything.'); return }
     if (place.door.kind === 'lift') { this.takeLift('up'); this.canvas.dataset.superfamousPlace = place.id; return }
     this.visit(spotOf(place), `${place.name}. ${place.line}`)
+    if (place.door.kind === 'rift') this.calm()
     this.canvas.dataset.superfamousPlace = place.id
   }
   private local(v: { x: number; y: number; z: number }): Vec3 { const { x, y, z } = this.root.position, s = this.size; return [(v.x - x) * s, (v.y - y) * s, (v.z - z) * s] }
@@ -1220,6 +1224,13 @@ export class SuperfamousCity {
 
   // --- a frame -----------------------------------------------------------
   /** Begin making the city before anyone steps in: called while they are near its gate. */
+  /** The tear in the laboratory, once the city stands. */
+  private rift: WasteRift | null = null
+  private calmUntil = 0
+  /** Somebody comes to the laboratory for the accident and not for a fight, or steps out of it: nobody jumps at them for that. */
+  calm() { this.calmUntil = this.seconds + 2.5 }
+  /** The desert, for whoever looks in. */
+  seeDesert(view: ImageBitmap | null) { this.rift?.look(view) }
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
   update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean, covered = false) {
     if (inside !== this.inside) {
@@ -1259,6 +1270,7 @@ export class SuperfamousCity {
     this.runMoving()
     this.runAir(here[1])
     this.runElements(here, look, dt, slowed)
+    if (Math.hypot(here[0] - LAB_RIFT.at[0], here[2] - LAB_RIFT.at[2]) < 60) this.rift!.update(dt)
     this.acts.update(this.world, slowed, dt, here, [this.facing.x, this.facing.y, this.facing.z], this.pageAim(), this.tall * this.size)
     this.town.update(here, dt, this.away)
     if (!immersive && this.pageAim() && !this.deck.open) this.town.point(this.town.aim(this.aiming, here))
@@ -1301,6 +1313,7 @@ export class SuperfamousCity {
       if (score) this.scored(id, score); else this.say('You left them to it.')
       return
     }
+    if (this.seconds < this.calmUntil) { this.visited = place; return }
     if (!place) { if (this.visited && !placeAt([this.visited], here[0], here[2], 6)) this.visited = null; return }
     if (bout || this.deck.open || this.visited === place) return
     this.startBout(place.id)
@@ -1607,7 +1620,7 @@ export class SuperfamousCity {
   /** Another account, or something else may be shown: the art comes down and is asked for again. */
   artChanged() { this.art?.forget() }
   artRechecked() { this.art?.recheck() }
-  dispose() { this.art?.dispose(); this.town.dispose(); this.acts.dispose(); this.deck.dispose(); this.rush.dispose(); this.audio.dispose(); this.vignette.dispose(); for (const texture of this.textures) texture.dispose(); this.root.dispose(false, true); this.toast.dispose() }
+  dispose() { this.art?.dispose(); this.rift?.dispose(); this.town.dispose(); this.acts.dispose(); this.deck.dispose(); this.rush.dispose(); this.audio.dispose(); this.vignette.dispose(); for (const texture of this.textures) texture.dispose(); this.root.dispose(false, true); this.toast.dispose() }
 }
 
 /** The games on the deck, in the order they are shown. */

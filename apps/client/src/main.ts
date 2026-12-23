@@ -102,6 +102,10 @@ import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../pack
 import type { TownPlace } from '../../../packages/superfamous/town.ts'
 import { CityPictures } from './cityPictures'
 import { CitySet } from './citySet'
+import { Wasteland } from './wasteland'
+import type { WasteHand } from './wasteGuns'
+import { WasteSet } from './wasteSet'
+import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wasteland/rift.ts'
 import { paintTableCard } from './cityArt'
 import { HEIGHTS } from '../../../packages/superfamous/plan.ts'
 import type { BandTip } from './bandRoom'
@@ -444,8 +448,8 @@ export async function start(onFirstFrame: () => void) {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
-  /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was. */
-  const startInCity = new URLSearchParams(location.search).get('start') !== 'hall'
+  /** The city, Slime City, is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was, and `?start=wasteland` on the far side of the accident. */
+  const startAt = new URLSearchParams(location.search).get('start'), startInCity = startAt !== 'hall'
   let resetPending = false
   let resetCount = 0
   function spawn(pose?: Pose) {
@@ -460,7 +464,8 @@ export async function start(onFirstFrame: () => void) {
     camera.movement.resetRotationVelocity()
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
-    if (!pose && startInCity) goCity()
+    if (!pose && startAt === 'wasteland') goWasteland()
+    else if (!pose && startInCity) goCity()
     else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
       camera.setTarget(new Vector3(...HUB_SPAWN.target))
@@ -513,7 +518,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wasteland' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -530,6 +535,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'superfamous') {
       // The city brings its own night.
       scene.clearColor = new Color4(0.14, 0.06, 0.2, 1)
+      ambient.intensity = 0.9
+    } else if (zone === 'wasteland') {
+      // And the desert its own dusk.
+      scene.clearColor = new Color4(0.5, 0.17, 0.11, 1)
       ambient.intensity = 0.9
     } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
       // One of the gallery's environments: its light is set.
@@ -777,7 +786,7 @@ export async function start(onFirstFrame: () => void) {
     },
   })
   floors.push(galleryRoom.floor)
-  camera.onAfterCheckInputsObservable.add(() => { if (!immersive) { galleryRoom.hold(camera.position, false); spaceCouch.hold(camera.position) } })
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive) { galleryRoom.hold(camera.position, false); spaceCouch.hold(camera.position); wasteland.hold(camera.position) } })
   /** The headset's teleport, once VR is ready. */
   let teleportSurfaces: { addFloorMesh(mesh: AbstractMesh): void; removeFloorMesh(mesh: AbstractMesh): void } | undefined
   // Mature-media changes (also every library load elsewhere): the gallery asks again only while someone is in it.
@@ -849,6 +858,26 @@ export async function start(onFirstFrame: () => void) {
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
+  // Zuzu's wasteland, on the far side of the accident in the city's laboratory (owner direction 2026-12-23).
+  const wasteSet = new WasteSet(), wasteland = new Wasteland(scene, canvas, wasteSet, { go: place => { const spot = wasteland.spot(place); standAt(spot.position, spot.target); if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2])) }, haptic: (side, strength) => cityHaptic(side, strength) }, storage())
+  floors.push(wasteland.floor)
+  function goWasteland() { const spot = wasteland.arrival(); standAt(spot.position, spot.target) }
+  /** Where their eyes were a frame ago, in the metres of whichever side of the tear they are on. */
+  let tornAt: { zone: SpaceZone; at: Vec3 } | null = null
+  function crossTheTear(here: Vector3) {
+    const inCity = zone === 'superfamous' && !ladder.riding ? city.within(here) : null, at = inCity ?? (zone === 'wasteland' && wasteland.isBuilt ? wasteland.local(here) : null), was = tornAt
+    tornAt = at && { zone, at: [...at] }
+    if (!at || !was || was.zone !== zone) return
+    const step = inCity ? through(LAB_RIFT, TOWN_RIFT, was.at, at) : through(TOWN_RIFT, LAB_RIFT, was.at, at)
+    if (!step) return
+    const high = immersive ? eyeHeight() : 1.65, to = inCity ? wasteland.point([step.to[0], high, step.to[2]]) : cityPoint([step.to[0], high, step.to[2]])
+    if (inCity) { stopRiding(); carryTurned(to, step.turn) } else { city.calm(); carryTurned(to, step.turn) }
+    if (immersive) scene.activeCamera!.position.y = to[1]
+    tornAt = null
+    canvas.dataset.torn = String(Number(canvas.dataset.torn ?? 0) + 1)
+  }
+  /** Somebody who flies in at speed walks out. */
+  function stopRiding() { city.carriedOff(); if (!immersive) stopWalking() }
   /** The room somebody walked into from the city's street: its own doorway leads them back out there. */
   let cityDoor: TownPlace | null = null
   function enterRoom(place: TownPlace) {
@@ -876,6 +905,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     cityKeys.add(event.code)
+    if (zone === 'wasteland' && (event.code === 'KeyC' || event.code === 'KeyR')) wasteland.key(event.code === 'KeyC' ? 'duck' : 'load', true)
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat) return
@@ -888,8 +918,8 @@ export async function start(onFirstFrame: () => void) {
     if (spell) city.spell(spell)
     if (event.code === 'KeyR') city.startRace()
   })
-  window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
-  window.addEventListener('blur', () => cityKeys.clear())
+  window.addEventListener('keyup', event => { cityKeys.delete(event.code); if (event.code === 'KeyC') wasteland.key('duck', false); if (event.code === 'KeyR') wasteland.key('load', false) })
+  window.addEventListener('blur', () => { cityKeys.clear(); wasteland.key('duck', false); wasteland.key('load', false) })
   /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
   const HOUSE_DOOR = cityPoint([HOUSE.door[0], HOUSE.floor, HOUSE.door[2]]), COUCH_ROUND = cityRound(COUCH_DOOR.at, COUCH_DOOR.yaw)
   let houseOpen = false
@@ -983,6 +1013,10 @@ export async function start(onFirstFrame: () => void) {
   const townGame = games.add({ name: 'town-screen', game: 'arcade', width: 3.4 })
   townGame.root.parent = city.root; townGame.root.setEnabled(false)
   city.town.surface = townGame
+  // And one for Zuzu's games, at whichever of their places is nearest.
+  const wasteGame = games.add({ name: 'wasteland-screen', game: 'zuzu-showdown', width: 3 })
+  wasteGame.root.parent = wasteland.root; wasteGame.root.setEnabled(false)
+  wasteland.surface = wasteGame
   toolkit.connectDesktop({
     snapshot: () => desktop.snapshot(),
     activate: action => {
@@ -1294,6 +1328,10 @@ export async function start(onFirstFrame: () => void) {
     if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (!games.owns(hit?.pickedMesh)) city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+  }, PointerEventTypes.POINTERTAP)
+  scene.onPointerObservable.add(info => {
+    if (immersive || cubeArena.active || zone !== 'wasteland' || (info.event as PointerEvent).button !== 0) return
+    if (!games.owns(scene.pick(scene.pointerX, scene.pointerY)?.pickedMesh)) wasteland.press(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
@@ -1635,6 +1673,7 @@ export async function start(onFirstFrame: () => void) {
       const out = spaceCouch.outToStreet(here)
       if (out) { const at = cityPoint(housePoint(out)); carryTurned([at[0], here.y, at[2]], -COUCH_ROUND.turn) }
     }
+    if (here && !cubeArena.active) crossTheTear(here)
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
@@ -1660,6 +1699,12 @@ export async function start(onFirstFrame: () => void) {
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
+    // The far side is made while somebody is on their way to the tear, so that it stands when they step through.
+    const lab = zone === 'superfamous' && here ? city.within(here) : null, toTear = lab ? farFrom(LAB_RIFT, lab) : Infinity
+    if (toTear < 45) wasteland.approach(engine.getDeltaTime())
+    if (toTear < 90) city.seeDesert(wasteland.views.waste)
+    if (zone === 'wasteland' && here && farFrom(TOWN_RIFT, wasteland.local(here)) < 16) city.prepare()
+    wasteland.update(zone === 'wasteland', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
     const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
@@ -1684,7 +1729,7 @@ export async function start(onFirstFrame: () => void) {
     canvas.dataset.cameraX = camera.position.x.toFixed(3)
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
     // The card over the page goes once there is something behind it: the hall at once, the city when it stands (or it has had long enough).
-    if (!opened && (zone !== 'superfamous' || city.isBuilt || performance.now() > 25000)) { opened = true; onFirstFrame() }
+    if (!opened && ((zone !== 'superfamous' || city.isBuilt) && (zone !== 'wasteland' || wasteland.isBuilt) || performance.now() > 25000)) { opened = true; onFirstFrame() }
     if (renderedFrames < 10) {
       canvas.dataset.renderedFrames = String(++renderedFrames)
     }
@@ -1874,6 +1919,22 @@ export async function start(onFirstFrame: () => void) {
         buttons.big = x.held
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
+      })
+      // The wasteland's guns: they lie where the controllers are, and fire as the trigger goes down.
+      const wasteRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), hiddenPads = new Set<AbstractMesh>()
+      const wasteFrame = manager.onXRFrameObservable.add(() => {
+        const armed = immersive && !cubeArena.active && session.visibilityState === 'visible' && zone === 'wasteland' && wasteland.armed, hands: WasteHand[] = []
+        if (armed) for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(wasteRay)
+          wasteRay.length = 20
+          const busy = tablet.holding(controller) || !!tablet.owns(wasteRay) || !!gameHands[side], pad = controller.motionController?.rootMesh
+          controller.pointer.computeWorldMatrix(true)
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: wasteRay.direction.clone(), from: wasteRay.origin.clone(), trigger: controller.inputSource.gamepad?.buttons[0]?.pressed === true, busy })
+          if (pad && !busy && !hiddenPads.has(pad)) { pad.setEnabled(false); hiddenPads.add(pad) } else if (pad && busy && hiddenPads.delete(pad)) pad.setEnabled(true)
+        } else if (hiddenPads.size) { for (const pad of hiddenPads) pad.setEnabled(true); hiddenPads.clear() }
+        wasteland.holdHands(hands)
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
         if (zone === 'superfamous' || ladder.riding) return
@@ -2087,6 +2148,7 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { city.pickRay(ray); return }
+        if (zone === 'wasteland') { wasteland.pickRay(ray); return }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
@@ -2192,6 +2254,7 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
+        manager.onXRFrameObservable.remove(wasteFrame); wasteland.holdHands([])
         manager.onXRFrameObservable.remove(cityFrame)
         cityHaptic = () => {}
         manager.onXRFrameObservable.remove(libraryFrame)

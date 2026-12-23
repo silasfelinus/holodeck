@@ -7,6 +7,7 @@ import { Solids } from '../packages/superfamous/solids.ts'
 import { castCity } from '../packages/superfamous/shape.ts'
 import { ARRIVAL, AVENUES, PLACES, PORCH, RING, ringSigns, spotOf } from '../packages/superfamous/town.ts'
 import { GAMES } from '../packages/scene-protocol/games.ts'
+import { WASTE_PLACES } from '../packages/wasteland/places.ts'
 import { FRONT, TOPPERS, town } from '../packages/superfamous/townFronts.ts'
 
 const plan = cityPlan(), built = town(), solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...built.solids])
@@ -27,7 +28,9 @@ test('every place has a front of its own, on a shop nobody else has', () => {
 
 test('every game Holodeck can play has an address, and every address a game it can play', () => {
   const own: Record<string, string> = { lift: 'superfamous', manhole: 'slime-city', house: 'space-couch' }
-  assert.deepEqual(PLACES.flatMap(({ door }) => door.kind === 'game' ? [door.game] : own[door.kind] ?? []).sort(), Object.keys(GAMES).sort())
+  // Zuzu's are all on the far side of the accident in the laboratory (owner direction 2026-12-23).
+  const behind = PLACES.some(place => place.door.kind === 'rift') ? WASTE_PLACES.flatMap(place => place.game ?? []) : []
+  assert.deepEqual([...behind, ...PLACES.flatMap(({ door }) => door.kind === 'game' ? [door.game] : own[door.kind] ?? [])].sort(), Object.keys(GAMES).sort())
 })
 
 test('nothing of the city shows through a front', () => {
