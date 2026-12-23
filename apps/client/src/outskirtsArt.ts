@@ -39,7 +39,7 @@ export function paintOutskirts(c: Ctx) {
     c.textAlign = 'center'; fit(c, 'NOTHING EXTRA. EXCEPT THE HAY', 512, y + 208, 46, 900, '#f6f2df'); worn(c, CELLS.farm, '#b8b49a', 1) }
   { const [x, y, w, h] = CELLS.wood; c.fillStyle = '#26402f'; c.fillRect(x, y, w, h); c.strokeStyle = '#4fe0b0'; c.lineWidth = 10; c.strokeRect(x + 12, y + 12, w - 24, h - 24)
     c.strokeStyle = INK; c.lineWidth = 18; c.font = `900 128px ${DISPLAY}`; c.strokeText('OVERFLOW WOOD', 512, y + 98, 920); c.fillStyle = '#c8ffe0'; c.fillText('OVERFLOW WOOD', 512, y + 98, 920); fit(c, 'Not a park. Please do not lick anything', 512, y + 188, 44, 880, '#ffd060', BODY, 700); worn(c, CELLS.wood, '#16281e', 2) }
-  notice(c, CELLS['farm-notice'], ['ONE ITEM, MISSING', 'Believed to be in this haystack.', 'An entrance will be fitted.'])
+  notice(c, CELLS['farm-notice'], ['ONE ITEM, MISSING', 'Believed to be in this haystack.', 'Staff wanted. Walk in.'])
   notice(c, CELLS['wood-notice'], ['LOG CLOSED', 'Something small has been mislaid inside.', 'An entrance will be fitted.'])
   { const [x, y, w, h] = CELLS.hay; c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = '#ffc832'; c.fillRect(x, y, w, h); c.fillStyle = '#ff7a1a'; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(x + 120, y + h); c.arc(x + 120, y + h, 520, -Math.PI + i * 0.36, -Math.PI + i * 0.36 + 0.17); c.fill() }
     c.strokeStyle = INK; c.lineWidth = 16; c.font = `900 124px ${DISPLAY}`; c.strokeText('HAY', x + w / 2, y + 78); c.fillStyle = '#ffffff'; c.fillText('HAY', x + w / 2, y + 78); c.fillStyle = INK; c.fillRect(x, y + 146, w, 58); fit(c, 'You will think of something', x + w / 2, y + 176, 34, w - 40, '#ffc832', BODY, 700); worn(c, CELLS.hay, '#c8862a', 5); c.restore() }

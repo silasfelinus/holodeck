@@ -1,0 +1,135 @@
+// Everything Finders Keepers can be heard doing: made on the spot, no recordings.
+// CHOMP's voice is a mumble that goes along with its bubble, and the music is
+// the Department's hold music in the arrangement for this location.
+import type { SoundTag } from '../../../packages/finders-keepers/contract.ts'
+
+type Voice = { wave?: OscillatorType; from: number; to?: number; long: number; loud?: number; late?: number; wobble?: [number, number] }
+/** One bar each of a tune over two chords, in steps of an eighth: degrees above G, or a rest. */
+const TUNE: readonly (number | null)[] = [
+  7, 9, 11, 14, 11, 9, 7, 4, 7, 9, 11, 14, 16, 14, 11, null, 12, 11, 9, 7, 9, 11, 9, 7, 4, 7, 9, 7, 7, null, 7, null,
+  14, 16, 14, 11, 14, 16, 19, 16, 14, 11, 9, 11, 14, null, 14, 13, 12, 14, 12, 9, 11, 9, 7, 4, 2, 4, 6, 9, 7, null, 2, null,
+]
+const BASS = [0, 0, 0, 7, 5, 5, 0, 0, 0, 0, 4, 7, 5, 5, 2, 0]
+const EIGHTH = 0.19
+
+export class HuntSound {
+  private context: AudioContext | null = null
+  private out: GainNode | null = null
+  private band: GainNode | null = null
+  private hiss: AudioBuffer | null = null
+  private next = 0
+  private step = 0
+  private busy = 0
+  private inside = false
+  /** 0 to 1 each. */
+  effects = 0.8; music = 0.45
+  /** Behind the scenes when the clock runs out. */
+  hurry = false
+
+  update(inside: boolean, playing: boolean) {
+    this.inside = inside
+    if (!this.context) {
+      // A page may only make sound once it has been touched.
+      if (!inside || !navigator.userActivation?.hasBeenActive) return
+      this.start()
+    }
+    const { context, out, band } = this
+    if (!context || !out || !band) return
+    if (inside && context.state === 'suspended') void context.resume().catch(() => {})
+    out.gain.setTargetAtTime(inside ? 1 : 0, context.currentTime, 0.12)
+    band.gain.setTargetAtTime(this.music * (playing ? 0.8 : 0.42), context.currentTime, 0.3)
+    if (!inside && context.state === 'running' && out.gain.value < 0.004) void context.suspend().catch(() => {})
+    if (inside && context.state === 'running' && this.music > 0) this.play(context)
+  }
+  private start() {
+    try {
+      const context = this.context = new AudioContext(), out = this.out = context.createGain(), band = this.band = context.createGain(), squeeze = context.createDynamicsCompressor()
+      out.gain.value = 0; band.gain.value = 0; band.connect(out); out.connect(squeeze); squeeze.connect(context.destination)
+      const buffer = this.hiss = context.createBuffer(1, context.sampleRate, context.sampleRate), data = buffer.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    } catch { this.context = this.out = this.band = null }
+  }
+  /** Written a little ahead of time, a note at a time, for as long as somebody is on hold. */
+  private play(context: AudioContext) {
+    if (this.next < context.currentTime) this.next = context.currentTime + 0.05
+    while (this.next < context.currentTime + 0.25) {
+      const i = this.step++ % TUNE.length, at = this.next, swing = i % 2 ? 0.03 : 0, note = TUNE[i]!, root = BASS[Math.floor(i / 4)]!
+      const hz = (n: number, octave: number) => 98 * 2 ** (n / 12 + octave)
+      if (note !== null) this.pluck(context, hz(note, 2), at + swing, 0.16, 0.24)
+      if (i % 2) this.pluck(context, hz(root + 7, 2), at + swing, 0.05, 0.14)
+      if (i % 4 === 0) this.pluck(context, hz(root, 0), at, 0.24, 0.3, 'triangle')
+      if (i % 4 === 2) { this.pluck(context, hz(root + 7, 1), at, 0.05, 0.1); this.pluck(context, hz(root + 11, 1), at, 0.05, 0.1); this.brush(at, 0.05, 2600, 0.05, this.band!) }
+      this.next += EIGHTH * (this.hurry ? 0.8 : 1)
+    }
+  }
+  private pluck(context: AudioContext, hz: number, at: number, loud: number, long: number, wave: OscillatorType = 'sawtooth') {
+    const tone = context.createOscillator(), env = context.createGain(), low = context.createBiquadFilter()
+    tone.type = wave; tone.frequency.value = hz; low.type = 'lowpass'; low.frequency.setValueAtTime(Math.min(9000, hz * 9), at); low.frequency.exponentialRampToValueAtTime(hz * 1.6, at + long)
+    env.gain.setValueAtTime(0, at); env.gain.linearRampToValueAtTime(loud, at + 0.004); env.gain.exponentialRampToValueAtTime(0.0004, at + long)
+    tone.connect(low); low.connect(env); env.connect(this.band!); tone.start(at); tone.stop(at + long + 0.02); tone.onended = () => env.disconnect()
+  }
+  private brush(at: number, long: number, hz: number, loud: number, into: AudioNode, wide = 1) {
+    const { context, hiss } = this
+    if (!context || !hiss) return
+    const noise = context.createBufferSource(), pass = context.createBiquadFilter(), env = context.createGain()
+    noise.buffer = hiss; noise.loop = true; pass.type = 'bandpass'; pass.frequency.value = hz; pass.Q.value = wide
+    env.gain.setValueAtTime(loud, at); env.gain.exponentialRampToValueAtTime(0.0004, at + long)
+    noise.connect(pass); pass.connect(env); env.connect(into); noise.start(at, Math.random() * 0.7); noise.stop(at + long + 0.02); noise.onended = () => env.disconnect()
+  }
+  private tones(voices: readonly Voice[], loud = 1, side = 0) {
+    const { context, out } = this
+    if (!context || !out || !this.inside || context.state !== 'running' || this.effects <= 0 || this.busy > 24) return
+    const pan = context.createStereoPanner(); pan.pan.value = Math.max(-0.8, Math.min(0.8, side)); pan.connect(out)
+    let left = voices.length
+    for (const { wave = 'triangle', from, to = from, long, loud: own = 0.2, late = 0, wobble } of voices) {
+      const at = context.currentTime + late, tone = context.createOscillator(), env = context.createGain()
+      tone.type = wave; tone.frequency.setValueAtTime(from, at); tone.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + long)
+      if (wobble) { const slow = context.createOscillator(), deep = context.createGain(); slow.frequency.value = wobble[0]; deep.gain.value = wobble[1]; slow.connect(deep); deep.connect(tone.frequency); slow.start(at); slow.stop(at + long) }
+      env.gain.setValueAtTime(0, at); env.gain.linearRampToValueAtTime(own * loud * this.effects, at + 0.006); env.gain.exponentialRampToValueAtTime(0.0004, at + long)
+      tone.connect(env); env.connect(pan); tone.start(at); tone.stop(at + long + 0.02); this.busy++
+      tone.onended = () => { this.busy--; if (!--left) pan.disconnect() }
+    }
+  }
+  private noise(long: number, hz: number, loud: number, late = 0, wide = 1) {
+    const { context, out } = this
+    if (context && out && this.inside && context.state === 'running' && this.effects > 0) this.brush(context.currentTime + late, long, hz, loud * this.effects, out, wide)
+  }
+  /** What a thing says when it is picked up or lands. */
+  thing(tag: SoundTag, loud = 1, side = 0) {
+    const r = 0.94 + Math.random() * 0.12
+    switch (tag) {
+      case 'rustle': this.noise(0.12, 3400 * r, 0.16 * loud, 0, 0.7); this.noise(0.09, 5200 * r, 0.1 * loud, 0.05, 0.7); return
+      case 'clink': return this.tones([{ from: 2300 * r, long: 0.35, loud: 0.1 }, { from: 3750 * r, long: 0.22, loud: 0.06 }], loud, side)
+      case 'thud': return this.tones([{ from: 170 * r, to: 70, long: 0.14, loud: 0.34, wave: 'sine' }], loud, side)
+      case 'squeak': return this.tones([{ from: 900 * r, to: 1700, long: 0.12, loud: 0.1 }], loud, side)
+      case 'squawk': return this.tones([{ from: 620 * r, to: 980, long: 0.16, wave: 'sawtooth', loud: 0.1, wobble: [38, 120] }, { from: 940, to: 420, long: 0.34, late: 0.15, wave: 'sawtooth', loud: 0.1, wobble: [31, 90] }], loud, side)
+      case 'bell': return this.tones([{ from: 560 * r, long: 0.7, loud: 0.14 }, { from: 845 * r, long: 0.5, loud: 0.09 }, { from: 1510 * r, long: 0.2, loud: 0.05 }], loud, side)
+      case 'alarm': return this.tones([0, 1, 2, 3].map(i => ({ from: i % 2 ? 1450 : 1800, long: 0.07, late: i * 0.08, wave: 'square' as const, loud: 0.05 })), loud, side)
+      case 'whinny': return this.tones([{ from: 1150 * r, to: 420, long: 0.75, wave: 'sawtooth', loud: 0.09, wobble: [13, 130] }], loud, side)
+      case 'quack': return this.tones([{ from: 520 * r, to: 330, long: 0.13, wave: 'sawtooth', loud: 0.14 }, { from: 480 * r, to: 290, long: 0.16, late: 0.16, wave: 'sawtooth', loud: 0.12 }], loud, side)
+      case 'boing': return this.tones([{ from: 130 * r, to: 380, long: 0.42, loud: 0.22, wobble: [17, 40] }], loud, side)
+      case 'squelch': this.noise(0.13, 700, 0.24 * loud, 0, 3); return this.tones([{ from: 240 * r, to: 110, long: 0.14, loud: 0.16 }], loud, side)
+      case 'snuffle': this.noise(0.07, 1300, 0.16 * loud, 0, 2); this.noise(0.08, 1100, 0.16 * loud, 0.12, 2); return
+      case 'crackle': for (let i = 0; i < 6; i++) this.noise(0.012, 3000 + 2500 * Math.random(), 0.2 * loud, i * 0.035 + Math.random() * 0.02, 3); return
+    }
+  }
+  grab() { this.tones([{ from: 420, to: 560, long: 0.05, loud: 0.1 }]) }
+  whoosh() { this.noise(0.22, 900, 0.1, 0, 0.8) }
+  chomp(side = 0) { for (let i = 0; i < 4; i++) { this.noise(0.06, 1500 - i * 200, 0.34, i * 0.11, 1.2); this.tones([{ from: 150 - i * 12, to: 60, long: 0.09, late: i * 0.11, wave: 'square', loud: 0.12 }], 1, side) } }
+  right(streak: number, side = 0) { const up = 2 ** (Math.min(7, streak) / 12 * 2); this.tones([0, 4, 7, 12].map((n, i) => ({ from: 392 * up * 2 ** (n / 12), long: 0.26, late: 0.42 + i * 0.07, loud: 0.13 })), 1, side) }
+  wrong(side = 0) { this.tones([{ from: 330, to: 300, long: 0.17, wave: 'sawtooth', loud: 0.09 }, { from: 247, to: 150, long: 0.42, late: 0.17, wave: 'sawtooth', loud: 0.1, wobble: [7, 12] }], 1, side); this.noise(0.1, 420, 0.3, 0.1, 1) }
+  sneeze(side = 0) { this.tones([{ from: 300, to: 520, long: 0.9, wave: 'sawtooth', loud: 0.05, wobble: [6, 40] }, { from: 900, to: 160, long: 0.3, late: 1.05, wave: 'sawtooth', loud: 0.16 }], 1, side); this.noise(0.55, 1900, 0.55, 1.05, 0.5) }
+  burp(side = 0) { this.tones([{ from: 125, to: 62, long: 0.95, wave: 'sawtooth', loud: 0.3, wobble: [27, 34] }], 1, side) }
+  tick(last: boolean) { this.tones([{ from: last ? 1300 : 950, long: 0.04, wave: 'square', loud: 0.05 }]) }
+  button() { this.tones([{ from: 640, to: 480, long: 0.05, wave: 'square', loud: 0.06 }]); this.noise(0.03, 2400, 0.12) }
+  stamp() { this.tones([{ from: 120, to: 45, long: 0.16, wave: 'sine', loud: 0.5 }]); this.noise(0.05, 900, 0.3) }
+  poof() { this.noise(0.2, 2200, 0.1, 0, 0.5) }
+  fanfare(good: boolean) { this.tones((good ? [[0, 0], [4, 0.12], [7, 0.24], [12, 0.36], [7, 0.52], [12, 0.62]] : [[7, 0], [6, 0.22], [5, 0.44], [0, 0.7]]).map(([n, late]) => ({ from: 392 * 2 ** (n! / 12), long: good ? 0.34 : 0.4, late: late!, wave: 'sawtooth' as const, loud: 0.08 }))) }
+  /** Says something this long without a word in it. */
+  mumble(text: string, side = 0) {
+    const words = text.split(/\s+/).slice(0, 14), shout = text === text.toUpperCase()
+    let late = 0
+    this.tones(words.map((word, i) => { const from = (shout ? 210 : 145) * (0.86 + ((word.charCodeAt(0) * 7 + i * 13) % 11) / 26), long = Math.min(0.19, 0.055 + word.length * 0.014), now = late; late += long + (/[.,!?]$/.test(word) ? 0.13 : 0.022); return { from, to: from * (/\?$/.test(word) ? 1.5 : 0.84), long, late: now, wave: 'sawtooth' as const, loud: 0.09, wobble: [24, 22] as [number, number] } }), 1, side)
+  }
+  dispose() { void this.context?.close().catch(() => {}); this.context = this.out = this.band = null }
+}

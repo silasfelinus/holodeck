@@ -6,7 +6,8 @@
 //
 // Each keeps a spot for a way in to Finders Keepers, which is a game of its own and
 // builds its hunts itself: `entrance` says where its poster, medals, best time and
-// quick start go. Until then the mouth of each is nailed shut.
+// quick start go. The farm's stands open since 2026-12-23 (huntDoor.ts); the wood's is
+// nailed shut until its hunt is built.
 import { Builder, mix } from './plan.ts'
 import type { Lamp, Look, Panel, Part, Solid, Vec3 } from './plan.ts'
 
@@ -125,7 +126,6 @@ function farm(): Outskirt {
   })
   fence(b, [x0 + 0.6, z1], [37.9, z1], PLANK); fence(b, [46.4, z1], [67.9, z1], PLANK); fence(b, [x0 + 0.6, -124.6], [x0 + 0.6, z1], PLANK); fence(b, [x0 + 0.6, z0], [x0 + 0.6, -132.4], PLANK)
   const mz = hz + 10.35
-  nails(b, [hx, 1.5, mz + 0.86], 4.7, PLANK)
   entrance = noticeWall(b, signs, [hx - 6.4, 0, mz + 1.5], 'farm-notice', PLANK); b.lamp([hx - 4, 3.4, mz + 5], '#ffe0a0', 20)
   // The small white fence it grew out of.
   for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + 0.1, s = Math.sin(a), c = Math.cos(a); if (c > 0.72) continue; b.part('box', [hx + s * 12.2, 0, hz + c * 11.6], [0.42, 1.15, 0.1], BONE, 'plain', { yaw: a, tip: 0.35 + b.rnd(0, 0.5) }) }

@@ -172,11 +172,17 @@ export const WIZ_RETURN = { position: wizGatePoint([-0.4, 1.65, -1.9]), target: 
  */
 export const WASTE_SPACE = { origin: [0, 0, -700] as Vec3, north: -400 }
 
+/**
+ * Finders Keepers (docs/finders-keepers.md): to the south, a field round the
+ * player's own floor, whose middle is the origin. The strip from `north` to the wasteland's is the hunt's.
+ */
+export const HUNT_SPACE = { origin: [0, 0, -350] as Vec3, north: -300 }
+
 /** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'wasteland' | 'wizbattle'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -191,6 +197,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (x > CITY_SPACE.west) return 'superfamous'
   if (z < WASTE_SPACE.north) return 'wasteland'
   if (z > COUCH_SPACE.from && z < COUCH_SPACE.to) return 'space-couch'
+  if (z < HUNT_SPACE.north) return 'finders-keepers'
   if (z > WIZ_SPACE.south) return 'wizbattle'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
