@@ -23,6 +23,8 @@ import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
+import { PlexSync } from '../../../packages/media-catalog/plex-sync.ts'
+import { plexStandIn, TOKENS as PLEX_TOKENS } from './plex-stand-in.mjs'
 import { guestMediaHost } from '../guest-media-host.mjs'
 import { verifyArcade } from './arcade-preview.mjs'
 import { audiobookshelf } from './audiobookshelf-stand-in.mjs'
@@ -245,6 +247,10 @@ try {
       classification: 'reviewed-general', kinds: ['audio'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
+  // A pretend Plex that only the headset's person linked.
+  const housePlex = plexStandIn({ films: [{ key: 11, title: 'motion', file: '/data/video/motion.webm', watch: 'a'.repeat(24), genres: ['Comedy'], duration: 20 }],
+    collections: [{ key: 30, title: 'Good Robots', members: [11] }], wishes: [{ watch: 'b'.repeat(24), title: 'Not Out Yet', year: 2027 }], picture: await readFile(join(photoRoot, 'red.png')) })
+  const plex = new PlexSync(media, { ...housePlex.source, accounts: [{ user: 2, ...PLEX_TOKENS }] }, { fetch: housePlex.request })
   // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
   // decodes) and an input stand-in that records what would reach the PC.
   const desktopInput = []
@@ -258,7 +264,7 @@ try {
   const photoPreviews = await PhotoPreviewCache.create(scratch, localPhotoConverter(execFileSync('which', ['ffmpeg']).toString().trim()))
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin], desktop: desktopHost(), desktopOrigins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, photoPreviews, cubeWorldRoomIds: [ROOM],
+      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, plex, photoPreviews, cubeWorldRoomIds: [ROOM],
       videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
   }
@@ -1154,7 +1160,7 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Plex|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
   assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Audiobooks', 'Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
@@ -1175,6 +1181,38 @@ try {
   await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   console.log('PASS signed-in Favorites adds, filters, opens All, removes and refreshes account favorites')
+  // Plex: onto the Watchlist from a tile, off it from the shelf, a genre and a
+  // collection that hold the film, and a film seen to the end counted once.
+  await xrPage.getByRole('button', { name: 'Add motion to your Plex Watchlist', exact: true }).click()
+  await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).waitFor()
+  assert.deepEqual(housePlex.state.wishes.map(row => row.title), ['motion', 'Not Out Yet'])
+  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names)
+  await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
+  await gridTitles('Watchlist|Collections|Genres')
+  if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-plex.png') })
+  await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: 'Watchlist' }).click()
+  await gridTitles('motion|Not Out Yet')
+  await xrPage.waitForFunction(() => { const img = [...document.querySelectorAll('#media-browser-grid .media-tile__thumb')].at(-1); return img?.complete && img.naturalWidth > 0 })
+  await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).click()
+  await gridTitles('Not Out Yet')
+  for (const [shelf, group] of [['Genres', 'Comedy'], ['Collections', 'Good Robots']]) {
+    await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: shelf }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: group }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--video', { hasText: 'motion' }).waitFor()
+  }
+  await xrPage.locator('#media-browser-grid .media-tile--video').first().click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.3)
+  await xrPage.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .5 })
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('#media-browser-grid .media-tile--video .media-tile__watched').waitFor()
+  assert.equal(housePlex.state.views.get('11'), 1)
+  assert.equal(housePlex.state.reports.at(-1).state, 'stopped')
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
+  console.log('PASS Plex Watchlist, genres, collections and a watched mark from one viewer\'s own account')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
   await xrPage.locator('.media-tile--video').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#media-browser')?.hidden === true &&

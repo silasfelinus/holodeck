@@ -5,9 +5,11 @@ import type { GalleryArt } from '../../../packages/media-catalog/gallery'
 import type { CategoryId } from '../../../packages/media-catalog/category'
 
 export type ArtAccess = { origin: string; bearer: string }
-export type ArtRef = { key: string; library: string; art: GalleryArt } | { key: string; category: CategoryId }
+export type ArtRef = { key: string; library: string; art: GalleryArt } | { key: string; category: CategoryId } | { key: string; plex: string }
 /** A category's own full-page picture. */
 export const categoryRef = (category: CategoryId): ArtRef => ({ key: 'category:' + category, category })
+/** A poster from the viewer's own Plex, by the room service's name for it. */
+export const plexRef = (picture: string): ArtRef => ({ key: 'plex:' + picture, plex: picture })
 export const artRef = (library: string, art: GalleryArt | undefined): ArtRef | undefined =>
   art && { key: library + ':' + art.source + ':' + (art.source === 'poster' ? art.of + ':' : '') + art.id, library, art }
 
@@ -94,7 +96,7 @@ export class LibraryArt {
   async #fetch(ref: ArtRef) {
     const access = this.#access()
     if (!access || !this.#allows(ref)) return undefined
-    const blob = 'category' in ref ? await this.#get(access, 'categories/' + ref.category + '/picture') : await this.#inside(access, ref)
+    const blob = 'category' in ref ? await this.#get(access, 'categories/' + ref.category + '/picture') : 'plex' in ref ? await this.#get(access, 'plex/pictures/' + ref.plex) : await this.#inside(access, ref)
     // The sign-in or the mature switch may have changed while it was on its way.
     return this.#access()?.bearer === access.bearer && this.#allows(ref) ? blob : undefined
   }

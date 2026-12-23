@@ -28,6 +28,8 @@ import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage,
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest, isPictureRequest } from './media.ts'
+import { handlePlexRequest, isPlexPicture } from './plex.ts'
+import type { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
 import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '../../packages/gallery-core/foldersets.ts'
 import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../packages/gallery-core/configs.ts'
@@ -80,6 +82,8 @@ type Options = {
   heartbeatMs?: number
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
+  /** Places, Watchlist and shelves from each linked person's own Plex (t-137). */
+  plex?: PlexSync
   photoPreviews?: PhotoPreviewCache
   audioConverter?: AudioConverter
   // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
@@ -183,7 +187,7 @@ export function createRoomService(options: Options) {
   let closing = false
   let requests = 0
   let mediaRequests = 0, pictureRequests = 0
-  let previewRequests = 0
+  let previewRequests = 0, plexRequests = 0
   let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
@@ -946,6 +950,23 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }
+      return
+    }
+    // Plex (t-137). Without it the answer is that nobody is linked.
+    if ((url === '/media/plex' || url.startsWith('/media/plex/')) && options.media && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      const picture = isPlexPicture(url)
+      if (picture ? pictureRequests >= 24 : plexRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+      if (picture) pictureRequests++; else plexRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        const body = req.method === 'POST' && req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() === 'application/json' ? await readBody(req) : undefined
+        await handlePlexRequest(options.plex, req, res, bearer, body)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { if (picture) pictureRequests--; else plexRequests-- }
       return
     }
     if (options.media && bookPlaces && !closing && isBookRequest(url)) {
@@ -1874,6 +1895,7 @@ export function createRoomService(options: Options) {
       desktopTickets.clear()
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close()
+      options.plex?.close()
       sharedMedia.clear()
       sprintRuns.clear()
       voiceMembers.clear()

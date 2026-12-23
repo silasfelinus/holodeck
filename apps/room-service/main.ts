@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
-import { loadMediaCatalog } from './media-config.ts'
+import { loadMediaCatalog, plexSetting } from './media-config.ts'
+import { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import { localAudioConverter } from './audio-fallback.ts'
 import { localStreamConverter } from './video-stream.ts'
 import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
@@ -27,6 +28,9 @@ const media = await loadMediaCatalog({ configPath: process.env.HOLODECK_MEDIA_CO
   comicArchiver: archiver && existsSync(archiver) ? localComicArchiver(archiver) : undefined,
   keyPath: process.env.HOLODECK_MEDIA_ID_KEY_FILE, roomRoot: HOLODECK_ROOT,
   tlsEnabled: Boolean(tls), identity })
+// Plex, for the accounts that linked their own (tools/plex-setup.mjs).
+const plexSource = media ? await plexSetting(process.env.HOLODECK_MEDIA_CONFIG) : undefined
+const plex = media && plexSource ? new PlexSync(media, plexSource) : undefined
 // Viewers of an admin's first room: the accounts granted Movies or Photos.
 async function defaultRoomViewers(path: string | undefined): Promise<number[]> {
   if (!path) return []
@@ -82,7 +86,7 @@ const service = createRoomService({
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   // Kind Robots pages that may read private media here (Serendipity's Media tab).
   mediaOrigins: (process.env.HOLODECK_MEDIA_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
-  identity, tls, media, photoPreviews,
+  identity, tls, media, photoPreviews, plex,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).
@@ -98,6 +102,7 @@ await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLO
 console.log('Holodeck room service listening')
 // Build media indexes in the background so the first browse is quick.
 if (media) void media.prewarm()
+if (plex) void plex.prewarm()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => { await service.close(); process.exit(0) })
 }
