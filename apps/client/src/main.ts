@@ -1801,6 +1801,8 @@ export async function start(onFirstFrame: () => void) {
       const cityFrame = manager.onXRFrameObservable.add(() => {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined || ladder.riding) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
+        // Just sent home, before the zone is worked out again: the city would hold them at its edge.
+        if (spaceZone([head.position.x, head.position.y, head.position.z]) !== 'superfamous') return
         let stick = { x: 0, y: 0 }
         const buttons = { a: false, x: false, y: false }
         for (const controller of xr.input.controllers) {
