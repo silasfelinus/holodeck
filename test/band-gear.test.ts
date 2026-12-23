@@ -5,7 +5,7 @@ import type { GearEvent } from '../packages/band/gear.ts'
 import { GearRelay } from '../packages/band/gear-relay.ts'
 import type { RelayMember } from '../packages/band/gear-relay.ts'
 import { DRUM_PARTS } from '../packages/band/rig.ts'
-import { Lateness, drumChart, keysChart, ukeChart, nextRound, roundChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../packages/band/rig-trainer.ts'
+import { Lateness, drumChart, keysChart, ukeChart, nextRound, roundChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun, waiting } from '../packages/band/rig-trainer.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import type { DrumsPart } from '../packages/band/song.ts'
 import { chordAtBar, pitchClass } from '../packages/band/theory.ts'
@@ -100,6 +100,22 @@ test('the keyboard part stays in the song\'s key and on the keyboard; the left h
   }
 })
 
+test('the kick counts neither way where only the hands are seen, and what is asked for now is known', () => {
+  const drums = defaultSong().instruments.find(i => i.kind === 'drums') as DrumsPart
+  const chart = drumChart(drums, four, 'medium'), free = (note: { target: unknown }) => note.target === 'kick'
+  let run = startRigRun(chart, 10, four)
+  for (const note of chart.notes) {
+    const at = rigNoteTime(run, note)
+    assert.ok(waiting(run, at).includes(note.target))
+    run = rigTick(run, at, free)
+    if (note.target !== 'kick') run = rigHit(run, note.target, at)
+  }
+  run = rigTick(run, 1000, free)
+  assert.ok(rigFinished(run) && run.judged.includes('free'))
+  assert.equal(run.counts.miss, 0)
+  assert.deepEqual(rigResult(run), { accuracy: 1, stars: 3 })
+  assert.deepEqual(waiting(run, 1000), [])
+})
 test('hits score by the shared rules: extra taps on a drum are free, a wrong key is not', () => {
   const drums = defaultSong().instruments.find(i => i.kind === 'drums') as DrumsPart
   const chart = drumChart(drums, four, 'medium')

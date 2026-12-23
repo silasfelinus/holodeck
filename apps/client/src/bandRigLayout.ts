@@ -30,7 +30,7 @@ export type BoardView = {
   lined: boolean
   canReturn: boolean
   /** Which touch the line-up is waiting for. */
-  touch: { name: string; done: number; of: number; every: boolean } | null
+  touch: { name: string; done: number; of: number; every: boolean; /** Pads are being found by playing round them. */ finding?: boolean } | null
   status: string
   play: PlayView | null
 }
@@ -78,7 +78,16 @@ export function boardLayout(view: BoardView): Board {
     return { buttons, texts }
   }
   if (view.mode === 'line-up' && view.touch) {
-    const { name, done, of, every } = view.touch
+    const { name, done, of, every, finding } = view.touch
+    if (finding) {
+      texts.push({ text: 'Found ' + done + ' of ' + of, x: 30, y: 42, size: 28, color: 'accent' })
+      texts.push({ text: 'Play your real kit', x: 30, y: 96, size: 50, color: 'bright' })
+      say(view.status, 156, 26, 'muted', 50)
+      buttons.push({ id: 'touch', label: 'Touch each pad instead', x: 30, y: H - 84, w: 310, h: 62 })
+      buttons.push({ id: 'that-is-all', label: 'That\'s all of it', x: 354, y: H - 84, w: 184, h: 62, disabled: done < 3 })
+      buttons.push({ id: 'cancel', label: 'Stop', x: W - 168, y: H - 84, w: 138, h: 62 })
+      return { buttons, texts }
+    }
     texts.push({ text: 'Touch ' + (done + 1) + ' of ' + of, x: 30, y: 42, size: 28, color: 'accent' })
     texts.push({ text: name, x: 30, y: 96, size: 50, color: 'bright' })
     say(view.status, 156, 26, 'muted', 50)
@@ -98,8 +107,11 @@ export function boardLayout(view: BoardView): Board {
       say(p.gear, 190, 24, 'accent', 34)
       if (p.sound !== null) buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
     } else if (p.canAsk) {
-      say(view.station === 'uke' ? 'Play your real ukulele to it?' : 'Is the real one plugged in here?', 200, 24, 'accent', 34)
+      say(view.station === 'uke' ? 'Play your real ukulele to it?' : 'No cable needed. Is one plugged in?', 200, 24, 'accent', 34)
       buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172, w: 250, h: 58 })
+    } else if (p.sound !== null) {
+      say('The headset follows your hands.', 200, 24, 'accent', 34)
+      buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
     }
     say(p.status, 262, 26)
     buttons.push({ id: p.running ? 'play-stop' : 'play-start', label: p.running ? 'Stop' : p.training ? 'Start training' : 'Start for a score', x: 30, y: H - 92, w: 660, h: 70, go: !p.running })
