@@ -137,8 +137,12 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   flick, and it turns, and otherwise it falls back. Close the grip on the middle
   or the bar to carry the comic: it faces you, the thumbstick brings it nearer or
   sends it off, and later pages and issues open there until you walk away. A grip
-  on the comic never opens the tablet. After the last page, Next opens the next issue on the
-  shelf. A comic opens where it was left.
+  on the comic never opens the tablet. The pages either side load ahead, each
+  through its own short private grant that is given back once the bytes are in,
+  and so does the first page of the next issue near the end of this one
+  (`comicPages.ts`); at most five are held, in memory only. After the last page, Next opens the next issue on the
+  shelf. A comic opens where it was left, on any device
+  ([YACReader](#yacreader-your-place-in-comics) included).
   - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
     per page, in reading order. A page ID reads, plays, shares and renews like a
     photo's, and every read goes back to the comic's own library and its grants.
@@ -307,6 +311,33 @@ both out again.
   are there and in a format that plays here.
 - If it does not answer, its last list stays; if there never was one, the folder
   is walked.
+
+### YACReader: your place in comics
+
+Owner direction 2026-12-23: "can we get synced with yacserver? Show currently
+reading? Remember read?"
+
+The room service keeps where each account is in each comic (`.comic-places` in
+its private storage: opaque IDs and page numbers, no names), so every headset and
+browser agrees. **Reading now** on the library's front page lists the comics
+someone has started, and a finished one wears a **Read** mark.
+
+`node tools/yacreader-setup.mjs --media D:\holodeck-media` also keeps one account
+in step with a YACReaderLibrary server, both ways. It looks for the server on the
+machine that has the shares; `--url` names another address, `--user` says whose
+reading it is when several accounts may open the comics, and `--off` forgets it.
+That server has no password and one reader, so only the named account sees or
+changes it, from the PC alone; the address is kept in `yacreader.json` beside
+`media-config.json`.
+
+- A comic is matched by file name and size, or by a name that only one comic has.
+  One that YACReader lacks, or has twice alike, stays with Holodeck.
+- YACReader has the last word. A page turned here while it is away is kept, shown
+  and sent when it answers, unless the comic was opened there since.
+- The only thing ever changed in it is the page (`/v2/library/<id>/comic/<id>/update`,
+  as its own apps do). Reaching the last page marks the comic as read there.
+- `GET /media/comics` (`?mature=1`) lists what is being read and the IDs of what
+  was read; `GET` and `POST /media/comics/<library>/<item>/place` read and set one.
 
 ### Libraries without an *arr index (music, photos, music videos)
 
