@@ -109,6 +109,17 @@ function lab(): Place {
   for (const z of [-20.5, 11.5]) { b.part('tube', [wx - 3.3, 7.4, z], [0.6, 6, 0.6], '#53687a', 'plain', { roll: Math.PI / 2 }); b.part('tube', [wx - 6.1, 4.4, z], [0.6, 3.4, 0.6], '#53687a') }
   b.part('tube', [wx, 10.5, 14], [2.6, 8, 2.6], '#ff5a52', 'plain', { top: 0.7 }); b.part('ball', [wx, 18, 14], [2.6, 2.2, 2.6], SLIME, 'glow'); b.lamp([wx, 18, 14], SLIME, 60)
   b.part('ball', [wx, 10.4, -18], [6, 5, 6], '#5fd8dc', 'glass')
+  // Last week's accident is still going on: a tear, with somebody else's desert running out of it (packages/wasteland/rift.ts).
+  for (const [dx, dz, w, h] of [[0.4, 0, 3.6, 0.34], [-1.4, 0.5, 3, 0.2], [-0.6, -1.5, 2, 0.24], [-2.9, -0.3, 1.8, 0.1], [-2.2, 1.8, 1.3, 0.1]] as const) b.part('ball', [wx - 0.6 + dx, -h / 2, -3.5 + dz], [w, h, w * 0.8], '#c8743c')
+  for (const s of [-1, 1]) {
+    // What was meant to hold it.
+    const z = -3.5 + s * 2.55
+    b.part('box', [wx - 0.9, 0, z], [1, 0.5, 0.8], '#53687a', 'shutter'); b.part('tube', [wx - 0.9, 0.5, z], [0.42, 3.1, 0.42], '#c8743c', 'plate', { roll: s * 0.09 }); b.solid([wx - 0.9, 0, z], [1, 3.4, 0.8])
+    for (const y of [1, 1.7, 2.4, 3.1]) b.part('ring', [wx - 0.9 - s * (y - 1) * 0.09, y, z], [0.72, 0.14, 0], y === 1.7 && s > 0 ? '#2a2140' : '#ffb14a', y === 1.7 && s > 0 ? 'plain' : 'glow')
+    b.part('ball', [wx - 1.2, 3.5, z], [0.6, 0.6, 0.6], '#c46bff', 'glow'); b.part('tube', [wx - 2.4, 0.06, z + s * 0.2], [0.12, 2.6, 0.12], '#2a2140', 'plain', { roll: Math.PI / 2, yaw: s * 0.3 })
+    b.part('cone', [wx - 4, 0, -3.5 + s * 2.6], [0.45, 0.8, 0.45], '#ff7a2b', 'plain', { top: 0.12 })
+  }
+  b.lamp([wx - 1.6, 1.8, -3.5], '#ff9a4a', 40); b.lamp([wx - 3.4, 0.7, -3.5], '#ffb060', 14)
   return { id: 'lab', name: 'ACCIDENT LABS', line: 'Origins while you wait', parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, signs, min: [x0, z0], max: [x1, z1], gate: [108.5, 0, 0], face: [1, 0, 0], spots }
 }
 
