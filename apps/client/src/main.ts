@@ -1173,6 +1173,12 @@ export async function start(onFirstFrame: () => void) {
     else if (info.type === PointerEventTypes.POINTERUP) city.release()
     else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh)) city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
+  // A click there may be at nothing at all: the sky is where most fire goes.
+  scene.onPointerObservable.add(info => {
+    if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
+    const hit = scene.pick(scene.pointerX, scene.pointerY)
+    if (!games.owns(hit?.pickedMesh)) city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+  }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
@@ -1191,7 +1197,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
     if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
-    if (zone === 'superfamous') { if (!immersive) city.pick(info.pickInfo, info.pickInfo?.ray); return }
+    if (zone === 'superfamous') return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
