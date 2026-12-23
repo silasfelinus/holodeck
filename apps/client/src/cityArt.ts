@@ -159,6 +159,24 @@ export function paintTally(c: Ctx, text: string, lives: number, edge: string) {
   for (let i = 0; i < 3; i++) { c.beginPath(); c.fillStyle = i < lives ? '#ff4f9a' : '#3a1f70'; const x = 566 + i * 72; c.arc(x, 104, 24, 0, TAU); c.moveTo(x - 24, 98); c.lineTo(x - 21, 62); c.lineTo(x - 2, 82); c.moveTo(x + 24, 98); c.lineTo(x + 21, 62); c.lineTo(x + 2, 82); c.fill() }
   c.restore()
 }
+/** The three places' own sheet: a board for each gate, and eight epitaphs. */
+export const PLACES_SHEET = 1024
+export function placeCell(cell: { sign: number } | { words: number }): Cell { return 'sign' in cell ? [0, cell.sign * 240, 1024, 240] : [cell.words % 4 * 256, 720 + Math.floor(cell.words / 4) * 128, 256, 128] }
+export function paintPlaces(c: Ctx, signs: readonly { name: string; line: string }[], epitaphs: readonly string[]) {
+  const looks = [['#2a2140', '#b8ffc0', '#8dff9a'], ['#e4f0f2', '#103a4a', '#2f9a3a'], ['#7a3f1a', '#ffe9b0', '#ffb04a']] as const
+  c.textAlign = 'center'; c.textBaseline = 'middle'
+  signs.forEach(({ name, line }, i) => {
+    const [back, ink, edge] = looks[i]!, y = i * 240
+    c.fillStyle = back; c.fillRect(0, y, 1024, 240); c.strokeStyle = edge; c.lineWidth = 12; c.strokeRect(12, y + 12, 1000, 216)
+    c.fillStyle = ink; c.font = `900 118px ${DISPLAY}`; c.fillText(name, 512, y + 96, 930); c.fillStyle = edge; c.font = '700 44px "Trebuchet MS", Arial, sans-serif'; c.fillText(line, 512, y + 186, 900)
+  })
+  epitaphs.forEach((words, i) => {
+    const x = i % 4 * 256, y = 720 + Math.floor(i / 4) * 128
+    c.fillStyle = '#c4b6cc'; c.fillRect(x, y, 256, 128); c.fillStyle = '#4a3a5a'; c.font = `900 36px ${DISPLAY}`
+    const split = words.length > 12 ? words.indexOf(' ', Math.floor(words.length / 2) - 2) : -1
+    if (split < 0) c.fillText(words, x + 128, y + 66, 236); else { c.fillText(words.slice(0, split), x + 128, y + 42, 236); c.fillText(words.slice(split + 1), x + 128, y + 88, 236) }
+  })
+}
 /** The cafe table's card, while nobody is playing the board game on it. */
 export function paintTableCard(c: Ctx, card: { title: string; line: string; note: string }) {
   const w = 1280, h = 800

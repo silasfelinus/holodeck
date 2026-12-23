@@ -20,16 +20,18 @@ import type { FireEvent } from '../../../packages/superfamous/fire.ts'
 import { BLOCK, BREATH, Critics, CRITICS, Kit, POWERS, Quarry, SPELLS, atMouth, breathInto, breathOn } from '../../../packages/superfamous/powers.ts'
 import type { Block } from '../../../packages/superfamous/powers.ts'
 import type { Spell } from '../../../packages/superfamous/runes.ts'
-import { Body, Course, GAMES, JET, MOVES, MOVE_ORDER, RING, RUN, SWING, Scores, Streak, shoot, thrust } from '../../../packages/superfamous/moves.ts'
+import { Body, Course, GAMES, units, JET, MOVES, MOVE_ORDER, RING, RUN, SWING, Scores, Streak, shoot, thrust } from '../../../packages/superfamous/moves.ts'
 import type { Game, Move, Push, Rope } from '../../../packages/superfamous/moves.ts'
 import { bow, perch, spring, LEAP } from '../../../packages/superfamous/leap.ts'
 import type { Perch } from '../../../packages/superfamous/leap.ts'
 import { FAME, Loadout, SLOTS, SLOT_OF, ACT_ORDER, inSlot } from '../../../packages/superfamous/slots.ts'
 import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, roomFor } from '../../../packages/superfamous/wild.ts'
+import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
+import type { Place } from '../../../packages/superfamous/places.ts'
 import { RUSH } from '../../../packages/superfamous/rush.ts'
 import { GRAB, Hunt } from '../../../packages/superfamous/hunt.ts'
-import { AD_CELLS, AD_COUNT, BIG_ADS, DUSK, FINALE_CELL, FRONTS, GROUND, SHEET, SHOUT_CELL, TICKER_SIZE, bladeCell, drawShout, frontCell, paintAds, paintDusk, paintFronts, paintGround, paintSigns, paintTicker, signCell } from './cityArt'
+import { AD_CELLS, AD_COUNT, BIG_ADS, DUSK, FINALE_CELL, FRONTS, GROUND, SHEET, PLACES_SHEET, SHOUT_CELL, TICKER_SIZE, bladeCell, drawShout, frontCell, paintAds, paintDusk, paintFronts, paintGround, paintPlaces, paintSigns, paintTicker, placeCell, signCell } from './cityArt'
 import type { Cell, Ctx } from './cityArt'
 import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, setGrown, skyMaterial, wallMaterial } from './cityShaders'
 import { CityAudio } from './cityAudio'
@@ -66,7 +68,14 @@ export class SuperfamousCity {
   /** The street: teleport and picks land on it. */
   readonly floor: Mesh
   readonly plan: CityPlan = cityPlan()
-  readonly solids = new Solids(this.plan.solids)
+  /** Three places to fight in, apart from the plan the Blender set is made of. */
+  readonly places = places()
+  readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids)])
+  /** Where they are, once its fight has begun, and since when they have been away from it. */
+  private visited: Place | null = null
+  private strayed = -1
+  /** Where the next frame puts them, feet. */
+  private carried: Vec3 | null = null
   readonly hunt: Hunt
   readonly kit: Kit
   readonly quarry = new Quarry(this.solids)
@@ -187,6 +196,8 @@ export class SuperfamousCity {
       say: (text, seconds) => this.say(text, seconds), haptic: (side, strength) => travel.haptic(side, strength),
       crash: (at, normal) => this.struck({ kind: 'wall', at, normal, size: 1.5 }, this.lastEyes ?? at),
       tear: at => { for (const gate of this.plan.gates) if (gate.kind === 'paper' && !this.kit.opened.has(gate.id) && gate.solid.min.every((low, i) => at[i]! > low - 1.6 && at[i]! < gate.solid.max[i]! + 1.6)) this.openGate(gate) },
+      places: this.places, famous: much => this.famous(much),
+      shove: from => { const at = this.lastEyes, x = at ? at[0] - from[0] : 0, z = at ? at[2] - from[2] : 1, long = Math.hypot(x, z) || 1; if (this.size < 1.5) this.shove = { until: this.seconds + 0.25, x: x / long * 5, z: z / long * 5 } },
       finish: (game, score) => this.finish(game, score), taxis: () => this.moving?.taxis ?? [],
       // A shout in the air is also a way to go backwards.
       recoil: (way, power) => { if (!this.body.grounded) for (let i = 0; i < 3; i++) this.body.speed[i]! -= way[i]! * power * 7 },
@@ -291,6 +302,11 @@ export class SuperfamousCity {
     yield
     const fronts = this.quads('city-fronts', plan.fronts.map(panel => ({ panel, cell: frontCell(panel.trade, panel.art) })), FRONTS.width, FRONTS.height)
     fronts.material = this.frontPaper = this.paper('fronts', this.sheet('fronts', FRONTS.width, FRONTS.height, paintFronts))
+    yield
+    // The cemetery, the laboratory and the zoo, lit from their own lamps.
+    for (const place of this.places) for (const cast of castCity({ ...plan, parts: place.parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom: 400 }; this.still.push(mesh); yield }
+    const boards = this.quads('city-boards', this.places.flatMap(place => place.signs.map(panel => ({ panel, cell: placeCell(panel.cell) }))), PLACES_SHEET, PLACES_SHEET)
+    boards.material = this.paper('places', this.sheet('places', PLACES_SHEET, PLACES_SHEET, c => paintPlaces(c, this.places, EPITAPHS)), 1.05); boards.metadata = { seenFrom: 200 }; this.still.push(boards)
     yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
     const tickers = this.quads('city-tickers', plan.tickers.map(panel => { const long = panel.width / panel.height * TICKER_SIZE.height; return { panel, cell: [panel.offset * TICKER_SIZE.width, 0, long, TICKER_SIZE.height] as Cell } }), TICKER_SIZE.width, TICKER_SIZE.height)
@@ -532,8 +548,9 @@ export class SuperfamousCity {
     const jump = buttons.a && !this.tapped.a, menu = buttons.x && !this.tapped.x, star = !!buttons.y && !this.tapped.y
     this.tapped.a = buttons.a; this.tapped.x = buttons.x; this.tapped.y = !!buttons.y; this.tall = tall; this.stepped = Math.min(0.1, seconds)
     if (menu) this.toggleDeck(head, look)
-    const here = this.local(head), was = this.stood
+    const here = this.local(head), was = this.carried ? null : this.stood
     if (this.settling) { this.settling--; hands = [] }
+    if (this.carried) { [here[0], here[1], here[2]] = [this.carried[0], this.carried[1] + tall * this.size, this.carried[2]]; this.carried = null; this.body.still(); this.stood = null }
     if (this.race) { this.racing(here, tall, seconds, stick.x, jump, stick.y > 0.6); head.set(...this.out(here)); this.stood = [...here]; return }
     // A teleport stops at the first wall, as walking would.
     if (was && Math.hypot(here[0] - was[0], here[2] - was[2]) > 0.9 * this.size) {
@@ -637,7 +654,7 @@ export class SuperfamousCity {
   /** Y on the left controller, and B on the page: the big power, once it is charged, and away with it again. */
   bigPower() {
     if (!this.built || this.race) return
-    if (this.acts.bout) { this.say('Finish this first, or call it off.', 2); return }
+    if (this.acts.lent || this.acts.bout?.game === 'pads') { this.say('Finish this first, or call it off.', 2); return }
     const { fame } = this.acts, big = this.loadout.picks.big, now = fame.toggle()
     if (now === 'empty') { this.say(`Fame: ${Math.floor(fame.charge * 100)}%. Do something worth filming.`, 3); return }
     this.bigTurned(now === 'on')
@@ -710,7 +727,7 @@ export class SuperfamousCity {
   private burst([x, y, z]: Vec3) { for (let i = 0; i < 24; i++) { const a = i * 2.4; this.spark([x, y - 0.4, z], [Math.cos(a) * 5, Math.sin(a) * 5, Math.sin(a * 1.7) * 5], [1, 0.82, 0.3], 0.24, 0.6, 1) } }
   /** A game has ended: into the book, and out loud. */
   private scored(game: Game, score: number) {
-    const place = this.scores.add(game, score), { name, unit } = GAMES[game], said = `${game === 'rings' ? score.toFixed(1) : Math.round(score)} ${unit}`
+    const place = this.scores.add(game, score), { name } = GAMES[game], said = `${game === 'rings' ? score.toFixed(1) : Math.round(score)} ${units(game, score)}`
     this.canvas.dataset.superfamousScore = `${game}:${said}:${place ?? '-'}`
     if (place === 1) this.audio.fanfare()
     this.say(`${name}: ${said}. ${place === 1 ? 'The best yet!' : place ? `Number ${place} on the board.` : 'Not a record.'}`, 6)
@@ -728,6 +745,7 @@ export class SuperfamousCity {
     const dt = Math.min(0.1, Math.max(0.001, seconds)), want: Vec3 = [(position.x - before.x) / dt, (position.y - before.y) / dt, (position.z - before.z) / dt], push = Math.hypot(...want), facing: Vec3 = [look.x, look.y, look.z]
     const here = this.local(before), jump = keys.up && !this.tapped.a
     this.tapped.a = keys.up; this.stepped = dt
+    if (this.carried) { [here[0], here[1], here[2]] = [this.carried[0], this.carried[1] + 1.65 * this.size, this.carried[2]]; this.carried = null; this.body.still() }
     if (this.race) { const { right } = this.race; this.racing(here, 1.65, dt, push > 0.05 ? Math.max(-1, Math.min(1, (want[0] * right[0] + want[2] * right[2]) / push)) : 0, jump, keys.down); this.stood = [...here]; position.set(...this.out(here)); return }
     // The button makes a page's visitor larger for as long as it is held, and with Shift smaller.
     this.tall = 1.65
@@ -774,18 +792,18 @@ export class SuperfamousCity {
   toggleDeck(eyes?: Vector3, look?: Vector3) {
     if (!this.inside) return
     if (this.race) { this.leaveRace(); this.say('Back in the city.'); return }
-    if (this.acts.bout) { this.acts.stop(); this.say('Called off.'); return }
+    if (this.acts.bout && !this.acts.fights.run) { this.acts.stop(); this.say('Called off.'); return }
     if (this.deck.open) { this.deck.hide(); this.ended = null; return }
     const at = eyes ?? (this.lastEyes ? new Vector3(...this.out(this.lastEyes)) : null)
     if (at) this.deck.show(this.powerPage(), at, look ?? this.facing)
   }
   private redeck(page: DeckPage) { if (this.lastEyes) this.deck.show(page, new Vector3(...this.out(this.lastEyes)), this.facing) }
-  private bestOf(game: Game) { const top = this.scores.best(game)[0]; return top ? `Best: ${top.score} ${GAMES[game].unit}, ${top.who}` : 'No record yet' }
+  private bestOf(game: Game) { const top = this.scores.best(game)[0]; return top ? `Best: ${top.score} ${units(game, top.score)}, ${top.who}` : 'No record yet' }
   private powerPage(): DeckPage {
     const hand = this.immersive, admin = this.travel.admin(), games = this.tab === 'games', labels: [string, number, number][] = [], tiles: Tile[] = [
       { id: 'tab-powers', x: 28, y: 96, w: 480, h: 62, title: 'Powers', color: '#5fe0e6', on: !games }, { id: 'tab-games', x: 516, y: 96, w: 480, h: 62, title: 'Games', color: '#ffd23f', on: games },
     ]
-    if (games) PLAYED.forEach(([id, color], i) => tiles.push({ id: 'game-' + id, x: 28 + (i % 3) * 326, y: 180 + Math.floor(i / 3) * 118, w: 316, h: 108, title: GAMES[id].name, line: this.bestOf(id), color }))
+    if (games) PLAYED.forEach(([id, color], i) => tiles.push({ id: 'game-' + id, x: 28 + (i % 3) * 326, y: 172 + Math.floor(i / 3) * 96, w: 316, h: 90, title: GAMES[id].name, line: this.bestOf(id), color }))
     else {
       const by = (slot: Slot) => `${SLOTS[slot][hand ? 'hands' : 'page']}: ${SLOTS[slot].name.toLowerCase()}`, put = (slot: Exclude<Slot, 'mobility'>, x: number, y: number, wide: number) => inSlot(slot).forEach((id, i, all) => { const a = ACTS[id], w = wide / all.length; tiles.push({ id: 'act-' + id, x: x + i * w, y, w: w - 8, h: 114, title: a.name, line: a.brief[hand ? 0 : 1], color: a.color, on: this.loadout.picks[slot] === id }) })
       MOVE_ORDER.forEach((id, i) => { const m = MOVES[id], mine = id !== 'soar' || this.kit.has('soar'); tiles.push({ id: 'move-' + id, x: 28 + i * 194.4, y: 198, w: 186, h: 142, title: mine ? m.name : '???', line: mine ? m.brief[hand ? 0 : 1] : 'Hidden, where only heroes go.', color: m.color, on: this.picked === id, faint: !mine }) })
@@ -793,12 +811,12 @@ export class SuperfamousCity {
       const { charge, ready, on } = this.acts.fame
       labels.push([by('mobility'), 30, 178], [by('attack'), 30, 360], [by('utility'), 520, 360], [`${by('big')}, ${on ? 'on' : ready ? 'charged' : `${Math.floor(charge * 100)}% charged by fame`}`, 30, 514])
     }
-    const last = [{ id: 'close', title: 'Close', color: '#ff4f9a' }, ...(hand ? [{ id: 'tablet', title: 'Tablet', color: '#7dff9a' }] : []), ...(admin ? [{ id: 'all', title: `All powers: ${this.kit.all ? 'on' : 'off'}`, color: '#d9b3ff', on: this.kit.all }] : [])], wide = 968 / last.length
+    const fight = !!this.acts.fights.run, last = [{ id: 'close', title: fight ? 'Back to the fight' : 'Close', color: '#ff4f9a' }, ...(fight ? [{ id: 'leave', title: 'Leave the fight', color: '#ffd23f' }] : []), ...(hand ? [{ id: 'tablet', title: 'Tablet', color: '#7dff9a' }] : []), ...(admin ? [{ id: 'all', title: `All powers: ${this.kit.all ? 'on' : 'off'}`, color: '#d9b3ff', on: this.kit.all }] : [])], wide = 968 / last.length
     last.forEach((t, i) => tiles.push({ ...t, x: 28 + i * wide, y: 660, w: wide - 10, h: 80 }))
     return { title: 'BE SUPER', tiles, notes: labels.map(([text, x, y]) => ({ text, x, y, size: 25, color: '#ffd23f' })) }
   }
   private endPage(): DeckPage {
-    const { game, score, place } = this.ended!, { unit } = GAMES[game], list = this.scores.best(game), notes: NonNullable<DeckPage['notes']>[number][] = [{ text: `${score} ${unit}`, x: 512, y: 150, size: 96, align: 'center' }, { text: place === 1 ? 'The best yet' : place ? `Number ${place} on this headset` : 'Not on the board this time', x: 512, y: 226, size: 34, color: '#5fe0e6', align: 'center' }]
+    const { game, score, place } = this.ended!, unit = units(game, score), list = this.scores.best(game), notes: NonNullable<DeckPage['notes']>[number][] = [{ text: `${score} ${unit}`, x: 512, y: 150, size: 96, align: 'center' }, { text: place === 1 ? 'The best yet' : place ? `Number ${place} on this headset` : 'Not on the board this time', x: 512, y: 226, size: 34, color: '#5fe0e6', align: 'center' }]
     list.forEach((row, i) => notes.push({ text: `${i + 1}   ${row.who}   ${Math.round(row.score)}`, x: 60, y: 300 + i * 56, size: 40, color: place === i + 1 ? '#ffd23f' : '#ffffff' }))
     const tiles: Tile[] = [{ id: 'game-' + game, x: 28, y: 640, w: 480, h: 100, title: 'Once more', color: '#ffd23f' }, { id: 'close', x: 518, y: 640, w: 478, h: 100, title: 'Back to the city', color: '#ff4f9a' }]
     if (place) for (let k = 0; k < 3; k++) { const x = 560 + k * 140; tiles.push({ id: `up-${k}`, x, y: 280, w: 128, h: 80, title: '+', color: '#5fe0e6' }, { id: `down-${k}`, x, y: 500, w: 128, h: 80, title: '-', color: '#5fe0e6' }); notes.push({ text: list[place - 1]!.who[k]!, x: x + 64, y: 432, size: 96, align: 'center' }) }
@@ -813,6 +831,7 @@ export class SuperfamousCity {
     if (id === 'all') { if (this.travel.admin()) { this.allPowers(); this.redeck(this.powerPage()) } return }
     this.deck.hide(); this.ended = null
     if (id === 'tablet') this.travel.tablet()
+    else if (id === 'leave') { const { run } = this.acts.fights; this.acts.stop(); if (run?.score) this.scored(run.place.id, run.score); else this.say('Called off.') }
     else if (id === 'game-rush') this.startRace()
     else if ((BOUTS as readonly string[]).includes(what)) this.startBout(what as BoutName)
     else if (id === 'game-rings') { this.setMove('jet'); this.say('Fly through the gold ring over the crossing. The clock starts there.', 8) }
@@ -821,8 +840,10 @@ export class SuperfamousCity {
   startBout(game: BoutName) {
     if (!this.built || this.race || !this.lastEyes) return
     this.deck.hide(); this.ended = null
-    // A game lends the big power it needs, and leaves your own charge alone.
-    this.acts.fame.refund(); this.bigTurned(false)
+    // A game lends the big power it needs, and leaves your own charge alone. A fight is fought with your own.
+    const place = this.places.find(p => p.id === game)
+    if (!place) { this.acts.fame.refund(); this.bigTurned(false) }
+    else { this.visited = place; this.strayed = -1; if (!placeAt([place], this.lastEyes[0], this.lastEyes[2])) { this.carried = [place.gate[0] + place.face[0] * 5, 0, place.gate[2] + place.face[2] * 5]; this.lastEyes = [this.carried[0], 1.65, this.carried[2]] } }
     if (game === 'pads') this.setMove('leap')
     const [x, y, z] = this.lastEyes
     this.acts.start(game, this.lastEyes, [this.facing.x, this.facing.y, this.facing.z], this.solids.under(x, z, y - 1))
@@ -944,7 +965,7 @@ export class SuperfamousCity {
     if (spell === 'fire') { for (const turn of [-0.12, 0, 0.12]) { const c = Math.cos(turn), s = Math.sin(turn); this.throwFire(from, [way[0] * c + way[2] * s, way[1], way[2] * c - way[0] * s], 1.8) } this.say('Three at once.', 1.4); return }
     if (spell === 'stone') {
       let made = 0
-      for (const side of [-1, 0, 1]) { const block = this.quarry.raise([eyes[0] + ahead[0] * 3.6 + ahead[2] * side * 2.7, eyes[2] + ahead[2] * 3.6 - ahead[0] * side * 2.7]); if (block) { this.quarry.lift(block, 0.16); made++ } }
+      for (const side of [-1, 0, 1]) { const block = this.quarry.raise([eyes[0] + ahead[0] * 3.6 + ahead[2] * side * 2.7, eyes[2] + ahead[2] * 3.6 - ahead[0] * side * 2.7]); if (block) { this.quarry.lift(block, 0.16); this.acts.fights.stone(block.at); made++ } }
       this.audio.rumble(); this.say(made ? 'A wall, right where you wanted one.' : 'Stone needs room to rise.', 1.8)
       return
     }
@@ -952,6 +973,7 @@ export class SuperfamousCity {
     for (const gate of this.plan.gates) if (gate.kind === 'flames' && !this.kit.opened.has(gate.id) && Math.hypot(gate.at[0] - eyes[0], gate.at[1] - eyes[1], gate.at[2] - eyes[2]) < 13) this.openGate(gate)
     for (const drone of this.field.drones) if (this.world >= drone.downUntil && Math.hypot(drone.at[0] - eyes[0], drone.at[1] - eyes[1], drone.at[2] - eyes[2]) < 30) { drone.downUntil = this.world + 9; this.field.hits++ }
     this.critics.quietUntil = this.world + 12
+    this.acts.fights.frozen(eyes)
     this.say('Everybody freeze.', 1.6)
   }
   /** What a trigger starts, by where the hand is: at the mouth it breathes, pointed at the street it lifts, anywhere else it burns. */
@@ -962,7 +984,7 @@ export class SuperfamousCity {
   }
   private dig(hand: Vec3, point: Vec3, feet: Vec3): Block | null {
     const spot = this.quarry.aim(hand, point, feet), block = spot && this.quarry.raise(spot)
-    if (block) { this.audio.rumble(); this.canvas.dataset.superfamousStones = String(this.quarry.blocks.length) }
+    if (block) { this.audio.rumble(); this.acts.fights.stone(block.at); this.canvas.dataset.superfamousStones = String(this.quarry.blocks.length) }
     return block
   }
   private throwFire(from: Vec3, way: Vec3, size: number) {
@@ -973,7 +995,7 @@ export class SuperfamousCity {
   /** Z, X and V on the page: which spell a click is. */
   spell(spell: Spell) { this.loadout.choose('magic'); this.chosen = spell; this.say(`${POWERS[spell].name}. ${POWERS[spell].keys}`) }
   setAct(act: Act) {
-    this.acts.quiet()
+    if (this.acts.fights.run) this.acts.rest(); else this.acts.quiet()
     const slot = this.loadout.choose(act), { fame } = this.acts, { name, how, keys } = ACTS[act]
     this.canvas.dataset.superfamousAct = act
     if (slot !== 'big') { this.say(`${name}. ${this.immersive ? `${SLOTS[slot].hands}: ${how[0]!.toLowerCase()}${how.slice(1)}` : keys}`, 6); return }
@@ -1051,7 +1073,7 @@ export class SuperfamousCity {
       this.root.setEnabled(inside)
       this.atOnce()
       this.canvas.dataset.superfamousInside = String(inside)
-      this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.acts.quiet(); this.pageDown = false; this.lastEyes = this.stood = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
+      this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.acts.quiet(); this.pageDown = false; this.lastEyes = this.stood = this.visited = this.carried = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
       if (inside) { this.pictures.start(); if (this.hunt.found.size) this.say(`${this.hunt.found.size} of ${this.hunt.total} found so far`) } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
@@ -1078,8 +1100,11 @@ export class SuperfamousCity {
     this.runMoving()
     this.runElements(here, look, dt, slowed)
     this.acts.update(this.world, slowed, dt, here, [this.facing.x, this.facing.y, this.facing.z], this.pageAim(), this.tall * this.size)
+    this.acts.fights.paused = this.deck.open
+    this.acts.fights.bowled(here, this.body.speed, this.seconds, this.acts.landed)
     this.acts.landed = null
-    if (!this.acts.bout) { const turn = this.acts.fame.step(dt); if (turn === 'full') this.full(); else if (turn === 'over') { this.bigTurned(false); this.say('Back to being merely famous.', 3) } }
+    this.trouble(here)
+    if (!this.acts.lent) { const turn = this.acts.fame.step(dt); if (turn === 'full') this.full(); else if (turn === 'over') { this.bigTurned(false); this.say('Back to being merely famous.', 3) } }
     if (this.field.hits > this.hits) this.famous((this.field.hits - this.hits) * FAME.drone)
     this.hits = this.field.hits
     this.drawGauge()
@@ -1096,6 +1121,22 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousAt = here.map(v => v.toFixed(1)).join(',')
     this.canvas.dataset.superfamousFound = String(this.hunt.found.size)
     this.canvas.dataset.superfamousFires = String(this.field.balls.length)
+  }
+  /** Walking in begins a fight, and walking off ends it. */
+  private trouble(here: Vec3) {
+    const { bout, fights } = this.acts, place = placeAt(this.places, here[0], here[2])
+    if (fights.run) {
+      if (placeAt([fights.run.place], here[0], here[2], 14)) { this.strayed = -1; return }
+      if (this.strayed < 0) { this.strayed = this.seconds; this.say('They are still back there.', 2); return }
+      if (this.seconds - this.strayed < 7) return
+      const { score } = fights.run, { id } = fights.run.place
+      this.acts.stop(); this.visited = null
+      if (score) this.scored(id, score); else this.say('You left them to it.')
+      return
+    }
+    if (!place) { if (this.visited && !placeAt([this.visited], here[0], here[2], 6)) this.visited = null; return }
+    if (bout || this.deck.open || this.visited === place) return
+    this.startBout(place.id)
   }
   /** A bar on the left wrist, in the headset. */
   private drawGauge() {
@@ -1149,6 +1190,7 @@ export class SuperfamousCity {
     }
   }
   private struck(event: FireEvent, here: Vec3) {
+    if (event.kind === 'mark') { this.acts.fights.hit(event.mark! < 0 ? { kind: 'animal', index: -1 - event.mark! } : { kind: 'foe', index: event.mark! }, 2 * event.size, event.way!, 'fire'); for (let i = 0; i < 12; i++) this.spark(event.at, [(Math.random() - 0.5) * 7, Math.random() * 5, (Math.random() - 0.5) * 7], [1, 0.4 + Math.random() * 0.4, 0.12], 0.2, 0.5, 1); return }
     const { at: [x, y, z], normal: [nx, ny, nz], size } = event, metres = Math.hypot(x - here[0], y - here[1], z - here[2])
     if (event.kind === 'drone') {
       this.audio.pop()
@@ -1285,6 +1327,7 @@ export class SuperfamousCity {
       if (cold > BREATH.seconds) this.openGate(gate)
     }
     for (const drone of this.field.drones) if (this.world >= drone.downUntil && breathOn(from, way, drone.at)) { drone.downUntil = this.world + 9; this.field.hits++; for (let i = 0; i < 24; i++) this.spark(drone.at, [(Math.random() - 0.5) * 5, -Math.random() * 6, (Math.random() - 0.5) * 5], [0.7, 0.9, 1], 0.24, 1, 1); this.audio.pop() }
+    this.acts.fights.breathed(from, way)
     for (const seat of this.plan.critics) if (breathOn(from, way, seat)) { if (this.world >= this.critics.quietUntil) this.say('The critics have gone cold.'); this.critics.quietUntil = this.world + 12 }
   }
   private spark(at: Vec3, way: Vec3, tone: Vec3, size: number, life: number, drag = 0) {
@@ -1373,7 +1416,7 @@ export class SuperfamousCity {
 }
 
 /** The games on the deck, in the order they are shown. */
-const PLAYED: readonly (readonly [Game, string])[] = [['rush', '#ffd23f'], ['rings', '#ff9a3b'], ['swing', '#5fe0e6'], ['duel', '#ff7a2b'], ['returns', '#b8ff6a'], ['pluck', '#7ab8ff'], ['glass', '#ff4f9a'], ['press', '#ffd23f'], ['prowl', '#b06cff'], ['herd', '#ff9fd0'], ['pads', '#7dff9a']]
+const PLAYED: readonly (readonly [Game, string])[] = [['rush', '#ffd23f'], ['rings', '#ff9a3b'], ['swing', '#5fe0e6'], ['duel', '#ff7a2b'], ['returns', '#b8ff6a'], ['pluck', '#7ab8ff'], ['glass', '#ff4f9a'], ['press', '#ffd23f'], ['prowl', '#b06cff'], ['herd', '#ff9fd0'], ['pads', '#7dff9a'], ['graves', '#8fc47c'], ['lab', '#a4ff4a'], ['zoo', '#4fd0c0']]
 /** The board at the cafe: its picture, and its buttons as left edge, width and what they do. The last is for admins. */
 const BOARD = { width: 768, height: 540, buttons: [[28, 226, 'corners'], [271, 226, 'again'], [514, 226, 'powers']] as const }
 const tint = (color: string): Vec3 => { const n = parseInt(color.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] }

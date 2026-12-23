@@ -23,24 +23,27 @@ import { Panes, SHOUT, Voice } from '../../../packages/superfamous/shout.ts'
 import { paintTally } from './cityArt'
 import type { Ctx } from './cityArt'
 import type { CityAudio } from './cityAudio'
+import { CityFights } from './cityFights'
+import type { Fight } from '../../../packages/superfamous/fight.ts'
+import type { Place } from '../../../packages/superfamous/places.ts'
 import { paperMaterial } from './cityShaders'
 
 export const ACTS: Record<Act, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
   magic: { name: 'MAGIC', color: '#ff7a2b', how: 'Throw fire, lift stone, breathe ice, or draw a shape.', keys: 'Click. Z fire, X stone, V ice.', brief: ['Throw it, lift it, breathe it, draw it.', 'Click. Z, X and V change spell.'] },
-  grip: { name: 'TELEKINESIS', color: '#b8ff6a', how: 'Hold the trigger on a taxi or a drone, then fling it.', keys: 'Hold the button on a taxi or a drone, then let go.', brief: ['Hold it on a taxi, then fling.', 'Hold it on a taxi, let go.'] },
+  grip: { name: 'TELEKINESIS', color: '#b8ff6a', how: 'Hold the trigger on a taxi, a drone or a foe, then fling it.', keys: 'Hold the button on a taxi or a drone, then let go.', brief: ['Hold it on a taxi, then fling.', 'Hold it on a taxi, let go.'] },
   slow: { name: 'SLOW TIME', color: '#7ab8ff', how: 'Hold a trigger. You stay quick.', keys: 'Hold the button.', brief: ['Hold it. You stay quick.', 'Hold it. You stay quick.'] },
   shout: { name: 'SUPER SHOUT', color: '#ff4f9a', how: 'Hold the trigger and yell.', keys: 'Hold the button and yell.', brief: ['Hold it and yell.', 'Hold it and yell.'] },
   size: { name: 'CHANGE SIZE', color: '#ffd23f', how: 'Hold both triggers and pull your hands apart, or push them together.', keys: 'Hold the button to grow, with Shift to shrink.', brief: ['Hold both, pull your hands apart or together.', 'Hold it to grow, with Shift to shrink.'] },
   claws: { name: 'BEAST MODE', color: '#b06cff', how: 'Hold the trigger and slash. Your grip blinks.', keys: 'Click to slash. Hold F to blink.', brief: ['Hold it and slash. The grip blinks.', 'Click to slash, F blinks.'] },
   cats: { name: 'CALL THE CATS', color: '#ff9fd0', how: 'Hold the trigger, then throw the yarn.', keys: 'Click to throw the yarn.', brief: ['Hold it, then throw the yarn.', 'Click to throw the yarn.'] },
 }
-export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd', 'pads'] as const
+export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd', 'pads', 'graves', 'lab', 'zoo'] as const
 export type BoutName = typeof BOUTS[number]
 /** What every hand does while a game goes on, whatever it carries. */
-const BOUT_ACT: Record<BoutName, Act | null> = { duel: 'magic', returns: 'grip', pluck: 'slow', glass: 'shout', press: 'size', prowl: 'claws', herd: 'cats', pads: null }
+const BOUT_ACT: Record<BoutName, Act | null> = { duel: 'magic', returns: 'grip', pluck: 'slow', glass: 'shout', press: 'size', prowl: 'claws', herd: 'cats', pads: null, graves: null, lab: null, zoo: null }
 export type Side = 'left' | 'right' | 'page'
 type Bout = { game: 'duel'; run: Duel; at: Vec3[] } | { game: 'returns'; run: Returns; at: Vec3[] } | { game: 'pluck'; run: Pluck; at: Vec3[] } | { game: 'glass'; run: null; at: Vec3[]; until: number; broken: number }
-  | { game: 'press'; run: Press; at: Vec3[] } | { game: 'prowl'; run: Prowl; at: Vec3[] } | { game: 'herd'; run: Herd; at: Vec3[] } | { game: 'pads'; run: Pads; at: Vec3[] }
+  | { game: 'press'; run: Press; at: Vec3[] } | { game: 'prowl'; run: Prowl; at: Vec3[] } | { game: 'herd'; run: Herd; at: Vec3[] } | { game: 'pads'; run: Pads; at: Vec3[] } | { game: 'graves' | 'lab' | 'zoo'; run: Fight; at: Vec3[] }
 export type ActHost = {
   scene: Scene; root: TransformNode; plan: CityPlan; solids: Solids; field: FireField; audio: CityAudio
   thing(name: string, parts: readonly Part[], count: number): AbstractMesh[]
@@ -53,6 +56,11 @@ export type ActHost = {
   recoil(way: Vec3, power: number): void
   /** Claws tear paper. */
   tear(at: Vec3): void
+  /** Something worth filming. */
+  famous(much: number): void
+  /** Pushed back a few steps, away from there. */
+  shove(from: Vec3): void
+  places: readonly Place[]
 }
 export const SPELL_TONES: Record<Spell, Vec3> = { fire: [1, 0.45, 0.14], stone: [0.95, 0.75, 0.45], ice: [0.5, 0.8, 1] }
 const part = (shape: Part['shape'], at: Vec3, size: Vec3, color: string, look: Part['look'] = 'plain', more: Partial<Part> = {}): Part => ({ shape, at, size, color, look, seed: 5, ...more })
@@ -76,7 +84,7 @@ const CAST: Record<'duel' | 'returns' | 'pluck', Part[]> = {
     part('tube', [0, 1.06, 0], [1.05, 0.07, 1.05], '#120626'), part('ball', [0, 0.92, 0], [0.74, 0.62, 0.74], '#120626'), part('tube', [0.5, -0.3, -0.7], [0.3, 0.3, 0.3], '#8d8aa8'), part('tube', [0.5, -0.5, -0.9], [0.34, 1.1, 0.34], '#8d8aa8', 'plain', { tip: Math.PI / 2, top: 1.5 }), part('tube', [0, -1.3, 0], [1.5, 0.14, 1.5], '#ff3b5c', 'glow'),
   ],
 }
-const NAMES = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Blink, then slash.', herd: 'Rats! Throw them a cat.', pads: 'Leap from pad to pad. They sink.' }
+const NAMES: Partial<Record<BoutName, string>> = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Blink, then slash.', herd: 'Rats! Throw them a cat.', pads: 'Leap from pad to pad. They sink.' }
 
 export class CityActs {
   readonly fame = new Fame()
@@ -117,7 +125,11 @@ export class CityActs {
   private drawn = ''
   private shaken = -9
   private work?: Generator<void>
-  constructor(private readonly host: ActHost, private readonly loadout: Loadout, private readonly wall: () => ShaderMaterial) {}
+  /** The cemetery, the laboratory and the zoo. */
+  readonly fights: CityFights
+  /** Whether a game has given every hand its own act. */
+  get lent() { return !!this.bout && !!BOUT_ACT[this.bout.game] }
+  constructor(private readonly host: ActHost, private readonly loadout: Loadout, private readonly wall: () => ShaderMaterial) { this.fights = new CityFights(host, host.places) }
 
   // --- hands ---------------------------------------------------------------
   /** A drawing begins with the trigger and is read when it is let go. */
@@ -179,6 +191,7 @@ export class CityActs {
   /** Something of the city's is knocked flying. */
   private wreck(what: Candidate, way: Vec3) {
     const { host, now } = this
+    if (what.kind === 'foe' || what.kind === 'animal') { this.fights.hit(what, this.size > 1.8 ? 6 : 1.6, way, this.size > 1.8 ? 'stomp' : 'claw'); return }
     if (what.kind === 'drone') { const drone = host.field.drones[what.index]!; drone.downUntil = now + 9; host.field.hits++; host.audio.pop() }
     else { this.grip.things.push({ kind: what.kind, index: what.index, at: [...what.at], way: [way[0] * 20, 7, way[2] * 20], held: false, gone: null, spin: 0 }); host.audio.thump(1.6, 3) }
     for (let i = 0; i < 16; i++) host.spark(what.at, [(Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8], [1, 0.8, 0.35], 0.24, 0.8, 1)
@@ -201,7 +214,7 @@ export class CityActs {
     host.audio.thump(1.2, 4); host.haptic('left', 0.3); host.haptic('right', 0.3)
     const feet: Vec3 = [eyes[0], eyes[1] - tall, eyes[2]]
     for (let i = 0; i < 16; i++) { const a = i * 0.39; host.spark([feet[0] + Math.sin(a) * 0.3 * size, feet[1] + 0.2, feet[2] + Math.cos(a) * 0.3 * size], [Math.sin(a) * size, size * 0.3, Math.cos(a) * size], [0.8, 0.65, 0.5], 0.08 * size, 0.6, 2) }
-    for (const near of this.near()) if (near.kind === 'taxi' && Math.hypot(near.at[0] - feet[0], near.at[2] - feet[2]) < 0.5 * size + 1) this.wreck(near, [(near.at[0] - feet[0]) / size, 0, (near.at[2] - feet[2]) / size])
+    for (const near of this.near()) if (near.kind !== 'drone' && Math.hypot(near.at[0] - feet[0], near.at[2] - feet[2]) < 0.4 * size + (near.kind === 'taxi' ? 1.4 : 0.5)) this.wreck(near, [(near.at[0] - feet[0]) / size, 0, (near.at[2] - feet[2]) / size])
     void dt
   }
   private throwYarn(side: Side, held: boolean, was: boolean, at: Vec3, way: Vec3, now: number) {
@@ -231,10 +244,11 @@ export class CityActs {
       host.scene.getEngine().getRenderingCanvas()?.setAttribute('data-superfamous-cats', String(this.clowder.cats.length))
     }
     if (!this.clowder.cats.length) return
-    const herd = this.bout?.game === 'herd' ? this.bout.run : null, drones = herd ? [] : host.field.drones.filter(d => now >= d.downUntil && d.at[1] < 13)
-    for (const { cat, prey } of this.clowder.step(now, seconds, eyes, herd ? herd.rats.map(rat => rat.at) : drones.map(d => d.at), host.solids)) {
+    const herd = this.bout?.game === 'herd' ? this.bout.run : null, foes = herd ? [] : this.fights.foes(), drones = herd ? [] : host.field.drones.filter(d => now >= d.downUntil && d.at[1] < 13)
+    for (const { cat, prey } of this.clowder.step(now, seconds, eyes, herd ? herd.rats.map(rat => rat.at) : [...foes, ...drones].map(d => d.at), host.solids)) {
       if (herd) { herd.catch(prey); host.audio.squeak(); host.audio.pop(); for (let i = 0; i < 8; i++) host.spark([cat.at[0], cat.at[1] + 0.6, cat.at[2]], [(Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4], [1, 0.9, 0.5], 0.14, 0.5) }
-      else { const drone = drones[prey]!; drone.downUntil = now + 9; host.field.hits++; host.audio.pop(); host.audio.meow(cat.coat); for (let i = 0; i < 20; i++) host.spark(drone.at, [(Math.random() - 0.5) * 7, Math.random() * 5, (Math.random() - 0.5) * 7], [1, 0.8, 0.4], 0.22, 0.9, 1) }
+      else if (prey < foes.length) { const foe = foes[prey]!; this.fights.hit({ kind: 'foe', index: foe.id }, 1.6, [foe.at[0] - cat.at[0], 0, foe.at[2] - cat.at[2]], 'cat'); host.audio.meow(cat.coat) }
+      else { const drone = drones[prey - foes.length]!; drone.downUntil = now + 9; host.field.hits++; host.audio.pop(); host.audio.meow(cat.coat); for (let i = 0; i < 20; i++) host.spark(drone.at, [(Math.random() - 0.5) * 7, Math.random() * 5, (Math.random() - 0.5) * 7], [1, 0.8, 0.4], 0.22, 0.9, 1) }
     }
     // A hand on the head is all they ever wanted.
     for (const cat of this.clowder.cats) for (const side of ['left', 'right'] as const) {
@@ -249,7 +263,7 @@ export class CityActs {
     if (held && !was) {
       const parcel = this.bout?.game === 'returns' ? this.bout.run.aim(at, way) : null
       if (parcel && this.bout?.game === 'returns') { this.bout.run.hold(parcel); this.holds[side] = parcel }
-      else { const found = this.grip.aim(at, way, this.near(), host.solids); if (found) this.holds[side] = this.grip.take(found) }
+      else { const found = this.grip.aim(at, way, this.near().filter(c => c.kind !== 'animal'), host.solids); if (found) this.holds[side] = this.grip.take(found) }
       if (this.holds[side]) { host.audio.ping(); if (side !== 'page') host.haptic(side, 0.7) }
       return
     }
@@ -274,10 +288,11 @@ export class CityActs {
   /** What floats about and may be taken. */
   /** What a blink goes to by itself: those who aim at you, and otherwise the drones. */
   pads(): Vec3[] { return this.bout?.game === 'pads' ? this.bout.run.pads.filter(p => !p.mine).map(p => p.at) : [] }
-  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : this.big === 'claws' ? this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at) : [] }
+  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : this.big === 'claws' ? [...this.fights.foes().map(f => f.at), ...this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at)] : [] }
   private near(): Candidate[] {
     const { field } = this.host, list: Candidate[] = this.host.taxis().map((mesh, index) => ({ kind: 'taxi', index, at: [mesh.position.x, mesh.position.y + 0.7, mesh.position.z], size: 1.8 }))
     for (const drone of field.drones) if (this.now >= drone.downUntil) list.push({ kind: 'drone', index: drone.id, at: drone.at, size: 0.8 })
+    list.push(...this.fights.near())
     return list
   }
   private now = 0
@@ -299,8 +314,9 @@ export class CityActs {
     for (let ring = 1; ring < 5; ring++) for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28, r = ring * 0.5, up = Math.sin(a) * r, side = Math.cos(a) * r; host.spark([eyes[0] + look[0] * ring * 1.6 + look[2] * side, eyes[1] + look[1] * ring * 1.6 + up, eyes[2] + look[2] * ring * 1.6 - look[0] * side], [look[0] * 26, look[1] * 26, look[2] * 26], [1, 0.55, 0.85], 0.12, 0.45) }
     for (const [x, y, z] of some) host.spark([x, y, z], [(eyes[0] - x) * 0.05 + (Math.random() - 0.5) * 3, Math.random() * 2, (eyes[2] - z) * 0.05 + (Math.random() - 0.5) * 3], [0.75, 0.95, 1], 0.24, 1.3, 1)
     for (const drone of host.field.drones) if (now >= drone.downUntil && Math.hypot(drone.at[0] - zone.at[0], drone.at[1] - zone.at[1], drone.at[2] - zone.at[2]) < zone.radius) { drone.downUntil = now + 9; host.field.hits++; host.audio.pop() }
+    this.fights.shouted(eyes, look, power)
     if (this.bout?.game === 'glass') this.bout.broken += broken
-    else host.say(broken ? `${broken} windows. Somebody will get a bill.` : 'Nothing left to break here.', 2.4)
+    else if (!this.fights.run) host.say(broken ? `${broken} windows. Somebody will get a bill.` : 'Nothing left to break here.', 2.4)
     host.scene.getEngine().getRenderingCanvas()?.setAttribute('data-superfamous-windows', String(broken))
   }
 
@@ -309,6 +325,7 @@ export class CityActs {
     this.stop()
     while (!this.meshes) this.prepare()
     const seed = Math.floor(Math.random() * 1e9)
+    if (this.fights.has(game)) { this.bout = { game, run: this.fights.begin(game, seed), at: [] }; this.host.audio.fanfare(); return }
     if (game === 'glass') { this.bout = { game, run: null, at: [], until: this.now + 40, broken: 0 } }
     else if (game === 'press') { this.bout = { game, run: new Press(seed), at: [] } }
     else if (game === 'prowl') { this.bout = { game, run: new Prowl(this.host.solids, seed), at: [] }; this.host.audio.growl() }
@@ -319,7 +336,7 @@ export class CityActs {
       if (!places.length) { this.host.say('No room for a villain here. Try a street.'); return }
       this.bout = game === 'duel' ? { game, run: new Duel(seed), at: places } : game === 'returns' ? { game, run: new Returns(places[0]!, seed), at: places } : { game, run: new Pluck(places.map(([x, y, z]) => [x, y - 0.4, z] as Vec3), seed), at: places }
     }
-    this.host.audio.fanfare(); this.host.say(NAMES[game], 4)
+    this.host.audio.fanfare(); this.host.say(NAMES[game]!, 4)
   }
   /** Free air in front of the visitor, with nothing in between. */
   private places(eyes: Vec3, look: Vec3, count: number, up: number, ranges: readonly number[]): Vec3[] {
@@ -333,11 +350,11 @@ export class CityActs {
     }
     return found
   }
-  stop() { this.bout = null; this.bolts.length = 0; for (const side of ['left', 'right', 'page'] as const) if (this.holds[side] && 'state' in this.holds[side]!) this.holds[side] = null; this.show() }
+  stop() { if (this.fights.run) { for (const side of ['left', 'right', 'page'] as const) if ((this.holds[side] as Loose | null)?.kind === 'foe') this.holds[side] = null; this.grip.things.splice(0, this.grip.things.length, ...this.grip.things.filter(t => t.kind !== 'foe')); this.fights.end() } this.bout = null; this.bolts.length = 0; for (const side of ['left', 'right', 'page'] as const) if (this.holds[side] && 'state' in this.holds[side]!) this.holds[side] = null; this.show() }
   /** Every hand empty, whatever it was doing. */
-  rest() { const { bout } = this; this.quiet(); this.bout = bout }
+  rest() { this.yarn.length = 0; this.ears.close(); this.loud = null; for (const side of ['left', 'right', 'page'] as const) { this.down[side] = false; this.palms[side] = null; const hold = this.holds[side]; if (hold && !('state' in hold)) hold.held = false; this.holds[side] = null } }
   /** Someone has left the city, or put the act away. */
-  quiet() { this.stop(); this.yarn.length = 0; this.ears.close(); this.loud = null; for (const side of ['left', 'right', 'page'] as const) { this.down[side] = false; this.palms[side] = null; const hold = this.holds[side]; if (hold && !('state' in hold)) hold.held = false; this.holds[side] = null } }
+  quiet() { this.stop(); this.rest() }
 
   /** How fast the city goes this frame. */
   pace(dt: number) {
@@ -357,12 +374,17 @@ export class CityActs {
       const at = event.at
       for (let i = 0; i < 30; i++) host.spark(at, [(Math.random() - 0.5) * 10, Math.random() * 7, (Math.random() - 0.5) * 10], i % 2 ? [1, 0.75, 0.2] : [0.4, 0.9, 1], 0.3, 1, 1)
       host.crash(at, event.kind === 'broke' ? event.normal : [0, 1, 0])
+      if (event.what.kind === 'foe') { this.fights.hit(event.what, 9, event.what.way, 'throw'); event.what.gone = now }
       if (event.kind !== 'hit') continue
       const { kind, index } = event.other
+      if (kind === 'foe' || kind === 'animal') { this.fights.hit(event.other, 9, event.what.way, 'throw'); if (kind === 'foe') host.say('Special delivery.', 1.4); continue }
       if (kind === 'drone') { const drone = host.field.drones[index]!; drone.downUntil = now + 9; host.field.hits++ } else this.grip.things.push({ kind, index, at, way: [0, 0, 0], held: false, gone: now + GRIP.away, spin: 0 })
       host.say(kind === 'drone' ? 'No photos, please.' : 'Two for one.', 1.8)
     }
     for (const thing of this.grip.things) if (thing.kind === 'drone' && thing.gone === null) host.field.drones[thing.index]!.downUntil = now + 0.3
+    for (const thing of this.grip.things) if (thing.kind === 'foe' && thing.gone === null) this.fights.run?.carry(thing.index, thing.at)
+    // Thrown clean out of the city.
+    for (const foe of this.fights.run?.foes ?? []) if (foe.mood === 'held' && !this.grip.things.some(t => t.kind === 'foe' && t.index === foe.id && t.gone === null)) { this.fights.hit({ kind: 'foe', index: foe.id }, 9, [0, 0, 1], 'throw'); break }
     if (bout) this.play(bout, seconds, eyes, look, ray)
     this.swipes = 0
     this.show(eyes, look)
@@ -381,6 +403,11 @@ export class CityActs {
       if (ray && this.down.page && this.now - this.rested.page > 0.2) { this.rested.page = this.now; const g = bout.run.gnats.find(g => { const far = Math.hypot(...g.at) || 1; return (g.at[0] * ray.way[0] + g.at[1] * ray.way[1] + g.at[2] * ray.way[2]) / far > 0.985 }); if (g) hands.push({ at: g.at, speed: 9 }) }
       for (const at of bout.run.step(seconds, look, hands)) { host.audio.pop(); host.haptic('left', 0.6); host.haptic('right', 0.6); for (let i = 0; i < 14; i++) host.spark(at.map((v, k) => eyes[k]! + v * this.size) as Vec3, [(Math.random() - 0.5) * 3 * this.size, (Math.random() - 0.3) * 2 * this.size, (Math.random() - 0.5) * 3 * this.size], [1, 0.8, 0.4], 0.03 * this.size, 0.5) }
       if (bout.run.over) over(bout.run.score)
+      return
+    }
+    if (bout.game === 'graves' || bout.game === 'lab' || bout.game === 'zoo') {
+      const score = this.fights.step(seconds, this.now, eyes, this.tall, ouch, from => host.shove(from))
+      if (score !== null) over(score)
       return
     }
     if (bout.game === 'pads') {
@@ -416,7 +443,7 @@ export class CityActs {
       else if (event.kind === 'hit') ouch()
       else { over(event.score); return }
     }
-    else {
+    else if (bout.game === 'pluck') {
       const hands = [this.palms.left, this.palms.right].filter((h): h is Vec3 => !!h), done = (at: Vec3) => { host.audio.ping(); host.haptic('left', 0.5); host.haptic('right', 0.5); for (let i = 0; i < 12; i++) host.spark(at, [(Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3], [1, 0.85, 0.35], 0.1, 0.5) }
       // On the page a slowed shot is taken by pointing at it.
       if (ray && this.slow.on) { const shot = bout.run.point(ray.from, ray.way); if (shot) done(shot.at) }
@@ -463,6 +490,7 @@ export class CityActs {
     const material = paperMaterial(host.scene, 'tally')
     material.setTexture('picture', texture); material.setVector2('shift', { x: 0, y: 0 } as never)
     sign.material = material; sign.parent = host.root; sign.isPickable = false; sign.setEnabled(false)
+    yield* this.fights.build()
     this.meshes = { cast, runes, parcels, shots, gnats, lily, claws, aims, cats, yarn, rats, cheese, sign, texture, bolt }
   }
   private show(eyes: Vec3 = [0, 0, 0], look: Vec3 = [0, 0, 1]) {
@@ -527,7 +555,7 @@ export class CityActs {
     if (!bout) return
     const { size } = this, at: Vec3 = bout.at[0] ? [bout.at[0][0], bout.at[0][1] + (bout.game === 'duel' ? 3.4 : 2.9), bout.at[0][2]] : [eyes[0] + look[0] * 7 * size, eyes[1] + 2.3 * size, eyes[2] + look[2] * 7 * size]
     m.sign.position.set(...at); m.sign.rotation.y = Math.atan2(at[0] - eyes[0], at[2] - eyes[2]); m.sign.scaling.setAll(bout.at[0] ? 1 : size)
-    const text = bout.game === 'glass' ? `${bout.broken} panes, ${Math.max(0, Math.ceil(bout.until - now))} s` : bout.game === 'press' ? `${bout.run.score}, ${Math.ceil(bout.run.left)} s` : his && bout.run.score < 4 ? `Draw a ${RUNES[BEATEN_BY[his]].shape}!` : String(bout.run.score), lives = bout.game === 'glass' || bout.game === 'press' ? 0 : bout.run.lives, key = text + '|' + lives + bout.game
+    const text = bout.game === 'glass' ? `${bout.broken} panes, ${Math.max(0, Math.ceil(bout.until - now))} s` : bout.game === 'press' ? `${bout.run.score}, ${Math.ceil(bout.run.left)} s` : 'wave' in bout.run ? `${bout.run.score}, wave ${Math.max(1, bout.run.wave)}` : his && bout.run.score < 4 ? `Draw a ${RUNES[BEATEN_BY[his]].shape}!` : String(bout.run.score), lives = bout.game === 'glass' || bout.game === 'press' ? 0 : bout.run.lives, key = text + '|' + lives + bout.game
     if (key === this.drawn) return
     this.drawn = key
     paintTally(m.texture.getContext() as Ctx, text, lives, his ? '#ff4f9a' : '#5fe0e6'); m.texture.update(true)
