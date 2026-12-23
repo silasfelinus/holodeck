@@ -328,7 +328,7 @@ try {
   // Use the same signed-out entry point a phone or desktop viewer sees.
   const guest = await context.newPage()
   await guest.setViewportSize({ width: 390, height: 844 })
-  await guest.goto(origin, { waitUntil: 'load' })
+  await guest.goto(origin + '/?start=hall', { waitUntil: 'load' })
   await guest.locator('#guest-media-open').click()
   const guestDialog = guest.locator('#guest-media')
   const listing = guestDialog.locator('li', { hasText: 'Listing only' })
@@ -347,6 +347,12 @@ try {
     document.querySelector('#guest-media-film')?.currentTime > .05, firstFilm)
   await guestDialog.getByRole('button', { name: 'Stop' }).click()
   await activeFilm.waitFor({ state: 'hidden' })
+  // Everybody else starts in the city; the rest of this script begins in the hall that was the start before it.
+  await guest.goto(origin, { waitUntil: 'load' })
+  await guest.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  await guest.locator('#room-opening').waitFor({ state: 'hidden' })
+  assert.equal(await guest.locator('#world').getAttribute('data-zone'), 'superfamous')
+  console.log('PASS the Holodeck starts in the city, standing after ' + Math.round(await guest.evaluate(() => performance.now()) / 100) / 10 + ' s')
   await guest.close()
   console.log('PASS signed-out guest catalog, browse-only title, public art and Classic Shuffle')
   // The instruments page with a pretend drum kit plugged in: a hit shows there and reaches the same account's headset.
@@ -429,7 +435,7 @@ try {
   })
   try {
     const rendererRequested = page.waitForRequest('**/assets/main-*.js')
-    await Promise.all([page.goto(origin, { waitUntil: 'domcontentloaded' }), rendererRequested])
+    await Promise.all([page.goto(origin + '/?start=hall', { waitUntil: 'domcontentloaded' }), rendererRequested])
     await page.locator('#room-opening').waitFor({ state: 'visible' })
     assert.match(await page.locator('#room-opening-status').innerText(), /Opening the 3D room/)
     assert.equal(await page.locator('#world').getAttribute('data-rendered-frames'), null)
@@ -984,7 +990,7 @@ try {
   xrPage.on('pageerror', error => xrErrors.push(error.message))
   const xrConsoleErrors = []
   xrPage.on('console', message => { if (message.type() === 'error') xrConsoleErrors.push(message.text().slice(0, 300)) })
-  await xrPage.goto(origin, { waitUntil: 'load' })
+  await xrPage.goto(origin + '/?start=hall', { waitUntil: 'load' })
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.renderedFrames === '10')
   assert.deepEqual(await xrPage.evaluate(async () => ({
     installed: navigator.xr instanceof IWER.XRSystem,
@@ -2370,7 +2376,7 @@ try {
   const quest3Page = await quest3Context.newPage()
   const quest3Errors = []
   quest3Page.on('pageerror', error => quest3Errors.push(error.message))
-  await quest3Page.goto(origin, { waitUntil: 'load' })
+  await quest3Page.goto(origin + '/?start=hall', { waitUntil: 'load' })
   // The third page of the run: on a slow runner its scene is still being built long after 'load', and a click cannot land until it is.
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 })
   await quest3Page.locator('.connection > summary').click()

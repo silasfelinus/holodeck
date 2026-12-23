@@ -414,6 +414,8 @@ export class LaunchHub {
     }
     if (!active || !position) { this.inside = undefined; return }
     const id = portalAt([position.x, position.y, position.z], this.portals)
+    // Too soon after another doorway: not lost, but asked again until it opens.
+    if (id && id !== this.inside && performance.now() - this.lastOpen < 800) { this.inside = undefined; return }
     if (id && id !== this.inside) this.open(this.portals.find(p => p.destination.id === id))
     this.inside = id
   }
