@@ -73,6 +73,25 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   Mature is off or PIN-locked, the Favorites request excludes mature titles,
   covers and references without deleting those favorites.
 
+- **Audiobooks** (owner direction 2026-12-23: "we need audiobook support for
+  holodeck, preferably connected to audio bookshelf so we can sync playback. The
+  folder is /pc/audiobooks"). A library named `audiobooks` that holds only sound
+  has one tile per book, however many files it is in: an M4B is a book, and so is
+  a folder of MP3s, with its discs in folders of their own. Opening a book reads
+  it to you wherever you walk, not from the jukebox, from the place you left. It
+  goes on from file to file, skips 30 seconds back or forward, steps through
+  chapters or opens one from their list, scrubs along the whole book, and reads
+  at 0.75× to 2×. The tablet has a page for the open book; the wall and the page
+  have the same skips. Books under way show under Recent.
+  - The place is saved every 15 seconds, on pause, on stop and between files.
+  - `GET /media/books` answers with this account's places; `GET
+    /media/books/<library>/<item>` with one book's parts, chapters and place; and
+    `POST /media/books/<library>/<item>/place` takes `{ part, seconds, length? }`.
+    Each part plays through the same playback grants as music.
+  - Connect Audiobookshelf ([below](#audiobookshelf)) for its titles, covers,
+    chapters and places. Without it a book is named after its tags or folder, its
+    chapters are its files, and Holodeck keeps the places on this host.
+
 - **3D models** (GLB, glTF, OBJ, STL, FBX, up to 256 MiB) are the third
   private playback type, next to slideshows and films (owner direction
   2026-12-18: any common format in any folder you have been given). One click
@@ -261,6 +280,37 @@ password or asks for it without showing it, checks the list, writes the key to
   folder is walked. Item IDs are the same either way, so reading places survive.
 - The page count is not known from the listing. A file's format is still taken
   from its own first bytes when it is opened.
+
+### Audiobookshelf
+
+Run once, on the PC that runs the room service:
+
+```
+node tools/audiobookshelf-setup.mjs --media D:\holodeck-media
+```
+
+It adds the `audiobooks` folder beside the other libraries, for the people who
+have Movies (`--folder` names another), and looks for Audiobookshelf on port
+13378 of the machine that has the shares (`--url` names another address). Then
+it asks for an API key without showing it (Audiobookshelf: Settings > API Keys,
+for your own user), checks it, and keeps it in `audiobookshelf.json` beside
+`media-config.json`. Enter without a key adds the folder alone. `--off` takes
+both out again.
+
+- A key is one person's, and only that Kind Robots account's places go to
+  Audiobookshelf. Everyone else's stay in Holodeck. Run it again with `--user
+  <Kind Robots name>` to add another person's own key.
+- Audiobookshelf's place is the one that counts, so listening on in its app or on
+  its page moves the book here too. A place saved here while it does not answer
+  is sent when it does, unless something newer was heard there meanwhile.
+- Holodeck writes only the place (`PATCH /api/me/progress/<book>`); Audiobookshelf
+  decides from it when a book is finished. Its listening-time statistics are not
+  added to.
+- Container paths are read from the folder named like the library, or else from
+  Audiobookshelf's own library folder. A book is listed when all of its files
+  are there and in a format that plays here.
+- If it does not answer, its last list stays; if there never was one, the folder
+  is walked.
 
 ### YACReader: your place in comics
 

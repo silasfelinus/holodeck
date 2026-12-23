@@ -561,7 +561,7 @@ export class SharedMediaPanel {
     this.sharedStep = false
     this.privateLibrary = this.privateItem = ''; this.resumeAt = 0
     this.subtitles.clear()
-    this.video.pause(); this.video.removeAttribute('src'); this.video.load()
+    this.video.pause(); this.video.defaultPlaybackRate = this.video.playbackRate = 1; this.video.removeAttribute('src'); this.video.load()
     this.image.removeAttribute('src')
     this.photoOriginal = this.photoPreview = undefined
     this.video.hidden = this.image.hidden = true
@@ -786,7 +786,7 @@ export class SharedMediaPanel {
   /** Bearer-scoped catalog access for the Holodeck Media browser; never persisted. */
   catalogAccess(): { origin: string; bearer: string } | undefined { return this.auth && this.self ? { ...this.auth } : undefined }
   /** Open a library item privately from the Holodeck Media browser, on the in-room screen. */
-  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '', comic = false) {
+  async openFromBrowser(library: string, kind: 'image' | 'video' | 'audio', item: string, siblings: string[], resumeAt = 0, title = '', comic = false, book = false) {
     if (!this.canBrowse()) return false
     if (this.privateKind) this.clearMedia()
     this.slideComic = comic && kind === 'image'
@@ -798,7 +798,7 @@ export class SharedMediaPanel {
       this.trackIndex = Math.max(0, this.trackItems.indexOf(item))
       if (!this.trackItems.includes(item)) this.trackItems = [item]
     }
-    const opened = await this.openPrivateWith(library, audio ? 'video' : kind, item, siblings, audio)
+    const opened = await this.openPrivateWith(library, audio ? 'video' : kind, item, siblings, audio, book)
     if (opened) {
       // Audio has no picture, so the in-room screen stays off.
       this.cinema.checked = !audio
@@ -889,6 +889,8 @@ export class SharedMediaPanel {
       item: this.privateKind === 'image' ? (this.slideItems[this.slideIndex] ?? this.privateItem) : this.privateItem,
       index: this.slideIndex, count: Math.max(1, this.slideItems.length), running: this.privateKind === 'image' ? this.slideRunning : !this.video.paused, seconds: this.slideSeconds }
   }
+  /** How fast private audio is read; back to normal with whatever is opened next. */
+  setRate(rate: number) { if (this.privateAudio) this.video.defaultPlaybackRate = this.video.playbackRate = rate }
   /** Local scrubbing never issues a room media command. */
   seekPrivate(position: number) {
     const duration = this.mediaDuration()
@@ -906,7 +908,7 @@ export class SharedMediaPanel {
     if (opened) this.activate('play')
     return opened
   }
-  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false) {
+  private async openPrivateWith(library: string, kind: 'image' | 'video', item: string, siblings: string[], audio = false, book = false) {
     const auth = this.auth
     if (!auth || !this.self || this.state || this.pending || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(item)) return false
     if (kind === 'image') {
@@ -942,8 +944,8 @@ export class SharedMediaPanel {
         if (!audio) { void this.subtitles.load(library, item); this.startStereo(library + ':' + item, httpRangeReader(grant.url, { credentials: 'include' })) }
       }
       this.controls(); this.scheduleRenew(epoch, playback, grant.expiresAt)
-      // Music sounds from the jukebox. If the browser will not start the audio graph it stays plain stereo.
-      if (audio && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
+      // Music sounds from the jukebox; a book is read to the listener, wherever they walk. If the browser will not start the audio graph it stays plain stereo.
+      if (audio && !book && this.jukebox && this.spatialGraph.supported && !this.spatial.checked) { this.spatial.checked = true; void this.toggleSpatial() }
       this.message(this.slideComic ? 'Comic · only you see it' : 'Private viewing · no room invitation or autoplay')
       return true
     } catch { if (epoch === this.epoch) this.mediaFailure('Private viewing unavailable'); return false }

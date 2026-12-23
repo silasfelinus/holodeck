@@ -27,7 +27,7 @@ test('config lists only reachable Alexandria folders as reviewed general librari
   const { config, skipped } = await buildConfig(parseArgs(['--out', '/srv/media', '--users', '7', '--share', '/share']), async p => present.has(p))
   assert.deepEqual(config.roots.map(r => [r.id, r.label, r.kinds[0]]), [['movies', 'Movies', 'video'], ['artwork', 'Kind Robots art', 'image']])
   assert.ok(config.roots.every(r => r.enabled && r.classification === 'reviewed-general' && r.allowedUserIds.join() === '7'))
-  assert.deepEqual(skipped, ['Television', 'Music videos', 'Photos', '3D assets', 'Music', 'Comics'])
+  assert.deepEqual(skipped, ['Television', 'Music videos', 'Photos', '3D assets', 'Music', 'Comics', 'Audiobooks'])
 })
 
 test('provisions config and key once, validates with the room service loader and counts items', async () => {

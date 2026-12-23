@@ -6,8 +6,10 @@
 
 import { kapowarrAddress } from './kapowarr.ts'
 import type { ComicMetadata } from './gallery.ts'
+import { shelfCover } from './audiobookshelf.ts'
+import type { BookMetadata, BookSpine } from './books.ts'
 
-export type ArrService = 'radarr' | 'sonarr' | 'kapowarr'
+export type ArrService = 'radarr' | 'sonarr' | 'kapowarr' | 'audiobookshelf'
 export type VideoMetadata = {
   title?: string; year?: number; show?: string; season?: number; episode?: number
   runtimeMinutes?: number; videoCodec?: string; audioCodec?: string; overview?: string
@@ -18,8 +20,10 @@ export type ArrFile = {
   size: number
   video?: VideoMetadata
   comic?: ComicMetadata
-  /** Radarr movie ID, Sonarr series ID or Kapowarr volume ID, for poster lookup. */
-  coverId: number
+  /** Audiobookshelf: the book this file is part of, and its place in it. */
+  book?: BookMetadata; spine?: BookSpine
+  /** Radarr movie ID, Sonarr series ID, Kapowarr volume ID or Audiobookshelf book ID, for poster lookup. */
+  coverId?: number | string
   /** Sonarr and Kapowarr: the series folder segments, so the folder can show the series poster. */
   seriesSegments?: string[]
   /** Kapowarr: what that folder is called. */
@@ -118,10 +122,11 @@ async function listSonarr(source: ArrSource, request: Fetch) {
 }
 
 /** Fetch a poster through the service's own cover store. */
-export async function arrPoster(source: ArrSource, coverId: number, request: Fetch = fetch) {
-  if (!Number.isSafeInteger(coverId) || coverId < 0) throw new Error('Invalid cover')
+export async function arrPoster(source: ArrSource, coverId: number | string, request: Fetch = fetch) {
+  if (source.service === 'audiobookshelf' ? typeof coverId !== 'string' : !Number.isSafeInteger(coverId) || Number(coverId) < 0) throw new Error('Invalid cover')
   const init = { redirect: 'error' as const, signal: AbortSignal.timeout(20_000) }
-  const res = source.service === 'kapowarr' ? await request(kapowarrAddress(source, '/volumes/' + coverId + '/cover'), init).catch(() => undefined)
+  const res = source.service === 'audiobookshelf' ? await shelfCover(source, String(coverId), request).catch(() => undefined)
+    : source.service === 'kapowarr' ? await request(kapowarrAddress(source, '/volumes/' + coverId + '/cover'), init).catch(() => undefined)
     : await request(arrUrl(source.url) + '/api/v3/mediacover/' + coverId + '/poster-500.jpg', { headers: { 'X-Api-Key': source.key }, ...init })
   if (!res) return undefined
   if (!res.ok) return undefined

@@ -25,6 +25,10 @@ import type { DocumentInfo } from './documents.ts'
 import { ComicError, ComicReader } from './comics.ts'
 import type { ComicArchiver } from './comics.ts'
 import { KapowarrListing } from './kapowarr.ts'
+import { AudiobookshelfListing, shelfUrl, validShelfKey } from './audiobookshelf.ts'
+import type { AudiobookshelfLink } from './audiobookshelf.ts'
+import { chaptersOf, groupBooks } from './books.ts'
+import type { BookChapter, BookMetadata, BookSpine } from './books.ts'
 import type { YacLink } from './yacreader.ts'
 import type { FileHandle } from 'node:fs/promises'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
@@ -72,7 +76,7 @@ type RootConfig = {
   category?: CategoryId
 }
 type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata;
+type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata; book?: BookMetadata;
   document?: DocumentInfo
   /** The picture saved beside a 3D model, video, track or book: the item ID of `<name>_preview.<image>`, `<name>-poster.<image>` or `<name>.<image>`. */
   picture?: string }
@@ -80,24 +84,24 @@ type Folder = { id: string; name: string; parentId: string | null; poster?: bool
 type GroupBy = 'artist' | 'album'
 type MusicGroup = { id: string; name: string; count: number }
 type Catalog = { items: Item[]; folders: Folder[]; byId: Map<string, Indexed>;
-  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number>
+  folderPaths: Map<string, string>; revision: string; visited: number; skipped: number; covers: Map<string, number | string>
   /** Read from the folder because the service that lists it did not answer. */
   walked?: true }
 // dev/ino/mtime of -1: listed by Radarr/Sonarr, fingerprinted on first read.
-type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number; tagged?: boolean;
+type Indexed = { item: Item; relativePath: string; directory: string; dev: number; ino: number; mtimeMs: number; cover?: number | string; tagged?: boolean; spine?: BookSpine;
   checked?: boolean
   /** A model's picture or an album's cover: readable by its ID, not listed as a photo of its own. */
   hidden?: boolean }
 type Root = RootConfig & { canonical: string; arrBase?: string }
 // Snapshot-local derived lookups. Weak keys release old revisions when the
 // snapshot cache evicts them; the signed disk format remains unchanged.
-type FolderLookup = { items: Map<string, Item[]>; children: Map<string | null, Folder[]> }
+type FolderLookup = { items: Map<string, Item[]>; children: Map<string | null, Folder[]>; parents: Map<string, string | null> }
 const folderLookups = new WeakMap<Catalog, FolderLookup>()
 const galleries = new WeakMap<Catalog, Map<string, Gallery<Item>>>()
 function folderLookup(catalog: Catalog): FolderLookup {
   const existing = folderLookups.get(catalog)
   if (existing) return existing
-  const result: FolderLookup = { items: new Map(), children: new Map() }
+  const result: FolderLookup = { items: new Map(), children: new Map(), parents: new Map(catalog.folders.map(folder => [folder.id, folder.parentId])) }
   for (const item of catalog.items) {
     const list = result.items.get(item.folder)
     if (list) list.push(item)
@@ -131,7 +135,8 @@ const formats: Record<string, Kind> = {
   ...Object.fromEntries(Object.keys(documentFormats).map(extension => [extension, 'document' as const])),
 }
 const bytesLimit: Record<Kind, number> = {
-  audio: 512 * 1024 ** 2, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, model: 256 * 1024 ** 2, document: 2 * 1024 ** 3,
+  // A long audiobook in one file runs to a few gigabytes; it is read in ranges, never whole.
+  audio: 4 * 1024 ** 3, video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, model: 256 * 1024 ** 2, document: 2 * 1024 ** 3,
 }
 const kinds = new Set<Kind>(['audio', 'video', 'image', 'model', 'document'])
 // Concurrent document signature checks while indexing.
@@ -222,8 +227,30 @@ function boundedInteger(value: number, min: number, max: number) {
   return value
 }
 export { matureLibrary } from './maturity.ts'
+/** A library of books, wherever its tile stands: a mature one is under Mature. */
+const audiobookLibrary = (root: RootConfig) => root.kinds.every(kind => kind === 'audio') && libraryCategory({ ...root, mature: false }) === 'audiobooks'
+/** A book's own words as the tags of its files, for anything that lists files. */
+const bookTags = (book: BookMetadata): MusicMetadata => ({ title: book.parts > 1 ? book.title + ' · Part ' + (book.part + 1) : book.title, ...(book.author ? { artist: book.author } : {}), album: book.title })
+/** One book as it is played: its files in order and its chapters. `ref` is Audiobookshelf's own ID and stays on the server. */
+export type CatalogBook = { libraryId: string; item: Item; book: BookMetadata; parts: { id: string; start?: number; length?: number }[]; chapters: BookChapter[]; ref?: string }
+const bookLists = new WeakMap<Catalog, Map<string, CatalogBook>>()
+/** Every file of every book, to the book it belongs to. */
+function booksIn(root: Root, catalog: Catalog) {
+  const known = bookLists.get(catalog)
+  if (known) return known
+  const shelves = new Map<string, Indexed[]>(), byFile = new Map<string, CatalogBook>()
+  for (const row of catalog.byId.values()) if (row.spine && row.item.book) { const list = shelves.get(row.spine.key); if (list) list.push(row); else shelves.set(row.spine.key, [row]) }
+  for (const rows of shelves.values()) {
+    rows.sort((a, b) => a.item.book!.part - b.item.book!.part)
+    const first = rows[0]!, book: CatalogBook = { libraryId: root.id, item: first.item, book: first.item.book!, ref: first.spine!.ref,
+      parts: rows.map(({ item, spine }) => ({ id: item.id, start: spine!.start, length: spine!.length })), chapters: chaptersOf(first.spine!.chapters, rows.map(row => row.item.name)) }
+    for (const row of rows) byFile.set(row.item.id, book)
+  }
+  bookLists.set(catalog, byFile)
+  return byFile
+}
 function publicRoot(root: Root): Library {
-  const layout = root.arr ? ({ radarr: 'films', sonarr: 'series', kapowarr: 'files' } as const)[root.arr.service] : 'files' as const
+  const layout = root.arr ? ({ radarr: 'films', sonarr: 'series', kapowarr: 'files', audiobookshelf: 'files' } as const)[root.arr.service] : 'files' as const
   return { id: root.id, label: root.label, kinds: [...root.kinds], layout, posters: !!root.arr,
     category: libraryCategory({ id: root.id, label: root.label, kinds: root.kinds, layout, mature: root.mature, category: root.category }),
     ...(matureLibrary(root) ? { mature: true as const } : {}) }
@@ -262,6 +289,7 @@ export class PrivateMediaCatalog {
   #categoryPictures?: HostPictures<CategoryId>
   #namPictures?: HostPictures<NamPicture>
   #comics = new ComicReader({})
+  #shelf?: AudiobookshelfLink
   #pages = new Map<string, { library: string; item: string; n: number | 'cover' }>()
   // Document verdicts by file identity, so a refresh re-reads only new or
   // changed documents (failures included) in either catalog mode.
@@ -295,6 +323,8 @@ export class PrivateMediaCatalog {
     liveWalkEntries?: number
     /** Optional Jellyfin server, for titles and artwork only. */
     jellyfin?: JellyfinSource
+    /** Optional Audiobookshelf server: lists the audiobook libraries and keeps each listener's place. */
+    audiobookshelf?: AudiobookshelfLink
     /** Optional YACReaderLibrary server, for one person's place in their comics (comic-places.ts). */
     yacreader?: YacLink
     /** Opens CBR comics (comics.ts); needs indexDir for the unpacked pages. */
@@ -335,6 +365,16 @@ export class PrivateMediaCatalog {
       }
       roots.push({ ...value, canonical, arrBase, allowedUserIds: [...value.allowedUserIds], kinds: [...new Set(value.kinds)] })
     }
+    const shelf = options.audiobookshelf
+    if (shelf) {
+      if (!Array.isArray(shelf.listeners) || !shelf.listeners.length || !shelf.listeners.every(row => validUser(row?.userId) && validShelfKey(row.key)) ||
+          new Set(shelf.listeners.map(row => row.userId)).size !== shelf.listeners.length) throw new Error('Invalid media library source')
+      const url = shelfUrl(shelf.url)
+      for (const root of roots) if (!root.arr && audiobookLibrary(root)) {
+        root.arr = { service: 'audiobookshelf', url, key: shelf.listeners[0]!.key, base: root.root }
+        root.arrBase = root.canonical
+      }
+    }
     const maxEntries = boundedInteger(options.maxEntries ?? 100_000, 1, 250_000)
     const catalog = new PrivateMediaCatalog(options.identity, options.idKey, roots, maxEntries,
       boundedInteger(options.maxDepth ?? 24, 1, 48), new MediaSnapshotCache<Catalog>({
@@ -343,6 +383,7 @@ export class PrivateMediaCatalog {
         now: options.now ?? Date.now,
       }))
     if (options.fetch) catalog.#fetch = options.fetch
+    catalog.#shelf = shelf
     catalog.#now = options.now ?? Date.now
     if (options.yacreader) {
       if (!validUser(options.yacreader.userId)) throw new Error('Invalid media library source')
@@ -373,6 +414,8 @@ export class PrivateMediaCatalog {
     return catalog
   }
 
+  /** Server-only: where listeners' places are kept, when Audiobookshelf is connected. */
+  get audiobookshelf() { return this.#shelf && { ...this.#shelf, fetch: this.#fetch } }
   /** Server-only: whose reading is kept in YACReader, and where that is. */
   get yacreader() { return this.#yacreader && { ...this.#yacreader, fetch: this.#fetch } }
   /** Server-only, already validated outside all library roots. */
@@ -390,6 +433,7 @@ export class PrivateMediaCatalog {
 
   #invalidate(root: Root) {
     if (root.arr?.service === 'kapowarr') this.#kapowarr.get(this.#listingKey(root))?.forget()
+    if (root.arr?.service === 'audiobookshelf') this.#shelves.get(this.#listingKey(root))?.forget()
     if (this.#indexDir) (root.arr ? this.#arrIndex! : this.#walkIndex!).invalidate(root.id)
     else (root.arr ? this.#arrCache! : this.#cache).invalidate(root.id)
   }
@@ -444,21 +488,28 @@ export class PrivateMediaCatalog {
   #listingTtl = 60_000
   #now: () => number = Date.now
   #kapowarr = new Map<string, KapowarrListing>()
+  #shelves = new Map<string, AudiobookshelfListing>()
   #listingKey(root: Root) {
     const source = this.#source(root)
-    return source.service + ' ' + arrUrl(source.url) + ' ' + (source.service === 'kapowarr' ? root.arrBase : source.folder)
+    return source.service + ' ' + arrUrl(source.url) + ' ' + (source.service === 'kapowarr' || source.service === 'audiobookshelf' ? root.arrBase : source.folder)
   }
-  #comicListing(root: Root, source: ArrSource) {
+  #ownListing(root: Root, source: ArrSource) {
     const key = this.#listingKey(root)
+    if (source.service === 'audiobookshelf') {
+      let shelf = this.#shelves.get(key)
+      if (!shelf) this.#shelves.set(key, shelf = new AudiobookshelfListing())
+      return shelf.list(source, this.#fetch, segments => this.#there(root, segments))
+    }
     let listing = this.#kapowarr.get(key)
     if (!listing) this.#kapowarr.set(key, listing = new KapowarrListing(this.#now))
-    return listing.list(source, this.#fetch, segments => lstat(join(root.arrBase!, ...segments)).then(info => info.isFile(), () => false))
+    return listing.list(source, this.#fetch, segments => this.#there(root, segments))
   }
+  #there(root: Root, segments: string[]) { return lstat(join(root.arrBase!, ...segments)).then(info => info.isFile(), () => false) }
   #listing(root: Root) {
     const source = this.#source(root), key = this.#listingKey(root)
     const cached = this.#listings.get(key)
     if (cached && cached.until > this.#now()) return cached.files
-    const files = source.service === 'kapowarr' ? this.#comicListing(root, source) : listArr(source, this.#fetch)
+    const files = source.service === 'kapowarr' || source.service === 'audiobookshelf' ? this.#ownListing(root, source) : listArr(source, this.#fetch)
     this.#listings.set(key, { until: this.#now() + this.#listingTtl, files })
     files.catch(() => { if (this.#listings.get(key)?.files === files) this.#listings.delete(key) })
     return files
@@ -470,7 +521,7 @@ export class PrivateMediaCatalog {
 
   async #arrCatalog(root: Root): Promise<Catalog> {
     const listed = await this.#listing(root)
-    const folders = new Map<string, Folder>(), folderPaths = new Map<string, string>(), covers = new Map<string, number>()
+    const folders = new Map<string, Folder>(), folderPaths = new Map<string, string>(), covers = new Map<string, number | string>()
     let skipped = 0
     const folderFor = (path: string): string => {
       const id = this.#id(root, 'folder', path)
@@ -495,42 +546,48 @@ export class PrivateMediaCatalog {
       const directory = parts.slice(0, -1).join('/')
       const folder = folderFor(directory)
       // A film's own folder and a series folder show that title's poster.
-      if (directory) covers.set(folder, file.coverId)
+      if (directory && file.coverId !== undefined) covers.set(folder, file.coverId)
       if (file.seriesSegments) {
         const series = join(root.arrBase!, ...file.seriesSegments)
         if (contains(root.canonical, series)) {
           const seriesPath = relative(root.canonical, series).split(sep).join('/')
           if (seriesPath) {
             const shelf = folderFor(seriesPath)
-            covers.set(shelf, file.coverId)
+            if (file.coverId !== undefined) covers.set(shelf, file.coverId)
             if (file.seriesName) folders.get(shelf)!.name = file.seriesName
           }
         }
       }
       items.push({ item: { id: this.#id(root, 'item', rel), kind, name: parts[parts.length - 1]!, folder, bytes: file.size,
-        ...(file.comic ? { comic: file.comic, document: { format: documentFormats[extname(rel).toLowerCase()]! } } : { video: file.video }) },
-        relativePath: rel, directory, dev: -1, ino: -1, mtimeMs: -1, cover: file.coverId })
+        ...(file.comic ? { comic: file.comic, document: { format: documentFormats[extname(rel).toLowerCase()]! } } : file.book ? { book: file.book, metadata: bookTags(file.book) } : { video: file.video }) },
+        relativePath: rel, directory, dev: -1, ino: -1, mtimeMs: -1, cover: file.coverId, ...(file.spine ? { spine: file.spine } : {}) })
       if (items.length + folders.size > this.#maxEntries) throw new Error('Media catalog exceeds indexing limit')
     }
+    // A book with a file missing from the list, or of a kind that does not play here, would skip part of its story.
+    const heard = new Map<string, number>()
+    for (const row of items) if (row.spine) heard.set(row.spine.key, (heard.get(row.spine.key) ?? 0) + 1)
+    const whole = items.filter(row => !row.spine || heard.get(row.spine.key) === row.item.book!.parts)
+    skipped += items.length - whole.length
+    items.splice(0, items.length, ...whole)
     items.sort((a, b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0)
     for (const [id] of covers) { const folder = folders.get(id); if (folder) folder.poster = true }
     const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
     const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, 'arr', sortedFolders]))
-    for (const row of items) digest.update(JSON.stringify([row.item, row.cover]))
+    for (const row of items) digest.update(JSON.stringify([row.item, row.cover, ...(row.spine ? [row.spine] : [])]))
     return { items: items.map(row => row.item), byId: new Map(items.map(row => [row.item.id, row])), covers,
       folders: sortedFolders, folderPaths, revision: digest.digest('hex'), visited: items.length + folders.size, skipped }
   }
 
-  // Comics are still there to read when Kapowarr is not: the folder it keeps is
-  // walked instead, unless an earlier listing of Kapowarr's own can be shown.
-  async #comicCatalog(root: Root): Promise<Catalog> {
+  // Comics and audiobooks are still there when Kapowarr or Audiobookshelf is not:
+  // the folder it keeps is walked instead, unless an earlier listing can be shown.
+  async #keptCatalog(root: Root): Promise<Catalog> {
     try { return await this.#arrCatalog(root) } catch (error) {
       const held = this.#arrIndex?.peek(root.id)
       if (held && !held.walked) throw error
       return { ...await this.#walkCatalog(root), walked: true }
     }
   }
-  #listed(root: Root) { return root.arr!.service === 'kapowarr' ? this.#comicCatalog(root) : this.#arrCatalog(root) }
+  #listed(root: Root) { return root.arr!.service === 'kapowarr' || root.arr!.service === 'audiobookshelf' ? this.#keptCatalog(root) : this.#arrCatalog(root) }
 
   /** What Jellyfin knows about the videos of a walked library, matched to the files that are there. */
   #known(root: Root, catalog: Catalog) {
@@ -883,6 +940,7 @@ export class PrivateMediaCatalog {
       }
       attachModelPictures(items)
       if (!root.kinds.includes('image')) attachSidecarCovers(items)
+      if (audiobookLibrary(root)) groupBooks(items.filter(row => row.item.kind === 'audio'))
       const sortedFolders = [...folders.values()].sort((a, b) => a.id.localeCompare(b.id))
       // Opaque content-derived revision is deterministic for an unchanged tree.
       const digest = createHmac('sha256', this.#key).update(JSON.stringify([root.id, sortedFolders]))
@@ -1076,7 +1134,9 @@ export class PrivateMediaCatalog {
         return { ...item, video: { ...item.video, ...Object.fromEntries(Object.entries({ title, year, runtimeMinutes, show, season, episode }).filter(([, value]) => value !== undefined)) } }
       }) : catalog.items
       gallery = new Gallery<Item>({ items, folders: catalog.folders, kinds: root.kinds, layout, posters,
-        poster: item => known?.get(item.id)?.picture === true, cover: folder => covers?.get(folder)?.id,
+        books: audiobookLibrary(root), poster: item => known?.get(item.id)?.picture === true || (item.kind === 'audio' && catalog.byId.get(item.id)?.cover !== undefined),
+        // A book kept as discs has its cover in the folder above them.
+        cover: folder => (covers?.get(folder) ?? (audiobookLibrary(root) ? covers?.get(folderLookup(catalog).parents.get(folder) ?? '') : undefined))?.id,
         comic: item => this.#comics.opens(item.document?.format) }, new Set<string>(show))
       if (held.size >= 8) held.delete(held.keys().next().value!)
       held.set(key, gallery)
@@ -1179,6 +1239,8 @@ export class PrivateMediaCatalog {
     const target = join(root.canonical, ...row.relativePath.split('/'))
     const same = (stat: { dev: number; ino: number; size: number; mtimeMs: number; nlink: number; isFile(): boolean }) => {
       // Kapowarr notes a file's size once and never again, so an edited comic is still that comic.
+      // Audiobookshelf writes tags into a book's files, which changes their size, until it looks at them again.
+      if (row.ino === -1 && row.item.book && stat.size > 0 && stat.size <= bytesLimit.audio) row.item.bytes = stat.size
       if (row.ino === -1 && row.item.comic && stat.size > 0 && stat.size <= bytesLimit.document) row.item.bytes = stat.size
       if (!stat.isFile() || stat.nlink !== 1 || stat.size !== row.item.bytes) return false
       // Listed by Radarr/Sonarr: bind to the first verified on-disk identity.
@@ -1190,8 +1252,8 @@ export class PrivateMediaCatalog {
       if (!same(await lstat(target))) forbidden()
     } catch (error) {
       this.#invalidate(root)
-      if (!row.item.comic) forbidden()
-      // Whoever may read this library is told what is wrong with the file Kapowarr named.
+      if (!row.item.comic && !row.item.book) forbidden()
+      // Whoever may read this library is told what is wrong with the file its listing named.
       throw new ComicError((error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'missing' : await lstat(target).then(info => info.nlink > 1, () => false) ? 'linked' : 'changed')
     }
     const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
@@ -1259,6 +1321,37 @@ export class PrivateMediaCatalog {
     const root = await this.#root(bearer, libraryId)
     if (!opaqueId(itemId)) forbidden()
     return this.#comic(root, (await this.#scan(root)).byId.get(itemId)) ? this.#pageId(root, itemId, 'cover') : itemId
+  }
+
+  /** The book a file belongs to, for someone who may open its library. */
+  async book(bearer: string, libraryId: string, itemId: string): Promise<CatalogBook> {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId)) forbidden()
+    const catalog = await this.#scan(root)
+    await this.#root(bearer, libraryId)
+    return booksIn(root, catalog).get(itemId) ?? forbidden()
+  }
+
+  /** Says what is wrong with one file of a book before anyone waits for it to play. */
+  async checkBook(bearer: string, libraryId: string, partId: string) {
+    const root = await this.#root(bearer, libraryId), row = opaqueId(partId) ? (await this.#scan(root)).byId.get(partId) : undefined
+    if (!row?.item.book) forbidden()
+    await this.#reading(bearer, root, row, undefined, async () => undefined)
+  }
+
+  /** Every audiobook this person may open. A library still being indexed is left out rather than waited for. */
+  async books(bearer: string, actorId: number, includeMature: boolean): Promise<CatalogBook[]> {
+    const actor = await this.#principal(bearer)
+    if (actor.id !== actorId) forbidden()
+    const found: CatalogBook[] = []
+    for (const root of this.#roots) {
+      if (!audiobookLibrary(root) || (!includeMature && matureLibrary(root)) || !await this.#allowed(bearer, root, actor)) continue
+      const catalog = await this.#scan(root).catch(error => { if (error instanceof MediaAccessError) throw error; return undefined })
+      if (!catalog) continue
+      await this.#root(bearer, root.id, actorId)
+      found.push(...new Set(booksIn(root, catalog).values()))
+    }
+    return found
   }
 
   // Sidecar subtitles beside an authorized video (Movie.srt, Movie.en.srt,

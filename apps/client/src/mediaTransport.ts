@@ -5,6 +5,8 @@ export type TransportState = {
   position: number; duration: number
   /** An open comic: pages, not a slideshow. */
   comic?: boolean
+  /** An audiobook: back and forward are 30 second skips. */
+  book?: boolean
 }
 export const TABLET_TIMELINE = { x: 32, y: 254, width: 704, height: 52 }
 export const WALL_TIMELINE = { x: 624, y: 900, width: 708, height: 84 }

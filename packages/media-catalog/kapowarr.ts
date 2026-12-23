@@ -65,8 +65,8 @@ export function volumeFiles(volume: Row): Volume['files'] {
 }
 
 const parts = (path: string) => path.split(/[\\/]+/).filter(Boolean)
-/** The part of a path below one of Kapowarr's own root folders. */
-function below(path: string, root: string) {
+/** The part of a path below one of the root folders the listing itself names. */
+export function below(path: string, root: string) {
   const all = parts(path), top = parts(root)
   if (all.length <= top.length || top.some((part, at) => part !== all[at])) return undefined
   const rest = all.slice(top.length)

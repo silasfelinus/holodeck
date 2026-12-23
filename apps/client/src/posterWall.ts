@@ -352,9 +352,9 @@ export class PosterWall {
     if (state.playing) {
       const { transport } = state
       if (transport) {
-        button('lib-previous', transport.kind === 'video' ? '−15s' : transport.comic ? 'Back' : 'Previous')
+        button('lib-previous', transport.kind === 'video' ? '−15s' : transport.book ? '−30s' : transport.comic ? 'Back' : 'Previous')
         if (!transport.comic) button('lib-toggle', transport.running ? 'Pause' : 'Play')
-        button('lib-next', transport.kind === 'video' ? '+15s' : 'Next')
+        button('lib-next', transport.kind === 'video' ? '+15s' : transport.book ? '+30s' : 'Next')
       }
       button('lib-stop')
       const { x, y, width: long, height: tall } = WALL_TIMELINE

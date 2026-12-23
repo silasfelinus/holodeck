@@ -2,6 +2,8 @@ import { open, lstat, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
+import { shelfUrl, validShelfKey } from '../../packages/media-catalog/audiobookshelf.ts'
+import type { AudiobookshelfLink } from '../../packages/media-catalog/audiobookshelf.ts'
 import { jellyfinUrl, validJellyfinKey } from '../../packages/media-catalog/jellyfin.ts'
 import type { JellyfinSource } from '../../packages/media-catalog/jellyfin.ts'
 import { arrUrl } from '../../packages/media-catalog/arr.ts'
@@ -87,6 +89,29 @@ async function yacreaderSetting(configPath: string): Promise<YacLink | undefined
   } catch { console.warn('YACReader is not used: its setting could not be read. Run tools/yacreader-setup.mjs again.'); return undefined }
 }
 
+// Audiobookshelf is an extra in the same way (tools/audiobookshelf-setup.mjs):
+// without it the audiobook folder is read as it is and Holodeck keeps places.
+async function audiobookshelfSetting(configPath: string): Promise<AudiobookshelfLink | undefined> {
+  const path = join(dirname(configPath), 'audiobookshelf.json')
+  if (!await lstat(path).catch(() => undefined)) return undefined
+  try {
+    const file = await boundedFile(path, 64 * 1024)
+    try {
+      const value = record(JSON.parse(file.data.toString('utf8')))
+      keys(value, ['url', 'listeners'], ['url', 'listeners'])
+      if (typeof value.url !== 'string' || !Array.isArray(value.listeners) || !value.listeners.length) return invalid()
+      const listeners = value.listeners.map(raw => {
+        const row = record(raw)
+        keys(row, ['userId', 'key'], ['userId', 'key'])
+        if (!Number.isSafeInteger(row.userId) || (row.userId as number) < 1 || !validShelfKey(row.key)) return invalid()
+        return { userId: row.userId as number, key: row.key }
+      })
+      if (new Set(listeners.map(row => row.userId)).size !== listeners.length) return invalid()
+      return { url: shelfUrl(value.url), listeners }
+    } finally { file.data.fill(0) }
+  } catch { console.warn('Audiobookshelf is not used: its setting could not be read. Run tools/audiobookshelf-setup.mjs again.'); return undefined }
+}
+
 // Only trusted operator-supplied startup files are accepted. Neither browser
 // nor room commands can modify roots or media classifications.
 export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCatalog | undefined> {
@@ -147,7 +172,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       }
       const catalogOptions = { identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
-        jellyfin: await jellyfinSetting(configuration.canonical), yacreader: await yacreaderSetting(configuration.canonical), comicArchiver: options.comicArchiver,
+        jellyfin: await jellyfinSetting(configuration.canonical), audiobookshelf: await audiobookshelfSetting(configuration.canonical), yacreader: await yacreaderSetting(configuration.canonical), comicArchiver: options.comicArchiver,
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
         indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') }
       phase = 'catalog-initialization'

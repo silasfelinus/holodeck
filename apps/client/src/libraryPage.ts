@@ -16,7 +16,7 @@ export function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
 const AIM: Record<TileShape, number> = { poster: 210, square: 250, wide: 330 }
 const CAPTION = 48
 const TRACK_ROW = 58
-const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video: '▶', audio: '♪', model: '◆', comic: '' }
+const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video: '▶', audio: '♪', model: '◆', comic: '', book: '' }
 
 type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 
@@ -172,7 +172,7 @@ export class LibraryPage {
     words.append(node('span', 'media-tile__title', row.label))
     if (row.detail) words.append(node('span', 'media-tile__detail', row.detail))
     tile.append(art, words)
-    tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
+    tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' || row.kind === 'book' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
     tile.addEventListener('click', () => row.open())
     if (row.favorite) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
