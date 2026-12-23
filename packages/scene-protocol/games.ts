@@ -1,0 +1,157 @@
+// Kind Robots games on a surface in Holodeck (roadmap t-045): the real game
+// page runs in a hidden browser on the Holodeck PC, one private context per
+// account, and its picture and sound are streamed to a table or a screen.
+// Pointer, wheel and keys go back. Nothing about a game is copied here: its
+// rules, saves and rewards stay Kind Robots' own. Pure, so both sides check
+// messages the same way. A client only ever names a game from this list; no
+// address, script or option comes from it.
+import { desktopText, parseDesktopCommand } from './desktop.ts'
+import type { DesktopButton } from './desktop.ts'
+
+/**
+ * `path` is where the game opens. `within` are the Kind Robots paths that
+ * belong to it: leaving them brings the game back to its start.
+ */
+export const GAMES = {
+  'slime-city': { label: 'Slime City', path: '/play/slime-city', within: ['/play/slime-city'] },
+  'space-couch': { label: 'Space Couch', path: '/play/game-of-captains', within: ['/play/game-of-captains'] },
+  superfamous: { label: 'Superfamous', path: '/play/superfamous', within: ['/play/superfamous'] },
+} as const satisfies Record<string, { label: string; path: `/play/${string}`; within: readonly `/play/${string}`[] }>
+export type GameId = keyof typeof GAMES
+export const isGameId = (value: unknown): value is GameId => typeof value === 'string' && Object.hasOwn(GAMES, value)
+
+/** Every game page is laid out and streamed at this size, 16:10. */
+export const GAME_PICTURE = { width: 1280, height: 800, fps: 30 } as const
+
+/** Whether a Kind Robots path is still part of a game (its own page, or a page under it). */
+export function gameOwnsPath(game: GameId, path: string): boolean {
+  return GAMES[game].within.some(own => path === own || path.startsWith(own + '/') || path.startsWith(own + '-'))
+}
+
+/** Pictures this device can decode, best first. H.264 has a hardware decoder on Quest; VP8 is the fallback. */
+export type GameCodec = 'h264' | 'vp8'
+export const GAME_CODECS: Record<GameCodec, string> = { h264: 'avc1.42E020', vp8: 'vp8' }
+
+/** KeyboardEvent.code -> [key, shifted key, Windows virtual key]. Keys a page can use, none that drive a browser. */
+export const GAME_KEYS: Readonly<Record<string, readonly [string, string, number]>> = (() => {
+  const keys: Record<string, readonly [string, string, number]> = {
+    Enter: ['\r', '\r', 13], Escape: ['Escape', 'Escape', 27], Backspace: ['Backspace', 'Backspace', 8], Tab: ['Tab', 'Tab', 9], Delete: ['Delete', 'Delete', 46],
+    ArrowLeft: ['ArrowLeft', 'ArrowLeft', 37], ArrowUp: ['ArrowUp', 'ArrowUp', 38], ArrowRight: ['ArrowRight', 'ArrowRight', 39], ArrowDown: ['ArrowDown', 'ArrowDown', 40],
+    Home: ['Home', 'Home', 36], End: ['End', 'End', 35], PageUp: ['PageUp', 'PageUp', 33], PageDown: ['PageDown', 'PageDown', 34],
+    ShiftLeft: ['Shift', 'Shift', 16], ShiftRight: ['Shift', 'Shift', 16], Space: [' ', ' ', 32],
+    Minus: ['-', '_', 189], Equal: ['=', '+', 187], BracketLeft: ['[', '{', 219], BracketRight: [']', '}', 221], Backslash: ['\\', '|', 220],
+    Semicolon: [';', ':', 186], Quote: ["'", '"', 222], Backquote: ['`', '~', 192], Comma: [',', '<', 188], Period: ['.', '>', 190], Slash: ['/', '?', 191],
+  }
+  for (let i = 0; i < 26; i++) { const letter = String.fromCharCode(97 + i); keys['Key' + letter.toUpperCase()] = [letter, letter.toUpperCase(), 65 + i] }
+  for (let i = 0; i < 10; i++) keys['Digit' + i] = [String(i), ')!@#$%^&*('[i]!, 48 + i]
+  return Object.freeze(keys)
+})()
+
+export type GameCommand =
+  | { type: 'home' }
+  /** Lost a picture: send a whole one. */
+  | { type: 'refresh' }
+  | { type: 'dialog'; accept: boolean }
+  | { type: 'move'; x: number; y: number }
+  | { type: 'button'; button: DesktopButton; down: boolean; x: number; y: number }
+  | { type: 'wheel'; dx: number; dy: number }
+  | { type: 'key'; code: string; down: boolean }
+  | { type: 'text'; text: string }
+
+function fields(value: unknown, keys: string[]): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length ||
+      keys.some(key => !Object.hasOwn(value, key))) throw new Error('Invalid game message')
+  return value as Record<string, unknown>
+}
+const flag = (value: unknown): boolean => {
+  if (typeof value !== 'boolean') throw new Error('Invalid game flag')
+  return value
+}
+
+export function parseGameCommand(value: unknown): GameCommand {
+  const type = (value as { type?: unknown } | null)?.type
+  if (type === 'home' || type === 'refresh') { fields(value, ['type']); return { type } }
+  if (type === 'dialog') return { type, accept: flag(fields(value, ['type', 'accept']).accept) }
+  if (type === 'key') {
+    const command = fields(value, ['type', 'code', 'down'])
+    if (typeof command.code !== 'string' || !Object.hasOwn(GAME_KEYS, command.code)) throw new Error('Invalid game key')
+    return { type, code: command.code, down: flag(command.down) }
+  }
+  if (type === 'text') return { type, text: desktopText(fields(value, ['type', 'text']).text) }
+  // Pointer and wheel mean what they mean for the PC desktop: fractions of the picture, whole scroll notches.
+  if (type === 'move' || type === 'button' || type === 'wheel') return parseDesktopCommand(value) as GameCommand
+  throw new Error('Invalid game message')
+}
+
+/** What a page asks for when it takes a table: which game, and what it can decode. */
+export type GameRequest = { game: GameId; codecs: GameCodec[] }
+export function parseGameRequest(value: unknown): GameRequest {
+  const request = fields(value, ['game', 'codecs'])
+  if (!isGameId(request.game)) throw new Error('Unknown game')
+  const codecs = request.codecs
+  if (!Array.isArray(codecs) || !codecs.length || codecs.length > 2 || new Set(codecs).size !== codecs.length ||
+      codecs.some(codec => codec !== 'h264' && codec !== 'vp8')) throw new Error('Invalid game codecs')
+  return { game: request.game, codecs: codecs as GameCodec[] }
+}
+
+export type GamePhase = 'opening' | 'playing' | 'failed'
+export type GameEvent =
+  | { type: 'game-state'; phase: GamePhase }
+  | { type: 'game-video'; codec: string; width: number; height: number }
+  | { type: 'game-audio'; sampleRate: number; channels: number }
+  /** The page asks something with a browser dialog, which the picture cannot show; null when it is answered. */
+  | { type: 'game-dialog'; message: string | null; choice: boolean }
+  | { type: 'game-ended'; reason: 'replaced' | 'denied' | 'host-stopped' | 'busy' | 'unavailable' }
+const ENDED = ['replaced', 'denied', 'host-stopped', 'busy', 'unavailable']
+const whole = (value: unknown, min: number, max: number): number => {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new Error('Invalid game number')
+  return value
+}
+
+export function parseGameEvent(value: unknown): GameEvent {
+  const type = (value as { type?: unknown } | null)?.type
+  if (type === 'game-state') {
+    const { phase } = fields(value, ['type', 'phase'])
+    if (phase !== 'opening' && phase !== 'playing' && phase !== 'failed') throw new Error('Invalid game phase')
+    return { type, phase }
+  }
+  if (type === 'game-video') {
+    const { codec, width, height } = fields(value, ['type', 'codec', 'width', 'height'])
+    if (typeof codec !== 'string' || !/^(avc1\.[0-9a-fA-F]{6}|vp8)$/.test(codec)) throw new Error('Invalid game codec')
+    return { type, codec, width: whole(width, 16, 4096), height: whole(height, 16, 4096) }
+  }
+  if (type === 'game-audio') {
+    const { sampleRate, channels } = fields(value, ['type', 'sampleRate', 'channels'])
+    return { type, sampleRate: whole(sampleRate, 8000, 96000), channels: whole(channels, 1, 2) }
+  }
+  if (type === 'game-dialog') {
+    const { message, choice } = fields(value, ['type', 'message', 'choice'])
+    if (message !== null && (typeof message !== 'string' || message.length > 400)) throw new Error('Invalid game dialog')
+    return { type, message, choice: flag(choice) }
+  }
+  if (type === 'game-ended') {
+    const { reason } = fields(value, ['type', 'reason'])
+    if (!ENDED.includes(reason as string)) throw new Error('Invalid game end')
+    return { type, reason: reason as Extract<GameEvent, { type: 'game-ended' }>['reason'] }
+  }
+  throw new Error('Invalid game event')
+}
+
+// Pictures and sound are binary: one byte (bit 0: key picture, bit 1: sound),
+// a 32-bit millisecond timestamp, then one encoded picture or packet.
+const HEADER = 5
+export const MAX_GAME_FRAME = 4 * 1024 * 1024
+export type GameFrame = { kind: 'video' | 'audio'; key: boolean; timestamp: number; data: Uint8Array }
+export function encodeGameFrame({ kind, key, timestamp, data }: GameFrame): Uint8Array {
+  const frame = new Uint8Array(HEADER + data.length)
+  frame[0] = (key ? 1 : 0) | (kind === 'audio' ? 2 : 0)
+  new DataView(frame.buffer).setUint32(1, Math.floor(timestamp) >>> 0)
+  frame.set(data, HEADER)
+  return frame
+}
+export function decodeGameFrame(buffer: ArrayBuffer): GameFrame {
+  if (buffer.byteLength <= HEADER || buffer.byteLength > MAX_GAME_FRAME + HEADER) throw new Error('Invalid game frame')
+  const view = new DataView(buffer), flags = view.getUint8(0)
+  if (flags > 3) throw new Error('Invalid game frame')
+  return { kind: flags & 2 ? 'audio' : 'video', key: (flags & 1) === 1, timestamp: view.getUint32(1), data: new Uint8Array(buffer, HEADER) }
+}

@@ -1651,3 +1651,49 @@ test('Unreal vault: off unless the host names its workspace', async () => {
     assert.equal(response.status, 404)
   } finally { await run.service.close() }
 })
+
+test('a Kind Robots game has one private seat per signed-in account, by single-use ticket', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-games-'))
+  const pages: { game: string; bearer: string; sink: any; inputs: any[]; closed: boolean }[] = []
+  const games = { close() {}, async open(game: string, bearer: string, _codecs: unknown, sink: any) {
+    const page = { game, bearer, sink, inputs: [] as any[], closed: false }
+    pages.push(page)
+    return { input: (command: unknown) => { page.inputs.push(command) }, keyPicture() {}, close() { page.closed = true } }
+  } }
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs: 60, games })
+  const address = await service.listen(0)
+  assert.ok(address && typeof address === 'object')
+  const base = 'http://127.0.0.1:' + address.port
+  const ticket = (actor: number, body: unknown = { game: 'slime-city', codecs: ['h264', 'vp8'] }) => fetch(base + '/games/ticket', { method: 'POST',
+    headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const sit = async (token: string, from = origin) => {
+    const ws = new WebSocket(base.replace('http:', 'ws:') + '/games/play', { origin: from }), events: any[] = [], frames: Buffer[] = []
+    ws.on('message', (raw, binary) => { if (binary) frames.push(raw as Buffer); else events.push(JSON.parse(raw.toString())) })
+    ws.on('error', () => {})
+    const closed = new Promise<number>(resolve => ws.on('close', resolve))
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'game-join', ticket: token })))
+    return { ws, events, frames, closed }
+  }
+  const until = async (check: () => unknown, what: string) => { for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)) } assert.fail(what) }
+  try {
+    assert.equal((await ticket(9)).status, 403, 'an account that may not sign in here')
+    assert.equal((await ticket(1, { game: 'https://example.com', codecs: ['vp8'] })).status, 400)
+    const grant = (await (await ticket(1)).json()).ticket
+    assert.equal(await (await sit(grant, 'https://foreign.test')).closed, 1006)
+    const player = await sit(grant)
+    await until(() => pages.length === 1, 'the page opened')
+    assert.deepEqual([pages[0]!.game, pages[0]!.bearer], ['slime-city', identity(1)])
+    assert.equal(await (await sit(grant)).closed, 1008, 'a ticket works once')
+    pages[0]!.sink.playing(); pages[0]!.sink.video({ codec: 'vp8', width: 1280, height: 800 }); pages[0]!.sink.frame({ kind: 'video', key: true, timestamp: 5, data: new Uint8Array([7, 7]) })
+    await until(() => player.frames.length === 1, 'a picture')
+    assert.deepEqual([...player.frames[0]!], [1, 0, 0, 0, 5, 7, 7])
+    player.ws.send(JSON.stringify({ type: 'button', button: 'left', down: true, x: 0.5, y: 0.5 }))
+    player.ws.send(JSON.stringify({ type: 'evaluate', expression: '1' }))
+    await until(() => pages[0]!.inputs.length === 1, 'the press')
+    // The sign-in ends: so does the game.
+    active.delete(1)
+    assert.equal(await player.closed, 1000)
+    assert.deepEqual(player.events.at(-1), { type: 'game-ended', reason: 'denied' })
+    assert.ok(pages[0]!.closed)
+  } finally { active.add(1); await service.close(); await rm(root, { recursive: true, force: true }) }
+})

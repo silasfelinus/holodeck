@@ -99,7 +99,7 @@ export default defineConfig({
     ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
-        '^/(rooms|media|socket|desktop|health|band)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/(rooms|media|socket|desktop|health|band|games)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         // Every /account route the page calls belongs here (test/room-proxy-paths.test.mjs checks):
         // one left out works on the tailnet name and silently fails under the public one.
         '^/account/(avatar|companions|companion-chat|walkthrough)$': roomProxy(HOLODECK_ROOM_PROXY),
