@@ -329,3 +329,27 @@ test('waiting for the GPU ends at the time budget and never waits on a missing n
   assert.equal(clock, 3600 * 1000)
   assert.equal(calls.windows.length, 0)
 })
+
+test('packs that gave up on one bad model get one fresh start and record what was skipped', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const calls = { inventory: [], windows: [] }
+  const stuck = { ...fakes(calls), windows: () => ({ status: 'stopped', nextOffset: 0,
+    windows: [{ reason: 'Incomplete window; retain receipts and retry this offset' }] }) }
+  const read = path => Object.values(JSON.parse(readFileSync(path, 'utf8')).packs).find(r => r.pack === 'Good-a1')
+  let result
+  for (let i = 0; i < MAX_ATTEMPTS + 1; i++) result = runVault(inventory, work, 'editor', ledger, priv, {}, stuck)
+  // One fresh start, then the ordinary limit applies again.
+  assert.equal(read(result.statePath).partialRetry, true)
+  assert.equal(read(result.statePath).status, 'gave-up')
+})
+
+test('skipped models are recorded on a finished pack', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const skipped = [{ objectPath: '/Game/Good/Prop.Prop', status: 'inspection-failed', error: 'bad number' }]
+  const result = runVault(inventory, work, 'editor', ledger, priv, {}, { ...fakes({ inventory: [], windows: [] }),
+    windows: () => ({ status: 'end-of-pack', nextOffset: null, windows: [{ delivered: 4, skipped }] }) })
+  const pack = Object.values(JSON.parse(readFileSync(result.statePath, 'utf8')).packs).find(r => r.pack === 'Good-a1')
+  assert.equal(pack.status, 'done')
+  assert.equal(pack.delivered, 4)
+  assert.deepEqual(pack.skipped, skipped)
+})

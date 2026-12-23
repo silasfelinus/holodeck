@@ -424,6 +424,13 @@ removed by the archive tool's verified reclaim once its models and archive are
 in private storage. A full scratch budget stops the run as `scratch-budget`
 without costing the pack an attempt.
 
+One unusable model no longer blocks its batch: the usable ones are delivered,
+the bad one is listed as skipped in `report`, and its error is kept under
+`vault-skipped\`. A batch with no usable model, or an interrupted engine,
+still stops and is retried. Unreal sometimes writes a material's index of
+refraction as `inf`; that value is replaced with the glTF default (1.5) and
+recorded as a warning on the model, so its shine may differ from Unreal.
+
 
 ## Pack ledger from one owner attestation (t-088)
 

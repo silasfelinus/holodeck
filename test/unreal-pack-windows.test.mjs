@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { prepareBatch } from '../tools/unreal-export-batch.mjs'
-import { runPackWindows } from '../tools/unreal-pack-windows.mjs'
+import { deliverPartial, runPackWindows } from '../tools/unreal-pack-windows.mjs'
 
 function fixture(root) {
   const source = join(root, 'pack')
@@ -82,5 +82,49 @@ test('incomplete or changed entitlement stops at original offset rather than ski
     assert.equal(changed.status, 'stopped')
     assert.match(changed.windows[0].reason, /ledger changed/)
     assert.equal(changed.nextOffset, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('one unusable model is skipped with its error while the rest of the window is delivered', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fab-pack-partial-'))
+  try {
+    const f = fixture(root), partials = []
+    const spoil = (count, status = 'inspection-failed') => (...args) => {
+      const { offset, limit } = args.at(-1), window = f.window(offset, limit)
+      window.results = window.results.map((row, i) => i < count ? { request: row.request, status, error: 'bad number' } : row)
+      return window
+    }
+    const archive = () => assert.fail('a partial window is not a whole batch')
+    const partial = (...args) => { partials.push(args.at(-1)); return { delivered: 1, evidence: 'kept.json' } }
+    const result = runPackWindows(...f.args, { limit: 3, reclaim: true }, { run: spoil(1), archive, partial })
+    assert.equal(result.status, 'end-of-pack')
+    assert.equal(result.windows[0].delivered, 1)
+    assert.equal(result.windows[0].skipped.length, 1)
+    assert.match(result.windows[0].skipped[0].objectPath, /Meshes\/A\.A$/)
+    assert.deepEqual(partials, [{ reclaim: true }])
+    // Nothing usable, or an item the engine never reached, still stops for a retry.
+    for (const run of [spoil(2), spoil(1, 'unconfirmed')]) {
+      const stopped = runPackWindows(...f.args, { limit: 3 }, { run, archive, partial })
+      assert.equal(stopped.status, 'stopped')
+      assert.equal(stopped.nextOffset, 0)
+      assert.match(stopped.windows[0].reason, /^Incomplete window/)
+    }
+    assert.equal(partials.length, 1)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a partial window keeps its errors and removes only its own staging folder', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'fab-partial-scratch-')))
+  try {
+    const folder = join(root, 'unreal-inventory-abc123'), other = join(root, 'unreal-inventory-zzz')
+    for (const path of [folder, other]) mkdirSync(path)
+    writeFileSync(join(folder, 'batch-result.json'), '{"errors":1}')
+    const deliver = () => ({ delivered: [{}, {}] })
+    const result = deliverPartial('source', root, folder, 'ledger', 'private', { reclaim: true }, deliver)
+    assert.equal(result.delivered, 2)
+    assert.equal(readFileSync(result.evidence, 'utf8'), '{"errors":1}')
+    assert.equal(existsSync(folder), false)
+    assert.equal(existsSync(other), true)
+    assert.throws(() => deliverPartial('source', root, root, 'ledger', 'private', { reclaim: true }, deliver), /exact direct child/)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
