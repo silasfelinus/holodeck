@@ -46,7 +46,7 @@ test('every sort of animal is there as both, two are only ever crooked, and the 
   for (const who of CREATURES) assert.deepEqual([...both.get(who)!].sort(), who === 'koala' ? ['honest'] : who === 'ghoul' || who === 'maw' ? ['live', 'painted'] : ['honest', 'live', 'painted'], who)
   assert.ok(both.has('mark') && both.has('hand'))
 })
-test('a neighbour is worth a heart, and nothing in a bonus round is one', () => {
+test('a neighbor is worth a heart, and nothing in a bonus round is one', () => {
   for (let seed = 1; ; seed++) {
     const game = new Gallery(seed); begin(game); let one: Target | undefined
     for (let t = 0; t < 14 && !one && game.playing; t += DT) { game.step(DT, eyes, NONE); one = game.up.find(o => o.mood === 'honest' && o.t > 0.3) }

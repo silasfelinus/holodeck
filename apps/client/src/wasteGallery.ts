@@ -59,7 +59,7 @@ export class DustwaterRange {
     const glass = stage.meshOf(castThing('bottle', [p('tube', [0, 0, 0], [0.1, 0.17, 0.1], '#5f9a3a', 'plain'), p('tube', [0, 0.17, 0], [0.1, 0.05, 0.1], '#5f9a3a', 'plain', { top: 0.4 }), p('tube', [0, 0.22, 0], [0.036, 0.09, 0.036], '#7fba4a', 'plain'), p('box', [-0.045, 0.05, 0], [0.02, 0.08, 0.07], '#e8d8b0')]), 'waste-bottle')
     glass.isVisible = false; glass.metadata = { seenFrom: 60 }
     BOTTLES.forEach((at, i) => { const one = glass.createInstance('waste-bottle-' + i); one.parent = root; one.position.set(...at); one.isPickable = false; one.metadata = { seenFrom: 60 }; this.bottles.push(one) })
-    this.dome = stage.meshOf(castThing('gallery-button', [p('ball', [0, -0.075, 0], [0.19, 0.15, 0.19], '#ff2a1e', 'glow')]), 'waste-button'); this.dome.parent = root; this.dome.metadata = { seenFrom: 40 }
+    this.dome = stage.meshOf(castThing('gallery-button', [p('ball', [0, -0.08, 0], [0.21, 0.16, 0.21], '#ff2a1e', 'glow')]), 'waste-button'); this.dome.parent = root; this.dome.metadata = { seenFrom: 40 }
     this.start = this.quad('waste-start', RANGE.start.wide, RANGE.start.wide, 1); this.cell(this.start, 'target'); this.start.parent = root; this.start.position.set(RANGE.start.at[0], RANGE.start.at[1] - RANGE.start.wide / 2, RANGE.start.at[2]); this.start.rotation.y = Math.PI / 2
     const { thing } = RANGE
     this.thing = this.quad('waste-thing', thing.wide, thing.high, 0.72); this.cell(this.thing, 'thing'); this.thing.parent = root; this.thing.rotation.y = Math.PI / 2; this.thing.setEnabled(false)
@@ -89,7 +89,7 @@ export class DustwaterRange {
     const { game } = this, live = new Set(game.up)
     for (const show of this.shown) if (show.one && !live.has(show.one)) { show.one = null; show.root.setEnabled(false) }
     for (const one of game.up) { const show = this.shown.find(s => s.one === one) ?? this.shown.find(s => !s.one); if (show) this.pose(show, one) }
-    for (const lid of this.lids) { const who = game.up.find(one => one.slot === lid.slot && one.state === 'up'), up = who ? Gallery.rise(who) : 0; lid.open += (up - lid.open) * (1 - Math.exp(-dt * (up > lid.open ? 40 : 12))); lid.mesh.rotation.x = lid.open * 1.92 }
+    for (const lid of this.lids) { const who = game.up.find(one => one.slot === lid.slot && one.state === 'up'), up = who ? Gallery.rise(who) : 0; lid.open += (up - lid.open) * (1 - Math.exp(-dt * (up > lid.open ? 40 : 12))); lid.mesh.rotation.x = lid.open * 2.35 }
     this.bottles.forEach((mesh, i) => mesh.setEnabled(game.bottles.has(i)))
     this.pressed = Math.max(0, this.pressed - dt * 3); const [bx, by, bz] = RANGE.button; this.dome.position.set(bx, by - 0.035 * this.pressed, bz); this.dome.scaling.setAll(game.playing ? 1 : 1 + 0.07 * Math.sin(this.seconds * 6))
     this.start.setEnabled(!game.playing); this.start.rotation.z = Math.sin(this.seconds * 1.7) * 0.07
@@ -130,7 +130,7 @@ export class DustwaterRange {
       case 'healed': this.news = 'And a heart back.'; break
       case 'pops': { const { one } = event, at = SLOTS[one.slot]!.at; if (one.who === 'mark') sound.bell(); else if (one.who === 'hand') sound.haunt('whisper', at, here); else if (one.mood === 'live') { sound.lid(at, here); sound.snarl(at, here); splinters.burst('dust', [at[0], 0.4, at[2]], 5, 2, 0.06) } else sound.flip(at, here); break }
       case 'hit': { const { one, at } = event; splinters.burst(one.who === 'ghoul' ? 'slime' : one.mood === 'live' && one.who !== 'mark' && one.who !== 'hand' ? 'bone' : 'wood', at, 9, 3, 0.07); if (one.mood === 'live' && one.who !== 'mark') sound.groan(at, here); sound.bell(); this.say(at, `${event.points}${event.times > 1 ? ' X' + event.times : ''}`, one.who === 'mark' ? '#ffffff' : '#ffd45a'); break }
-      case 'wrong': splinters.burst('wood', event.at, 9, 3, 0.07); sound.buzz(); both(0.8, 150); this.say(event.at, 'A NEIGHBOUR!', '#ff6a4a'); this.news = 'That one was only carrying the shopping.'; break
+      case 'wrong': splinters.burst('wood', event.at, 9, 3, 0.07); sound.buzz(); both(0.8, 150); this.say(event.at, 'A NEIGHBOR!', '#ff6a4a'); this.news = 'That one was only carrying the shopping.'; break
       case 'bitten': { const at = Gallery.foot(event.one); if (event.one.mood === 'live') sound.snarl(here, here); else sound.shot(at, here, 'theirs'); sound.ouch(); both(1, 180); splinters.burst('fire', [at[0] - 0.4, at[1] + 1, at[2]], 8, 3); this.say([at[0], at[1] + 1.2, at[2]], event.one.mood === 'live' ? 'BITTEN' : 'TOO SLOW', '#ff6a4a'); this.news = event.one.mood === 'live' ? 'It got to you first.' : 'They had time to shoot back.'; break }
       case 'spared': this.news = 'Good. That one owes nobody anything.'; break
       case 'magic': { sound.magic(event.at, here); both(0.9, 300); this.news = 'Dark magic: everything counts twice.'; for (const one of event.struck) { const at = Gallery.foot(one); splinters.line(this.start.position.clone().set(...event.at), [at[0], at[1] + 0.8, at[2]]) } this.shout('DARK MAGIC X2', '#d08aff'); break }

@@ -57,7 +57,7 @@ export function range(b: Builder) {
   b.part('box', [RANGE.button[0], 1.07, RANGE.button[2]], [0.26, 0.07, 0.26], '#a08048', 'iron')
   for (const s of [-1, 1]) { b.lantern([counter - 0.9, 3.5, z + s * 3.6], 11); b.lantern([x0 - 0.7, 3, z + s * (h - 1.2)], 12, 0.2); b.part('box', [x0 - 0.34, 3.33, z + s * (h - 1.2)], [0.8, 0.05, 0.05], '#4a4648', 'iron'); b.lantern([counter + 1.5, 3.05, z + s * 3.2], 14, 0.8) }
   // Its name again on the way out, for whoever has forgotten where they are.
-  b.part('box', [counter + 1.45, 3.12, z], [0.12, 0.72, 5], '#3a2a26', 'plank'); b.sign([counter + 1.37, 3.48, z], -Math.PI / 2, 4.8, 0.66, 'SHOOT THE CROOKED', 'board', 'SPARE THE NEIGHBOURS'); for (const s of [-1, 1]) chain(b, [counter + 1.45, 3.82, z + s * 2.2], [counter + 1.1, 4, z + s * 3], 0.03, 2)
+  b.part('box', [counter + 1.45, 3.12, z], [0.12, 0.72, 5], '#3a2a26', 'plank'); b.sign([counter + 1.37, 3.48, z], -Math.PI / 2, 4.8, 0.66, 'SHOOT THE CROOKED', 'board', 'SPARE THE NEIGHBORS'); for (const s of [-1, 1]) chain(b, [counter + 1.45, 3.82, z + s * 2.2], [counter + 1.1, 4, z + s * 3], 0.03, 2)
   horned(b, [counter + 1.3, 4.6, z], 0.6, -Math.PI / 2)
   b.plan.folk.push({ id: 'hester', at: [counter - 0.7, 0, z + 5.1], yaw: -Math.PI / 2 - 0.5, says: ['I hold a writ and I tell no lies. Shoot the crooked, spare the honest.', 'Look at the eyes, then at what\'s in the hand. Never at the teeth.', 'The boards I paid for. What comes out of the ground I did not.'] })
 

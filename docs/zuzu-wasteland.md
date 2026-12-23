@@ -109,10 +109,10 @@ that stands in the yard or at the count over the gate.
 - **Five rounds.** Things climb out of the trapdoors, boards lean out of windows, and
   from the second round boards run along the rails. More at a time each round, further
   off, and for less long.
-- **Shoot the crooked, spare the neighbours.** The crooked have fire in their eyes. A
-  neighbour has the shopping. Six kinds of animal come as both, since what somebody is
-  says nothing about what they are up to; the koala is always a neighbour.
-- **Three hearts.** A neighbour hit costs one, and so does anything crooked left standing
+- **Shoot the crooked, spare the neighbors.** The crooked have fire in their eyes. A
+  neighbor has the shopping. Six kinds of animal come as both, since what somebody is
+  says nothing about what they are up to; the koala is always a neighbor.
+- **Three hearts.** A neighbor hit costs one, and so does anything crooked left standing
   too long.
 - **Combo.** Each four right ones in a row are worth more, up to four times. A miss ends it.
 - **Bonus rounds** after the second and the fourth: eleven seconds, everything is worth

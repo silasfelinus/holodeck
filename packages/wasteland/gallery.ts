@@ -1,7 +1,7 @@
 // The Dustwater Shooting Gallery (owner direction 2026-12-23: "the fun of a popup
 // shooter experience, like a horror themed hogans alley"): five rounds of whatever comes
 // up. The crooked have fire in their eyes. Whoever has the shopping is only a
-// neighbour, and what sort of animal they are says nothing about it. Between the
+// neighbor, and what sort of animal they are says nothing about it. Between the
 // rounds everything is worth shooting; at the end something comes that is on nobody's
 // list. Pure numbers in metres and seconds, in the town's metres; range.ts has the ground.
 import { dice } from '../superfamous/plan.ts'

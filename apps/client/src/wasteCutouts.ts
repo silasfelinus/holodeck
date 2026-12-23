@@ -1,6 +1,6 @@
 // Who comes up in the Dustwater Shooting Gallery, drawn once in ink and poster paint.
 // Every animal is there three times: as what climbs out of the ground, as the crooked
-// board somebody painted of it, and as a neighbour with the shopping. Same coat, same
+// board somebody painted of it, and as a neighbor with the shopping. Same coat, same
 // ears: what tells is the eyes, and what is in the hand.
 import { CREATURES } from '../../../packages/wasteland/gallery.ts'
 import type { Creature, Mood } from '../../../packages/wasteland/gallery.ts'
