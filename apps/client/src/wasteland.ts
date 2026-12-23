@@ -35,7 +35,7 @@ import type { WasteHand } from './wasteGuns'
 import { WasteRift } from './wasteRift'
 import type { WasteSet } from './wasteSet'
 import { CUTOUT_SHEET } from './wasteCutouts'
-import { FalseFront } from './wasteGallery'
+import { FalseFront, cutoutSheet } from './wasteGallery'
 import { BootHill } from './wasteShootout'
 import type { WasteStage } from './wasteShootout'
 import { WasteSound } from './wasteSound'
@@ -134,8 +134,6 @@ export class Wasteland {
     const sky = MeshBuilder.CreateSphere('waste-evening', { diameter: 900, segments: 10 }, scene)
     sky.material = wasteSky(scene); sky.parent = this.root; sky.isPickable = false; sky.infiniteDistance = true; sky.metadata = { seenFrom: 900, after: 9e6 }
     yield
-    const sand = this.placed(this.meshOf(castGround(plan.lamps, 420, 84), 'waste-sand'))
-    sand.material = this.ground; sand.metadata = { seenFrom: 400, after: 5e6 }; this.still.push(sand)
     this.solids()
     yield
     // The town Blender built, if it comes in time; its own plan otherwise.
@@ -143,6 +141,9 @@ export class Wasteland {
     const { squares, sand: light } = this.set, folk = new Map<string, Mesh>(), picture = this.sheet('sand-light', light?.width ?? 4, light?.height ?? 4)
     const c = picture.getContext(); if (light) c.drawImage(light, 0, 0); else c.fillRect(0, 0, 4, 4)
     picture.update(true); this.ground.setTexture('light', picture); this.ground.setVector4('lit', new Vector4(light ? 1 : 0, GROUND_LIGHT.x, GROUND_LIGHT.z, GROUND_LIGHT.metres))
+    // Its lamps are in the picture; without one each point has them.
+    const sand = this.placed(this.meshOf(castGround(light ? [] : plan.lamps, 420, 84), 'waste-sand'))
+    sand.material = this.ground; sand.metadata = { seenFrom: 400, after: 5e6 }; this.still.push(sand)
     this.canvas.dataset.wastelandSet = squares ? 'blender' : 'plan'
     yield
     if (squares) for (const square of squares) {
@@ -165,9 +166,12 @@ export class Wasteland {
     const meshOf = (cast: Cast, name: string) => this.meshOf(cast, name)
     this.splinters = new Splinters(meshOf, this.root, this.reducedMotion); this.guns = new WasteGuns(scene, this.root, meshOf)
     const big = new WastePlate('big', this.sheet('plate-big', 1024, 320), scene, this.root, 4.2, this.eyed), small = new WastePlate('small', this.sheet('plate-small', 512, 176), scene, this.root, 0.24, this.eyed)
-    this.hill = new BootHill(this.stage('boot-hill', big, small), new Solids(plan.solids))
     yield
-    this.alley = new FalseFront(this.stage('false-front', big, small), { cutouts: this.sheet('cutouts', CUTOUT_SHEET.width, CUTOUT_SHEET.height), board: this.sheet('alley-board', 1280, 256) }, this.eyed, this.best('false-front', 0).best)
+    const hill = new BootHill(this.stage('boot-hill', big, small), new Solids(plan.solids)), cutouts = this.sheet('cutouts', CUTOUT_SHEET.width, CUTOUT_SHEET.height)
+    yield* hill.make()
+    this.hill = hill
+    yield* cutoutSheet(cutouts)
+    this.alley = new FalseFront(this.stage('false-front', big, small), { cutouts, board: this.sheet('alley-board', 1280, 256) }, this.eyed, this.best('false-front', 0).best)
     this.alley.update(0, [0, 1.65, 0], this.down)
     yield
     for (const mesh of this.still) { mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true }

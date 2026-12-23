@@ -25,29 +25,34 @@ export class BootHill {
   readonly game: Shootout
   private readonly kinds = new Map<FoeId, { body: Mesh; arm: Mesh | null; leg: Mesh | null }>()
   private readonly rigs: Rig[] = []
-  private readonly glint: Mesh
+  private glint!: Mesh
   private readonly slugs = new Map<number, { mesh: InstancedMesh; ring: InstancedMesh | null; pool: InstancedMesh[] }>()
   private readonly straight: InstancedMesh[] = []
   private readonly thrown: InstancedMesh[] = []
   private readonly rings: InstancedMesh[] = []
   private readonly tonics = new Map<number, Mesh>()
   private readonly gates: { mesh: Mesh; solid: Mesh; down: number }[] = []
-  private readonly blast: Mesh
+  private blast!: Mesh
   private blown = 0
   private words: { head: string; line: string; left: number } | null = null
   private seconds = 0
   private said = 0
   constructor(private readonly stage: WasteStage, solids: Solids, seed = Math.floor(Math.random() * 1e6)) {
     this.game = new Shootout(solids, seed)
-    const { scene, root } = stage, spare = (mesh: Mesh) => { mesh.isVisible = false; mesh.metadata = { seenFrom: 120 }; return mesh }
+  }
+  /** Everything there is to see of it, a piece at a step. */
+  *make(): Generator<void> {
+    const { stage } = this, { scene, root } = stage, spare = (mesh: Mesh) => { mesh.isVisible = false; mesh.metadata = { seenFrom: 120 }; return mesh }
     for (const kind of KINDS) {
       const plain = stage.pieces.has(`foe-${kind}-body`) ? null : plainFoeCasts(kind), piece = (name: string) => { const square = stage.pieces.get(`foe-${kind}-${name}`), cast = plain?.find(c => c.name.endsWith(name)); return square ? spare(stage.squareOf(square)) : cast ? spare(stage.meshOf(cast, 'waste-' + cast.name)) : null }
       this.kinds.set(kind, { body: piece('body')!, arm: piece('arm'), leg: piece('leg') })
+      yield
     }
     this.glint = spare(stage.meshOf(castThing('glint', [p('ball', [0, -0.5, 0], [1, 1, 1], '#fff0b4', 'glow')]), 'waste-glint'))
     const slug = spare(stage.meshOf(bare(castThing('slug', [p('box', [0, -0.05, 0], [0.1, 0.1, 0.42], '#ff5a2b', 'glow'), p('box', [0, -0.03, 0.04], [0.06, 0.06, 0.44], '#fff0b4', 'glow')])), 'waste-slug')), lob = spare(stage.meshOf(castThing('lob', [p('ball', [0, -0.17, 0], [0.34, 0.34, 0.34], '#7affa0', 'glow'), p('ball', [0, -0.08, 0], [0.18, 0.18, 0.18], '#f0ffe0', 'glow')]), 'waste-lob')), ring = spare(stage.meshOf(castThing('ring', [p('ring', [0, 0, 0], [2.2, 0.07, 0], '#7affa0', 'glow')]), 'waste-ring'))
     const some = (source: Mesh, n: number) => Array.from({ length: n }, (_, i) => this.like(source, i))
     this.straight.push(...some(slug, 14)); this.thrown.push(...some(lob, 3)); this.rings.push(...some(ring, 3))
+    yield
     for (const one of COVER) if (one.kind === 'tonic') this.tonics.set(one.id, this.tonicAt(one.at, one.size))
     this.blast = stage.meshOf(castThing('blast', [p('ball', [0, -0.5, 0], [1, 1, 1], '#ffd45a', 'glow'), p('ball', [0.2, -0.3, 0.1], [0.8, 0.8, 0.8], '#ff7a2b', 'glow'), p('ball', [-0.25, -0.5, -0.1], [0.75, 0.75, 0.75], '#b4ec1e', 'glow')]), 'waste-blast'); this.blast.setEnabled(false)
     GULCH.gates.forEach(x => {

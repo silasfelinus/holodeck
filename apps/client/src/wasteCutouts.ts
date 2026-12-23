@@ -93,8 +93,8 @@ function shopping(who: Painted, { poly, oval, stroke, limb }: Pens) {
   else { poly('#f4e8cc', [[-0.11, 0.15], [0.09, 0.15], [0.06, 0.02], [-0.08, 0.02]]); stroke([[0.09, 0.12], [0.14, 0.1], [0.075, 0.05]], 0.02, '#f4e8cc'); oval('#8a9a3a', -0.01, 0.15, 0.1, 0.02); for (const k of [-1, 1]) limb('#ffffff', [[k * 0.03, 0.2], [k * 0.03 + 0.02, 0.26], [k * 0.03 - 0.01, 0.32]], 0.01) }
 }
 
-/** The whole sheet. `scratch` is a canvas of a cell's size to draw one on. */
-export function paintCutouts(c: Ctx, scratch: { canvas: CanvasImageSource; context: Ctx }) {
+/** The whole sheet, one of them at a step. `scratch` is a canvas of a cell's size to draw one on. */
+export function* paintCutouts(c: Ctx, scratch: { canvas: CanvasImageSource; context: Ctx }): Generator<void> {
   const { cell } = CUTOUT_SHEET, { context: s, canvas } = scratch
   c.clearRect(0, 0, CUTOUT_SHEET.width, CUTOUT_SHEET.height)
   for (const who of PAINTED) for (const crooked of [true, false]) {
@@ -109,6 +109,7 @@ export function paintCutouts(c: Ctx, scratch: { canvas: CanvasImageSource; conte
       s.setTransform(1, 0, 0, 1, 0, 0); s.globalCompositeOperation = 'source-over'; s.clearRect(0, 0, cell, 512); s.setTransform(METRE * 0.92, 0, 0, -METRE * 0.92, cell / 2, 508); figure(s, who, crooked)
     }
     c.drawImage(canvas, x, y)
+    yield
   }
 }
 function tinted({ canvas, context }: { canvas: CanvasImageSource; context: Ctx }, color: string) { context.save(); context.setTransform(1, 0, 0, 1, 0, 0); context.globalCompositeOperation = 'source-in'; context.fillStyle = color; context.fillRect(0, 0, CUTOUT_SHEET.cell, 512); context.restore(); return canvas }

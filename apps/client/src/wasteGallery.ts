@@ -17,6 +17,15 @@ import type { WasteStage } from './wasteShootout'
 type Ctx = CanvasRenderingContext2D
 type Shown = { root: TransformNode; mesh: Mesh; one: Cutout | null; key: string }
 
+/** The people, painted a few at a time. */
+export function* cutoutSheet(texture: DynamicTexture): Generator<void> {
+  const scratch = document.createElement('canvas')
+  scratch.width = CUTOUT_SHEET.cell; scratch.height = 512
+  yield* paintCutouts(texture.getContext() as unknown as Ctx, { canvas: scratch, context: scratch.getContext('2d')! })
+  texture.update(true)
+  yield
+}
+
 export class FalseFront {
   readonly game: Gallery
   private readonly shown: Shown[] = []
@@ -30,9 +39,7 @@ export class FalseFront {
   private readonly paper: { width: number; height: number }
   constructor(private readonly stage: WasteStage, sheets: { cutouts: DynamicTexture; board: DynamicTexture }, eyed: ShaderMaterial[], best: number, seed = Math.floor(Math.random() * 1e6)) {
     this.game = new Gallery(seed); this.best = best; this.paper = sheets.cutouts.getSize()
-    const { scene, root } = stage, scratch = document.createElement('canvas')
-    scratch.width = CUTOUT_SHEET.cell; scratch.height = 512
-    paintCutouts(sheets.cutouts.getContext() as unknown as Ctx, { canvas: scratch, context: scratch.getContext('2d')! }); sheets.cutouts.update(true)
+    const { scene, root } = stage
     const paint = wasteSign(scene); paint.setTexture('sheet', sheets.cutouts); paint.backFaceCulling = false; eyed.push(paint)
     for (let i = 0; i < 6; i++) {
       const hinge = new TransformNode('waste-cutout-' + i, scene), mesh = new Mesh('waste-cutout-' + i, scene), data = new VertexData(), w = CUTOUT.wide / 2, h = CUTOUT.high
