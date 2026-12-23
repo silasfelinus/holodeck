@@ -539,9 +539,12 @@ try {
   // Short taps up to each corner, one frame to begin with, so a slow runner's long frames cannot carry the walk
   // past it; where one frame hardly moves, the taps lengthen until they do.
   const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+  const settle = async axis => { for (let last = NaN, now; last !== (now = await canvas.getAttribute('data-camera-' + axis));) { last = now; await frames(3) } }
   const walkTo = async (axis, target, more, less) => {
     const at = async () => Number(await canvas.getAttribute('data-camera-' + axis))
     let hold = 1
+    // Whoever has just let a key go is still gliding: stand still before judging where that is.
+    await settle(axis)
     for (let tap = 0; tap < 40; tap++) {
       const from = await at()
       if (Math.abs(from - target) < 0.5) return
@@ -549,7 +552,7 @@ try {
       await page.keyboard.down(key)
       await frames(hold)
       await page.keyboard.up(key)
-      for (let last = NaN; last !== await at();) { last = await at(); await frames(3) }
+      await settle(axis)
       const moved = Math.abs(await at() - from)
       hold = moved < 0.2 ? Math.min(12, hold * 2) : moved > 0.6 ? 1 : hold
     }
