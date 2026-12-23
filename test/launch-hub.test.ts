@@ -86,6 +86,8 @@ test('walking into any doorway is noticed, built or not', () => {
   assert.equal(portalAt(at(1, stop), layout.portals), 'arcade')
   assert.equal(portalAt(at(2, stop), layout.portals), 'cube-world')
   assert.equal(portalAt(at(0, stop - 1.5), layout.portals), undefined, 'not from the middle of the room')
+  const lifted = at(3, stop)
+  assert.equal(portalAt([lifted[0], 3.96, lifted[2]], layout.portals), 'space-couch', 'eyes lifted by a planter still get in')
   assert.equal(portalAt(at(0, stop, HUB.doorWidth / 2 + 0.3), layout.portals), undefined, 'not beside the doorway')
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
 })
