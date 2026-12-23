@@ -30,6 +30,12 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 Seven encounters wait near gold lights. What some of them give you stays on the
 couch until you land.
 
+**From the city.** The room is also the living room of the house at the top of the
+Superfamous city's Encore Avenue. Whoever walks in there has the city outside the
+window and under the couch on the way up, and walks out to its street again.
+From the hub, the same city is outside once it has been built that visit, and the
+older farmland otherwise.
+
 ## What there is to do
 
 Owner direction, the same evening: random encounters with pirates, the Space

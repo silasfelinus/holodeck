@@ -1224,6 +1224,7 @@ export class SuperfamousCity {
     if (hum && look) { const o = this.plan.orbs[hum.orb]!, dx = o[0] - here[0], dz = o[2] - here[2], far = Math.hypot(dx, dz) || 1; side = (dx * look.z - dz * look.x) / far }
     this.audio.air(speed, hum?.near ?? 0, side)
     if (this.toast.isEnabled(false)) this.placeToast(eyes, look)
+    this.canvas.dataset.town = JSON.stringify({ hung: this.town.hung, front: this.town.playing?.id ?? null })
     this.canvas.dataset.superfamousAt = here.map(v => v.toFixed(1)).join(',')
     this.canvas.dataset.superfamousFound = String(this.hunt.found.size)
     this.canvas.dataset.superfamousFires = String(this.field.balls.length)

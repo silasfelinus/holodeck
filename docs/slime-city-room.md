@@ -17,6 +17,9 @@ tanks, a butcher's bar and a toilet in use stand round it, and something has gro
 in the corner by the window. Its eyes follow whoever is in the room, and now and
 then the game.
 
+**From the city.** An open manhole in an alley of the Superfamous city leads down a
+ladder into the room, beside the tanks, and up again (`packages/superfamous/manhole.ts`).
+
 ## How it is made
 
 | | |

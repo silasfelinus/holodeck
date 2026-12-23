@@ -1596,7 +1596,8 @@ export async function start(onFirstFrame: () => void) {
     if (here && (zone === 'superfamous' ? !city.away && city.isBuilt : zone === 'slime-city') || ladder.riding) {
       const was = ladder.riding
       ladder.update(here!, immersive ? eyeHeight() : 1.65, zone === 'superfamous' ? 'city' : 'room', engine.getDeltaTime() / 1000, !immersive)
-      if (ladder.riding) { if (!was) canvas.dataset.ladder = zone; if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
+      if (ladder.riding !== was) canvas.dataset.ladder = ladder.riding ? zone === 'superfamous' ? 'down' : 'up' : 'off'
+      if (ladder.riding) { if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
     } else ladder.update(camera.position, 0, null, 0, false)
     if (city.toManhole < 25) slimeRoom.prepare()
     // The Space Couch's house on Encore Avenue: its living room is the room itself, and the city stands round that.
@@ -1622,6 +1623,7 @@ export async function start(onFirstFrame: () => void) {
     if (couchBelow === null) city.backdrop(null)
     houseOpen = spaceCouch.showFromStreet(street && zone === 'superfamous' && Math.hypot(street[0] - HOUSE.door[0], street[2] - HOUSE.door[2]) < HOUSE.near ? HOUSE_DOOR : null, HOUSE.yaw)
     city.openHouse(houseOpen)
+    if (canvas.dataset.house !== String(houseOpen)) canvas.dataset.house = String(houseOpen)
     slimeRoom.update(here, engine.getDeltaTime())
     drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
     cafeGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, cafeGame.mesh.getAbsolutePosition()) < 9

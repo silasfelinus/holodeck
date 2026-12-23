@@ -41,6 +41,7 @@ const channel = (tab: string) => `images/channels/arcade/${tab}`, title = (tab: 
 
 export const PLACES: readonly TownPlace[] = [
   // North, up the avenue to the letters on the hill.
+  { id: 'space-couch', name: 'Space Couch', line: 'The house at the end of the street', avenue: 'north', color: '#ff4a5a', door: { kind: 'house' }, at: [18, 131], yaw: N, width: 8.6, art: 'game-of-captains/front/splash', title: title('game-of-captains') },
   { id: 'arcade', name: 'Kind Robots Arcade', line: 'A hall of cabinets, all originals', avenue: 'north', color: '#b06cff', door: { kind: 'game', game: 'arcade' }, at: [11.9, 17.5], yaw: W, width: 8.4, art: 'arcade/arcade-attract-splash', title: title('arcade') },
   { id: 'prom-of-doom', name: 'Prom of Doom', line: 'Capes, crushes and one last ball', avenue: 'north', color: '#ff5fa2', door: { kind: 'game', game: 'prom-of-doom' }, at: [-11.9, 17.5], yaw: E, width: 8.4, art: 'comet-city-academy/front/splash', title: title('comet-city-academy') },
   { id: 'save-the-plumber', name: 'Save the Plumber', line: 'Eight worlds, one wrench', avenue: 'north', color: '#4fd8c8', door: { kind: 'game', game: 'save-the-plumber' }, at: [11.9, 28.5], yaw: W, width: 8.4, art: channel('save-the-plumber'), title: title('save-the-plumber') },
@@ -51,7 +52,6 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'bespoke-abode', name: 'Bespoke Abode', line: 'Rooms made to measure', avenue: 'north', color: '#7dbfa8', door: { kind: 'game', game: 'bespoke-abode' }, at: [-12.1, 64.4], yaw: E, width: 8.4, art: channel('bespoke-abode'), title: title('bespoke-abode') },
   { id: 'cube-world', name: 'Cube World', line: 'Target practice, walk in', avenue: 'north', color: '#ff7a59', door: { kind: 'room', room: 'cube-world' }, at: [12.9, 89], yaw: W, width: 8.4 },
   { id: 'hybridizer', name: 'Hybridizer', line: 'Any two things, together at last', avenue: 'north', color: '#8dff4a', door: { kind: 'game', game: 'hybridizer' }, at: [-12.1, 88.4], yaw: E, width: 7.5, art: 'images/channels/projects/hybridizer', title: 'title-art/projects-hybridizer' },
-  { id: 'space-couch', name: 'Space Couch', line: 'The house at the end of the street', avenue: 'north', color: '#ff4a5a', door: { kind: 'house' }, at: [18, 131], yaw: N, width: 8.6, art: 'game-of-captains/front/splash', title: title('game-of-captains') },
 
   // East, along the picture palace.
   { id: 'band-stage', name: 'Kind Band', line: 'The stage door is open', avenue: 'east', color: '#4f9dff', door: { kind: 'room', room: 'band-stage' }, at: [17.5, 11.9], yaw: S, width: 8.4, art: 'kind-band/kind-band-highlight' },
@@ -63,11 +63,11 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'sliding-tile-gallery', name: 'Sliding Tile Gallery', line: 'Postcards that will not sit still', avenue: 'east', color: '#6fc3ff', door: { kind: 'game', game: 'sliding-tile-gallery' }, at: [87.8, 12.1], yaw: S, width: 6.4, art: channel('sliding-tile-gallery'), title: title('sliding-tile-gallery') },
 
   // South, down to the water.
+  { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },
   { id: 'checkmate-chaos', name: 'Checkmate Chaos', line: 'Chess, until it is not', avenue: 'south', color: '#d86cff', door: { kind: 'game', game: 'checkmate-chaos' }, at: [-11.9, -17.5], yaw: E, width: 8.4, art: channel('checkmate-chaos'), title: title('checkmate-chaos') },
   { id: 'chessweeper', name: 'Chessweeper', line: 'Chess, mines and saw blades', avenue: 'south', color: '#ff5a52', door: { kind: 'game', game: 'chessweeper' }, at: [-11.9, -28.5], yaw: E, width: 8.4, art: 'chessweeper/link-preview', title: title('chessweeper') },
   { id: 'ruler-hooked', name: 'The Ruler Is Hooked', line: 'Fish first, rule later', avenue: 'south', color: '#5fc8ff', door: { kind: 'game', game: 'ruler-hooked' }, at: [12.1, -52.6], yaw: W, width: 8.1, art: channel('ruler-hooked'), title: title('ruler-hooked') },
   { id: 'downward-mobility', name: 'Downward Mobility', line: 'The elevator only goes down', avenue: 'south', color: '#b8ff6a', door: { kind: 'game', game: 'downward-mobility' }, at: [-12.1, -53.6], yaw: E, width: 8.4, art: channel('shifting-desks'), title: title('shifting-desks') },
-  { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },
   { id: 'aquarium', name: 'Cthulhuquarium', line: 'Feed the things in the tank', avenue: 'south', color: '#4fd0a8', door: { kind: 'game', game: 'aquarium' }, at: [12.1, -64.7], yaw: W, width: 8.4, art: channel('aquarium'), title: title('aquarium') },
   { id: 'ecotone', name: 'Ecotone', line: 'A festival, a fog, a very long banana slug', avenue: 'south', color: '#8fd06a', door: { kind: 'game', game: 'ecotone' }, at: [-12.1, -64.4], yaw: E, width: 8.4, art: channel('ecotone'), title: title('ecotone') },
 
