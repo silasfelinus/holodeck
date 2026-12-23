@@ -46,11 +46,12 @@ export async function hangTheArt(page, shots) {
   await page.keyboard.down('Space')
   try { await until(page, 'the air', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > 5) } finally { await page.keyboard.up('Space') }
   await until(page, 'hovering', () => document.querySelector('#world').dataset.superfamousHover === 'hanging')
+  // The city moves by at most a tenth of a second a frame, so a slow runner takes longer to come to rest: wait for that, then look again.
+  let rest = NaN
+  for (let i = 0; i < 20; i++) { const now = await height(page); if (now === rest) break; rest = now; await page.waitForTimeout(2000) }
   await page.waitForTimeout(4000)
-  const one = await height(page)
-  await page.waitForTimeout(2000)
-  const two = await height(page)
-  assert.ok(one > 4 && Math.abs(one - two) < 0.15, `hanging still: ${one}, then ${two}`)
+  const still = await height(page)
+  assert.ok(still > 4 && Math.abs(still - rest) < 0.15, `hanging still: ${rest}, then ${still}`)
   await page.keyboard.press('h')
   await until(page, 'the street', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < 1.8)
   console.log('PASS the city\'s billboards show pictures from a folder chosen on the deck, and the jetpack hovers when asked')
