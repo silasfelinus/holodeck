@@ -67,9 +67,12 @@ export function drawDash(ctx: Ctx, size: number, view: DashView) {
   ctx.fillStyle = '#06151c'; ctx.fillRect(0, 0, s, s)
   ctx.strokeStyle = '#2fd6c4'; ctx.lineWidth = s * 0.012; ctx.strokeRect(s * 0.02, s * 0.02, s * 0.96, s * 0.96)
   if (view.kind === 'ready') {
-    couchArt(ctx, s / 2, s * 0.36, s * 0.36)
-    text(ctx, 'LAUNCH', s / 2, s * 0.71, s * 0.15, '#ffe9d2')
-    text(ctx, 'red button, please', s / 2, s * 0.86, s * 0.075, '#8ff0e4', 'center', 'normal')
+    text(ctx, 'Red button: the long way up', s / 2, s * 0.13, s * 0.062, '#8ff0e4', 'center', 'normal')
+    couchArt(ctx, s / 2, s * 0.4, s * 0.3)
+    ctx.fillStyle = '#17606a'; ctx.beginPath(); ctx.roundRect(s * 0.09, s * 0.64, s * 0.82, s * 0.27, s * 0.05); ctx.fill()
+    ctx.strokeStyle = '#8ff0e4'; ctx.lineWidth = s * 0.012; ctx.stroke()
+    text(ctx, 'QUICK LAUNCH', s / 2, s * 0.745, s * 0.095, '#ffffff')
+    text(ctx, 'straight to space', s / 2, s * 0.85, s * 0.06, '#c9fff8', 'center', 'normal')
     return
   }
   if (view.kind === 'climb') {

@@ -136,7 +136,7 @@ export function buttonMesh(): MeshData {
 export function housingMesh(): MeshData {
   const s = new Sculpt(couchLight), metal: Rgb = [0.17, 0.18, 0.21], [w, d] = CONSOLE.sideSize
   s.within({ at: add(CONSOLE.screen, [0, -0.012, -0.004]), pitch: -CONSOLE.screenTilt }, () => s.box([0.225, 0.018, 0.225], [0, 0, 0], metal, { round: 0.006 }))
-  s.box([0.03, 0.09, 0.05], add(CONSOLE.screen, [0, -0.065, -0.03]), metal)
+  s.box([0.03, 0.09, 0.05], add(CONSOLE.screen, [0, -0.09, -0.03]), metal)
   s.box([w + 0.016, 0.08, d + 0.014], add(CONSOLE.side, [0, -0.0425, 0]), metal, { round: 0.006 })
   return s.mesh
 }

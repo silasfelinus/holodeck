@@ -36,7 +36,7 @@ export type CouchHost = {
 }
 export type CouchMode = 'room' | 'ascent' | 'flight' | 'homeward' | 'descent'
 type Sticks = { left: { x: number; y: number }; right: { x: number; y: number } }
-type Press = 'lid' | 'launch' | 'side' | 'seat' | 'card' | 'door' | 'tv'
+type Press = 'lid' | 'launch' | 'quick' | 'side' | 'seat' | 'card' | 'door' | 'tv'
 const NO_STICKS: Sticks = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } }
 const ROOF_OPEN = 1.75
 /** Seen from the cushion: the card sits low, so whoever is talking stays in view above it. */
@@ -70,6 +70,10 @@ export class SpaceCouchRoom {
   #race: Race | null = null
   #raceNote: string | null = null
   #auto = false
+  /** Launched without the ride up: it comes home without the ride down. */
+  #quick = false
+  /** White over everything outside the couch, 1 to 0, while the scene changes. */
+  #flash = 0
   /** Who the couch is turning to look at, once it has flown itself up to them. */
   #facing: string | null = null
   /** Set when a headset comes off mid-ride: whoever wore it is put on their feet beside the couch. */
@@ -205,7 +209,7 @@ export class SpaceCouchRoom {
     const land = this.mesh('space-couch-land', groundMesh(), this.#ground), blue = this.mesh('space-couch-sky', skyMesh(), this.#root, this.shared('blue', m => { m.backFaceCulling = false }))
     for (const mesh of [land, blue]) mesh.alwaysSelectAsActiveMesh = true
     blue.alphaIndex = 0
-    this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'side'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(tv.mesh, 'tv')
+    this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'quick'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(tv.mesh, 'tv')
     return { room, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, seat, door, land, blue }
   }
 
@@ -295,6 +299,7 @@ export class SpaceCouchRoom {
     else if (open && open.said !== null && event.code === 'Enter') this.choose('done')
     else if (event.code === 'KeyO') this.press('lid')
     else if (event.code === 'KeyL') this.press('launch')
+    else if (event.code === 'KeyK') this.press('quick')
     else if (event.code === 'KeyN' && this.#mode !== 'room') this.press('side')
     else if (this.#mode === 'room' && /^(Key[WASD]|Arrow|Escape)/.test(event.code)) { this.#keys.clear(); this.standUp() }
   }
@@ -348,6 +353,8 @@ export class SpaceCouchRoom {
     if (what === 'lid') { if (this.#mode === 'room') { this.#lidOpen = !this.#lidOpen; this.#sound.start(); this.#sound.click(); this.#host.haptic(0.4, 30) } return }
     if (this.#lid < 0.6) return
     this.#sound.start(); this.#sound.click(); this.#host.haptic(0.8, 60)
+    // The little screen is the quick way up; in flight it is one more NEXT STOP.
+    if (what === 'quick') { if (this.#mode === 'room') { this.launchOrHome(); this.#quick = true; this.skip(); return } what = 'side' }
     if (what === 'launch') this.launchOrHome()
     else if (this.#mode === 'room') { if (this.#seated) this.standUp(); else this.sitDown() }
     else if (this.#mode === 'flight') { this.#auto = !this.#auto; if (this.#auto && this.#trip.open) this.#trip = flyOn(this.#trip) }
@@ -356,14 +363,14 @@ export class SpaceCouchRoom {
   private launchOrHome() {
     if (this.#mode === 'room') {
       if (!this.#seated) this.sitDown()
-      this.#mode = 'ascent'; this.#t = 0; this.#trip = NEW_TRIP; this.#race = null; this.#auto = false
+      this.#mode = 'ascent'; this.#t = 0; this.#trip = NEW_TRIP; this.#race = null; this.#auto = false; this.#quick = false
       this.#said = { bubble: false, alarm: false }
       this.#sound.alarm()
     } else if (this.#mode === 'flight') { this.#mode = 'homeward'; this.#t = 0; this.#trip = { ...this.#trip, open: null }; this.#race = null }
   }
   private skip() {
-    if (this.#mode === 'ascent') this.#t = TIMES.arrive
-    else if (this.#mode === 'descent') this.#t = Math.max(this.#t, (TIMES.arrive - 9) / HOME_SPEED)
+    if (this.#mode === 'ascent') { this.#t = TIMES.arrive; this.#flash = 1; this.#said.bubble = true; this.#sound.bubble() }
+    else if (this.#mode === 'descent') this.#t = Math.max(this.#t, (TIMES.arrive - 9) / HOME_SPEED), this.#flash = 1
   }
   private choose(what: number | 'done') {
     const open = this.#trip.open
@@ -411,6 +418,7 @@ export class SpaceCouchRoom {
     this.#eye.copyFrom(eye)
     const s = clamp(deltaMs / 1000, 0, 0.25), here = couchLocal([eye.x, eye.y, eye.z])
     this.#clock += s
+    this.#flash = Math.max(0, this.#flash - s / 0.9)
     if (this.#seated && this.#clock - this.#satAt > 1 && Math.hypot(here[0] - COUCH[0] - RIDER.x, here[2] - COUCH[2] - RIDER.z) > (this.#mode === 'room' ? 1.4 : 4)) this.release()
     if (!this.#seated && this.#mode === 'room' && here[2] < EXIT_Z) { this.#host.leave([eye.x, eye.y, eye.z]); return }
     if (this.#dropped >= 0 && this.#clock - this.#dropped > 0.4) { this.#dropped = -1; if (!this.#seated) this.#host.stand(couchPoint([COUCH[0] + STAND[0], 0, COUCH[2] + STAND[2]])) }
@@ -428,7 +436,7 @@ export class SpaceCouchRoom {
   }
   private inRoom(s: number) {
     this.#roof = Math.max(0, this.#roof - s / 3)
-    this.scenery({ ...ascentAt(0), roof: smooth(0, 1, this.#roof) }, 0)
+    this.scenery({ ...ascentAt(0), roof: smooth(0, 1, this.#roof) }, this.#flash)
     this.drawTv({ kind: 'title' })
     this.#sound.set({ rumble: 0, wind: 0, frost: 0, hum: 0, drive: 0 })
   }
@@ -470,7 +478,7 @@ export class SpaceCouchRoom {
       if (this.#trip.open && this.#trip.open.id !== before) { if (this.#auto) this.#facing = this.#trip.open.id; this.#auto = false; this.#sound.meet(); this.#host.haptic(0.4, 80) }
     }
     this.solarAt(at, this.#flight.yaw, 1)
-    this.scenery({ ...ascentAt(TIMES.arrive), done: true }, 0, true)
+    this.scenery({ ...ascentAt(TIMES.arrive), done: true }, this.#flash, true)
     this.meetings()
     this.#sound.set({ rumble: 0, wind: 0, frost: 0, hum: 1, drive: clamp(Math.abs(this.#flight.speed) / 17) * 0.7 })
     sky.film.uOffset = (this.#clock * 0.004) % 1
@@ -493,12 +501,12 @@ export class SpaceCouchRoom {
       this.solarAt(this.#flight.at, this.#flight.yaw, 1)
       this.scenery({ ...ascentAt(TIMES.arrive), done: true }, smooth(0, 0.9, this.#t), true)
       this.meetings()
-      if (this.#t > 1) { this.#mode = 'descent'; this.#t = 0; this.#trip = { ...this.#trip, keepsakes: this.#trip.keepsakes.filter(k => k !== 'buoy' && k !== 'koi') } }
+      if (this.#t > 1) { this.#mode = 'descent'; this.#t = this.#quick ? 60 : 0; this.#flash = this.#quick ? 1 : 0; this.#trip = { ...this.#trip, keepsakes: this.#trip.keepsakes.filter(k => k !== 'buoy' && k !== 'koi') } }
       return
     }
     const still = this.#reduced ? stillAt(TIMES.arrive - Math.min(TIMES.arrive, this.#t * HOME_SPEED)) : null, d = descentAt(still ? (TIMES.arrive - still.at) / HOME_SPEED : this.#t)
     this.#roof = d.roof
-    this.scenery(d, Math.max(still?.fade ?? 0, 1 - smooth(0.1, 1.1, this.#t)))
+    this.scenery(d, Math.max(still?.fade ?? 0, this.#flash, 1 - smooth(0.1, 1.1, this.#t)))
     if (!d.above) this.drawTv({ kind: 'title' })
     this.#sound.set({ rumble: d.above ? 0.1 : 0.4 * (1 - d.bubble) * (d.height > 0.05 ? 1 : 0), wind: d.above ? 0.2 * d.sky : 0.5 * clamp(d.height / 40), frost: 0, hum: 1 - d.sky, drive: 0 })
     if (d.landed) { this.#mode = 'room'; this.#roof = 0; this.#lidOpen = false; this.#satAt = this.#clock; this.#host.haptic(0.7, 90); this.#sound.notes([523.3, 392], 0.16, 0.6) }
@@ -533,7 +541,7 @@ export class SpaceCouchRoom {
     if (away && a.above && !flying) { const scale = HOME_SCALE ** (1 - a.arrive); this.solarAt([HOME.at[0], HOME.at[1] + (GLOBE.radius + a.altitude) / HOME_SCALE, HOME.at[2]], 0, scale); this.meetings() }
     sky.stars.setEnabled(away && a.stars > 0.01); sky.stars.visibility = a.stars
     const white = Math.max(a.white, fade)
-    sky.white.setEnabled(away && white > 0.01); sky.white.visibility = white
+    sky.white.setEnabled((away || this.#seated) && white > 0.01); sky.white.visibility = white
     const bubble = away ? a.bubble : 0
     sky.bubble.setEnabled(bubble > 0.01); sky.bubble.scaling.setAll(0.12 + 0.88 * bubble); sky.bubble.visibility = (flying ? 0.5 : 0.9 - 0.4 * a.arrive) * smooth(0, 0.25, bubble)
     // It really does get cold.

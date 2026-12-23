@@ -15,6 +15,7 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Sit down | point at the couch and pull the trigger | click the couch, or Enter |
 | Open the armrest | point at the right armrest, trigger | click it, or O |
 | Launch, and later go home | press the red button with a hand, or trigger | click it, or L |
+| Quick launch, with no ride up or down | the little screen in the armrest | click it, or K |
 | Skip the ride up or down; fly to the next stop | the small button behind it | click it, or N |
 | Fly | left stick ahead, back and turn; right stick up, down and turn | W S, A D, Space and Q |
 | Answer someone | point at an answer, trigger | click it, or 1 2 3, then Enter |
@@ -51,3 +52,6 @@ preview, `?preview=space-couch`, which this does not use.
 
 Tests: `test/space-couch-room.test.ts`, and both a page and an emulated Quest 2 ride
 in `apps/client/tests/space-couch-room.mjs`. Not yet tried on a real headset.
+
+The TV plays the real Space Couch, on your own account (`docs/game-surfaces.md`):
+point at it, or click it, to start. It waits while you fly.
