@@ -70,7 +70,9 @@ swaps every picture. The choices stay on the device.
 
 Pictures are the visitor's own media, through the private room they have joined, with
 the gallery's own rules: shuffled without repeats, never cropped, 4,000 pictures at most,
-and nothing that mature settings hide. Without a room, or with nothing to show, the
+and nothing that mature settings hide. A mature folder shows only while the device's
+mature switch is on: turned off, its pictures and its name are gone at once, the other
+folders' art stays up, and the choice waits for the next time. Without a room, or with nothing to show, the
 ads are there. They are also there while a screen has been hit, shouted at or
 is celebrating. `billboards.ts` holds the choices and the shuffle (the gallery's
 `timeline.ts`), `cityBillboards.ts` loads and hangs the pictures (the gallery's

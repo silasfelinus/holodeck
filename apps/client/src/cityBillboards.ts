@@ -62,20 +62,28 @@ export class CityBillboards {
   }
   private fresh() { return new Billboards(this.boards.length, Math.floor(Math.random() * 0xffffffff), this.settings) }
   /** The city's own folders, or else the gallery's. */
-  get folders(): readonly GalleryFolder[] { return this.settings.folders ?? this.art.gallery() }
+  private get chosen(): readonly GalleryFolder[] { return this.settings.folders ?? this.art.gallery() }
+  /** Those of them this device may show just now: with mature media off, a mature one waits and the others stay up. */
+  get folders(): readonly GalleryFolder[] { return this.chosen.filter(f => this.art.media.allows(f.libraryId)) }
   get hung() { return this.sheets ? this.boards.filter(b => b.drawn).length : 0 }
 
   /** Another account, other libraries, or what may be shown has changed: everything comes down and is asked for again. */
   forget() {
     this.turn++; this.signature = ''; this.asked = -Infinity; this.status = 'none'
     this.takeDown()
-    this.libraries = []; this.trail = []; this.list = []; this.listed = 'idle'; this.library = this.page = 0; this.request++
-    if (this.browsing) void this.browse()
+    this.unlist()
   }
   /** What may be shown on this device may have changed: whatever may not is gone at once, and the folders are looked at again. */
   recheck() {
     for (const board of this.boards) if (board.wanted && !this.art.media.allows(board.wanted.split(':')[0]!)) board.wanted = board.drawn = ''
     this.asked = -Infinity
+    this.unlist()
+  }
+  /** The folder list goes back to the start: a library, and the names in it, may have come or gone. */
+  private unlist() {
+    this.libraries = []; this.trail = []; this.list = []; this.listed = 'idle'; this.library = this.page = 0; this.request++
+    if (this.browsing) void this.browse()
+    this.onChange()
   }
   private takeDown() {
     this.sheets?.dispose(); this.sheets = undefined
@@ -178,7 +186,7 @@ export class CityBillboards {
     const { folders } = this, first = folders[0] && this.art.media.folderName(folders[0]), names = first ? short(first, 34) + (folders.length > 1 ? ` and ${folders.length - 1} more` : '') : `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`
     if (!this.settings.share) return 'Only ads just now.'
     if (!this.art.media.available) return 'Join your private room, and your art goes up.'
-    if (!folders.length) return 'No folders yet. Choose some, or give the Infinite Gallery some.'
+    if (!folders.length) return this.chosen.length ? 'Your folders are not available on this device just now.' : 'No folders yet. Choose some, or give the Infinite Gallery some.'
     const from = `${this.settings.folders ? 'From' : 'The gallery\'s folders:'} ${names}`
     return this.status === 'denied' ? `${from}. Not available on this device.` : this.status === 'empty' ? `${from}. No pictures in there.` : this.status === 'many' ? `${from}. Over 4,000 pictures: pick folders inside it.` : this.status === 'loading' ? `${from}. Looking...` : from
   }
