@@ -34,7 +34,7 @@ function text(ctx: Ctx, words: string, x: number, y: number, size: number, tone:
   ctx.fillText(words, x, y, wide)
 }
 
-export type TvPicture = { kind: 'title' } | { kind: 'count'; left: number }
+export type TvPicture = { kind: 'title'; line?: string; note?: string } | { kind: 'count'; left: number }
 export function drawTv(ctx: Ctx, w: number, h: number, picture: TvPicture) {
   if (picture.kind === 'count') {
     ctx.fillStyle = '#16060a'; ctx.fillRect(0, 0, w, h)
@@ -49,7 +49,13 @@ export function drawTv(ctx: Ctx, w: number, h: number, picture: TvPicture) {
   couchArt(ctx, w * 0.5, h * 0.62, w * 0.26)
   text(ctx, 'SPACE COUCH', w / 2, h * 0.19, h * 0.18, '#ffe9d2')
   text(ctx, 'The final frontier has upholstery.', w / 2, h * 0.325, h * 0.055, '#ffb8d2', 'center', 'normal')
-  text(ctx, 'Have a seat. Please leave the right armrest alone.', w * 0.04, h * 0.93, h * 0.045, '#f4e6ff', 'left', 'normal')
+  if (picture.line) text(ctx, picture.line, w * 0.04, h * 0.855, h * 0.062, '#ffdf9e', 'left')
+  text(ctx, picture.note ?? 'Have a seat. Please leave the right armrest alone.', w * 0.04, h * 0.93, h * 0.04, '#f4e6ff', 'left', 'normal', w * 0.7)
+}
+/** What the TV shows while nobody plays: the game's title, and how to start it. */
+export function paintCouchTv(ctx: Ctx, card: { line: string; note: string }) {
+  const waiting = /to play$/.test(card.line) && !/^Sign in/.test(card.line)
+  drawTv(ctx, 1280, 800, { kind: 'title', line: card.line, ...(waiting ? {} : { note: card.note }) })
 }
 
 export type DashView =

@@ -29,6 +29,8 @@ export type CouchHost = {
   /** Out through the doorway. */
   leave(from: Vec3): void
   haptic(strength: number, ms: number): void
+  /** The game, on a surface the size of the TV; made on the first visit. */
+  tv?(): { root: TransformNode; active: boolean }
   /** How brisk the ride is: 1 is the usual. */
   pace(): number
 }
@@ -43,8 +45,6 @@ const FACING = new Set(['lighthouse', 'sanctuary', 'auditor', 'courier', 'counte
 
 export class SpaceCouchRoom {
   readonly floor: Mesh
-  /** The TV's picture, for whatever plays on it. */
-  tv: Mesh | null = null
   readonly #scene: Scene
   readonly #canvas: HTMLCanvasElement
   readonly #host: CouchHost
@@ -189,8 +189,8 @@ export class SpaceCouchRoom {
     dash.mesh.position.y += 0.002
     const side = this.screen('side', CONSOLE.sideSize, [256, 64], works, CONSOLE.side)
     side.mesh.rotation.x = Math.PI / 2
-    const tv = this.screen('tv', TV.size, [1024, 576], this.#room, [TV.at[0], TV.at[1], TV.at[2] + 0.02])
-    this.tv = tv.mesh
+    const tv = this.screen('tv', TV.size, [1024, 640], this.#room, [TV.at[0], TV.at[1], TV.at[2] + 0.02]), game = this.#host.tv?.()
+    if (game) { game.root.parent = this.#room; game.root.position.copyFromFloats(TV.at[0], TV.at[1], TV.at[2] + 0.015) }
     const seat = MeshBuilder.CreateBox('space-couch-seat', { width: 2.2, height: 0.62, depth: 0.95 }, scene)
     seat.parent = this.#couch; seat.position.set(0, 0.72, -0.05); seat.visibility = 0; seat.checkCollisions = false
     // The way out: the hall, from in here.
@@ -206,7 +206,7 @@ export class SpaceCouchRoom {
     for (const mesh of [land, blue]) mesh.alwaysSelectAsActiveMesh = true
     blue.alphaIndex = 0
     this.target(lid, 'lid'); this.target(button, 'launch'); this.target(dash.mesh, 'side'); this.target(side.mesh, 'side'); this.target(seat, 'seat'); this.target(door, 'door'); this.target(tv.mesh, 'tv')
-    return { room, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, seat, door, land, blue }
+    return { room, roofs, walls, couchSolid, lampshade, lid, works, button, dash, side, tv, game, seat, door, land, blue }
   }
 
   /** Everything above the roof, made when someone first sits down. */
@@ -405,6 +405,7 @@ export class SpaceCouchRoom {
       if (inside) this.#built ??= this.build()
       else { this.release(); this.#dropped = -1 }
       this.#root.setEnabled(inside)
+      if (!inside && this.#built?.game) this.#built.game.active = false
     }
     if (!inside || !eye || !this.#built) return
     this.#eye.copyFrom(eye)
@@ -419,6 +420,9 @@ export class SpaceCouchRoom {
     else if (this.#mode === 'ascent') this.climb(s)
     else if (this.#mode === 'flight') this.fly(s)
     else this.homeward(s)
+    // The game plays on while someone is in the room; during the ride the TV has its own things to say.
+    const { game, tv } = this.#built
+    if (game) { game.active = this.#mode === 'room'; game.root.setEnabled(game.active); tv.mesh.setEnabled(!game.active) }
     this.console()
     this.publish()
   }

@@ -12,7 +12,7 @@ export function sitInXR(xr: WebXRDefaultExperience, eyes: readonly [number, numb
   camera.position.copyFromFloats(...eyes)
 }
 
-export function rideInXR(room: SpaceCouchRoom, xr: WebXRDefaultExperience, session: XRSession, active: () => boolean, holding: (controller: WebXRInputSource) => boolean) {
+export function rideInXR(room: SpaceCouchRoom, xr: WebXRDefaultExperience, session: XRSession, active: () => boolean, holding: (controller: WebXRInputSource) => boolean, busy: (side: 'left' | 'right') => boolean) {
   const manager = xr.baseExperience.sessionManager, rays = [new Ray(Vector3.Zero(), Vector3.Forward(), 20), new Ray(Vector3.Zero(), Vector3.Forward(), 20)]
   // Someone who puts the headset on while they are sitting stays sitting.
   let settled = false
@@ -23,7 +23,8 @@ export function rideInXR(room: SpaceCouchRoom, xr: WebXRDefaultExperience, sessi
     for (const controller of xr.input.controllers) {
       const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
       if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
-      if (pad?.mapping === 'xr-standard') sticks[side] = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
+      // A stick that is scrolling the game on the TV does not also stand anyone up.
+      if (pad?.mapping === 'xr-standard' && !busy(side)) sticks[side] = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
       if (holding(controller)) continue
       tips.push(controller.pointer.absolutePosition)
       const ray = rays[pointing.length]!

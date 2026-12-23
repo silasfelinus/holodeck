@@ -20,7 +20,7 @@ export const CONSOLE = {
   side: [COUCH_SHAPE.arm, COUCH_SHAPE.armHeight + 0.012, 0.115] as Vec3, sideSize: [0.2, 0.05] as [number, number],
   screen: [COUCH_SHAPE.arm, COUCH_SHAPE.armHeight + 0.03, -0.04] as Vec3, screenSize: 0.2, screenTilt: 0.5,
 }
-export const TV = { at: [-0.1, 1.5, ROOM.depth - 0.13] as Vec3, size: [2.4, 1.35] as [number, number] }
+export const TV = { at: [-0.1, 1.53, ROOM.depth - 0.13] as Vec3, size: [2.3, 1.4375] as [number, number] }
 /** Standing up puts you here, couch-local: in front of the cushion. */
 export const STAND: Vec3 = [RIDER.x, 0, 1.05]
 /** Half-lengths of the rug: wide enough for the lamp and the table, short enough to look down past. */
@@ -176,15 +176,15 @@ export function roomMesh(): MeshData {
   for (const side of [-1, 1]) s.sheet(steps(0, 0.62, 0.03), steps(low - 0.5, high + 0.15, 0.3), (u, v) => [w - 0.12 + 0.035 * Math.sin(u * 62), v, wz + side * (ww / 2 + 0.36 - u)], hex('#c9702f'), { out: () => [-1, 0, 0] })
   // The low sideboard under the TV, a record player and records.
   s.within({ at: [TV.at[0], 0, d - 0.28] }, () => {
-    s.box([2.7, 0.42, 0.42], [0, 0.4, 0], wood(WALNUT, 0, 0.14), { round: 0.012, steps: 8 })
-    for (const x of [-0.68, 0, 0.68]) { s.box([0.62, 0.34, 0.015], [x, 0.4, -0.215], wood(hex('#8c5833'), 0, 0.2), { steps: 3 }); s.cylinder(0.018, 0.018, 0.02, [x + 0.24, 0.4, -0.232], BRASS, 8) }
-    for (const x of [-1.2, 1.2]) for (const z of [-0.14, 0.14]) s.cylinder(0.016, 0.024, 0.19, [x, 0.095, z], WALNUT, 8)
-    s.box([0.44, 0.09, 0.34], [-1.02, 0.655, 0], hex('#d9603f'), { round: 0.015 }).disc(0.14, [-1.06, 0.706, 0], p => Math.hypot(p[0] + 1.06, p[2]) < 0.045 ? MUSTARD : [0.06, 0.06, 0.07], { rings: 5 })
-    s.tube([[-0.86, 0.72, 0.1], [-0.88, 0.73, -0.02], [-0.97, 0.715, -0.07]], 0.006, BRASS)
+    s.box([3.2, 0.42, 0.42], [0, 0.4, 0], wood(WALNUT, 0, 0.14), { round: 0.012, steps: 8 })
+    for (const x of [-0.8, 0, 0.8]) { s.box([0.74, 0.34, 0.015], [x, 0.4, -0.215], wood(hex('#8c5833'), 0, 0.2), { steps: 3 }); s.cylinder(0.018, 0.018, 0.02, [x + 0.3, 0.4, -0.232], BRASS, 8) }
+    for (const x of [-1.45, 1.45]) for (const z of [-0.14, 0.14]) s.cylinder(0.016, 0.024, 0.19, [x, 0.095, z], WALNUT, 8)
+    s.box([0.44, 0.09, 0.34], [-1.32, 0.655, 0], hex('#d9603f'), { round: 0.015 }).disc(0.14, [-1.36, 0.706, 0], p => Math.hypot(p[0] + 1.36, p[2]) < 0.045 ? MUSTARD : [0.06, 0.06, 0.07], { rings: 5 })
+    s.tube([[-1.16, 0.72, 0.1], [-1.18, 0.73, -0.02], [-1.27, 0.715, -0.07]], 0.006, BRASS)
     // A model rocket on a stand.
-    s.lathe([[0.03, 0], [0.055, 0.1], [0.055, 0.2], [0.035, 0.3], [0, 0.38]], [1.08, 0.7, 0], p => p[1] > 0.98 ? RED : CREAM, 16)
-    for (const a of [0.5, 2.6, 4.7]) s.box([0.012, 0.1, 0.05], [1.08 + Math.cos(a) * 0.065, 0.71, Math.sin(a) * 0.065], RED)
-    s.cylinder(0.07, 0.05, 0.05, [1.08, 0.64, 0], WALNUT, 12)
+    s.lathe([[0.03, 0], [0.055, 0.1], [0.055, 0.2], [0.035, 0.3], [0, 0.38]], [1.42, 0.7, 0], p => p[1] > 0.98 ? RED : CREAM, 16)
+    for (const a of [0.5, 2.6, 4.7]) s.box([0.012, 0.1, 0.05], [1.42 + Math.cos(a) * 0.065, 0.71, Math.sin(a) * 0.065], RED)
+    s.cylinder(0.07, 0.05, 0.05, [1.42, 0.64, 0], WALNUT, 12)
   })
   s.box([TV.size[0] + 0.12, TV.size[1] + 0.12, 0.09], [TV.at[0], TV.at[1], d - 0.055], [0.07, 0.07, 0.08], { round: 0.02, steps: 3 })
   // Left wall: a shelf of books, a globe, and a sunburst clock.
@@ -264,7 +264,7 @@ export function roomSolids(): { walls: [Vec3, Vec3][]; couch: [Vec3, Vec3] } {
     walls: [
       [[t, h, d + 2 * t], [-w - t / 2, h / 2, d / 2]], [[t, h, d + 2 * t], [w + t / 2, h / 2, d / 2]], [[2 * w + 2 * t, h, t], [0, h / 2, d + t / 2]],
       [[side, h, t], [-w + side / 2, h / 2, -t / 2]], [[side, h, t], [w - side / 2, h / 2, -t / 2]],
-      [[2.7, 0.9, 0.5], [TV.at[0], 0.45, d - 0.25]], [[0.36, 2, 1.6], [-w + 0.18, 1, 6.35]], [[0.6, 1.4, 0.6], [3.45, 0.7, 7.4]], [[0.5, 1.2, 0.5], [-3.4, 0.6, 0.75]],
+      [[3.2, 0.9, 0.5], [TV.at[0], 0.45, d - 0.25]], [[0.36, 2, 1.6], [-w + 0.18, 1, 6.35]], [[0.6, 1.4, 0.6], [3.45, 0.7, 7.4]], [[0.5, 1.2, 0.5], [-3.4, 0.6, 0.75]],
     ],
     couch: [[COUCH_SHAPE.width, 1, COUCH_SHAPE.depth], [COUCH[0], 0.5, COUCH[2]]],
   }
