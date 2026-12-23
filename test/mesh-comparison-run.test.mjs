@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ASSETS } from '../tools/mesh-comparison.mjs'
-import { executionTimes, gpuMeter, parseArgs, pickSettings, readReferences, registerReferences } from '../tools/mesh-comparison-run.mjs'
+import { executionTimes, gpuMeter, parseArgs, patiently, pickSettings, readReferences, registerReferences } from '../tools/mesh-comparison-run.mjs'
 
 async function archive(spoil) {
   const root = await mkdtemp(join(tmpdir(), 'mesh-archive-'))
@@ -68,4 +68,12 @@ test('times and card readings come from what was observed, or stay blank', async
   for (let i = 0; i < 4; i++) await meter.sample()
   assert.deepEqual(meter.result(), { peakVramMiB: 11000, cardWattHours: 0.15, samples: 3 })
   assert.deepEqual(gpuMeter(async () => null).result(), { peakVramMiB: null, cardWattHours: null, samples: 0 })
+})
+
+test('a site that is away for a moment does not end the run, and one that stays away does', async () => {
+  let calls = 0
+  assert.equal(await patiently(async () => { if (++calls < 3) throw new Error('502'); return 'there' }, 5, 1), 'there')
+  calls = 0
+  await assert.rejects(patiently(async () => { calls++; throw new Error('gone') }, 3, 1), /gone/)
+  assert.equal(calls, 3)
 })

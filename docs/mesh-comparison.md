@@ -138,6 +138,10 @@ relay's Blender pass from the raw model straight to 10k or 30k triangles. System
 memory, texture time and separate export time stay null. Raw models stay in the
 relay's staging folder; `OUT/evidence` holds the smaller copies and receipts.
 
+`tools/mesh-comparison-render.py`, run inside Blender, draws one GLB from the front,
+three-quarter, side and back at a matched size, light and distance; `clay` swaps
+its materials for one grey, so shape can be judged without the texture.
+
 ## Meshy Premium month / optional fal exports
 
 There are deliberately no cloud credentials, outbound upload or paid API calls

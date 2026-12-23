@@ -23,6 +23,15 @@ const LICENSE = 'Tencent Hunyuan 3D community license of the installed checkpoin
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 const say = text => console.log(new Date().toLocaleTimeString() + '  ' + text)
 function check(ok, message) { if (!ok) throw new Error(message) }
+/** Safe only for calls that may be repeated: a site update can take it away for a few minutes. */
+export async function patiently(call, tries = 20, wait = 60000) {
+  for (let left = tries; ; left--) {
+    try { return await call() } catch (error) {
+      if (left <= 1) throw error
+      say('Trying again in a minute: ' + error.message); await sleep(wait)
+    }
+  }
+}
 
 export async function hashFile(path) {
   const hash = createHash('sha256')
@@ -236,7 +245,7 @@ async function observe(manifest, next, outcome, settings) {
     scores: null, reviewer: null, maxTexturePixels: null, catalog: null,
     ...(success ? {} : { failure: String(job.error || payload?.meshFailure?.reason || job.status).slice(0, 300) }),
   }
-  if (success) observation.catalog = (await inspectLocalJob(manifest, next.requestKey, job.id, settings.token)).catalog
+  if (success) observation.catalog = (await patiently(() => inspectLocalJob(manifest, next.requestKey, job.id, settings.token))).catalog
   const files = success ? [raw, pass?.runtime ?? undefined, existsSync(validated) ? validated : undefined] : []
   return recordComparison(manifest, next.requestKey, observation, settings.references[next.asset].file, ...files)
 }
@@ -312,7 +321,7 @@ async function main(args) {
     check(!report.recoveryRequired, 'The relay still holds the last job. Check kr-relay before going on')
     const next = report.next
     if (!next) break
-    const sent = await submitNextLocal(manifest, receipts, settings.token)
+    const sent = await patiently(() => submitNextLocal(manifest, receipts, settings.token))
     // The same request key returns the same job, so a restart never queues twice.
     jobs[next.requestKey] ??= { jobId: sent.jobId, submittedAt: new Date().toISOString() }
     check(jobs[next.requestKey].jobId === sent.jobId, 'Kind Robots returned a different job for ' + next.requestKey)
