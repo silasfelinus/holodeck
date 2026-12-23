@@ -1689,6 +1689,19 @@ export async function start(onFirstFrame: () => void) {
   })
   const resize = () => engine.resize()
   window.addEventListener('resize', resize)
+  // The fitted console can resize its canvas when a drawer opens or the
+  // tablet stows, without any browser resize event. Keep picking in sync.
+  let canvasWidth = canvas.clientWidth
+  let canvasHeight = canvas.clientHeight
+  const canvasResize = new ResizeObserver(() => {
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (!width || !height || (width === canvasWidth && height === canvasHeight)) return
+    canvasWidth = width
+    canvasHeight = height
+    resize()
+  })
+  canvasResize.observe(canvas)
   const counter = window.setInterval(() => {
     fps.textContent = Math.round(engine.getFps()) + ' fps'
     canvas.dataset.cameraZ = camera.position.z.toFixed(3)
@@ -1697,6 +1710,7 @@ export async function start(onFirstFrame: () => void) {
   window.addEventListener('pagehide', () => {
     window.clearInterval(counter)
     window.removeEventListener('resize', resize)
+    canvasResize.disconnect()
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()

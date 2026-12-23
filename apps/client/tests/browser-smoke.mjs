@@ -498,6 +498,14 @@ try {
   assert.equal(await page.locator('#flat-music').isVisible(), false)
   assert.equal(await page.locator('#flat-settings').isVisible(), false)
   assert.equal(await page.locator('#world').isVisible(), true)
+  // Stowing the tablet changes the CSS viewport without a window resize.
+  // Picking must use a render buffer with the same aspect as the canvas.
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#world')
+    return canvas.clientHeight > 0 &&
+      Math.abs(canvas.width * canvas.clientHeight - canvas.height * canvas.clientWidth) <=
+        2 * Math.max(canvas.clientWidth, canvas.clientHeight)
+  })
   // Click the actual in-world dressing mirror from the arrival pose. The
   // Babylon UniversalCamera default vertical field of view is 0.8 radians.
   const bounds = await canvas.boundingBox()
@@ -654,6 +662,9 @@ try {
   assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
   await toggle.click()
   assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
+  // The drawing viewport can change when the tablet is restored. Let the
+  // renderer publish the board's screen-space target for that new viewport.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })

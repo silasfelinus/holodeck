@@ -9,10 +9,14 @@
   </head>
   <body>
     <main class="console">
-      <header>
+      <header class="launch-header">
         <div>
           <p class="eyebrow">HOLODECK / KIND ROBOTS</p>
           <h1 id="room-title">Superfamous city</h1>
+        </div>
+        <div class="vr-entry">
+          <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
+          <p id="xr-status" role="status">Checking immersive VR availability</p>
         </div>
         <div class="header-actions">
           <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="flat-chat flat-music flat-shared-media desktop-panel flat-arrange flat-settings">Hide tablet</button>
@@ -289,27 +293,13 @@
             <p class="hint">Plays on this PC's own Steam, shown here through the desktop. Steam stays signed in on the PC; Holodeck never asks for it.</p>
           </div>
         </details>
-        <details id="flat-arrange" class="arrange" data-drawer><summary>Arrange room</summary>
-        <div class="object-tools" aria-label="Shared object placement">
-          <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
-          <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
-          <button type="button" data-shift="1,0" aria-label="Move object east" disabled>→</button>
-          <button type="button" data-shift="0,1" aria-label="Move object north" disabled>↑</button>
-          <button type="button" data-shift="0,-1" aria-label="Move object south" disabled>↓</button>
-          <label><input id="character-walk" type="checkbox" disabled> Walk character</label>
-          <button id="follow-character" type="button" disabled>Follow me</button>
-          <button id="stop-character-walk" type="button" disabled>Stop walk / follow</button>
-          <span id="move-status" role="status">Pick a movable object, then the floor; or use arrows.</span>
-        </div>
-        </details>
         <div class="legend">
           <span id="room-mode">LOCAL DEMO</span><span id="fps">— fps</span><span id="build-stamp" title="Holodeck commit this page is running">build …</span>
         </div>
       </section>
-      <footer>
+      <footer tabindex="0" aria-label="Room controls">
         <div class="dock">
         <div>
-          <p id="xr-status" role="status">Checking immersive VR availability</p>
           <p class="hint">WASD / arrow keys to move · drag to look · click or walk into a doorway to visit a room · reset returns to entrance</p>
           <p id="hub-status" role="status"></p>
         </div>
@@ -325,9 +315,21 @@
         <button id="gallery-enter" type="button">Infinite Gallery</button>
         <button id="city-enter" type="button">Superfamous city</button>
         <button id="reset" type="button" disabled>Reset position</button>
-        <button id="enter" type="button" disabled>Enter VR</button>
         </div>
         </div>
+        <details id="flat-arrange" class="settings arrange" data-drawer><summary>Arrange room</summary>
+        <div class="object-tools" aria-label="Shared object placement">
+          <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
+          <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
+          <button type="button" data-shift="1,0" aria-label="Move object east" disabled>→</button>
+          <button type="button" data-shift="0,1" aria-label="Move object north" disabled>↑</button>
+          <button type="button" data-shift="0,-1" aria-label="Move object south" disabled>↓</button>
+          <label><input id="character-walk" type="checkbox" disabled> Walk character</label>
+          <button id="follow-character" type="button" disabled>Follow me</button>
+          <button id="stop-character-walk" type="button" disabled>Stop walk / follow</button>
+          <span id="move-status" role="status">Pick a movable object, then the floor; or use arrows.</span>
+        </div>
+        </details>
         <details id="flat-settings" class="settings" data-drawer><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
