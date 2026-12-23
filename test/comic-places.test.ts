@@ -133,7 +133,11 @@ test('the reader sends the page it rests on, and never the opening page of a com
   assert.deepEqual(sent, [['/media/comics/comics/' + id(1) + '/place', { page: 6, count: 10 }]])
   progress.turned('comics', id(1), 9, 10)
   assert.ok(progress.of(id(1))?.read && !progress.reading.length, 'finished: a mark, and off the shelf')
-  await progress.flush(); sent.length = 0
+  sent.length = 0
+  progress.turned('comics', id(1), 9, 10); progress.turned('comics', id(1), 8, 10)
+  await progress.flush()
+  assert.deepEqual(sent.map(([, body]) => (body as any).page).slice(-2), [9, 8], 'the last page is sent even when it is left at once')
+  sent.length = 0
   place = { page: 9, count: 10, read: true }
   assert.equal(await progress.resume('comics', id(1)), 0, 'a finished comic starts over')
   synced = false; place = undefined

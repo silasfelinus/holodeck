@@ -1367,8 +1367,13 @@ try {
   // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
-  const comicPlaces = await Promise.all(['1', '2'].map(async id => JSON.parse(await readFile(join(roomRoot, '.comic-places', id + '.json'), 'utf8').catch(() => 'null'))))
-  assert.ok(comicPlaces.some(file => Object.values(file?.places ?? {}).some(place => place.read)), 'the room service keeps it: ' + JSON.stringify(comicPlaces))
+  // The mark shows as soon as the page is turned; the room service writes it down a moment later.
+  let comicPlaces, keepsRead = false
+  for (const until = Date.now() + 10_000; !keepsRead && Date.now() < until; await xrPage.waitForTimeout(100)) {
+    comicPlaces = await Promise.all(['1', '2'].map(async id => JSON.parse(await readFile(join(roomRoot, '.comic-places', id + '.json'), 'utf8').catch(() => 'null'))))
+    keepsRead = comicPlaces.some(file => Object.values(file?.places ?? {}).some(place => place.read))
+  }
+  assert.ok(keepsRead, 'the room service keeps it: ' + JSON.stringify(comicPlaces))
   await xrPage.locator('#media-browser-close').click()
   console.log('PASS a comic that was read to its end is marked, and its place is kept on the room service')
   console.log('PASS one item leaves Recent and the rest stay')

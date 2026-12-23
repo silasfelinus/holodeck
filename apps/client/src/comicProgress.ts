@@ -78,7 +78,9 @@ export class ComicProgress {
     this.#turned = { library, item, page, count }
     this.#note(this.#turned)
     clearTimeout(this.#timer)
-    this.#timer = setTimeout(() => void this.flush(), REST)
+    // The last page is what makes it read, so it goes at once: turning back straight away must not lose it.
+    if (page >= count - 1) void this.flush()
+    else this.#timer = setTimeout(() => void this.flush(), REST)
   }
   #note({ item, page, count }: { item: string; page: number; count: number }) {
     const read = !!this.of(item)?.read || page >= count - 1
