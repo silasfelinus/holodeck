@@ -3,6 +3,8 @@
 // triangle, the cowbell or the spoons' knee and hand within reach. Hero-local metres: x to the
 // player's right, y up, z ahead (toward the wall), from where they stand.
 // Pure data with the hit tests, unit tested.
+import { BUILDS } from '../../../packages/hero/nam/stakes.ts'
+import type { Build } from '../../../packages/hero/nam/stakes.ts'
 type Vec3 = [number, number, number]
 
 /** Where the player stands, stage-local, and the turn that faces the wall. */
@@ -146,6 +148,12 @@ export type DeskView = {
   copy: { title: string; state: 'none' | 'ready' | 'working' | 'done' | 'failed' }
   /** Nam Edition only: soft fades in place of hard cuts and flashes. */
   gentle?: boolean
+  /** Nam Edition: whether an act can stop, how far the effects build, and whether the player's own room counts. */
+  falls?: boolean
+  build?: Build
+  room?: boolean
+  /** An act has stopped, and the player may go again. */
+  stopped?: boolean
 }
 /** Triangle Hero: Nam Edition, on the desk among the songs. */
 export const NIGHT_SONG = 'nam-edition'
@@ -153,7 +161,7 @@ export const NIGHT_SONG = 'nam-edition'
 export function deskButtons(view: DeskView): DeskButton[] {
   const [W, H] = HERO_DESK.pixels
   if (view.playing) return [
-    { id: 'grandeur', label: view.song === NIGHT_SONG ? 'Breathe' : 'Unleash Grandeur', x: 20, y: 150, w: W - 40, h: 130 },
+    { id: 'grandeur', label: view.stopped ? 'Go again, and never stop' : view.song === NIGHT_SONG ? 'Breathe' : 'Unleash Grandeur', x: 20, y: 150, w: W - 40, h: 130 },
     { id: 'stop', label: 'Leave the stage', x: 20, y: 300, w: W - 40, h: 110 },
   ]
   const buttons: DeskButton[] = []
@@ -177,7 +185,13 @@ export function deskButtons(view: DeskView): DeskButton[] {
   })
   row(328, 58, (['easy', 'medium', 'hard'] as const).map(level => ({ id: 'level:' + level, label: level[0]!.toUpperCase() + level.slice(1), active: view.level === level })))
   row(394, 58, view.song === NIGHT_SONG
-    ? [{ id: 'gentle:off', label: 'Full flashes', active: !view.gentle }, { id: 'gentle:on', label: 'Gentle flashes', active: !!view.gentle }]
+    // Each says how it is now, and a press moves it on.
+    ? [
+      { id: view.gentle ? 'gentle:off' : 'gentle:on', label: view.gentle ? 'Gentle flashes' : 'Full flashes', active: !!view.gentle },
+      { id: view.falls === false ? 'falls:on' : 'falls:off', label: view.falls === false ? 'He plays on' : 'Acts can stop', active: view.falls !== false },
+      { id: 'build:' + BUILDS[(BUILDS.indexOf(view.build ?? 'builds') + 1) % BUILDS.length], label: { calm: 'Calm', builds: 'It builds', blazes: 'It blazes' }[view.build ?? 'builds'], active: view.build !== 'calm' },
+      { id: view.room ? 'room:off' : 'room:on', label: view.room ? 'Hears my room' : 'Room: off', active: !!view.room },
+    ]
     : view.song === 'recording'
     ? [{ id: 'nudge:-10', label: 'Earlier' }, { id: 'nudge:0', label: (view.nudge > 0 ? '+' : '') + view.nudge + ' ms' }, { id: 'nudge:10', label: 'Later' }]
     : [0.5, 0.75, 1].map(speed => ({ id: 'speed:' + speed, label: speed === 1 ? 'Full speed' : speed === 0.5 ? 'Half speed' : 'Three quarter', active: view.speed === speed })))
