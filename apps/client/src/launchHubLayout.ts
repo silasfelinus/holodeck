@@ -12,7 +12,7 @@ export const HUB_DESTINATIONS = [
   { id: 'cube-world', label: 'Cube World', detail: 'Target practice · walk in', accent: '#ff7a59', mode: 'flat' },
   { id: 'band-stage', label: 'Band Stage', detail: 'Play in a band · walk in', accent: '#4f9dff', mode: 'flat' },
   { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
-  { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · not built yet', accent: '#ff5fa2', mode: 'preview' },
+  { id: 'space-couch', label: 'Space Couch', detail: 'Living room · walk in', accent: '#ff5fa2', mode: 'portal' },
   { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · not built yet', accent: '#9b6bff', mode: 'preview' },
   { id: 'slime-city', label: 'Slime City', detail: 'Cards in the sewer · walk in', accent: '#a8e61d', mode: 'flat' },
   { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
@@ -22,12 +22,12 @@ export const HUB_DESTINATIONS = [
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery and city: the Infinite Gallery and the Superfamous city, portals that move the visitor to a space of their own. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery and city: the Infinite Gallery and the Superfamous city, portals that move the visitor to a space of their own; portal: a built room that stands in a place of its own, which its doorway steps into. */
 export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
 export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
-  arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot',
+  arcade: 'arcade', tarot: 'tarot',
 }
 
 export const HUB = {

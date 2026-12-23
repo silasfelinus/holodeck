@@ -11,6 +11,7 @@ import type { PickingInfo, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
 import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
 import { spaceLayout } from './spaceLayout'
+import { drawDoorway } from './spaceCouchScreens'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
 function partMesh(part: HubPart, scene: Scene) {
@@ -133,6 +134,15 @@ function gateTexture(scene: Scene, portal: HubPortal) {
   return texture
 }
 
+/** A look into the room a doorway steps into, painted once on the doorway itself. */
+function doorwayPicture(scene: Scene, portal: HubPortal) {
+  const width = 512, height = Math.round(width * portal.membraneSize[1] / portal.membraneSize[0])
+  const texture = new DynamicTexture('hub-doorway-' + portal.destination.id, { width, height }, scene, true)
+  drawDoorway(texture.getContext() as CanvasRenderingContext2D, width, height)
+  texture.update(true)
+  return texture
+}
+
 export class LaunchHub {
   readonly floor: Mesh
   /** Every walkable floor in the space: the hall's and each built room's. */
@@ -218,7 +228,7 @@ export class LaunchHub {
     for (const portal of layout.portals) {
       const d = portal.destination
       // Every doorway answers a click or a walk-in; rooms that are not built glow dimmer.
-      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'city'
+      const open = d.mode === 'room' || d.mode === 'flat' || d.mode === 'gallery' || d.mode === 'portal' || d.mode === 'city'
       // A room that is part of this space has an open doorway: only its sign.
       if (HUB_WALK_IN.has(d.id)) { this.addSign(portal); continue }
       const membrane = MeshBuilder.CreatePlane('hub-portal-' + d.id, { width: portal.membraneSize[0], height: portal.membraneSize[1] }, scene)
@@ -228,6 +238,7 @@ export class LaunchHub {
       glow.disableLighting = true
       glow.emissiveColor = Color3.FromHexString(d.accent).scale(open ? 0.38 : 0.18)
       glow.diffuseColor = Color3.Black()
+      if (d.id === 'space-couch') { glow.emissiveColor = Color3.Black(); glow.emissiveTexture = doorwayPicture(scene, portal) }
       if (portal.freestanding) { glow.emissiveColor = Color3.Black(); glow.emissiveTexture = gateTexture(scene, portal) }
       membrane.material = glow
       membrane.isPickable = true

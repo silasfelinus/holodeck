@@ -2,6 +2,7 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
+import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -584,6 +585,7 @@ try {
     assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
   }
   await canvas.focus()
+  await rideTheCouchFlat(page)
   // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
   // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
   await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
@@ -1238,7 +1240,11 @@ try {
   await xrPage.getByRole('button', { name: 'Add motion to your Plex Watchlist', exact: true }).click()
   await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).waitFor()
   assert.deepEqual(housePlex.state.wishes.map(row => row.title), ['motion', 'Not Out Yet'])
-  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names)
+  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names).catch(async error => {
+    // Say what was there instead: a timeout alone tells the next reader nothing.
+    console.error('Waiting for the tiles ' + names + ', the browser shows ' + await xrPage.locator('#media-browser-grid').innerText() + '; its Watchlist holds ' + JSON.stringify(housePlex.state.wishes.map(row => row.title)) + '; last asked ' + JSON.stringify(housePlex.state.calls.slice(-12)))
+    throw error
+  })
   await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
   await gridTitles('Watchlist|Collections|Genres')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-plex.png') })
@@ -2283,6 +2289,8 @@ try {
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
+    // Last, because sitting down turns the emulator's tracking space to face the TV.
+    if (cycle === 1) await rideTheCouchInXR(xrPage)
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
