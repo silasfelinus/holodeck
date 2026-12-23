@@ -531,6 +531,7 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+  const shots = process.env.HOLODECK_SCREENSHOT_DIR
   // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
@@ -1179,7 +1180,6 @@ try {
 
   // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
   // one-click play onto the in-room screen, slideshow and Recent.
-  const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
   await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Plex|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
