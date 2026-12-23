@@ -5,6 +5,8 @@
 import { Builder } from './plan.ts'
 import type { Lamp, Panel, Part, Solid, Vec3 } from './plan.ts'
 import { MANHOLE } from './manhole.ts'
+import { house } from './townHouse.ts'
+import type { House } from './townHouse.ts'
 import { AVENUES, PLACES, PORCH, RING, ringSigns } from './town.ts'
 import type { Avenue, RingSign, TownPlace } from './town.ts'
 
@@ -16,6 +18,8 @@ export type TownPanel = Panel & { place: string }
 export type Town = {
   parts: Part[]; solids: Solid[]; lamps: Lamp[]
   screens: TownPanel[]; names: TownPanel[]
+  /** The Space Couch's house, in the pieces that come and go. */
+  house: Pick<House, 'roof' | 'shut' | 'ajar'>
   ring: RingSign[]; avenues: (Panel & { avenue: Avenue })[]
 }
 
@@ -167,5 +171,7 @@ export function town(places: readonly TownPlace[] = PLACES): Town {
   for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names); else if (place.door.kind === 'manhole') alley(b, place, names)
   const avenues = (['north', 'east', 'south', 'west'] as const).map((avenue, i) => { const a = i * Math.PI / 2; return { avenue, at: [Math.sin(a) * RING.radius, AVENUE_SIGN.y, Math.cos(a) * RING.radius] as Vec3, yaw: a + Math.PI, width: AVENUE_SIGN.width, height: AVENUE_SIGN.height } })
   ringFrame(b, ring, avenues); stands(b, avenues)
-  return { parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, screens, names, ring, avenues }
+  const home = house()
+  names.push(...home.names)
+  return { parts: [...b.plan.parts, ...home.parts], solids: [...b.plan.solids, ...home.solids], lamps: [...b.plan.lamps, ...home.lamps], house: { roof: home.roof, shut: home.shut, ajar: home.ajar }, screens, names, ring, avenues }
 }

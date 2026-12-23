@@ -38,6 +38,7 @@ import { loadCouchSet } from './spaceCouchSet'
 import type { CouchSet } from './spaceCouchSet'
 import { SpaceCouchSound } from './spaceCouchSound'
 import { COUCH_SPACE, couchLocal, couchPoint } from './spaceLayout'
+import { goesOut } from '../../../packages/superfamous/townHouse.ts'
 
 /** What the room asks the page to do with whoever is in it. */
 export type CouchHost = {
@@ -136,6 +137,11 @@ export class SpaceCouchRoom {
   /** Set when a headset comes off mid-ride: whoever wore it is put on their feet beside the couch. */
   #dropped = -1
   #sticks: Sticks = NO_STICKS
+  /** The Superfamous city stands round the room, in place of the farmland; and whether they came in by its street, whose door is then the way out. */
+  #city = false
+  #street = false
+  /** How far below the room its ground is now, or null while that is out of sight. */
+  #below: number | null = 0
   readonly #keys = new Set<string>()
   #hover: number | null = null
   #drawn = { tv: '', dash: '', side: '', card: '', sign: '', dashAt: 0, fightAt: 0 }
@@ -440,6 +446,45 @@ export class SpaceCouchRoom {
   get flight() { return this.#flight }
   get cosmos() { return this.#cosmos }
 
+  /** Where the ground of whatever stands round the room is: metres down, or null while clouds or space are in the way. */
+  get below() { return this.#below }
+  /** The city is round the room from here on; `street` when they walked in from it. */
+  get byStreet() { return this.#street }
+  inCity(street: boolean) { this.#city = true; this.#street = street }
+  /** Room metres of somebody who has walked out, or gone out any other way, to the street; null while they are in. */
+  outToStreet(eye: Vector3): Vec3 | null {
+    if (!this.#inside || !this.#street || this.#seated || this.#mode !== 'room' || this.#dropped >= 0) return null
+    const here = couchLocal([eye.x, eye.y, eye.z])
+    return goesOut(here, EXIT_Z) ? here : null
+  }
+  /**
+   * The room as it is seen through its open front door from the street: standing
+   * at `door`, walked into facing `yaw`. Null puts it away. True once it is there.
+   */
+  showFromStreet(door: Vec3 | null, yaw = 0): boolean {
+    if (this.#inside) return false
+    if (!door) { if (this.#shown) { this.#shown = false; this.settle(); this.#root.setEnabled(false) } return false }
+    this.askForSet()
+    // Its own shapes first, the modelled ones when they come: a frame each.
+    if (!this.#built) { this.open(); return false }
+    if (this.#set && !this.#setShown) { this.showSet(this.#set); return false }
+    if (!this.#shown) {
+      this.#shown = true; this.#city = this.#street = true
+      const s = Math.sin(yaw), c = Math.cos(yaw), [x, , z] = COUCH
+      this.#root.position.copyFromFloats(door[0] + c * x + s * z, door[1], door[2] - s * x + c * z); this.#root.rotation.y = yaw
+      this.#root.setEnabled(true)
+      this.scenery({ ...ascentAt(0), roof: 0 }, 0)
+      if (this.#built.game) { this.#built.game.active = false; this.#built.game.root.setEnabled(false) }
+      this.#built.tv.mesh.setEnabled(true); this.drawTv({ kind: 'title' })
+    }
+    return true
+  }
+  #shown = false
+  private settle() { this.#root.position.copyFromFloats(...couchPoint(COUCH)); this.#root.rotation.y = COUCH_SPACE.yaw; this.#root.computeWorldMatrix(true) }
+  private open() {
+    this.#built = this.build(); this.#cosmos = newCosmos(readLedger(this.#host.notebook?.read())); this.#saved = writeLedger(this.#cosmos.ledger)
+  }
+
   /** The flat page's eyes stay on the cushion; only the head turns. */
   hold(position: Vector3) { if (this.#seated) position.copyFromFloats(...this.eyes()) }
   private eyes(): Vec3 { return couchPoint([COUCH[0] + RIDER.x, RIDER.eyes, COUCH[2] + RIDER.z]) }
@@ -656,8 +701,8 @@ export class SpaceCouchRoom {
   update(inside: boolean, eye: Vector3 | undefined, deltaMs: number) {
     if (inside !== this.#inside) {
       this.#inside = inside
-      if (inside) { if (!this.#built) { this.#built = this.build(); this.#cosmos = newCosmos(readLedger(this.#host.notebook?.read())); this.#saved = writeLedger(this.#cosmos.ledger) } if (!this.#sky) this.#kit ??= new SkyMeshes() }
-      else { this.release(); this.#dropped = -1 }
+      if (inside) { if (this.#shown) { this.#shown = false; this.settle(); this.#built!.game?.root.setEnabled(true) } if (!this.#built) this.open(); if (!this.#sky) this.#kit ??= new SkyMeshes() }
+      else { this.release(); this.#dropped = -1; this.#city = this.#street = false; this.#below = 0 }
       this.#root.setEnabled(inside)
       if (!inside && this.#built?.game) this.#built.game.active = false
     }
@@ -670,7 +715,7 @@ export class SpaceCouchRoom {
     this.#clock += s
     this.#flash = Math.max(0, this.#flash - s / 0.9)
     if (this.#seated && this.#clock - this.#satAt > 1 && Math.hypot(here[0] - COUCH[0] - RIDER.x, here[2] - COUCH[2] - RIDER.z) > (this.#mode === 'room' ? 1.4 : 4)) this.release()
-    if (!this.#seated && this.#mode === 'room' && here[2] < EXIT_Z) { this.#host.leave([eye.x, eye.y, eye.z]); return }
+    if (!this.#street && !this.#seated && this.#mode === 'room' && here[2] < EXIT_Z) { this.#host.leave([eye.x, eye.y, eye.z]); return }
     if (this.#dropped >= 0 && this.#clock - this.#dropped > 0.4) { this.#dropped = -1; if (!this.#seated) this.#host.stand(couchPoint([COUCH[0] + STAND[0], 0, COUCH[2] + STAND[2]])) }
     const goal = this.#mode !== 'room' || this.#lidOpen ? 1 : 0
     this.#lid = toward(this.#lid, goal, s / 0.55)
@@ -937,7 +982,11 @@ export class SpaceCouchRoom {
     this.#ground.setEnabled(!a.above)
     this.#ground.position.y = -a.height
     b.seat.setEnabled(!this.#seated)
-    const blue = a.sky > 0.001 && !flying
+    // Out in the city there is an evening round the house already; the blue is above its clouds, and is evening too.
+    this.#below = a.above || flying ? null : a.height
+    this.#land?.setEnabled(!this.#city); b.door.setEnabled(!this.#street)
+    this.shared('blue').emissiveColor.copyFrom(this.#city ? DUSK_BLUE : WHITE); this.shared('cloud').emissiveColor.copyFrom(this.#city ? DUSK_CLOUD : WHITE)
+    const blue = a.sky > 0.001 && !flying && (a.above || !this.#city)
     b.blue.setEnabled(blue); b.blue.visibility = a.sky
     // Up here the sun is in front of the blue; from the ground there is only blue.
     b.blue.scaling.setAll(a.above ? 2.7 : 1)
@@ -1177,6 +1226,7 @@ export class SpaceCouchRoom {
 /** The hall's side of the doorway. */
 const HALL_DOOR = couchPoint([0, 0, 0]).map((v, i) => i === 2 ? v - COUCH_SPACE.away : v) as Vec3
 const WITH_ZERO = [...BODIES, ZERO_BODY]
+const WHITE = Color3.White(), DUSK_BLUE = new Color3(0.86, 0.56, 0.84), DUSK_CLOUD = new Color3(1, 0.8, 0.9)
 const CLEAR = { space: new Color4(0.004, 0.006, 0.02, 1) }
 const toCouchFrom = (from: Vec3, at: Vec3) => Math.atan2(from[0] - at[0], from[2] - at[2])
 /** Where someone arrives through the hall's doorway: this far in. */

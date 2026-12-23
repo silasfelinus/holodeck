@@ -87,6 +87,8 @@ export class CityTown {
   private at: TownPlace | null = null
   private ring: Mesh | null = null
   private frame: Mesh | null = null
+  private readonly home: Record<'roof' | 'shut' | 'ajar', Mesh[]> = { roof: [], shut: [], ajar: [] }
+  private homeIs = ''
   private pointed = -1
   private pointedAt = 0
   private readonly sheets = {} as Record<SheetName, DynamicTexture>
@@ -103,6 +105,12 @@ export class CityTown {
   *build(): Generator<void, Mesh[]> {
     const { host, plan } = this, still: Mesh[] = []
     for (const cast of castCity({ ...host.plan, parts: plan.parts, lamps: plan.lamps, screens: [] })) { const mesh = host.mesh(cast, 'city-town-' + cast.name); mesh.material = host.wall(); mesh.metadata = { seenFrom: 150 }; still.push(mesh); yield }
+    for (const piece of ['roof', 'shut', 'ajar'] as const) {
+      this.home[piece] = [...castCity({ ...host.plan, parts: plan.house[piece], lamps: plan.lamps, screens: [] })].map(cast => { const mesh = host.mesh(cast, 'city-house-' + piece); mesh.material = host.wall(); mesh.metadata = { seenFrom: piece === 'roof' ? 250 : 90 }; return mesh })
+      still.push(...this.home[piece])
+    }
+    this.house('shut')
+    yield
     for (const name of ['scenes', 'names', 'ring'] as const) { this.sheets[name] = this.sheet(name); yield }
     const index = (id: string) => PLACES.findIndex(place => place.id === id)
     // A doorway shows an upright slice of its picture.
@@ -199,6 +207,13 @@ export class CityTown {
     this.stale.delete(name!); this.sheets[name!].update(true); this.sentAt = this.seconds
   }
 
+  /** The Space Couch's house: shut up from far off, its door open on the room, or with its roof out of the couch's way. */
+  house(now: 'shut' | 'open' | 'round') {
+    if (this.homeIs === now) return
+    this.homeIs = now
+    const show = { roof: now !== 'round', shut: now === 'shut', ajar: now !== 'shut' }
+    for (const piece of ['roof', 'shut', 'ajar'] as const) for (const mesh of this.home[piece]) mesh.setEnabled(show[piece])
+  }
   /** The front they stand at, if it plays a game. */
   get playing() { return this.at }
   update(here: Vec3, seconds: number, away: boolean) {

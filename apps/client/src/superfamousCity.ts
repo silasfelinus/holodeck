@@ -4,7 +4,7 @@
 // each power behaves and what has been found are pure packages
 // (packages/superfamous); this file draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
-import { Buffer, DynamicTexture, Mesh, MeshBuilder, Quaternion, Ray, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
+import { Buffer, Color3, DynamicTexture, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Scene, ShaderMaterial } from '@babylonjs/core'
 import { OUCH } from '../../../packages/superfamous/brands.ts'
 import { AIRSHIP, CAFE, CITY, RAIL, cityPlan, dice } from '../../../packages/superfamous/plan.ts'
@@ -47,6 +47,7 @@ import { ComfortVignette } from './comfortVignette'
 import type { CityPictures } from './cityPictures'
 import type { CitySet } from './citySet'
 import { CITY_SPACE, SLIME_STAGE, cityPoint } from './spaceLayout'
+import { HOUSE_SHUT } from '../../../packages/superfamous/townHouse.ts'
 import { MANHOLE, cutShaft } from '../../../packages/superfamous/manhole.ts'
 import type { Cut } from '../../../packages/superfamous/manhole.ts'
 import { shaftMesh } from './manholeRide'
@@ -523,6 +524,55 @@ export class SuperfamousCity {
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }
+  /**
+   * The city seen from somewhere else: round the Space Couch's room, turned to fit
+   * it, and `below` metres down as the couch goes up. Nobody is in it; its trains,
+   * taxis and screens go on. Null puts it back.
+   */
+  backdrop(round: { at: Vec3; turn: number; below: number } | null, deltaMs = 0) {
+    if (!round) { if (this.behind) { this.behind = false; this.lay(CITY_SPACE.origin, 0); if (this.far) this.far.setEnabled(false); if (this.sparkMesh) this.sparkMesh.mesh.setEnabled(true); if (!this.inside) this.root.setEnabled(false) } return }
+    if (!this.built || this.inside) return
+    if (!this.behind) {
+      this.behind = true; this.laid = ''
+      this.root.setEnabled(true); this.town.house('round'); this.sparks.length = 0
+      this.sparkMesh?.mesh.setEnabled(false)
+      if (this.town.surface) { this.town.surface.active = false; this.town.surface.root.setEnabled(false) }
+      this.far ??= this.farLand()
+      this.far.setEnabled(true)
+    }
+    this.lay([round.at[0], round.at[1] - round.below, round.at[2]], round.turn)
+    const dt = Math.min(0.1, deltaMs / 1000)
+    this.seconds += dt; this.world += dt
+    this.runScreens(); this.ticker?.setVector2('shift', { x: this.seconds * 0.012 % 1, y: 0 } as never); this.runMoving()
+  }
+  private behind = false
+  private laid = ''
+  private far?: Mesh
+  /** What the city stands on, out to where the evening is: from above it would otherwise end. */
+  private farLand() {
+    const land = MeshBuilder.CreateDisc('city-far-land', { radius: 1500, tessellation: 48 }, this.scene), paint = new StandardMaterial('city-far-land', this.scene)
+    paint.disableLighting = true; paint.emissiveColor = new Color3(0.66, 0.4, 0.56); paint.specularColor = Color3.Black(); paint.fogEnabled = false
+    land.material = paint; land.rotation.x = Math.PI / 2; land.position.y = -0.4; land.parent = this.root; land.isPickable = false; land.metadata = { seenFrom: 9000 }; land.alwaysSelectAsActiveMesh = true
+    return land
+  }
+  /** Moves the whole city, whose meshes otherwise never move. */
+  private lay(at: Vec3, turn: number) {
+    const key = at.map(v => v.toFixed(3)).join() + turn
+    if (key === this.laid) return
+    this.laid = key
+    this.root.position.set(...at); this.root.rotation.y = turn; this.root.computeWorldMatrix(true)
+    for (const mesh of this.still) { mesh.unfreezeWorldMatrix(); mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.getBoundingInfo().update(mesh.getWorldMatrix()) }
+  }
+  /** The door of the Space Couch's house: shut from far off, open on the room once that is there. */
+  openHouse(open: boolean) {
+    if (!this.built || this.behind) return
+    this.town.house(open ? 'open' : 'shut')
+    if (open === this.houseShut) { this.houseShut = !open; if (open) this.solids.remove(this.houseDoor); else this.solids.add(this.houseDoor) }
+  }
+  private readonly houseDoor = HOUSE_SHUT
+  private houseShut = false
+  /** Eyes in the city's own metres, for whoever is in it at their own size. */
+  within(eyes: Vector3): Vec3 | null { return this.inside && this.built && !this.away ? this.local(eyes) : null }
   /** Somebody else is moving the visitor: they stay where they are put. */
   carriedOff() { this.body.still(); this.letGo(); this.stood = null; this.springing = this.next = null; this.deck.hide() }
   /** How far from the way down to Slime City they are. */
@@ -1282,7 +1332,7 @@ export class SuperfamousCity {
     })
     const ship = airshipAt(t)
     m.ship.position.set(...ship.at); m.ship.rotation.y = ship.yaw
-    const here = this.lastEyes!
+    const here = this.lastEyes ?? [0, 30, 0]
     m.drones.forEach((mesh, i) => {
       const drone = this.field.drones[i]!, loose = this.acts.grip.away('drone', i), up = loose ? loose.gone === null : t >= drone.downUntil
       if (mesh.isEnabled(false) !== up) mesh.setEnabled(up)
@@ -1387,6 +1437,7 @@ export class SuperfamousCity {
     for (const seat of this.plan.critics) if (breathOn(from, way, seat)) { if (this.world >= this.critics.quietUntil) this.say('The critics have gone cold.'); this.critics.quietUntil = this.world + 12 }
   }
   private spark(at: Vec3, way: Vec3, tone: Vec3, size: number, life: number, drag = 0) {
+    if (this.behind) return
     if (this.sparks.length >= SPARKS) this.sparks.shift()
     this.sparks.push({ at: [...at], way: [...way], tone, size, born: this.seconds, life, drag })
   }

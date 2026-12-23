@@ -121,6 +121,8 @@ const couchFrame = (away: number, radial: number, tangent: number, y: number): V
   return [HUB.center[0] + s * radial + c * tangent, y, HUB.center[2] + away + c * radial - s * tangent]
 }
 export function couchPoint(local: Vec3): Vec3 { return couchFrame(COUCH_SPACE.away, COUCH_SPACE.radial + local[2], local[0], local[1]) }
+/** The way into the room: its doorway's middle, and the heading of somebody who walks in. */
+export const COUCH_DOOR = { at: couchPoint([0, 0, 0]), yaw: COUCH_SPACE.yaw }
 export function couchLocal(at: Vec3): Vec3 {
   const s = Math.sin(COUCH_SPACE.yaw), c = Math.cos(COUCH_SPACE.yaw), dx = at[0] - HUB.center[0], dz = at[2] - HUB.center[2] - COUCH_SPACE.away
   return [c * dx - s * dz, at[1], s * dx + c * dz - COUCH_SPACE.radial]
