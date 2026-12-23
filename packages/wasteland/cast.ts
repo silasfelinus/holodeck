@@ -104,7 +104,7 @@ export class Pile {
         this.sheet(1, 1, (a, b) => ({ p: put(-s * (a - 0.5) * w * (1 - b), (b - 0.5) * h, s * d / 2), n: turn(0, 0, s), u: a * w, v: b * h }), paint, look === 'shingle' ? 'plank' : look, seed)
       }
     } else if (shape === 'ring') {
-      const around = w > 1.5 ? 24 : 14, tube = 6
+      const around = w > 1.5 ? 20 : w > 0.5 ? 14 : 9, tube = w > 0.5 ? 6 : 4
       this.sheet(around, tube, (a, b) => {
         const t = -a * Math.PI * 2, e = b * Math.PI * 2, r = w / 2 + Math.cos(e) * h / 2
         return { p: put(Math.sin(t) * r, Math.sin(e) * h / 2, Math.cos(t) * r), n: turn(Math.sin(t) * Math.cos(e), Math.sin(e), Math.cos(t) * Math.cos(e)), u: a * w * 3, v: b * h * 3 }

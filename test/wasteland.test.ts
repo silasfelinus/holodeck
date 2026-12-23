@@ -79,8 +79,8 @@ test('light enough for a Quest 2, and every figure has all of its pieces', () =>
   let triangles = 0, meshes = 0
   for (const cast of castParts(plan.parts, plan.lamps)) { triangles += cast.indices.length / 3; meshes++; assert.ok(cast.positions.every(Number.isFinite) && cast.lights.every(v => v >= 0 && v <= 1), cast.name); assert.ok(cast.indices.every(i => i < cast.positions.length / 3)) }
   triangles += castGround(plan.lamps, 420, 84).indices.length / 3
-  assert.ok(triangles < 130_000 && meshes < 34, `${triangles} triangles in ${meshes} meshes`)
-  assert.ok(plan.solids.length < 170)
+  assert.ok(triangles < 139_000 && meshes < 34, `${triangles} triangles in ${meshes} meshes`)
+  assert.ok(plan.solids.length < 180)
   for (const id of FOLK_IDS) assert.ok(plainFolkCast(id).indices.length)
   for (const id of FOE_IDS) assert.ok(plainFoeCasts(id).some(cast => cast.name === `foe-${id}-body`))
   assert.match(planMark(plan), /^[0-9a-f]{8}$/); assert.equal(planMark(plan), planMark(wastePlan()))

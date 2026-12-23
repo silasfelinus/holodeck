@@ -3,6 +3,7 @@
 // each shut off from the next by a barricade that comes down when it is quiet. What
 // is behind a barrel is behind a barrel for everybody: shootout.ts asks this list and
 // nothing else. The same metres as the town's plan.
+import { chain, crypt, ruin, weeper } from './gothic.ts'
 import type { Builder } from './plan.ts'
 import type { Vec3 } from './cast.ts'
 
@@ -51,7 +52,8 @@ export function gulch(b: Builder) {
   }
   b.part('box', [from + 0.4, 4.2, mid], [0.3, 0.26, 8], '#7d5a43', 'plank'); b.part('box', [from + 0.4, 3.1, mid], [0.12, 0.95, 4.8], '#5a4236', 'plank'); b.sign([from + 0.32, 3.58, mid], -Math.PI / 2, 4.7, 0.9, 'BOOT HILL', 'board', 'POPULATION: RISING')
   for (const s of [-1, 1]) b.part('tube', [from + 0.4, 4, mid + s * 1.8], [0.05, 0.3, 0.05], '#4a4648', 'iron')
-  b.part('rock', [to + 3.4, -1, mid], [8, 7, 17], '#4e4248', 'rock'); b.solid([to + 1.2, 0, mid], [2, 5, half * 2 + 3])
+  // At the end of it, what they were all buried by.
+  ruin(b, to + 1.6, mid); b.part('rock', [to + 6, -1, mid - 9], [8, 6, 9], '#4e4248', 'rock'); b.solid([to + 1.2, 0, mid], [2, 5, half * 2 + 3])
   for (const { kind, at, size } of COVER) {
     // The tonic is the client's: it goes off. Everything else stays where it is put.
     if (kind === 'tonic') continue
@@ -68,8 +70,15 @@ export function gulch(b: Builder) {
   // The well the third stretch is named for, and who used to drink there.
   b.part('tube', [77.8, 0, mid - 5], [2.2, 0.8, 2.2], '#6d6460', 'rock'); b.part('tube', [77.8, 0.8, mid - 5], [1.7, 0.03, 1.7], '#0d0a0c'); b.solid([77.8, 0, mid - 5], [2, 0.9, 2])
   for (const [x, z] of [[17, 3.6], [26, -6.2], [40.5, 6.2], [58.8, -6.4], [70, 7], [79, 4]] as const) { b.part('tube', [x, 0, mid + z], [0.11, 2.5, 0.11], '#5a4236', 'plank'); b.lantern([x, 2.71, mid + z], 26, 0) }
-  // Low sun finds its way in here and there, off the far wall.
-  for (const [x, z] of [[22, 2], [30, -1.5], [44, 3.5], [54, -1], [64, 1.5], [72, -3]] as const) b.lamp([x, 3.6, mid + z], '#ff9a5a', 24)
+  // Family plots along the walls, and a few who were done in stone. Something is up in some of them.
+  for (const [x, z, size, turn, glow] of [[43.4, 7.7, 1.05, -0.35, null], [49.6, 7.9, 1.3, -0.25, '#7dffa8'], [44.6, -7.8, 1.25, 0.3, '#7dffa8'], [53.6, -7.7, 1, 0.4, null], [30.4, -8, 1.1, 0.45, '#ff7a2e'], [68.2, 7.8, 1.2, -0.3, '#ff4a2a']] as const) { crypt(b, [x, 0, mid + z], -Math.PI / 2 + turn, size, glow); b.solid([x, 0, mid + z], [2.6 * size, 3, 2 * size]) }
+  for (const [x, z, high, ears] of [[37.9, 6.5, 3.6, 'stag'], [37.9, -6.4, 3.3, 'hare'], [56, 7.1, 3.4, 'ram'], [63.4, -7.2, 3.8, 'hare']] as const) { weeper(b, [x, 0, mid + z], -Math.PI / 2 - Math.sign(z) * 0.35, high, ears); b.solid([x, 0, mid + z], [1.1, 3, 1.1]) }
+  for (const g of gates) { const [, low] = chain(b, [g, 3.7, mid - 3.4], [g, 3.5, mid + 3.4], 0.5, 6); b.lantern([g, low - 0.35, mid], 30, 0.5) }
+  // Candles, on whatever is flat.
+  for (const id of [9, 10, 11, 12, 14, 15, 16, 26, 27]) { const { at, size } = COVER[id]!; for (const k of [-0.18, 0.12]) { const y = size[1] - (COVER[id]!.kind === 'tomb' ? 0.02 : 0); b.part('tube', [at[0], y, at[2] + k], [0.06, 0.12 + k * 0.2, 0.06], '#e2d3b4', 'plain'); b.plan.flames.push({ at: [at[0], y + 0.12 + k * 0.2, at[2] + k], size: 0.11 }) } b.lamp([at[0] - 0.4, size[1] + 0.35, at[2]], '#ffa04a', 6) }
+  for (let x = from + 4; x < to; x += 7.3) for (const s of [-1, 1]) b.reeds(x, mid + s * 7.3, 7, 0.9, 1.1)
+  // Enough to shoot by: fire on the near side, and on the far one what comes off the dead.
+  for (const [x, z] of [[22, 2], [30, -1.5], [44, 3.5], [54, -1], [64, 1.5], [72, -3]] as const) b.lamp([x, 3.6, mid + z], x < 40 || x > 58 ? '#ff9a5a' : '#8affb4', 30)
   b.lamp([74, 2.4, mid], '#9affc0', 20); b.lamp([47, 1.4, mid], '#7affa0', 12); b.lamp([52, 1.4, mid + 3], '#7affa0', 10)
 }
 

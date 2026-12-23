@@ -24,7 +24,7 @@ export function grain(lamps: readonly Lamp[], cell = 34): Grain[] {
   let n = 0
   for (let z = -63; z < 64;) {
     for (let x = -65; x < 91;) {
-      const near = z < -12 && Math.abs(x) < 24, step = near ? 0.84 : 1.9, a = x + (lose(n * 3.1) - 0.5) * step, c = z + (lose(n * 5.7 + 2) - 0.5) * step, high = tall(a, c); n++; x += step
+      const near = z < -12 && Math.abs(x) < 24, step = near ? 0.92 : 1.9, a = x + (lose(n * 3.1) - 0.5) * step, c = z + (lose(n * 5.7 + 2) - 0.5) * step, high = tall(a, c); n++; x += step
       if (!high) continue
       const key = Math.floor(a / cell) + ',' + Math.floor(c / cell), g = squares.get(key) ?? squares.set(key, { positions: [], lights: [], sway: [], indices: [] }).get(key)!
       const lit = light.at([a, high * 0.8, c], [0, 1, 0]).map((v, k) => packLight(Math.max(0, v - SKYLIGHT[k]! - SUNLIGHT[k]! * SUN[1] * 0.8)))
@@ -35,7 +35,7 @@ export function grain(lamps: readonly Lamp[], cell = 34): Grain[] {
         g.indices.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, base + 4)
       }
     }
-    z += z < -12 ? 0.84 : 1.9
+    z += z < -12 ? 0.92 : 1.9
   }
   return [...squares.values()]
 }

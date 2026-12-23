@@ -177,3 +177,38 @@ export function hulk(b: Builder, x: number, z: number, yaw: number, color: strin
   for (const k of [-1, 1]) for (const d of [-1.3, 1.35]) b.part('tube', at(k * 0.8, 0.02, d), [0.62, 0.2, 0.62], '#1f1b22', 'iron', { yaw, roll: Math.PI / 2 })
   for (const k of [-1, 1]) b.part('ball', at(k * 0.55, 0.6, 2.08), [0.3, 0.3, 0.14], '#8d8890', 'iron', { yaw }); b.solid([x, 0, z], [Math.abs(1.8 * c) + Math.abs(4.1 * s), 1.4, Math.abs(1.8 * s) + Math.abs(4.1 * c)])
 }
+
+/** Somebody's last house: `yaw` is the way its door looks, `glow` what is still up inside. */
+export function crypt(b: Builder, [x, , z]: Vec3, yaw: number, size: number, glow: string | null) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), at = (a: number, y: number, d: number): Vec3 => [x + (a * c + d * s) * size, y * size, z + (d * c - a * s) * size], box = (a: number, y: number, d: number, w: number, h: number, long: number, color: string, look: 'rock' | 'plain' | 'glow' | 'iron' = 'rock') => b.part('box', at(a, y, d), [w * size, h * size, long * size], color, look, { yaw }), STONE = '#7d7480', EDGE = '#5c5560'
+  box(0, 0, 0, 2.5, 0.25, 3, EDGE); box(0, 0.25, 0, 2, 2.3, 2.5, STONE); b.part('wedge', at(0, 2.55, 0), [2.5 * size, 1.9 * size, 2.9 * size], EDGE, 'rock', { yaw }); for (const k of [-1, 1]) { box(k * 0.95, 0.25, 1.32, 0.3, 2.45, 0.3, EDGE); b.part('tube', at(k * 0.95, 2.7, 1.32), [0.32 * size, 1.1 * size, 0.32 * size], EDGE, 'rock', { top: 0.04 }) }
+  box(0, 0.25, 1.24, 0.9, 1.5, 0.08, glow ?? '#120e14', glow ? 'glow' : 'plain'); b.part('wedge', at(0, 1.75, 1.24), [0.9 * size, 0.8 * size, 0.08 * size], glow ?? '#120e14', glow ? 'glow' : 'plain', { yaw })
+  // A door of iron bars, not quite shut.
+  for (let i = 0; i < 5; i++) box((i - 2) * 0.19, 0.25, 1.32 + i * 0.03, 0.045, 1.72 - Math.abs(i - 2) * 0.16, 0.045, IRON, 'iron'); for (const y of [0.7, 1.5]) box(0, y, 1.38, 0.9, 0.05, 0.05, IRON, 'iron')
+  spike(b, at(0, 4.4, 1.3), 0.9 * size, 0.09); if (glow) b.lamp(at(0, 1.2, 2.3), glow, 15)
+}
+/** One of theirs in stone, with its hands over its face; whose skull it is, is anybody's guess. */
+export function weeper(b: Builder, [x, , z]: Vec3, yaw: number, high: number, ears: 'hare' | 'stag' | 'ram') {
+  const c = Math.cos(yaw), s = Math.sin(yaw), k = high / 3, at = (a: number, y: number, d: number): Vec3 => [x + (a * c + d * s) * k, y * k, z + (d * c - a * s) * k], STONE = '#8a8390', DIM = '#645d6a'
+  b.part('box', at(0, 0, 0), [1.1 * k, 0.75 * k, 1.1 * k], DIM, 'rock', { yaw }); b.part('tube', at(0, 0.75, 0), [0.95 * k, 1.5 * k, 0.8 * k], STONE, 'rock', { yaw, top: 0.5 }); b.part('tube', at(0, 2.05, 0), [0.6 * k, 0.4 * k, 0.45 * k], STONE, 'rock', { yaw, top: 0.4 }); b.part('ball', at(0, 2.28, 0.14), [0.38 * k, 0.44 * k, 0.46 * k], STONE, 'rock', { yaw })
+  for (const t of [-1, 1]) {
+    limb(b, at(t * 0.3, 2.3, 0), at(t * 0.36, 1.85, 0.42), 0.18 * k, 0.15 * k, STONE, 'rock'); limb(b, at(t * 0.36, 1.85, 0.42), at(t * 0.09, 2.45, 0.42), 0.15 * k, 0.12 * k, STONE, 'rock')
+    // Wings, for all the good they did.
+    limb(b, at(t * 0.2, 2.1, -0.2), at(t * 0.85, 3.1, -0.4), 0.26 * k, 0.16 * k, DIM, 'rock'); for (let i = 0; i < 3; i++) limb(b, at(t * (0.85 - i * 0.2), 3.05 - i * 0.28, -0.4), at(t * (0.95 - i * 0.18), 1.5 - i * 0.22, -0.42), 0.26 * k, 0.04 * k, DIM, 'rock')
+    if (ears === 'hare') limb(b, at(t * 0.1, 2.62, 0.05), at(t * 0.2, 3.2, -0.12), 0.13 * k, 0.05 * k, STONE, 'rock'); else if (ears === 'stag') { limb(b, at(t * 0.1, 2.62, 0.05), at(t * 0.5, 3.15, 0), 0.08 * k, 0.05 * k, STONE, 'rock'); limb(b, at(t * 0.5, 3.15, 0), at(t * 0.42, 3.6, 0.05), 0.06 * k, 0.02 * k, STONE, 'rock'); limb(b, at(t * 0.36, 2.95, 0), at(t * 0.18, 3.35, 0.08), 0.05 * k, 0.02 * k, STONE, 'rock') } else { limb(b, at(t * 0.12, 2.62, 0.05), at(t * 0.42, 2.75, -0.1), 0.16 * k, 0.13 * k, STONE, 'rock'); limb(b, at(t * 0.42, 2.75, -0.1), at(t * 0.42, 2.4, 0.18), 0.13 * k, 0.04 * k, STONE, 'rock') }
+  }
+}
+/** The front of a church with nothing behind it, looking west down the gulch. */
+export function ruin(b: Builder, x: number, z: number) {
+  const STONE = '#6a626e', EDGE = '#4d4652', RED = '#d8261c'
+  b.part('box', [x, 0, z], [1.2, 9, 8.6], STONE, 'rock'); b.part('wedge', [x, 9, z], [9, 7, 1.2], STONE, 'rock', { yaw: E })
+  for (const s of [-1, 1]) {
+    const high = s > 0 ? 17 : 11.5; b.part('box', [x - 0.3, 0, z + s * 5.6], [3, high, 3], EDGE, 'rock'); if (s > 0) { b.part('tube', [x - 0.3, high, z + s * 5.6], [4, 9, 4], SLATE, 'shingle', { top: 0.02 }); spike(b, [x - 0.3, high + 8.8, z + s * 5.6], 2, 0.2) } else for (let i = 0; i < 4; i++) b.part('rock', [x - 1 + i % 2 * 1.5, high - 0.4, z + s * 5.6 - 0.8 + (i > 1 ? 1.6 : 0)], [1.6, 1 + i * 0.7, 1.6], EDGE, 'rock', { yaw: i })
+    for (const y of [4, 8.4]) if (s > 0 || y < 8) { b.part('box', [x - 1.83, y, z + s * 5.6], [0.08, 2, 0.7], '#120e14'); b.part('wedge', [x - 1.83, y + 2, z + s * 5.6], [0.7, 0.8, 0.08], '#120e14', 'plain', { yaw: E }) }
+    b.part('box', [x - 0.64, 1.2, z + s * 2.7], [0.1, 3.4, 0.9], RED, 'glow'); b.part('wedge', [x - 0.64, 4.6, z + s * 2.7], [0.9, 1.1, 0.1], RED, 'glow', { yaw: E }); for (const k of [-0.25, 0, 0.25]) b.part('box', [x - 0.7, 1.2, z + s * 2.7 + k], [0.08, 3.6, 0.06], EDGE, 'iron')
+  }
+  // A window that was round, and the door under it.
+  b.part('tube', [x - 0.62, 8.2 - 0.05, z], [3.4, 0.1, 3.4], RED, 'glow', { roll: E }); b.part('ring', [x - 0.66, 8.2 - 0.2, z], [3.5, 0.36, 3.5], EDGE, 'rock', { roll: E }); for (let i = 0; i < 4; i++) b.part('box', [x - 0.74, 8.2 - 1.7, z], [0.1, 3.4, 0.12], EDGE, 'iron', { tip: i * Math.PI / 4 })
+  b.part('box', [x - 0.64, 0, z], [0.1, 3.6, 2.4], '#120e14'); b.part('wedge', [x - 0.64, 3.6, z], [2.4, 1.9, 0.1], '#120e14', 'plain', { yaw: E }); for (const k of [-1, 1]) b.part('box', [x - 0.8, 0, z + k * 1.35], [0.4, 3.7, 0.34], EDGE, 'rock')
+  horned(b, [x - 0.9, 5.2, z], 1.3, W); b.lamp([x - 3.2, 6.5, z], '#ff4a30', 60); b.lamp([x - 2.6, 2.4, z - 3], '#ff3a24', 24); b.lamp([x - 2.6, 2.4, z + 3], '#ff3a24', 24)
+}
