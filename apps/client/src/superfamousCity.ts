@@ -4,13 +4,15 @@
 // and what has been found are pure packages (packages/superfamous); this file
 // draws them and passes input in.
 // Nothing here is sent to a room: the city is each visitor's own.
-import { DynamicTexture, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
+import { Buffer, DynamicTexture, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Ray, Scene, ShaderMaterial } from '@babylonjs/core'
 import { OUCH } from '../../../packages/superfamous/brands.ts'
 import { AIRSHIP, CAFE, CITY, RAIL, cityPlan, dice } from '../../../packages/superfamous/plan.ts'
 import type { CityPlan, Gate, Panel, Part, Power, Vec3 } from '../../../packages/superfamous/plan.ts'
 import { castCity, castGround, castThing } from '../../../packages/superfamous/shape.ts'
 import type { Cast } from '../../../packages/superfamous/shape.ts'
+import { STREET_LIGHT } from '../../../packages/superfamous/set.ts'
+import type { Square } from '../../../packages/superfamous/set.ts'
 import { Solids } from '../../../packages/superfamous/solids.ts'
 import { FLY, fistWish, glide, reachOf, reachesOut, stickWish, tunnel } from '../../../packages/superfamous/flight.ts'
 import { FireField, Palm, airshipAt } from '../../../packages/superfamous/fire.ts'
@@ -24,6 +26,7 @@ import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMater
 import { CityAudio } from './cityAudio'
 import { ComfortVignette } from './comfortVignette'
 import type { CityPictures } from './cityPictures'
+import type { CitySet } from './citySet'
 import { CITY_SPACE, cityPoint } from './spaceLayout'
 
 /** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
@@ -96,7 +99,7 @@ export class SuperfamousCity {
   private drawnBoard = ''
   private picturesDrawn = -1
 
-  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly pictures: CityPictures, private readonly travel: CityTravel, storage?: Storage) {
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly pictures: CityPictures, private readonly set: CitySet, private readonly travel: CityTravel, storage?: Storage) {
     this.hunt = new Hunt(this.plan.orbs, storage)
     this.kit = new Kit(storage, this.plan.gates)
     this.shutGates()
@@ -131,6 +134,16 @@ export class SuperfamousCity {
     mesh.setVerticesData('face', cast.faces, false, 4)
     mesh.parent = this.root
     mesh.isPickable = false
+    return mesh
+  }
+  /** One square as it came: its numbers go to the graphics chip as they are. */
+  private squareOf({ name, positions, colors, faces, indices }: Square) {
+    const mesh = new Mesh('city-' + name, this.scene), engine = this.scene.getEngine(), data = new VertexData()
+    data.positions = positions; data.indices = indices
+    data.applyToMesh(mesh)
+    mesh.setVerticesData('face', faces, false, 4)
+    mesh.setVerticesBuffer(new VertexBuffer(engine, new Buffer(engine, colors, false, 4, false, false, true), VertexBuffer.ColorKind, { size: 4, type: VertexBuffer.UNSIGNED_BYTE, normalized: true, useBytes: true, stride: 4 }))
+    mesh.parent = this.root; mesh.isPickable = false
     return mesh
   }
   /** Flat panels as one mesh, each showing a cell of a sheet. */
@@ -176,8 +189,16 @@ export class SuperfamousCity {
     this.floor.metadata = { seenFrom: 400 }
     yield
     this.wall = wallMaterial(scene)
-    for (const cast of castCity(plan)) {
-      const mesh = this.meshOf(cast, 'city-' + cast.name)
+    // The city Blender built, if it comes in time; its own plan otherwise.
+    while (this.set.coming) yield
+    const { squares, street } = this.set
+    if (squares && street) {
+      ground.setTexture('light', this.sheet('street-light', street.width, street.height, c => c.drawImage(street, 0, 0)))
+      ground.setVector3('lit', new Vector3(1, STREET_LIGHT.metres, STREET_LIGHT.scale))
+    } else { ground.setTexture('light', this.sheet('street-light', 4, 4, c => c.fillRect(0, 0, 4, 4))); ground.setVector3('lit', new Vector3(0, 1, 1)) }
+    this.canvas.dataset.superfamousSet = squares ? 'blender' : 'plan'
+    for (const cast of squares ?? castCity(plan)) {
+      const mesh = 'normals' in cast || Array.isArray(cast.positions) ? this.meshOf(cast as Cast, 'city-' + cast.name) : this.squareOf(cast as Square)
       mesh.material = this.wall
       mesh.metadata = { seenFrom: 400 }
       this.still.push(mesh)
@@ -533,7 +554,7 @@ export class SuperfamousCity {
 
   // --- a frame -----------------------------------------------------------
   /** Begin making the city before anyone steps in: called while they are near its gate. */
-  prepare() { if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
+  prepare() { this.set.start(); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
   update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, camera: Node | null, deltaMs: number, immersive: boolean) {
     if (inside !== this.inside) {
       this.inside = inside
@@ -543,7 +564,7 @@ export class SuperfamousCity {
       if (inside) { this.pictures.start(); if (this.hunt.found.size) this.say(`${this.hunt.found.size} of ${this.hunt.total} found so far`) } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
-    if (!this.built) { const until = performance.now() + 14; while (!this.built && performance.now() < until) this.prepare() }
+    if (!this.built) { const until = performance.now() + 14; do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
     const dt = Math.min(0.1, deltaMs / 1000)
     this.seconds += dt
     const here = this.local(eyes)

@@ -6,7 +6,7 @@ import { CITY, LOOKS } from './plan.ts'
 import type { CityPlan, Lamp, Look, Part, Vec3 } from './plan.ts'
 
 /** Positions, light times paint (0 to 1), and per point: metres along and up its wall, its look and its seed. */
-export type Cast = { name: string; positions: number[]; colors: number[]; faces: number[]; indices: number[] }
+export type Cast = { name: string; positions: number[]; colors: number[]; faces: number[]; indices: number[]; normals?: number[] }
 
 export function hex(color: string): Vec3 {
   const n = parseInt(color.slice(1), 16)
@@ -70,13 +70,17 @@ export function turner(part: Pick<Part, 'yaw' | 'tip' | 'roll'>): Turn {
 
 class Pile {
   readonly cast: Cast
-  private readonly dusk: Dusk
-  constructor(name: string, dusk: Dusk) { this.cast = { name, positions: [], colors: [], faces: [], indices: [] }; this.dusk = dusk }
+  private readonly dusk: Dusk | null
+  /** The longest a stretch of wall goes without a point of its own, for light to change along it. */
+  private readonly stretch: number
+  /** Without a dusk the colours are plain paint, and the way each point faces is kept: what the Blender set is lit from. */
+  constructor(name: string, dusk: Dusk | null, stretch = 6.5) { this.cast = { name, positions: [], colors: [], faces: [], indices: [], ...(dusk ? {} : { normals: [] }) }; this.dusk = dusk; this.stretch = stretch }
 
   private point(p: Vec3, n: Vec3, paint: Vec3, look: Look, u: number, v: number, seed: number) {
     const { positions, colors, faces } = this.cast
     positions.push(p[0], p[1], p[2])
-    if (look === 'glow') colors.push(paint[0], paint[1], paint[2], 1)
+    this.cast.normals?.push(n[0], n[1], n[2])
+    if (look === 'glow' || !this.dusk) colors.push(paint[0], paint[1], paint[2], 1)
     else { const l = this.dusk.at(p[0], p[1], p[2], n[0], n[1], n[2]); const lit = paint.map((v, i) => v * l[i]!) as Vec3, grey = lit[0] * 0.3 + lit[1] * 0.55 + lit[2] * 0.15; colors.push(...lit.map(v => clamp(grey + (v - grey) * VIVID)), 1) }
     faces.push(u, v, LOOKS.indexOf(look), seed)
     return positions.length / 3 - 1
@@ -101,7 +105,7 @@ class Pile {
       ]
       if (at[1] > 1.6 || part.tip || part.roll) sides.push([[0, -1, 0], [1, 0, 0], [0, 0, -1], w, d, h])
       sides.forEach(([n, r, u, across, up, deep], i) => {
-        const tall = i < 4, cut = (long: number) => Math.min(6, Math.max(1, Math.round(long / 6.5)))
+        const tall = i < 4, cut = (long: number) => Math.min(Math.round(39 / this.stretch), Math.max(1, Math.round(long / this.stretch)))
         const normal = flat(...n), top = !tall && look !== 'glow' ? 'plain' : look
         // Every wall starts its windows from its own middle, so corners match.
         this.sheet(look === 'glow' ? 1 : cut(across), look === 'glow' ? 1 : cut(up), (a, b) => {
@@ -169,6 +173,12 @@ export function* castCity(plan: CityPlan): Generator<Cast> {
     for (const part of parts) pile.add(part)
     yield pile.cast
   }
+}
+/** The city as plain paint, leaving out what the Blender set has its own of: what tools/superfamous-city/ lights. */
+export function* rawCity(plan: CityPlan, stretch: number): Generator<Cast> {
+  const groups = new Map<string, Part[]>()
+  plan.parts.forEach((part, i) => { if (plan.sculpts.some(({ parts: [from, to] }) => i >= from && i < to)) return; const key = squareOf(part.at); groups.set(key, [...groups.get(key) ?? [], part]) })
+  for (const [name, parts] of [...groups].sort()) { const pile = new Pile(name, null, stretch); for (const part of parts) pile.add(part); yield pile.cast }
 }
 /** The ground's own light, on a grid `cells` wide over `size` metres. */
 export function castGround(plan: CityPlan, size: number, cells: number): Cast {

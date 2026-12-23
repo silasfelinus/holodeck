@@ -92,6 +92,7 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import { CityPictures } from './cityPictures'
+import { CitySet } from './citySet'
 import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
@@ -759,7 +760,8 @@ export async function start(onFirstFrame: () => void) {
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const city = new SuperfamousCity(scene, canvas, new CityPictures(), { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden }, storage())
+  const citySet = new CitySet()
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden }, storage())
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
@@ -1469,7 +1471,9 @@ export async function start(onFirstFrame: () => void) {
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
     // Its first pieces are made while someone takes the last steps to its gate.
-    if (zone === 'hub' && here && Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) < 2.2) city.prepare()
+    const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
+    if (toCity < 7) citySet.start()
+    if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
     const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel

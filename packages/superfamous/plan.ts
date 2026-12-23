@@ -35,7 +35,7 @@ export type Screen = Panel & { id: number; giant: boolean }
 export type Ticker = Panel & { offset: number }
 export type Lamp = { at: Vec3; color: string; power: number }
 export type CityPlan = {
-  parts: Part[]; solids: Solid[]
+  parts: Part[]; solids: Solid[]; sculpts: Sculpt[]
   signs: ShopSign[]; blades: Blade[]; fronts: Front[]; screens: Screen[]; tickers: Ticker[]; lamps: Lamp[]
   orbs: Vec3[]
   shrines: Shrine[]; gates: Gate[]
@@ -47,6 +47,9 @@ export type Power = 'fire' | 'stone' | 'air' | 'ice'
 export type Shrine = { power: Power; at: Vec3 }
 /** Something in the way until the right power removes it: paper burns, flames are frozen out. `at` is the middle of its foot. */
 export type Gate = { id: string; kind: 'paper' | 'flames'; at: Vec3; size: Vec3; solid: Solid }
+
+/** Something the Blender set models properly; without the set, its run of plain parts stands in. */
+export type Sculpt = { kind: 'cat-head' | 'lucky-cat' | 'doughnut' | 'statue' | 'yarn' | 'tree' | 'chair' | 'table' | 'parasol'; at: Vec3; yaw: number; size: number; color: string; parts: [number, number] }
 
 /** The city stands in its own part of the Holodeck, far to the east of the hub. */
 export const CITY = { half: 109, ceiling: 118, edge: 150, avenue: 20, street: 10 }
@@ -93,7 +96,7 @@ const TRIM: Record<Trade, string> = { cat: '#ff5fa2', hero: '#ffd23f', villain: 
 const GOLD = '#e8b858', STONE = '#efe2cc', DARK = '#2a2140', STEEL = '#8d8aa8'
 
 class Builder {
-  readonly plan: CityPlan = { parts: [], solids: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [] }
+  readonly plan: CityPlan = { parts: [], solids: [], sculpts: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [] }
   private readonly random = dice(20261222)
   private nextShop: Record<Trade, number> = { cat: 0, hero: 0, villain: 0, fame: 0 }
   private readonly shops = Object.fromEntries((['cat', 'hero', 'villain', 'fame'] as const).map(t => [t, SHOPS.map((s, i) => [s, i] as const).filter(([s]) => s.trade === t).map(([, i]) => i)])) as Record<Trade, number[]>
@@ -104,6 +107,12 @@ class Builder {
     this.plan.parts.push({ shape, at, size, color, look, seed: Math.floor(this.random() * 997), ...more })
     // A building's own rim is part of its roof: feet stand on it, not in it.
     if (shape === 'box' && Math.min(size[0], size[2]) > 6 && size[1] < 1.3 && at[1] > 3 && !more.tip && !more.roll) this.solid(at, size)
+  }
+  /** The parts made in here are one thing, which the Blender set has a better one of. */
+  sculpt(kind: Sculpt['kind'], at: Vec3, yaw: number, size: number, color: string, make: () => void) {
+    const from = this.plan.parts.length
+    make()
+    this.plan.sculpts.push({ kind, at, yaw, size, color, parts: [from, this.plan.parts.length] })
   }
   solid(at: Vec3, size: Vec3) {
     this.plan.solids.push({ min: [at[0] - size[0] / 2, at[1], at[2] - size[2] / 2], max: [at[0] + size[0] / 2, at[1] + size[1], at[2] + size[2] / 2] })
@@ -196,8 +205,11 @@ class Builder {
     }
   }
   tree(x: number, y: number, z: number, size = 1) {
-    this.part('tube', [x, y, z], [0.3 * size, 1.9 * size, 0.3 * size], '#7a5138')
-    this.part('ball', [x, y + 1.3 * size, z], [2.5 * size, 2.3 * size, 2.5 * size], this.pick(['#f58fc4', '#ff9fb0', '#7fd08a', '#ffb7d4']))
+    const color = this.pick(['#f58fc4', '#ff9fb0', '#7fd08a', '#ffb7d4'])
+    this.sculpt('tree', [x, y, z], x * 1.7 + z, size, color, () => {
+      this.part('tube', [x, y, z], [0.3 * size, 1.9 * size, 0.3 * size], '#7a5138')
+      this.part('ball', [x, y + 1.3 * size, z], [2.5 * size, 2.3 * size, 2.5 * size], color)
+    })
   }
 
   /** An ordinary building on its lot: shops below, home or office above, something on the roof. */
@@ -257,8 +269,10 @@ function nineLivesTower(b: Builder) {
   b.part('box', [x, 55.4, z], [17, 0.8, 17], GOLD)
   // The head looks south-east, over the crossing to the cafe.
   const yaw = Math.PI * 0.75, y = 56.2, fur = '#ff9f5a', [fx, fz] = [Math.sin(yaw), Math.cos(yaw)], [rx, rz] = [Math.cos(yaw), -Math.sin(yaw)]
-  b.part('ball', [x, y, z], [17, 14, 15], fur, 'plain', { yaw })
   b.solid([x, y + 1, z], [12.5, 11.5, 12.5])
+  b.lamp([x + fx * 17, y + 3, z + fz * 17], '#ffe0b0', 260)
+  b.sculpt('cat-head', [x, y, z], yaw, 1, fur, () => {
+  b.part('ball', [x, y, z], [17, 14, 15], fur, 'plain', { yaw })
   for (const s of [-1, 1]) {
     b.part('cone', [x + rx * s * 5, y + 11.2, z + rz * s * 5], [5.4, 6.4, 3.6], fur, 'plain', { top: 0, yaw, roll: -s * 0.24 })
     b.part('cone', [x + rx * s * 5 + fx * 0.9, y + 11.4, z + rz * s * 5 + fz * 0.9], [3.3, 4.6, 2.2], '#ff9fb8', 'plain', { top: 0, yaw, roll: -s * 0.24 })
@@ -267,9 +281,9 @@ function nineLivesTower(b: Builder) {
     for (const k of [-0.16, 0.06, 0.28]) b.part('tube', [x + rx * s * 8 + fx * 5.6, y + 1.5 + k * 6, z + rz * s * 8 + fz * 5.6], [0.16, 6.5, 0.16], '#ffffff', 'glow', { yaw, roll: s * (Math.PI / 2 - k) })
   }
   b.part('ball', [x + fx * 7.4, y + 4.6, z + fz * 7.4], [1.7, 1.2, 1.1], '#ff5f8a', 'plain', { yaw })
-  b.lamp([x + fx * 17, y + 3, z + fz * 17], '#ffe0b0', 260)
   // The mask every cat here wears.
   b.part('ball', [x + fx * 1.2, y + 5.3, z + fz * 1.2], [16.2, 5.6, 13.6], '#5a2ad0', 'plain', { yaw })
+  })
   b.mounted(x, z, w / 2 - 0.3, SOUTH, 10, 20, 0, true)
   b.mounted(x, z, w / 2 - 0.3, EAST, 10, 20, 0, true)
   b.mounted(x, z, w / 2 - 0.3, SOUTH, 23, 18, 0)
@@ -307,9 +321,11 @@ function dailyYarn(b: Builder) {
   b.part('box', [x, 29.6, z], [21, 0.8, 21], GOLD)
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.part('box', [x + sx * 3.4, 30.4, z + sz * 3.4], [0.7, 4.4, 0.7], GOLD)
   // Hollow underneath: there is a roof under the ball, and space between them.
-  b.part('ball', [x, 34, z], [13, 13, 13], '#ff4f8a')
   b.solid([x, 35.4, z], [9.4, 10, 9.4])
+  b.sculpt('yarn', [x, 40.5, z], 0, 6.5, '#ff4f8a', () => {
+  b.part('ball', [x, 34, z], [13, 13, 13], '#ff4f8a')
   for (const [yaw, tip] of [[0, 0.3], [0.9, 1.2], [1.7, 0.8], [2.4, 1.5], [0.4, 2.2], [2.9, 0.5]] as const) b.part('ring', [x, 40.3, z], [13.3, 0.5, 0], '#ff86b0', 'plain', { yaw, tip })
+  })
   for (const yaw of [NORTH, EAST, SOUTH, WEST] as const) {
     const [ox, oz] = out(yaw)
     b.ticker([x + ox * 10.6, 31.1, z + oz * 10.6], yaw, 21, 1.6)
@@ -338,16 +354,18 @@ function cafe(b: Builder) {
   b.hoarding(x + 1, 11.3, z - 4.4, NORTH, 8)
   // The board game's table, a proper one with four seats, then the cafe's others.
   const table = (tx: number, tz: number, wide: number, top: string) => {
-    b.part('tube', [tx, 0, tz], [0.75, 0.05, 0.75], '#3a2c48')
-    b.part('tube', [tx, 0.04, tz], [0.11, 0.66, 0.11], '#3a2c48')
-    b.part('tube', [tx, 0.7, tz], [wide, 0.06, wide], top)
+    b.sculpt('table', [tx, 0, tz], 0, wide, top, () => {
+      b.part('tube', [tx, 0, tz], [0.75, 0.05, 0.75], '#3a2c48')
+      b.part('tube', [tx, 0.04, tz], [0.11, 0.66, 0.11], '#3a2c48')
+      b.part('tube', [tx, 0.7, tz], [wide, 0.06, wide], top)
+    })
     b.solid([tx, 0, tz], [wide * 0.8, 0.74, wide * 0.8])
   }
-  const chair = (cx: number, cz: number, yaw: number, color: string) => {
+  const chair = (cx: number, cz: number, yaw: number, color: string) => b.sculpt('chair', [cx, 0, cz], yaw, 1, color, () => {
     b.part('box', [cx, 0.43, cz], [0.44, 0.05, 0.44], color, 'plain', { yaw })
     b.part('box', [cx - Math.sin(yaw) * 0.21, 0.48, cz - Math.cos(yaw) * 0.21], [0.44, 0.5, 0.04], color, 'plain', { yaw })
     for (const s of [-1, 1]) for (const t of [-1, 1]) b.part('box', [cx + Math.cos(yaw) * s * 0.19 + Math.sin(yaw) * t * 0.19, 0, cz - Math.sin(yaw) * s * 0.19 + Math.cos(yaw) * t * 0.19], [0.04, 0.44, 0.04], '#3a2c48', 'plain', { yaw })
-  }
+  })
   const [gx, , gz] = CAFE.table
   table(gx, gz, CAFE.tableSize, '#5a2a86')
   for (let i = 0; i < 3; i++) { const a = Math.PI * (0.32 + i * 0.5); chair(gx + Math.sin(a) * 1.25, gz + Math.cos(a) * 1.25, a + Math.PI, ['#ff5fa2', '#ffd23f', '#5fe0e6'][i]!) }
@@ -355,8 +373,11 @@ function cafe(b: Builder) {
     table(tx, tz, 0.9, STONE)
     for (const s of [0, 1]) chair(tx + Math.sin(turn + s * Math.PI) * 0.85, tz + Math.cos(turn + s * Math.PI) * 0.85, turn + (1 - s) * Math.PI, b.pick(['#ff9fb0', '#5fe0e6', '#ffd23f']))
     // A parasol over each of the small tables.
-    b.part('tube', [tx, 0.7, tz], [0.07, 1.9, 0.07], '#ffffff')
-    b.part('cone', [tx, 2.35, tz], [3, 0.7, 3], b.pick(['#ff5fa2', '#5c8dff', '#7d5fff']), 'plain', { top: 0.03 })
+    const shade = b.pick(['#ff5fa2', '#5c8dff', '#7d5fff'])
+    b.sculpt('parasol', [tx, 0.7, tz], turn, 3, shade, () => {
+      b.part('tube', [tx, 0.7, tz], [0.07, 1.9, 0.07], '#ffffff')
+      b.part('cone', [tx, 2.35, tz], [3, 0.7, 3], shade, 'plain', { top: 0.03 })
+    })
     b.lamp([tx, 2.2, tz], '#ffd9a0', 2)
   }
   for (const [px, pz] of [[11.6, -11.6], [33.6, -11.6], [11.6, -34.4]] as const) { b.part('tube', [px, 0, pz], [1.5, 0.7, 1.5], '#ff9a5a', 'plain', { top: 1.15 }); if (px === 11.6 && pz === -11.6) b.part('ball', [px, 0.45, pz], [1.5, 0.75, 1.5], '#ff86b8'); else b.tree(px, 0.6, pz, 1.1); b.solid([px, 0, pz], [1.1, 0.9, 1.1]) }
@@ -368,9 +389,11 @@ function doughnut(b: Builder, x: number, z: number) {
   b.part('box', [x, 8, z], [18.8, 0.7, 18.8], '#ff5fa2', 'glow')
   b.wall([x, 8.7, z], [3, 2.2, 3], '#c77b4a')
   const y = 16.4
+  b.sculpt('doughnut', [x, y, z], 0, 5.7, '#ff7ab8', () => {
   b.part('ring', [x, y, z], [11.4, 4, 0], '#d9924e', 'plain', { tip: Math.PI / 2 })
   for (const s of [-1, 1]) b.part('ring', [x, y, z + s * 0.32], [11.3, 3.8, 0], '#ff7ab8', 'plain', { tip: Math.PI / 2 })
   for (let i = 0; i < 26; i++) { const a = i * 2.399, r = 5.7 + Math.sin(i * 5.1) * 1.1; b.part('box', [x + Math.cos(a) * r, y + Math.sin(a) * r, z + 2.15], [0.24, 0.8, 0.24], b.pick(['#ffd23f', '#5fe0e6', '#ffffff', '#7dff6a']), 'glow', { roll: i }) }
+  })
   // The ring is solid all the way round, and its middle is not.
   for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; b.solid([x + Math.cos(a) * 5.7, y - 1.5 + Math.sin(a) * 5.7, z], [3, 3, 3.2]) }
   for (const yaw of [NORTH, EAST, SOUTH, WEST] as const) { const [ox, oz] = out(yaw); for (const s of [-1, 1]) b.front(x + Math.abs(oz) * s * 4.5, z + Math.abs(ox) * s * 4.5, 9, yaw, 9, 'fame') }
@@ -431,6 +454,7 @@ function park(b: Builder, col: number, row: number) {
   b.part('tube', [x, 1.2, z], [4, 1.6, 4], GOLD); b.solid([x, 1.2, z], [3.4, 1.6, 3.4])
   // The statue: boots, a wide stance, fists on hips, cape.
   const bronze = '#ffcf6a'
+  b.sculpt('statue', [x, 2.8, z], 0, 1, bronze, () => {
   for (const s of [-1, 1]) {
     b.part('tube', [x + s * 0.75, 2.8, z], [0.85, 3, 0.85], bronze, 'plain', { roll: s * 0.14, top: 1.15 })
     b.part('tube', [x + s * 1.75, 6.9, z], [0.55, 1.9, 0.55], bronze, 'plain', { roll: s * 0.7 })
@@ -440,6 +464,7 @@ function park(b: Builder, col: number, row: number) {
   b.part('ball', [x, 8.4, z], [1.35, 1.6, 1.35], bronze)
   b.ears(x, 9.6, z, 1.5, bronze, 0)
   b.part('box', [x, 2.9, z - 0.95], [3.2, 5.2, 0.18], '#ff5a52', 'plain', { tip: 0.16 })
+  })
   b.solid([x, 2.8, z], [2.6, 7, 1.6])
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1.15], [1.1, 0.1], [-1.15, 0]] as const) b.tree(x + sx * 9 + b.rnd(-1, 1), 0, z + sz * 9 + b.rnd(-1, 1), b.rnd(1.3, 1.9))
   // The bandstand: a roof on posts, low enough to miss from above.
@@ -559,11 +584,13 @@ function streetThings(b: Builder) {
   }
   // Waving cats at the four corners of the crossing.
   for (const [x, z, yaw] of [[-12.4, 12.4, 2.36], [12.4, 12.4, -2.36], [-12.4, -12.4, 0.79]] as const) {
+    b.solid([x, 0, z], [1.7, 4, 1.7])
+    b.sculpt('lucky-cat', [x, 0, z], yaw, 1, '#fff6ec', () => {
     b.part('tube', [x, 0, z], [2, 0.7, 2], '#c02a4a'); b.part('ball', [x, 0.5, z], [2, 2.3, 1.8], '#fff6ec', 'plain', { yaw })
     b.part('ball', [x, 2.3, z], [1.9, 1.6, 1.7], '#fff6ec', 'plain', { yaw }); b.ears(x, 3.55, z, 1.9, '#fff6ec', yaw)
     b.part('tube', [x + Math.cos(yaw) * 0.95, 2.1, z - Math.sin(yaw) * 0.95], [0.5, 1.6, 0.5], '#fff6ec', 'plain', { yaw, roll: -0.2 })
     b.part('ring', [x, 2.45, z], [1.5, 0.2, 0], '#ff3b5c'); b.part('ball', [x + Math.sin(yaw) * 0.85, 1.9, z + Math.cos(yaw) * 0.85], [0.45, 0.45, 0.45], '#ffd23f', 'glow')
-    b.solid([x, 0, z], [1.7, 4, 1.7])
+    })
   }
 }
 

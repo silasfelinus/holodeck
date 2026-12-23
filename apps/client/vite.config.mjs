@@ -171,6 +171,23 @@ export default defineConfig({
           })
         },
       },
+      // The same city as Blender built and lit it (tools/superfamous-city/), as delivered with
+      // Kind Robots. Each file is checked against its digest before it is used.
+      '^/kr-city/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-city/', '/superfamous/city/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,
