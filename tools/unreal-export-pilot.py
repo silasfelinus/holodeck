@@ -52,8 +52,12 @@ def export_mesh(project, request):
     messages = unreal.GLTFExporter.export_to_gltf(asset, str(output), options, set())
     if messages is None or len(messages.errors) or not output.is_file() or output.stat().st_size == 0:
         raise RuntimeError("glTF exporter failed")
-    return {"schemaVersion": 1, "objectPath": object_path, "filename": filename,
-            "warnings": [str(message) for message in messages.warnings]}
+    warnings = [str(message) for message in messages.warnings]
+    repair = runpy.run_path(str(Path(__file__).resolve().with_name("unreal-glb-repair.py")))
+    repaired = repair["repair_non_finite_ior"](str(output))
+    if repaired:
+        warnings.append("Holodeck replaced " + str(repaired) + " non-finite index of refraction value(s) with 1.5")
+    return {"schemaVersion": 1, "objectPath": object_path, "filename": filename, "warnings": warnings}
 
 
 def main():
