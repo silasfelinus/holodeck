@@ -24,6 +24,11 @@ export async function hangTheArt(page, shots) {
   await page.route('**/media/libraries/photos/items?*', route => { const url = new URL(route.request().url()); url.searchParams.delete('folderId'); url.searchParams.delete('recursive'); return route.continue({ url: url.toString() }) })
   // The page's open drawers lie over the lower part of the picture, where the deck has its last row.
   await page.evaluate(() => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = false })
+  // So does the bar of whatever is still open, here the comic from an earlier step: put it away first.
+  if (await page.locator('#media-browser-now').isVisible()) {
+    await page.locator('#media-browser-stop').click()
+    await page.locator('#media-browser-now').waitFor({ state: 'hidden', timeout: 10000 })
+  }
   await page.locator('#city-enter').click()
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built' && document.querySelector('#world').dataset.superfamousAt)
   const world = page.locator('#world')
