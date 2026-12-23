@@ -75,7 +75,8 @@ export async function walkTheWasteland(page, shots) {
   await page.waitForTimeout(400);
   [x, y, z] = await at(page)
   const over = RANGE.board.at
-  await click(page, [z - over[2], over[1] - 0.25 - y, over[0] - x])
+  // Off its middle: the page's Watch together lies over the top of a low picture there.
+  await click(page, [z - over[2] + 1.6, over[1] - 0.25 - y, over[0] - x])
   await until(page, 'the alley', () => document.querySelector('#world').dataset.wastelandAlley.startsWith('on'))
   if (shots) { await page.waitForTimeout(1600); await page.screenshot({ path: shots + '/holodeck-wasteland-alley.png' }) }
   // Boot Hill: walking in begins it, and C is down behind something.
