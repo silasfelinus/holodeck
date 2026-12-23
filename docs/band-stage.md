@@ -120,8 +120,8 @@ here first and copy them over whole.
   and rakes go on top, with time to reach the fingers and come back.
 - `spoon-shape.ts`: the one spoon both versions draw.
 - `samples.ts`, `synth.ts`, `stage-clock.ts`: all sound, worked out on the
-  device. No audio file is shipped or committed here. The one thing fetched is
-  Nam Edition's orchestra, below.
+  device. No audio file is shipped or committed here. What is fetched is Nam
+  Edition's orchestra and voices, below.
 - `beats.ts`: follows the beat through a recording the player opens. The
   recording stays on the device; it is never uploaded, stored or committed.
 
@@ -174,9 +174,8 @@ them, nobody is hurt, and nothing ends the night early.
   curtain rises, so it works sitting down. A round that finds you makes Herman
   flinch and costs him steadiness, nothing else.
 - **Breath**: both hands up once the meter is past half.
-- **Sully**, a voice in the dark who needs you to stop tinging, speaks in the
-  headset browser's own on-device voice where there is one, and always in
-  captions. Herman and the announcer have captions only for now.
+- **Sully**, a voice in the dark who needs you to stop tinging, **Herman** and
+  the **announcer** are recorded, and always in captions.
 - **Between the acts** both hands up moves on, once you have seen that part
   before; in the last scene it does so after the first line.
 - **Gentle flashes** on the desk swaps hard cuts and flashes for slow fades.
@@ -219,6 +218,12 @@ the length of an act and its recording has to be performed again.
 `landmarks.ts` names the moments of each act (`found`, `turn`, `silence`). The
 score is laid out on them, and places, moves, blows and lines hang from them, so
 use a name and never a bar number for anything that follows the music.
+
+So are the voices: Sully, Herman and the announcer, one small file for each
+reading of a line, named by its line in the script (`voices.ts`,
+`voice-pack.ts`; made by `scripts/kind-band-voices/` in Kind Robots). They come
+the same way, while the stage is being set. A line whose file is
+missing is read by the device's own voice, under its caption.
 
 Not measured yet: Quest 2 frame rate with the theatre in view or inside Nam
 Edition, the delay from
