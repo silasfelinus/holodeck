@@ -20,7 +20,7 @@ import type { GameCard, GameSurface } from './gameSurface'
 
 const MAX_BYTES = 1024 * 1024
 /** Kind Robots' own pictures, through this page's /kr-play proxy. One that does not come leaves the painted card. */
-async function picture(path: string): Promise<ImageBitmap | null> {
+export async function playPicture(path: string): Promise<ImageBitmap | null> {
   try {
     const res = await fetch(`/kr-play/${path}.webp`, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(25_000) })
     if (!res.ok || !res.headers.get('Content-Type')?.startsWith('image/webp')) return null
@@ -122,7 +122,7 @@ export class CityTown {
       const near = this.plan.ring.map(({ place, metres }) => ({ i: PLACES.indexOf(place), metres })).sort((a, b) => a.metres - b.metres), next = near.values()
       const one = async () => {
         for (const { i } of next) {
-          const { art, title } = PLACES[i]!, scene = art ? await picture(art) : null, name = title ? await picture(title) : null
+          const { art, title } = PLACES[i]!, scene = art ? await playPicture(art) : null, name = title ? await playPicture(title) : null
           if (scene) { for (const sheet of ['scenes', 'ring'] as const) { this.paint(this.sheets[sheet].getContext() as Ctx, sheet, i, scene); this.stale.add(sheet) } scene.close(); this.hung++ }
           if (name) { this.paint(this.sheets.names.getContext() as Ctx, 'names', i, name); this.stale.add('names'); name.close() }
         }
@@ -178,7 +178,7 @@ export class CityTown {
     surface.root.rotation.set(0, yaw + Math.PI, 0)
     this.poster = { id: place.id, image: null }
     surface.show(place.door.game as GameId, (c, card) => this.card(c as unknown as Ctx, place, card))
-    if (place.art) void picture(place.art).then(image => { if (this.poster?.id !== place.id) { image?.close(); return } this.poster.image = image; if (image) surface.repaint() })
+    if (place.art) void playPicture(place.art).then(image => { if (this.poster?.id !== place.id) { image?.close(); return } this.poster.image = image; if (image) surface.repaint() })
   }
   private card(c: Ctx, place: TownPlace, card: GameCard) {
     const cell: Cell = [0, 0, 1280, 800], image = this.poster?.image

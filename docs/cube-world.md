@@ -1,5 +1,7 @@
 # Cube World foundation (t-034)
 
+The studio is also the way in to [WizBattle](wizbattle.md), Cube World's first full game.
+
 The Holodeck local demo can enter and exit a separate procedural cubic
 broadcast arena without modifying a shared room or creating media grants.
 This first unranked stationary mouse/touch practice slice has original

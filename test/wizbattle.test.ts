@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CUBE_STAGE, CUBE_WING, WIZ_RETURN, WIZ_SPACE, spaceZone, wizGateLocal, wizGatePoint } from '../apps/client/src/spaceLayout.ts'
+import { ARENAS, Arena, WALL, arenaOf } from '../packages/wizbattle/arena.ts'
+import { COMBOS, GLOW_UP, MUTATIONS, OFFERED, buildOf, eligible, mutationOf, offerFor, ranksOf } from '../packages/wizbattle/mutations.ts'
+import { dice } from '../packages/wizbattle/random.ts'
+import { BODY, FLOOD, HZ, LIMITS, ROUND, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
+import type { Input, MatchSetup, WizEvent } from '../packages/wizbattle/match.ts'
+
+const bots = (count: number, target: MatchSetup['target'] = 5, seed = 7): MatchSetup => ({ seed, arena: 'undergloop', target, countdown: 0, fighters: Array.from({ length: count }, (_, i) => ({ name: 'Bot ' + i, kind: 'bot' as const, skill: (['easy', 'normal', 'hard'] as const)[i % 3]! })) })
+const none = new Map<number, Input>()
+/** Two people, face to face down an open stretch, both past their first moments. */
+function duel(taken: string[] = [], theirs: string[] = []) {
+  const match = new Match({ seed: 3, arena: 'undergloop', target: 0, countdown: 0, fighters: [{ name: 'A', kind: 'human' }, { name: 'B', kind: 'human' }] })
+  const [a, b] = match.state.fighters as [typeof match.state.fighters[0], typeof match.state.fighters[0]]
+  a.taken = [...taken]; b.taken = [...theirs]
+  for (const [f, z] of [[a, 14], [b, 6]] as const) { f.at = [2, 0, z]; f.safeUntil = 0; f.health = match.build(f).health; f.plates = match.build(f).plates }
+  return { match, a, b }
+}
+const shootSouth = (more: Partial<Input> = {}): Input => ({ ...still(Math.PI), aim: [0, 0, -1], muzzle: [0, 1.3, -0.4], fire: true, ...more })
+function run(match: Match, steps: number, input: (tick: number) => Map<number, Input>) {
+  const seen: WizEvent[] = []
+  for (let i = 0; i < steps; i++) seen.push(...match.step(input(i)))
+  return seen
+}
+
+test('every arena is fair, whole and walkable', () => {
+  for (const plan of ARENAS) {
+    const arena = new Arena(plan), rows = plan.rows.map(row => row.replaceAll('S', '.'))
+    // Turned round it is the same maze, so no side has the better half.
+    assert.deepEqual(rows.map(row => [...row].reverse().join('')).reverse(), rows)
+    assert.ok(arena.spawns.length >= 8 && arena.springs.length >= 2 && arena.jars.length >= 2)
+    for (let c = 0; c < arena.columns; c++) assert.equal(arena.isDrain(c, 0), arena.isDrain(c, arena.rows - 1), 'drains have another end')
+    for (let r = 0; r < arena.rows; r++) assert.equal(arena.isDrain(0, r), arena.isDrain(arena.columns - 1, r))
+    const [first] = arena.spawns, far = arena.distances(arena.column(first![0]), arena.row(first![2]))
+    for (let r = 0; r < arena.rows; r++) for (let c = 0; c < arena.columns; c++) if (arena.height(c, r) < WALL) {
+      assert.notEqual(far[r * arena.columns + c], 255, `no way out of ${c}, ${r}`)
+      // No dead ends to be cornered in: two ways on from everywhere.
+      assert.ok(arena.next(c, r).length >= 2, `a dead end at ${c}, ${r}`)
+    }
+    for (const a of arena.spawns) for (const b of arena.spawns) if (a !== b) assert.ok(!arena.sees([a[0], 1.6, a[2]], [b[0], 1.6, b[2]]), 'nobody comes in looking at somebody else\'s way in')
+  }
+})
+
+test('a drain leads out of the one across, facing the same way', () => {
+  const { match, a } = duel(), { arena } = match
+  a.at = [0, 0, arena.depth / 2 - 1.5]
+  const seen = run(match, 40, () => new Map([[a.id, { ...still(0), move: [0, 1] as [number, number] }]]))
+  const drain = seen.find(e => e.type === 'drain')
+  assert.ok(drain && drain.type === 'drain')
+  assert.ok(Math.abs(drain.from[2] - drain.to[2] - arena.depth) < 0.01)
+  assert.ok(a.at[2] < -arena.depth / 2 + 6 && a.velocity[2] > 5 && a.yaw === 0)
+})
+
+test('the same seed and inputs play the same match, also when taken up halfway', () => {
+  const play = (match: Match, steps: number) => { for (let i = 0; i < steps; i++) match.step(none); return JSON.stringify(match.state) }
+  const whole = new Match(bots(5, 0)), half = new Match(bots(5, 0))
+  play(half, 1800)
+  assert.equal(play(whole, 3600), play(new Match(half.save()), 1800))
+  assert.notEqual(play(new Match(bots(5, 0, 8)), 1800), play(new Match(bots(5, 0)), 1800))
+})
+
+test('whole matches of bots go round by round to 5, 10 and 20 won, and everything stays in the maze and under its limits', () => {
+  for (const target of TARGETS) {
+    const match = new Match(bots(target === 10 ? 8 : 4, target, 20 + target)), { arena } = match, size = match.state.fighters.length
+    let falls = 0, over = 0, won = 0, grown = 0
+    for (let i = 0; i < HZ * 60 * 30 && match.state.phase !== 'over'; i++) {
+      for (const e of match.step(none)) {
+        if (e.type === 'fall') falls++
+        if (e.type === 'over') over++
+        if (e.type === 'grow') grown++
+        if (e.type !== 'round') continue
+        // One is left, exactly, and it is the one who has the round. Everybody else is out, and has one thing to choose or has chosen it.
+        won++
+        assert.deepEqual(match.state.fighters.filter(f => f.alive).map(f => f.id), [e.winner])
+        assert.equal(falls, won * (size - 1))
+        assert.deepEqual(match.fighter(e.winner)!.offer, [])
+        if (match.state.phase === 'won') for (const f of match.state.fighters) assert.equal(f.taken.length + (f.offer.length ? 1 : 0), f.falls, 'one for every round lost, none for a round won')
+      }
+      if (!target && match.state.tick >= HZ * 200 && match.state.phase === 'live') match.finish()
+      assert.ok(match.state.shots.length <= LIMITS.shots && match.state.puddles.length <= LIMITS.puddles && match.state.turrets.length <= LIMITS.turrets)
+      for (const f of match.state.fighters) if (f.alive) assert.ok(f.at.every(Number.isFinite) && f.at[1] >= 0 && !arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]), JSON.stringify(f.at))
+    }
+    assert.equal(match.state.phase, 'over')
+    const [first] = match.standings()
+    if (target) { assert.equal(first!.score, target); assert.equal(match.state.winner, first!.id); assert.equal(over, 1) }
+    else { assert.deepEqual(match.step(none).map(e => e.type), ['over']); assert.deepEqual(match.step(none), []) }
+    assert.equal(match.state.fighters.reduce((sum, f) => sum + f.score, 0), won)
+    assert.ok(grown >= (won - 1) * (size - 1) && grown <= falls)
+  }
+})
+
+test('whoever comes in looks down a lane and not at a wall', () => {
+  const arena = arenaOf('undergloop')
+  assert.equal(arena.views.length, arena.spawns.length)
+  arena.spawns.forEach(([x, y, z], i) => { const yaw = arena.views[i]!; assert.ok(arena.trace([x, y + 1.6, z], [Math.sin(yaw), 0, Math.cos(yaw)], 40).distance > 6, 'spawn ' + i) })
+})
+
+test('whoever goes out must take one of three before the next round, and whoever wins the round gets nothing', () => {
+  const { match, a, b } = duel()
+  b.health = 5
+  const seen = run(match, 40, () => new Map([[a.id, shootSouth()]]))
+  assert.equal(seen.filter(e => e.type === 'fall').length, 1)
+  assert.deepEqual(seen.filter(e => e.type === 'round'), [{ type: 'round', n: 1, winner: a.id }])
+  assert.equal(a.score, 1); assert.equal(a.splats, 1); assert.equal(b.falls, 1); assert.equal(b.alive, false)
+  assert.equal(new Set(b.offer).size, OFFERED); assert.deepEqual(a.offer, [])
+  // There is no next round until they have chosen, however long that takes, and the winner cannot choose at all.
+  run(match, HZ * 60, () => new Map([[a.id, { ...still(), pick: 0 }]]))
+  assert.equal(match.state.phase, 'won'); assert.equal(b.alive, false); assert.deepEqual(a.taken, [])
+  const wanted = b.offer[2]!
+  run(match, 1, () => new Map([[b.id, { ...still(), pick: 2 }]]))
+  assert.deepEqual(b.taken, [wanted])
+  run(match, 2, () => new Map([[b.id, { ...still(), pick: 1 }]]))
+  assert.deepEqual(b.taken, [wanted], 'one each time')
+  assert.equal(match.state.round, 2); assert.ok(a.alive && b.alive); assert.equal(a.health, match.build(a).health)
+  run(match, HZ * (ROUND.ready + ROUND.safe) + 2, () => none)
+  assert.equal(match.state.phase, 'live')
+  // Among people somebody may walk away from the buttons: with patience set, the first is taken for them in the end.
+  match.state.patience = 10
+  b.health = 5; b.plates = 0; b.at = [2, 0, 6]; a.at = [2, 0, 14]
+  run(match, 60, () => new Map([[a.id, shootSouth()]]))
+  const first = b.offer[0]
+  assert.ok(first)
+  run(match, HZ * 11, () => none)
+  assert.deepEqual(b.taken, [wanted, first]); assert.equal(b.alive, true); assert.equal(match.state.round, 3)
+})
+
+test('a round always leaves exactly one, also when a blast would take everybody and when nobody comes out to fight', () => {
+  const { match, a, b } = duel([], ['volatile', 'volatile'])
+  a.health = 1; b.health = 5; b.at = [2, 0, 12]
+  const seen = run(match, 40, () => new Map([[a.id, shootSouth()]]))
+  assert.deepEqual(seen.filter(e => e.type === 'fall').map(e => e.type === 'fall' && e.who), [b.id])
+  assert.ok(seen.some(e => e.type === 'boom' && e.cause === 'finale') && a.alive && a.score === 1)
+  assert.equal(seen.filter(e => e.type === 'round').length, 1)
+  assert.equal(match.state.fighters.filter(f => f.alive).length, 1)
+  const hiding = duel()
+  hiding.a.at = [-22, 0, 16]; hiding.b.at = [22, 0, -16]
+  const waited = run(hiding.match, HZ * (FLOOD.after + 25), () => none)
+  assert.equal(waited.filter(e => e.type === 'flood').length, 1); assert.equal(waited.filter(e => e.type === 'round').length, 1)
+})
+
+test('offers only hold what can still grow, from three families, with one weapon at most', () => {
+  const d = dice(5)
+  let taken: string[] = []
+  for (let i = 0; i < 400; i++) {
+    const offer = offerFor(taken, d), ranks = ranksOf(taken)
+    assert.equal(new Set(offer).size, offer.length)
+    if (offer[0] !== GLOW_UP.id) for (const id of offer) assert.ok(eligible(mutationOf(id), ranks), id + ' with ' + taken.join())
+    assert.ok(offer.filter(id => mutationOf(id).family === 'weapon').length <= 1)
+    if (taken.length < 12) assert.equal(new Set(offer.map(id => mutationOf(id).family)).size, 3)
+    taken = [...taken, offer[i % offer.length]!]
+  }
+  assert.equal(taken[taken.length - 1], GLOW_UP.id, 'an endless match runs out of everything but sparkle')
+  const build = buildOf(taken)
+  for (const value of Object.values(build)) if (typeof value === 'number') assert.ok(Number.isFinite(value))
+  assert.ok(build.damage <= 2.6 && build.rate <= 2.6 && build.health <= 260 && build.scale <= 1.7 && build.scale >= 0.62 && build.bounces <= 9)
+  assert.ok(!(ranksOf(taken).has('gigantigoo') && ranksOf(taken).has('tiny-terror')), 'nobody is both')
+})
+
+test('the list of mutations holds together', () => {
+  assert.ok(MUTATIONS.length >= 30)
+  assert.equal(new Set(MUTATIONS.map(m => m.id)).size, MUTATIONS.length)
+  const ids = new Set(MUTATIONS.map(m => m.id))
+  for (const m of MUTATIONS) {
+    for (const id of [...m.not ?? [], ...m.after ?? []]) assert.ok(ids.has(id), m.id + ' names ' + id)
+    assert.ok(m.line.length < 78, m.id + ' fits its card')
+    assert.notDeepEqual(buildOf([...m.after?.slice(0, 1) ?? [], m.id]), buildOf(m.after?.slice(0, 1) ?? []), m.id + ' does something')
+  }
+  for (const combo of COMBOS) assert.deepEqual(buildOf([...combo.needs]).combos.includes(combo.id), true)
+  // The order they were taken in changes nothing.
+  const some = ['cinder-gland', 'rubber-riot', 'spare-arm', 'gigantigoo', 'cinder-gland', 'big-glob']
+  assert.deepEqual(buildOf(some), buildOf([...some].reverse()))
+})
+
+test('superballs bounce, split and go off, and a fireball among them goes off at every wall', () => {
+  const seen = (taken: string[]) => {
+    const { match, a } = duel(taken)
+    return run(match, 60, tick => new Map([[a.id, { ...still(0), aim: [0.6, 0, 0.8] as [number, number, number], muzzle: [0, 1.3, 0] as [number, number, number], fire: tick < 1 }]]))
+  }
+  const count = (events: WizEvent[], type: WizEvent['type']) => events.filter(e => e.type === type).length
+  assert.equal(count(seen([]), 'bounce'), 0)
+  assert.ok(count(seen(['rubber-riot', 'rubber-riot']), 'bounce') >= 3)
+  assert.ok(count(seen(['rubber-riot', 'rubber-riot', 'multiball', 'multiball']), 'bounce') > count(seen(['rubber-riot', 'rubber-riot']), 'bounce'))
+  const cinder = ['cinder-gland', 'cinder-gland', 'cinder-gland']
+  assert.equal(count(seen(cinder), 'boom'), 1)
+  assert.ok(count(seen(['rubber-riot', 'rubber-riot', ...cinder]), 'boom') >= 3)
+})
+
+test('mines, turrets and buddies fight for their owner, and a turret can be shot down', () => {
+  const mine = duel(['mine-clutch'])
+  run(mine.match, HZ, tick => new Map([[mine.a.id, { ...still(), deploy: tick < 1 }]]))
+  assert.equal(mine.match.state.mines.length, 1)
+  mine.a.at = [2, 0, 17]
+  mine.b.at = [2, 0, 13]
+  const boom = run(mine.match, 40, () => none)
+  assert.ok(boom.some(e => e.type === 'armed') && boom.some(e => e.type === 'boom' && e.cause === 'mine') && mine.b.health < 60 && mine.a.health === 100)
+
+  const turret = duel(['spore-turret'])
+  const shots = run(turret.match, HZ * 3, tick => new Map([[turret.a.id, { ...still(Math.PI), deploy: tick < 1 }]]))
+  assert.ok(shots.some(e => e.type === 'shot' && e.kind === 'spore' && e.by === turret.a.id) && turret.b.health < 100)
+  assert.equal(turret.match.state.turrets.length, 1)
+  turret.a.at = [18, 0, 14]; turret.b.at = [2, 0, 9]; turret.b.health = 100
+  const down = run(turret.match, HZ * 2, () => new Map([[turret.b.id, { ...still(0), aim: [0, -0.2, 0.98] as [number, number, number], muzzle: [0, 1.3, 0.4] as [number, number, number], fire: true }]]))
+  assert.ok(down.some(e => e.type === 'wilt'))
+
+  const bud = duel(['buddy-bud', 'buddy-bud'])
+  assert.ok(run(bud.match, HZ * 2, () => none).some(e => e.type === 'shot' && e.kind === 'bud') && bud.b.health < 100)
+})
+
+test('plates, buddies on guard, dashes and the first moments after coming back are what they say', () => {
+  const plates = duel([], ['thick-skin'])
+  run(plates.match, 25, () => new Map([[plates.a.id, shootSouth()]]))
+  assert.ok(plates.b.plates < 30 && plates.b.health === 100)
+  const guard = duel([], ['buddy-bud', 'bodyguard'])
+  assert.equal(run(guard.match, 20, tick => new Map([[guard.a.id, shootSouth({ fire: tick < 1 })]])).filter(e => e.type === 'guard').length, 1)
+  assert.equal(guard.b.health, 100)
+  const safe = duel()
+  safe.b.safeUntil = 9999
+  run(safe.match, 60, () => new Map([[safe.a.id, shootSouth()]]))
+  assert.equal(safe.b.health, 100)
+})
+
+test('what people send is held to what a body can do', () => {
+  const wild = { move: [90, NaN], yaw: Infinity, pitch: 9, aim: [0, 0, 0], muzzle: [40, 40, 40], fire: 1, jump: true, dash: 'yes', deploy: null, weapon: 'cannon', pick: 7, nudge: [5, 5] } as unknown as Input
+  const input = cleanInput(wild)
+  assert.deepEqual(input.move, [1, 0]); assert.equal(input.pick, null); assert.equal(input.weapon, null); assert.equal(input.fire, false); assert.equal(input.dash, false)
+  assert.ok(Math.hypot(...input.muzzle) < 3 && Math.abs(Math.hypot(...input.aim) - 1) < 1e-9 && Math.hypot(...input.nudge) < 0.15)
+  const { match, a } = duel()
+  run(match, HZ * 2, () => new Map([[a.id, { ...wild, jump: false }]]))
+  assert.ok(!match.arena.solid(a.at[0], 1, a.at[2]) && !match.arena.blocked(a.at[0], a.at[2], BODY.radius, a.at[1]))
+  // A weapon nobody has grown stays out of reach.
+  run(match, 1, () => new Map([[a.id, { ...still(), weapon: 'rail' as const }]]))
+  assert.equal(a.weapon, 'gel')
+})
+
+test('people can come and go, and a bot can keep a place warm', () => {
+  const match = new Match(bots(3, 0)), late = match.join('Late', 'human')
+  assert.deepEqual(late.taken, [])
+  match.handOver(late.id, 'bot')
+  run(match, HZ * 20, () => none)
+  match.handOver(late.id, 'human')
+  match.leave(late.id)
+  assert.equal(match.state.shots.some(s => s.owner === late.id), false)
+  run(match, HZ, () => none)
+  assert.notEqual(match.state.phase, 'over')
+  for (const f of match.state.fighters.slice(0, 2)) match.leave(f.id)
+  assert.equal(match.state.phase, 'over')
+  assert.throws(() => new Match({ ...bots(9), target: 5 }))
+  assert.equal(arenaOf('undergloop'), arenaOf('undergloop'))
+})
+
+test('better bots win more, and none of them sees through walls', () => {
+  let easy = 0, hard = 0
+  for (let seed = 0; seed < 6; seed++) {
+    const match = new Match({ seed, arena: 'undergloop', target: 5, countdown: 0, fighters: [{ name: 'E', kind: 'bot', skill: 'easy' }, { name: 'H', kind: 'bot', skill: 'hard' }] })
+    for (let i = 0; i < HZ * 600 && match.state.phase !== 'over'; i++) match.step(none)
+    easy += match.state.fighters[0]!.score; hard += match.state.fighters[1]!.score
+  }
+  assert.ok(hard > easy * 1.6, `${hard} to ${easy}`)
+  const { match, a, b } = duel()
+  match.handOver(a.id, 'bot')
+  a.at = [-22, 0, 16]; b.at = [22, 0, -16]
+  match.step(none)
+  for (let i = 0; i < 12; i++) match.step(none)
+  assert.equal(match.state.brains[a.id]!.prey, -1)
+})
+
+test('the way in stands in the Cube World studio, clear of its doorway, its targets and its walls, and the way out does not lead straight back in', () => {
+  const inside = (at: readonly number[]) => spaceZone([at[0]!, 1.65, at[2]!]) === 'cube-world'
+  // Doormen and all, it fits between the walls.
+  for (const [x, z] of [[-2.95, -1.3], [-2.95, -0.2], [2.8, -1.3], [2.8, -0.2], [-1.66, 0.75], [1.66, 0.75]] as const) { const at = wizGatePoint([x, 0, z]); assert.ok(at[0] > CUBE_WING.minX && at[0] < CUBE_WING.maxX && at[2] > CUBE_WING.minZ && at[2] < CUBE_WING.maxZ, 'corner ' + at) }
+  // A visitor on the pad sees every target, 1.7 m to either side at most, past its near edge.
+  const stage = ([x, , z]: readonly number[]) => { const dx = x! - CUBE_STAGE.pad[0], dz = z! - CUBE_STAGE.pad[2], s = Math.sin(CUBE_STAGE.yaw), c = Math.cos(CUBE_STAGE.yaw); return [c * dx - s * dz, s * dx + c * dz] }
+  const [x, z] = stage(wizGatePoint([-2.95, 0, -0.75]))
+  assert.ok(Math.atan2(x!, z!) > Math.atan2(1.7, 4.6), 'the doorman stands in the way of a target')
+  const mouth = wizGatePoint([0.3, 1.65, -0.2]), local = wizGateLocal(mouth)
+  assert.ok(Math.abs(local[0] - 0.3) < 0.01 && Math.abs(local[2] + 0.2) < 0.01)
+  assert.ok(inside(mouth) && inside(WIZ_RETURN.position) && wizGateLocal(WIZ_RETURN.position)[2] < -1.2)
+  assert.equal(spaceZone(WIZ_SPACE.origin), 'wizbattle')
+  const { width, depth } = arenaOf('undergloop')
+  for (const x of [-1, 1]) for (const z of [-1, 1]) assert.equal(spaceZone([WIZ_SPACE.origin[0] + x * width, 1.65, WIZ_SPACE.origin[2] + z * depth]), 'wizbattle')
+})

@@ -4,6 +4,8 @@ import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -581,6 +583,8 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-finders-keepers.png') })
   await page.locator('#hunt-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
+  await playWizBattle(page, shots)
+  await walkTheWasteland(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
@@ -2343,7 +2347,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await rideTheCouchInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

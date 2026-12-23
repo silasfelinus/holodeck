@@ -1,0 +1,911 @@
+// WizBattle (projects/wizbattle in Conductor): Slime City's televised mutant
+// combat sport, under Cube World. Each round goes on until one is left; whoever
+// went out takes one of three mutations before the next, and they pile up until
+// the match is over. The rules, the maze, the bots and the
+// mutations are pure packages (packages/wizbattle); this file draws a match,
+// passes input in, and never decides anything about it, so that the room
+// service can run the same match for several people later. Nothing here is sent
+// anywhere: a match against bots is the visitor's own.
+import { DynamicTexture, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexData } from '@babylonjs/core'
+import type { Camera, Node, Scene, ShaderMaterial } from '@babylonjs/core'
+import { arenaOf } from '../../../packages/wizbattle/arena.ts'
+import type { Vec3 } from '../../../packages/wizbattle/arena.ts'
+import { BODY, DT, HZ, Match, PACE, budAt, still } from '../../../packages/wizbattle/match.ts'
+import type { Fighter, Input, Shot, WizEvent } from '../../../packages/wizbattle/match.ts'
+import { FAMILIES, comboOf, mutationOf } from '../../../packages/wizbattle/mutations.ts'
+import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
+import { ComfortVignette } from './comfortVignette'
+import { WIZ_SPACE } from './spaceLayout'
+import { BOX, boxSpot, castArena, lightAt, rgb } from './wizArena'
+import type { Cast, Lamp, Poster, Rgb } from './wizArena'
+import { WizAudio } from './wizAudio'
+import { coatOf, growBody, growOwnArm, growTurret } from './wizBodies'
+import type { Flesh } from './wizBodies'
+import { WizFx } from './wizFx'
+import type { Word } from './wizFx'
+import { CARDS, CONSOLE, HUD, POSTER_SHEET, QUIT, SHOUT, buttonAt, paintCards, paintHud, paintPosters, paintQuit, paintResult, paintSetup, paintShout, parseSetup } from './wizHud'
+import type { Setup } from './wizHud'
+import { bodyMaterial, paperMaterial, solidMaterial, veilMaterial } from './wizShaders'
+
+/** One tracked hand this frame, in world metres. `busy` is a hand that holds or points at something of the Holodeck's own. */
+export type WizHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; trigger: boolean; squeeze: boolean; busy: boolean }
+export type WizPad = { walk: { x: number; y: number }; turn: { x: number; y: number }; jump: boolean; deploy: boolean; swap: boolean }
+export type WizHost = {
+  /** Back out to Cube World. */
+  leave(): void
+  haptic(side: 'left' | 'right', strength: number): void
+  /** Whoever asked the Holodeck to go easy on them gets fewer sparks, and closed corners when they run. */
+  gentle(): boolean
+}
+const NAMES = ['Chuck Bile', 'Lady Drip', 'Uncle Gristle', 'Mo Phlegm', 'The Intern', 'Gloria Vat', 'Slab Benson', 'Dot Matrix', 'Rancid Pete', 'Big Tina', 'Tax Season', 'Baby Fungus'] as const
+const SETUP_KEY = 'holodeck.wizbattle.v2'
+const LIME: Rgb = [0.72, 1, 0.16], PINK: Rgb = [1, 0.30, 0.66], EMBER: Rgb = [1, 0.50, 0.12], CYAN: Rgb = [0.35, 0.95, 1], GOLD: Rgb = [1, 0.82, 0.25], WHITE: Rgb = [1, 1, 1], RED: Rgb = [1, 0.22, 0.25]
+const BALLS: readonly Rgb[] = [[1, 0.31, 0.62], [1, 0.82, 0.22], [0.30, 0.90, 0.95], [0.62, 0.40, 1], [1, 0.48, 0.2], [0.68, 0.95, 0.2]]
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
+const turnTo = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
+/** Which way somebody looks, up being up. */
+const wayOf = (yaw: number, pitch: number): Vec3 => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)]
+
+/** A body on show: its mesh, its ink, and what is happening to it. */
+class Figure {
+  readonly root: TransformNode
+  private skin: Mesh | null = null
+  private ink: Mesh | null = null
+  readonly body: ShaderMaterial
+  readonly line: ShaderMaterial
+  private key = ''
+  stride = 0; yaw = 0; hurt = 0; squash = 1; light: Rgb = [0.5, 0.5, 0.6]; glimpse = 0
+  constructor(private readonly scene: Scene, parent: Node, home: Vector3, private readonly name: string, ink = 0.02) {
+    this.root = new TransformNode('wiz-' + name, scene)
+    this.root.parent = parent
+    this.body = bodyMaterial(scene, 0); this.line = bodyMaterial(scene, ink)
+    for (const m of [this.body, this.line]) m.setVector3('home', home)
+  }
+  grow(key: string, make: () => Flesh) {
+    if (key === this.key) return
+    this.key = key
+    this.skin?.dispose(); this.ink?.dispose()
+    this.skin = fleshMesh(this.scene, this.name, make()); this.ink = this.skin.clone(this.name + '-ink')
+    this.skin.material = this.body; this.ink.material = this.line
+    for (const m of [this.skin, this.ink]) { m.parent = this.root; m.isPickable = false; m.alwaysSelectAsActiveMesh = false }
+  }
+  paint(now: number, eye: Vector3, gait: number, pitch: number, own: number, state: [number, number, number, number], rim: Rgb, fx: WizFx) {
+    for (const m of [this.body, this.line]) {
+      m.setFloat('now', now); m.setVector3('eye', eye); m.setVector4('gait', { x: this.stride, y: gait, z: pitch, w: own } as never); m.setVector4('squash', { x: 1 + (1 - this.squash) * 0.6, y: this.squash, z: 0, w: 0 } as never)
+      m.setArray4('flashes', fx.flashes); m.setArray4('tones', fx.tones)
+    }
+    this.body.setVector3('light', { x: this.light[0], y: this.light[1], z: this.light[2] } as never); this.body.setVector4('state', { x: state[0], y: state[1], z: state[2], w: state[3] } as never); this.body.setVector3('rimTone', { x: rim[0], y: rim[1], z: rim[2] } as never)
+  }
+  show(on: boolean) { if (this.root.isEnabled(false) !== on) this.root.setEnabled(on) }
+  dispose() { this.skin?.dispose(); this.ink?.dispose(); this.body.dispose(); this.line.dispose(); this.root.dispose() }
+}
+function fleshMesh(scene: Scene, name: string, flesh: Flesh) {
+  const mesh = new Mesh(name, scene), data = new VertexData()
+  data.positions = flesh.positions; data.normals = flesh.normals; data.colors = flesh.colors; data.indices = flesh.indices
+  data.applyToMesh(mesh); mesh.setVerticesData('limb', flesh.limbs, false, 4)
+  mesh.hasVertexAlpha = false
+  return mesh
+}
+function castMesh(scene: Scene, name: string, cast: Cast, material: ShaderMaterial, parent: Node) {
+  const mesh = new Mesh('wiz-' + name, scene), data = new VertexData()
+  data.positions = cast.positions; data.normals = cast.normals; data.colors = cast.colors; data.indices = cast.indices
+  data.applyToMesh(mesh); mesh.setVerticesData('lights', cast.lights, false, 4); mesh.setVerticesData('face', cast.faces, false, 4); mesh.setVerticesData('rim', cast.rims, false, 2)
+  mesh.hasVertexAlpha = false; mesh.material = material; mesh.parent = parent; mesh.isPickable = false; mesh.checkCollisions = false; mesh.freezeWorldMatrix()
+  return mesh
+}
+
+type Mode = 'setup' | 'fight' | 'result'
+export class WizBattle {
+  readonly root: TransformNode
+  readonly arena = arenaOf('undergloop')
+  readonly audio = new WizAudio()
+  private readonly home = new Vector3(...WIZ_SPACE.origin)
+  private readonly spot = boxSpot(this.arena)
+  private fx!: WizFx
+  private solid!: ShaderMaterial
+  private work?: Generator<void>
+  private built = false
+  private lamps: Lamp[] = []
+  private readonly still: Mesh[] = []
+  /** The match on show: bots amuse themselves until somebody starts one of their own. */
+  match!: Match
+  private mode: Mode = 'setup'
+  setup: Setup
+  private me = -1
+  private before = new Map<number, { at: Vec3; yaw: number }>()
+  private owed = 0
+  private pace = 1
+  private figures = new Map<number, Figure>()
+  private turrets = new Map<number, { figure: Figure; seen: number }>()
+  private readonly choices: Figure[] = []
+  private readonly arm: { node: TransformNode; figure: Figure }
+  private kick = 0
+  private bob = 0
+  // What people see and press.
+  private readonly cards: Board; private readonly quit: Board; private readonly console: Board; private readonly score: Board; private readonly self: Board; private readonly shout: Board
+  private pointed: string | null = null
+  private shoutUntil = 0
+  private shoutAt: Vec3 | null = null
+  private readonly shouts: { text: string; line: string; color: string; seconds: number }[] = []
+  private feed: { text: string; you: boolean; until: number }[] = []
+  private hudKey = ''
+  private hudAt = 0
+  private readonly veil: Mesh
+  private readonly veilPaint: ShaderMaterial
+  private veiled = { close: 0, want: 0, tone: LIME }
+  private readonly vignette: ComfortVignette
+  // The visitor.
+  private inside = false
+  private inBox = true
+  private immersive = false
+  private yaw = 0
+  private pitch = 0
+  /** When they went out, until the picture has moved on from it. */
+  private fallen = -1
+  /** Who is on the picture while they sit a round out. */
+  private watched = -1
+  private wonAt = -9
+  private endedAt = -1
+  private seconds = 0
+  private hits = 0
+  private marked = { until: 0, fell: false }
+  private readonly keys = new Set<string>()
+  private mouse = { fire: false, plant: false, x: 0, y: 0 }
+  private wheel = 0
+  private wants: { pick: number | null; press: string | null } = { pick: null, press: null }
+  private input: Input = still()
+  private once = { jump: false, dash: false, deploy: false }
+  private nudged: [number, number] = [0, 0]
+  private stepped: [number, number] = [0, 0]
+  private headWas: { x: number; z: number } | null = null
+  private hands: readonly WizHand[] = []
+  private shooting: 'left' | 'right' = 'right'
+  private triggers = { left: false, right: false }
+  private pulling = false
+  private boxedAt = 0
+  private turned = false
+  private swapped = false
+  private locked = false
+  private paused = false
+  /** How wide the page saw before anybody came in here. */
+  private page: { camera: Camera; fov: number } | null = null
+  /** Shown out on this frame: the eyes are somewhere else already. */
+  private gone = false
+  private told = ''
+  private toldAt = 0
+
+  constructor(private readonly scene: Scene, private readonly canvas: HTMLCanvasElement, private readonly host: WizHost) {
+    this.root = new TransformNode('wizbattle', scene)
+    this.root.position.copyFrom(this.home)
+    let saved: unknown = null
+    try { saved = JSON.parse(localStorage.getItem(SETUP_KEY) ?? 'null') } catch { /* a private window starts with the usual */ }
+    this.setup = parseSetup(saved)
+    const board = (name: string, size: { width: number; height: number }, wide: number, front: boolean) => new Board(scene, name, size, wide, front)
+    this.cards = board('cards', CARDS, 3.42, false); this.quit = board('quit', QUIT, 0.95, false); this.console = board('console', CONSOLE, 2.75, false); this.score = board('hud', HUD, 0.62, true); this.self = this.score.other(); this.shout = board('shout', SHOUT, 0.84, true)
+    this.quit.mesh.position.set(0, BOX.floor + 0.4, this.spot[2] + 2.3); this.quit.mesh.rotation.x = 0.45
+    for (const b of [this.cards, this.quit, this.console]) b.mesh.parent = this.root
+    this.cards.mesh.position.set(0, BOX.floor + 1.1, this.spot[2] + 2.35); this.console.mesh.position.set(0, BOX.floor + 1.68, this.spot[2] + 3.3)
+    const arm = new TransformNode('wiz-arm', scene)
+    this.arm = { node: arm, figure: new Figure(scene, arm, this.home, 'arm', 0.009) }
+    this.veil = MeshBuilder.CreateSphere('wiz-veil', { diameter: 0.5, segments: 10, sideOrientation: Mesh.DOUBLESIDE }, scene)
+    this.veilPaint = veilMaterial(scene); this.veil.material = this.veilPaint; this.veil.isPickable = false; this.veil.renderingGroupId = 3; this.veil.alwaysSelectAsActiveMesh = true
+    this.vignette = new ComfortVignette(scene)
+    this.showroom()
+    this.root.setEnabled(false); this.hideOwn()
+    this.listen()
+  }
+  /** Bots on their own, for whoever is looking through the glass. */
+  private showroom() {
+    this.mode = 'setup'; this.me = -1
+    this.match = new Match({ seed: (Math.random() * 2 ** 31) | 0, arena: 'undergloop', target: 0, countdown: 0, fighters: [0, 1, 2, 3, 4].map(i => ({ name: NAMES[i * 2]!, kind: 'bot' as const, skill: 'normal' as const, coat: i + 1 })) })
+    this.fresh()
+  }
+  private fresh() { this.before.clear(); this.owed = 0; this.pace = 1; this.feed = []; this.hudKey = ''; this.fx?.clear(); for (const f of this.figures.values()) f.show(false) }
+
+  /** Builds the place a little every frame. Called from the doorstep, so that it is there on arrival. */
+  prepare() { this.work ??= this.build() }
+  get ready() { return this.built }
+  /** Where somebody stands who has just come in, and which way they look. */
+  arrival(): { position: Vec3; target: Vec3; floor: number } {
+    this.prepare()
+    const [x, y, z] = this.spot, o = WIZ_SPACE.origin
+    return { position: [o[0] + x, o[1] + y + 1.65, o[2] + z], target: [o[0] + x, o[1] + y + 1.6, o[2] + z + 5], floor: o[1] + y }
+  }
+  private *build(): Generator<void> {
+    this.solid = solidMaterial(this.scene)
+    const cast = castArena(this.arena)
+    let made = cast.next()
+    while (!made.done) { yield; made = cast.next() }
+    const { maze, box, posters, lamps } = made.value
+    this.lamps = lamps
+    this.still.push(castMesh(this.scene, 'maze', maze, this.solid, this.root)); yield
+    this.still.push(castMesh(this.scene, 'box', box, this.solid, this.root), this.hang(posters)); yield
+    this.fx = new WizFx(this.scene, this.root)
+    yield
+    for (let i = 0; i < 3; i++) { const f = new Figure(this.scene, this.root, this.home, 'choice-' + i); f.root.position.set((i - 1) * 1.55, BOX.floor + 0.66, this.spot[2] + 3.15); f.root.rotation.y = Math.PI; f.light = [0.95, 0.85, 1]; f.show(false); this.choices.push(f) }
+    this.built = true
+  }
+  private hang(posters: readonly Poster[]) {
+    const { width, height, columns, rows } = POSTER_SHEET, sheet = new DynamicTexture('wiz-posters', { width, height }, this.scene, true), positions: number[] = [], uvs: number[] = [], indices: number[] = []
+    sheet.anisotropicFilteringLevel = 4; sheet.wrapU = sheet.wrapV = Texture.CLAMP_ADDRESSMODE
+    paintPosters(sheet.getContext() as CanvasRenderingContext2D); sheet.update(true)
+    for (const { at, yaw, width: w, height: h, cell } of posters) {
+      const base = positions.length / 3, rx = -Math.cos(yaw), rz = Math.sin(yaw), c = cell % columns, r = Math.floor(cell / columns) % rows
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) { positions.push(at[0] + rx * a * w / 2, at[1] + b * h / 2, at[2] + rz * a * w / 2); uvs.push((c + (1 - a) / 2) / columns, 1 - (r + (1 - b) / 2) / rows) }
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+    const mesh = new Mesh('wiz-posters', this.scene), data = new VertexData(), paint = paperMaterial(this.scene, 'posters')
+    data.positions = positions; data.uvs = uvs; data.indices = indices; data.applyToMesh(mesh)
+    paint.setTexture('picture', sheet); paint.setFloat('bright', 0.82); mesh.material = paint; mesh.parent = this.root; mesh.isPickable = false; mesh.alphaIndex = 0
+    return mesh
+  }
+
+  // --- What people press -------------------------------------------------------
+  private readonly undo: (() => void)[] = []
+  private listen() {
+    const on = <K extends keyof DocumentEventMap>(target: Document | HTMLElement | Window, type: K, act: (event: DocumentEventMap[K]) => void) => { target.addEventListener(type, act as EventListener); this.undo.push(() => target.removeEventListener(type, act as EventListener)) }
+    if (typeof document === 'undefined' || !this.canvas.addEventListener) return
+    on(this.canvas, 'keydown', event => {
+      if (!this.inside || this.immersive) return
+      this.keys.add(event.code)
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(event.code)) event.preventDefault()
+      if (event.repeat) return
+      this.press(event.code)
+    })
+    on(window, 'keyup', event => this.keys.delete(event.code))
+    on(this.canvas, 'pointerdown', event => {
+      if (!this.inside || this.immersive) return
+      this.look(event)
+      if (event.button === 2) { this.mouse.plant = true; return }
+      if (event.button !== 0) return
+      this.paused = false
+      if (this.inBox) this.pulling = true
+      else if (this.watching) this.another()
+      else this.mouse.fire = true
+      if (!this.locked && !this.inBox) this.grab()
+    })
+    on(window, 'pointerup', event => { if (event.button === 2) this.mouse.plant = false; else this.mouse.fire = false })
+    on(window, 'pointermove', event => { if (this.inside && !this.immersive) this.look(event) })
+    on(this.canvas, 'contextmenu', event => { if (this.inside) event.preventDefault() })
+    on(this.canvas, 'wheel', event => { if (this.inside && !this.immersive) { this.wheel += Math.sign(event.deltaY); event.preventDefault() } })
+    on(document, 'pointerlockchange', () => {
+      const had = this.locked
+      this.locked = document.pointerLockElement === this.canvas
+      // Letting go of the mouse in the middle of a fight stops the fight.
+      if (had && !this.locked && this.inside && !this.immersive && this.mode === 'fight' && !this.inBox) this.hold(true)
+      if (this.locked) this.hold(false)
+    })
+    on(document, 'visibilitychange', () => { if (document.hidden && this.inside && this.mode === 'fight') this.hold(true) })
+    on(window, 'blur' as never, () => { this.keys.clear(); this.mouse.fire = this.mouse.plant = false })
+  }
+  private grab() { try { void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {}) } catch { /* the mouse is dragged instead */ } }
+  private hold(on: boolean) { if (this.paused === on) return; this.paused = on; if (on) this.say('PAUSED', 'Click to get back in there. X leaves.', '#c8ff3a', 9999); else this.shoutUntil = 0 }
+  private look(event: MouseEvent) {
+    const { canvas, mouse } = this, bounds = canvas.getBoundingClientRect()
+    if (this.locked || (event.buttons & 1 && event.type === 'pointermove' && !this.inBox)) { const k = 0.0023; this.yaw += event.movementX * k; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - event.movementY * k)) }
+    mouse.x = (event.clientX - bounds.left) / Math.max(1, bounds.width) * 2 - 1; mouse.y = 1 - (event.clientY - bounds.top) / Math.max(1, bounds.height) * 2
+  }
+  /** One key, on the page. */
+  press(code: string) {
+    const digit = /^(?:Digit|Numpad)([1-6])$/.exec(code)
+    if (this.paused && code === 'KeyX') { this.hold(false); this.host.leave(); return }
+    if (this.paused && code !== 'Escape') this.hold(false)
+    if (this.inBox) {
+      if (code === 'KeyG' && this.mode === 'fight') this.match.finish()
+      if (digit && this.mode === 'fight') this.wants.pick = Number(digit[1]) - 1
+      if (code === 'Enter') this.wants.press = this.mode === 'setup' ? 'start' : this.mode === 'result' ? 'again' : ''
+      if (code === 'KeyX' && this.mode !== 'fight') this.wants.press = 'leave'
+      return
+    }
+    if (this.watching && code !== 'KeyG') { if (code === 'Space' || code === 'KeyR') this.another(); return }
+    if (code === 'Space') this.once.jump = true
+    if (code === 'ShiftLeft' || code === 'ShiftRight') this.once.dash = true
+    if (code === 'KeyE' || code === 'KeyQ') this.once.deploy = true
+    if (code === 'KeyR') this.wheel++
+    if (digit) { const weapon = this.weapons()[Number(digit[1]) - 1]; if (weapon) this.input.weapon = weapon }
+    if (code === 'KeyG') this.match.finish()
+  }
+  private weapons(): WeaponId[] { const f = this.fighter; return f ? this.match.build(f).weapons : [] }
+  private get fighter(): Fighter | undefined { return this.me < 0 ? undefined : this.match.fighter(this.me) }
+
+  /** On the page: keys and mouse become this frame's input, and the eyes go where the body is. */
+  desktop(seconds: number) {
+    const { keys, input } = this
+    const turn = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), tilt = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0)
+    this.yaw += turn * seconds * 2.6; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + tilt * seconds * 1.6))
+    const ahead = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), side = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), s = Math.sin(this.yaw), c = Math.cos(this.yaw), l = Math.hypot(ahead, side) || 1
+    input.move = [(s * ahead + c * side) / l, (c * ahead - s * side) / l]
+    input.fire = this.mouse.fire || keys.has('KeyF')
+    input.jump = this.once.jump || keys.has('Space'); input.dash = this.once.dash || keys.has('ShiftLeft') || keys.has('ShiftRight'); input.deploy = this.once.deploy || this.mouse.plant || keys.has('KeyE')
+    this.immersive = false
+  }
+  /** In the headset: both hands, both sticks, and however far they really walked. */
+  headset(head: Vector3, look: Vector3, hands: readonly WizHand[], pad: WizPad, turn: (radians: number) => void) {
+    const { input } = this
+    this.immersive = true
+    this.hands = hands
+    if (this.headWas) { this.nudged[0] += head.x - this.headWas.x; this.nudged[1] += head.z - this.headWas.z }
+    this.yaw = Math.atan2(look.x, look.z); this.pitch = Math.asin(Math.max(-1, Math.min(1, look.y)))
+    // Whichever hand pulled a trigger last is the one that shoots.
+    for (const hand of hands) {
+      const pulled = hand.trigger && !hand.busy
+      if (pulled && !this.triggers[hand.side]) { this.shooting = hand.side; this.pulling = this.inBox }
+      this.triggers[hand.side] = pulled
+    }
+    const { x, y } = pad.walk, push = Math.hypot(x, y), s = Math.sin(this.yaw), c = Math.cos(this.yaw)
+    input.move = push < 0.18 ? [0, 0] : [s * -y + c * x, c * -y - s * x]
+    input.fire = !this.inBox && (this.triggers.left || this.triggers.right)
+    input.jump = pad.jump; input.dash = hands.some(h => h.squeeze && !h.busy); input.deploy = pad.deploy
+    if (pad.swap && !this.swapped) this.wheel++
+    this.swapped = pad.swap
+    // Turning is in steps, once for each push of the stick.
+    if (Math.abs(pad.turn.x) > 0.6) { if (!this.turned) { this.turned = true; turn(Math.sign(pad.turn.x) * Math.PI / 4) } } else if (Math.abs(pad.turn.x) < 0.3) this.turned = false
+  }
+
+  // --- A match -------------------------------------------------------------------
+  start() {
+    const { setup } = this
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)) } catch { /* kept for the visit */ }
+    const names = [...NAMES].sort(() => Math.random() - 0.5)
+    this.match = new Match({ seed: (Math.random() * 2 ** 31) | 0, arena: 'undergloop', target: setup.target, countdown: 3.2, fighters: [{ name: 'You', kind: 'human', coat: setup.coat }, ...Array.from({ length: setup.bots }, (_, i) => ({ name: names[i]!, kind: 'bot' as const, skill: setup.skill, coat: (setup.coat + 1 + i) % 8 }))] })
+    this.fresh()
+    this.mode = 'fight'; this.me = this.match.state.fighters[0]!.id; this.fallen = this.endedAt = -1; this.paused = false
+    this.intoArena()
+    this.say('LAST ONE STANDING', setup.target ? 'First to win ' + setup.target + ' rounds' : this.immersive ? 'Until you have had enough' : 'Until you have had enough: G ends it', '#c8ff3a', 1.6)
+    if (!this.immersive) this.grab()
+  }
+  /** For whoever turns the headset's world round when somebody is put somewhere else. */
+  onTurn: ((yaw: number) => void) | null = null
+  private intoArena() {
+    this.inBox = false
+    const f = this.fighter
+    if (f) { this.yaw = f.yaw; this.pitch = 0; this.onTurn?.(f.yaw) }
+    this.headWas = null; this.nudged = [0, 0]; this.stepped = [0, 0]
+    this.veiled.close = 1; this.veiled.want = 0
+    this.wants = { pick: null, press: null }; this.once = { jump: false, dash: false, deploy: false }
+  }
+  /** On the page, whoever is out and has chosen follows the rest of the round from over somebody's shoulder. In a headset that would turn stomachs: they watch through the glass. */
+  private watch() {
+    this.inBox = false; this.pitch = -0.85; this.wheel = 0; this.followed = null
+    this.veiled.close = 1; this.veiled.want = 0
+    this.wants = { pick: null, press: null }
+  }
+  /** Whoever is on the picture; the next one along when they go down, or when somebody clicks. */
+  private get star(): Fighter | undefined {
+    const up = this.match.state.fighters.filter(f => f.alive), at = up.find(f => f.id === this.watched) ?? up[0]
+    if (at && at.id !== this.watched) { this.watched = at.id; this.followed = null }
+    return at
+  }
+  private another() { const up = this.match.state.fighters.filter(f => f.alive); this.watched = up[(up.findIndex(f => f.id === this.watched) + 1) % up.length]?.id ?? -1; this.followed = null; this.veiled.close = 0.6 }
+  /** On the page, out of the round and not at the buttons. */
+  private get watching() { return this.out && !this.inBox && this.fallen < 0 }
+  private followed: Vec3 | null = null
+  private get out() { const f = this.fighter; return this.mode === 'fight' && !!f && !f.alive }
+  private intoBox() {
+    this.inBox = true
+    this.yaw = 0; this.pitch = -0.04; this.onTurn?.(0)
+    this.headWas = null; this.nudged = [0, 0]
+    this.veiled.close = 1; this.veiled.want = 0
+    this.pulling = false; this.boxedAt = this.seconds
+    this.pointed = null; this.cards.key = this.console.key = ''
+    this.wants = { pick: null, press: null }; this.mouse.fire = false; this.input.fire = false
+    if (this.locked && this.mode !== 'fight') document.exitPointerLock?.()
+  }
+  /** Somebody came in from Cube World, or went. */
+  private arrived() {
+    this.root.setEnabled(true)
+    if (this.mode !== 'setup') this.showroom()
+    this.eyes.set(this.home.x + this.spot[0], this.home.y + this.spot[1] + BODY.eyes, this.home.z + this.spot[2])
+    this.intoBox()
+  }
+  private left() {
+    if (this.page) this.page.camera.fov = this.page.fov
+    this.page = null
+    this.root.setEnabled(false); this.hideOwn(); this.audio.quiet(); this.keys.clear(); this.hands = []; this.paused = false
+    if (this.locked) document.exitPointerLock?.()
+    if (this.mode !== 'setup') this.showroom()
+    this.tell(true)
+  }
+  private hideOwn() { this.arm.node.setEnabled(false); this.arm.figure.show(false); this.veil.setEnabled(false); for (const b of [this.score, this.self, this.shout]) b.mesh.setEnabled(false) }
+  private say(text: string, line: string, color: string, seconds: number) { this.shouts.push({ text, line, color, seconds }); if (seconds > 100) this.shouts.splice(0, this.shouts.length - 1) }
+
+  /** Every frame. `camera` is the eyes; in a headset their height over the floor is `tall`. */
+  update(inside: boolean, camera: Camera | null, deltaMs: number, immersive: boolean, tall = 1.65) {
+    // The first pieces are made while somebody is still at the door.
+    if (this.work && !this.built) { const until = performance.now() + (inside ? 14 : 3); do { if (this.work.next().done) break } while (performance.now() < until) }
+    if (inside !== this.inside) { this.inside = inside; if (inside) this.arrived(); else this.left() }
+    if (!inside || !camera || !this.built) return
+    const seconds = Math.min(deltaMs, 100) / 1000
+    this.seconds += seconds; this.immersive = immersive; this.keepUp(deltaMs)
+    this.fx.plenty = this.host.gentle() ? 0.4 : 1
+    this.answer()
+    if (this.gone) { this.gone = false; return }
+    this.run(seconds)
+    if (this.mode === 'fight') {
+      if (this.fallen >= 0 && this.seconds - this.fallen > 0.55 && this.endedAt < 0) { this.fallen = -1; this.intoBox() }
+      if (this.inBox && !this.immersive && this.out && !this.fighter!.offer.length && this.endedAt < 0 && this.match.state.phase === 'live') this.watch()
+      if (this.endedAt >= 0 && this.seconds - this.endedAt > 2.1) { this.mode = 'result'; this.pace = 1; this.shouts.length = 0; this.shoutUntil = 0; this.intoBox() }
+    }
+    this.placeEyes(camera, tall)
+    this.draw(camera, seconds)
+    this.tell()
+  }
+  /** A headset that has missed its 72 frames a second for three seconds draws plainer walls from then on. */
+  private late = 0
+  private keepUp(deltaMs: number) {
+    if (!this.immersive || deltaMs > 200) return
+    this.late = Math.max(0, this.late + (deltaMs > 15.3 ? deltaMs : -deltaMs * 0.5))
+    if (this.late > 3000) { this.solid.setFloat('fine', 0); this.canvas.dataset.wizbattleWalls = 'plain'; this.late = Number.NEGATIVE_INFINITY }
+  }
+  /** What was pointed at and pressed in the box. */
+  private answer() {
+    const { press } = this.wants
+    this.wants.press = null
+    // Whoever was still shooting when they fell has not chosen anything yet.
+    if (!this.inBox || press === null || (this.mode === 'fight' && this.seconds - this.boxedAt < 0.5)) return
+    if (this.mode === 'fight') { if (press === 'quit') this.match.finish(); else if (press.startsWith('card-')) this.wants.pick = Number(press.slice(5)); return }
+    const [kind, value] = press.split('-'), { setup } = this
+    if (kind === 'target') setup.target = Number(value) as Setup['target']
+    else if (kind === 'bots') setup.bots = Number(value)
+    else if (kind === 'skill') setup.skill = value as Setup['skill']
+    else if (kind === 'coat') setup.coat = Number(value)
+    else if (press === 'start' || press === 'again') { this.start(); return }
+    else if (press === 'setup') { this.showroom(); this.console.key = '' }
+    else if (press === 'leave') { this.gone = true; this.host.leave(); return }
+    if (press) this.audio.jar()
+  }
+  private run(seconds: number) {
+    if (this.paused) return
+    // Slow for the last blow of a round; quick once nobody at the buttons has anything left to do in it.
+    const { match } = this, idle = this.out && this.fallen < 0 && !this.fighter!.offer.length && match.state.phase === 'live', slow = this.endedAt >= 0 ? 0.3 : this.seconds - this.wonAt < 0.6 ? 0.35 : idle ? 2.5 : 1
+    this.pace += (slow - this.pace) * Math.min(1, seconds * 6)
+    // The match on the other side of a finished one's glass stands still.
+    if (match.state.phase === 'over' && this.mode !== 'fight') return
+    this.owed = Math.min(this.owed + seconds * this.pace, DT * (idle ? 18 : 7))
+    while (this.owed >= DT) {
+      this.owed -= DT
+      for (const f of match.state.fighters) { const was = this.before.get(f.id); if (was) { was.at[0] = f.at[0]; was.at[1] = f.at[1]; was.at[2] = f.at[2]; was.yaw = f.yaw } else this.before.set(f.id, { at: [...f.at], yaw: f.yaw }) }
+      const inputs = new Map<number, Input>()
+      if (this.me >= 0) inputs.set(this.me, this.ask())
+      for (const event of match.step(inputs)) this.happened(event)
+    }
+  }
+  /** The visitor's own input for one step. */
+  private ask(): Input {
+    const { input, fighter } = this
+    if (!fighter) return input
+    input.pick = this.wants.pick; if (input.pick !== null) this.wants.pick = null
+    if (this.wheel && fighter.alive) { const all = this.weapons(), at = all.indexOf(fighter.weapon); if (all.length > 1) input.weapon = all[(at + (this.wheel > 0 ? 1 : all.length - 1)) % all.length]!; this.wheel = 0 }
+    input.yaw = this.yaw; input.pitch = this.pitch
+    const eyes: Vec3 = [fighter.at[0], fighter.at[1] + BODY.eyes, fighter.at[2]], hand = this.immersive ? this.hands.find(h => h.side === this.shooting) : undefined
+    let way = wayOf(this.yaw, this.pitch), muzzle: Vec3
+    if (hand) {
+      way = [hand.point.x, hand.point.y, hand.point.z]
+      muzzle = [hand.at.x - this.home.x - fighter.at[0] + way[0] * 0.4, hand.at.y - this.home.y - fighter.at[1] + way[1] * 0.4, hand.at.z - this.home.z - fighter.at[2] + way[2] * 0.4]
+    } else {
+      // The gun is beside the eyes, and shoots at what they look at.
+      const goal = this.arena.trace(eyes, way, 60), s = Math.sin(this.yaw), c = Math.cos(this.yaw)
+      muzzle = [way[0] * 0.55 + c * 0.24, BODY.eyes - 0.2 + way[1] * 0.55, way[2] * 0.55 - s * 0.24]
+      const from: Vec3 = [fighter.at[0] + muzzle[0], fighter.at[1] + muzzle[1], fighter.at[2] + muzzle[2]], to: Vec3 = [goal.at[0] - from[0], goal.at[1] - from[1], goal.at[2] - from[2]], far = Math.hypot(...to)
+      if (far > 1.2) way = [to[0] / far, to[1] / far, to[2] / far]
+    }
+    input.aim = way; input.muzzle = muzzle
+    const walk = (i: 0 | 1) => { const n = Math.max(-0.1, Math.min(0.1, this.nudged[i])); this.nudged[i] -= n; return n }
+    input.nudge = this.stepped = [walk(0), walk(1)]
+    const sent = { ...input }
+    this.once = { jump: false, dash: false, deploy: false }; input.weapon = null
+    return sent
+  }
+
+  // --- What happened ---------------------------------------------------------------
+  private toneOf(by: number, kind: string, fire = false): Rgb {
+    if (fire) return EMBER
+    if (kind === 'rail' || kind === 'bud') return CYAN
+    if (kind === 'boomer') return [1, 0.96, 0.82]
+    if (kind === 'needle') return PINK
+    const f = this.match.fighter(by)
+    return f ? rgb(coatOf(f.coat).skin) : LIME
+  }
+  private name(id: number | null) { return id === null ? 'the drain' : id === this.me ? 'You' : this.match.fighter(id)?.name ?? 'Somebody' }
+  private happened(e: WizEvent) {
+    const { fx, audio, me } = this
+    switch (e.type) {
+      case 'shot': {
+        const tone = this.toneOf(e.by, e.kind, e.fire), mine = e.by === me
+        if (mine && e.kind !== 'spore' && e.kind !== 'bud') { this.kick = 1; if (this.immersive) this.host.haptic(this.shooting, 0.35) }
+        fx.flash(e.at, [tone[0] * 1.5, tone[1] * 1.5, tone[2] * 1.5], 5, 0.12)
+        if (!mine || e.kind === 'spore') fx.glow(e.at, tone, 0.5, 0.09)
+        audio.shot(mine ? null : e.at, e.kind, e.fire)
+        if (e.kind === 'rail') fx.ring(e.at, CYAN, 0.7, 0.2, e.way)
+        break
+      }
+      case 'bounce': {
+        const tone = e.fire ? EMBER : BALLS[(e.by + e.bounced) % BALLS.length]!
+        fx.ring(e.at, tone, 0.55, 0.2, e.normal); fx.spray('streak', e.at, 3, tone, 6, 0.03, 0.22, e.normal, { long: 0.05 }); if (e.bounced > 2) fx.flash(e.at, tone, 4, 0.12)
+        audio.bounce(e.at, e.bounced); break
+      }
+      case 'splat': { const tone = this.toneOf(e.by, e.kind); fx.splat(e.at, e.normal, 0.28 + e.size * 1.3, tone); fx.spray('goo', e.at, 4, tone, 4.5, 0.05, 0.45, e.normal); audio.splat(e.at); break }
+      case 'boom': {
+        const hot = e.cause !== 'shot', tone = e.cause === 'mine' ? LIME : e.cause === 'finale' ? PINK : EMBER
+        fx.boom(e.at, e.size, tone, hot && e.cause !== 'mine'); audio.boom(e.at, e.size)
+        if (e.cause === 'mine' || e.cause === 'finale') { fx.word(e.cause === 'mine' ? 'SPLORCH!' : 'KA-BLAM!', [e.at[0], e.at[1] + 0.9, e.at[2]], 0.9); fx.splat([e.at[0], this.arena.floor(e.at[0], e.at[2], 0.1, e.at[1]) + 0.01, e.at[2]], [0, 1, 0], e.size * 0.8, tone) }
+        break
+      }
+      case 'hit': {
+        const f = this.match.fighter(e.who)!, tone = rgb(coatOf(f.coat).skin), figure = this.figures.get(e.who)
+        if (figure) figure.hurt = 1
+        if (e.cause !== 'fire' && e.cause !== 'flood') { fx.spray('goo', e.at, Math.min(10, 3 + e.amount * 0.18), tone, 5, 0.075, 0.6); if (e.amount > 30) fx.word(e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], 0.55) }
+        if (e.by === me && e.who !== me) { this.hits++; this.marked = { until: this.seconds + 0.12, fell: false }; audio.hit(true, e.amount) }
+        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : e.cause === 'flood' ? LIME : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
+        break
+      }
+      case 'plates': fx.spray('streak', e.at, 5, [0.8, 0.85, 1], 7, 0.03, 0.25, null, { long: 0.05 }); break
+      case 'guard': fx.ring(e.at, CYAN, 1.3, 0.35, null); fx.word('YOINK!', [e.at[0], e.at[1] + 0.5, e.at[2]], 0.5); audio.guard(e.at); break
+      case 'chain': fx.bolt(e.from, e.to, [0.7, 0.85, 1]); fx.spray('streak', e.to, 6, GOLD, 6, 0.03, 0.25, null, { long: 0.05 }); audio.chain(e.to); break
+      case 'fall': this.fell(e); break
+      case 'offer': if (e.who === me) { this.cards.key = ''; audio.offer() } break
+      case 'grow': {
+        const m = mutationOf(e.id), f = this.match.fighter(e.who)!
+        if (e.who === me) { audio.grow(); this.veiled = { close: 0, want: 0, tone: rgb(FAMILIES[m.family].color) }; if (!m.id.startsWith('glow')) this.say(m.name.toUpperCase(), e.rank > 1 ? 'Rank ' + e.rank : m.line, FAMILIES[m.family].color, 1.7) }
+        else if (this.mode === 'fight') this.news(f.name + ' grew ' + m.name, false)
+        break
+      }
+      case 'combo': if (e.who === me) { const combo = comboOf(e.id); this.say(combo.name.toUpperCase(), 'COMBO! ' + combo.line, '#ff3fa0', 2.6); audio.combo() } break
+      case 'back': {
+        const tone = this.toneOf(e.who, 'gel'), was = this.before.get(e.who)
+        if (was) was.at = [...e.at]
+        fx.ring([e.at[0], e.at[1] + 0.06, e.at[2]], tone, 2.6, 0.5); fx.spray('goo', [e.at[0], e.at[1] + 0.8, e.at[2]], 14, tone, 6, 0.09, 0.7); fx.flash([e.at[0], e.at[1] + 1, e.at[2]], tone, 7, 0.4)
+        if (e.who === me && this.mode === 'fight') { this.fallen = -1; this.intoArena(); this.say('ROUND ' + this.match.state.round, this.match.state.fighters.filter(f => f.here).length + ' go in, one comes out', '#c8ff3a', 1.2) }
+        break
+      }
+      case 'mine': audio.plant(e.at); break
+      case 'armed': audio.armed(e.at); fx.glow([e.at[0], e.at[1] + 0.3, e.at[2]], RED, 1.6, 0.28); break
+      case 'turret': fx.puff([e.at[0], e.at[1] + 0.3, e.at[2]], LIME, 0.5, 0.5); fx.word('POP!', [e.at[0], e.at[1] + 1.5, e.at[2]], 0.5); audio.plant(e.at); break
+      case 'wilt': fx.puff([e.at[0], e.at[1] + 0.6, e.at[2]], [0.6, 0.55, 0.45], 0.5, 0.6); fx.spray('goo', [e.at[0], e.at[1] + 0.6, e.at[2]], 10, LIME, 5, 0.09, 0.6); audio.splat(e.at); break
+      case 'jump': if (e.again) fx.ring(e.at, LIME, 0.9, 0.25); audio.jump(e.at); break
+      case 'spring': fx.ring([e.at[0], e.at[1] + 0.3, e.at[2]], CYAN, 2, 0.35); fx.word('BOING!', [e.at[0], e.at[1] + 1.2, e.at[2]], 0.6); audio.spring(e.at); break
+      case 'dash': fx.puff([e.at[0], e.at[1] + 0.3, e.at[2]], [0.8, 0.95, 0.9], 0.3, 0.35); for (let i = 0; i < 4; i++) fx.spray('streak', [e.at[0], e.at[1] + 0.3 + i * 0.4, e.at[2]], 2, this.toneOf(e.who, 'gel'), 9, 0.05, 0.3, [e.way[0], 0, e.way[1]], { long: 0.12, falls: 0 }); audio.dash(e.at); break
+      case 'drain': { const was = this.before.get(e.who); if (was) { was.at[0] += e.to[0] - e.from[0]; was.at[2] += e.to[2] - e.from[2] } for (const at of [e.from, e.to]) { fx.ring([at[0], 1.4, at[2]], LIME, 2.6, 0.4, null); fx.spray('goo', [at[0], 1.2, at[2]], 8, LIME, 6, 0.08, 0.5) } audio.drain(e.who === me ? e.to : e.from); if (e.who === me) { this.headWas = null; this.veiled.close = Math.max(this.veiled.close, 0.35); this.veiled.tone = LIME } break }
+      case 'jar': fx.ring([e.at[0], e.at[1] + 0.8, e.at[2]], PINK, 1.4, 0.4, null); fx.spray('goo', [e.at[0], e.at[1] + 0.8, e.at[2]], 8, PINK, 3, 0.06, 0.5); if (e.who === me) audio.jar(); break
+      case 'go': if (this.mode === 'fight') { this.say('GO!', '', '#c8ff3a', 0.8); audio.go() } break
+      case 'round': if (this.mode === 'fight') {
+        this.wonAt = this.seconds
+        // The last round's words are the match's own.
+        if (this.match.state.phase === 'over') break
+        if (e.winner === me) { this.say('ROUND WON', 'You stay as you are. They do not.', '#c8ff3a', 1.8); audio.combo() } else this.say(this.name(e.winner).toUpperCase() + ' SURVIVES', this.fighter?.offer.length ? 'Pick one, and get back in there' : 'Everybody else grows', '#ff3fa0', 1.6)
+      } break
+      case 'flood': if (this.mode === 'fight') { this.say('THE DRAINS BACK UP', 'Finish it. It only gets worse.', '#b4f02c', 2); audio.go() } break
+      case 'over': if (this.mode === 'fight') { this.endedAt = this.seconds; const won = e.winner === me; this.say(won ? 'YOU WIN!' : e.winner === null ? 'THAT IS THAT' : this.name(e.winner).toUpperCase() + ' WINS', won ? 'And they said you would never amount to a puddle' : 'Death was just your next mutation', won ? '#c8ff3a' : '#ff3fa0', 2.2); audio.over(won) } break
+    }
+  }
+  private fell(e: Extract<WizEvent, { type: 'fall' }>) {
+    const { fx, me } = this, f = this.match.fighter(e.who)!, tone = rgb(coatOf(f.coat).skin), trunks = rgb(coatOf(f.coat).trunks), big = this.match.build(f).scale
+    fx.boom(e.at, 1.3 * big, tone, false); fx.spray('goo', e.at, 26, tone, 9, 0.13 * big, 1.1); fx.spray('goo', e.at, 8, trunks, 8, 0.1, 1)
+    const word: Word = (['SPLAT!', 'SHLORP!', 'BLORT!', 'EEEW!', 'POP!', 'KRAK!'] as const)[f.falls % 6]!
+    fx.word(word, [e.at[0], e.at[1] + 1.1, e.at[2]], 1.25)
+    fx.splat([e.at[0], this.arena.floor(e.at[0], e.at[2], 0.1, e.at[1]) + 0.01, e.at[2]], [0, 1, 0], 1.7 * big, tone)
+    for (let i = 0; i < 5; i++) { const turn = i * 1.26 + f.falls, way: Vec3 = [Math.sin(turn), 0.15, Math.cos(turn)], hit = this.arena.trace(e.at, way, 4.5); if (hit.hit) fx.splat(hit.at, hit.normal, 0.8, tone) }
+    this.audio.fall(e.at, e.by === me && e.who !== me, e.who === me)
+    if (this.mode !== 'fight') return
+    if (e.who === this.watched) this.watched = e.by ?? -1
+    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', finale: 'took along', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
+    if (e.by === me && e.who !== me) { this.marked = { until: this.seconds + 0.35, fell: true }; const { streak } = this.fighter!; if (streak >= 3) this.say(['TRIPLE SPLAT', 'RAMPANT', 'UNINSURABLE', 'A PUBLIC HAZARD'][Math.min(3, streak - 3)]!, streak + ' this round', '#ffd23f', 1.3) }
+    else if (this.fighter?.alive && this.match.lit && this.match.state.fighters.filter(o => o.alive).length === 2) this.say('TWO LEFT', 'The lights are on you both', '#ffd23f', 1.2)
+    if (e.who === me) { this.fallen = this.seconds; this.watched = e.by ?? -1; this.veiled = { close: 0.3, want: 1, tone } }
+  }
+  private news(text: string, you: boolean) { this.feed.push({ text, you, until: this.seconds + 5 }); if (this.feed.length > 4) this.feed.shift(); this.hudKey = '' }
+
+  // --- Where the eyes are ------------------------------------------------------------
+  private placeEyes(camera: Camera, tall: number) {
+    const { home, fighter } = this
+    let at: Vec3 = [...this.spot]
+    if (!this.inBox && fighter) {
+      const was = this.before.get(fighter.id)?.at ?? fighter.at, k = Math.min(1, this.owed / DT)
+      at = lerp3(was, fighter.at, k)
+      // What they really walked shows at once; the rules catch up a step later.
+      if (this.immersive) { at[0] += this.stepped[0] * (1 - k) + this.nudged[0]; at[2] += this.stepped[1] * (1 - k) + this.nudged[1] }
+    }
+    const eyes = camera as Camera & { rotationQuaternion?: Quaternion | null; rotation?: Vector3 }
+    if (this.immersive) {
+      // In the box people stand where they like. In the arena their body is where the rules say.
+      if (this.inBox) { if (!this.headWas) { eyes.position.x = home.x + at[0]; eyes.position.z = home.z + at[2] } this.nudged = [0, 0] } else { eyes.position.x = home.x + at[0]; eyes.position.z = home.z + at[2] }
+      eyes.position.y = home.y + at[1] + tall
+      this.headWas = { x: eyes.position.x, z: eyes.position.z }
+      return
+    }
+    const speed = fighter?.alive && !this.inBox ? Math.hypot(fighter.velocity[0], fighter.velocity[2]) : 0
+    this.bob += speed * 0.022
+    this.eyes.set(home.x + at[0], home.y + at[1] + BODY.eyes, home.z + at[2])
+    this.tilt = this.pitch
+    const star = this.watching ? this.star : undefined
+    if (star) {
+      // From over the walls and under the ceiling, looking down at them, whichever way the mouse has turned.
+      const goal = lerp3(this.before.get(star.id)?.at ?? star.at, star.at, Math.min(1, this.owed / DT))
+      this.followed = this.followed ? lerp3(this.followed, goal, 0.14) : goal
+      const [x, y, z] = this.followed, back = 3.2 + 4 * Math.cos(this.pitch) ** 2, up = Math.max(5.4, Math.min(8.4, y + 7.6 * Math.sin(-this.pitch)))
+      this.eyes.set(home.x + x - Math.sin(this.yaw) * back, home.y + up, home.z + z - Math.cos(this.yaw) * back)
+      this.tilt = -Math.atan2(up - y - 1, back)
+    }
+    this.holdEyes(camera)
+    // A maze wants more of the corners of the eyes than a room does, and speed more still.
+    const want = this.inBox ? 0.8 : 1.06 + 0.1 * Math.min(1, Math.max(0, speed - PACE.run) / 8)
+    this.page ??= { camera, fov: camera.fov }
+    camera.fov = this.inBox ? want : camera.fov + (want - camera.fov) * 0.2
+  }
+
+  private readonly eyes = Vector3.Zero()
+  private tilt = 0
+  /** On the page: the camera, exactly where the match has it. */
+  holdEyes(camera: Camera) {
+    const eyes = camera as Camera & { rotationQuaternion?: Quaternion | null; rotation?: Vector3 }
+    eyes.position.copyFrom(this.eyes)
+    if (eyes.rotationQuaternion) eyes.rotationQuaternion = null
+    eyes.rotation?.set(-this.tilt, this.yaw, 0)
+  }
+
+  // --- Drawing -------------------------------------------------------------------------
+  private readonly gaze = Vector3.Zero()
+  private draw(camera: Camera, seconds: number) {
+    const { fx, match, home } = this, eye = camera.position, k = Math.min(1, this.owed / DT), now = this.seconds
+    fx.begin(this.paused ? 0 : seconds * (0.4 + 0.6 * this.pace))
+    camera.getDirectionToRef(Vector3.Forward(), this.gaze)
+    this.audio.listen([eye.x - home.x, eye.y - home.y, eye.z - home.z], [Math.cos(this.yaw), 0, -Math.sin(this.yaw)])
+    const top = match.standings()[0]
+    this.audio.play(seconds, match.state.target && top ? top.score / match.state.target : 0.3, this.mode === 'fight' && !this.paused && this.endedAt < 0)
+    for (const f of match.state.fighters) this.drawFighter(f, k, eye, seconds, top)
+    this.drawTurrets(eye)
+    for (const s of match.state.shots) if (s.until > match.state.tick) this.drawShot(s, k)
+    this.drawPlaces(now)
+    this.drawOwn(camera, eye, seconds)
+    this.drawBox(eye)
+    fx.end(eye)
+    this.solid.setFloat('now', now); this.solid.setFloat('hype', 0.5 + 0.5 * Math.sin(now * 6)); this.solid.setArray4('flashes', fx.flashes); this.solid.setArray4('tones', fx.tones)
+    this.drawSigns(camera, seconds)
+    const { veiled } = this
+    veiled.close += (veiled.want - veiled.close) * (1 - Math.exp(-seconds / (veiled.want ? 0.22 : 0.16)))
+    if (this.fallen < 0 || this.inBox) veiled.want = 0
+    const on = veiled.close > 0.02
+    this.veil.setEnabled(on)
+    if (on) { this.veil.parent = camera; this.veilPaint.setFloat('close', veiled.close); this.veilPaint.setFloat('now', now); this.veilPaint.setVector4('tone', { x: veiled.tone[0], y: veiled.tone[1], z: veiled.tone[2], w: 1 } as never) }
+    const fighter = this.fighter, speed = fighter && !this.inBox ? Math.hypot(...fighter.velocity) : 0
+    this.vignette.update(camera, this.immersive && this.host.gentle() ? Math.min(1, speed / PACE.run) * 0.85 : 0, seconds)
+  }
+  private readonly own = Vector3.Zero()
+  private drawFighter(f: Fighter, k: number, eye: Vector3, seconds: number, top: Fighter | undefined) {
+    const { match, fx } = this, mine = f.id === this.me, build = match.build(f)
+    let figure = this.figures.get(f.id)
+    if (!figure) this.figures.set(f.id, figure = new Figure(this.scene, this.root, this.home, 'fighter-' + f.id))
+    const shown = f.alive && f.here
+    figure.show(shown && !(mine && !this.inBox))
+    if (!shown) return
+    const was = this.before.get(f.id), at = was ? lerp3(was.at, f.at, k) : f.at
+    // Buddies are nothing but balls with an eye. Your own are drawn small, or they would sit in front of whoever you shoot at.
+    const near = mine && !this.inBox ? 0.42 : 1
+    for (let i = 0; i < build.buds; i++) {
+      const b = budAt({ at, id: f.id }, i, build.buds, match.state.tick + k), flap = Math.sin(this.seconds * 30 + i), look = this.own.set(eye.x - this.home.x - b[0], eye.y - this.home.y - b[1], eye.z - this.home.z - b[2]).normalize(), skin = rgb(coatOf(f.coat).skin)
+      for (const side of [-1, 1]) fx.draw('goo', [b[0] + side * 0.17 * near * Math.cos(f.yaw), b[1] + (0.09 + flap * 0.05) * near, b[2] - side * 0.17 * near * Math.sin(f.yaw)], 0.09 * near, [0.85, 1, 1], 0.95)
+      fx.draw('ball', b, 0.16 * near, skin); fx.draw('ball', [b[0] + look.x * 0.12 * near, b[1] + 0.04 * near + look.y * 0.12 * near, b[2] + look.z * 0.12 * near], 0.075 * near, WHITE); fx.draw('ball', [b[0] + look.x * 0.17 * near, b[1] + 0.04 * near + look.y * 0.17 * near, b[2] + look.z * 0.17 * near], 0.03 * near, [0.1, 0.05, 0.15])
+      if (match.state.tick >= f.guardAt && build.guard) fx.draw('ring', b, 0.27 * near, CYAN, 0.8, null, false, 0, 0.5)
+    }
+    if (mine && !this.inBox) return
+    figure.grow(f.taken.length + f.weapon + f.coat, () => growBody(f.taken, f.coat, f.weapon))
+    const speed = Math.hypot(f.velocity[0], f.velocity[2]), ahead = f.velocity[0] * Math.sin(f.yaw) + f.velocity[2] * Math.cos(f.yaw)
+    figure.stride += seconds * Math.min(speed, 12) * 1.75 * (ahead < -1 ? -1 : 1) / Math.sqrt(build.scale); figure.yaw = was ? turnTo(was.yaw, f.yaw, k) : f.yaw
+    figure.hurt = Math.max(0, figure.hurt - seconds * 7); figure.squash += ((f.grounded ? 1 : 1 + Math.max(-0.12, Math.min(0.16, f.velocity[1] * 0.02))) - figure.squash) * Math.min(1, seconds * 14)
+    if (this.seconds >= figure.glimpse) { figure.glimpse = this.seconds + 0.12; const l = lightAt(this.arena, this.lamps, [at[0], at[1] + 1, at[2]], null); figure.light = [l[0] + 0.28, l[1] + 0.28, l[2] + 0.34] }
+    figure.root.position.set(at[0], at[1], at[2]); figure.root.rotation.y = figure.yaw; figure.root.scaling.setAll(build.scale)
+    const { tick } = match.state, burning = tick < f.burnUntil, safe = tick < f.safeUntil
+    figure.paint(this.seconds, eye, Math.min(1, speed / 7), f.pitch, f.id * 2, [figure.hurt, tick < f.chillUntil ? 1 : 0, burning ? 1 : 0, safe ? 1 : 0], rgb(coatOf(f.coat).trunks), fx)
+    if (burning && Math.random() < seconds * 26) fx.spray('flame', [at[0], at[1] + 0.4 + Math.random(), at[2]], 1, EMBER, 1, 0.2, 0.4, [0, 1, 0], { falls: -3 })
+    if (match.lit && this.mode === 'fight') { fx.draw('streak', [at[0], 8.7, at[2]], 1.15, GOLD, 0.5, [0, 0.02 - 8.7, 0]); fx.draw('ring', [at[0], at[1] + 0.05, at[2]], 1.15, GOLD, 0.8, [0, 1, 0], true, 0, 0.25) }
+    // A crown for whoever is ahead, so that everybody knows whom to blame.
+    if (f === top && f.score > 0 && this.mode === 'fight') { const y = at[1] + 2.15 * build.scale + 0.06 * Math.sin(this.seconds * 4); fx.draw('star', [at[0], y, at[2]], 0.2, GOLD, 1, null, false, this.seconds * 1.4) }
+    if (build.guard && !build.buds) return
+    if (build.plates && f.plates > 5) fx.draw('ring', [at[0], at[1] + 1, at[2]], 0.95 * build.scale, [0.7, 0.8, 1], 0.25 * f.plates / build.plates, null, false, 0, 0.92)
+  }
+  private drawTurrets(eye: Vector3) {
+    const { match, fx } = this
+    for (const t of match.state.turrets) {
+      let known = this.turrets.get(t.id)
+      const owner = match.fighter(t.owner)!
+      if (!known) {
+        // One that wilted is grown again for somebody else.
+        const spare = [...this.turrets].find(([id]) => !match.state.turrets.some(o => o.id === id))
+        if (spare) { this.turrets.delete(spare[0]); known = spare[1] } else known = { figure: new Figure(this.scene, this.root, this.home, 'turret-' + this.turrets.size), seen: 0 }
+        known.seen = this.seconds
+        this.turrets.set(t.id, known)
+        const l = lightAt(this.arena, this.lamps, [t.at[0], t.at[1] + 0.8, t.at[2]], null)
+        known.figure.light = [l[0] + 0.3, l[1] + 0.3, l[2] + 0.35]; known.figure.yaw = t.yaw
+      }
+      const { figure, seen } = known, up = Math.min(1, (this.seconds - seen) * 3)
+      figure.show(true); figure.grow('turret' + owner.coat, () => growTurret(owner.coat))
+      figure.yaw = turnTo(figure.yaw, t.yaw, 0.25)
+      figure.root.position.set(t.at[0], t.at[1], t.at[2]); figure.root.rotation.y = figure.yaw; figure.root.scaling.setAll(up * (1 + 0.25 * Math.sin(up * Math.PI)))
+      figure.paint(this.seconds, eye, 0.2, 0, t.id, [0, 0, 0, 0], rgb(coatOf(owner.coat).trunks), fx)
+      if (owner.id === this.me) fx.draw('mark', [t.at[0], t.at[1] + 0.03, t.at[2]], 0.7, LIME, 0.7, [0, 1, 0], true)
+    }
+    for (const [id, { figure }] of this.turrets) if (!match.state.turrets.some(t => t.id === id)) figure.show(false)
+  }
+  private drawShot(s: Shot, k: number) {
+    const { fx } = this, back = (1 - k) * DT, at: Vec3 = [s.at[0] - s.velocity[0] * back, s.at[1] - s.velocity[1] * back, s.at[2] - s.velocity[2] * back], speed = Math.hypot(...s.velocity) || 1, age = (this.match.state.tick - s.born) * DT
+    const rubber = s.bounceDamage > 0, tone = s.fire ? EMBER : rubber && s.kind !== 'rail' ? BALLS[s.id % BALLS.length]! : this.toneOf(s.owner, s.kind), size = Math.max(0.06, s.size * 0.62)
+    const long = Math.min(age * speed, s.kind === 'rail' ? 7 : 0.4 + speed * (s.fire ? 0.05 : 0.035)), tail: Vec3 = [-s.velocity[0] / speed * long, -s.velocity[1] / speed * long, -s.velocity[2] / speed * long], end: Vec3 = [at[0] + tail[0], at[1] + tail[1], at[2] + tail[2]]
+    if (long > 0.1) fx.draw('streak', end, size * (s.fire ? 1.25 : 0.95), tone, s.kind === 'rail' ? 1.4 : 0.85, [-tail[0], -tail[1], -tail[2]])
+    fx.draw('glow', at, size * (s.fire ? 5.5 : 3.6), tone, s.fire ? 0.8 : 0.45)
+    if (s.fire) { fx.draw('flame', at, size * 2.3, tone, 1, null, false, 0, 0.1, (s.id % 13) / 13); if (Math.random() < 0.5) fx.puff(at, [0.4, 0.3, 0.42], size * 0.7, 0.35, [0, 0.6, 0]) }
+    else if (s.kind === 'boomer') { const t = this.seconds * 22; for (const e of [-1, 0, 1]) fx.draw('goo', [at[0] + Math.cos(t) * e * 0.2, at[1], at[2] + Math.sin(t) * e * 0.2], 0.13, tone) }
+    else if (s.kind === 'needle' || s.kind === 'rail') fx.draw('goo', at, size * 0.8, WHITE)
+    else fx.draw(rubber ? 'ball' : 'goo', at, size * (rubber ? 1.25 : 1), tone, 1, null, false, this.seconds * 9 + s.id)
+  }
+  /** What lies about: mines, fires, jars and springs. */
+  private drawPlaces(now: number) {
+    const { fx, match: { state } } = this
+    for (const m of state.mines) {
+      const owner = this.match.fighter(m.owner)!, tone = rgb(coatOf(owner.coat).skin), armed = state.tick >= m.armsAt, blink = m.goesAt ? Math.sin(now * 60) > 0 : Math.sin(now * 6 + m.id) > 0.55, [x, y, z] = m.at
+      fx.draw('splat', [x, y + 0.02, z], 0.52, tone, 1, [0, 1, 0], true, m.id, 0, (m.id % 17) / 17)
+      fx.draw('ball', [x, y + 0.14, z], 0.19, [tone[0] * 0.7, tone[1] * 0.7, tone[2] * 0.7]); fx.draw('ball', [x, y + 0.3, z], 0.07, armed && blink ? RED : [0.3, 0.1, 0.15])
+      if (armed && blink) fx.draw('glow', [x, y + 0.32, z], 0.55, RED, 0.8)
+      // Whose it is should never be a question of colour alone: yours has a ring round it.
+      if (m.owner === this.me) fx.draw('mark', [x, y + 0.03, z], 0.62, LIME, 0.9, [0, 1, 0], true)
+    }
+    for (const p of state.puddles) {
+      const left = (p.until - state.tick) * DT, size = p.size * Math.min(1, left * 2)
+      fx.draw('glow', [p.at[0], p.at[1] + 0.05, p.at[2]], size * 1.7, EMBER, 0.8, [0, 1, 0], true)
+      for (let i = 0; i < 6; i++) { const t = i * 2.4 + p.id, r = size * (0.15 + 0.13 * i), lick = 0.5 + 0.5 * Math.sin(now * 9 + i * 1.7 + p.id); fx.draw('flame', [p.at[0] + Math.sin(t) * r, p.at[1] + 0.16 + lick * 0.12, p.at[2] + Math.cos(t) * r], 0.3 + lick * 0.13, EMBER, 1, null, false, 0, 0.15, (i * 0.17 + p.id * 0.31) % 1) }
+    }
+    this.arena.jars.forEach(([x, y, z], i) => {
+      if (state.tick < state.jars[i]!) return
+      const h = y + 0.62 + 0.07 * Math.sin(now * 2.4 + i)
+      fx.draw('glow', [x, h, z], 0.9, PINK, 0.6); fx.draw('ball', [x, h, z], 0.24, PINK); fx.draw('goo', [x, h + 0.27, z], 0.1, [1, 0.9, 0.7])
+    })
+    this.arena.springs.forEach(([x, y, z], i) => { for (let n = 0; n < 2; n++) { const t = (now * 0.9 + n / 2 + i * 0.3) % 1; fx.draw('ring', [x, y + 0.3 + t * 1.3, z], 0.62 * (1 - t * 0.4), CYAN, 0.7 * (1 - t), [0, 1, 0], true, 0, 0.55) } })
+  }
+  /** The arm that shoots, what it points at, and in a headset a line to it. */
+  private drawOwn(camera: Camera, eye: Vector3, seconds: number) {
+    const { fighter, fx, arm, home } = this, up = !!fighter?.alive && !this.inBox && this.mode === 'fight', hand = this.immersive ? this.hands.find(h => h.side === this.shooting) : undefined
+    this.kick = Math.max(0, this.kick - seconds * 9)
+    const show = this.immersive ? !!hand && (up || this.inBox) : up
+    arm.node.setEnabled(show); arm.figure.show(show)
+    if (show) {
+      const taken = fighter?.taken ?? [], weapon = fighter?.weapon ?? 'gel', coat = fighter?.coat ?? this.setup.coat
+      arm.figure.grow(taken.length + weapon + coat, () => growOwnArm(taken, coat, weapon))
+      if (hand) {
+        arm.node.parent = null
+        arm.node.position.copyFrom(hand.at).addInPlace(hand.point.scale(-0.02 - this.kick * 0.05))
+        arm.node.rotationQuaternion = Quaternion.FromLookDirectionLH(hand.point, Vector3.Up()); arm.node.scaling.setAll(0.8)
+      } else {
+        const sway = Math.min(1, Math.hypot(fighter!.velocity[0], fighter!.velocity[2]) / PACE.run)
+        arm.node.parent = camera; arm.node.rotationQuaternion = null
+        arm.node.position.set(0.27 + Math.sin(this.bob * 7) * 0.012 * sway, -0.235 - Math.abs(Math.cos(this.bob * 7)) * 0.014 * sway + this.kick * 0.012, 0.5 - this.kick * 0.07)
+        arm.node.rotation.set(-0.07 - this.kick * 0.16, -0.17, 0); arm.node.scaling.setAll(0.7)
+      }
+      if (this.seconds >= arm.figure.glimpse) { arm.figure.glimpse = this.seconds + 0.12; const l = lightAt(this.arena, this.lamps, [eye.x - home.x, Math.min(8.5, eye.y - home.y), eye.z - home.z], null); arm.figure.light = [l[0] + 0.4, l[1] + 0.4, l[2] + 0.45] }
+      const { tick } = this.match.state
+      arm.figure.paint(this.seconds, eye, 0, 0, 1, [0, fighter && tick < fighter.chillUntil ? 1 : 0, fighter && tick < fighter.burnUntil ? 1 : 0, fighter && tick < fighter.safeUntil && !this.inBox ? 1 : 0], rgb(coatOf(coat).trunks), fx)
+    }
+    if (!up && !(this.inBox && hand)) return
+    const from: Vec3 = hand ? [hand.at.x - home.x, hand.at.y - home.y, hand.at.z - home.z] : [eye.x - home.x, eye.y - home.y, eye.z - home.z], way: Vec3 = hand ? [hand.point.x, hand.point.y, hand.point.z] : wayOf(this.yaw, this.pitch)
+    const far = this.inBox ? this.pointFar(from, way) : this.arena.trace(from, way, 40).distance, off = hand ? far : Math.min(far, 7) * 0.96, at: Vec3 = [from[0] + way[0] * off, from[1] + way[1] * off, from[2] + way[2] * off], size = hand ? 0.05 + far * 0.012 : off * 0.017
+    if (hand) fx.draw('streak', at, 0.012, this.triggers[hand.side] ? LIME : WHITE, 0.55, [from[0] - at[0], from[1] - at[1], from[2] - at[2]])
+    const marked = this.seconds < this.marked.until
+    fx.draw('mark', at, size * (marked ? 1.7 : 1), marked ? this.marked.fell ? RED : GOLD : LIME, 1)
+    if (marked) fx.draw('star', at, size * (this.marked.fell ? 2 : 1.1), this.marked.fell ? RED : GOLD, 0.9, null, false, this.seconds * 9)
+  }
+  private pointFar(from: Vec3, way: Vec3) { const z = this.console.mesh.position.z; return way[2] > 0.05 ? Math.min(8, Math.max(0.3, (z - from[2]) / way[2])) : 3 }
+
+  /** The three who somebody could become, their cards, and the console. */
+  private drawBox(eye: Vector3) {
+    const { cards, console, fighter, spot } = this, choosing = this.mode === 'fight' && this.inBox && !!fighter?.offer.length, page = this.mode === 'result' ? 'result' : 'setup'
+    cards.mesh.setEnabled(choosing); this.quit.mesh.setEnabled(this.mode === 'fight' && this.inBox); console.mesh.setEnabled(this.inBox && this.mode !== 'fight')
+    this.choices.forEach((figure, i) => {
+      const id = choosing ? fighter!.offer[i] : undefined
+      figure.show(!!id)
+      if (!id || !fighter) return
+      const on = this.pointed === 'card-' + i, taken = [...fighter.taken, id], weapon = mutationOf(id).weapon ?? fighter.weapon
+      figure.grow(taken.join() + weapon, () => growBody(taken, fighter.coat, weapon))
+      figure.root.rotation.y = Math.PI + (on ? Math.sin(this.seconds * 3) * 0.5 : Math.sin(this.seconds * 1.1 + i) * 0.25); figure.root.scaling.setAll((1 + (this.match.build({ ...fighter, id: -10 - i, taken }).scale - 1) * 0.45) * (on ? 1.05 : 1) * 0.86)
+      figure.stride = this.seconds * 7; figure.paint(this.seconds, eye, on ? 0.7 : 0.12, 0, i, [0, 0, 0, 0], rgb(FAMILIES[mutationOf(id).family].color), this.fx)
+      const at: Vec3 = [(i - 1) * 1.57, BOX.floor + 1.4, spot[2] + 3.6]
+      this.fx.draw('glow', at, on ? 2.1 : 1.4, rgb(FAMILIES[mutationOf(id).family].color), on ? 0.8 : 0.4)
+    })
+    if (!this.inBox) return
+    // What a mouse, a key's owner or a hand points at.
+    const { home } = this, hand = this.immersive ? this.hands.find(h => h.side === this.shooting) : undefined
+    let from: Vec3 = [eye.x - home.x, eye.y - home.y, eye.z - home.z], way: Vec3
+    if (hand) { from = [hand.at.x - home.x, hand.at.y - home.y, hand.at.z - home.z]; way = [hand.point.x, hand.point.y, hand.point.z] }
+    else if (this.locked) way = wayOf(this.yaw, this.pitch)
+    else { const tall = Math.tan((this.scene.activeCamera?.fov ?? 0.8) / 2), wide = tall * this.scene.getEngine().getAspectRatio(this.scene.activeCamera!), f = wayOf(this.yaw, this.pitch), s = Math.sin(this.yaw), c = Math.cos(this.yaw), u: Vec3 = [-s * f[1], Math.cos(this.pitch), -c * f[1]], x = this.mouse.x * wide, y = this.mouse.y * tall; way = [f[0] + c * x + u[0] * y, f[1] + u[1] * y, f[2] - s * x + u[2] * y] }
+    let pointed: string | null = null
+    if (this.mode === 'fight') { const t = (cards.mesh.position.z - from[2]) / way[2], x = from[0] + way[0] * t, y = from[1] + way[1] * t; if (choosing && t > 0 && Math.abs(x) < cards.wide / 2 && y > BOX.floor + 0.62 && y < BOX.floor + 3.1) pointed = 'card-' + Math.min(2, Math.floor((x / cards.wide + 0.5) * 3)); else if (t > 0 && Math.abs(x) < 0.5 && y > BOX.floor + 0.15 && y < BOX.floor + 0.62) pointed = 'quit' }
+    else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height) }
+    // Pressed is what is pointed at now, not what was a moment ago or by the other hand.
+    if (this.pulling) { this.pulling = false; this.wants.press = pointed ?? '' }
+    if (pointed !== this.pointed) { this.pointed = pointed; if (pointed && hand) this.host.haptic(hand.side, 0.15) }
+    if (this.mode === 'fight') { this.quit.paint(String(pointed === 'quit'), c => paintQuit(c, pointed === 'quit')); if (choosing) cards.paint(fighter!.offer.join() + fighter!.taken.length + this.pointed, c => paintCards(c, fighter!.offer, fighter!.taken, this.pointed?.startsWith('card-') ? Number(this.pointed.slice(5)) : null, this.immersive ? 'POINT AND PULL' : 'PRESS #')) }
+    else if (page === 'setup') console.paint('setup' + JSON.stringify(this.setup) + this.pointed + this.immersive, c => paintSetup(c, this.setup, this.pointed, !this.immersive))
+    else { const { state } = this.match, rows = this.match.standings().map(f => ({ name: f.name, coat: f.coat, score: f.score, splats: f.splats, best: f.best, taken: f.taken, you: f.id === this.me })); console.paint('result' + state.seed + this.pointed + this.immersive, c => paintResult(c, state.winner === this.me, state.winner === null ? null : this.name(state.winner), rows, this.match.seconds, this.pointed, !this.immersive)) }
+  }
+  private readonly face = Vector3.Zero()
+  private drawSigns(camera: Camera, seconds: number) {
+    const { score, self, shout, fighter, match, immersive } = this, eye = camera.position, tall = Math.tan((camera.fov || 0.8) / 2), wide = tall * this.scene.getEngine().getAspectRatio(camera), on = this.mode === 'fight' && !!fighter
+    score.mesh.setEnabled(on && !(this.inBox && !!fighter.offer.length)); self.mesh.setEnabled(on && !this.inBox && fighter.alive)
+    if (on) {
+      this.feed = this.feed.filter(n => n.until > this.seconds)
+      const build = match.build(fighter), { tick } = match.state, ready = (at: number, every: number) => Math.round(Math.max(0, Math.min(1, 1 - (at - tick) / (every * HZ))) * 12) / 12, all = match.standings(), leader = all.find(f => f !== fighter) ?? null
+      const status = { health: Math.ceil(fighter.health), most: build.health, plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), mines: build.mines ? ready(fighter.mineAt, 1.5) : null, turret: build.turrets ? ready(fighter.turretAt, 7) : null, guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
+        round: match.state.round, left: match.state.fighters.filter(f => f.alive).length, watching: this.watching ? this.name(this.watched) : null, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }
+      const key = JSON.stringify(status)
+      if (key !== this.hudKey && this.seconds >= this.hudAt) { this.hudKey = key; this.hudAt = this.seconds + 0.08; score.paint(key, c => paintHud(c, status)) }
+      if (immersive) {
+        // Over the hand that does not shoot, always turned to its owner.
+        const hand = this.hands.find(h => h.side !== this.shooting) ?? this.hands[0]
+        for (const [b, up] of [[self, 0.16], [score, 0.235]] as const) { b.mesh.parent = null; b.mesh.scaling.setAll(0.55); if (hand) { b.mesh.position.set(hand.at.x, hand.at.y + up, hand.at.z); this.toward(b.mesh, eye) } }
+      } else {
+        const size = Math.min(1, wide * 1.5)
+        score.mesh.parent = self.mesh.parent = camera; score.mesh.rotationQuaternion = self.mesh.rotationQuaternion = null; score.mesh.rotation.setAll(0); self.mesh.rotation.setAll(0); score.mesh.scaling.setAll(size); self.mesh.scaling.setAll(size)
+        score.mesh.position.set(0, tall - 0.085 * size, 1); self.mesh.position.set(-wide + 0.325 * size, -tall + 0.075 * size, 1)
+      }
+    }
+    if (this.seconds >= this.shoutUntil) {
+      const next = this.shouts.shift()
+      if (next) { this.shoutUntil = this.seconds + next.seconds; this.shoutAt = null; shout.paint(next.text + next.line + this.seconds, c => paintShout(c, next.text, next.line, next.color)) }
+    }
+    const loud = this.seconds < this.shoutUntil
+    shout.mesh.setEnabled(loud)
+    if (!loud) return
+    if (immersive) {
+      const l = Math.hypot(this.gaze.x, this.gaze.z) || 1, want: Vec3 = [eye.x + this.gaze.x / l * 2.3, eye.y + 0.42, eye.z + this.gaze.z / l * 2.3], k = this.shoutAt ? 1 - Math.exp(-seconds * 5) : 1
+      this.shoutAt = lerp3(this.shoutAt ?? want, want, k)
+      shout.mesh.parent = null; shout.mesh.scaling.setAll(1.7); shout.mesh.position.set(...this.shoutAt); this.toward(shout.mesh, eye)
+    } else { shout.mesh.parent = camera; shout.mesh.rotationQuaternion = null; shout.mesh.rotation.setAll(0); shout.mesh.scaling.setAll(Math.min(1, wide * 1.8)); shout.mesh.position.set(0, tall * (this.inBox ? 0.8 : 0.42), 1) }
+  }
+  private toward(mesh: Mesh, eye: Vector3) { mesh.position.subtractToRef(eye, this.face); mesh.rotationQuaternion = null; mesh.rotation.set(-Math.atan2(this.face.y, Math.hypot(this.face.x, this.face.z)), Math.atan2(this.face.x, this.face.z), 0) }
+
+  /** Says where things stand on the page, for support and the smoke test. */
+  private tell(now = false) {
+    if (!now && this.seconds - this.toldAt < 0.12) return
+    this.toldAt = this.seconds
+    const f = this.fighter, { state } = this.match
+    const told = this.inside ? JSON.stringify({ mode: this.mode, box: this.inBox, phase: state.phase, target: state.target, fighters: state.fighters.length, round: state.round, left: state.fighters.filter(o => o.alive).length, watching: this.watching, score: f?.score ?? null, falls: f?.falls ?? null, hits: this.hits, health: f ? Math.ceil(f.health) : null, taken: f?.taken ?? [], offer: f?.offer ?? [], at: f ? f.at.map(v => Math.round(v * 10) / 10) : null, pointed: this.pointed, paused: this.paused, setup: this.setup }) : ''
+    if (told !== this.told) { this.told = told; if (told) this.canvas.dataset.wizbattle = told; else delete this.canvas.dataset.wizbattle }
+  }
+  dispose() {
+    for (const undo of this.undo) undo()
+    for (const f of [...this.figures.values(), ...this.choices, this.arm.figure, ...[...this.turrets.values()].map(t => t.figure)]) f.dispose()
+    for (const b of [this.cards, this.quit, this.console, this.score, this.shout]) b.dispose()
+    for (const m of this.still) m.dispose()
+    this.fx?.dispose(); this.veil.dispose(false, true); this.vignette.dispose(); this.audio.dispose(); this.arm.node.dispose(); this.root.dispose()
+  }
+}
+
+/** A canvas that hangs in the air, or in front of the eyes. */
+class Board {
+  readonly mesh: Mesh
+  readonly tall: number
+  key = ''
+  private readonly texture: DynamicTexture
+  private readonly material: ShaderMaterial
+  constructor(private readonly scene: Scene, private readonly name: string, size: { width: number; height: number }, readonly wide: number, private readonly front: boolean, half: 0 | 1 | null = null, shared?: Board) {
+    this.texture = shared?.texture ?? new DynamicTexture('wiz-' + name, size, scene, true)
+    this.texture.hasAlpha = true; this.texture.anisotropicFilteringLevel = 4
+    // The hud's two strips are the two halves of one sheet.
+    const part = half ?? (name === 'hud' ? 0 : null)
+    this.tall = wide * size.height / size.width * (part === null ? 1 : 0.5)
+    this.mesh = MeshBuilder.CreatePlane('wiz-' + name, { width: wide, height: this.tall }, scene)
+    if (part !== null) { const [low, high] = part === 0 ? [0.5, 1] : [0, 0.5]; this.mesh.setVerticesData('uv', [0, low, 1, low, 1, high, 0, high]) }
+    this.material = shared?.material ?? paperMaterial(scene, name)
+    this.material.setTexture('picture', this.texture)
+    if (front) { this.mesh.renderingGroupId = 2; this.mesh.alwaysSelectAsActiveMesh = true }
+    else this.mesh.alphaIndex = 5
+    this.mesh.material = this.material; this.mesh.isPickable = false
+  }
+  other() { return new Board(this.scene, this.name + '-low', { width: HUD.width, height: HUD.height }, this.wide, this.front, 1, this) }
+  paint(key: string, paint: (c: CanvasRenderingContext2D) => void) {
+    if (key === this.key) return
+    this.key = key
+    paint(this.texture.getContext() as CanvasRenderingContext2D)
+    this.texture.update(true)
+  }
+  dispose() { this.mesh.dispose(); this.material.dispose(); this.texture.dispose() }
+}

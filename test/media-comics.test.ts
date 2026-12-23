@@ -63,10 +63,11 @@ async function shelf(t: { after(work: () => Promise<void>): void }, files: Recor
   await mkdir(index); await mkdir(root)
   for (const [name, data] of Object.entries(files)) { await mkdir(dirname(join(root, name)), { recursive: true }); await writeFile(join(root, name), data) }
   const readers = new Set(['silas'])
+  let asked = 0
   const catalog = await PrivateMediaCatalog.create({ idKey: Buffer.alloc(32, 5), indexDir: index, comicArchiver: archiver,
-    identity: { async identify(bearer: string) { return readers.has(bearer) ? { id: 1, admin: false } : bearer ? { id: 2, admin: false } : null }, async authorize() { return false } },
+    identity: { async identify(bearer: string) { asked++; return readers.has(bearer) ? { id: 1, admin: false } : bearer ? { id: 2, admin: false } : null }, async authorize() { return false } },
     roots: [{ id: 'comics', label: 'Comics', root, enabled: true, allowedUserIds: [1], classification: 'reviewed-general', kinds: ['document'] }] })
-  return { catalog, index, readers }
+  return { catalog, index, readers, checks: () => asked }
 }
 const tiles = async (catalog: PrivateMediaCatalog, query?: string) => (await catalog.gallery('silas', 'comics', { show: ['comic'], query })).tiles
 
@@ -103,6 +104,26 @@ test('a page is drawn larger than a photo, so its lettering can be read', async 
   await previews.get(catalog, 'silas', 'comics', pages[0]!, 'preview')
   await previews.get(catalog, 'silas', 'comics', await catalog.pictureOf('silas', 'comics', item.item.id), 'card')
   assert.deepEqual(asked, ['page', 'card'])
+})
+
+test('a whole page takes one check of the reader before and one after, however big it is, and no grant', async t => {
+  const big = { name: 'page 1.jpg', data: jpeg('page 1', 9 * 1024 ** 2) }
+  const { catalog, index, readers, checks } = await shelf(t, { 'Kind Tales 001.cbz': zip([big, page(2)]) })
+  const found = (await tiles(catalog))[0]!
+  assert.ok(found.type === 'item')
+  const { pages } = await catalog.comicPages('silas', 'comics', found.item.id)
+  let converted = 0
+  const previews = await PhotoPreviewCache.create(index, async source => { converted++; return jpeg('small ' + source.length) })
+  const read = (bearer = 'silas', id = pages[0]!) => catalog.comicSheet(bearer, 'comics', id, (version, bytes) => previews.sheet(version, bytes))
+  const before = checks()
+  const [first, again] = await Promise.all([read(), read()])
+  assert.equal(checks() - before, 4)
+  assert.ok(first.equals(jpeg('small ' + big.data.length)) && again.equals(first))
+  await read()
+  assert.equal(converted, 1, 'made once, then kept')
+  await assert.rejects(read('kid')); await assert.rejects(read('silas', found.item.id)); await assert.rejects(read('silas', 'f'.repeat(64)))
+  // Access withdrawn while the page is being read: nothing is handed over.
+  await assert.rejects(catalog.comicSheet('silas', 'comics', pages[1]!, async (_version, bytes) => { readers.clear(); return bytes() }), MediaAccessError)
 })
 
 test('a CBR shows its first picture without being unpacked, is unpacked once when opened, and a broken one is not retried', async t => {

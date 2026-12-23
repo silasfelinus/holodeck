@@ -9,6 +9,7 @@
 // To add a place: one entry in PLACES, on a shop front of the city's own plan
 // that nobody has yet, and a topper in `townFronts.ts` if it should have one.
 import type { Vec3 } from './plan.ts'
+import { LAB_RIFT, LAB_SPOT } from '../wasteland/rift.ts'
 
 export type Avenue = 'north' | 'east' | 'south' | 'west'
 /** What each arm of the crossing is known for. */
@@ -16,19 +17,21 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
   north: { name: 'Splice Avenue', line: 'Arcades, claws and home', color: '#ff5fa2' },
   east: { name: 'Fuse Street', line: 'Films, music and other loud noises', color: '#ffd23f' },
   south: { name: 'The Long Drain', line: 'Boards, water and what lives under it', color: '#5fe0e6' },
-  west: { name: 'Slag Causeway', line: 'Zuzu\'s country, and the night shift', color: '#ff9a3b' },
+  west: { name: 'Slag Causeway', line: 'Cards, cellars and the night shift', color: '#ff9a3b' },
 }
 
 /**
  * What is behind a door. `game`: the real Kind Robots game, played on the screen
  * at its front. `room`: a room of the Holodeck, walked into. `lift`: the way up to
- * the terrace where the board game is laid. `manhole` and `house` are ways in of their own.
+ * the terrace where the board game is laid. `manhole` and `house` are ways in of their own,
+ * and so is `rift`: the accident in the laboratory, with Zuzu's wasteland and all of his games
+ * on its far side (packages/wasteland).
  * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`).
  */
 export type Door =
   | { kind: 'game'; game: string }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' }
-  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'edge' }
+  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' } | { kind: 'rift' } | { kind: 'edge' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
   /** The middle of the wall it stands against at street level, and which way that wall faces (0 north, a quarter turn east). */
@@ -51,7 +54,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'hopeful-hues', name: 'Hopeful Hues', line: 'Superkate\'s rainbow, three at a time', avenue: 'north', color: '#ffb04a', door: { kind: 'game', game: 'hopeful-hues' }, at: [-12.1, 53.6], yaw: E, width: 8.4, art: channel('hopeful-hues'), title: title('hopeful-hues') },
   { id: 'bhop-ring', name: 'Bhop Ring', line: 'Hop to the middle of the ring', avenue: 'north', color: '#5c8dff', door: { kind: 'game', game: 'bhop-ring' }, at: [12.1, 65.5], yaw: W, width: 7.7, art: 'bhop-ring/title' },
   { id: 'bespoke-abode', name: 'Bespoke Abode', line: 'Rooms made to measure', avenue: 'north', color: '#7dbfa8', door: { kind: 'game', game: 'bespoke-abode' }, at: [-12.1, 64.4], yaw: E, width: 8.4, art: channel('bespoke-abode'), title: title('bespoke-abode') },
-  { id: 'cube-world', name: 'Cube World', line: 'Target practice, walk in', avenue: 'north', color: '#ff7a59', door: { kind: 'room', room: 'cube-world' }, at: [12.9, 89], yaw: W, width: 8.4 },
+  { id: 'cube-world', name: 'Cube World', line: 'WizBattle, walk in', avenue: 'north', color: '#ff7a59', door: { kind: 'room', room: 'cube-world' }, at: [12.9, 89], yaw: W, width: 8.4 },
   { id: 'hybridizer', name: 'Hybridizer', line: 'Any two things, together at last', avenue: 'north', color: '#8dff4a', door: { kind: 'game', game: 'hybridizer' }, at: [-12.1, 88.4], yaw: E, width: 7.5, art: 'images/channels/projects/hybridizer', title: 'title-art/projects-hybridizer' },
 
   // East, along the picture palace.
@@ -62,6 +65,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'media-room', name: 'Media Room', line: 'Films, photos, music and 3D', avenue: 'east', color: '#46bfbd', door: { kind: 'room', room: 'media-room' }, at: [59, -12.5], yaw: N, width: 8.4 },
   { id: 'infinite-gallery', name: 'Infinite Gallery', line: 'Screens all around, step in', avenue: 'east', color: '#ffdca3', door: { kind: 'room', room: 'infinite-gallery' }, at: [65.5, 12.1], yaw: S, width: 7.8 },
   { id: 'sliding-tile-gallery', name: 'Sliding Tile Gallery', line: 'Postcards that will not sit still', avenue: 'east', color: '#6fc3ff', door: { kind: 'game', game: 'sliding-tile-gallery' }, at: [87.8, 12.1], yaw: S, width: 6.4, art: channel('sliding-tile-gallery'), title: title('sliding-tile-gallery') },
+  { id: 'zuzu-wasteland', name: 'Zuzu\'s Wasteland', line: 'There has been an accident at the lab', avenue: 'east', color: '#ff7a2b', door: { kind: 'rift' }, at: [LAB_RIFT.at[0], LAB_RIFT.at[2]], yaw: W, width: 3.4, art: 'zuzu-showdown-art/hall-card' },
 
   // South, down to the water.
   { id: 'slime-city', name: 'Slime City', line: 'Down the manhole. Mind the drip', avenue: 'south', color: '#d5ff22', door: { kind: 'manhole' }, at: [17.6, -58.4], yaw: W, width: 2.6, art: 'images/slime-city/slime-city-01-radioactive-gutter-desktop', title: 'slime-city/title/slime-city-title' },
@@ -75,17 +79,11 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'wood', name: 'Overflow Wood', line: 'Where the drain comes out, things grow', avenue: 'south', color: '#4fe0b0', door: { kind: 'edge' }, at: [-42, -111], yaw: N, width: 7 },
 
   // West, where the lamps get further apart.
-  { id: 'zuzu-showdown', name: 'Zuzu Showdown', line: 'Nine fighters, one koala', avenue: 'west', color: '#ff9a3b', door: { kind: 'game', game: 'zuzu-showdown' }, at: [-17.5, 11.9], yaw: S, width: 8.4, art: 'zuzu-showdown-art/hall-card', title: title('zuzu-showdown') },
   { id: 'tarot', name: 'Kind Tarot', line: 'The cards already know you came', avenue: 'west', color: '#9b6bff', door: { kind: 'game', game: 'tarot' }, at: [-17.5, -11.9], yaw: N, width: 8.4, art: 'images/channels/projects/tarot', title: 'title-art/projects-tarot' },
-  { id: 'zuzu-ghost-trail', name: 'Zuzu Ghost Trail', line: 'A lantern and a haunted path', avenue: 'west', color: '#ffd9a0', door: { kind: 'game', game: 'zuzu-ghost-trail' }, at: [-28.5, 11.9], yaw: S, width: 8.4, art: 'images/arcade/games/zuzu-ghost-trail-title', title: title('zuzu-ghost-trail') },
   { id: 'crystal-street', name: 'Crystal Street', line: 'Halloween week, 1986', avenue: 'west', color: '#8fb0ff', door: { kind: 'game', game: 'crystal-street' }, at: [-28.5, -11.9], yaw: N, width: 8.4, art: 'crystal-street/link-preview', title: title('crystal-street') },
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },
-  { id: 'zuzu-pinball', name: 'Zuzu Pinball', line: 'The Last Bell, on a full tilt', avenue: 'west', color: '#e8b858', door: { kind: 'game', game: 'zuzu-pinball' }, at: [-52.8, 12.1], yaw: S, width: 8.3, art: 'zuzu-pinball/last-bell-cover', title: title('zuzu-pinball') },
   { id: 'deepheart', name: 'Deepheart', line: 'Down the stairs, deck in hand', avenue: 'west', color: '#ff6a2b', door: { kind: 'game', game: 'deepheart' }, at: [-59, -11.3], yaw: N, width: 6.9, title: 'deepheart/title/deepheart-title' },
-  { id: 'zuzu-shifting-lands', name: 'Zuzu Shifting Lands', line: 'Five lands that will not hold still', avenue: 'west', color: '#c98a4a', door: { kind: 'game', game: 'zuzu-shifting-lands' }, at: [-64.9, 12.1], yaw: S, width: 8.4, art: channel('zuzu-shifting-lands'), title: title('zuzu-shifting-lands') },
   { id: 'memory-dungeon', name: 'Memory Dungeon', line: 'You have seen this card before', avenue: 'west', color: '#b8a2ff', door: { kind: 'game', game: 'memory-dungeon' }, at: [-66.7, -11.3], yaw: N, width: 6.9, art: channel('experiments'), title: title('experiments') },
-  { id: 'emperor-of-dust', name: 'Emperor of Dust', line: 'Fifty days, one fortress', avenue: 'west', color: '#ffb052', door: { kind: 'game', game: 'emperor-of-dust' }, at: [-87.8, -12.1], yaw: N, width: 6.4, art: channel('emperor-of-dust'), title: title('emperor-of-dust') },
-  { id: 'zuzu-gamebook', name: 'Zuzu Gamebook', line: 'The bell that never rang', avenue: 'west', color: '#f0a060', door: { kind: 'game', game: 'zuzu-gamebook' }, at: [-94, 14.9], yaw: S, width: 8.4, art: 'zuzu-gamebook/scenes/waterhole', title: title('zuzu-gamebook') },
 ]
 export const placeOf = (id: string) => PLACES.find(place => place.id === id)
 
@@ -98,6 +96,7 @@ export function spotOf(place: TownPlace): Spot {
   // A step short of the manhole, in the mouth of its alley.
   if (door.kind === 'manhole') return { feet: [x - 4.4, 0, z], look: [x, 0.4, z] }
   if (door.kind === 'lift') return { feet: [x, 0, z + 3], look: [x, 1.7, z] }
+  if (door.kind === 'rift') return LAB_SPOT
   const off = PORCH.deep + (door.kind === 'house' ? 4.5 : PORCH.stand)
   return { feet: [x + Math.sin(yaw) * off, 0, z + Math.cos(yaw) * off], look: [x, 1.7, z] }
 }
