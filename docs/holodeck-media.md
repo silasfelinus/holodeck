@@ -427,7 +427,8 @@ For media reads, Kind Robots' answer to who someone is serves for five seconds
 most that much later. A page or a tile used to ask several times over, and the
 city's billboards some twenty times a second, which held up everything else.
 Only a yes is kept. Room commands, the desktop and accounts still ask each time.
-The billboards also ask for no new pictures while someone reads or watches, and
+The billboards also ask for no new pictures while someone reads a comic in the
+city, and
 a playing film, song or comic is renewed two minutes early and asked about again
 when there is no answer, so one missed check no longer ends it.
 

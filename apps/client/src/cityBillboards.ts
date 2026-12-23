@@ -34,7 +34,7 @@ export class CityBillboards {
   onChange: () => void = () => {}
   /** Whether the folder list is open in place of the settings. */
   browsing = false
-  /** Someone is reading or watching: what hangs stays, and no new picture is asked for meanwhile. */
+  /** Someone is reading a comic here: what hangs stays, and no new picture is asked for meanwhile. */
   resting = false
   private readonly node: TransformNode
   private readonly boards: Board[]

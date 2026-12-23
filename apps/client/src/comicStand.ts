@@ -94,6 +94,8 @@ export class ComicStand {
   }
 
   get open() { return this.page.isEnabled() }
+  /** Whether someone here still has the comic in front of them, rather than having walked off from it. */
+  readFrom(head: { x: number; z: number } | undefined) { return this.open && !!head && !!this.at && Math.hypot(head.x - this.at.x, head.z - this.at.z) <= COMIC.leftBehind }
 
   update(view: ComicView | undefined, eyes: () => Eyes | undefined) {
     this.view = view

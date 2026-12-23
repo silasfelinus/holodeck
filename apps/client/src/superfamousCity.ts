@@ -1619,7 +1619,7 @@ export class SuperfamousCity {
   get counted() { return { meshes: this.still.length, triangles: this.still.reduce((n, m) => n + m.getTotalIndices() / 3, 0) } }
   /** Another account, or something else may be shown: the art comes down and is asked for again. */
   artChanged() { this.art?.forget() }
-  /** While someone reads or watches, the billboards leave the media server and the headset to that. */
+  /** While someone reads a comic here, the billboards leave the media server and the headset to that. */
   artRests(resting: boolean) { if (this.art) this.art.resting = resting }
   artRechecked() { this.art?.recheck() }
   dispose() { this.art?.dispose(); this.rift?.dispose(); this.town.dispose(); this.acts.dispose(); this.deck.dispose(); this.rush.dispose(); this.audio.dispose(); this.vignette.dispose(); for (const texture of this.textures) texture.dispose(); this.root.dispose(false, true); this.toast.dispose() }
