@@ -81,10 +81,12 @@ teleports you between rooms, and nothing closes the page or the VR session.
     on the flat page fires a cancelable `holodeck:enter-room` window event and,
     unhandled, opens the Join a room drawer.
   - Cube World has no membrane either: walk into its studio.
-  - Arcade Hall, Space Couch, Tarot Room and Kind Robots World are
-    not built: the doorway says so. On the flat page the status line also links
-    the existing flat authoring preview (`?preview=arcade`, `space-couch`,
-    `tarot`) in a new tab.
+  - Space Couch steps into its living room (`docs/space-couch.md`). The room
+    stands in a place of its own, 400 m north, because its ceiling opens onto a
+    sky; going through keeps heading and stride, like any doorway.
+  - Arcade Hall, Tarot Room and Kind Robots World are not built: the doorway
+    says so. On the flat page the status line also links the existing flat
+    authoring preview (`?preview=arcade`, `tarot`) in a new tab.
 - **A doorway never closes the page or ends the VR session** (owner direction
   2026-12-19). A room that is not here yet shows a notice in its doorway for a
   few seconds (`data-hub-notice` on the canvas) and the visitor stays in the hub.
