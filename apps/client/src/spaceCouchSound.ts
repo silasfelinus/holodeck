@@ -74,6 +74,24 @@ export class SpaceCouchSound {
     o.connect(g).connect(this.out); o.start(at); o.stop(at + 2.4)
     this.notes([0, 0, 0, 0, 0, 0, 0, 523.3, 659.3, 784, 1046.5], 0.22, 1.8, 0.11)
   }
+  /** One armrest going off. */
+  blaster() {
+    const c = this.context
+    if (!c || !this.out) return
+    const o = c.createOscillator(), g = c.createGain(), at = c.currentTime
+    o.type = 'square'; o.frequency.setValueAtTime(1150 + 120 * Math.random(), at); o.frequency.exponentialRampToValueAtTime(170, at + 0.13)
+    g.gain.setValueAtTime(0.055, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.14)
+    o.connect(g).connect(this.out); o.start(at); o.stop(at + 0.15)
+  }
+  /** Something folding, or the bubble taking one. */
+  boom(level: number) {
+    const c = this.context
+    if (!c || !this.out || !this.noise) return
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), at = c.currentTime
+    s.buffer = this.noise; f.type = 'lowpass'; f.frequency.setValueAtTime(1300, at); f.frequency.exponentialRampToValueAtTime(90, at + 0.5)
+    g.gain.setValueAtTime(0.7 * level, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.65)
+    s.connect(f).connect(g).connect(this.out); s.start(at, Math.random()); s.stop(at + 0.7)
+  }
   meet() { this.notes([659.3, 880], 0.14, 0.8, 0.13) }
   hoop() { this.notes([880, 1318.5], 0.07, 0.4, 0.13) }
   /** For Mox-9. */

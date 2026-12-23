@@ -19,10 +19,15 @@ export const IONE = {
   at: [-89, 0, -11] as Vec3, yaw: 0.295, head: [0, 13, 0] as Vec3, look: -0.9, bar: 24, casino: 14.5,
   bodies: [{ at: [-89, 13, -11] as Vec3, radius: 10.6 }, { at: [-66, -8, -18] as Vec3, radius: 5.5 }, { at: [-75, 1.5, -15.3] as Vec3, radius: 5.6 }, { at: [-88, -14, -11] as Vec3, radius: 14 }],
 }
-export type Place = { id: 'serendipity' | 'camp'; name: string; at: Vec3; reach: number; /** Where a couch looks best from: the autopilot stops here, facing the place. */ berth: Vec3 }
+export type PlaceId = 'serendipity' | 'camp' | 'oasis' | 'zoo' | 'velvet'
+export type Place = { id: PlaceId; name: string; at: Vec3; reach: number; /** Where a couch looks best from: the autopilot stops here, facing the place. */ berth: Vec3 }
 export const PLACES: readonly Place[] = [
   { id: 'serendipity', name: 'Serendipity', at: [-66, 2.5, -18], reach: 12.5, berth: [-59.4, 2, -25.4] },
-  { id: 'camp', name: 'The camp', at: beside('pluto', [15, -4, 13]), reach: 15.5, berth: beside('pluto', [18.4, -5, 24.4]) },
+  { id: 'camp', name: 'the camp', at: beside('pluto', [15, -4, 13]), reach: 15.5, berth: beside('pluto', [18.4, -5, 24.4]) },
+  // Three more ports, each in the open between two orbits. `at` is over the middle of the place.
+  { id: 'oasis', name: 'the Mirage', at: [62, 6, 44], reach: 16, berth: [54.5, 5.5, 33.5] },
+  { id: 'zoo', name: 'the Zoo', at: [-58, -3, 62], reach: 16, berth: [-47, -3.5, 54.5] },
+  { id: 'velvet', name: 'the Velvet Nebula', at: [150, 5, -72], reach: 16, berth: [137, 4.5, -72] },
 ]
 export const place = (id: string) => PLACES.find(p => p.id === id)
 /** Where to stop for something at `at`. */

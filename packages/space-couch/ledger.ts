@@ -16,13 +16,15 @@ export type Side = 'pirates' | 'bastards' | 'refugees'
 
 export type Cost = { credits: number } & Partial<Cargo>
 export type Upgrade = { id: UpgradeId; name: string; levels: readonly { cost: Cost; does: string }[] }
-export type UpgradeId = 'autopilot' | 'springs' | 'remote' | 'cling' | 'ottoman' | 'wrap' | 'cushion' | 'screen' | 'disco'
+export type UpgradeId = 'autopilot' | 'springs' | 'remote' | 'cling' | 'ottoman' | 'wrap' | 'cushion' | 'screen' | 'disco' | 'blasters' | 'bubble'
 export const UPGRADES: readonly Upgrade[] = [
   { id: 'autopilot', name: 'Autopilot', levels: [{ cost: { credits: 40 }, does: 'NEXT STOP flies you there by itself.' }] },
   { id: 'springs', name: 'Faster springs', levels: [{ cost: { credits: 60, springsteel: 2 }, does: 'A third faster.' }, { cost: { credits: 120, springsteel: 5 }, does: 'Two thirds faster.' }, { cost: { credits: 240, springsteel: 8, lumenite: 2 }, does: 'Twice as fast. Hold your drink.' }] },
   { id: 'remote', name: 'Longer remote', levels: [{ cost: { credits: 50, lumenite: 1 }, does: 'Minerals show on the armrest map.' }, { cost: { credits: 140, lumenite: 3 }, does: 'So do shy creatures.' }] },
   { id: 'cling', name: 'Static cling', levels: [{ cost: { credits: 45, velvetite: 1 }, does: 'Mines twice as fast, from further off.' }, { cost: { credits: 130, velvetite: 4 }, does: 'And one more of everything.' }] },
-  { id: 'ottoman', name: 'Cargo ottoman', levels: [{ cost: { credits: 50, velvetite: 2 }, does: 'Room for 16.' }, { cost: { credits: 140, velvetite: 5, springsteel: 3 }, does: 'Room for 30.' }] },
+  { id: 'ottoman', name: 'Cargo ottoman', levels: [{ cost: { credits: 50, velvetite: 2 }, does: 'Room for 16.' }, { cost: { credits: 140, velvetite: 5, springsteel: 3 }, does: 'Room for 30.' }, { cost: { credits: 300, velvetite: 8, springsteel: 8 }, does: 'Room for 60. It is mostly ottoman now.' }] },
+  { id: 'blasters', name: 'Armrest blasters', levels: [{ cost: { credits: 80, springsteel: 4 }, does: 'Half as fast again, one on each arm.' }, { cost: { credits: 190, springsteel: 6, lumenite: 2 }, does: 'And twice as rude.' }] },
+  { id: 'bubble', name: 'Thicker bubble', levels: [{ cost: { credits: 70, velvetite: 2 }, does: 'Takes three more hits.' }, { cost: { credits: 160, velvetite: 4, lumenite: 2 }, does: 'And three more.' }] },
   { id: 'wrap', name: 'Bubble wrap', levels: [{ cost: { credits: 110, lumenite: 2 }, does: 'Pirates bounce off. It is very satisfying.' }] },
   { id: 'cushion', name: 'The other cushion', levels: [{ cost: { credits: 90, velvetite: 3 }, does: 'Inspectors never look under it.' }] },
   { id: 'screen', name: 'Better TV', levels: [{ cost: { credits: 100, lumenite: 2 }, does: 'A screen half as big again, back home.' }, { cost: { credits: 260, lumenite: 4, lint: 1 }, does: 'And one on an arm, so you can play out here.' }] },
@@ -41,11 +43,13 @@ export type Ledger = {
   quests: { done: readonly string[]; active: string | null; count: number }
   /** Things done that somebody remembers. */
   flags: readonly string[]
+  /** The bounty board: which one is up, what was taken from it and how far that has got, and how many are done. */
+  bounty: { board: number; taken: number | null; stage: number; crates: number; done: number }
 }
 const NONE: Cargo = { springsteel: 0, velvetite: 0, lumenite: 0, lint: 0 }
 export const NEW_LEDGER: Ledger = {
-  credits: 25, cargo: NONE, levels: { autopilot: 0, springs: 0, remote: 0, cling: 0, ottoman: 0, wrap: 0, cushion: 0, screen: 0, disco: 0 },
-  standing: { pirates: 0, bastards: 0, refugees: 0 }, scans: [], quests: { done: [], active: null, count: 0 }, flags: [],
+  credits: 25, cargo: NONE, levels: { autopilot: 0, springs: 0, remote: 0, cling: 0, ottoman: 0, wrap: 0, cushion: 0, screen: 0, disco: 0, blasters: 0, bubble: 0 },
+  standing: { pirates: 0, bastards: 0, refugees: 0 }, scans: [], quests: { done: [], active: null, count: 0 }, flags: [], bounty: { board: 0, taken: null, stage: 0, crates: 0, done: 0 },
 }
 
 /** Whatever was stored, made safe: an old, odd or edited note never stops anyone playing. */
@@ -55,7 +59,7 @@ export function readLedger(stored: string | null | undefined): Ledger {
   const part = (key: string) => (raw[key] && typeof raw[key] === 'object' ? raw[key] : {}) as Record<string, unknown>
   const whole = (value: unknown, low: number, high: number, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? clamp(Math.round(value), low, high) : fallback
   const words = (value: unknown) => Array.isArray(value) ? [...new Set(value.filter((x): x is string => typeof x === 'string' && x.length < 40))].slice(0, 200) : []
-  const cargo = part('cargo'), levels = part('levels'), standing = part('standing'), quests = part('quests')
+  const cargo = part('cargo'), levels = part('levels'), standing = part('standing'), quests = part('quests'), bounty = part('bounty')
   return {
     credits: whole(raw.credits, 0, 1e6, NEW_LEDGER.credits),
     cargo: Object.fromEntries(MINERAL_IDS.map(id => [id, whole(cargo[id], 0, 99, 0)])) as Cargo,
@@ -63,13 +67,17 @@ export function readLedger(stored: string | null | undefined): Ledger {
     standing: { pirates: whole(standing.pirates, -5, 5, 0), bastards: whole(standing.bastards, -5, 5, 0), refugees: whole(standing.refugees, -5, 5, 0) },
     scans: words(raw.scans), flags: words(raw.flags),
     quests: { done: words(quests.done), active: typeof quests.active === 'string' ? quests.active : null, count: whole(quests.count, 0, 99, 0) },
+    bounty: { board: whole(bounty.board, 0, 1e6, 0), taken: typeof bounty.taken === 'number' ? whole(bounty.taken, 0, 3, 0) : null, stage: whole(bounty.stage, 0, 1, 0), crates: whole(bounty.crates, 0, 60, 0), done: whole(bounty.done, 0, 1e6, 0) },
   }
 }
 export const writeLedger = (ledger: Ledger) => JSON.stringify({ v: 1, ...ledger })
 
-export const carried = (ledger: Ledger) => MINERAL_IDS.reduce((n, id) => n + ledger.cargo[id], 0)
-export const room = (ledger: Ledger) => [8, 16, 30][ledger.levels.ottoman]!
+/** Everything in the hold, somebody else's crates included. */
+export const carried = (ledger: Ledger) => MINERAL_IDS.reduce((n, id) => n + ledger.cargo[id], ledger.bounty.crates)
+export const room = (ledger: Ledger) => [8, 16, 30, 60][ledger.levels.ottoman]!
 export const speedOf = (ledger: Ledger) => [1, 1.33, 1.66, 2][ledger.levels.springs]!
+/** Shots a second from each arm, what each is worth, and how many hits the bubble takes. */
+export const armsOf = (ledger: Ledger) => ({ rate: ledger.levels.blasters ? 6 : 4, power: ledger.levels.blasters > 1 ? 2 : 1, shield: 9 + 3 * ledger.levels.bubble })
 export const has = (ledger: Ledger, flag: string) => ledger.flags.includes(flag)
 /** Adds or takes away, never below nothing and never more than fits. */
 export function give(ledger: Ledger, what: Partial<Cargo> & { credits?: number }): Ledger {

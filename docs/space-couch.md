@@ -18,7 +18,8 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Quick launch, with no ride up or down | the little screen in the armrest | click it, or K |
 | Skip the ride up or down; with an autopilot, fly to the next stop | the small button behind it | click it, or N |
 | Fly | left stick ahead, back and turn; right stick up, down and turn | W S, A D, Space and Q |
-| Mine or scan whatever is near | hold the trigger | hold F |
+| Fire the armrests, in a fight | each trigger fires its own side, where that hand points | hold the mouse button or F, at the pointer |
+| Mine, scan or hook whatever is near | hold the trigger | hold F |
 | Answer someone, buy, play | point at a row, trigger | click it, or its number; Enter to fly on |
 | Stand up | push a stick, or the small button | W A S D, or Escape |
 
@@ -44,8 +45,18 @@ space bar; and upgrades to steer itself, go faster and get better gear and TVs.
 - **Shy creatures** are the game's own species, each hidden once. Vox gives
   hints, and the best remote puts them on the map. Please keep where they are
   out of anything players read.
+- **Bounties** (owner direction 2026-12-22, second message that evening) are on
+  the board at Serendipity, one at a time: something lost to find, hook and
+  bring back; crates to move from one port to another, which take up the hold;
+  or somebody's fighters to see off. The armrests open into two blasters, one
+  for each hand's trigger, or both on the mouse. Beaten recliners fold; nobody
+  is killed. A popped bubble costs half the minerals aboard and a tow, and the
+  job stays open. `bounties.ts` makes the boards and `dogfight.ts` is the fight.
+- **Ports**: Serendipity, the camp by Pluto, the Mirage (an oasis), the Zoo of
+  Reasonable Animals, and the Velvet Nebula, a bordello kept to PG-13: velvet,
+  a band, dancing, and being listened to, run by the people who work there.
 - **Upgrades**: autopilot (then the armrest's map can be pointed at too), three
-  sets of springs, a longer remote, static cling, a cargo ottoman, bubble wrap,
+  sets of springs, a longer remote, static cling, a cargo ottoman, blasters, a thicker bubble, bubble wrap,
   the other cushion, a bigger TV and then one on an arm for playing out here,
   and a disco bubble.
 - **The casino** takes the couch's own credits only, never money. Blackjack

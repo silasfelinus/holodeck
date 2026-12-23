@@ -122,8 +122,8 @@ test('the medicine can be brought home to the camp', () => {
 
 test('every upgrade can be bought to its last level, and never for less than it costs', () => {
   let c = say(atBar(rich({ cargo: { springsteel: 99, velvetite: 99, lumenite: 99, lint: 99 } })), 'Upgrades')
-  for (let page = 0; page < 3; page++) {
-    for (let row = 0; row < 3; row++) for (let i = 0; i < 4; i++) { const before = c.ledger; c = press(c, row, () => 0); assert.ok(c.ledger === before || c.ledger.credits < before.credits) }
+  for (let page = 0; page < Math.ceil(UPGRADES.length / 3); page++) {
+    for (let row = 0; row < panelOf(c)!.rows.length - 2; row++) for (let i = 0; i < 4; i++) { const before = c.ledger; c = press(c, row, () => 0); assert.ok(c.ledger === before || c.ledger.credits < before.credits) }
     c = say(c, 'More')
   }
   for (const u of UPGRADES) assert.equal(c.ledger.levels[u.id], u.levels.length, u.name)
@@ -179,7 +179,7 @@ test('whatever is pressed, in any order, nobody is stuck, in debt, or shown more
       if (!panelOf(c)) c = wait({ ...c, shy: null }, random() < 0.6 ? spot : FAR, random() < 0.3 ? 30 : 0.1, { luck: random }).c
       const panel = panelOf(c)
       if (!panel) continue
-      assert.ok(panel.rows.length <= 6 && panel.rows.some(r => !r.off), panel.key)
+      assert.ok(panel.rows.length <= 8 && panel.rows.some(r => !r.off), panel.key)
       assert.ok(panel.text.length < (panel.rows.length > 4 ? 240 : 260), `${panel.key}: ${panel.text.length} "${panel.text}"`)
       for (const r of panel.rows) assert.ok(r.label.length <= 34, r.label)
       c = press(c, Math.floor(random() * panel.rows.length), random)

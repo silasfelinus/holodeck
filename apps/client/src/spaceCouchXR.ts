@@ -20,21 +20,21 @@ export function rideInXR(room: SpaceCouchRoom, xr: WebXRDefaultExperience, sessi
     if (!active() || session.visibilityState !== 'visible') return
     if (!settled) { settled = true; if (room.seated) room.sitDown() }
     const sticks = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } }, tips: Vector3[] = [], pointing: Ray[] = []
-    let held = false
+    const hands: { side: 'left' | 'right'; ray: Ray; held: boolean }[] = []
     for (const controller of xr.input.controllers) {
       const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
       if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
       // A stick that is scrolling the game on the TV does not also stand anyone up.
       if (pad?.mapping === 'xr-standard' && !busy(side)) sticks[side] = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
       if (holding(controller)) continue
-      held ||= pad?.buttons[0]?.pressed === true
       tips.push(controller.pointer.absolutePosition)
       const ray = rays[pointing.length]!
       controller.getWorldPointerRayToRef(ray); ray.length = 20
       pointing.push(ray)
+      hands.push({ side, ray, held: pad?.buttons[0]?.pressed === true })
       if (pointing.length === rays.length) break
     }
-    room.sticks(sticks); room.use(held); room.touch(tips); room.pointAt(pointing)
+    room.sticks(sticks); room.use(hands.some(hand => hand.held), hands); room.touch(tips); room.pointAt(pointing)
   })
   session.addEventListener('end', () => { manager.onXRFrameObservable.remove(frame); room.sessionEnded() }, { once: true })
 }

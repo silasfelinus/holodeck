@@ -67,8 +67,8 @@ export type DashView =
   | { kind: 'climb'; label: string; degrees: number }
   | { kind: 'map'; flight: Flight; trip: Trip; auto: boolean; credits: number; marks: readonly Mark[]; goal: Vec3 | null }
 /** Something on the armrest map that is not an encounter. */
-export type Mark = { at: Vec3; kind: 'bar' | 'camp' | 'quest' | 'springsteel' | 'velvetite' | 'lumenite' | 'lint' | 'creature' | 'visitor' }
-const MARKS: Record<Mark['kind'], [tone: string, size: number]> = { bar: ['#ff5fa2', 0.03], camp: ['#ffb35c', 0.024], quest: ['#ffffff', 0.046], springsteel: ['#b9cbe0', 0.011], velvetite: ['#ff5fc0', 0.011], lumenite: ['#5ff0ff', 0.011], lint: ['#8d8d98', 0.011], creature: ['#a6ff7a', 0.016], visitor: ['#ff5a4a', 0.024] }
+export type Mark = { at: Vec3; kind: 'bar' | 'camp' | 'quest' | 'springsteel' | 'velvetite' | 'lumenite' | 'lint' | 'creature' | 'visitor' | 'port' | 'bounty' }
+const MARKS: Record<Mark['kind'], [tone: string, size: number]> = { bar: ['#ff5fa2', 0.03], camp: ['#ffb35c', 0.024], quest: ['#ffffff', 0.046], bounty: ['#ff5a4a', 0.056], port: ['#c79bff', 0.022], springsteel: ['#b9cbe0', 0.011], velvetite: ['#ff5fc0', 0.011], lumenite: ['#5ff0ff', 0.011], lint: ['#8d8d98', 0.011], creature: ['#a6ff7a', 0.016], visitor: ['#ff5a4a', 0.024] }
 /** The map's middle is the Sun; this many metres reach its edge. */
 const MAP_REACH = 292 / 0.45
 /** What a spot on the armrest's map is, out there. */
@@ -109,9 +109,9 @@ export function drawDash(ctx: Ctx, size: number, view: DashView) {
   for (const mark of view.marks) {
     const [tone, big] = MARKS[mark.kind], mx = x(mark.at[0]), my = y(mark.at[2]), r = s * big
     ctx.beginPath()
-    if (mark.kind === 'quest') { ctx.arc(mx, my, r, 0, 7); ctx.strokeStyle = tone; ctx.lineWidth = s * 0.012; ctx.stroke(); continue }
+    if (mark.kind === 'quest' || mark.kind === 'bounty') { ctx.arc(mx, my, r, 0, 7); ctx.strokeStyle = tone; ctx.lineWidth = s * 0.012; ctx.stroke(); continue }
     if (mark.kind === 'bar') { for (let i = 0; i < 10; i++) { const a = i / 10 * 6.2832, q = i % 2 ? r * 0.45 : r; ctx[i ? 'lineTo' : 'moveTo'](mx + Math.sin(a) * q, my - Math.cos(a) * q) } ctx.closePath() }
-    else if (mark.kind === 'camp') { ctx.moveTo(mx, my - r); ctx.lineTo(mx + r, my + r * 0.8); ctx.lineTo(mx - r, my + r * 0.8); ctx.closePath() }
+    else if (mark.kind === 'camp' || mark.kind === 'port') { ctx.moveTo(mx, my - r); ctx.lineTo(mx + r, my + r * 0.8); ctx.lineTo(mx - r, my + r * 0.8); ctx.closePath() }
     else ctx.arc(mx, my, r, 0, 7)
     ctx.fillStyle = tone; ctx.fill()
   }
@@ -138,7 +138,7 @@ export function rowBoxes(count: number, list = false): readonly Box[] {
   if (count === 1) return [[0.3, 0.8, 0.7, 0.945]]
   const columns = count > 3 ? 2 : 1, lines = Math.ceil(count / columns), wide = (0.91 - (columns - 1) * 0.02) / columns
   return Array.from({ length: count }, (_, i): Box => {
-    const column = i % columns, top = 0.555 + (3 - lines) * 0.145 + Math.floor(i / columns) * 0.145, left = 0.045 + column * (wide + 0.02)
+    const column = i % columns, top = 0.845 - (lines - 1 - Math.floor(i / columns)) * 0.145, left = 0.045 + column * (wide + 0.02)
     return [left, top, i === count - 1 && column === 0 ? 0.955 : left + wide, top + 0.125]
   })
 }
@@ -192,6 +192,22 @@ export function drawNote(ctx: Ctx, w: number, h: number, words: string, done: nu
   ctx.fillStyle = 'rgba(9,14,34,0.88)'; ctx.beginPath(); ctx.roundRect(w * 0.03, top, w * 0.94, tall, 30); ctx.fill(); ctx.strokeStyle = '#2fd6c4'; ctx.lineWidth = 5; ctx.stroke()
   lines.forEach((line, i) => text(ctx, line, w / 2, top + h * 0.045 + (i + 0.5) * size * 1.25, size, '#f4f1ea', 'center', 'normal'))
   if (done !== null) { ctx.fillStyle = '#14333c'; ctx.fillRect(w * 0.1, top + tall - h * 0.075, w * 0.8, h * 0.035); ctx.fillStyle = '#73ffd9'; ctx.fillRect(w * 0.1, top + tall - h * 0.075, w * 0.8 * done, h * 0.035) }
+}
+export type FightView = { left: number; boss: number | null; shield: number; most: number; /** Everyone still up, from the couch: right, and ahead, in metres. */ blips: readonly { x: number; z: number; boss: boolean }[]; hurt: boolean; how: string }
+/** The dial while the armrests are firing: who is where, and how the bubble is holding. */
+export function drawFight(ctx: Ctx, w: number, h: number, view: FightView) {
+  ctx.clearRect(0, 0, w, h)
+  const cx = w * 0.5, cy = h * 0.62, r = h * 0.33
+  ctx.fillStyle = view.hurt ? 'rgba(90,10,20,0.85)' : 'rgba(6,21,28,0.8)'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill()
+  ctx.strokeStyle = view.hurt ? '#ff5a4a' : '#2fd6c4'; ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r * 0.5, 0, 7); ctx.stroke()
+  // What is in front of you.
+  ctx.fillStyle = 'rgba(47,214,196,0.16)'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); ctx.fill()
+  for (const blip of view.blips) { const far = Math.hypot(blip.x, blip.z) || 1, k = Math.min(1, far / 62) * r * 0.93 / far; ctx.fillStyle = '#ff7a4a'; ctx.beginPath(); ctx.arc(cx + blip.x * k, cy - blip.z * k, blip.boss ? 19 : 11, 0, 7); ctx.fill() }
+  ctx.fillStyle = '#ff3b55'; ctx.beginPath(); ctx.roundRect(cx - 17, cy - 9, 34, 18, 5); ctx.fill()
+  text(ctx, view.boss === null ? view.left + ' left' : 'Boss ' + Math.ceil(view.boss * 100) + '%', w * 0.15, h * 0.52, h * 0.085, '#ffffff', 'center', 'bold', w * 0.27)
+  text(ctx, view.how, w * 0.15, h * 0.64, h * 0.05, '#c9fff8', 'center', 'normal', w * 0.27)
+  text(ctx, 'Bubble', w * 0.85, h * 0.52, h * 0.06, '#c9fff8', 'center', 'normal')
+  for (let i = 0; i < view.most; i++) { ctx.beginPath(); ctx.arc(w * 0.85 + (i % 6 - (Math.min(6, view.most) - 1) / 2) * 34, h * 0.62 + Math.floor(i / 6) * 36, 13, 0, 7); if (i < view.shield) { ctx.fillStyle = '#8ff0e4'; ctx.fill() } else { ctx.strokeStyle = '#5a6a70'; ctx.lineWidth = 3; ctx.stroke() } }
 }
 export type RaceView = { hoop: number; of: number; ahead: boolean }
 export function drawRace(ctx: Ctx, w: number, h: number, race: RaceView) {

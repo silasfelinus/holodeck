@@ -13,17 +13,21 @@ import type { Ascent, Flight, Steer } from '../../../packages/space-couch/voyage
 import { ENCOUNTERS, HOOPS, NEW_TRIP, RACE_END, RACE_START, answer, approach, encounter, flyOn, nearest, raceStep, rivalAt } from '../../../packages/space-couch/encounters.ts'
 import type { Keepsake, Race, Trip } from '../../../packages/space-couch/encounters.ts'
 import { IONE_EYES, ottomanMesh } from '../../../packages/space-couch/cast.ts'
-import { COMING, GOING, landed, newCosmos, panelOf, press as pressRow, prompt, shakeOff, stepCosmos } from '../../../packages/space-couch/cosmos.ts'
+import { bountyOf, bountyTarget } from '../../../packages/space-couch/bounties.ts'
+import { FOE, MOST_BOLTS, MOST_SHOTS, fightStep, startFight } from '../../../packages/space-couch/dogfight.ts'
+import type { Fight, Gun } from '../../../packages/space-couch/dogfight.ts'
+import { THING_NAMES } from '../../../packages/space-couch/fleet.ts'
+import { COMING, GOING, landed, lostFight, newCosmos, panelOf, press as pressRow, prompt, shakeOff, stepCosmos, wonFight } from '../../../packages/space-couch/cosmos.ts'
 import type { Cosmos, Panel } from '../../../packages/space-couch/cosmos.ts'
 import { CREATURES, DEPOSITS, IONE, PLACES, place, stopFor } from '../../../packages/space-couch/finds.ts'
-import { carried, has, readLedger, room as holdRoom, speedOf, writeLedger } from '../../../packages/space-couch/ledger.ts'
+import { armsOf, carried, has, readLedger, room as holdRoom, speedOf, writeLedger } from '../../../packages/space-couch/ledger.ts'
 import type { Mineral } from '../../../packages/space-couch/ledger.ts'
 import { questTarget } from '../../../packages/space-couch/quests.ts'
 import { visit } from '../../../packages/space-couch/wander.ts'
 import type { Craft } from '../../../packages/space-couch/wander.ts'
-import { clamp, smooth, toward } from '../../../packages/space-couch/sculpt.ts'
+import { clamp, smooth, toward, unit } from '../../../packages/space-couch/sculpt.ts'
 import type { MeshData, Vec3 } from '../../../packages/space-couch/sculpt.ts'
-import { drawDash, drawNote, drawPanel, drawRace, drawSideButton, drawSign, drawTv, mapSpot, rowAt } from './spaceCouchScreens'
+import { drawDash, drawFight, drawNote, drawPanel, drawRace, drawSideButton, drawSign, drawTv, mapSpot, rowAt } from './spaceCouchScreens'
 import type { DashView, Mark, TvPicture } from './spaceCouchScreens'
 import { SkyMeshes } from './spaceCouchMeshes'
 import type { PackedMesh } from '../../../packages/space-couch/sky.ts'
@@ -61,6 +65,9 @@ const CRAFT: readonly Craft[] = ['loveseat', 'cruiser', 'shuttle', 'vending']
 /** Where a visitor pulls up, from the couch: ahead, a little to the left, above the card. */
 const BERTH: Vec3 = [-2.4, 1.3, 9.5]
 const BIG_TV = 1.5
+/** Where each arm's blaster sits, couch-local: left, then right. */
+const BLASTERS: readonly [Vec3, Vec3] = [[-1.27, 0.8, 0.46], [1.27, 0.76, 0.66]]
+const PORT_WORDS = { oasis: 'THE MIRAGE', zoo: 'ZOO', velvet: 'THE VELVET NEBULA' } as const
 /** Where the autopilot is off to, and what to look at once there. */
 type Goal = { at: Vec3; reach: number; look?: Vec3 }
 
@@ -100,6 +107,13 @@ export class SpaceCouchRoom {
   #cosmos: Cosmos = newCosmos()
   #saved = ''
   #using = false
+  /** The mouse button is down on the page. */
+  #clicking = false
+  #fight: Fight | null = null
+  /** Where each hand points, couch-local, and whether its trigger is down. */
+  #aims: { aim: Vector3; held: boolean }[] = []
+  #hurt = 0
+  #puffAt = 0
   /** Seconds spent flying hard away from someone who wants a word. */
   #fleeing = 0
   /** Somebody has controllers in their hands rather than a keyboard. */
@@ -115,7 +129,7 @@ export class SpaceCouchRoom {
   #sticks: Sticks = NO_STICKS
   readonly #keys = new Set<string>()
   #hover: number | null = null
-  #drawn = { tv: '', dash: '', side: '', card: '', sign: '', dashAt: 0 }
+  #drawn = { tv: '', dash: '', side: '', card: '', sign: '', dashAt: 0, fightAt: 0 }
   #pressedAt = -Infinity
   #breathAt = 0
   #puffs: { mesh: Mesh; age: number }[] = []
@@ -141,6 +155,8 @@ export class SpaceCouchRoom {
     canvas.addEventListener('keydown', this.#keyDown)
     canvas.addEventListener('keyup', this.#keyUp)
     window.addEventListener('blur', this.#letGo)
+    canvas.addEventListener('pointerdown', this.#mouseDown)
+    window.addEventListener('pointerup', this.#mouseUp)
     canvas.dataset.couchMode = 'room'
   }
 
@@ -192,7 +208,7 @@ export class SpaceCouchRoom {
     mesh.parent = parent; mesh.position.copyFromFloats(...at); mesh.checkCollisions = false; mesh.isPickable = false
     const texture = new DynamicTexture('space-couch-' + name, { width: pixels[0], height: pixels[1] }, this.#scene, true), material = this.look(name)
     material.emissiveColor = Color3.Black(); material.emissiveTexture = texture
-    if (seeThrough) { texture.hasAlpha = true; material.opacityTexture = texture }
+    if (seeThrough) { mesh.alphaIndex = 3; texture.hasAlpha = true; material.opacityTexture = texture }
     mesh.material = material
     return { mesh, texture, ctx: texture.getContext() as unknown as CanvasRenderingContext2D, width: pixels[0], height: pixels[1] }
   }
@@ -345,10 +361,26 @@ export class SpaceCouchRoom {
       return { d, rock, glint }
     })
     const creatures = CREATURES.map(c => { const mesh = this.mesh('space-couch-' + c.id, kit.take('creature-' + c.id), solar); mesh.position.copyFromFloats(...c.at); return { c, mesh } })
+    // The outer ports, each with its name up.
+    for (const [id, words] of Object.entries(PORT_WORDS)) {
+      const p = place(id)!, turn = Math.atan2(p.at[0] - p.berth[0], p.at[2] - p.berth[2]), home = node(id, solar, [p.at[0], p.at[1] - 2.3, p.at[2]], turn)
+      this.mesh('space-couch-' + id, kit.take(id), home)
+      const [size, at]: [[number, number], Vec3] = id === 'oasis' ? [[2.8, 0.7], [0, 0.76, -6.47]] : id === 'zoo' ? [[4.2, 0.7], [0, 2.75, -6.1]] : [[6.4, 0.95], [0, 6, 1.4]], name = this.screen('name-' + id, size, [1024, id === 'velvet' ? 152 : id === 'zoo' ? 170 : 256], home, at, true)
+      drawSign(name.ctx, name.width, name.height, words, id === 'velvet'); name.texture.update()
+    }
+    const portLights = PLACES.filter(p => p.id in PORT_WORDS).map(p => { const l = light('light-' + p.id, new Color3(0.72, 0.5, 1)); l.position.set(p.at[0], p.at[1] + 7, p.at[2]); return { p, light: l } }), bountyLight = light('light-bounty', new Color3(1, 0.32, 0.22))
+    const things = Object.fromEntries(THING_NAMES.map(id => { const m = always(this.mesh('space-couch-thing-' + id, kit.take('thing-' + id), solar)); m.setEnabled(false); return [id, m] })) as Record<string, Mesh>
+    const crates = this.mesh('space-couch-crates', kit.take('crates'), this.#couch); crates.position.set(-0.72, 0.48, 1.02)
+    // Fighting: a handful of each, used again and again.
+    const pool = (name: string, data: PackedMesh, count: number) => Array.from({ length: count }, (_, i) => i).reduce<(Mesh | InstancedMesh)[]>((list, i) => { const m = i ? (list[0] as Mesh).createInstance(name + i) : always(this.mesh(name, data, solar)); m.parent = solar; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.setEnabled(false); list.push(m); return list }, [])
+    const recliners = pool('space-couch-recliner', kit.take('recliner'), 5), boss = always(this.mesh('space-couch-chesterfield', kit.take('chesterfield'), solar)), shots = pool('space-couch-shot', kit.take('shot'), MOST_SHOTS), bolts = pool('space-couch-bolt', kit.take('bolt'), MOST_BOLTS)
+    boss.setEnabled(false)
+    const blasters = [0, 1].map(i => { const m = i ? this.mesh('space-couch-blaster-2', kit.take('blaster'), this.#couch) : this.mesh('space-couch-blaster', kit.take('blaster'), this.#couch); m.position.copyFromFloats(...BLASTERS[i]!); m.scaling.setAll(0.8); return m })
+    const bursts = Array.from({ length: 10 }, () => { const mesh = light('burst', new Color3(1, 0.72, 0.4)); mesh.alphaIndex = 5; mesh.setEnabled(false); return { mesh, age: Infinity, size: 1 } })
     const craft = Object.fromEntries(CRAFT.map(id => { const m = always(this.mesh('space-couch-craft-' + id, kit.take('craft-' + id), solar)); m.setEnabled(false); return [id, m] })) as Record<Craft, Mesh>
     const beam = MeshBuilder.CreateCylinder('space-couch-beam', { height: 1, diameter: 0.03, tessellation: 6 }, scene), beamLook = this.look('beam')
     beam.parent = this.#root; beam.material = beamLook; beamLook.alphaMode = Constants.ALPHA_ADD; beamLook.alpha = 0.85; beam.isPickable = false; beam.alwaysSelectAsActiveMesh = true; beam.setEnabled(false)
-    return { eyes, head, sign, placeLights, jobLight, deposits, creatures, craft, beam, beamLook }
+    return { portLights, bountyLight, things, crates, recliners, boss, shots, bolts, blasters, bursts, eyes, head, sign, placeLights, jobLight, deposits, creatures, craft, beam, beamLook }
   }
 
   // ----- State others read -----
@@ -369,10 +401,10 @@ export class SpaceCouchRoom {
     if (!this.#inside || event.ctrlKey || event.metaKey || event.altKey) return
     if (!this.#seated) { if (event.code === 'Enter' && !event.repeat) this.sitDown(); return }
     this.#keys.add(event.code)
-    if (/^(Space|Arrow|Digit[1-6]|Enter)/.test(event.code)) event.preventDefault()
+    if (/^(Space|Arrow|Digit[1-8]|Enter)/.test(event.code)) event.preventDefault()
     if (event.repeat) return
     const rows = this.panel()?.rows.length ?? 0
-    if (/^Digit[1-6]$/.test(event.code) && Number(event.code.slice(5)) <= rows) this.choose(Number(event.code.slice(5)) - 1)
+    if (/^Digit[1-8]$/.test(event.code) && Number(event.code.slice(5)) <= rows) this.choose(Number(event.code.slice(5)) - 1)
     else if (rows === 1 && event.code === 'Enter') this.choose(0)
     else if (event.code === 'KeyO') this.press('lid')
     else if (event.code === 'KeyL') this.press('launch')
@@ -381,14 +413,22 @@ export class SpaceCouchRoom {
     else if (this.#mode === 'room' && /^(Key[WASD]|Arrow|Escape)/.test(event.code)) { this.#keys.clear(); this.standUp() }
   }
   #keyUp = (event: KeyboardEvent) => { this.#keys.delete(event.code) }
-  #letGo = () => { this.#keys.clear() }
+  #letGo = () => { this.#keys.clear(); this.#clicking = false }
+  #mouseDown = (event: PointerEvent) => { if (event.button === 0) this.#clicking = true }
+  #mouseUp = () => { this.#clicking = false }
   /** A headset's thumbsticks, each frame: x right, y back. */
   sticks(sticks: Sticks) {
     this.#sticks = sticks; this.#hands = true
     if (this.#seated && this.#mode === 'room' && this.#clock - this.#satAt > 0.6 && Math.max(Math.hypot(sticks.left.x, sticks.left.y), Math.hypot(sticks.right.x, sticks.right.y)) > 0.6) this.standUp()
   }
   /** A trigger held down, or let go: mining and scanning take a moment. */
-  use(held: boolean) { this.#using = held }
+  use(held: boolean, hands: readonly { side: 'left' | 'right'; ray: Ray; held: boolean }[] = []) {
+    this.#using = held
+    // Each hand has the blaster on its own side.
+    if (!this.#fight) { this.#aims = []; return }
+    const inverse = Matrix.Invert(this.#root.getWorldMatrix())
+    this.#aims = (['left', 'right'] as const).map(side => { const hand = hands.find(h => h.side === side); return { aim: hand ? Vector3.TransformNormal(hand.ray.direction, inverse) : Vector3.Forward(), held: hand?.held ?? false } })
+  }
   #satAt = 0
   private steer(): Steer {
     const { left, right } = this.#sticks, on = (...codes: string[]) => codes.some(code => this.#keys.has(code)) ? 1 : 0
@@ -418,6 +458,7 @@ export class SpaceCouchRoom {
   pick(info: PickingInfo | null | undefined) {
     const press = info?.hit && info.pickedMesh ? this.#targets.get(info.pickedMesh) : undefined
     if (!press || !this.#inside) return false
+    if (this.#fight && press !== 'launch') return true
     const uv = press === 'card' || press === 'quick' ? info!.getTextureCoordinates() : null
     if (press === 'card') { const panel = this.panel(), hit = uv && panel ? rowAt(uv.x, 1 - uv.y, panel.rows.length, panel.list) : null, now = performance.now(); if (hit !== null && now - this.#pressedAt > 450) { this.#pressedAt = now; this.choose(hit) } return true }
     if (press === 'quick' && uv && this.#mode === 'flight' && this.#lid > 0.6) { const now = performance.now(); if (now - this.#pressedAt > 450) { this.#pressedAt = now; this.headFor(mapSpot(uv.x, 1 - uv.y)) } return true }
@@ -444,34 +485,36 @@ export class SpaceCouchRoom {
   }
   /** Lets go of whoever is talking and hands over to the autopilot, if there is one. */
   private pilot(goal: Goal | null) {
+    if (this.#fight) return
     if (!this.#cosmos.ledger.levels.autopilot) { this.#cosmos = { ...this.#cosmos, toast: { words: 'No autopilot yet. Vox sells one at Serendipity for 40 credits: the pink star on the map.', left: 6 } }; return }
     this.#goal = goal ?? this.nextStop(); this.#auto = this.#goal !== null; this.#facing = null
     if (!this.#auto) return
     if (this.#trip.open) this.#trip = flyOn(this.#trip)
     const c = shakeOff(this.#cosmos)
-    this.#cosmos = c.menu ? { ...c, menu: null, word: null, hand: null, shy: c.menu === 'camp' ? 'camp' : 'serendipity' } : c
+    this.#cosmos = c.menu ? { ...c, menu: null, word: null, hand: null, where: null, shy: c.where } : c
   }
   /** The job in hand first, then whoever has not been met, then the bar. */
   private nextStop(): Goal | null {
-    const far = (g: Goal) => Math.hypot(...g.at.map((v, i) => v - this.#flight.at[i]!)) > g.reach, job = questTarget(this.#cosmos.ledger, this.#cosmos.mined), next = nearest(this.#trip, this.#flight.at), bar = place('serendipity')!, found = [job, next, bar].find((g): g is NonNullable<typeof g> => !!g && far(g))
+    const far = (g: Goal) => Math.hypot(...g.at.map((v, i) => v - this.#flight.at[i]!)) > g.reach, job = bountyTarget(this.#cosmos.ledger) ?? questTarget(this.#cosmos.ledger, this.#cosmos.mined), next = nearest(this.#trip, this.#flight.at), bar = place('serendipity')!, found = [job, next, bar].find((g): g is NonNullable<typeof g> => !!g && far(g))
     return found ? { ...stopFor(found), look: found.at } : null
   }
   /** A tap on the map: whatever is nearest to it. */
   private headFor([x, z]: [number, number]) {
-    const known: Goal[] = [...PLACES, ...this.marks().filter(m => !['visitor', 'bar', 'camp', 'quest'].includes(m.kind)).map(m => ({ at: m.at, reach: 11 }))]
+    const known: Goal[] = [...PLACES, ...this.marks().filter(m => !['visitor', 'bar', 'camp', 'port', 'quest'].includes(m.kind)).map(m => ({ at: m.at, reach: 11 }))]
     const stops: Goal[] = [...known, ...ENCOUNTERS.filter(e => !this.#trip.met.includes(e.id)), ...WORLDS.map(w => ({ at: w.at, reach: (w.radius + 7) / 0.75 }))]
     const best = stops.map(goal => ({ goal, off: Math.hypot(goal.at[0] - x, goal.at[2] - z) })).sort((a, b) => a.off - b.off)[0]
     if (best && best.off < 45) this.pilot({ ...stopFor(best.goal), look: best.goal.at })
   }
   /** What the armrest map shows besides the worlds and the people. */
   private marks(): Mark[] {
-    const { ledger, mined, visitor } = this.#cosmos, job = questTarget(ledger, mined)
+    const { ledger, mined, visitor } = this.#cosmos, job = questTarget(ledger, mined), bounty = bountyTarget(ledger)
     return [
       ...(ledger.levels.remote > 0 ? DEPOSITS.filter(d => !mined.includes(d.id)).map((d): Mark => ({ at: d.at, kind: d.mineral })) : []),
       ...(ledger.levels.remote > 1 ? CREATURES.filter(c => !ledger.scans.includes(c.id)).map((c): Mark => ({ at: c.at, kind: 'creature' })) : []),
-      ...PLACES.map((p): Mark => ({ at: p.at, kind: p.id === 'camp' ? 'camp' : 'bar' })),
+      ...PLACES.map((p): Mark => ({ at: p.at, kind: p.id === 'camp' ? 'camp' : p.id === 'serendipity' ? 'bar' : 'port' })),
       ...(visitor && visitor.stage !== 'going' ? [{ at: this.berth(), kind: 'visitor' } as Mark] : []),
       ...(job ? [{ at: job.at, kind: 'quest' } as Mark] : []),
+      ...(bounty ? [{ at: bounty.at, kind: 'bounty' } as Mark] : []),
     ]
   }
   private berth(): Vec3 { return this.nearby(BERTH) }
@@ -479,7 +522,7 @@ export class SpaceCouchRoom {
   private nearby(offset: Vec3): Vec3 { const { at, yaw } = this.#flight, c = Math.cos(yaw), s = Math.sin(yaw); return [at[0] + offset[0] * c + offset[2] * s, at[1] + offset[1], at[2] + offset[2] * c - offset[0] * s] }
   /** The card in front of you: someone met, or somewhere stopped at. */
   private panel(): Panel | null {
-    if (this.#mode !== 'flight' || this.#race) return null
+    if (this.#mode !== 'flight' || this.#race || this.#fight) return null
     const open = this.#trip.open
     if (!open) return panelOf(this.#cosmos)
     const e = encounter(open.id)!, note = open.id === 'counterfeit' ? this.#raceNote : null
@@ -495,10 +538,10 @@ export class SpaceCouchRoom {
     if (this.#mode === 'room') {
       if (!this.#seated) this.sitDown()
       if (!this.#sky) { this.#pending = quick ? 'quick' : 'long'; return }
-      this.#mode = 'ascent'; this.#t = 0; this.#trip = NEW_TRIP; this.#race = null; this.#auto = false; this.#goal = null; this.#quick = false; this.#cosmos = landed(this.#cosmos)
+      this.#mode = 'ascent'; this.#t = 0; this.#trip = NEW_TRIP; this.#race = null; this.#fight = null; this.#auto = false; this.#goal = null; this.#quick = false; this.#cosmos = landed(this.#cosmos)
       this.#said = { bubble: false, alarm: false }
       if (quick) { this.#quick = true; this.skip() } else this.#sound.alarm()
-    } else if (this.#mode === 'flight') { this.#mode = 'homeward'; this.#t = 0; this.#trip = { ...this.#trip, open: null }; this.#race = null }
+    } else if (this.#mode === 'flight') { this.#mode = 'homeward'; this.#t = 0; this.#trip = { ...this.#trip, open: null }; this.#race = null; this.#fight = null }
   }
   private skip() {
     if (this.#mode === 'ascent') { this.#t = TIMES.arrive; this.#flash = 1; this.#said.bubble = true; this.#sound.bubble() }
@@ -538,7 +581,7 @@ export class SpaceCouchRoom {
   release() {
     this.#seated = false; this.#pending = null; this.#keys.clear(); this.#sticks = NO_STICKS; this.#using = false
     if (this.#built) this.#built.couchSolid.checkCollisions = true
-    if (this.#mode !== 'room') { this.#mode = 'room'; this.#roof = 0; this.#trip = NEW_TRIP; this.#cosmos = landed(this.#cosmos); this.#race = null; this.#auto = false; this.#goal = null; this.#lidOpen = false }
+    if (this.#mode !== 'room') { this.#mode = 'room'; this.#roof = 0; this.#trip = NEW_TRIP; this.#cosmos = landed(this.#cosmos); this.#race = null; this.#fight = null; this.#auto = false; this.#goal = null; this.#lidOpen = false }
     this.#sound.silence()
   }
 
@@ -631,12 +674,16 @@ export class SpaceCouchRoom {
     }
     // Nobody is left behind mid-sentence: the couch idles while a card is open, unless it is pushed.
     const talking = this.panel() !== null
+    const was = this.#flight.at
     this.#flight = flyStep(this.#flight, steer, s, BODIES, this.#host.pace() * speedOf(this.#cosmos.ledger) * (talking ? 0.5 : 1))
     const at = this.#flight.at
-    if (this.#race) this.racing(s)
+    if (this.#fight) this.fighting(s, was)
+    else if (this.#race) this.racing(s)
     else if (!this.#cosmos.menu && this.#cosmos.visitor?.stage !== 'here') {
       const before = this.#trip.open?.id
-      this.#trip = approach(this.#trip, at)
+      const met = approach(this.#trip, at)
+      // The autopilot does not stop for everyone it passes.
+      if (!met.open || before || !this.#auto || !this.#goal?.look || this.#goal.look === encounter(met.open.id)!.at) this.#trip = met
       if (this.#trip.open && this.#trip.open.id !== before) { if (this.#auto) this.#facing = encounter(this.#trip.open.id)!.at; this.#auto = false; this.#goal = null; this.#sound.meet(); this.#host.haptic(0.4, 80) }
     }
     this.happen(s, at, by.thrust > 0.5)
@@ -648,16 +695,17 @@ export class SpaceCouchRoom {
   }
   /** Visitors, places, mining and scanning. */
   private happen(s: number, at: Vec3, fleeing: boolean) {
-    const { cosmos, happened } = stepCosmos(this.#cosmos, { at, busy: this.#trip.open !== null || this.#race !== null, using: this.#using || this.#keys.has('KeyF'), seconds: s, luck: Math.random })
+    const { cosmos, happened } = stepCosmos(this.#cosmos, { at, busy: this.#trip.open !== null || this.#race !== null || this.#fight !== null, using: this.#using || this.#keys.has('KeyF'), seconds: s, luck: Math.random, bound: this.#auto ? this.#goal?.look : null })
     this.#cosmos = cosmos
     for (const what of happened) {
       if (what === 'coming') this.#sound.notes(cosmos.visitor && visit(cosmos.visitor.id)!.craft === 'cruiser' ? [660, 520, 660, 520] : [330, 392], 0.16, 0.5)
       else if (what === 'arrived' || what === 'place') {
         this.#sound.meet(); this.#host.haptic(0.4, 80)
         // The autopilot sees a landing through; a visitor makes it wait.
-        const at = what === 'place' ? place(cosmos.menu === 'camp' ? 'camp' : 'serendipity')! : null
+        const at = what === 'place' && cosmos.where ? place(cosmos.where)! : null
         if (!at || this.#goal?.look !== at.at) { this.#auto = false; this.#goal = null; if (at) this.#facing = at.at }
       }
+      else if (what === 'fight') this.openFire()
       else if (what === 'full') this.#sound.notes([262, 208], 0.14, 0.4)
       else { this.#sound.notes(what === 'mined' ? [523.3, 784] : [784, 987.8, 1318.5], 0.09, 0.45); this.#host.haptic(0.7, 60) }
     }
@@ -666,6 +714,41 @@ export class SpaceCouchRoom {
     this.#fleeing = fleeing && cosmos.visitor?.stage === 'here' ? this.#fleeing + s : 0
     if (this.#fleeing > 3) { this.#fleeing = 0; this.#cosmos = shakeOff(this.#cosmos) }
   }
+  /** A bounty has been found, or has found you: the armrests open. */
+  private openFire() {
+    const b = bountyOf(this.#cosmos.ledger)
+    if (b?.kind !== 'hunt') return
+    this.#fight = startFight(b.squadron, this.#flight.at, armsOf(this.#cosmos.ledger).shield, Math.floor(Math.random() * 1e6), [Math.sin(this.#flight.yaw), 0, Math.cos(this.#flight.yaw)])
+    this.#auto = false; this.#goal = null; this.#facing = null; this.#hurt = 0
+    this.#sound.notes([220, 220, 330, 220], 0.14, 0.7); this.#host.haptic(0.8, 160)
+  }
+  private fighting(s: number, was: Vec3) {
+    const { rate, power } = armsOf(this.#cosmos.ledger), yaw = this.#flight.yaw, c = Math.cos(yaw), n = Math.sin(yaw), at = this.#flight.at, out = (v: Vec3): Vec3 => [v[0] * c + v[2] * n, v[1], v[2] * c - v[0] * n]
+    if (!this.#hands) {
+      // On the page both follow the mouse, and take turns.
+      const camera = this.#scene.activeCamera, held = this.#clicking || this.#keys.has('KeyF')
+      if (camera) { const ray = this.#scene.createPickingRay(this.#scene.pointerX, this.#scene.pointerY, Matrix.Identity(), camera), aim = Vector3.TransformNormal(ray.direction, Matrix.Invert(this.#root.getWorldMatrix())); this.#aims = [{ aim, held }, { aim, held }] }
+    }
+    // Eyes aim, arms shoot: the blaster turns in to meet what is looked at.
+    const guns = BLASTERS.map((spot, i): Gun => { const { aim, held } = this.#aims[i] ?? { aim: Vector3.Forward(), held: false }, off = this.#hands ? 70 : 45, from = this.nearby(spot), eyes: Vec3 = [RIDER.x, RIDER.eyes, RIDER.z], to = this.#hands ? out([aim.x, aim.y, aim.z]) : out([eyes[0] + aim.x * off - spot[0], eyes[1] + aim.y * off - spot[1], eyes[2] + aim.z * off - spot[2]]); return { from, aim: unit(to), held } })
+    const moving: Vec3 = s > 0 ? [(at[0] - was[0]) / s, (at[1] - was[1]) / s, (at[2] - was[2]) / s] : [0, 0, 0]
+    const { fight, struck, at: where } = fightStep(this.#fight!, { couch: [at[0], at[1] + 0.6, at[2]], ahead: [n, 0, c], moving, guns, rate, power, seconds: s })
+    this.#fight = fight; this.#guns = guns; this.#hurt = Math.max(0, this.#hurt - s * 2.2)
+    let i = 0
+    for (const what of struck) {
+      if (what === 'fired') { this.#sound.blaster(); this.#host.haptic(0.25, 25) }
+      else if (what === 'wave') this.#sound.notes([220, 330], 0.14, 0.6)
+      else { this.burst(where[i++]!, what === 'folded' ? 5 : what === 'hurt' ? 2.6 : 1.2); if (what === 'folded') this.#sound.boom(1); if (what === 'hurt') { this.#hurt = 1; this.#sound.boom(0.55); this.#host.haptic(1, 180) } }
+    }
+    if (!fight.over) return
+    this.#fight = null; this.#aims = []
+    if (fight.over === 'won') { this.#cosmos = wonFight(this.#cosmos); this.#sound.notes([523.3, 659.3, 784, 1046.5], 0.13, 0.7) }
+    else { this.#cosmos = lostFight(this.#cosmos); this.#flash = 1; this.#flight = { ...FIRST_FLIGHT, at: [...place('serendipity')!.berth], yaw: -0.78 }; this.#cosmos = { ...this.#cosmos, shy: 'serendipity' }; this.#sound.notes([392, 330, 262], 0.16, 0.7) }
+    this.keepNotes()
+  }
+  #guns: readonly Gun[] = []
+  /** A puff of stuffing. */
+  private burst(at: Vec3, size: number) { const b = this.#sky!.bursts, puff = b[this.#puffAt++ % b.length]!; puff.age = 0; puff.size = size; puff.mesh.position.copyFromFloats(...at) }
   private racing(s: number) {
     const before = this.#race!, race = raceStep(before, this.#flight.at, s)
     this.#race = race
@@ -734,7 +817,7 @@ export class SpaceCouchRoom {
     sky.flakes.setEnabled(cold > 0.05); sky.flakes.visibility = cold; sky.flakes.position.y = -2.4 - (this.#clock * 1.5) % 2
     b.lampshade.position.set(0.004 * a.shake * Math.sin(this.#clock * 71), 0, 0.004 * a.shake * Math.cos(this.#clock * 57))
     this.breathe(cold)
-    if (!flying) { sky.beam.setEnabled(false); sky.jobLight.setEnabled(false); for (const id of CRAFT) sky.craft[id].setEnabled(false); sky.card.mesh.setEnabled(false); sky.hoops.setEnabled(false); sky.hoop.setEnabled(false) }
+    if (!flying) { sky.beam.setEnabled(false); this.war(false); sky.jobLight.setEnabled(false); for (const id of CRAFT) sky.craft[id].setEnabled(false); sky.card.mesh.setEnabled(false); sky.hoops.setEnabled(false); sky.hoop.setEnabled(false) }
     const kept = new Set<string>(this.#trip.keepsakes)
     if (this.#cosmos.cocoa) kept.add('cocoa')
     for (const [name, mesh] of Object.entries(sky.keep)) mesh.setEnabled(kept.has(name))
@@ -786,13 +869,21 @@ export class SpaceCouchRoom {
     sky.hoops.setEnabled(flying && !!race); sky.hoop.setEnabled(flying && !!race)
     if (race) { const h = HOOPS[Math.min(race.hoop, HOOPS.length - 1)]!; sky.hoop.position.copyFromFloats(...h.at); sky.hoop.rotation.y = h.yaw; sky.hoop.scaling.setAll(1 + 0.025 * Math.sin(t * 7)) }
     this.others(flying)
-    const panel = flying ? this.panel() : null, note = flying && !panel && !race ? prompt(this.#cosmos, at, this.#hands ? 'Hold the trigger' : 'Hold F') : null
-    sky.card.mesh.setEnabled(!!panel || (flying && !!race) || note !== null)
+    const fight = flying ? this.#fight : null, panel = flying ? this.panel() : null, note = flying && !panel && !race && !fight ? prompt(this.#cosmos, at, this.#hands ? 'Hold the trigger' : 'Hold F') : null
+    sky.card.mesh.setEnabled(!!panel || (flying && !!race) || !!fight || note !== null)
     const { ctx, width, height, texture } = sky.card
     if (panel) {
       this.mouseOver()
       const purse = panel.key.startsWith('me') ? undefined : this.#cosmos.ledger.credits + ' cr', key = [panel.key, panel.text, panel.rows.map(r => r.label + (r.note ?? '') + (r.off ? 'x' : '')).join(), JSON.stringify(panel.cards ?? ''), this.#hover, purse].join('|')
       if (key !== this.#drawn.card) { this.#drawn.card = key; drawPanel(ctx, width, height, panel, this.#hover, purse); texture.update() }
+    } else if (fight) {
+      const now = this.#clock
+      if (now - this.#drawn.fightAt > 0.09 || !this.#drawn.card.startsWith('fight')) {
+        this.#drawn.fightAt = now; this.#drawn.card = 'fight'
+        const c = Math.cos(-yaw), n = Math.sin(-yaw), boss = fight.foes.find(f => f.boss)
+        const blips = fight.foes.map(f => { const x = f.at[0] - at[0], z = f.at[2] - at[2]; return { x: x * c + z * n, z: z * c - x * n, boss: f.boss } })
+        drawFight(ctx, width, height, { left: fight.foes.length, boss: boss ? boss.health / FOE.boss : null, shield: fight.shield, most: fight.most, blips, hurt: this.#hurt > 0.1, how: this.#hands ? 'a trigger for each arm' : 'mouse, or hold F' }); texture.update()
+      }
     } else if (flying && race) {
       const ahead = race.hoop >= Math.floor(race.rival), key = 'race' + race.hoop + ahead
       if (key !== this.#drawn.card) { this.#drawn.card = key; drawRace(ctx, width, height, { hoop: race.hoop, of: HOOPS.length, ahead }); texture.update() }
@@ -802,6 +893,36 @@ export class SpaceCouchRoom {
     }
   }
   /** Ione's eyes, minerals, creatures, and whoever is alongside. */
+  /** Bounties: what is lost, what is loaded, and whoever is shooting. */
+  private war(flying: boolean) {
+    const sky = this.#sky!, fight = flying ? this.#fight : null, t = this.#clock, b = bountyOf(this.#cosmos.ledger), { stage, crates } = this.#cosmos.ledger.bounty, at = this.#flight.at
+    const target = bountyTarget(this.#cosmos.ledger), far = target ? Math.hypot(...target.at.map((v, i) => v - at[i]!)) : 0
+    sky.bountyLight.setEnabled(flying && !!target && !fight && far > target.reach)
+    if (target) { sky.bountyLight.position.set(target.at[0], target.at[1] + 9, target.at[2]); sky.bountyLight.scaling.setAll(clamp(far * 0.055, 2, 11) * (0.7 + 0.3 * Math.sin(t * 5))) }
+    sky.crates.setEnabled(crates > 0); sky.crates.scaling.setAll(crates > 20 ? 1.7 : crates > 8 ? 1.35 : 1)
+    for (const [id, mesh] of Object.entries(sky.things)) {
+      const on = b?.kind === 'fetch' && b.thing === id
+      if (!on || (!stage && far > 130)) { mesh.setEnabled(false); continue }
+      // Hooked, it comes along behind like a kite.
+      if (stage) this.ease(mesh, this.nearby([-4.6, 1.1 + 0.3 * Math.sin(t * 0.9), 2.4]), this.#flight.yaw + Math.PI + 0.5 * Math.sin(t * 0.5), 0.8)
+      else { mesh.setEnabled(true); mesh.position.set(b.at[0], b.at[1] + 0.2 * Math.sin(t), b.at[2]); mesh.rotation.y = t * 0.35 }
+    }
+    const show = (pool: readonly (Mesh | InstancedMesh)[], list: readonly { at: Vec3; going: Vec3 }[], turned: number) => pool.forEach((mesh, i) => { const it = list[i]; mesh.setEnabled(!!it); if (!it) return; mesh.position.copyFromFloats(...it.at); mesh.rotation.set(turned * -Math.asin(clamp(it.going[1] / (Math.hypot(...it.going) || 1), -1, 1)), Math.atan2(it.going[0], it.going[2]) + (turned < 0 ? Math.PI : 0), 0) })
+    const small = fight?.foes.filter(f => !f.boss) ?? [], big = fight?.foes.find(f => f.boss)
+    show(sky.recliners, small, -1); show(sky.shots, fight?.shots ?? [], 1); show(sky.bolts, fight?.bolts ?? [], 1)
+    small.forEach((foe, i) => { const mesh = sky.recliners[i]; if (mesh) { mesh.rotation.z = foe.side * (foe.run === 'out' ? 0.5 : 0.18) + foe.hit * 0.4 * Math.sin(t * 60); mesh.scaling.setAll(1 + 0.12 * foe.hit) } })
+    sky.boss.setEnabled(!!big)
+    if (big) { sky.boss.position.copyFromFloats(...big.at); sky.boss.rotation.set(0, Math.atan2(big.at[0] - at[0], big.at[2] - at[2]), 0.04 * Math.sin(t * 1.3) + big.hit * 0.05 * Math.sin(t * 60)) }
+    sky.blasters.forEach((mesh, i) => {
+      mesh.setEnabled(!!fight); const gun = this.#guns[i]
+      if (!fight || !gun) return
+      const c = Math.cos(-this.#flight.yaw), n = Math.sin(-this.#flight.yaw), [x, y, z] = [gun.aim[0] * c + gun.aim[2] * n, gun.aim[1], gun.aim[2] * c - gun.aim[0] * n], kick = clamp((fight.guns[i] ?? 0) * 6) * 0.05
+      mesh.rotation.set(Math.asin(clamp(y, -1, 1)), Math.atan2(x, z) + Math.PI, 0)
+      mesh.position.set(BLASTERS[i]![0] - x * kick, BLASTERS[i]![1] - y * kick, BLASTERS[i]![2] - z * kick)
+    })
+    const s = clamp(this.#scene.getEngine().getDeltaTime() / 1000, 0, 0.25)
+    for (const puff of sky.bursts) { puff.age += s; const on = puff.age < 0.6 && flying; puff.mesh.setEnabled(on); if (on) { const k = puff.age / 0.6; puff.mesh.scaling.setAll(puff.size * (0.4 + 1.8 * Math.sqrt(k))); puff.mesh.visibility = 1 - k } }
+  }
   private others(flying: boolean) {
     const sky = this.#sky!, { ledger, mined, visitor, work } = this.#cosmos, at = this.#flight.at, t = this.#clock, move = this.#reduced ? 0 : 1
     const away = (to: Vec3) => Math.hypot(at[0] - to[0], at[1] - to[1], at[2] - to[2])
@@ -811,6 +932,8 @@ export class SpaceCouchRoom {
     const head: Vec3 = [IONE.at[0] + IONE.head[0], IONE.at[1] + IONE.head[1], IONE.at[2] + IONE.head[2]], look = IONE.yaw + IONE.look, dx = at[0] - head[0], dz = at[2] - head[2]
     const side = clamp(wrap(Math.atan2(-dx, -dz) - look), -0.42, 0.42), rise = clamp(Math.atan2(at[1] - head[1], Math.hypot(dx, dz)), -0.4, 0.25)
     for (const eye of sky.eyes) { eye.rotation.y += (side - eye.rotation.y) * 0.08; eye.rotation.x += (rise - eye.rotation.x) * 0.08 }
+    for (const { p, light } of sky.portLights) { const far = away(p.at); light.setEnabled(flying && far > 40 && !this.#race && !this.#fight); light.scaling.setAll(clamp(far * 0.04, 2, 8) * (0.85 + 0.15 * Math.sin(t * 2 + p.at[0]))) }
+    this.war(flying)
     for (const [id, light] of Object.entries(sky.placeLights)) { const far = away(place(id)!.at); light.setEnabled(flying && far > 34 && !this.#race); light.scaling.setAll(clamp(far * 0.05, 2, 12) * (0.85 + 0.15 * Math.sin(t * 2.4))) }
     const job = questTarget(ledger, mined)
     sky.jobLight.setEnabled(flying && !!job && away(job.at) > job.reach)
@@ -832,7 +955,7 @@ export class SpaceCouchRoom {
       this.ease(mesh, spot, toCouchFrom(spot, at) + (visitor.stage === 'going' ? Math.PI * smooth(0, 0.25, k) : 0), 0.35)
     }
     // From the armrest to whatever is being worked on.
-    const target = flying && work ? (work.kind === 'mine' ? DEPOSITS : CREATURES).find(x => x.id === work.id) : undefined
+    const target = flying && work ? work.kind === 'hook' ? (b => b?.kind === 'fetch' ? { at: b.at } : undefined)(bountyOf(ledger)) : (work.kind === 'mine' ? DEPOSITS : CREATURES).find(x => x.id === work.id) : undefined
     sky.beam.setEnabled(!!target)
     if (target && work) {
       const yaw = -this.#flight.yaw, c = Math.cos(yaw), s = Math.sin(yaw), p = target.at.map((v, i) => v - at[i]!) as Vec3, from = new Vector3(CONSOLE.launch[0], CONSOLE.launch[1] + 0.15, CONSOLE.launch[2] + 0.45), to = new Vector3(p[0] * c + p[2] * s, p[1], p[2] * c - p[0] * s), long = to.subtract(from), far = long.length()
@@ -842,7 +965,8 @@ export class SpaceCouchRoom {
       if (work.kind === 'mine') sky.beamLook.emissiveColor.set(1, 0.7, 0.25); else sky.beamLook.emissiveColor.set(0.35, 1, 0.85)
     }
     const disco = ledger.levels.disco > 0 && flying, glow = sky.skin.emissiveColor
-    if (disco) glow.set(0.16 + 0.16 * Math.sin(t * 2.2), 0.16 + 0.16 * Math.sin(t * 2.2 + 2.1), 0.16 + 0.16 * Math.sin(t * 2.2 + 4.2)); else glow.set(0, 0, 0)
+    if (this.#hurt > 0) glow.set(0.8 * this.#hurt, 0.12 * this.#hurt, 0.1 * this.#hurt)
+    else if (disco) glow.set(0.16 + 0.16 * Math.sin(t * 2.2), 0.16 + 0.16 * Math.sin(t * 2.2 + 2.1), 0.16 + 0.16 * Math.sin(t * 2.2 + 4.2)); else glow.set(0, 0, 0)
   }
   private mouseOver() {
     const camera = this.#scene.activeCamera
@@ -891,12 +1015,12 @@ export class SpaceCouchRoom {
   }
   private publish() {
     const d = this.#canvas.dataset, f = this.#flight.at
-    const next = { couchMode: this.#mode, couchSeated: String(this.#seated), couchLid: this.#lid > 0.99 ? 'open' : this.#lid < 0.01 ? 'shut' : 'moving', couchMeeting: this.#trip.open ? this.#trip.open.id + (this.#trip.open.said === null ? '' : ':said') : '', couchMet: this.#trip.met.join(','), couchPanel: this.panel()?.key ?? '', couchCredits: String(this.#cosmos.ledger.credits), couchHold: carried(this.#cosmos.ledger) + '/' + holdRoom(this.#cosmos.ledger), couchJob: this.#cosmos.ledger.quests.active ?? '', couchVisitor: this.#cosmos.visitor ? this.#cosmos.visitor.id + ':' + this.#cosmos.visitor.stage : '', couchAt: this.#mode === 'flight' ? f.map(v => v.toFixed(1)).join(',') : '' }
+    const next = { couchMode: this.#mode, couchSeated: String(this.#seated), couchLid: this.#lid > 0.99 ? 'open' : this.#lid < 0.01 ? 'shut' : 'moving', couchMeeting: this.#trip.open ? this.#trip.open.id + (this.#trip.open.said === null ? '' : ':said') : '', couchMet: this.#trip.met.join(','), couchPanel: this.panel()?.key ?? '', couchCredits: String(this.#cosmos.ledger.credits), couchHold: carried(this.#cosmos.ledger) + '/' + holdRoom(this.#cosmos.ledger), couchJob: this.#cosmos.ledger.quests.active ?? '', couchFight: this.#fight ? this.#fight.foes.length + ':' + this.#fight.shield : '', couchBounty: this.#cosmos.ledger.bounty.taken === null ? '' : (bountyOf(this.#cosmos.ledger)?.kind ?? '') + ':' + this.#cosmos.ledger.bounty.stage, couchVisitor: this.#cosmos.visitor ? this.#cosmos.visitor.id + ':' + this.#cosmos.visitor.stage : '', couchAt: this.#mode === 'flight' ? f.map(v => v.toFixed(1)).join(',') : '' }
     for (const [key, value] of Object.entries(next)) if (d[key] !== value) d[key] = value
   }
 
   dispose() {
-    this.#canvas.removeEventListener('keydown', this.#keyDown); this.#canvas.removeEventListener('keyup', this.#keyUp); window.removeEventListener('blur', this.#letGo)
+    this.#canvas.removeEventListener('keydown', this.#keyDown); this.#canvas.removeEventListener('keyup', this.#keyUp); window.removeEventListener('blur', this.#letGo); this.#canvas.removeEventListener('pointerdown', this.#mouseDown); window.removeEventListener('pointerup', this.#mouseUp)
     this.#sound.dispose()
     this.#kit?.dispose()
     this.#root.dispose(false, true)

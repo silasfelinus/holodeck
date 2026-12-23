@@ -2,6 +2,7 @@
 // so that it can all be modelled somewhere other than between two frames.
 // Pure; apps/client/src/spaceCouch.worker.ts runs these.
 import { CREATURE_MAKERS, campMesh, craftMesh, creatureMesh, depositMesh, ioneEyeMesh, ioneMesh } from './cast.ts'
+import { THING_NAMES, blasterMesh, chesterfieldMesh, cratesMesh, oasisMesh, reclinerMesh, shotMesh, thingMesh, velvetMesh, zooMesh } from './fleet.ts'
 import { auditorMesh, barMesh, buoyMesh, cakeMesh, cocoaMesh, counterfeitMesh, courierMesh, hoopGlowMesh, hoopsMesh, koiMesh, moxMesh, passengerMesh, tardigradeMesh } from './figures.ts'
 import { cloudMesh, flakesMesh, frostMesh, groundMesh, mistMesh, solarMesh, starsMesh, veilMesh } from './places.ts'
 import type { MeshData } from './sculpt.ts'
@@ -15,6 +16,8 @@ export const SKY_MAKERS: Readonly<Record<string, () => MeshData>> = {
   ione: ioneMesh, 'ione-eye': ioneEyeMesh, bar: barMesh, camp: campMesh,
   'craft-loveseat': () => craftMesh('loveseat'), 'craft-cruiser': () => craftMesh('cruiser'), 'craft-shuttle': () => craftMesh('shuttle'), 'craft-vending': () => craftMesh('vending'),
   springsteel: () => depositMesh('springsteel'), velvetite: () => depositMesh('velvetite'), lumenite: () => depositMesh('lumenite'), lint: () => depositMesh('lint'),
+  recliner: reclinerMesh, chesterfield: chesterfieldMesh, blaster: blasterMesh, shot: () => shotMesh(true), bolt: () => shotMesh(false), crates: cratesMesh, oasis: oasisMesh, zoo: zooMesh, velvet: velvetMesh,
+  ...Object.fromEntries(THING_NAMES.map(id => ['thing-' + id, () => thingMesh(id)])),
   ...creatures,
 }
 /** A mesh in lists that cross from a worker without being copied. */

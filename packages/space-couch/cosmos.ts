@@ -7,6 +7,9 @@ import type { Card, Hand } from './casino.ts'
 import { CREATURES, DEPOSITS, MINE_REACH, PLACES, SCAN_REACH, place } from './finds.ts'
 import type { Creature, Deposit } from './finds.ts'
 import { encounter } from './encounters.ts'
+import { bountyOf, bountyTodo, drop, freeRoom, offers, paid, picked, take } from './bounties.ts'
+import { PORTS } from './ports.ts'
+import type { PlaceId } from './finds.ts'
 import { MINERALS, NEW_LEDGER, UPGRADES, affords, buy, carried, costWords, feel, give, has, holdWorth, nextLevel, room, sellHold } from './ledger.ts'
 import type { Ledger, UpgradeId } from './ledger.ts'
 import { QUESTS, met, offered, quest } from './quests.ts'
@@ -16,15 +19,17 @@ import type { Vec3 } from './sculpt.ts'
 
 export type Row = { label: string; note?: string; /** Cannot be pressed now. */ off?: true; go: (c: Cosmos, luck: () => number) => Cosmos }
 export type Panel = { key: string; title: string; text: string; rows: readonly Row[]; /** Long rows, one to a line, with the last two side by side. */ list?: true; cards?: { you: readonly Card[]; dealer: readonly Card[]; hidden: boolean } }
-type Menu = 'bar' | 'jobs' | 'job' | 'shop' | 'tables' | 'blackjack' | 'die' | 'ione' | 'deed' | 'camp'
+type Menu = 'bar' | 'jobs' | 'job' | 'shop' | 'tables' | 'blackjack' | 'die' | 'ione' | 'camp' | 'board' | 'offer' | 'port'
 export type Visitor = { id: string; /** Seconds since they set off, then since they arrived, then since they left. */ time: number; stage: 'coming' | 'here' | 'going'; said: string | null }
-export type Work = { kind: 'mine' | 'scan'; id: string; done: number }
+export type Work = { kind: 'mine' | 'scan' | 'hook'; id: string; done: number }
 export type Cosmos = {
   ledger: Ledger
   /** This trip only. */
   mined: readonly string[]
   seen: readonly string[]
   menu: Menu | null
+  /** The port whose card is up. */
+  where: PlaceId | null
   page: number
   job: string | null
   /** The last thing anyone said, shown in place of the menu's own words. */
@@ -41,9 +46,9 @@ export type Cosmos = {
   cocoa: boolean
   toast: { words: string; left: number } | null
 }
-export type Happening = 'coming' | 'arrived' | 'place' | 'mined' | 'scanned' | 'full'
+export type Happening = 'coming' | 'arrived' | 'place' | 'mined' | 'scanned' | 'full' | 'hooked' | 'fight'
 export const FIRST_QUIET = 28
-export const newCosmos = (ledger: Ledger = NEW_LEDGER): Cosmos => ({ ledger, mined: [], seen: [], menu: null, page: 0, job: null, word: null, shy: null, visitor: null, quiet: FIRST_QUIET, work: null, hand: null, bet: 5, cocoa: false, toast: null })
+export const newCosmos = (ledger: Ledger = NEW_LEDGER): Cosmos => ({ ledger, mined: [], seen: [], menu: null, where: null, page: 0, job: null, word: null, shy: null, visitor: null, quiet: FIRST_QUIET, work: null, hand: null, bet: 5, cocoa: false, toast: null })
 
 const gap = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const say = (c: Cosmos, words: string, left = 5): Cosmos => ({ ...c, toast: { words, left } })
@@ -62,7 +67,9 @@ export function apply(ledger: Ledger, o: Outcome): Ledger {
 }
 
 /** What the couch could be working on from here: the nearest thing in reach. */
-export function inReach(c: Cosmos, at: Vec3): { kind: 'mine'; it: Deposit } | { kind: 'scan'; it: Creature } | null {
+export function inReach(c: Cosmos, at: Vec3): { kind: 'mine'; it: Deposit } | { kind: 'scan'; it: Creature } | { kind: 'hook'; it: { id: string; name: string; at: Vec3 } } | null {
+  const b = bountyOf(c.ledger)
+  if (b?.kind === 'fetch' && !c.ledger.bounty.stage && gap(at, b.at) < SCAN_REACH) return { kind: 'hook', it: { id: 'bounty', name: b.thing, at: b.at } }
   const reach = MINE_REACH * (c.ledger.levels.cling ? 1.4 : 1)
   let best: ReturnType<typeof inReach> = null, near = Infinity
   for (const it of DEPOSITS) { const d = gap(at, it.at); if (d < reach && d < near && !c.mined.includes(it.id)) { near = d; best = { kind: 'mine', it } } }
@@ -71,15 +78,15 @@ export function inReach(c: Cosmos, at: Vec3): { kind: 'mine'; it: Deposit } | { 
 }
 
 /** One frame. `busy` is a conversation or a race of the trip's own; `using` is the trigger or key held down. */
-export function stepCosmos(from: Cosmos, now: { at: Vec3; busy: boolean; using: boolean; seconds: number; luck: () => number }): { cosmos: Cosmos; happened: Happening[] } {
+export function stepCosmos(from: Cosmos, now: { at: Vec3; busy: boolean; using: boolean; seconds: number; luck: () => number; /** On the way somewhere else: ports it passes keep quiet, all but this one. */ bound?: Vec3 | null }): { cosmos: Cosmos; happened: Happening[] } {
   const { at, busy, using, seconds: s, luck } = now, happened: Happening[] = []
   let c = from
   if (c.toast) c = { ...c, toast: c.toast.left > s ? { ...c.toast, left: c.toast.left - s } : null }
   // Places.
   if (c.shy && gap(at, place(c.shy)!.at) > place(c.shy)!.reach * 1.35) c = { ...c, shy: null }
   const here = PLACES.find(p => gap(at, p.at) <= p.reach * (c.menu ? 1.5 : 1))
-  if (c.menu && !here) c = { ...c, menu: null, word: null, hand: null }
-  if (!c.menu && here && here.id !== c.shy && !busy && !c.visitor) { c = { ...c, menu: here.id === 'camp' ? 'camp' : 'bar', page: 0, word: null, work: null }; happened.push('place') }
+  if (c.menu && !here) c = { ...c, menu: null, where: null, word: null, hand: null }
+  if (!c.menu && here && here.id !== c.shy && (!now.bound || now.bound === here.at) && !busy && !c.visitor) { c = { ...c, where: here.id, menu: here.id === 'camp' ? 'camp' : here.id === 'serendipity' ? 'bar' : 'port', page: 0, word: null, work: null }; happened.push('place') }
   // A quest that is only a matter of getting there.
   const q = quest(c.ledger.quests.active)
   if (q?.goal.kind === 'go' && c.ledger.quests.count === 0 && gap(at, encounter(q.goal.to)!.at) <= encounter(q.goal.to)!.reach) {
@@ -87,6 +94,9 @@ export function stepCosmos(from: Cosmos, now: { at: Vec3; busy: boolean; using: 
     c = q.id === 'deed' ? say(own(c, flag(c.ledger, 'deed')), 'The Auditor looks the other way for exactly as long as it takes. You have the deed.', 8) : say(c, 'Done. Back to Serendipity when you like.', 6)
     happened.push('scanned')
   }
+  // Whoever a bounty is on has been seen first, or has seen you.
+  const b = bountyOf(c.ledger)
+  if (b?.kind === 'hunt' && !busy && !c.menu && !c.visitor && gap(at, b.at) < 34) happened.push('fight')
   // Visitors.
   const v = c.visitor
   if (v) {
@@ -113,6 +123,7 @@ export function stepCosmos(from: Cosmos, now: { at: Vec3; busy: boolean; using: 
   else {
     const same = c.work?.id === target.it.id ? c.work.done : 0, time = target.kind === 'scan' ? 1.8 : c.ledger.levels.cling ? 1.1 : 2.2, done = same + s / time
     if (done < 1) c = { ...c, work: { kind: target.kind, id: target.it.id, done } }
+    else if (target.kind === 'hook') { c = say({ ...c, work: null, ledger: picked(c.ledger) }, 'Hooked. ' + bountyTodo(picked(c.ledger)) + '.', 6); happened.push('hooked') }
     else if (target.kind === 'scan') {
       const it = target.it, l = give({ ...c.ledger, scans: [...c.ledger.scans, it.id] }, { credits: it.pays })
       c = say({ ...c, work: null, ledger: q?.goal.kind === 'scan' ? counted(l) : l }, it.name + '. ' + it.note + ' +' + it.pays + ' cr', 9)
@@ -133,10 +144,49 @@ export const landed = (c: Cosmos): Cosmos => newCosmos(c.ledger)
 
 // ----- The card -----
 const to = (menu: Menu, word: string | null = null): Row['go'] => c => ({ ...c, menu, word, page: 0, hand: menu === 'blackjack' ? c.hand : null })
-const leave: Row = { label: 'Fly on', go: c => ({ ...c, menu: null, word: null, hand: null, shy: PLACES.find(p => p.id === (c.menu === 'camp' ? 'camp' : 'serendipity'))!.id }) }
+const leave: Row = { label: 'Fly on', go: c => ({ ...c, menu: null, word: null, hand: null, where: null, shy: c.where }) }
 const back: Row = { label: 'Back to the bar', go: to('bar') }
 /** Ione's own terms, once the deed has been given back. */
 export const free = (l: Ledger) => has(l, 'ione-free')
+
+/** What a bounty wants done at the port the couch is parked at. */
+function bountyRows(c: Cosmos): Row[] {
+  const b = bountyOf(c.ledger), { stage } = c.ledger.bounty
+  if (!b || b.kind === 'hunt') return []
+  if (b.kind === 'haul' && !stage && c.where === b.from) return [{ label: 'Load ' + b.crates + ' crates', note: freeRoom(c.ledger) + ' free', ...(freeRoom(c.ledger) < b.crates ? { off: true as const } : {}), go: x => ({ ...x, ledger: picked(x.ledger), word: 'They go in like a jigsaw nobody has checked. ' + b.crates + ' crates of ' + b.what + ', for ' + place(b.to)!.name + '.' }) }]
+  if (stage && c.where === b.to) return [{ label: b.kind === 'haul' ? 'Unload the crates' : 'Hand it over', note: b.pay + ' cr', go: x => ({ ...x, ledger: paid(x.ledger), word: (b.kind === 'haul' ? 'Every crate is counted, and one is counted twice, in your favour. ' : 'It is hugged, or signed for, depending on who is asking. ') + 'You are paid ' + b.pay + ' credits.' }) }]
+  return []
+}
+function board(c: Cosmos): Panel {
+  const b = bountyOf(c.ledger)
+  if (b) return {
+    key: 'bounty', title: b.title, text: c.word ?? bountyTodo(c.ledger) + '. It is on the armrest map, and pays ' + b.pay + '.',
+    rows: [{ label: 'Give it up', go: x => ({ ...own(x, drop(x.ledger)), word: '"It will still be there," says Vox, pinning it back up. "It always is."' }) }, back],
+  }
+  const list = offers(c.ledger.bounty.board, c.ledger.bounty.done)
+  return {
+    key: 'board', title: 'Bounty board', list: true, text: c.word ?? (c.ledger.bounty.done ? c.ledger.bounty.done + ' done. Your name is on a small brass plate, spelt nearly right.' : 'Cork, pins, and a sign: ONE AT A TIME. The last person who took two is still out there.'),
+    rows: [...list.map((o, i): Row => ({ label: o.title, note: o.pay + ' cr', go: x => ({ ...x, menu: 'offer', page: i, word: null }) })), { label: 'Another board', note: 'shuffle', go: x => own(x, { ...x.ledger, bounty: { ...x.ledger.bounty, board: x.ledger.bounty.board + 1 } }) }, back],
+  }
+}
+function offer(c: Cosmos): Panel {
+  const o = offers(c.ledger.bounty.board, c.ledger.bounty.done)[c.page]!, tight = o.kind === 'haul' && room(c.ledger) < o.crates
+  return {
+    key: 'offer-' + o.kind, title: o.title, text: o.ask + ' ' + (o.kind === 'fetch' ? 'Wanted at ' + place(o.to)!.name + '.' : tight ? 'Your hold takes ' + room(c.ledger) + '.' : o.kind === 'hunt' ? 'Both armrests have a blaster in them. They always did.' : ''),
+    rows: [{ label: 'Take it', note: o.pay + ' cr', go: x => { const ledger = take(x.ledger, x.page); return { ...x, ledger, menu: 'bar', page: 0, word: bountyTodo(ledger) + '. It is on the armrest map.' } } }, { label: 'Leave it', go: to('board') }],
+  }
+}
+/** The Mirage, the Zoo and the Velvet Nebula. */
+function port(c: Cosmos): Panel {
+  const p = PORTS[c.where as keyof typeof PORTS]
+  return {
+    key: 'port-' + c.where, title: p.title, text: c.word ?? p.text,
+    rows: [...bountyRows(c), ...p.rows.map((row): Row => ({ label: row.label, ...(row.cost ? { note: row.cost + ' cr', ...(c.ledger.credits < row.cost ? { off: true as const } : {}) } : {}), go: (x, luck) => ({ ...x, word: row.replies[Math.min(row.replies.length - 1, Math.floor(luck() * row.replies.length))]!, ledger: give(x.ledger, { credits: -(row.cost ?? 0) }) }) })), leave],
+  }
+}
+/** The fight is over, one way or the other. */
+export const wonFight = (c: Cosmos): Cosmos => { const b = bountyOf(c.ledger); return b ? say(own(c, paid(c.ledger)), b.title + ': seen off. ' + b.pay + ' credits, wired by someone who sounds relieved.', 8) : c }
+export function lostFight(c: Cosmos): Cosmos { return say(own(c, apply(c.ledger, { reply: '', lose: 'half' })), 'The bubble popped. Vox has towed you in, and has not said anything about it, twice. The job is still open.', 9) }
 
 function finish(c: Cosmos): Cosmos {
   const q = quest(c.ledger.quests.active)!
@@ -156,8 +206,8 @@ function bar(c: Cosmos): Panel {
   const q = quest(c.ledger.quests.active), ready = q && q.id !== 'deed' && met(c.ledger, q), worth = holdWorth(c.ledger)
   const job: Row = ready ? { label: 'Finish: ' + q.title, go: finish } : { label: q ? 'The job: ' + q.title : 'Ask Vox for work', go: q ? c2 => ({ ...c2, menu: 'job', job: q.id, word: null }) : to('jobs') }
   return {
-    key: 'bar', title: has(c.ledger, 'sign') ? 'Serendipity' : 'Serendipit', text: c.word ?? '"You brought your own seating. Good." Barkeep Vox keeps a tab on everyone, including the building. The casino is upstairs. Under the floor, somebody very large is breathing.',
-    rows: [job, { label: 'Upgrades', note: 'repair bay', go: to('shop') }, { label: 'The casino', note: 'credits only', go: to('tables') }, worth ? { label: 'Sell the hold', note: worth + ' cr', go: x => ({ ...x, ledger: sellHold(x.ledger), word: 'Vox weighs it by eye and pays you ' + worth + ' credits. The lint is taken away in a separate vehicle.' }) } : { label: 'Order something hot', go: x => ({ ...x, cocoa: true, word: 'Cocoa arrives by tray, by drone, by apology. It is on your side table now, steaming.' }) }, { label: 'Talk to Ione', go: to('ione') }, leave],
+    key: 'bar', title: has(c.ledger, 'sign') ? 'Serendipity' : 'Serendipit', text: c.word ?? '"You brought your own seating. Good." Under the floor, somebody very large is breathing.',
+    rows: [...bountyRows(c), job, { label: bountyOf(c.ledger) ? 'The bounty' : 'Bounty board', go: to('board') }, { label: 'Upgrades', note: 'repair bay', go: to('shop') }, { label: 'The casino', note: 'credits only', go: to('tables') }, worth ? { label: 'Sell the hold', note: worth + ' cr', go: x => ({ ...x, ledger: sellHold(x.ledger), word: 'Vox weighs it by eye and pays you ' + worth + ' credits. The lint is taken away in a separate vehicle.' }) } : { label: 'Order something hot', go: x => ({ ...x, cocoa: true, word: 'Cocoa arrives by tray, by drone, by apology. It is on your side table now, steaming.' }) }, { label: 'Talk to Ione', go: to('ione') }, leave],
   }
 }
 function shop(c: Cosmos): Panel {
@@ -243,7 +293,7 @@ function camp(c: Cosmos): Panel {
   }
   return {
     key: 'camp', title: 'The camp by Pluto', text: c.word ?? (l.standing.refugees >= 3 ? 'Somebody shouts, and every lamp in the camp comes on. There is a chair out for you. You brought your own, but there is a chair.' : l.standing.refugees < 0 ? 'People look up, see which couch it is, and go back to what they were doing.' : 'Tents, washing, forty-one lamps, and a sign: WAITING ROOM. It is the politest joke you have ever seen.'),
-    rows: [{ label: 'Give 20 to the kitchen', ...(l.credits >= 20 ? {} : { off: true as const }), go: x => ({ ...x, word: 'It turns into soup in about nine minutes. You are given the first bowl, which is how you find out it was meant.', ledger: feel(give(x.ledger, { credits: -20 }), { refugees: 1 }) }) },
+    rows: [...bountyRows(c), { label: 'Give 20 to the kitchen', ...(l.credits >= 20 ? {} : { off: true as const }), go: x => ({ ...x, word: 'It turns into soup in about nine minutes. You are given the first bowl, which is how you find out it was meant.', ledger: feel(give(x.ledger, { credits: -20 }), { refugees: 1 }) }) },
       { label: 'Leave 2 springsteel', ...(l.cargo.springsteel >= 2 ? {} : { off: true as const }), go: x => ({ ...x, word: 'By the time you have turned round it is a swing.', ledger: feel(give(x.ledger, { springsteel: -2 }), { refugees: 1 }) }) },
       { label: 'Ask what is out here', go: x => ({ ...x, word: 'A boy of about seven tells you there is a fox behind Pluto that has already been scanned tomorrow. His sister says he is making it up. He is not.' }) }, leave],
   }
@@ -268,6 +318,9 @@ export function panelOf(c: Cosmos): Panel | null {
     case 'blackjack': return c.hand ? blackjack(c) : tables(c)
     case 'ione': return ione(c)
     case 'camp': return camp(c)
+    case 'board': return board(c)
+    case 'offer': return offer(c)
+    case 'port': return port(c)
     default: return null
   }
 }
@@ -281,5 +334,5 @@ export const shakeOff = (c: Cosmos): Cosmos => c.visitor?.stage === 'here' ? { .
 export function prompt(c: Cosmos, at: Vec3, how: string): string | null {
   if (c.toast) return c.toast.words
   const t = c.menu || c.visitor?.stage === 'here' ? null : inReach(c, at)
-  return !t ? null : t.kind === 'mine' ? (c.work ? 'Mining' : how + ' to mine') + ' ' + MINERALS[t.it.mineral].name : c.work ? 'Scanning. Hold still.' : 'Something is there. ' + how + ' to scan.'
+  return !t ? null : t.kind === 'mine' ? (c.work ? 'Mining' : how + ' to mine') + ' ' + MINERALS[t.it.mineral].name : t.kind === 'hook' ? (c.work ? 'Hooking the ' + t.it.name : 'There it is. ' + how + ' to hook the ' + t.it.name) : c.work ? 'Scanning. Hold still.' : 'Something is there. ' + how + ' to scan.'
 }

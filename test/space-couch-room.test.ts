@@ -139,7 +139,7 @@ test('the armrest stays open once it is open', () => {
 })
 
 test('a card is pressed where its answers are drawn', () => {
-  for (const list of [false, true]) for (let count = 1; count <= (list ? 5 : 6); count++) {
+  for (const list of [false, true]) for (let count = 1; count <= (list ? 5 : 8); count++) {
     const boxes = rowBoxes(count, list)
     assert.equal(boxes.length, count)
     boxes.forEach(([l, t, r, b], i) => { assert.equal(rowAt((l + r) / 2, (t + b) / 2, count, list), i); assert.ok(l > 0.02 && r < 0.98 && t > 0.36 && b < 0.99) })
