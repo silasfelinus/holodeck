@@ -7,7 +7,7 @@ h1, p { margin: 0; }
 /* The flat tablet is the real HTML controls, not a tracked 3D prop. Stowing it
    leaves the scene, locomotion, wardrobe and explicit media playback accessible. */
 .flat-tablet-hidden .stage > details,
-.flat-tablet-hidden #flat-settings { display: none; }
+.flat-tablet-hidden :is(#flat-arrange, #flat-settings) { display: none; }
 
 .console { min-height: 100dvh; display: flex; flex-direction: column; padding: clamp(.6rem, 1.6vw, 1.1rem); gap: .7rem; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
@@ -44,7 +44,7 @@ details[open] > summary::before { content: '－'; }
 #manifestation-panel > :not(summary) { margin-inline: 1.2rem; }
 #manifestation-panel .movement { margin-top: .4rem; }
 
-.stage { position: relative; flex: 1 1 0; min-height: clamp(8rem, 32dvh, 15rem); overflow: hidden; border: 1px solid #4a5fa8; border-radius: 1.4rem; background: #18203f; box-shadow: 0 20px 50px #0008; }
+.stage { position: relative; flex: 1 1 auto; min-height: min(62dvh, 46rem); overflow: hidden; border: 1px solid #4a5fa8; border-radius: 1.4rem; background: #18203f; box-shadow: 0 20px 50px #0008; }
 canvas { display: block; touch-action: none; outline-offset: -3px; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* This doorway is styled by the HTML entry, before the room's renderer loads. */
@@ -74,8 +74,6 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .chat-panel[open] { width: min(24rem, 100%); }
 .desktop-panel { bottom: 3.6rem; left: 50%; transform: translateX(-50%); max-height: calc(100% - 5.5rem); z-index: 3; }
 .desktop-panel[open] { width: min(30rem, 100%); }
-.arrange { bottom: .9rem; left: .9rem; }
-.arrange[open] { right: 9rem; }
 @media (max-width: 760px) {
   .shared-media-panel { top: 4.4rem; left: .9rem; transform: none; }
   .chat-panel { top: 7.9rem; right: auto; left: .9rem; }
@@ -116,7 +114,8 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .cube-controls { justify-content: center; margin-top: .5rem; }
 .cube-mode { display: block; margin: .5rem 0; }
 .cube-mode select { max-width: 100%; }
-.stage:has(#cube-panel:not([hidden])) > :is(.legend, details) { display: none; }
+.stage:has(#cube-panel:not([hidden])) > :is(.legend, details),
+.console:has(#cube-panel:not([hidden])) #flat-arrange { display: none; }
 
 /* The dock: where you are, how to move, and the three big actions. */
 footer { display: grid; gap: .6rem; }
@@ -125,7 +124,7 @@ footer { display: grid; gap: .6rem; }
 .dock-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 /* VR entry stays above the canvas; secondary controls may wrap independently. */
 .console:not(:has(.drawers > details[open], #flat-settings[open])) { height: 100dvh; min-height: 0; }
-.console:not(:has(.drawers > details[open], #flat-settings[open])) .stage { min-height: 5rem; }
+.console:not(:has(.drawers > details[open], #flat-settings[open])) .stage { flex: 1 1 0; min-height: 5rem; }
 .console:not(:has(.drawers > details[open], #flat-settings[open])) > footer { min-height: 0; max-height: 26dvh; overflow: auto; scrollbar-gutter: stable; }
 .launch-header > :first-child { flex: 1 1 12rem; min-width: 0; }
 .vr-entry { display: grid; justify-items: start; gap: .18rem; }

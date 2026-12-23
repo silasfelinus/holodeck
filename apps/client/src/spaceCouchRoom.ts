@@ -481,7 +481,12 @@ export class SpaceCouchRoom {
     return true
   }
   #shown = false
-  private settle() { this.#root.position.copyFromFloats(...couchPoint(COUCH)); this.#root.rotation.y = COUCH_SPACE.yaw; this.#root.computeWorldMatrix(true) }
+  private settle() {
+    this.#root.position.copyFromFloats(...couchPoint(COUCH)); this.#root.rotation.y = COUCH_SPACE.yaw; this.#root.computeWorldMatrix(true)
+    // The walls and the couch are in the way from this very frame, not from the next: somebody in a hurry would be through them.
+    this.#ground.computeWorldMatrix(true); this.#room.computeWorldMatrix(true)
+    if (this.#built) for (const solid of [...this.#built.walls, this.#built.couchSolid]) solid.computeWorldMatrix(true)
+  }
   private open() {
     this.#built = this.build(); this.#cosmos = newCosmos(readLedger(this.#host.notebook?.read())); this.#saved = writeLedger(this.#cosmos.ledger)
   }
@@ -702,7 +707,7 @@ export class SpaceCouchRoom {
   update(inside: boolean, eye: Vector3 | undefined, deltaMs: number) {
     if (inside !== this.#inside) {
       this.#inside = inside
-      if (inside) { if (this.#shown) { this.#shown = false; this.settle(); this.#built!.game?.root.setEnabled(true) } if (!this.#built) this.open(); if (!this.#sky) this.#kit ??= new SkyMeshes() }
+      if (inside) { if (this.#shown) { this.#shown = false; this.#built!.game?.root.setEnabled(true) } if (!this.#built) this.open(); this.settle(); if (!this.#sky) this.#kit ??= new SkyMeshes() }
       else { this.release(); this.#dropped = -1; this.#city = this.#street = false; this.#below = 0 }
       this.#root.setEnabled(inside)
       if (!inside && this.#built?.game) this.#built.game.active = false

@@ -98,3 +98,7 @@ teleports you between rooms, and nothing closes the page or the VR session.
 Not verified on a physical headset. The browser smoke covers the local scene,
 movement and reset, and an emulated Quest walking from the Media Room into the
 hall and back while staying in VR and in the room; it does not open doorways.
+
+### Guestbooks
+
+Use **Guestbooks** in the browser header or **Guestbook** on the headset tablet's Menu. The current location opens its book first; the Hall and City buttons switch books. Sign in and join the shared room before reading or writing. Notes are visible to that room's members, not posted publicly and not carried into other rooms. Text can be removed by its author or the room owner from the browser. Unlike room chat, guestbook notes survive a reboot. The room service stores up to 2,000 signatures per book, reads 40 at a time and accepts one note per member every 10 seconds.
