@@ -1,10 +1,11 @@
 // An open comic: one large page standing in front of the reader, apart from
 // the cinema screen, whose wide picture leaves a tall page too small to read.
 // It stays where it was opened, or where a hand put it, until the reader has
-// walked away from it. A hand turns its page by pulling an edge across.
+// walked away from it. A hand turns its page by pulling an edge across, and
+// every other way of turning sends the page across by itself.
 import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, Texture, TransformNode, Vector3, VertexBuffer, VertexData } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Ray, Scene } from '@babylonjs/core'
-import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, PageStick, pageSide, rolled, rollRadius } from './comicLayout'
+import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, PageStick, pageSide, rolled, rollRadius, TURN, turnFold } from './comicLayout'
 import type { ComicAction, ComicHold } from './comicLayout'
 import type { ComicPicture } from './comicPages'
 import { fitText, roundBox } from './libraryTileDraw'
@@ -17,8 +18,8 @@ type Eyes = { head: Vector3; ahead: Vector3; floor: number }
 type Side = 'left' | 'right'
 /** One hand's hold. `reach` is how far along its pointing ray the paper is; without one the hand is on the paper itself. */
 type Hold = { side: Side; what: ComicHold; reach?: number; at: [number, number]; point: Vector3; pulled: number; speed: number; ready: boolean }
-/** The page being turned: `fold` runs from the outer edge (flat) to the spine (over). */
-type Leaf = { way: 'previous' | 'next'; id: string; width: number; held: number; fold: number; aim: number; going?: 'over' | 'back' }
+/** The page being turned: `fold` runs from the outer edge (flat) to the spine (over). `seconds` counts a turn no hand is making. */
+type Leaf = { way: 'previous' | 'next'; id: string; width: number; held: number; fold: number; aim: number; going?: 'over' | 'back'; seconds?: number }
 /** A page ready on the graphics card. */
 type Sheet = { texture: DynamicTexture; width: number; height: number }
 const COLUMNS = 24
@@ -34,6 +35,10 @@ export class ComicStand {
   private at?: { x: number; z: number }
   private key = ''
   private shown = ''
+  /** The number of the page on show, and the page that comes after it, which can be the next issue's first. */
+  private number = 0
+  private followed?: string
+  private turns = 0
   private drawn = ''
   private sticks = { left: new PageStick(), right: new PageStick() }
   private readonly act: (action: ComicAction) => void
@@ -100,7 +105,7 @@ export class ComicStand {
   update(view: ComicView | undefined, eyes: () => Eyes | undefined) {
     this.view = view
     if (!view) {
-      if (this.key) { this.hold = undefined; this.flat(); delete this.canvas.dataset.comicAt; delete this.canvas.dataset.comicHold; this.key = ''; this.shown = ''; this.drawn = ''; this.at = undefined; this.page.setEnabled(false); this.foot.setEnabled(false); this.clear(); delete this.canvas.dataset.comicPage; delete this.canvas.dataset.comicReady; delete this.canvas.dataset.comicNext }
+      if (this.key) { this.hold = undefined; this.flat(); delete this.canvas.dataset.comicAt; delete this.canvas.dataset.comicHold; this.key = ''; this.shown = ''; this.drawn = ''; this.at = undefined; this.page.setEnabled(false); this.foot.setEnabled(false); this.clear(); delete this.canvas.dataset.comicPage; delete this.canvas.dataset.comicReady; delete this.canvas.dataset.comicNext; delete this.canvas.dataset.comicTurns; this.followed = undefined; this.turns = 0 }
       return
     }
     const fresh = view.key !== this.key, { picture } = view
@@ -108,20 +113,26 @@ export class ComicStand {
       const viewer = eyes()
       if (!viewer || !this.sheet(picture)) return
       // Another page, or the next issue, opens where this one stands.
-      if (!this.at || Math.hypot(viewer.head.x - this.at.x, viewer.head.z - this.at.z) > COMIC.leftBehind) this.place(viewer)
-      this.key = view.key; this.shown = picture.id
+      const moved = !this.at || Math.hypot(viewer.head.x - this.at.x, viewer.head.z - this.at.z) > COMIC.leftBehind
+      if (moved) this.place(viewer)
+      // A page turned by button, trigger, thumbstick, tablet or keyboard goes over by itself; a hand has already sent its own.
+      const way = moved || this.turnedAt || (fresh && picture.id !== this.followed) ? undefined : !fresh && view.page < this.number ? 'previous' as const : 'next' as const
+      const last = { id: this.shown, ...this.size }
+      this.key = view.key; this.shown = picture.id; this.number = view.page; this.followed = undefined
       this.size = pageMetres(picture.width, picture.height)
       this.page.setEnabled(true); this.foot.setEnabled(true)
       // A new page lies under one still on its way over, and takes a hand's hold off the old one.
       if (this.leaf && this.leaf.going !== 'over') this.flat()
       if (this.hold && this.hold.what !== 'carry') this.drop()
       this.lay(picture.id); this.turnedAt = 0
+      if (way) this.raise(way, last, 'over')
       if (!this.leaf) this.leafFace.emissiveTexture = this.surface.emissiveTexture
       this.canvas.dataset.comicPage = view.page + '/' + view.count
       this.spots()
       // Made ready now, so the first grab does not wait for it.
       void this.leafFace.forceCompilationAsync(this.leafMesh).catch(() => {}); void this.leafBack.forceCompilationAsync(this.leafUnder).catch(() => {})
     } else if (this.open) this.ready(view)
+    if (picture?.id === this.shown) this.followed = view.after?.id
     if (this.open) { this.settle(); this.label(view) }
   }
 
@@ -151,6 +162,21 @@ export class ComicStand {
   /** How far a point along the page is from the spine it turns about. */
   private fromSpine(way: 'previous' | 'next', x: number) { return this.size.width / 2 + (way === 'next' ? x : -x) }
 
+  /** Takes a page up off the comic, to be pulled over by a hand or to go by itself. */
+  private raise(way: 'previous' | 'next', { id, width, height }: { id: string; width: number; height: number }, going?: 'over', held = width) {
+    const sheet = this.sheets.get(id)
+    if (!sheet && going) return
+    this.leaf = { way, id, width, held, fold: width, aim: width, ...(going && { going, seconds: 0 }) }
+    this.leafFace.emissiveTexture = sheet?.texture ?? null
+    this.leafRoot.scaling.set(width, height, 1)
+    this.bend()
+    this.leafMesh.setEnabled(true); this.leafUnder.setEnabled(true)
+    // For the browser smoke: how many pages went over by themselves.
+    if (going) this.canvas.dataset.comicTurns = String(++this.turns)
+  }
+  /** Whether a page is still up. One on its way over with the next already under it holds nobody back. */
+  private get turning() { return !!this.leaf && !(this.leaf.going === 'over' && !this.turnedAt && this.view?.picture?.id === this.shown) }
+
   holding(side: Side) { return this.hold?.side === side }
   /**
    * A hand closes on the comic: with the hand at the paper, or from further
@@ -173,14 +199,10 @@ export class ComicStand {
     if (this.hold) return true
     const what = bar ? 'carry' : comicHold(at[0] / width + .5, this.view)
     if (what !== 'carry') {
-      // One page at a time: the last one has to have landed and the next one arrived.
-      if (this.leaf || this.view.picture?.id !== this.shown || this.turnedAt) return true
-      this.leaf = { way: what, id: this.shown, width, held: Math.min(width, Math.max(width / 2, this.fromSpine(what, at[0]))), fold: width, aim: width }
-      this.leafFace.emissiveTexture = this.sheets.get(this.shown)?.texture ?? null
-      this.leafRoot.scaling.set(width, height, 1)
+      // One page at a time: the one under it has to have arrived.
+      if (this.turning || this.view.picture?.id !== this.shown || this.turnedAt) return true
+      this.raise(what, { id: this.shown, width, height }, undefined, Math.min(width, Math.max(width / 2, this.fromSpine(what, at[0]))))
       this.lay(this.beneath()?.id)
-      this.bend()
-      this.leafMesh.setEnabled(true); this.leafUnder.setEnabled(true)
     }
     this.hold = { side, what, reach, at, point: point!.clone(), pulled: 0, speed: 0, ready: false }
     this.canvas.dataset.comicHold = what
@@ -243,13 +265,14 @@ export class ComicStand {
   }
 
   private settle() {
-    const leaf = this.leaf, width = leaf?.width ?? 1, step = Math.min(.05, this.scene.getEngine().getDeltaTime() / 1000)
+    const leaf = this.leaf, width = leaf?.width ?? 1, step = Math.min(.1, this.scene.getEngine().getDeltaTime() / 1000)
     if (leaf) {
-      if (leaf.going === 'over') leaf.fold -= width * step / .28
+      if (leaf.seconds !== undefined) leaf.fold = turnFold(width, leaf.seconds += step)
+      else if (leaf.going === 'over') leaf.fold -= width * step / .28
       else leaf.fold += ((leaf.going === 'back' ? width * 1.02 : leaf.aim) - leaf.fold) * Math.min(1, step * (leaf.going ? 12 : 20))
       // Over, it lies beside the comic for a moment and fades.
-      this.leafMesh.visibility = this.leafUnder.visibility = Math.min(1, Math.max(0, 1 + leaf.fold / (width * .4)))
-      if (leaf.going === 'over' && leaf.fold <= -width * .4) this.lift()
+      this.leafMesh.visibility = this.leafUnder.visibility = Math.min(1, Math.max(0, 1 + leaf.fold / (width * TURN.past)))
+      if (leaf.going === 'over' && leaf.fold <= -width * TURN.past) this.lift()
       else if (leaf.going === 'back' && leaf.fold >= width) this.flat()
       else this.bend()
     }
@@ -300,7 +323,7 @@ export class ComicStand {
     const ready = this.sheets.get(picture.id)
     if (ready) return ready
     const { width, height } = pagePixels(picture.width, picture.height), { view } = this
-    const near = [picture.id, view?.picture?.id, view?.before?.id, view?.after?.id, this.leaf?.id]
+    const near = [picture.id, this.shown, view?.picture?.id, view?.before?.id, view?.after?.id, this.leaf?.id]
     let texture: DynamicTexture | undefined
     // A page that is no longer near gives up its place, and its texture when the size fits.
     for (const [id, sheet] of this.sheets) if (!near.includes(id)) {
@@ -354,7 +377,7 @@ export class ComicStand {
   /** A click or trigger on it: turn a page or close it. True when it was meant for the comic. */
   pick(pick: PickingInfo | null | undefined) {
     if (!pick || !this.owns(pick)) return false
-    if (this.leaf || this.hold) return true
+    if (this.turning || this.hold) return true
     const u = pick.getTextureCoordinates()?.x
     const action = u === undefined ? undefined : pick.pickedMesh === this.page ? pageSide(u) : footAction(u)
     if (action) this.act(action)
@@ -362,7 +385,7 @@ export class ComicStand {
   }
   /** The thumbstick of a hand that points at the page. */
   stick(side: 'left' | 'right', x: number) {
-    if (this.leaf || this.hold) return false
+    if (this.turning || this.hold) return false
     const turn = this.sticks[side].turn(x)
     if (turn) this.act(turn < 0 ? 'previous' : 'next')
     return turn !== 0

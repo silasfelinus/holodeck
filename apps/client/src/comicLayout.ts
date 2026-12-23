@@ -75,6 +75,13 @@ export function rolled(at: number, fold: number, radius: number) {
   if (past < round) return { across: fold + radius * Math.sin(past / radius), lift: radius * (1 - Math.cos(past / radius)), facing: Math.cos(past / radius) }
   return { across: fold - (past - round), lift: 2 * radius, facing: -1 }
 }
+/** A page that goes over by itself: how long it takes, and how far past the spine (of its width) it lies once it has faded. */
+export const TURN = { seconds: .6, past: .4 }
+/** Where its fold is by then: it starts slowly, as paper being picked up does, and gathers speed. */
+export function turnFold(width: number, seconds: number) {
+  const done = Math.min(1, Math.max(0, seconds / TURN.seconds))
+  return done === 1 ? -width * TURN.past : width * (1 - (1 + TURN.past) * (1 - Math.cos(done * Math.PI / 2)))
+}
 /** The fold that brings the paper taken hold of at `held` under a hand now at `hand`. */
 export function foldFor(held: number, hand: number, radius: number) {
   if (hand >= held) return held

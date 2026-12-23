@@ -130,7 +130,8 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   apart from the wide cinema screen, and it stays there until they have walked
   away and turn a page. Trigger or click the right half for the next page and
   the left half to go back, push the pointing hand's thumbstick sideways, or use
-  the bar under the page. In VR a hand can also take hold of it (owner direction
+  the bar under the page. However it is turned, the page is seen going over
+  (owner direction 2026-12-23: "I still expect a page turning animation"). In VR a hand can also take hold of it (owner direction
   2026-12-22: "I should be able to simulate grabbing and moving pages"): close
   the grip on an outer edge, at the paper or pointing at it, and pull across. The
   page rolls over with the hand; let go past a third of its width, or with a
