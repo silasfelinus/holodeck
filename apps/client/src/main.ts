@@ -85,6 +85,8 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
+import { GameTables } from './gameSurface'
+import type { GameHand } from './gameSurface'
 import { applyGalleryLighting } from './galleryEnvironment'
 import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
@@ -817,6 +819,11 @@ export async function start(onFirstFrame: () => void) {
     if (focused) camera.detachControl()
     else if (!cubeArena.active) camera.attachControl(canvas, true)
   })
+  // Kind Robots games on tables and screens (t-045): each room adds its own surface with games.add().
+  const games = new GameTables(scene, canvas, focused => {
+    if (focused) camera.detachControl()
+    else if (!cubeArena.active) camera.attachControl(canvas, true)
+  })
   toolkit.connectDesktop({
     snapshot: () => desktop.snapshot(),
     activate: action => {
@@ -929,7 +936,7 @@ export async function start(onFirstFrame: () => void) {
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1117,7 +1124,7 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1140,6 +1147,7 @@ export async function start(onFirstFrame: () => void) {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
+      games.client.connect(serviceOrigin(service), bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
@@ -1428,6 +1436,7 @@ export async function start(onFirstFrame: () => void) {
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
+    games.update(engine.getDeltaTime(), immersive)
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
@@ -1470,6 +1479,7 @@ export async function start(onFirstFrame: () => void) {
     cubeRoom.dispose()
     bandRoom.dispose()
     galleryRoom.dispose()
+    games.dispose()
     cinema.dispose()
     comicStand.dispose()
     desktop.clear()
@@ -1637,6 +1647,22 @@ export async function start(onFirstFrame: () => void) {
             tablet.openDesktopKeyboard()
         })
       })
+      // Game tables and screens: the hands on them, by ray or by touch.
+      let gameHands: ReturnType<GameTables['xrFrame']> = {}
+      const gameFrame = manager.onXRFrameObservable.add(() => {
+        const hands: GameHand[] = []
+        if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
+          const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          hands.push({ side, ray, trigger: pad?.buttons[0]?.pressed === true, tip: controller.pointer.absolutePosition })
+        }
+        const held = scene.getNodeByName('private-tool-tablet')
+        gameHands = games.xrFrame(hands, mesh => !!held && mesh.isEnabled() && mesh.isDescendantOf(held))
+      })
       // Steam game keys: the sticks and a few buttons become keys on the PC,
       // and teleport and walking step aside until they are switched off.
       let teleportParked = false
@@ -1695,6 +1721,8 @@ export async function start(onFirstFrame: () => void) {
             if (comicStand.stick(side, pad?.mapping === 'xr-standard' ? pad.axes[2] ?? 0 : 0)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
             continue
           }
+          const table = gameHands[side]
+          if (table) { stick = side; table.stick(tilt, seconds); continue }
           if (posterWall.follow(controller, libraryRay, () => {
             if (ask) nearestIsWall[side] = posterWall.owns(scene.pickWithRay(libraryRay))
             return nearestIsWall[side]
@@ -1754,6 +1782,8 @@ export async function start(onFirstFrame: () => void) {
         ray.length = 20
         if (tablet.select(controller, ray)) return
         const worldHit = scene.pickWithRay(ray)
+        // Pressed as it went down, by the frame above.
+        if (games.owns(worldHit?.pickedMesh)) return
         if (comicStand.pick(worldHit)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'hub' && dressingMirror.pick(worldHit, ray.origin, HUB_CLICK_REACH)) {
           tablet.openWardrobe()
@@ -1885,6 +1915,8 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         manager.onXRFrameObservable.remove(gameKeysFrame)
+        manager.onXRFrameObservable.remove(gameFrame)
+        games.blur()
         manager.onXRFrameObservable.remove(bandFrame)
         session.removeEventListener('selectstart', bandPress)
         session.removeEventListener('selectend', bandRelease)
