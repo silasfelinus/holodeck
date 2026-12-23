@@ -136,15 +136,19 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   page rolls over with the hand; let go past a third of its width, or with a
   flick, and it turns, and otherwise it falls back. Close the grip on the middle
   or the bar to carry the comic: it faces you, the thumbstick brings it nearer or
-  sends it off, and later pages and issues open there until you walk away. The pages either side load ahead, each
-  through its own short private grant that is given back once the bytes are in,
-  and so does the first page of the next issue near the end of this one
-  (`comicPages.ts`); at most five are held, in memory only. After the last page, Next opens the next issue on the
+  sends it off, and later pages and issues open there until you walk away. The page before
+  and the five after load ahead, three at a time, and near the end so does the
+  first page of the next issue (`comicPages.ts`); the nearest four are held as
+  pictures and the rest as files, in memory only. A page that is late is asked
+  for again with the comic still open; only a refusal closes it. After the last page, Next opens the next issue on the
   shelf. A comic opens where it was left, on any device
   ([YACReader](#yacreader-your-place-in-comics) included).
   - `GET /media/libraries/<id>/items/<comic>/pages` answers with one opaque ID
     per page, in reading order. A page ID reads, plays, shares and renews like a
     photo's, and every read goes back to the comic's own library and its grants.
+  - `GET /media/libraries/<id>/items/<page>/sheet` gives a reader one whole page
+    at reading size, checked once before and once after the file is read, with
+    no grant (a grant took nine checks a page, one after another).
   - A CBZ is read in place, and so is a CBR: its list of pages comes from the
     archive's own headers (`rar.ts`), a page kept uncompressed is just read, and
     a compressed one goes to Windows' own `tar.exe` (libarchive) as a small
@@ -417,6 +421,16 @@ Authorization is still checked on every request and every file is still
 verified on every read, so a stale listing can only name a file that then
 refuses to open. Without `indexDir` the catalog keeps its strict
 never-serve-expired cache.
+
+For media reads, Kind Robots' answer to who someone is serves for five seconds
+(`packages/kr-adapter/brief-identity.ts`), so a withdrawn sign-in stops media at
+most that much later. A page or a tile used to ask several times over, and the
+city's billboards some twenty times a second, which held up everything else.
+Only a yes is kept. Room commands, the desktop and accounts still ask each time.
+The billboards also ask for no new pictures while someone reads a comic in the
+city, and
+a playing film, song or comic is renewed two minutes early and asked about again
+when there is no answer, so one missed check no longer ends it.
 
 ### Mature audio (opt-in)
 
