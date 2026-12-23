@@ -24,6 +24,8 @@ const MAX_FILES = 24_000
 // one encoder thread each, and a short line behind them.
 const SMALL_LANES = 3
 const SMALL_QUEUE = 48
+// Pages of an open comic, a few at once.
+const SHEET_LANES = 3
 const filePattern = /^[0-9a-f]{64}\.jpg$/
 const formats: Record<string, string> = {
   'image/jpeg': 'jpeg_pipe', 'image/png': 'png_pipe', 'image/gif': 'gif',
@@ -70,6 +72,9 @@ export class PhotoPreviewCache {
   #small = new Map<string, Promise<Buffer>>()
   #smallRunning = 0
   #smallWaiting: (() => void)[] = []
+  #sheets = new Map<string, Promise<Buffer>>()
+  #sheetsRunning = 0
+  #sheetsWaiting: (() => void)[] = []
   #warming?: AbortController
   #interactive = 0
   #nextWarm = 0
@@ -128,6 +133,48 @@ export class PhotoPreviewCache {
         return bytes
       } finally { await file.close() }
     } catch { return undefined }
+  }
+
+  async #store(key: string, result: Buffer, speculative?: AbortSignal) {
+    if (result.length > MAX_OUTPUT || !jpeg(result)) throw Error('Photo conversion unavailable')
+    if (await realpath(this.#directory) !== this.#directory) throw Error('Invalid photo cache location')
+    const path = join(this.#directory, key), temp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
+    try {
+      const file = await open(temp, 'wx', 0o600)
+      try { await file.writeFile(result) } finally { await file.close() }
+      speculative?.throwIfAborted()
+      await rename(temp, path)
+      this.#bytes -= this.#entries.get(key) ?? 0
+      this.#entries.set(key, result.length); this.#bytes += result.length
+      await this.#trim()
+    } finally { await unlink(temp).catch(() => {}) }
+  }
+
+  /**
+   * A comic's page at reading size, for a caller that has already been checked
+   * (PrivateMediaCatalog.comicSheet). Pages have lanes of their own, so they
+   * wait for neither tiles nor photos.
+   */
+  async sheet(version: string, read: () => Promise<{ data: Buffer; mime: string }>): Promise<Buffer> {
+    const key = createHash('sha256').update(version + ':page').digest('hex') + '.jpg'
+    const kept = await this.#read(key)
+    if (kept) return kept
+    let work = this.#sheets.get(key)
+    if (!work) {
+      work = (async () => {
+        if (this.#sheetsRunning >= SHEET_LANES) await new Promise<void>(go => this.#sheetsWaiting.push(go)); else this.#sheetsRunning++
+        try {
+          const { data, mime } = await read()
+          if (!Object.hasOwn(formats, mime) || !data.length || data.length > MAX_SOURCE) throw Error('Photo conversion unavailable')
+          const result = await this.#convert(data, mime, 'page', AbortSignal.timeout(15_000))
+          await this.#store(key, result)
+          return result
+        } finally { const next = this.#sheetsWaiting.shift(); if (next) next(); else this.#sheetsRunning-- }
+      })()
+      this.#sheets.set(key, work)
+      work.finally(() => this.#sheets.delete(key)).catch(() => {})
+    }
+    return work
   }
 
   // Speculative work returns no media bytes to the requester. One global
@@ -192,18 +239,7 @@ export class PhotoPreviewCache {
           speculative?.throwIfAborted()
           const result = await this.#convert(source, initial.mime, size, speculative ?? AbortSignal.timeout(15000))
           speculative?.throwIfAborted()
-          if (result.length > MAX_OUTPUT || !jpeg(result)) throw Error('Photo conversion unavailable')
-          if (await realpath(this.#directory) !== this.#directory) throw Error('Invalid photo cache location')
-          const path = join(this.#directory, key), temp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
-          try {
-            const file = await open(temp, 'wx', 0o600)
-            try { await file.writeFile(result) } finally { await file.close() }
-            speculative?.throwIfAborted()
-            await rename(temp, path)
-            this.#bytes -= this.#entries.get(key) ?? 0
-            this.#entries.set(key, result.length); this.#bytes += result.length
-            await this.#trim()
-          } finally { await unlink(temp).catch(() => {}) }
+          await this.#store(key, result, speculative)
           return result
         }
         const work = small ? this.#takeTurn(convert) : convert()

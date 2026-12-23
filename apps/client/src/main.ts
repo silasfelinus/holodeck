@@ -1698,6 +1698,7 @@ export async function start(onFirstFrame: () => void) {
     const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
     if (toCity < 7) citySet.start(city.plan)
     if (toCity < 2.2) city.prepare()
+    city.artRests(!!cinemaFrame || ['image', 'video'].includes(sharedMedia.privateNow()?.kind ?? ''))
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
     // The far side is made while somebody is on their way to the tear, so that it stands when they step through.
     const lab = zone === 'superfamous' && here ? city.within(here) : null, toTear = lab ? farFrom(LAB_RIFT, lab) : Infinity

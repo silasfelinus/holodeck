@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
+import { briefIdentity } from '../../packages/kr-adapter/brief-identity.ts'
 import { loadMediaCatalog, plexSetting } from './media-config.ts'
 import { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import { localAudioConverter } from './audio-fallback.ts'
@@ -21,6 +22,7 @@ if (Boolean(HOLODECK_TLS_KEY) !== Boolean(HOLODECK_TLS_CERT)) throw new Error('C
 const tls = HOLODECK_TLS_KEY && HOLODECK_TLS_CERT
   ? { key: await readFile(HOLODECK_TLS_KEY), cert: await readFile(HOLODECK_TLS_CERT) } : undefined
 const identity = kindRobotsAdapter(process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org')
+const mediaIdentity = briefIdentity(identity)
 // CBR comics are RAR files. Windows' own tar.exe reads them; elsewhere name a
 // bsdtar with HOLODECK_COMIC_ARCHIVER. Without one, only CBZ comics are shown.
 const archiver = process.env.HOLODECK_COMIC_ARCHIVER ||
@@ -28,7 +30,7 @@ const archiver = process.env.HOLODECK_COMIC_ARCHIVER ||
 const media = await loadMediaCatalog({ configPath: process.env.HOLODECK_MEDIA_CONFIG,
   comicArchiver: archiver && existsSync(archiver) ? localComicArchiver(archiver) : undefined,
   keyPath: process.env.HOLODECK_MEDIA_ID_KEY_FILE, roomRoot: HOLODECK_ROOT,
-  tlsEnabled: Boolean(tls), identity })
+  tlsEnabled: Boolean(tls), identity: mediaIdentity })
 // Plex, for the accounts that linked their own (tools/plex-setup.mjs).
 const plexSource = media ? await plexSetting(process.env.HOLODECK_MEDIA_CONFIG) : undefined
 const plex = media && plexSource ? new PlexSync(media, plexSource) : undefined
@@ -96,7 +98,7 @@ const service = createRoomService({
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   // Kind Robots pages that may read private media here (Serendipity's Media tab).
   mediaOrigins: (process.env.HOLODECK_MEDIA_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
-  identity, tls, media, photoPreviews, plex,
+  identity, mediaIdentity, tls, media, photoPreviews, plex,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).

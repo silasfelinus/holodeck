@@ -3,7 +3,7 @@ import type { CinemaFrame } from './cinemaScreen'
 import { RoomAudioMix, DEFAULT_ROOM_VOLUME } from './roomAudioMix'
 import { SpatialRoomAudio, roomSpeakerPosition, spatialRoomMix } from './spatialRoomAudio'
 import type { Pose, Vec3 } from '../../../packages/scene-protocol/index.ts'
-import { MediaPlayback } from './mediaPlayback'
+import { MediaPlayback, mediaRefused } from './mediaPlayback'
 import type { LibraryTabletAction, MediaTabletAction, MediaTabletState } from './toolkitState'
 import { serviceOrigin } from './roomConnection'
 import type { TransportState } from './mediaTransport'
@@ -55,8 +55,14 @@ export class SharedMediaPanel {
   private comicAfter?: string
   private comicPhoto?: { id: string; url: string }
   private comicPages = new ComicPages((library, id, signal) => this.loadComicPage(library, id, signal),
+    async (id, blob) => { const source = await createImageBitmap(blob); return { id, source, width: source.width, height: source.height, blob } },
     picture => { if (picture.id === this.slideItems[this.slideIndex]) this.showComicPage() },
-    () => { if (this.slideComic && this.privateKind === 'image') this.mediaFailure('This page would not load. Open the comic again to carry on from here.') })
+    (_id, refused) => {
+      if (!this.slideComic || this.privateKind !== 'image') return
+      // A slow page is waited for with the comic still open; only a no closes it.
+      if (refused) this.mediaFailure('This page would not open. Open the comic again to carry on from here.')
+      else this.message('This page is taking a while. Still trying…')
+    })
   private slideItems: string[] = []
   private slideLibrary = ''
   private slideIndex = 0
@@ -376,24 +382,24 @@ export class SharedMediaPanel {
     else { this.image.hidden = true; this.image.removeAttribute('src') }
     if (last) URL.revokeObjectURL(last.url)
   }
-  /** One page through a grant of its own, given back as soon as the bytes are in. */
-  private async loadComicPage(library: string, id: string, signal: AbortSignal): Promise<ComicPicture> {
+  /** One page's file, asked for whole. The room service checks the reader for each one. */
+  private async loadComicPage(library: string, id: string, signal: AbortSignal): Promise<Blob> {
     const auth = this.auth
     if (!auth || !this.maturity.allows(library) || !slug.test(library) || !opaque.test(id)) throw Error('Not allowed')
+    const picture = async (url: string, ours: RequestInit) => {
+      signal.throwIfAborted()
+      const response = await fetch(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), ...ours })
+      if (!response.ok || !/^image\//.test(response.headers.get('Content-Type') ?? '')) throw Object.assign(Error('Page unavailable'), { status: response.status, refused: response.status === 403 })
+      return response.blob()
+    }
+    try { return await picture(auth.origin + '/media/libraries/' + library + '/items/' + id + '/sheet', { headers: { Authorization: 'Bearer ' + auth.bearer }, credentials: 'omit' }) }
+    catch (error) { if ((error as { status?: number }).status !== 404) throw error }
+    // A room service from before pages could be asked for whole.
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
       const grant = await playback.open(library, id)
       if (!grant.mime.startsWith('image/')) throw Error('Not a page')
-      const read = async (url: string) => {
-        signal.throwIfAborted()
-        const response = await fetch(url, { credentials: 'include', cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) })
-        if (!response.ok || !/^image\//.test(response.headers.get('Content-Type') ?? '')) throw Error('Page unavailable')
-        const blob = await response.blob(), source = await createImageBitmap(blob)
-        return { id, source, width: source.width, height: source.height, blob }
-      }
-      // A busy or missing converter must not stop the reader: the page itself will do.
-      try { return await read(grant.previewUrl ?? grant.url) }
-      catch (error) { if (signal.aborted || !grant.previewUrl) throw error; return await read(grant.url) }
+      return await picture(grant.previewUrl ?? grant.url, { credentials: 'include' })
     } finally { void playback.close().catch(() => {}) }
   }
   get insideCinema() { return this.cinema.checked && isImmersive(this.stereoMode) && this.kindNow() === 'video' && !!this.playback }
@@ -926,7 +932,15 @@ export class SharedMediaPanel {
     this.message('Authorizing private viewing…'); this.controls()
     const playback = new MediaPlayback(auth.origin, () => auth.bearer)
     try {
-      const grant = await playback.open(library, item)
+      let grant: Awaited<ReturnType<MediaPlayback['open']>> | undefined
+      for (let tries = 0; !grant; tries++) {
+        try { grant = await playback.open(library, item) }
+        catch (error) {
+          // No answer, or a busy moment: once or twice more before giving up.
+          if (mediaRefused(error) || tries >= 2 || epoch !== this.epoch) throw error
+          await new Promise(done => setTimeout(done, 1200))
+        }
+      }
       if (epoch !== this.epoch || this.privateKind !== kind) { await playback.close().catch(() => {}); return false }
       if (kind === 'video' && !audio && grant.mime.startsWith('video/') && !this.video.canPlayType(grant.mime) && grant.convertible) {
         await playback.close().catch(() => {})
@@ -1100,14 +1114,26 @@ export class SharedMediaPanel {
       void this.align()
     } catch { if (epoch === this.epoch) this.mediaFailure('Shared playback unavailable') }
   }
-  private scheduleRenew(epoch: number, playback: MediaPlayback, expires: number) {
+  // A grant lasts five minutes and is renewed two minutes early, so a renewal
+  // that gets no answer is asked again until there is one. Only a no, or two
+  // minutes of silence, ends what is playing.
+  private scheduleRenew(epoch: number, playback: MediaPlayback, expires: number, silentSince?: number) {
+    window.clearTimeout(this.renew)
+    // By this device's clock, which may be wrong: never sooner than that, or later than three minutes.
+    const wait = silentSince !== undefined ? 5000 : Math.min(180_000, Math.max(20_000, expires - Date.now() - 120_000))
     this.renew = window.setTimeout(async () => {
       if (epoch !== this.epoch) return
       try {
         const next = await playback.renew()
         if (epoch === this.epoch) this.scheduleRenew(epoch, playback, next)
-      } catch { if (epoch === this.epoch) this.mediaFailure('Playback authorization expired') }
-    }, Math.max(1000, expires - Date.now() - 60000))
+      } catch (error) {
+        if (epoch !== this.epoch) return
+        const since = silentSince ?? performance.now()
+        if (mediaRefused(error)) this.mediaFailure('Playback authorization expired')
+        else if (performance.now() - since < 100_000) this.scheduleRenew(epoch, playback, expires, since)
+        else this.mediaFailure('The media server has stopped answering')
+      }
+    }, wait)
   }
   private async align(explicit = false) {
     const state = this.state

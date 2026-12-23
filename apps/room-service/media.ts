@@ -20,6 +20,9 @@ type MediaKind = typeof mediaKinds[number]
 const isKind = (value: string): value is MediaKind => (mediaKinds as readonly string[]).includes(value)
 const isShow = (value: string): value is MediaKind | 'comic' => value === 'comic' || isKind(value)
 const HERO_PICTURE = /^\/media\/hero\/nam\/([a-z0-9-]{1,16}(?:\/[a-z0-9-]{1,16})?)$/
+const SHEET = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/sheet$/
+/** The pages of an open comic, a few at a time and counted apart too. */
+export const isSheetRequest = (url: string) => SHEET.test(url)
 /** Tile pictures come a screenful at a time, so the service counts them apart from file reads. */
 export const isPictureRequest = (url: string) => /^\/media\/categories\/[a-z]{1,16}\/picture$/.test(url) || HERO_PICTURE.test(url) || /^\/media\/libraries\/[a-z][a-z0-9-]{0,63}\/(?:items|folders)\/[0-9a-f]{64}\/(?:thumbnail|card|poster)$/.test(url)
 export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: IncomingMessage,
@@ -104,6 +107,20 @@ export async function handleMediaRequest(catalog: PrivateMediaCatalog, req: Inco
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox" })
       res.end(data)
+      return
+    }
+    const sheet = SHEET.exec(url.pathname)
+    if (sheet && !url.search) {
+      const page = await catalog.comicSheet(bearer, sheet[1]!, sheet[2]!, async (version, read) => {
+        // A busy or missing converter must not stop the reader: the page itself will do.
+        if (previews) try { return { data: await previews.sheet(version, read), mime: 'image/jpeg' } } catch (error) { if (error instanceof MediaAccessError) throw error }
+        return read()
+      })
+      if (res.destroyed) return
+      res.writeHead(200, { 'Content-Type': page.mime, 'Content-Length': String(page.data.length),
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox" })
+      res.end(page.data)
       return
     }
     const comic = /^\/media\/libraries\/([a-z][a-z0-9-]{0,63})\/items\/([0-9a-f]{64})\/pages$/.exec(url.pathname)
