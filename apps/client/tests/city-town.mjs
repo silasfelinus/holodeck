@@ -21,6 +21,17 @@ export async function click(page, [right, up, ahead], pitch = 0) {
 /** A tile of the open deck, by its place on the picture: the panel hangs 1.35 m off and a little low, tipped back. */
 export const tile = (page, x, y, pitch = 0) => { const up = (384 - y) / 1024 * 1.5; return click(page, [(x / 1024 - 0.5) * 1.5, -0.16 + up * Math.cos(0.1), 1.35 + up * Math.sin(0.1)], pitch) }
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
+/** Short steps into a zone: on a slow runner one long frame of a held key slides far past its door. */
+const stepInto = async (page, key, zone) => {
+  const world = page.locator('#world')
+  for (let step = 0; step < 90 && await world.getAttribute('data-zone') !== zone; step++) {
+    await page.keyboard.down(key)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.keyboard.up(key)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  await isIn(page, zone)
+}
 
 export async function walkTheTown(page, shots) {
   const canvas = page.locator('#world')
@@ -62,7 +73,7 @@ export async function walkTheTown(page, shots) {
   await hold(page, 'w', () => isIn(page, 'space-couch'))
   await page.waitForTimeout(500)
   if (shots) await page.screenshot({ path: shots + '/holodeck-town-inside.png' })
-  await hold(page, 's', () => isIn(page, 'superfamous'))
+  await stepInto(page, 's', 'superfamous')
   const [x, , z] = HOUSE.door
   await near(page, x, z, 4)
   // In again, and off to the middle by the dock: nobody is sent through the house's door on the way.
