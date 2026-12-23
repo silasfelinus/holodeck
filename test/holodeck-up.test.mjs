@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { checkMediaUnderPm2, pm2Refusal, parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
+import { startWindowsPm2, verifyWindowsPm2, windowsPortOwners, checkMediaUnderPm2, pm2Refusal, parseUp, tailnetIdentity, ecosystem, pickLocation, roomDraft, publicHosts, traefikRoute } from '../tools/holodeck-up.mjs'
 import { parseDraft } from '../packages/scene-protocol/index.ts'
 
 test('up arguments need an absolute media folder and distinct ports', () => {
@@ -188,4 +188,77 @@ test('a share check repeated under pm2 reports that session and leaves nothing b
 test('a pm2 pipe this window may not open is explained, and an ordinary answer is not', () => {
   assert.match(pm2Refusal('Error: connect EPERM \\\\.\\pipe\\rpc.sock\n  errno: -4048'), /scripts\/reup\.ps1/)
   for (const answer of ['12345\n', '0\n', '', "'pm2' is not recognized"]) assert.equal(pm2Refusal(answer), '')
+})
+
+
+function windowsHandoffFixture({ stray = false, linger = false, empty = false } = {}) {
+  const ip = '100.88.222.169'
+  const names = ['holodeck-room', 'holodeck-client']
+  const app = (name, pid) => ({ name, pid, pm2_env: {status: 'online'} })
+  let rows = empty ? [] : names.map((name, i) => app(name, 21 + i))
+  let pids = empty ? [] : [21, stray ? 99 : 22]
+  let draining = false
+  const operations = []
+  const options = {
+    ip, ports: [8787, 5173], file: 'only-holodeck.config.cjs',
+    prepare: async () => { operations.push(['prepare']) },
+    netstat: () => ({ok: true, out: pids.map((pid, i) =>
+      ' TCP   ' + ip + ':' + (i === 0 ? '8787' : '5173') + '   0.0.0.0:0  LISTENING  ' + pid).join('\r\n')}),
+    pm2: args => {
+      if (args[0] === 'jlist') return { ok: true, out: JSON.stringify(rows) }
+      operations.push(args)
+      if (args[0] === 'delete') { rows = []; draining = true }
+      if (args[0] === 'start') { rows = names.map((name, i) => app(name, 31 + i)); pids = [31, 32] }
+      return { ok: true }
+    },
+    pause: async () => { if (draining && !linger) pids = [] },
+  }
+  return { options, operations, makeStray: () => { pids = [31, 99] } }
+}
+
+test('Windows PM2 handoff starts only fresh Holodeck registrations after both ports clear', async () => {
+  const { options, operations } = windowsHandoffFixture()
+  await startWindowsPm2(options)
+  verifyWindowsPm2(options)
+  assert.deepEqual(operations, [
+    ['prepare'], ['delete', 'holodeck-room', 'holodeck-client'],
+    ['start', options.file, '--only', 'holodeck-room,holodeck-client', '--update-env'],
+  ])
+})
+
+test('Windows new install does not stop unrelated PM2 apps', async () => {
+  const { options, operations } = windowsHandoffFixture({ empty: true })
+  await startWindowsPm2(options)
+  verifyWindowsPm2(options)
+  assert.deepEqual(operations.map(command => command[0]), ['prepare', 'start'])
+})
+
+test('Windows fails safely before stopping anything if a port is owned by a stray process', async () => {
+  const { options, operations } = windowsHandoffFixture({ stray: true })
+  await assert.rejects(startWindowsPm2(options), /port 5173.*PID 99.*nothing was stopped/)
+  assert.deepEqual(operations, [])
+})
+
+test('Windows does not start more children when previously tracked listeners fail to drain', async () => {
+  const { options, operations } = windowsHandoffFixture({ linger: true })
+  await assert.rejects(startWindowsPm2(options), /did not clear; no new process/)
+  assert.deepEqual(operations.map(command => command[0]), ['prepare', 'delete'])
+})
+
+test('Windows refuses to report success when a stray listener serves the verified client', async () => {
+  const { options, makeStray } = windowsHandoffFixture()
+  await startWindowsPm2(options)
+  makeStray()
+  assert.throws(() => verifyWindowsPm2(options), /holodeck-client.*refusing to save or report/)
+})
+
+test('Windows socket parser includes wildcard owners and ignores unrelated connections', () => {
+  const rows = [
+    ' TCP   127.0.0.1:5173   0.0.0.0:0    LISTENING       19',
+    ' TCP   100.88.222.169:5173   1.2.3.4:50015    ESTABLISHED    20',
+    ' TCP   0.0.0.0:5173   0.0.0.0:0    LISTENING        21',
+    ' TCP   [::]:5173   [::]:0    LISTENING        21',
+    ' TCP   100.88.222.169:5173   0.0.0.0:0    LISTENING        22',
+  ].join('\r\n')
+  assert.deepEqual(windowsPortOwners(rows, '100.88.222.169', 5173), [21, 22])
 })
