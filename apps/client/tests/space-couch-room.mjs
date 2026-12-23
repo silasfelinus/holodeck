@@ -20,8 +20,14 @@ export async function rideTheCouchFlat(page) {
   // Pressing reset works on the next frame and lets go of every held key, so stand at the spawn first.
   await page.waitForFunction(([x, z]) => { const { zone, cameraX, cameraZ } = document.querySelector('#world').dataset; return zone === 'hub' && Math.abs(Number(cameraX) - x) < 0.08 && Math.abs(Number(cameraZ) - z) < 0.08 }, [HUB_SPAWN.position[0], HUB_SPAWN.position[2]], { timeout: 10000 })
   // From the spawn the south-east doorway is straight to the right.
-  await page.keyboard.down('d')
-  try { await until(page, 'zone', 'space-couch', 20000) } finally { await page.keyboard.up('d') }
+  // Short steps: a slow runner's long frame would slide somebody holding the key right past it.
+  for (let step = 0; step < 60 && await canvas.getAttribute('data-zone') === 'hub'; step++) {
+    await page.keyboard.down('d')
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.keyboard.up('d')
+    await page.evaluate(() => new Promise(resolve => { let last; const tick = () => { const now = document.querySelector('#world').dataset.cameraX; if (now === last) resolve(); else { last = now; requestAnimationFrame(tick) } }; tick() }))
+  }
+  await until(page, 'zone', 'space-couch', 10000)
   assert.equal(await canvas.getAttribute('data-hub-destination'), 'space-couch')
   await page.keyboard.press('Enter')
   await until(page, 'couchSeated', 'true')
