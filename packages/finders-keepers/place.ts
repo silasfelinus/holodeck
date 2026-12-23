@@ -69,6 +69,12 @@ function resting(item: HuntItem, long: number, round: number, roll: Dice): { tur
   return { turn: along([Math.sin(spin), 0, Math.cos(spin)], roll.between(0, Math.PI * 2)), high: round }
 }
 
+/** Stands along `way` with its front, which is its own z, turned as far as it goes toward `front`. */
+function showing(way: Vec3, front: Vec3): Turn {
+  let best = along(way), most = -Infinity
+  for (let i = 0; i < 36; i++) { const turn = along(way, i * Math.PI / 18), z = turned(turn, [0, 0, 1]), d = z[0] * front[0] + z[1] * front[1] + z[2] * front[2]; if (d > most) { most = d; best = turn } }
+  return best
+}
 export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace, seed: Seed): Population {
   const still = space.stance !== 'walk', { mouth, board } = fixtures(room, space)
   const roll = dice(room.id, challenge.id, seed, 'counts'), kinds = new Map(room.items.map(item => [item.id, item]))
@@ -156,7 +162,7 @@ export function populate(room: HuntRoom, challenge: Challenge, space: PlaySpace,
       const [zone, heap] = [...heaps][0]!, mid = (heap.span[0] + heap.span[1]) / 2, part = (heap.span[1] - heap.span[0]) / (targets + 1)
       const bearing = mid + (i - (targets - 1) / 2) * part + layRoll.between(-6, 6), y = band(space).low + (heap.top - band(space).low) * layRoll.between(0.42, 0.55), face = heap.point(bearing, y), out = heap.normal(bearing, y)
       const lean = layRoll.between(-0.5, 0.5), way: Vec3 = [out[0] * 0.55 + out[2] * lean, 0.95, out[2] * 0.55 - out[0] * lean], long = Math.hypot(...way), share = item.long * challenge.scale * 0.34 / long
-      make(item, { ...more, zone, at: point([face[0] + way[0] * share, face[1] + way[1] * share, face[2] + way[2] * share]), turn: along(way, layRoll.between(0, 6)) })
+      make(item, { ...more, zone, at: point([face[0] + way[0] * share, face[1] + way[1] * share, face[2] + way[2] * share]), turn: showing(way, out) })
       continue
     }
     const over = challenge.hidden === 'out' ? 0 : layRoll.whole(...challenge.hidden)

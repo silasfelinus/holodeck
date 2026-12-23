@@ -3,7 +3,7 @@
 // and mouse that work them. What may lie where, what counts and how a throw flies
 // is packages/finders-keepers'; nothing in here knows one location from another.
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Texture, TransformNode, Vector3, VertexData } from '@babylonjs/core'
-import type { Ray, Scene, ShaderMaterial } from '@babylonjs/core'
+import type { Camera, Ray, Scene, ShaderMaterial } from '@babylonjs/core'
 import type { HuntItem, HuntRoom, Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
 import type { RunResult } from '../../../packages/finders-keepers/contract.ts'
 import { HUNT_VERSION } from '../../../packages/finders-keepers/contract.ts'
@@ -102,6 +102,8 @@ export class FindersKeepers {
   private readonly eyes = new Vector3(0, EYES, 0)
   private readonly ahead = new Vector3(0, 0, 1)
   private snapped = false
+  private looked: { camera: Camera; fov: number } | null = null
+  private landing = 0
   private spots: readonly number[] = []
   private leaveLabel = 'Back to the hub'
 
@@ -113,6 +115,13 @@ export class FindersKeepers {
     const s = this.saved.settings
     this.settings = { size: SIZES.find(n => n === s.size) ?? 2, stance: STANCES.find(n => n === s.stance) ?? 'walk', crouch: s.crouch !== false, sound: s.sound !== false, music: s.music !== false }
     this.listen()
+    this.captions.className = 'hunt-caption'; this.captions.hidden = true; this.captions.setAttribute('role', 'status'); canvas.parentElement?.append(this.captions)
+    // For tests and pictures.
+    canvas.addEventListener('holodeck:hunt-peek', event => {
+      const { detail } = event as CustomEvent<unknown[] & { look?: [number, number, number?] }>, camera = scene.activeCamera as { fov: number; rotation?: Vector3; rotationQuaternion?: Quaternion | null } | null
+      if (detail.look && camera?.rotation && !this.inHeadset) { camera.rotationQuaternion = null; camera.rotation.set(detail.look[1], detail.look[0], 0); if (detail.look[2]) camera.fov = detail.look[2] }
+      detail.push(this.peek())
+    })
   }
   private save() { try { this.do_.store?.setItem(KEY, JSON.stringify({ ...this.saved, settings: { ...this.saved.settings, ...this.settings } })) } catch { /* it is not kept */ } }
   private listen() { this.sound.effects = this.settings.sound ? 0.8 : 0; this.sound.music = this.settings.music ? 0.45 : 0 }
@@ -195,7 +204,7 @@ export class FindersKeepers {
         let i = 0
         for (let y = heap.top + 0.14; y < high * 0.98; y += 0.2) for (let b = heap.span[0] * 0.92; b <= heap.span[1] * 0.92; b += 13) { const side = Math.abs(b) / heap.span[1]; if (y < high * (1 - 0.42 * Math.max(0, side - 0.45)) - 0.06) put(b + (i * 5 % 9) - 4, y + (i * 7 % 5) * 0.02, 0.36 + (i * 3 % 5) * 0.03, i); i++ }
         for (let b = heap.span[0] - 3; b <= heap.span[1] + 3; b += 8) put(b, 0.03, 0.19 + (i * 3 % 4) * 0.02, i++)
-        still(this.mesh('stack', lumps, paint.near))
+        still(this.mesh('stack', lumps, paint.stack))
       }
     }
     for (const top of pop.tops) { const mesh = this.mesh('top-' + top.zone, flat(top.zone, top.width + 0.12, top.deep + 0.06, top.at[1]), paint.near); mesh.position.set(...top.at); mesh.rotation.y = top.yaw; still(mesh) }
@@ -210,7 +219,7 @@ export class FindersKeepers {
     for (const kind of this.kinds.values()) kind.mesh.dispose(); this.kinds.clear()
     for (const thing of pop.things) {
       const item = this.items.get(thing.item)!; let kind = this.kinds.get(item.id)
-      if (!kind) this.kinds.set(item.id, kind = { item, mesh: this.solid('kind-' + item.id, this.model(item), this.paint.things), matrices: new Float32Array(0), paint: new Float32Array(0), things: [], tints: (item.tints ?? [{ color: '#ffffff' }]).map(t => { const c = Color3.FromHexString(t.color); return [c.r, c.g, c.b] as Vec3 }), dirty: true })
+      if (!kind) this.kinds.set(item.id, kind = { item, mesh: this.solid('kind-' + item.id, this.model(item), item.cover ? this.paint.hay : this.paint.things), matrices: new Float32Array(0), paint: new Float32Array(0), things: [], tints: (item.tints ?? [{ color: '#ffffff' }]).map(t => { const c = Color3.FromHexString(t.color); return [c.r, c.g, c.b] as Vec3 }), dirty: true })
       kind.things.push(thing)
     }
     for (const kind of this.kinds.values()) {
@@ -257,15 +266,18 @@ export class FindersKeepers {
   private say(text: string, seconds = 1.8 + text.length * 0.055) {
     this.said = { text, until: this.time + seconds }
     paintBubble(this.ctx(this.bubblePaint), text); this.bubblePaint.update(); this.bubble.setEnabled(true)
-    this.sound.mumble(text, sideOf(this.pop?.mouth.at[0] ?? 0)); this.canvas.dataset.huntSays = text
+    this.sound.mumble(text, sideOf(this.pop?.mouth.at[0] ?? 0)); this.canvas.dataset.huntSays = text; this.caption(text)
   }
-  private quiet() { this.said = { text: '', until: 0 }; this.bubble.setEnabled(false) }
+  private quiet() { this.said = { text: '', until: 0 }; this.bubble.setEnabled(false); this.caption('') }
+  /** On a page CHOMP is often out of sight: its words stand under the picture too. */
+  private readonly captions = document.createElement('div')
+  private caption(text: string) { this.captions.textContent = text && !this.inHeadset && this.inside ? CHOMP.name + ': ' + text : ''; this.captions.hidden = !this.captions.textContent }
 
   private fed(thing: Thing) {
     const { run, pop } = this, item = this.items.get(thing.item)!, side = sideOf(pop?.mouth.at[0] ?? 0)
     if (!run || !pop) return
     if (run.phase === 'ready') this.start()
-    if (run.phase === 'over') { this.loose!.spit(thing, Math.random()); this.chomp.feel('spit'); return }
+    if (run.outcome) { this.loose!.spit(thing, Math.random()); this.chomp.feel('spit'); return }
     this.sound.chomp(side); this.buzz(0.7)
     if (item.cover) {
       this.swallow(thing); this.chomp.feel('chew'); this.hayEaten++
@@ -278,9 +290,9 @@ export class FindersKeepers {
     if (verdict === 'right') {
       this.swallow(thing); this.chomp.feel('chew'); this.sound.right(run.streak, side); this.chomp.filled(run.found.size / run.wanted); this.hungry = 18; this.stale = true
       const left = run.wanted - run.found.size
-      if (run.phase === 'over') return this.finish()
+      if (run.outcome) return this.finish()
       this.wait(0.55, () => this.say(left === 1 ? this.lines.next(CHOMP.last) : run.streak > 1 && run.streak % 2 === 0 ? this.lines.nth(CHOMP.streak, run.streak - 2) : fill(this.lines.next(this.room.words.right), { n: numberWord(left) })))
-    } else { this.refuse(thing, item); this.stale = true; if (run.phase === 'over') this.wait(1.1, () => this.finish()) }
+    } else { this.refuse(thing, item); this.stale = true; if (run.outcome) this.wait(1.1, () => this.finish()) }
   }
   /** Tastes it, thinks about it, sends it back. */
   private refuse(thing: Thing, item: HuntItem) {
@@ -317,7 +329,7 @@ export class FindersKeepers {
     const at = this.room.challenges.indexOf(this.challenge), next = outcome === 'complete' ? this.room.challenges[at + 1]?.id ?? null : null
     this.report = { page: 'report', settings: this.settings, floor: '', leave: '', row: this.row(this.challenge), incident: briefing(pop).incident, outcome, medal, record: record && !!was, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, seconds: run.seconds, longest: run.longest, remark: remark({ outcome, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, seconds: run.seconds, longest: run.longest }, medal), next }
     const result: RunResult = { version: HUNT_VERSION, room: this.room.id, challenge: this.challenge.id, seed: this.seed, space: { size: pop.space.size, stance: pop.space.stance, device: this.inHeadset ? 'headset' : 'page' }, outcome, found: run.found.size, wanted: run.wanted, wrong: run.wrong, cleared: run.cleared, longest: run.longest, seconds: run.seconds, window, medal }
-    window.dispatchEvent(new CustomEvent('holodeck:hunt-result', { detail: result }))
+    globalThis.dispatchEvent(new CustomEvent('holodeck:hunt-result', { detail: result }))
     this.sound.hurry = false; this.stale = true
     if (outcome === 'complete') {
       this.wait(0.7, () => { this.chomp.feel('sick'); this.say(this.lines.next(CHOMP.done), 2.4) })
@@ -354,7 +366,7 @@ export class FindersKeepers {
   }
   private view(): BoardView {
     const { settings, pop, run } = this, space = pop!.space
-    const base = { settings, floor: !this.inHeadset ? 'on the page' : space.stance === 'walk' ? space.size + ' x ' + space.size + ' m, walking' : space.stance === 'sit' ? 'sitting' : 'standing still', leave: this.leaveLabel }
+    const base = { settings, floor: !this.inHeadset ? '' : space.stance === 'walk' ? space.size + ' x ' + space.size + ' m, walking' : space.stance === 'sit' ? 'sitting' : 'standing still', leave: this.leaveLabel }
     if (this.page === 'bureau') return { ...base, page: 'bureau', name: this.room.name, rows: this.room.challenges.map(c => this.row(c)) }
     if (this.page === 'floor') { const ground = this.player?.ground(), most = ground ? sizeWithin(squareIn(ground)?.size ?? 0) ?? 0 : SIZES[2]; return { ...base, page: 'floor', sizes: SIZES.map(size => ({ size, fits: !this.inHeadset || size <= most })), headset: this.inHeadset } }
     if (this.page === 'report' && this.report) return { ...this.report, ...base }
@@ -365,19 +377,24 @@ export class FindersKeepers {
   // ---- Coming, going and standing in the right place
 
   /** The player is set down in the middle of the location. `label`: where leaving goes. */
-  enter(label = 'Back to the hub') { this.leaveLabel = label; this.prepare(); this.stale = true }
+  enter(label = 'Back to the hub', quick = false) { this.leaveLabel = label; this.quick = quick; this.prepare(); this.stale = true }
+  private quick = false
+  /** What has been won here so far, for whoever hangs it on a wall. */
+  won() { return { jobs: this.room.challenges.map(c => { const best = this.saved.best[this.key(c.id)]; return { name: c.name, medal: best?.medal ?? null, seconds: best?.seconds ?? null } }) } }
   /** A headset has been put on or taken off, or its own boundary has come in. */
   wear(on: boolean) {
     if (this.inHeadset === on) return
     this.inHeadset = on
     this.letGoOfAll()
-    if (this.inside) this.arrive()
+    if (this.inside) this.landing = on ? 5 : 1
   }
   private arrive() {
     if (this.inHeadset) this.centre(true)
     this.open(this.challenge)
     // Without a boundary to go by, somebody has to say where the middle is, once.
     if (this.inHeadset && !this.player?.ground() && !this.saved.settings.fit) this.show('floor')
+    else if (this.quick) this.start()
+    this.quick = false
   }
   /** Lays the location over the real floor: over the largest square in the headset's boundary, or with its middle where they stand. */
   private centre(measure: boolean) {
@@ -401,7 +418,7 @@ export class FindersKeepers {
   /** The headset's own floor has moved under it. */
   recentred() { if (this.inside && this.inHeadset) { this.letGoOfAll(); this.centre(true); if (this.run?.phase === 'running') this.hold = true; this.stale = true } }
   /** Keeps eyes on a page inside the square. */
-  hold_(position: Vector3) {
+  keepIn(position: Vector3) {
     const most = clearHalf(playSpace({ size: 2 })) + 0.12
     position.x = this.origin.x + Math.max(-most, Math.min(most, position.x - this.origin.x)); position.z = this.origin.z + Math.max(-most, Math.min(most, position.z - this.origin.z)); position.y = EYES
   }
@@ -482,12 +499,19 @@ export class FindersKeepers {
     this.loose.let(held.thing, held.thing.at, held.thing.turn, tuple(push), tuple(spin), help); this.touch(held.thing)
     if (push.length() > 1.4) this.sound.whoosh()
   }
-  /** How a hand was moving when it let go, over its last tenth of a second. */
+  /** How a hand was moving as it let go: the fastest it went for a twentieth of a second just before, since fingers open a little after the throw. */
   private swing(h: Hand): { push: Vector3; spin: Vector3 } {
-    const a = h.trail[0], b = h.trail.at(-1)
-    if (!a || !b || b.t - a.t < 0.012) return { push: Vector3.Zero(), spin: Vector3.Zero() }
-    const dt = b.t - a.t, push = b.at.subtract(a.at).scaleInPlace(1.25 / dt), turn = b.turn.multiply(a.turn.invert()), angle = 2 * Math.acos(Math.min(1, Math.abs(turn.w))), way = new Vector3(turn.x, turn.y, turn.z).scaleInPlace(Math.sign(turn.w) || 1)
-    return { push, spin: way.length() > 1e-4 ? way.normalize().scaleInPlace(Math.min(14, angle / dt)) : Vector3.Zero() }
+    let push = Vector3.Zero(), spin = Vector3.Zero(), most = 0
+    for (let i = 0; i < h.trail.length; i++) {
+      const a = h.trail[i]!, b = h.trail.find((x, k) => k > i && x.t - a.t >= 0.045)
+      if (!b) break
+      const dt = b.t - a.t, way = b.at.subtract(a.at).scaleInPlace(1.25 / dt), fast = way.length()
+      if (fast <= most) continue
+      most = fast; push = way
+      const turn = b.turn.multiply(a.turn.invert()), angle = 2 * Math.acos(Math.min(1, Math.abs(turn.w))), about = new Vector3(turn.x, turn.y, turn.z).scaleInPlace(Math.sign(turn.w) || 1)
+      spin = about.length() > 1e-4 ? about.normalize().scaleInPlace(Math.min(14, angle / dt)) : Vector3.Zero()
+    }
+    return { push, spin }
   }
   /** Moves what a hand holds along with it, shows its label, and offers it to CHOMP. */
   private carry(h: Hand, at: Vector3, turn: Quaternion, dt: number) {
@@ -505,7 +529,7 @@ export class FindersKeepers {
     if (!held || !item?.label) { if (this.cardOf >= 0) { this.cardOf = -1; this.card.setEnabled(false) } return }
     if (this.cardOf !== held.thing.id) { this.cardOf = held.thing.id; paintCard(this.ctx(this.cardPaint), item.name, item.label); this.cardPaint.update(); this.card.setEnabled(true); this.canvas.dataset.huntCard = item.label; held.read = true; this.learned('inspect') }
     const up = v3(held.thing.at), to = this.eyes.subtract(up), flat_ = Math.hypot(to.x, to.z) || 1
-    this.card.position.set(up.x + to.x / flat_ * 0.06, up.y + 0.19 + Math.min(0.14, item.long * held.thing.scale * 0.5), up.z + to.z / flat_ * 0.06)
+    this.card.position.set(up.x + to.x / flat_ * 0.06, up.y + (this.inHeadset ? 0.17 + Math.min(0.14, item.long * held.thing.scale * 0.5) : 0.13), up.z + to.z / flat_ * 0.06)
     this.card.rotation.set(Math.atan2(-to.y + 0.2, flat_) * 0.6, Math.atan2(-to.x, -to.z), 0)
   }
 
@@ -519,10 +543,10 @@ export class FindersKeepers {
       const at = now.at.subtract(this.origin), origin = now.origin.subtract(this.origin), tip = now.tip.subtract(this.origin), grip = now.grip && !now.busy, trigger = now.trigger && !now.busy
       const squeezed = grip && !h.grip, pulled = trigger && !h.trigger
       h.grip = grip; h.trigger = trigger
-      h.trail.push({ at: at.clone(), turn: now.turn.clone(), t: this.time }); while (h.trail.length > 2 && this.time - h.trail[0]!.t > 0.1) h.trail.shift()
+      h.trail.push({ at: at.clone(), turn: now.turn.clone(), t: this.time }); while (h.trail.length > 3 && this.time - h.trail[0]!.t > 0.15) h.trail.shift()
       if (h.held) {
         const open = h.held.by === 'grip' ? !grip : !trigger
-        if (this.carry(h, at, now.turn, dt)) { this.do_.haptic(side, 0.8); continue }
+        if (this.carry(h, at, now.turn, dt)) { h.sorry = 2.5; this.do_.haptic(side, 0.8); continue }
         if (open) { const { push, spin } = this.swing(h); this.release(h, push, FLIGHT.helped * (fetches(this.pop.space) ? 1.2 : 1), spin); h.trail = []; continue }
         // Turned over, or held up to be read.
         const held = h.held, angle = 2 * Math.acos(Math.min(1, Math.abs(Quaternion.Dot(now.turn, held.first)))), close = Vector3.Distance(v3(held.thing.at), this.eyes)
@@ -611,11 +635,16 @@ export class FindersKeepers {
   update(inside: boolean, eyes: Vector3 | undefined, ahead: Vector3 | undefined, dt: number, awake = true) {
     if (inside !== this.inside) {
       this.inside = inside
-      if (inside) this.prepare(); else this.letGoOfAll()
-      this.root.setEnabled(inside); this.canvas.dataset.hunt = inside ? 'in' : 'out'; if (!inside) this.canvas.style.cursor = ''
+      if (inside) this.prepare(); else if (this.built) this.letGoOfAll()
+      this.root.setEnabled(inside); if (!inside && this.built) this.quiet(); this.canvas.dataset.hunt = inside ? 'in' : 'out'; if (!inside) this.canvas.style.cursor = ''
+      // On a page the job is all round: a wider look than the rest of the Holodeck's.
+      const camera = this.scene.activeCamera
+      if (inside && camera && !this.inHeadset) { this.looked = { camera, fov: camera.fov }; camera.fov = 1.15 } else if (this.looked) { this.looked.camera.fov = this.looked.fov; this.looked = null }
       if (eyes && ahead) { eyes.subtractToRef(this.origin, this.eyes); this.ahead.copyFrom(ahead) }
-      if (inside) this.arrive()
+      // The headset's own floor is only known where it has been set down once it has stood there for a moment.
+      this.landing = inside ? this.inHeadset ? 5 : 1 : 0
     }
+    if (this.landing > 0 && --this.landing === 0) this.arrive()
     const { run, pop, loose } = this
     this.sound.update(inside && awake, run?.phase === 'running' && !this.hold)
     if (!inside || !run || !pop || !loose) return
@@ -633,7 +662,7 @@ export class FindersKeepers {
     for (const [id, left] of this.waste) { if (left - dt > 0) this.waste.set(id, left - dt); else { this.waste.delete(id); const thing = pop.things[id]!; this.fresh.add(id); this.touch(thing); this.scatter(v3(thing.at), [0.95, 0.75, 0.3], 5, 0.8); this.sound.poof() } }
     for (const g of this.gone) if (g.age >= 0) { g.age += dt; this.touch(g.thing) }
     this.gone = this.gone.filter(g => { if (g.age > 0.3) { this.fresh.add(g.thing.id); return false } return true })
-    this.draw(); this.fly(dt); this.life(dt); this.talk(); this.tock(); this.write()
+    this.draw(); this.fly(dt); this.life(dt); this.talk(dt); this.tock(); this.write()
   }
   private happened(event: ReturnType<Loose['step']>[number]) {
     const item = this.items.get(event.thing.item)!
@@ -691,14 +720,14 @@ export class FindersKeepers {
     const left = run!.idle > 22 && run!.phase === 'running' ? pop!.things.find(x => x.wanted && !run!.found.has(String(x.id))) : undefined
     this.chomp.update(dt, { eyes: this.eyes.add(this.origin), held: held?.add(this.origin) ?? null, secret: left ? v3(left.at).add(this.origin) : null, gentle: matchMedia('(prefers-reduced-motion: reduce)').matches })
   }
-  private talk() {
+  private talk(dt: number) {
     const { run, pop } = this
     if (this.said.text && this.time > this.said.until) { this.quiet(); if (this.challenge.lessons && run?.phase === 'running') this.teach() }
-    if (run?.phase === 'running' && !this.hold && !this.challenge.lessons) { this.hungry -= 1 / 72; if (this.hungry < 0 && !this.said.text) { this.hungry = 16 + Math.random() * 12; this.say(this.lines.next(this.room.words.hungry)) } }
+    if (run?.phase === 'running' && !this.hold && !this.challenge.lessons) { this.hungry -= dt; if (this.hungry < 0 && !this.said.text) { this.hungry = 16 + Math.random() * 12; this.say(this.lines.next(this.room.words.hungry)) } }
     if (!this.said.text) return
     // Beside CHOMP on the side its player mostly looks, and never overhead.
     const [x, , z] = pop!.mouth.at, k = Math.hypot(x, z) || 1, back = x > 0 ? 1 : -1, bx = x / k * Math.max(1.02, k) - z / k * -0.5 * back * -1, at = new Vector3(bx, 0, z / k * Math.max(1.02, k) + Math.abs(x) / k * 0.52)
-    at.y = Math.max(pop!.mouth.at[1] + 0.72, this.eyes.y + 0.2); this.bubble.position.copyFrom(at)
+    at.y = Math.max(pop!.mouth.at[1] + 0.72, this.eyes.y + 0.1); this.bubble.position.copyFrom(at)
     const to = this.eyes.subtract(at); this.bubble.rotation.set(Math.atan2(-to.y, Math.hypot(to.x, to.z)) * 0.8, Math.atan2(-to.x, -to.z), Math.sin(this.time * 1.4) * 0.015)
     const age = this.said.until - this.time; this.bubbleShown.setFloat('shown', 1); this.bubble.scaling.setAll(Math.min(1, Math.max(0.01, age * 9)))
   }
@@ -724,11 +753,11 @@ export class FindersKeepers {
   peek() {
     const at = (p: Vec3) => tuple(v3(p).addInPlace(this.origin)), high = BOARD.wide * BOARD.height / BOARD.width
     return {
-      page: this.page, wanted: this.spots.filter(id => !this.run?.found.has(String(id))).map(id => ({ id, at: at(this.pop!.things[id]!.at), under: over(this.pop!.things, this.pop!.things[id]!).map(t => at(t.at)) })), others: this.pop?.things.filter(t => !t.wanted && !t.cover && this.free(t)).map(t => ({ item: t.item, at: at(t.at) })) ?? [], mouth: this.pop ? at(this.pop.mouth.at) : null,
+      held: Object.entries(this.hands).flatMap(([side, h]) => h.held ? [{ side, item: h.held.thing.item, at: at(h.held.thing.at) }] : []), flying: this.loose?.flying.map(f => ({ item: f.item.id, at: at(f.at), goes: f.goes })) ?? [], drawn: { meshes: this.scene.getActiveMeshes().length, triangles: Math.round(this.scene.getActiveIndices() / 3) }, page: this.page, wanted: this.spots.filter(id => !this.run?.found.has(String(id))).map(id => ({ id, at: at(this.pop!.things[id]!.at), under: over(this.pop!.things, this.pop!.things[id]!).map(t => at(t.at)) })), hay: this.pop?.things.filter(t => t.cover && this.free(t) && !over(this.pop!.things, t).length).map(t => at(t.at)) ?? [], others: this.pop?.things.filter(t => !t.wanted && !t.cover && this.free(t)).map(t => ({ item: t.item, at: at(t.at) })) ?? [], mouth: this.pop ? at(this.pop.mouth.at) : null,
       buttons: Object.fromEntries(this.buttons.map(b => [b.id, tuple(Vector3.TransformCoordinates(new Vector3(((b.x + b.w / 2) / BOARD.width - 0.5) * BOARD.wide, (0.5 - (b.y + b.h / 2) / BOARD.height) * high, 0), this.board.computeWorldMatrix(true)))])),
     }
   }
-  dispose() { this.sound.dispose(); this.root.dispose(false, true); this.paint.dispose() }
+  dispose() { this.captions.remove(); this.sound.dispose(); this.root.dispose(false, true); this.paint.dispose() }
 }
 /** Metres from a point to a length. */
 function alongTo(p: Vector3, a: Vec3, b: Vec3) {

@@ -24,3 +24,27 @@ Pure TypeScript: no Babylon, no page, no clock of its own. The client draws what
 One file in `rooms/` that exports a `HuntRoom`: its things, where they can lie, its assignments and its lines. No code. A thing is either a short list of solids or the ID of an approved asset. Add it to the tests' list; they then sweep its assignments on every floor and at every eye height.
 
 A hunt's things are made on the device and are never objects of a shared room.
+
+## On stage (`apps/client/src/hunt*.ts`)
+
+| File | What it does |
+| --- | --- |
+| `huntRoom.ts` | Holds a location, its assignment and the hands, rays and mouse that play it. |
+| `huntChomp.ts` | CHOMP: what it looks at, how it chews, spits, sneezes and sulks. |
+| `huntBoard.ts` | The clerk's board, bubbles, labels and signs, painted on canvas. |
+| `huntFarm.ts` | The field round the haystack, as lists of solids. |
+| `huntShaders.ts` | The look: cel paint in three steps, hatching, a pen line, a sky off a record sleeve. |
+| `huntSound.ts` | Every sound and the hold music, made on the spot. |
+| `huntDoor.ts` | The way in at Slime City Farm. |
+
+It has a space of its own (`HUNT_SPACE`, zone `finders-keepers`), far south of the hall. Sticks do not walk there and nothing teleports: the floor is the real one.
+
+**Coming and going.** Walk into the haystack at Slime City Farm, point at the hole or the poster, or press START there to begin at once. The page also has a button, and `?visit=finders-keepers` opens Holodeck in it, which is the link for the game's card on Kind Robots. Leaving sets somebody down where they came from. `enter`, `update(inside, ...)` and `wear(headset)` are all the client calls; leaving, taking the headset off or hiding the page puts the clock on hold and lets go of whatever is held.
+
+**The floor.** With a headset boundary (`bounded-floor`) the largest square of 2, 2.5 or 3 metres in it is found and the field is turned to lie over it. Without one the board asks somebody to stand in the middle, once. Where 2 metres do not fit, everything comes to them instead: they stand or sit, point, squeeze, and the right stick turns them.
+
+**What is kept.** Settings and the best run of each assignment, on this device (`holodeck.finders-keepers.v1`). A finished run is told to the page as a `holodeck:hunt-result` event with its seed, so the same room can be made again.
+
+**Cost.** The largest assignment draws about 86,000 triangles in some 40 draws. Object counts above Normal wait for a measured Quest 2.
+
+**To build next in the city.** The other seven attractions each need what the farm has in `outskirts.ts`: a mouth, and room for a poster, medals, a best time and a start button. The wood has its own already.

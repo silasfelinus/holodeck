@@ -97,6 +97,9 @@ import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
+import { FindersKeepers } from './huntRoom'
+import { HuntDoor } from './huntDoor'
+import type { HuntHand } from './huntRoom'
 import { ManholeRide } from './manholeRide'
 import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import type { TownPlace } from '../../../packages/superfamous/town.ts'
@@ -108,7 +111,7 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -513,7 +516,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'finders-keepers' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -530,6 +533,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'superfamous') {
       // The city brings its own night.
       scene.clearColor = new Color4(0.14, 0.06, 0.2, 1)
+      ambient.intensity = 0.9
+    } else if (zone === 'finders-keepers') {
+      // The field has a sky of its own; this is only behind it.
+      scene.clearColor = new Color4(1, 0.7, 0.47, 1)
       ambient.intensity = 0.9
     } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
       // One of the gallery's environments: its light is set.
@@ -867,6 +874,34 @@ export async function start(onFirstFrame: () => void) {
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   const cityEnter = element<HTMLButtonElement>('city-enter')
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
+  // Finders Keepers: a field of its own, through the haystack at Slime City Farm or from the dock.
+  let huntHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
+  const hunt = new FindersKeepers(scene, canvas, HUNT_SPACE.origin, { leave: () => leaveHunt(), haptic: (side, strength) => huntHaptic(side, strength), store: storage() ?? null })
+  /** Where somebody was when they left for it: leaving sets them down there again. */
+  let huntFrom: { position: Vec3; target: Vec3 } | null = null
+  /** `back` is where they come out again, when that is not where they stand. */
+  function goHunt(back?: { position: Vec3; target: Vec3 }, quick = false) {
+    if (zone === 'finders-keepers') return
+    const at = scene.activeCamera?.position, ahead = scene.activeCamera?.getForwardRay(1).direction
+    huntFrom = back ?? (at && ahead ? { position: [at.x, at.y, at.z], target: [at.x + ahead.x * 4, at.y, at.z + ahead.z * 4] } : null)
+    hunt.enter(zone === 'superfamous' ? 'Back to the city' : 'Back', quick)
+    const [x, y, z] = HUNT_SPACE.origin
+    standAt([x, y + 1.6, z], [x, y + 1.35, z + 4])
+  }
+  function leaveHunt() {
+    if (!huntFrom) { goCity(); return }
+    const { position, target } = huntFrom; huntFrom = null
+    standAt(position, target, zone === 'finders-keepers' && !immersive ? 0 : Math.max(0, position[1] - eyeHeight()))
+    if (immersive) faceTo(Math.atan2(target[0] - position[0], target[2] - position[2]))
+  }
+  // The way in stands at the farm: walk into the haystack, or point at the hole, the poster or the button beside it.
+  const farm = city.outskirts.find(place => place.id === 'farm')!.entrance, huntDoor = new HuntDoor(scene, farm, cityPoint)
+  const throughHay = (quick = false) => goHunt({ position: cityPoint([farm.feet[0], 1.65, farm.feet[2]]), target: cityPoint(farm.look) }, quick)
+  /** True when a ray from here means the way in, and not the city's own business. */
+  const pressHay = (ray: Ray) => { const what = zone === 'superfamous' && !city.away ? huntDoor.aim(ray) : null; if (what) throughHay(what === 'start'); return !!what }
+  const huntEnter = element<HTMLButtonElement>('hunt-enter')
+  huntEnter.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else goHunt(); canvas.focus() })
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
   const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
@@ -924,6 +959,8 @@ export async function start(onFirstFrame: () => void) {
   })
   /** How high this viewer's eyes are above the floor they stand on. */
   let eyeHeight = () => 1.6
+  /** Whether the headset is on and showing this. */
+  let headsetAwake = () => true
   // The hand whose thumbstick is scrolling the library right now (set each headset frame below).
   let libraryStick: 'left' | 'right' | undefined
   const librarySurface = () => mediaBrowserAvailable ? mediaBrowser : guestMedia
@@ -1285,13 +1322,17 @@ export async function start(onFirstFrame: () => void) {
     const second = (info.event as PointerEvent).button === 2
     if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
     else if (info.type === PointerEventTypes.POINTERUP) city.release()
-    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh)) city.press(ray, hit) }
+    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh) && !huntDoor.aim(ray)) city.press(ray, hit) }
   }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // A click there may be at nothing at all: the sky is where most fire goes.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
+    if (pressHay(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
     if (!games.owns(hit?.pickedMesh)) city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+  }, PointerEventTypes.POINTERTAP)
+  scene.onPointerObservable.add(info => {
+    if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
   }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
@@ -1312,7 +1353,7 @@ export async function start(onFirstFrame: () => void) {
     // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
     if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
     if (zone === 'space-couch' && (immersive || spaceCouch.pick(info.pickInfo))) return
-    if (zone === 'superfamous') return
+    if (zone === 'superfamous' || zone === 'finders-keepers') return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1562,6 +1603,8 @@ export async function start(onFirstFrame: () => void) {
   }
   // A private room that connects moves nobody; without one, the start is the middle of the city.
   if (startInCity && !sharedMode) goCity()
+  // A link straight to the hunt, as from its card on Kind Robots; leaving it comes out at the farm.
+  if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'finders-keepers') throughHay()
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
@@ -1659,6 +1702,13 @@ export async function start(onFirstFrame: () => void) {
     if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
+    const local = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
+    if (huntDoor.update(local && [local[0], local[1] - (immersive ? eyeHeight() : 1.65), local[2]], () => { hunt.prepare(); return hunt.won() })) throughHay()
+    hunt.wear(immersive)
+    hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
+    if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
+    const huntLabel = zone === 'finders-keepers' ? 'Leave Finders Keepers' : 'Finders Keepers'
+    if (huntEnter.textContent !== huntLabel) huntEnter.textContent = huntLabel
     const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
@@ -1719,6 +1769,8 @@ export async function start(onFirstFrame: () => void) {
     galleryRoom.dispose()
     slimeRoom.dispose()
     city.dispose()
+    hunt.dispose()
+    huntDoor.dispose()
     games.dispose()
     cinema.dispose()
     comicStand.dispose()
@@ -1862,7 +1914,7 @@ export async function start(onFirstFrame: () => void) {
           cityRay.length = 20
           const trigger = pad?.buttons[0]?.pressed === true
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger, squeeze: pad?.buttons[1]?.pressed === true,
-            busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!gameHands[side] || !!city.aimsAt(cityRay) })
+            busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!gameHands[side] || !!city.aimsAt(cityRay) || !!huntDoor.aim(cityRay) })
           if (side === walking.walk && pad?.mapping === 'xr-standard' && !steam.gameKeys && !gameHands[side]) stick = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
           if (side === 'right') buttons.a = pad?.buttons[4]?.pressed === true
           else leftX = pad?.buttons[4]?.pressed ?? null
@@ -1874,7 +1926,7 @@ export async function start(onFirstFrame: () => void) {
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (zone === 'superfamous' || ladder.riding) return
+        if (zone === 'superfamous' || zone === 'finders-keepers' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
@@ -2012,8 +2064,8 @@ export async function start(onFirstFrame: () => void) {
         // Held a moment longer, so the end of a scroll is not the start of a teleport.
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
-        // On the Space Couch the sticks fly it.
-        const free = !libraryStick && !spaceCouch.holdsSticks
+        // On the Space Couch the sticks fly it, and a hunt is walked on foot.
+        const free = !libraryStick && !spaceCouch.holdsSticks && zone !== 'finders-keepers'
         if (teleport && teleport.teleportationEnabled !== free) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = free
       })
       const wallTake = (event: XRInputSourceEvent) => {
@@ -2030,7 +2082,7 @@ export async function start(onFirstFrame: () => void) {
         const side = controller.inputSource.handedness
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return
         // In the city a closing hand moves its owner.
-        if (zone === 'superfamous') return
+        if (zone === 'superfamous' || zone === 'finders-keepers') return
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -2084,7 +2136,8 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
-        if (zone === 'superfamous') { city.pickRay(ray); return }
+        if (zone === 'superfamous') { if (!pressHay(ray)) city.pickRay(ray); return }
+        if (zone === 'finders-keepers') return
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
@@ -2115,6 +2168,43 @@ export async function start(onFirstFrame: () => void) {
         const actuator = (source?.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]
         try { void actuator?.pulse?.(Math.min(1, strength), 18) } catch { /* no rumble on this controller */ }
       }
+      // Finders Keepers: hands take hold of things, and the floor is the real one, laid out over the headset's own boundary when it tells.
+      huntHaptic = (side, strength) => bandHaptic(side, strength)
+      headsetAwake = () => session.visibilityState === 'visible'
+      const huntRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      let bounded: (XRReferenceSpace & { boundsGeometry?: readonly DOMPointReadOnly[] }) | null = null
+      void session.requestReferenceSpace('bounded-floor').then(space => { bounded = space as typeof bounded }, () => { /* there is none; the middle is wherever they say it is */ })
+      const eyesNow = xr.baseExperience.camera
+      hunt.player = {
+        move: (turn, about, step) => {
+          const c = Math.cos(turn), s = Math.sin(turn), dx = eyesNow.position.x - about[0], dz = eyesNow.position.z - about[2]
+          eyesNow.position.x = about[0] + dx * c + dz * s + step[0]
+          eyesNow.position.z = about[2] - dx * s + dz * c + step[2]
+          eyesNow.rotationQuaternion = Quaternion.RotationAxis(Vector3.Up(), turn).multiply(eyesNow.rotationQuaternion)
+        },
+        ground: () => {
+          const corners = bounded?.boundsGeometry, pose = corners && corners.length > 2 ? manager.currentFrame?.getPose(bounded!, manager.referenceSpace) : null
+          if (!corners || !pose) return null
+          const m = pose.transform.matrix
+          // WebXR looks along -z and Babylon along z.
+          return corners.map(p => [m[0]! * p.x + m[8]! * p.z + m[12]!, -(m[2]! * p.x + m[10]! * p.z + m[14]!)] as const)
+        },
+      }
+      const huntFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || zone !== 'finders-keepers' || session.visibilityState !== 'visible') return
+        const hands: HuntHand[] = []
+        let stick = 0
+        for (const controller of xr.input.controllers) {
+          const { handedness: side, gamepad: pad, targetRayMode } = controller.inputSource
+          if ((side !== 'left' && side !== 'right') || targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(huntRay); huntRay.length = 20
+          const node = controller.grip ?? controller.pointer, bare = trackedHands.fingers.find(f => f.side === side)
+          const at = node.absolutePosition.add(huntRay.direction.scale(0.05))
+          hands.push({ side, at, turn: node.absoluteRotationQuaternion.clone(), origin: huntRay.origin.clone(), ahead: huntRay.direction.clone(), tip: bare ? bare.end.clone() : at.add(huntRay.direction.scale(0.05)), grip: pad?.buttons[1]?.pressed === true, trigger: pad?.buttons[0]?.pressed === true, busy: tablet.holding(controller) || !!tablet.owns(huntRay) })
+          if (side === 'right' && pad?.mapping === 'xr-standard') stick = pad.axes[2] ?? 0
+        }
+        hunt.headset(hands, stick, engine.getDeltaTime() / 1000)
+      })
       rideInXR(spaceCouch, xr, session, () => immersive && !cubeArena.active && zone === 'space-couch', controller => tablet.holding(controller), side => libraryStick === side)
       couchHaptic = (strength, ms) => { if (canvas.dataset.toolHaptics === 'true') for (const source of session.inputSources) try { void (source.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]?.pulse?.(Math.min(1, strength), ms) } catch { /* no rumble on this controller */ } }
       // Controller tips strike drum pads, touch keys and swipe the ukulele; a lead instrument in hand takes the right stick.
@@ -2137,6 +2227,7 @@ export async function start(onFirstFrame: () => void) {
         comeBack: () => { if (bandSpot?.space) manager.referenceSpace = bandSpot.space },
       }
       const bandRecentred = () => { if (!bandSpot) return; bandSpot = null; canvas.dataset.bandSpot = 'none'; bandRoom.recentred() }
+      const huntRecentred = () => hunt.recentred()
       // The headset hands over its tracking space a moment after the session starts.
       let tracking: XRReferenceSpace | undefined
       const trackedHands = new TrackedHands(scene)
@@ -2156,9 +2247,9 @@ export async function start(onFirstFrame: () => void) {
         }
         trackedHands.update(session.visibilityState === 'visible' ? manager.currentFrame : null, session.inputSources, manager.referenceSpace, inStage)
         if (tracking !== manager.baseReferenceSpace) {
-          tracking?.removeEventListener?.('reset', bandRecentred)
+          tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
           tracking = manager.baseReferenceSpace
-          tracking?.addEventListener?.('reset', bandRecentred)
+          tracking?.addEventListener?.('reset', bandRecentred); tracking?.addEventListener?.('reset', huntRecentred)
         }
         if (bandSpot && bandSpot.settle > 0 && --bandSpot.settle === 0) bandSpot.space = manager.referenceSpace
         const away = !!bandSpot?.space && bandSpot.space !== manager.referenceSpace
@@ -2214,7 +2305,8 @@ export async function start(onFirstFrame: () => void) {
         bandRoom.release('left'); bandRoom.release('right')
         bandRoom.leadInput({ x: 0, y: 0, trigger: 0, putDown: true })
         bandHaptic = () => {}
-        tracking?.removeEventListener?.('reset', bandRecentred)
+        tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
+        manager.onXRFrameObservable.remove(huntFrame); hunt.player = null; huntHaptic = () => {}; headsetAwake = () => true
         bandRoom.player = { move: () => {}, canReturn: () => false, comeBack: () => {} }
         bandRoom.placed()
         delete canvas.dataset.bandSpot
@@ -2313,7 +2405,7 @@ export async function start(onFirstFrame: () => void) {
             'local-floor',
             xr.renderTarget,
             // The player's own hands are drawn once the controllers are put down (trackedHands.ts); without them nothing changes.
-            { optionalFeatures: ['hand-tracking'] },
+            { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
           )
         }
       } catch {

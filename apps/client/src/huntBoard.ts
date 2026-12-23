@@ -117,7 +117,8 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
       ctx.fillStyle = RED; fit(ctx, PROFILES[row.classification].label + (row.window ? ', ' + minutes(row.window) : ', no hurry') + (row.best !== null ? '. Best ' + minutes(row.best) : ''), TYPE, [M + 8, y + 110, 690, 32], 27)
       drawMedal(ctx, row.medal, W - M - 66, y + 62, 40)
     })
-    button('floor', 'Your floor: ' + view.floor, M - 16, 892, W - M * 2 + 32, 74, '#8a5cc4')
+    // A page has no floor to measure.
+    if (view.floor) button('floor', 'Your floor: ' + view.floor, M - 16, 892, W - M * 2 + 32, 74, '#8a5cc4')
   } else if (view.page === 'floor') {
     title(DEPARTMENT.space, 'Form 2x2-B: how much of the room is yours?')
     const row = (label: string, y: number, options: readonly { id: string; text: string; on: boolean; off?: boolean }[]) => {

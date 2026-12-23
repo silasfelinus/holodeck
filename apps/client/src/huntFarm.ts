@@ -21,6 +21,9 @@ export const looks = (spot: Vec3, gap: number, size: number, look: [number, numb
 /** What stands still. Nothing nearer than `clear` metres. */
 export function farm(clear: number): Shape[] {
   const out: Shape[] = [], F = Math.max(3.1, clear + 1.5)
+  // Grass, the yard, and furrows out to the hills.
+  out.push(tube([0, -0.06, 0], [150, 0.1, 150], '#9dbb55', { sides: 40, bare: true }), tube([0, -0.055, 0], [F * 2 + 1.1, 0.1, F * 2 + 1.1], '#d99a62', { sides: 26, bare: true }))
+  for (let i = 0; i < 40; i++) { const b = i * 9 + (i % 3) * 2, d = 9 + (i * 7 % 11) * 2.4, [x, , z] = at(b, d); out.push(tube([x, 0.0, z], [0.9 + (i % 4) * 0.5, 0.03, 0.7], i % 2 ? '#86a94a' : '#b4c961', { sides: 9, bare: true }), ...[0, 1, 2].map(k => tube([x + k * 0.13 - 0.13, 0.16, z], [0.09, 0.34, 0.004], i % 2 ? '#6f9c4a' : '#86a94a', { turn: [0, i * 40, (k - 1) * 22], sides: 4 }))) }
   // The Department's idea of a field: rows, running out to hills.
   for (const [b, d, w, h, c] of [[-70, 62, 70, 16, '#6f9c4a'], [-28, 74, 80, 21, '#8bb253'], [14, 66, 64, 15, '#6f9c4a'], [52, 72, 84, 23, '#a3bd5c'], [98, 60, 60, 14, '#7fa94e'], [140, 74, 84, 20, '#6f9c4a'], [186, 64, 74, 15, '#93b655'], [232, 72, 80, 19, '#7fa94e']] as const) { const [x, , z] = at(b, d); out.push(ball([x, -2, z], [w, h, w * 0.7], c, { sides: 18, turn: [0, b, 0] })) }
   // The fence, which was put up by somebody in a hurry.

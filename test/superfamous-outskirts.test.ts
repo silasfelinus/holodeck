@@ -18,7 +18,7 @@ function walked(from: Vec3) {
   return seen
 }
 
-test('the farm and the wood: in by the gate, and up to a way in that is still shut', () => {
+test('the farm and the wood: in by the gate, and up to the way in, which nobody falls through', () => {
   assert.deepEqual(list.map(p => p.id), ['farm', 'wood'])
   for (const { id, entrance: { feet, look, mouth, shut } } of list) {
     const seen = walked(spotOf(placeOf(id)!).feet)

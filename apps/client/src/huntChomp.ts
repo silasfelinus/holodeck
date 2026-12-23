@@ -18,7 +18,7 @@ const HINGE: Vec3 = [0, -0.1, -0.24]
 const teeth = (y: number, z: number, up: number, count: number, wide: number): Shape[] => Array.from({ length: count }, (_, i) => tube([(i - (count - 1) / 2) * wide / count, y, z], up > 0 ? [0.052, 0.075, 0.006] : [0.006, 0.075, 0.052], '#fff8e6', { sides: 5, turn: [0, i * 20, (i - (count - 1) / 2) * 1.5] }))
 const HEAD: Shape[] = [
   // The hood over the mouth, its lip, and what is behind the rollers.
-  box([0, 0.24, -0.1], [0.62, 0.2, 0.42], TEAL), ball([0, 0.33, -0.1], [0.62, 0.22, 0.42], TEAL, { sides: 12 }), box([0, 0.135, 0.11], [0.66, 0.06, 0.06], RED), box([0, 0.0, -0.27], [0.6, 0.34, 0.08], '#4a1830'), ...[-1, 1].map(k => box([k * 0.305, 0.0, -0.12], [0.05, 0.3, 0.34], DEEP)),
+  box([0, 0.24, -0.1], [0.62, 0.2, 0.42], TEAL), ball([0, 0.33, -0.1], [0.62, 0.22, 0.42], TEAL, { sides: 12 }), box([0, 0.135, 0.11], [0.66, 0.06, 0.06], RED), box([0, 0.0, -0.27], [0.6, 0.34, 0.08], '#4a1830'), box([0, -0.3, -0.22], [0.46, 0.4, 0.12], DEEP), ...[-1, 1].map(k => box([k * 0.305, 0.0, -0.12], [0.05, 0.3, 0.34], DEEP)),
   ...teeth(0.085, 0.1, -1, 8, 0.56), tube([0, 0.255, 0.112], [0.22, 0.012, 0.22], CREAM, { turn: [90, 0, 0], sides: 14 }), tube([0, 0.255, 0.12], [0.15, 0.012, 0.15], '#ff9a3b', { turn: [90, 0, 0], sides: 14, bare: true }), ball([0, 0.255, 0.128], [0.05, 0.05, 0.02], INK, { bare: true, sides: 8 }),
   ...[-1, 1].flatMap(k => [ball([k * 0.27, 0.21, 0.112], [0.03, 0.03, 0.02], BRASS, { sides: 7 }), tube([k * 0.13, 0.46, -0.06], [0.05, 0.13, 0.045], DEEP, { sides: 7, turn: [0, 0, k * -10] }), ring([k * 0.13, 0.41, -0.06], [0.075, 0.02, 1], '#3b2a4a', { sides: 9 })]),
 ]
@@ -30,16 +30,17 @@ const CABINET: Shape[] = [
   ...[0, 1, 2].map(i => ball([0.2 - i * 0.075, 0.68, 0.205], [0.05, 0.04, 0.04], ['#ff7a45', '#ffd84f', '#7fd06a'][i]!, { sides: 8 })), box([-0.17, 0.68, 0.205], [0.15, 0.03, 0.02], INK),
 ]
 /** What the farm has it wear. */
-const COSTUMES: Record<string, { head: Shape[]; hat: Shape[]; body: Shape[] }> = {
+const COSTUMES: Record<string, { head: Shape[]; hat: Shape[]; jaw: Shape[]; body: Shape[] }> = {
   farmhand: {
     hat: [tube([0, 0, 0], [0.72, 0.03, 0.68], HAY, { sides: 14 }), tube([0, 0.09, 0], [0.36, 0.18, 0.28], HAY, { sides: 12 }), tube([0, 0.035, 0], [0.38, 0.05, 0.365], RED, { sides: 12 }), ...[0, 1, 2, 3, 4].map(i => tube([0.3 * Math.sin(i * 1.3), 0.02, 0.3 * Math.cos(i * 1.3)], [0.008, 0.16, 0.004], '#c98524', { turn: [80, i * 74, 0], sides: 3, bare: true })), tube([0.12, 0.17, 0.02], [0.004, 0.16, 0.05], '#ff6fa0', { turn: [0, 0, 200], sides: 6 })],
     head: [tube([0.24, 0.02, 0.16], [0.008, 0.26, 0.006], HAY, { turn: [66, 34, 0], sides: 4 })],
-    body: [box([0, 0.93, 0.02], [0.66, 0.1, 0.5], RED), tube([0.0, 0.83, 0.25], [0.02, 0.2, 0.3], RED, { sides: 5, turn: [-8, 0, 0] }), ...[[-0.2, 0.93], [0.02, 0.94], [0.2, 0.92], [0, 0.85]].map(([x, y]) => ball([x!, y!, 0.272], [0.035, 0.035, 0.012], CREAM, { sides: 7, bare: true })), box([-0.17, 0.16, 0.21], [0.17, 0.15, 0.02], '#5c8fd0', { turn: [0, 0, 6] }), box([-0.17, 0.235, 0.225], [0.17, 0.02, 0.015], CREAM, { turn: [0, 0, 6], bare: true })],
+    jaw: [box([0, -0.165, 0.2], [0.6, 0.06, 0.38], RED), tube([0, -0.25, 0.36], [0.02, 0.2, 0.32], RED, { sides: 5, turn: [-8, 0, 0] }), ...[[-0.2, -0.165], [0.02, -0.165], [0.2, -0.165], [0, -0.23]].map(([x, y]) => ball([x!, y!, 0.394 + (y! < -0.2 ? 0.05 : 0)], [0.035, 0.035, 0.014], CREAM, { sides: 7, bare: true }))],
+    body: [box([-0.17, 0.16, 0.21], [0.17, 0.15, 0.02], '#5c8fd0', { turn: [0, 0, 6] }), box([-0.17, 0.235, 0.225], [0.17, 0.02, 0.015], CREAM, { turn: [0, 0, 6], bare: true })],
   },
 }
 const EYE: Shape[] = [ball([0, 0, 0], [0.19, 0.225, 0.17], '#fff8e6', { sides: 14 })]
 const PUPIL: Shape[] = [ball([0, 0, 0.078], [0.085, 0.115, 0.035], '#c9502c', { sides: 10, bare: true }), ball([0, 0, 0.09], [0.05, 0.078, 0.028], INK, { sides: 9, bare: true }), ball([-0.018, 0.026, 0.103], [0.02, 0.028, 0.01], '#ffffff', { sides: 6, bare: true })]
-const LID: Shape[] = [ball([0, 0.035, -0.008], [0.205, 0.2, 0.185], TEAL, { sides: 12 })]
+const LID: Shape[] = [ball([0, 0.06, -0.006], [0.205, 0.2, 0.185], TEAL, { sides: 12 })]
 const BROW: Shape[] = [box([0, 0, 0], [0.17, 0.035, 0.04], INK)]
 /** White gloves, naturally. */
 const GLOVE: Shape[] = [ball([0, 0, 0], [0.13, 0.13, 0.09], '#fff8e6', { sides: 9 }), ...[-0.042, 0, 0.042].map((x, i) => tube([x, 0.085, 0], [0.045, 0.09 + (i === 1 ? 0.02 : 0), 0.04], '#fff8e6', { sides: 7 })), tube([0.075, 0.02, 0.01], [0.04, 0.08, 0.036], '#fff8e6', { turn: [0, 0, -58], sides: 7 }), ring([0, -0.07, 0], [0.12, 0.035, 1], '#fff8e6', { sides: 10 })]
@@ -79,9 +80,9 @@ export class Chomp {
     const node = (name: string, on: TransformNode) => { const n = new TransformNode('hunt-chomp-' + name, scene); n.parent = on; return n }
     const mesh = (name: string, shapes: readonly Shape[], on: TransformNode) => { const m = make('chomp-' + name, shapes); m.parent = on; this.meshes.push(m); return m }
     this.root = node('root', parent); this.body = node('body', this.root); this.head = node('head', this.body)
-    const wears = COSTUMES[costume] ?? { head: [], hat: [], body: [] }
+    const wears = COSTUMES[costume] ?? { head: [], hat: [], jaw: [], body: [] }
     mesh('head', [...HEAD, ...wears.head], this.head)
-    this.jaw = node('jaw', this.head); this.jaw.position.set(...HINGE); mesh('jaw', JAW, this.jaw)
+    this.jaw = node('jaw', this.head); this.jaw.position.set(...HINGE); mesh('jaw', [...JAW, ...wears.jaw], this.jaw)
     this.rollers = [0, 1].map(i => { const m = mesh('roller-' + i, ROLLER, this.head); m.position.set(0, i ? -0.06 : 0.055, -0.12); return m })
     for (const k of [-1, 1]) {
       const eye = node('eye' + k, this.head); eye.position.set(k * 0.125, 0.6, -0.05); mesh('eye' + k, EYE, eye)
@@ -89,7 +90,7 @@ export class Chomp {
       brow.position.set(0, 0.16, 0.05)
       this.eyes.push({ ball: eye, pupil, lid, brow })
     }
-    this.hat = mesh('hat', wears.hat.length ? wears.hat : [], this.head); this.hat.position.set(0, 0.74, -0.09)
+    this.hat = mesh('hat', wears.hat.length ? wears.hat : [], this.head); this.hat.position.set(0, 0.82, -0.11)
     this.cabinet = mesh('cabinet', [...CABINET, ...wears.body], this.root)
     for (const k of [-1, 1]) { const hand = mesh('glove' + k, GLOVE, this.root), arm = mesh('arm' + k, ARM, this.root); hand.scaling.x = -k; this.gloves.push({ hand, arm, at: new Vector3(k * 0.5, -0.1, 0.2), to: new Vector3() }) }
     // Mirrored gloves would be inside out.
@@ -98,7 +99,7 @@ export class Chomp {
   get all() { return this.meshes }
   stand({ at, yaw }: Stand) {
     this.root.position.set(...at); this.root.rotation.y = yaw; this.high = at[1]
-    this.cabinet.position.y = -at[1]; this.cabinet.scaling.y = Math.max(0.3, at[1] - 0.12) / 0.98
+    this.cabinet.position.y = -at[1]; this.cabinet.scaling.y = Math.max(0.3, at[1] - 0.44) / 0.98
   }
   feel(mood: Mood) { this.mood = mood; this.since = 0 }
   /** 0 trim to 1 about to burst. */
@@ -133,16 +134,16 @@ export class Chomp {
     const from = new Vector3(0, 0.6, -0.05), way = target.subtract(from).normalize()
     Vector3.LerpToRef(this.look, way, 1 - Math.exp(-9 * dt), this.look)
     this.blink -= dt; if (this.blink < 0) this.blink = 1.8 + Math.random() * 3.6
-    const shut = this.blink < 0.13 ? 1 : this.mood === 'shut' || this.mood === 'sick' ? 0.75 : this.mood === 'sneeze' ? Math.min(1, s * 1.3) : this.mood === 'sulk' ? 0.55 : this.mood === 'full' ? 0.62 : this.mood === 'proud' ? 0.35 : hint ? 0.1 : 0.27 - near * 0.2
+    const shut = this.blink < 0.13 ? 1 : this.mood === 'shut' || this.mood === 'sick' ? 0.75 : this.mood === 'sneeze' ? Math.min(1, s * 1.3) : this.mood === 'sulk' ? 0.55 : this.mood === 'full' ? 0.62 : this.mood === 'proud' ? 0.35 : hint ? 0.1 : 0.44 - near * 0.36
     this.eyes.forEach((eye, i) => {
       const side = i ? 1 : -1, yaw = Math.max(-1.1, Math.min(1.1, Math.atan2(this.look.x, Math.max(0.05, this.look.z)))), pitch = Math.max(-0.8, Math.min(0.8, Math.asin(Math.max(-1, Math.min(1, this.look.y)))))
       eye.pupil.rotation.set(-pitch * 0.85, yaw * 0.85, 0)
       const wideEyed = near * 0.25 + (this.mood === 'spit' ? 0.2 : 0) + (hint ? 0.12 : 0), bob = Math.sin(t * 2.3 + i * 1.4) * 0.008 * k
       eye.ball.scaling.setAll(1 + wideEyed); eye.ball.position.y = 0.6 + bob + (squash - 1) * 0.6; eye.ball.rotation.z = side * -0.12 + Math.sin(t * 1.1 + i) * 0.04 * k
-      eye.lid.rotation.x = -1.15 + shut * 1.5
-      eye.brow.position.y = 0.155 + (hint ? 0.05 : 0) + near * 0.04 - (this.mood === 'sulk' ? 0.03 : 0); eye.brow.rotation.z = side * (this.mood === 'sulk' || this.mood === 'spit' ? -0.42 : this.mood === 'sneeze' || this.mood === 'sick' ? 0.4 : 0.1 + near * 0.12)
+      eye.lid.rotation.x = -1 + shut * 1.3
+      eye.brow.position.y = 0.128 + (hint ? 0.05 : 0) + near * 0.04 - (this.mood === 'sulk' ? 0.03 : 0); eye.brow.rotation.z = side * (this.mood === 'sulk' || this.mood === 'spit' ? -0.42 : this.mood === 'sneeze' || this.mood === 'sick' ? 0.4 : 0.1 + near * 0.12)
     })
-    this.hat.position.y = 0.745 + (squash - 1) * 1.1 + (this.mood === 'sneeze' && s > 1.05 ? 0.5 * Math.sin(Math.min(1, (s - 1.05) / 0.6) * Math.PI) : 0); this.hat.rotation.z = -0.13 + Math.sin(t * 1.3) * 0.02 * k; this.hat.rotation.x = -0.12
+    this.hat.position.y = 0.82 + (squash - 1) * 1.1 + (this.mood === 'sneeze' && s > 1.05 ? 0.5 * Math.sin(Math.min(1, (s - 1.05) / 0.6) * Math.PI) : 0); this.hat.rotation.z = -0.13 + Math.sin(t * 1.3) * 0.02 * k; this.hat.rotation.x = -0.12
     // Its hands say the rest.
     this.gloves.forEach((g, i) => {
       const side = i ? 1 : -1, wave = Math.sin(t * 1.9 + i * 2)
@@ -154,7 +155,7 @@ export class Chomp {
       if (this.mood === 'full' || this.mood === 'sick') g.to.set(side * 0.2, -0.42, 0.42 + this.fat * 0.08)
       if (this.mood === 'sulk') g.to.set(side * 0.33, -0.44, 0.24)
       Vector3.LerpToRef(g.at, g.to, 1 - Math.exp(-(this.mood === 'idle' ? 6 : 16) * dt), g.at)
-      const shoulder = new Vector3(side * 0.31, -0.22, 0.02), reach = g.at.subtract(shoulder), long = Math.max(0.05, reach.length())
+      const shoulder = new Vector3(side * 0.31, -0.1, -0.1), reach = g.at.subtract(shoulder), long = Math.max(0.05, reach.length())
       g.hand.position.copyFrom(g.at); g.hand.rotation.set(0.3, side * -0.5, side * (near > 0.15 ? 0.6 : 0.95) * (this.mood === 'proud' ? 0.2 : 1) + wave * 0.06 * k)
       if (side < 0) g.hand.rotation.y += Math.PI
       g.arm.position.copyFrom(shoulder); g.arm.scaling.set(1, Math.max(0.05, long - 0.07), 1)

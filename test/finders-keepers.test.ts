@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { cowBody, farm } from '../apps/client/src/huntFarm.ts'
+import { HUNT_SPACE, spaceZone } from '../apps/client/src/spaceLayout.ts'
 import { checkRoom, PROFILES } from '../packages/finders-keepers/contract.ts'
 import type { Vec3 } from '../packages/finders-keepers/contract.ts'
 import { problems, sweep } from '../packages/finders-keepers/check.ts'
@@ -146,4 +148,15 @@ test('every model is as large as its data says, faces outward and is cheap enoug
   assert.ok(all * 2 + 160 * 170 < 60_000, String(all))
   assert.ok(Math.abs(turned([0, 0, Math.SQRT1_2, Math.SQRT1_2], [0, 1, 0])[0] + 1) < 1e-9); assert.ok(PROFILES.normal.targets[1] <= 8)
   assert.ok(tutorial.lessons && hard.mistakes)
+})
+test('the field stands clear of the largest floor, and is light enough for a headset', () => {
+  const shapes = farm(1.5), corner = Math.hypot(1.5, 1.5)
+  for (const shape of shapes) {
+    const [x, y, z] = shape.at, wide = Math.max(shape.size[0], shape.form === 'ring' ? shape.size[0] * shape.size[2] : shape.size[2]) / 2
+    // What lies flat underfoot is ground.
+    if (y + shape.size[1] / 2 < 0.05) continue
+    if (Math.hypot(x, z) < 6) assert.ok(Math.hypot(x, z) - Math.min(wide, 0.5) > corner + 0.3, `${shape.form} at ${shape.at}`)
+  }
+  assert.ok(triangles(build(shapes)) + triangles(build(cowBody)) < 40_000, String(triangles(build(shapes))))
+  assert.equal(spaceZone([HUNT_SPACE.origin[0], 1.6, HUNT_SPACE.origin[2]]), 'finders-keepers')
 })

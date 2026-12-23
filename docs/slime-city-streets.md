@@ -89,8 +89,9 @@ Each keeps room for a way in to **Finders Keepers**, which is a project of its o
 (Conductor `finders-keepers`): The Haystack Incident at the farm, Fairy Difficult in the
 wood. `outskirts()` in `packages/superfamous/outskirts.ts` gives each an `entrance`, which
 says where its poster, medals, best time and quick start go on a bare plank wall, where
-somebody stands to read them, and which mouth will open. Until that game brings its hunts
-the mouths are nailed up, with a notice from the Department of Misplaced Things.
+somebody stands to read them, and which mouth will open. The farm's is open: `huntDoor.ts`
+hangs its boards and leads into the haystack (`docs/finders-keepers.md`). The wood's stays
+nailed up until its hunt is built, with a notice from the Department of Misplaced Things.
 
 ## Superfamous, above
 

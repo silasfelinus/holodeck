@@ -34,15 +34,17 @@ void main() {
   vPaint = vec4(mix(color.rgb, paint.rgb, step(0.25, color.a) * (1.0 - step(0.75, color.a))), line);
 }`
 const CEL = `precision highp float;
-uniform float hatch; uniform vec3 sun; uniform float time;
+uniform float hatch; uniform vec3 sun; uniform float time; uniform float straw;
 varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
-${AIR}
+${NOISE}${AIR}
 void main() {
   if (vPaint.a > 0.5) { gl_FragColor = vec4(air(mix(INK, vec3(1.0, 0.95, 0.55), vLit), vFar * 0.7), 1.0); return; }
-  float light = dot(normalize(vN), sun) * 0.5 + 0.5;
+  float light = dot(normalize(vN), sun) * 0.5 + 0.5, strands = 0.5;
+  if (straw > 0.0) { strands = noise(vec2((vP.x * 0.8 - vP.y * 0.9 + vP.z * 0.7) * straw, (vP.x * 0.9 + vP.y * 0.5 - vP.z * 0.7) * straw * 0.13)); light += (strands - 0.5) * 0.42; }
   float most = smoothstep(0.60, 0.63, light), some = smoothstep(0.30, 0.33, light);
   vec3 dark = vPaint.rgb * vec3(0.50, 0.38, 0.62), mid = vPaint.rgb * vec3(0.84, 0.76, 0.86);
   vec3 colour = mix(mix(dark, mid, some), vPaint.rgb * vec3(1.05, 1.02, 0.96), most);
+  if (straw > 0.0) colour = mix(mix(colour, colour * vec3(1.12, 1.14, 1.25), smoothstep(0.62, 0.68, strands)), colour * vec3(0.80, 0.68, 0.60), smoothstep(0.30, 0.24, strands));
   // Pen strokes where the light runs out, drawn on the thing itself so that both eyes agree.
   float across = (vP.x + vP.y * 1.3 + vP.z * 0.8) * hatch, wide = max(0.02, fwidth(across));
   float stroke = 1.0 - smoothstep(0.16, 0.16 + wide * 1.5, abs(fract(across) - 0.5));
@@ -55,12 +57,23 @@ const STRAW = `precision highp float;
 varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit; uniform vec3 sun; uniform float hatch; uniform float time;
 ${NOISE}${AIR}
 void main() {
-  vec2 p = vec2(atan(vP.x, vP.z) * 7.0, vP.y * 5.0);
-  float a = noise(vec2(p.x * 9.0 + p.y * 3.0, p.y * 2.2)), b = noise(vec2(p.x * 7.0 - p.y * 5.0 + 9.0, p.y * 2.6 + 4.0));
-  float light = dot(normalize(vN), sun) * 0.5 + 0.5 + (a - 0.5) * 0.35;
-  vec3 colour = mix(vec3(0.62, 0.36, 0.16), vec3(0.90, 0.60, 0.17), smoothstep(0.34, 0.40, light + b * 0.12));
-  colour = mix(colour, vec3(1.0, 0.80, 0.32), smoothstep(0.66, 0.71, a) * 0.85);
-  colour = mix(colour, INK, smoothstep(0.25, 0.20, b) * 0.6);
+  // Handfuls pressed together, each drawn round and lit from above; then the straws in them.
+  vec2 p = vec2(atan(vP.x, vP.z) * 5.6, vP.y * 5.4), cell = floor(p), one = vec2(9.0), off = vec2(0.0); float next = 9.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = cell + vec2(float(x), float(y)), d = (g + 0.5 + 0.38 * (vec2(hash(g), hash(g + 7.7)) * 2.0 - 1.0) - p) * vec2(0.86, 1.18); float far = dot(d, d);
+    if (far < one.x) { next = one.x; one = vec2(far, hash(g + 3.3)); off = -d; } else next = min(next, far);
+  }
+  float edge = sqrt(next) - sqrt(one.x), tilt = (one.y - 0.5) * 2.4;
+  vec2 q = vec2(p.x * cos(tilt) - p.y * sin(tilt), p.x * sin(tilt) + p.y * cos(tilt));
+  float straw = noise(vec2(q.x * 26.0, q.y * 3.2)), dark = noise(vec2(q.x * 19.0 + 40.0, q.y * 2.6));
+  float light = off.y * 1.15 - off.x * 0.45 + 0.36 + (straw - 0.5) * 0.3 + (dot(normalize(vN), sun) - 0.25) * 0.35;
+  vec3 colour = mix(vec3(0.74, 0.45, 0.17), vec3(0.93, 0.65, 0.20), smoothstep(0.16, 0.20, light));
+  colour = mix(colour, vec3(1.0, 0.82, 0.36), smoothstep(0.52, 0.56, light)) * (0.93 + 0.12 * one.y);
+  colour = mix(colour, vec3(1.0, 0.92, 0.60), smoothstep(0.72, 0.76, straw) * 0.55);
+  colour = mix(colour, INK, smoothstep(0.24, 0.20, dark) * 0.35 + smoothstep(0.17, 0.20, dark * 0.2 + 0.06 - light * 0.3) * 0.25);
+  // The line between two handfuls, broken wherever a straw sticks across it.
+  float gap = (1.0 - smoothstep(0.02, 0.05, edge)) * smoothstep(0.42, 0.30, straw) + (1.0 - smoothstep(0.03, 0.16, edge)) * 0.32 * step(light, 0.45);
+  colour = mix(colour, vec3(0.42, 0.22, 0.17), clamp(gap, 0.0, 1.0));
   gl_FragColor = vec4(air(colour, vFar), 1.0);
 }`
 /** Sunrise on a record sleeve: bands of colour, slow rays, two inked clouds and somebody else's planet. */
@@ -111,6 +124,9 @@ export const SUN = new Vector3(-0.42, 0.78, -0.46).normalize()
 export class HuntPaint {
   readonly things: ShaderMaterial
   readonly near: ShaderMaterial
+  /** The same two, for hay. */
+  readonly hay: ShaderMaterial
+  readonly stack: ShaderMaterial
   readonly scenery: ShaderMaterial
   readonly straw: ShaderMaterial
   readonly sky: ShaderMaterial
@@ -120,16 +136,17 @@ export class HuntPaint {
     this.scene = scene
     this.things = this.cel('things', true, 90, 0)
     this.near = this.cel('near', false, 55, 0)
+    this.hay = this.cel('hay', true, 90, 0, CEL, 190); this.stack = this.cel('stack', false, 55, 0, CEL, 110)
     this.scenery = this.cel('scenery', false, 3.2, 1)
     this.straw = this.cel('straw', false, 1, 0, STRAW)
     this.sky = new ShaderMaterial('hunt-sky', scene, { vertexSource: `precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vP; void main() { vP = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`, fragmentSource: SKY }, { attributes: ['position'], uniforms: ['worldViewProjection', 'time'] })
     this.sky.setFloat('time', 0); this.sky.backFaceCulling = false; this.made.push(this.sky)
   }
-  private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL) {
+  private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL, straw = 0) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(copies), fragmentSource: fragment }, {
-      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'sun', ...(copies ? [] : ['paint'])],
+      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])],
     })
-    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setVector3('sun', SUN)
+    material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN)
     if (!copies) material.setVector4('paint', { x: 1, y: 1, z: 1, w: 0 } as never)
     this.made.push(material)
     return material
