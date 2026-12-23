@@ -23,9 +23,9 @@ export type Cast = { name: string; positions: number[]; colors: number[]; lights
 export const lose = (n: number) => { const s = Math.sin(n * 127.1 + 3.1) * 43758.5453; return s - Math.floor(s) }
 const clamp = (v: number, a = 0, b = 1) => v < a ? a : v > b ? b : v
 
-/** The way to the sun: low, a little to the left of the end of the street. */
-export const SUN: Vec3 = (() => { const a = -0.2, up = 0.16, long = Math.hypot(1, up); return [Math.sin(a) / long, up / long, Math.cos(a) / long] as Vec3 })()
-export const SUNLIGHT: Vec3 = [2.5, 1.28, 0.56], SKYLIGHT: Vec3 = [0.36, 0.3, 0.36], SANDLIGHT: Vec3 = [0.34, 0.2, 0.13]
+/** The way to the moon: a little to the left of the end of the street, behind the tower. `MOON` in wasteShaders.ts is the same. */
+export const SUN: Vec3 = (() => { const a = -0.08, up = 0.385, long = Math.hypot(1, up); return [Math.sin(a) / long, up / long, Math.cos(a) / long] as Vec3 })()
+export const SUNLIGHT: Vec3 = [1.9, 2.1, 2.6], SKYLIGHT: Vec3 = [0.27, 0.25, 0.38], SANDLIGHT: Vec3 = [0.1, 0.085, 0.11]
 /** The evening as a sum: a low sun, sky, sand and lamps, with no shadows. */
 export class Evening {
   private readonly lamps: readonly Lamp[]
@@ -157,9 +157,9 @@ export function* castParts(parts: readonly Part[], lamps: readonly Lamp[]): Gene
 export function* rawParts(parts: readonly Part[], stretch: number): Generator<Cast> {
   for (const [name, list] of grouped(parts)) { const pile = new Pile(name, null, stretch); for (const part of list) pile.add(part); yield pile.cast }
 }
-/** Something that moves carries an even evening with it: warm from ahead of the street, cool behind. */
+/** Something that moves carries an even night with it: the moon from the end of the street, and a little of somebody's lamp. */
 export function castThing(name: string, parts: readonly Part[]): Cast {
-  const pile = new Pile(name, { at: (_, n) => { const sun = Math.max(0, n[0] * SUN[0] + n[2] * SUN[2]), k = 0.42 + 0.26 * n[1]; return [k + sun * 1.2 + 0.16, k * 0.86 + sun * 0.62 + 0.1, k * 0.86 + sun * 0.3 + 0.1] } })
+  const pile = new Pile(name, { at: (_, n) => { const moon = Math.max(0, n[0] * SUN[0] + n[2] * SUN[2]), lamp = Math.max(0, 0.25 - n[2] * 0.4 + n[0] * 0.3), k = 0.34 + 0.24 * n[1]; return [k * 0.9 + moon * 0.8 + lamp * 0.62, k * 0.85 + moon * 0.86 + lamp * 0.42, k * 1.1 + moon * 1.05 + lamp * 0.2] } })
   for (const part of parts) pile.add(part)
   return pile.cast
 }

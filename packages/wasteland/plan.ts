@@ -6,6 +6,7 @@
 import { dice } from '../superfamous/plan.ts'
 import type { Panel, Solid } from '../superfamous/plan.ts'
 import type { Lamp, Look, Part, Shape, Vec3 } from './cast.ts'
+import { FRONT, belltower, chain, horned, house, hulk, limb, looming, pylon, ribs } from './gothic.ts'
 import { GULCH, gulch } from './gulch.ts'
 import { POST, postBoards } from './places.ts'
 import { RANGE, range } from './range.ts'
@@ -23,7 +24,7 @@ export type FolkId = 'zuzu' | 'coyote' | 'mags' | 'mittens' | 'peddler' | 'ash' 
 export type Folk = { id: FolkId; at: Vec3; yaw: number; says: readonly string[] }
 export type WastePlan = { parts: Part[]; solids: Solid[]; lamps: Lamp[]; signs: Sign[]; notices: Notice[]; flames: Flame[]; folk: Folk[] }
 
-const DARK = '#241a1c', TIMBER = '#7d5a43', PALE = '#a5835f', GREY = '#86776c', RED = '#8e4032', TEAL = '#4d6a68', OCHRE = '#b88440', BONE = '#e2d3b4', IRON = '#4a4648', ROCK = '#8a4f3c', LIT = '#ffb84e', SLIME = '#b4ec1e'
+const DARK = '#241a1c', TIMBER = '#7d5a43', PALE = '#a5835f', GREY = '#86776c', RED = '#8e4032', TEAL = '#4d6a68', OCHRE = '#b88440', BONE = '#e2d3b4', IRON = '#4a4648', ROCK = '#5a4c50', LIT = '#ffb84e', SLIME = '#b4ec1e'
 /** Where people arrive, and the rip they came through: its middle, upright, and the way somebody faces who steps out of it. */
 export const RIFT = { at: [0, 1.75, -45] as Vec3, yaw: N, half: [1.75, 1.75] as [number, number] }
 /** The ground anybody can walk on. */
@@ -33,12 +34,14 @@ export const BELL = [0, 0, 47] as Vec3
 /** The door that stands by itself. Nobody has opened it. */
 export const DOOR = { at: [40, 0, -34] as Vec3, yaw: 2.35 }
 
+/** Nothing here has kept its colour: everything is painted in what is left of it. */
+const ashen = (color: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)) as Vec3, grey = r * 0.35 + g * 0.5 + b * 0.15; return '#' + [r * 0.62 + grey * 0.35, g * 0.62 + grey * 0.35, b * 0.62 + grey * 0.40].map(v => Math.round(Math.min(255, v * 0.94)).toString(16).padStart(2, '0')).join('') }
 export class Builder {
   readonly plan: WastePlan = { parts: [], solids: [], lamps: [], signs: [], notices: [], flames: [], folk: [] }
   private readonly random = dice(18851223)
   rnd(low = 0, high = 1) { return low + (high - low) * this.random() }
   pick<T>(list: readonly T[]): T { return list[Math.floor(this.random() * list.length)]! }
-  part(shape: Shape, at: Vec3, size: Vec3, color: string, look: Look = 'plain', more: Partial<Part> = {}) { this.plan.parts.push({ shape, at, size, color, look, seed: Math.floor(this.random() * 97), ...more }) }
+  part(shape: Shape, at: Vec3, size: Vec3, color: string, look: Look = 'plain', more: Partial<Part> = {}) { this.plan.parts.push({ shape, at, size, color: look === 'glow' ? color : ashen(color), look, seed: Math.floor(this.random() * 97), ...more }) }
   solid(at: Vec3, size: Vec3) { this.plan.solids.push({ min: [at[0] - size[0] / 2, at[1], at[2] - size[2] / 2], max: [at[0] + size[0] / 2, at[1] + size[1], at[2] + size[2] / 2] }) }
   /** A box that is both seen and bumped into. */
   wall(at: Vec3, size: Vec3, color: string, look: Look = 'plank') { this.part('box', at, size, color, look); this.solid(at, size) }
@@ -86,46 +89,6 @@ export class Builder {
   }
 }
 const clampTip = (v: number) => Math.max(0.15, Math.min(1.35, v))
-
-type House = { x: number; z: number; side: 1 | -1; wide: number; deep: number; high: number; face: number; color: string; trim: string; name?: string; line?: string; open?: number; upstairs?: number; lit?: number; steps?: 0 | 1 | 2; door?: number; bare?: boolean; /** No windows at street level: something else hangs there. */ blind?: boolean }
-const FRONT = 8.7, WALK = 2.3
-/** A false-fronted building on the street: `side` 1 is the east. `open` leaves a doorway that wide to walk in by. */
-function house(b: Builder, { x, z, side, wide, deep, high, face, color, trim, name, line, open = 0, upstairs = 0, lit = 1, steps = 1, door = 0, bare, blind }: House) {
-  const o = -side, yaw = o > 0 ? E : W, mid = x - o * deep / 2, t = 0.2
-  const on = (out: number, y: number, along: number): Vec3 => [x + o * out, y, z + along * side]
-  if (open) {
-    // Something to walk into: four walls, a floor and a lid.
-    for (const k of [-1, 1]) { b.wall([mid, 0, z + k * (wide / 2 - t / 2)], [deep, high, t], color); const w = (wide - open) / 2; b.wall(on(-t / 2, 0, k * (open / 2 + w / 2)), [t, high, w], color) }
-    b.wall([x - o * (deep - t / 2), 0, z], [t, high, wide], color); b.part('box', on(-t / 2, 2.9, 0), [t, high - 2.9, open], color, 'plank'); b.part('box', [mid, 0, z], [deep - 0.3, 0.03, wide - 0.3], GREY, 'plank'); b.part('box', [mid, high - 0.2, z], [deep, 0.2, wide], trim, 'plank')
-  } else b.wall([mid, 0, z], [deep, high, wide], color)
-  // The front pretends to a floor that is not there.
-  b.part('box', on(0.03, high - 0.3, 0), [0.24, face - high + 0.3, wide + 0.3], color, 'plank')
-  if (steps) b.part('box', on(0.03, face, 0), [0.24, 0.7, wide * 0.6], color, 'plank'); if (steps > 1) b.part('box', on(0.03, face + 0.7, 0), [0.24, 0.55, wide * 0.3], color, 'plank')
-  const tops: [number, number, number][] = steps === 0 ? [[face, 0, wide + 0.7]] : steps === 1 ? [[face, wide * 0.41, wide * 0.24], [face, -wide * 0.41, wide * 0.24], [face + 0.7, 0, wide * 0.6 + 0.3]] : [[face, wide * 0.41, wide * 0.24], [face, -wide * 0.41, wide * 0.24], [face + 0.7, wide * 0.23, wide * 0.18], [face + 0.7, -wide * 0.23, wide * 0.18], [face + 1.25, 0, wide * 0.3 + 0.3]]
-  for (const [y, along, long] of tops) b.part('box', on(0.08, y, along), [0.5, 0.16, long], trim, 'plank')
-  b.part('wedge', [mid - o * 0.1, high, z], [wide + 0.5, 1.3, deep - 0.2], GREY, 'shingle', { yaw: E })
-  for (const k of [-1, 1]) b.part('box', on(0.1, 0, k * (wide / 2 - 0.06)), [0.2, face - 0.05, 0.22], trim, 'plank')
-  // Boardwalk, posts and the roof over it.
-  if (!bare) {
-    b.part('box', on(WALK / 2, 0, 0), [WALK, 0.09, wide + 0.5], PALE, 'plank'); b.part('box', on(WALK - 0.02, 0, 0), [0.1, 0.13, wide + 0.5], TIMBER, 'plank')
-    b.part('box', on(WALK / 2 - 0.05, 3.18, 0), [WALK + 0.3, 0.1, wide + 0.7], trim, 'shingle', { roll: o * -0.1 })
-    const posts = Math.max(2, Math.round(wide / 3.4))
-    for (let i = 0; i <= posts; i++) { const along = (i / posts - 0.5) * (wide + 0.1); b.part('box', on(WALK - 0.18, 0, along), [0.17, 3.12, 0.17], trim, 'plank'); b.solid(on(WALK - 0.18, 0, along), [0.17, 3.1, 0.17]); b.part('box', on(WALK - 0.18, 2.74, along), [0.12, 0.5, 0.12], trim, 'plank', { tip: i % 2 ? 0.7 : -0.7 }) }
-    b.lantern(on(WALK - 0.5, 2.72, wide * 0.24), 11)
-  }
-  const pane = (along: number, y: number, w: number, h: number, on_: boolean) => {
-    b.part('box', on(0.03, y, along), [0.1, h, w], on_ ? LIT : '#2b2530', on_ ? 'glow' : 'plain'); for (const k of [-1, 1]) { b.part('box', on(0.08, y - 0.08, along + k * (w / 2 + 0.05)), [0.12, h + 0.16, 0.12], trim, 'plank') }
-    for (const h2 of [-0.1, h - 0.02]) b.part('box', on(0.1, y + h2, along), [0.16, 0.12, w + 0.3], trim, 'plank')
-    b.part('box', on(0.1, y, along), [0.05, h, 0.05], trim); b.part('box', on(0.1, y + h * 0.5, along), [0.05, 0.05, w], trim)
-    if (on_) b.lamp(on(0.9, y + h / 2, along), LIT, 7)
-  }
-  if (!open) {
-    b.part('box', on(0.04, 0.09, door), [0.1, 2.25, 1.1], DARK, 'plank'); for (const k of [-1, 1]) b.part('box', on(0.09, 0.09, door + k * 0.62), [0.14, 2.35, 0.14], trim, 'plank'); b.part('box', on(0.09, 2.38, door), [0.16, 0.16, 1.5], trim, 'plank'); b.part('ball', on(0.14, 1.1, door + 0.4), [0.08, 0.08, 0.08], OCHRE, 'iron')
-    if (!blind) for (const k of [-1, 1]) { const along = door + k * (wide / 4 + 0.6); if (Math.abs(along) < wide / 2 - 0.8) pane(along, 1, Math.min(1.7, wide / 4), 1.25, lit > 0 && (lit > 1 || k > 0)) }
-  }
-  for (let i = 0; i < upstairs; i++) { const along = ((i + 0.5) / upstairs - 0.5) * (wide - 1); pane(along, 4.05, 0.9, 1.25, (i * 7 + wide) % 3 < lit) }
-  if (name) b.sign(on(0.2, face - (steps ? 0.35 : 0.75), 0), yaw, Math.min(wide - 0.8, name.length * 0.52 + 1), Math.min(1.25, (face - 3.3) * 0.62), name, 'board', line)
-}
 
 /** What the lab has lost through the rip: tiles, a trolley, a sign, and a leak somebody has begun to bottle. */
 function arrival(b: Builder) {
@@ -181,6 +144,9 @@ function desert(b: Builder) {
   b.part('canvas', [gx, 1.35, gz], [1.9, 1.35, 3.1], '#a89684', 'cloth', { yaw: 0.5, roll: 0.09 }); b.solid([gx, 0, gz], [2.8, 2.4, 3.6])
   for (const [a, c] of [[1, 1.2], [1, -1.2], [-1, 1.2]] as const) b.wheel([gx + Math.cos(0.5) * a * 1.05 + Math.sin(0.5) * c, 0.6, gz - Math.sin(0.5) * a * 1.05 + Math.cos(0.5) * c], 1.2, 0.5)
   b.wheel([gx - 2.2, 0.12, gz + 0.8], 1.2, 0.2, 0); b.barrel(gx + 2.2, gz + 1.4)
+  // Whoever was here before went everywhere in these. The signs still say where.
+  hulk(b, 9.6, -49.5, 0.5, '#6a3a34'); hulk(b, -17.5, -48, 2.2, '#4a5560'); hulk(b, -11.5, -52.5, 1.9, '#6b6258')
+  for (const s of [-1, 1]) limb(b, [-13 + s * 2.6, 0, -40.5], [-13 + s * 2.6 - 0.9, 5.6, -40.5], 0.24, 0.2, IRON, 'iron'); b.part('box', [-13.8, 3.7, -40.62], [6.4, 1.9, 0.08], '#355246', 'iron', { roll: 0.16 }); b.sign([-13.8, 4.62, -40.68], S, 5.2, 1.3, 'LAST EXIT', 'faded', 'NO SERVICES')
   // The door. It is only a door.
   const { at: [dx, , dz], yaw } = DOOR
   b.part('box', [dx, 0, dz], [1.05, 2.2, 0.1], '#a5693a', 'plank', { yaw }); for (const s of [-1, 1]) b.part('box', [dx + Math.cos(yaw) * s * 0.6, 0, dz - Math.sin(yaw) * s * 0.6], [0.16, 2.35, 0.24], '#7a4a2a', 'plank', { yaw }); b.part('box', [dx, 2.25, dz], [1.36, 0.16, 0.24], '#7a4a2a', 'plank', { yaw })
@@ -190,7 +156,7 @@ function desert(b: Builder) {
   for (let i = 0; i < 12; i++) if (i < 9 || i % 2) b.part('box', [-52 + i * 1.1, 0.01, -8 - i * 0.55], [0.28, 0.1, 2.3], '#5a463c', 'plank', { yaw: 0.46 })
   for (const s of [-1, 1]) b.part('box', [-46.2 + s * 0.35, 0.09, -10.9 + s * 0.7], [12.4, 0.1, 0.09], '#7a4a36', 'iron', { yaw: 0.464, roll: -0.004 })
   // Scrub, and stones to be going on with.
-  for (let i = 0; i < 60; i++) { const x = b.rnd(-58, 84), z = b.rnd(-55, 57); if (!open(x, z, 2.4)) continue; if (i % 3) { b.part('rock', [x, -0.1, z], [b.rnd(0.4, 1.5), b.rnd(0.25, 0.8), b.rnd(0.4, 1.2)], b.pick([ROCK, '#7a4a3a', '#9a6248']), 'rock', { yaw: b.rnd(0, 6) }) } else b.reeds(x, z, 7, 0.35, 0.75) }
+  for (let i = 0; i < 60; i++) { const x = b.rnd(-58, 84), z = b.rnd(-55, 57); if (!open(x, z, 2.4)) continue; if (i % 3) { b.part('rock', [x, -0.1, z], [b.rnd(0.4, 1.5), b.rnd(0.25, 0.8), b.rnd(0.4, 1.2)], b.pick([ROCK, '#4e4248', '#665a5a']), 'rock', { yaw: b.rnd(0, 6) }) } else b.reeds(x, z, 7, 0.35, 0.75) }
 }
 /** Whether a spot is out in the open, clear of the road, the houses and everything there is to do. */
 function open(x: number, z: number, near: number) {
@@ -199,21 +165,25 @@ function open(x: number, z: number, near: number) {
 }
 
 function street(b: Builder) {
-  // The name over the road.
-  for (const s of [-1, 1]) { b.wall([s * 5.6, 0, -27], [0.42, 5.4, 0.42], TIMBER); b.part('box', [s * 5.6, 0, -26.3], [0.24, 2.2, 0.24], TIMBER, 'plank', { tip: -0.42 }); b.lantern([s * 4.7, 4.1, -27], 12) }
-  b.part('box', [0, 4.3, -27], [12.6, 0.2, 0.3], TIMBER, 'plank'); b.part('box', [0, 4.5, -27], [10.4, 1.3, 0.18], '#5a4236', 'plank'); b.part('box', [0, 5.8, -27], [11.4, 0.16, 0.34], TIMBER, 'plank')
-  b.sign([0, 5.15, -27.12], S, 10, 1.2, 'DUSTWATER CROSSING', 'board', 'WATER BY THE CUP. NO CREDIT.'); b.sign([0, 5.15, -26.88], N, 10, 1.2, 'YOU ARE LEAVING DUSTWATER', 'faded', 'TAKE YOUR TROUBLE WITH YOU')
-  // West: Old Ash, the saloon, the store, the hotel.
-  house(b, { x: -FRONT, z: -8.5, side: -1, wide: 11, deep: 9, high: 4.2, face: 5.9, color: '#8a5f45', trim: RED, name: 'MAGS\'', line: 'SALOON', open: 2.3, steps: 2 })
+  // In under the ribs, with the name of the place hung in them.
+  ribs(b, 0, -28.6, -11.6, 6)
+  for (const s of [-1, 1]) chain(b, [s * 3.3, 7.4, -27.4], [s * 4.4, 5.6, -27], 0.05, 3)
+  b.part('box', [0, 4.45, -27], [10.6, 1.35, 0.2], '#3a2e33', 'plank'); for (const y of [4.36, 5.74]) b.part('box', [0, y, -27], [11, 0.14, 0.3], '#5c4f55', 'plank'); horned(b, [0, 6.7, -27.15], 1.25, S); b.lamp([0, 4.6, -31.4], '#d8d4f0', 16); for (const s of [-1, 1]) { b.plan.flames.push({ at: [s * 6.2, 2.5, -33.6], size: 0.5 }); b.part('tube', [s * 6.2, 0, -33.6], [0.14, 2.3, 0.14], IRON, 'iron'); b.part('tube', [s * 6.2, 2.25, -33.6], [0.55, 0.32, 0.55], IRON, 'iron', { top: 1.35 }); b.lamp([s * 5.7, 3, -33.8], '#ff9a42', 34) }
+  b.sign([0, 5.12, -27.12], S, 10, 1.2, 'DUSTWATER CROSSING', 'board', 'WATER BY THE CUP. NO CREDIT.'); b.sign([0, 5.12, -26.88], N, 10, 1.2, 'YOU ARE LEAVING DUSTWATER', 'faded', 'NOT EVERYBODY DOES')
+  for (const s of [-1, 1]) b.lantern([s * 4.7, 4.1, -27], 20, 0.4)
+  // West: Old Ash, the saloon, the store, the hotel, and who sees to everybody in the end.
+  house(b, { x: -FRONT, z: -8.5, side: -1, wide: 11, deep: 9, color: '#5b434a', trim: '#7c4a48', name: 'MAGS\'', line: 'SALOON', open: 2.3, storeys: 2, lit: 0.6, turret: 1 })
   saloon(b)
-  house(b, { x: -FRONT, z: 9, side: -1, wide: 8, deep: 8, high: 3.9, face: 5, color: TEAL, trim: BONE, name: 'DRY GOODS', line: 'EVERYTHING HERE IS DRY', steps: 0, door: -1.4 })
+  house(b, { x: -FRONT, z: 9, side: -1, wide: 8, deep: 8, color: '#41504f', trim: '#6b6470', name: 'DRY GOODS', line: 'EVERYTHING HERE IS DRY', storeys: 3, lit: 0.3, gables: 1, door: -1.4 })
   b.barrel(-7.4, 6.2); b.barrel(-7.6, 7); b.crate(-7.5, 12, 0, 0.7, 0.3); b.part('ball', [-7.5, 0.72, 12], [0.7, 0.3, 0.7], BONE, 'cloth')
   b.plan.folk.push({ id: 'mittens', at: [-7.05, 3.26, 10.6], yaw: E, says: ['Weren\'t me.', 'Them boots ain\'t for me. They\'re for somebody.', 'You came through the green hole. I seen you. I see everything.'] })
-  house(b, { x: -FRONT, z: 21.5, side: -1, wide: 11, deep: 10, high: 6.8, face: 8.2, color: '#5d5868', trim: '#3a3442', name: 'SILVER GULCH HOTEL', line: 'YOUR ROOM IS READY. IT ALWAYS WAS.', upstairs: 4, lit: 0, door: 3.6, steps: 1, blind: true })
+  house(b, { x: -FRONT, z: 21.5, side: -1, wide: 11, deep: 10, color: '#4a4358', trim: '#2f2938', name: 'SILVER GULCH HOTEL', line: 'YOUR ROOM IS READY. IT ALWAYS WAS.', storeys: 4, lit: 0.12, door: 3.6, blind: true, turret: -1 })
+  house(b, { x: -FRONT, z: 34.5, side: -1, wide: 9, deep: 8, color: '#3c363f', trim: '#5e5560', name: 'UNDERTAKER', line: 'WE MEASURE BY EYE', storeys: 2, lit: 0.2, gables: 2, door: 1.4 })
+  for (const [z, tall] of [[31.6, 1.95], [32.5, 1.6], [37.6, 2.1]] as const) { b.part('box', [-8.35, 0.06, z], [0.4, tall, 0.72], '#54423c', 'plank', { roll: 0.2 }); b.part('box', [-8.1, tall * 0.5, z], [0.06, 0.08, 0.42], IRON, 'iron', { roll: 0.2 }) }
   frame(b, [-8.5, 1.72, 22.5], E, 2.9, '#3a3442')
-  b.lamp([-6.8, 1.4, 20], '#9a6bff', 16); b.part('box', [-8.6, 4.05, 25.4], [0.14, 1.25, 0.9], '#c99bff', 'glow'); b.lamp([-7.6, 4.6, 25.4], '#a77bff', 16); b.sign([-8.42, 5.5, 25.4], E, 0.7, 0.3, '13', 'faded')
+  b.lamp([-6.4, 1.4, 21], '#9a6bff', 26); b.part('box', [-5.64, 12.4, 25.2], [0.14, 1.35, 0.72], '#c99bff', 'glow'); b.lamp([-4.6, 13, 25.2], '#a77bff', 26); b.sign([-5.4, 14.6, 25.2], E, 0.7, 0.34, '13', 'faded')
   // East: the ring, the gallery, the marshal's.
-  house(b, { x: FRONT, z: 19, side: 1, wide: 8.5, deep: 8, high: 4, face: 5.3, color: '#94785a', trim: DARK, name: 'MARSHAL', line: 'BACK SOON', lit: 0, door: 1.6, steps: 1 })
+  house(b, { x: FRONT, z: 19, side: 1, wide: 8.5, deep: 8, color: '#5a4f49', trim: '#2f2a30', name: 'MARSHAL', line: 'BACK SOON', storeys: 3, lit: 0.15, door: 1.6, gables: 1, turret: 1 })
   // His chair, his hat peg, and who he was looking for when he died.
   b.part('box', [7.5, 0.5, 22.6], [0.5, 0.07, 0.5], TIMBER, 'plank'); b.part('box', [7.72, 0.5, 22.6], [0.06, 0.75, 0.5], TIMBER, 'plank'); for (const [a, c] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]] as const) b.part('tube', [7.5 + a, 0.09, 22.6 + c], [0.05, 0.42, 0.05], TIMBER)
   const wanted: [string, string, string][] = [['hyena', 'WANTED', 'THE MATRIARCH. BRING FRIENDS'], ['komodo', 'WANTED', 'OLD KOMODO. PATIENCE ADVISED'], ['witch', 'WANTED', 'THE SWAMP WITCH. SIGN NOTHING'], ['croc', 'WANTED', 'ONE CROCODILE. ONE HAND, RETURNED'], ['zuzu', 'WANTED', 'FOR WHAT HE DID AT THE MISSION']]
@@ -225,8 +195,13 @@ function street(b: Builder) {
   // Hitching rails, troughs and a well with a lock on it.
   for (const [x, z] of [[-5.6, -13], [5.6, 14], [-5.6, 13.5]] as const) { for (const s of [-1, 1]) b.part('tube', [x, 0, z + s], [0.12, 1.02, 0.12], TIMBER, 'plank'); b.part('tube', [x, -0.1, z], [0.1, 2.4, 0.1], TIMBER, 'plank', { tip: Math.PI / 2 }); b.solid([x, 0, z], [0.2, 1.1, 2.2]) }
   b.part('tube', [4.6, 0, 27.5], [2.1, 0.85, 2.1], '#7c6a60', 'rock'); b.part('tube', [4.6, 0.86, 27.5], [1.7, 0.03, 1.7], DARK); b.solid([4.6, 0, 27.5], [2, 1, 2]); for (const s of [-1, 1]) b.part('box', [4.6 + s * 0.95, 0, 27.5], [0.14, 2.4, 0.14], TIMBER, 'plank'); b.part('wedge', [4.6, 2.35, 27.5], [1.7, 0.6, 2.5], GREY, 'shingle', { yaw: E }); b.part('box', [4.6, 0.88, 27.5], [2.2, 0.1, 0.3], IRON, 'iron', { yaw: 0.7 }); b.part('box', [4.6, 0.88, 27.5], [2.2, 0.1, 0.3], IRON, 'iron', { yaw: -0.7 }); b.sign([4.6, 0.55, 26.42], S, 1.3, 0.36, 'PROPERTY OF G. VANE', 'crate')
-  // Ruts in the road.
-  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) b.part('box', [s * 0.85 + Math.sin(i * 0.9) * 0.2, -0.045, -36 + i * 8], [0.22, 0.06, 8.2], '#6d4432', 'plain', { yaw: Math.sin(i * 0.9 + 0.5) * 0.03 })
+  // Behind them, taller, the ones with no signs; and over the road, a way from one upstairs to another.
+  for (const [x, z, w, d, h, spire] of [[-25, -10, 8, 8, 17, 0], [-26, 3, 7, 7, 22, 1], [-27, 15, 9, 8, 19, 0], [-27, 28, 7, 8, 26, 1], [-24, 40, 8, 7, 16, 0]] as const) looming(b, x, z, w, d, h, E, b.pick(['#322d38', '#38303a', '#2f313b']), !!spire)
+  for (const [x, z, w, d, h, spire] of [[23, 13.5, 8, 7, 18, 0], [24, 21.8, 6, 6, 24, 1], [41, -8, 9, 8, 20, 0], [42, 5, 7, 8, 27, 1], [30, -16, 7, 7, 16, 0]] as const) looming(b, x, z, w, d, h, W, b.pick(['#322d38', '#38303a', '#2f313b']), !!spire)
+  b.part('box', [0, 8.2, 17.6], [12.8, 0.3, 2.3], '#3a333d', 'plank'); b.part('box', [0, 8.5, 17.6], [12.8, 2.5, 2.1], '#463e48', 'plank'); b.part('wedge', [0, 11, 17.6], [2.7, 1.7, 13], '#3d3a49', 'shingle', { yaw: E }); for (const s of [-1, 1]) for (const k of [-1, 1]) limb(b, [k * 6.3, 5.6, 17.6 + s * 0.9], [k * 3.4, 8.3, 17.6 + s * 0.9], 0.24, 0.24, '#5c4f55', 'plank')
+  for (const [x, on] of [[-4, 0], [-1.4, 1], [1.4, 0], [4, 0]] as const) { b.part('box', [x, 9, 16.5], [0.7, 1.1, 0.1], on ? LIT : '#17131d', on ? 'glow' : 'plain'); b.part('wedge', [x, 10.1, 16.5], [0.7, 0.55, 0.1], on ? LIT : '#17131d', on ? 'glow' : 'plain') }
+  b.lamp([-1.4, 9.4, 15.4], LIT, 12)
+  for (const [z, y, sag] of [[-4.6, 8.4, 1.7], [6.2, 9.6, 2.2], [29, 9, 1.9]] as const) { const [x, low] = chain(b, [-6.3, y, z], [6.3, y - 0.5, z + 1], sag); b.lantern([x, low - 0.3, z + 0.5], 30, 0.5) }
 }
 
 /** Wood round a game's picture that hangs on a wall or a gate. */
@@ -269,17 +244,9 @@ function stages(b: Builder) {
   for (let i = 0; i < 3; i++) for (const t of [1]) b.part('box', [rx + 0.4, 0.4 + i * 0.4, rz + t * (r + 1.2 + i * 0.7)], [6, 0.08, 0.5], PALE, 'plank'); b.solid([rx + 0.4, 0, rz + r + 1.9], [6, 1.2, 2])
   for (const s of [-1, 1]) { b.part('box', [rx + r + 0.75, 0, rz + s * 2.15], [0.24, 4.1, 0.24], TIMBER, 'plank'); b.plan.flames.push({ at: [rx + r + 0.4, 3.05, rz + s * 2.75], size: 0.34 }); b.part('tube', [rx + r + 0.4, 2.2, rz + s * 2.75], [0.09, 0.85, 0.09], TIMBER, 'plank'); b.lamp([rx + r, 3.2, rz + s * 2.75], '#ff9a42', 15) }
   b.part('box', [rx + r + 0.75, 3.35, rz], [0.16, 0.8, 4.7], '#5a3a2a', 'plank'); b.sign([rx + r + 0.65, 3.75, rz], W, 4.3, 0.68, 'THE SHOWDOWN', 'board', 'NINE FIGHTERS. ONE KOALA.')
-  // The bell nobody hears: a chapel's worth of tower, black against the sun.
+  // The bell nobody hears, in its tower, black against the moon.
   const [bx, , bz] = BELL
-  for (const s of [-1, 1]) for (const t of [-1, 1]) { b.part('box', [bx + s * 2.1, 0, bz + t * 2.1], [0.46, 9.4, 0.46], '#6a4c3a', 'plank', { roll: s * 0.05, tip: -t * 0.05 }); b.solid([bx + s * 2.2, 0, bz + t * 2.2], [0.5, 6, 0.5]) }
-  for (const y of [3.6, 6.6]) for (const s of [-1, 1]) { b.part('box', [bx, y, bz + s * 2.02], [4.4, 0.26, 0.24], '#6a4c3a', 'plank'); b.part('box', [bx + s * 2.02, y, bz], [0.24, 0.26, 4.4], '#6a4c3a', 'plank') }
-  for (const s of [-1, 1]) b.part('box', [bx + s * 1.0, 3.7, bz - 2.02], [0.16, 3.5, 0.14], '#6a4c3a', 'plank', { roll: s * 0.62 })
-  b.part('box', [bx, 9.1, bz], [4.7, 0.3, 4.7], '#6a4c3a', 'plank'); b.part('wedge', [bx, 9.4, bz], [5.6, 2.5, 5.4], '#574a48', 'shingle'); b.part('tube', [bx, 11.7, bz], [0.12, 1.7, 0.12], IRON, 'iron', { top: 0.3 })
-  b.part('box', [bx, 8.7, bz], [0.3, 0.34, 4], TIMBER, 'plank')
-  // The bell itself. Look up inside it, and there is nothing to ring it with.
-  b.part('tube', [bx, 6.9, bz], [1.75, 0.35, 1.75], '#7c6236', 'iron', { top: 0.86 }); b.part('tube', [bx, 7.25, bz], [1.5, 0.95, 1.5], '#7c6236', 'iron', { top: 0.66 }); b.part('ball', [bx, 7.95, bz], [1.02, 0.66, 1.02], '#7c6236', 'iron'); b.part('tube', [bx, 8.5, bz], [0.2, 0.3, 0.2], IRON, 'iron')
-  b.part('tube', [bx + 0.55, 1.5, bz + 0.4], [0.05, 5.5, 0.05], '#c9b183', 'cloth', { roll: 0.02 })
-  b.part('box', [bx, 0, bz], [5.6, 0.1, 5.6], PALE, 'plank')
+  belltower(b, BELL)
   // A book on a stand, as wide as a table.
   b.part('box', [bx, 0, bz - 3.05], [0.5, 0.95, 0.42], '#5a3a2a', 'plank'); b.part('box', [bx, 0, bz - 3.05], [1.2, 0.14, 0.9], '#5a3a2a', 'plank'); b.solid([bx, 0, bz - 3.0], [1.7, 1.25, 0.8])
   for (const s of [-1, 1]) { b.part('tube', [bx + s * 1.5, 0, bz - 3.1], [0.12, 1.3, 0.12], IRON, 'iron'); b.plan.flames.push({ at: [bx + s * 1.5, 1.32, bz - 3.1], size: 0.2 }); b.lamp([bx + s * 1.5, 1.7, bz - 3.3], '#ffb04a', 10) }
@@ -303,12 +270,15 @@ function signpost(b: Builder) {
 }
 /** The far country: where nobody can go, and everybody looks. */
 function country(b: Builder) {
-  const list: [number, number, number, number, string][] = [[-46, 120, 46, 34, '#8e4a38'], [58, 128, 34, 48, '#94503a'], [98, 104, 40, 26, '#7e4234'], [-104, 74, 44, 30, '#87483a'], [-118, 6, 36, 40, '#7a4436'], [-92, -78, 42, 22, '#8a4c3a'], [-24, -118, 54, 20, '#7c4638'], [52, -112, 38, 30, '#8a4a38'], [122, -58, 44, 36, '#7e4436'], [136, 26, 40, 44, '#884838'], [18, 158, 26, 60, '#8a4836']]
-  for (const [x, z, w, h, color] of list) b.part('rock', [x, -2, z], [w, h, w * 0.8], color, 'rock', { yaw: x })
-  for (let i = 0; i < 26; i++) { const a = i / 26 * 6.28 + b.rnd(-0.1, 0.1), r = b.rnd(74, 92); b.part('rock', [14 + Math.sin(a) * r, -0.6, Math.cos(a) * r * 0.86], [b.rnd(3, 9), b.rnd(2, 5.6), b.rnd(3, 8)], b.pick([ROCK, '#7a4436', '#94563f']), 'rock', { yaw: b.rnd(0, 6) }) }
+  const list: [number, number, number, number][] = [[-46, 120, 46, 30], [58, 128, 34, 38], [98, 104, 40, 26], [-104, 74, 44, 30], [-118, 6, 36, 40], [-24, -118, 54, 20], [52, -112, 38, 30], [122, -58, 44, 36], [136, 26, 40, 44]]
+  for (const [x, z, w, h] of list) b.part('rock', [x, -2, z], [w, h, w * 0.8], '#4a4048', 'rock', { yaw: x })
+  for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28 + b.rnd(-0.1, 0.1), r = b.rnd(74, 92); b.part('rock', [14 + Math.sin(a) * r, -0.6, Math.cos(a) * r * 0.86], [b.rnd(3, 9), b.rnd(2, 5.6), b.rnd(3, 8)], b.pick([ROCK, '#4e4248', '#453c44']), 'rock', { yaw: b.rnd(0, 6) }) }
+  // A line of iron towers, wading across the plain.
+  let last: Vec3[] | null = null
+  for (const [x, z, h, yaw] of [[-86, -96, 34, 0.7], [-62, -40, 31, 0.4], [-58, 26, 33, 0.1], [-38, 84, 30, -0.7], [20, 104, 36, -1.3], [92, 88, 32, -1.8]] as const) { const ends = pylon(b, x, z, h, yaw); if (last) ends.forEach((end, k) => { const from = last![k]!; if (k || h > 30) chain(b, from, end, 7, 6) }); last = ends }
   // The mission on its hill, with one light on.
   const [mx, my, mz] = [-78, 6.6, -58]
-  b.part('rock', [mx, -3, mz], [38, 10.6, 30], '#75453a', 'rock'); b.part('box', [mx, my, mz], [6, 4, 11], '#c9b79a', 'adobe', { yaw: 0.8 }); b.part('wedge', [mx, my + 4, mz], [6.6, 2.4, 11.4], '#5a4a48', 'shingle', { yaw: 0.8 }); b.part('box', [mx + 4, my, mz + 4], [2.6, 8, 2.6], '#c9b79a', 'adobe', { yaw: 0.8 }); b.part('tube', [mx + 4, my + 8, mz + 4], [3.4, 4, 3.4], '#5a4a48', 'shingle', { top: 0.02 }); b.part('box', [mx + 5, my + 5, mz + 5], [0.8, 1.2, 0.8], LIT, 'glow', { yaw: 0.8 })
+  b.part('rock', [mx, -3, mz], [38, 10.6, 30], '#463c44', 'rock'); b.part('box', [mx, my, mz], [6, 4, 11], '#c9b79a', 'adobe', { yaw: 0.8 }); b.part('wedge', [mx, my + 4, mz], [6.6, 2.4, 11.4], '#5a4a48', 'shingle', { yaw: 0.8 }); b.part('box', [mx + 4, my, mz + 4], [2.6, 8, 2.6], '#c9b79a', 'adobe', { yaw: 0.8 }); b.part('tube', [mx + 4, my + 8, mz + 4], [3.4, 4, 3.4], '#5a4a48', 'shingle', { top: 0.02 }); b.part('box', [mx + 5, my + 5, mz + 5], [0.8, 1.2, 0.8], LIT, 'glow', { yaw: 0.8 })
 }
 
 /** Everything of the town. */

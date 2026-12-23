@@ -38,7 +38,7 @@ export const MARSHAL_SPOTS: readonly Vec3[] = [[74.9, 0, M - 2.2], [75.1, 0, M +
 
 /** What anybody can see and bump into there. */
 export function gulch(b: Builder) {
-  const { mid, half, from, to, gates, gap } = GULCH, stone = ['#8a4f3c', '#7a4436', '#96573f', '#6e4034']
+  const { mid, half, from, to, gates, gap } = GULCH, stone = ['#5a4c50', '#4e4248', '#665a5a', '#453c44']
   for (const s of [-1, 1]) {
     for (let x = from + 1; x < to + 3; x += 3.6) {
       const pinch = gates.some(g => Math.abs(x - g) < 2) ? -2.4 : 0, z = mid + s * (half + 2.3 + pinch), big = b.rnd(5, 7), high = b.rnd(3.6, 6.4)
@@ -47,11 +47,11 @@ export function gulch(b: Builder) {
     b.solid([(from + to) / 2, 0, mid + s * (half + 1.2)], [to - from + 4, 5, 2])
     // Where a barricade stands the walls come in.
     for (const g of gates) { b.part('rock', [g, -0.3, mid + s * (gap + 2.8)], [4.6, b.rnd(3.4, 4.4), 6.2], b.pick(stone), 'rock', { yaw: b.rnd(0, 0.4) }); b.solid([g, 0, mid + s * (gap + 3.6)], [2.6, 4, 7]) }
-    b.part('box', [from + 0.4, 0, mid + s * 3.4], [0.36, 4.6, 0.36], '#7d5a43', 'plank'); b.solid([from + 0.4, 0, mid + s * 3.4], [0.36, 4.4, 0.36]); b.part('tube', [from + 0.4, 0, mid + s * 5.6], [4.6, 3.4, 4.2], '#7a4436', 'rock', { top: 0.6 }); b.solid([from + 0.4, 0, mid + s * 6.4], [3, 4, 5]); b.lantern([from + 0.1, 3.4, mid + s * 3.1], 12, 0)
+    b.part('box', [from + 0.4, 0, mid + s * 3.4], [0.36, 4.6, 0.36], '#7d5a43', 'plank'); b.solid([from + 0.4, 0, mid + s * 3.4], [0.36, 4.4, 0.36]); b.part('tube', [from + 0.4, 0, mid + s * 5.6], [4.6, 3.4, 4.2], '#4e4248', 'rock', { top: 0.6 }); b.solid([from + 0.4, 0, mid + s * 6.4], [3, 4, 5]); b.lantern([from + 0.1, 3.4, mid + s * 3.1], 12, 0)
   }
   b.part('box', [from + 0.4, 4.2, mid], [0.3, 0.26, 8], '#7d5a43', 'plank'); b.part('box', [from + 0.4, 3.1, mid], [0.12, 0.95, 4.8], '#5a4236', 'plank'); b.sign([from + 0.32, 3.58, mid], -Math.PI / 2, 4.7, 0.9, 'BOOT HILL', 'board', 'POPULATION: RISING')
   for (const s of [-1, 1]) b.part('tube', [from + 0.4, 4, mid + s * 1.8], [0.05, 0.3, 0.05], '#4a4648', 'iron')
-  b.part('rock', [to + 3.4, -1, mid], [8, 7, 17], '#7a4436', 'rock'); b.solid([to + 1.2, 0, mid], [2, 5, half * 2 + 3])
+  b.part('rock', [to + 3.4, -1, mid], [8, 7, 17], '#4e4248', 'rock'); b.solid([to + 1.2, 0, mid], [2, 5, half * 2 + 3])
   for (const { kind, at, size } of COVER) {
     // The tonic is the client's: it goes off. Everything else stays where it is put.
     if (kind === 'tonic') continue
