@@ -35,7 +35,7 @@ export type BoardView = {
   play: PlayView | null
 }
 /** Playing along: what the board says about it. `gear` is how the real instrument reaches the game, when it does. */
-export type PlayView = { level: string; speed: number; best: number | null; running: boolean; gear: string | null; /** Whether the game sounds it too; null where that is no question. */ sound: boolean | null; canAsk: boolean; status: string }
+export type PlayView = { /** Going round without points, or once for a score. */ training: boolean; level: string; speed: number; best: number | null; running: boolean; gear: string | null; /** Whether the game sounds it too; null where that is no question. */ sound: boolean | null; canAsk: boolean; status: string }
 
 const NAMES: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
 export const ROWS: readonly { field: PoseField; label: string }[] = [
@@ -92,7 +92,8 @@ export function boardLayout(view: BoardView): Board {
     texts.push({ text: 'Play along', x: 30, y: 42, size: 38, color: 'bright' })
     if (p.best !== null) texts.push({ text: 'Best ' + p.best, x: 260, y: 44, size: 26, color: 'accent' })
     buttons.push({ id: 'done', label: 'Close', x: W - 168, y: 18, w: 138, h: 56 })
-    buttons.push({ id: 'play-level', label: 'Level: ' + p.level, x: 30, y: 96, w: 322, h: 62, disabled: p.running }, { id: 'play-speed', label: 'Speed: ' + Math.round(p.speed * 100) + '%', x: 368, y: 96, w: 322, h: 62, disabled: p.running })
+    const choices = [['play-mode', 'Mode: ' + (p.training ? 'Training' : 'Score')], ['play-level', 'Level: ' + p.level], ['play-speed', 'Speed: ' + Math.round(p.speed * 100) + '%']] as const
+    choices.forEach(([id, label], i) => buttons.push({ id, label, x: 30 + i * 224, y: 96, w: 212, h: 62, disabled: p.running, active: i === 0 }))
     if (p.gear) {
       say(p.gear, 190, 24, 'accent', 34)
       if (p.sound !== null) buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
@@ -101,7 +102,7 @@ export function boardLayout(view: BoardView): Board {
       buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172, w: 250, h: 58 })
     }
     say(p.status, 262, 26)
-    buttons.push({ id: p.running ? 'play-stop' : 'play-start', label: p.running ? 'Stop' : 'Start', x: 30, y: H - 92, w: 660, h: 70, go: !p.running })
+    buttons.push({ id: p.running ? 'play-stop' : 'play-start', label: p.running ? 'Stop' : p.training ? 'Start training' : 'Start for a score', x: 30, y: H - 92, w: 660, h: 70, go: !p.running })
     return { buttons, texts }
   }
   texts.push({ text: NAMES[view.station], x: 30, y: 42, size: 38, color: 'bright' })
