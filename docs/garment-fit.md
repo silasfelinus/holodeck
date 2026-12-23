@@ -20,7 +20,12 @@ Keep all of them in private asset storage, never in Git.
 - **Garment:** one textured mesh, empty, sculpted in the same A-pose. Asking an
   image model for "ghost mannequin" front, side and back views of only the
   clothing, then building 3D from those views, gave a clean hollow garment.
-- `--cover` names the body parts it covers: torso, legs, feet, arms, hands, neck.
+- `--cover` names the body parts it covers: torso, legs, shins, feet, arms, hands, neck.
+- `--placed` is for pieces that keep their own shape, such as shoes. Position and
+  size them first; the tool then only pushes them clear of the skin.
+
+**Layers:** fit the next piece to the `-body.glb` the last one produced, for example
+the suit and then the boots. The final body has the skin under every layer left out.
 
 ## Wearing it in a client
 
@@ -39,13 +44,18 @@ One generated jumpsuit (25,000 triangles) on both sisters' 25,000-triangle bodie
 | Body triangles hidden | 43% | 38% |
 | Garment file | 9.0 MB | 9.0 MB |
 
-Both were looked at standing and in a frame of their walk clips, in desktop Chromium.
+A second suit and one boot, mirrored into a pair and recoloured for Sabrina, were
+fitted the same way with no boot points left inside the skin.
+
+Both sisters were looked at standing and in a frame of their walk clips, in desktop Chromium.
 
 ## Limits
 
 - Small creases remain at the bust and one armhole. Tidy hero outfits in Blender.
-- Only a close-fitting sleeveless jumpsuit has been tried. Skirts, coats and
+- Only close-fitting sleeveless jumpsuits and boots have been tried. Skirts, coats and
   sleeves are untested, and loose cloth will follow the nearest skin.
+- Layers are not checked against each other, only against the skin.
+- Boot soles sit slightly below the bare feet, so raise the character by that much.
 - No level-of-detail or texture reduction here; use the runtime preparation step.
 - Not tried in the Holodeck client or on a headset. The bodies have no face or
   mouth shapes yet, so t-082 stays open.

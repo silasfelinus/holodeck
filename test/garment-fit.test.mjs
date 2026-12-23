@@ -50,6 +50,12 @@ test('a lined garment of the wrong size ends up outside the skin and on the same
       four.forEach((weight, k) => weight > 0 && assert.notEqual(joints[i + k], 2, 'nothing may follow the head'))
     }
 
+    const layered = run(tool, join(root, 'out/tube-body.glb'), join(root, 'garment.glb'), join(root, 'out'),
+      '--name', 'placed', '--cover', 'torso', '--placed')
+    assert.equal(layered.status, 0, layered.stderr)
+    const placed = glb(join(root, 'out/placed-garment.glb'))
+    assert.equal(placed.doc.accessors[placed.attributes.POSITION].max[1].toFixed(2), '2.10', 'a placed piece keeps its size')
+
     const wrong = run(tool, join(root, 'garment.glb'), body, join(root, 'out'))
     assert.notEqual(wrong.status, 0)
     assert.match(wrong.stderr, /no skeleton/)

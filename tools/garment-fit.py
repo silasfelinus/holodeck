@@ -1,6 +1,6 @@
 """Fit a separately generated garment onto a rigged character body.
 
-    python tools/garment-fit.py BODY.glb GARMENT.glb OUT_DIR [--name NAME] [--cover torso,legs]
+    python tools/garment-fit.py BODY.glb GARMENT.glb OUT_DIR [--name NAME] [--cover torso,legs] [--placed]
 
 BODY is a skinned humanoid GLB in its rest pose, in metres, Y up, facing +Z.
 GARMENT is an unrigged, empty GLB sculpted in the same pose. Writes to OUT_DIR:
@@ -33,7 +33,8 @@ DTYPES = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 GROUPS = {
     "torso": r"hips|spine|chest|shoulder",
-    "legs": r"upleg|thigh|leg|calf|shin",
+    "legs": r"leg|thigh|calf|shin",
+    "shins": r"(?<!up)leg|calf|shin",
     "feet": r"foot|toe",
     "arms": r"arm",
     "hands": r"hand|finger|thumb",
@@ -234,7 +235,7 @@ def lining(points, faces, skin, collar):
     return out
 
 
-def ease(points, skin, collar):
+def ease(points, skin, collar, stiff):
     """Push the garment outside the skin with a smooth field, so it never tears."""
     distance, near = cKDTree(points).query(points, k=min(160, len(points)))
     weight = np.exp(-(distance / 0.03) ** 2)
@@ -244,12 +245,13 @@ def ease(points, skin, collar):
         gap, out = skin.clearance(points)
         push = np.clip(GAP - gap, 0, None)
         push[gap < -0.12] = 0
-        draw = np.where((gap > LOOSE) & (points[:, 1] < collar - 0.09), (LOOSE - gap) * 0.25, 0)
+        loose = (gap > LOOSE) & (points[:, 1] < collar - 0.09) & (not stiff)
+        draw = np.where(loose, (LOOSE - gap) * 0.25, 0)
         points += ((out * (push + draw)[:, None])[near] * weight).sum(1) * 1.2
     return points
 
 
-def fit(body_path, garment_path, out_dir, name, cover):
+def fit(body_path, garment_path, out_dir, name, cover, placed=False):
     body, garment = Glb(body_path), Glb(garment_path)
     primitive, cloth = body.only_primitive(), garment.only_primitive()
     if len(body.doc.get("skins", [])) != 1 or "JOINTS_0" not in primitive["attributes"]:
@@ -273,15 +275,14 @@ def fit(body_path, garment_path, out_dir, name, cover):
     for slot in range(4):
         np.add.at(dense, (np.arange(len(points)), joints[:, slot]), weights[:, slot])
 
-    def group(bone):  # the later, more specific groups win: "forearm" is an arm, "upleg" a leg
-        hits = [key for key, pattern in GROUPS.items() if re.search(pattern, bone, re.IGNORECASE)]
-        return hits[-1] if hits else None
-    wanted = np.array([group(bone) in cover for bone in bones])
+    def part_of(bone, groups):
+        return any(re.search(GROUPS[key], bone, re.IGNORECASE) for key in groups)
+    wanted = np.array([part_of(bone, cover) for bone in bones])
     if not wanted.any():
         raise ValueError(f"No bones match {sorted(cover)}")
     covered = dense[:, wanted].sum(1) > 0.5
     skin = Skin(points[covered], directions[covered])
-    necks = [slot for slot, bone in enumerate(bones) if group(bone) == "neck"]
+    necks = [slot for slot, bone in enumerate(bones) if part_of(bone, ["neck"])]
     neck = points[dense[:, necks].sum(1) > 0.5][:, 1] if necks else []
     collar = (neck.min() if len(neck) else points[:, 1].max()) - 0.03
 
@@ -289,7 +290,7 @@ def fit(body_path, garment_path, out_dir, name, cover):
     shape = garment.read(cloth["attributes"]["POSITION"]).astype(float)
     shape = (np.c_[shape, np.ones(len(shape))] @ garment.worlds()[node].T)[:, :3]
     cloth_faces = garment.read(cloth["indices"]).reshape(-1, 3).astype(int)
-    shape, miss = place(shape, skin)
+    shape, miss = (shape, None) if placed else place(shape, skin)
 
     first, back = weld(shape)
     joined, joined_faces = shape[first], back[cloth_faces]
@@ -297,7 +298,7 @@ def fit(body_path, garment_path, out_dir, name, cover):
     cloth_faces, joined_faces = cloth_faces[~inner], joined_faces[~inner]
     used = np.unique(joined_faces)
     before = float((skin.clearance(joined[used])[0] < 0).mean())
-    joined[used] = ease(joined[used], skin, collar)
+    joined[used] = ease(joined[used], skin, collar, placed)
     gap = skin.clearance(joined[used])[0]
 
     # Bone weights come from the nearest covered skin, then get smoothed.
@@ -350,7 +351,7 @@ def fit(body_path, garment_path, out_dir, name, cover):
     save_skinned(out / f"{name}-body.glb", body, body, f"{name} body", person, kept)
     report = {
         "bones": bones, "cover": sorted(cover),
-        "placementMissMetres": round(miss, 4),
+        "placementMissMetres": None if placed else round(miss, 4),
         "liningFacesRemoved": int(inner.sum()), "garmentTriangles": len(cloth_faces),
         "insideSkinBefore": round(before, 4), "insideSkinAfter": round(float((gap < 0).mean()), 4),
         "deepestInsideMetres": round(float(max(0, -gap.min())), 4),
@@ -367,12 +368,14 @@ def main(argv=None):
     parser.add_argument("out_dir")
     parser.add_argument("--name", default="outfit")
     parser.add_argument("--cover", default="torso,legs", help=f"any of {','.join(GROUPS)}")
+    parser.add_argument("--placed", action="store_true",
+                        help="the garment is already in place and keeps its shape, as shoes do")
     args = parser.parse_args(argv)
     cover = set(args.cover.split(","))
     if not cover <= set(GROUPS) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
         parser.error("unknown --cover group, or a --name that is not lowercase-with-dashes")
     try:
-        report = fit(args.body, args.garment, args.out_dir, args.name, cover)
+        report = fit(args.body, args.garment, args.out_dir, args.name, cover, args.placed)
     except (ValueError, OSError) as problem:
         sys.exit(f"garment-fit: {problem}")
     print(json.dumps({key: value for key, value in report.items() if key != "bones"}, indent=2))
