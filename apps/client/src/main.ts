@@ -1603,7 +1603,10 @@ export async function start(onFirstFrame: () => void) {
     // The Space Couch's house on Encore Avenue: its living room is the room itself, and the city stands round that.
     const street = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     if (street && here && houseOpen && comesIn([street[0], street[1] - (immersive ? eyeHeight() : 1.65), street[2]])) {
-      const local = houseLocal(street), to = couchPoint(local)
+      const local = houseLocal(street)
+      // The page's eyes can cover metres in one long frame, and the furniture only stands in their way once they are in.
+      if (!immersive) local[2] = Math.min(local[2], HOUSE.enter + 0.8)
+      const to = couchPoint(local)
       spaceCouch.inCity(true)
       carryTurned([to[0], here.y, to[2]], COUCH_ROUND.turn)
     } else if (here && zone === 'space-couch' && spaceZone([here.x, here.y, here.z]) === 'space-couch') { // and not reset, or sent somewhere else from the dock or the tablet
