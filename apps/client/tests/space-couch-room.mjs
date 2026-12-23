@@ -48,9 +48,11 @@ export async function rideTheCouchFlat(page) {
   await row('5', 'bar')
   await row('4', 'tables')
   await row('1', 'blackjack')
-  await row('2')
-  await page.waitForTimeout(300)
-  await page.keyboard.press('2')
+  // The cards are really shuffled. Two stands; two again leaves the table. A blackjack ends the hand on the deal, so there the first two leaves.
+  for (let press = 0; press < 2 && await canvas.getAttribute('data-couch-panel') === 'blackjack'; press++) {
+    await row('2')
+    await page.evaluate(() => new Promise(resolve => { let left = 3; const tick = () => left-- ? requestAnimationFrame(tick) : resolve(); tick() }))
+  }
   // Trouble on the terrace: in behind a card table, shoot, duck, and think better of it.
   await until(page, 'couchPanel', 'tables', 10000)
   await row('5', 'raid-casino')
