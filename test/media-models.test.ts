@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PrivateMediaCatalog, intakeDisplayName } from '../packages/media-catalog/index.ts'
 import { mediaMime } from '../packages/media-catalog/delivery.ts'
-import { modelExtension, modelScale, readModelBytes } from '../apps/client/src/modelFormat.ts'
+import { clipLabel, startingClip, modelExtension, modelScale, readModelBytes } from '../apps/client/src/modelFormat.ts'
 
 const glb = () => {
   const head = Buffer.alloc(12)
@@ -136,4 +136,11 @@ test('a picture saved beside a model becomes its picture, not a photo of its own
     }
     await assert.rejects(catalog.readRange('2', 'models', byName['crow.glb']!.picture!, 'bytes=0-3'), /Media unavailable/)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('an animal starts at rest when it can, and its animation names read as words', () => {
+  assert.equal(startingClip(['Attack', 'ANIM_Unicorn_Idle_01', 'Walk']), 1)
+  assert.equal(startingClip(['Attack', 'Walk']), 0)
+  assert.equal(clipLabel('ANIM_Unicorn_Walk_Fwd'), 'Unicorn Walk Fwd')
+  assert.equal(clipLabel('__'), 'Animation')
 })

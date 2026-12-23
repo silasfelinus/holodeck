@@ -46,7 +46,10 @@ export function libraryBookAt(x: number, y: number): LibraryBookPress | number |
 
 /** A chosen 3D model: its picture as large as the page allows, what it is, and where to put it. */
 export const LIBRARY_MODEL = { picture: { x: 14, y: 76, width: 424, height: 424 }, text: { x: 456, y: 84, width: 298 },
-  place: { x: 456, y: 352, width: 298, height: 68 }, remove: { x: 456, y: 432, width: 298, height: 68 } } as const
-export function libraryModelAt(x: number, y: number) {
+  place: { x: 456, y: 352, width: 298, height: 68 }, remove: { x: 456, y: 432, width: 298, height: 68 },
+  /** Over the foot of the picture, only for an animal or character with more than one animation. */
+  clip: { x: 14, y: 432, width: 424, height: 68 } } as const
+export function libraryModelAt(x: number, y: number, clips = false) {
+  if (clips && inside(LIBRARY_MODEL.clip, x, y)) return 'lib-model-clip' as const
   return inside(LIBRARY_MODEL.place, x, y) ? 'lib-model-place' as const : inside(LIBRARY_MODEL.remove, x, y) ? 'lib-model-remove' as const : null
 }

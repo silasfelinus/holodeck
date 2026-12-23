@@ -186,6 +186,7 @@ export class MediaBrowser {
   private places = new Map<string, { libraryId: string; item: Item; place: BookPlace }>()
   private chapterButton = document.getElementById('media-browser-chapters') as HTMLButtonElement
   private speedButton = document.getElementById('media-browser-speed') as HTMLButtonElement
+  private clipButton = document.getElementById('media-browser-clip') as HTMLButtonElement
   private ticker?: number
   private models?: ModelViewer
   private loading?: Promise<void>
@@ -216,6 +217,7 @@ export class MediaBrowser {
         if (this.view && !this.book.view()?.running) this.render()
       } })
     this.chapterButton.addEventListener('click', () => this.openChapters())
+    this.clipButton.addEventListener('click', () => { this.models?.nextClip(); this.renderNow() })
     this.speedButton.addEventListener('click', () => { this.book.nextSpeed(); this.renderNow() })
     window.addEventListener('pagehide', () => this.book.close())
     this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
@@ -1014,7 +1016,8 @@ export class MediaBrowser {
     if (shown) lines.push(shown.triangles.toLocaleString('en-US') + ' triangles · ' + shown.size.map(n => n.toFixed(n < 10 ? 2 : 1)).join(' × ') + ' m' +
       (shown.scale !== 1 ? ' (shown at ' + Math.round(shown.scale * 100) + '%)' : ''))
     else if (item.bytes > MAX_MODEL_BYTES) lines.push('Too large to open here')
-    return { label: chosen.label, lines, tile, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status }
+    return { label: chosen.label, lines, tile, drawing: !!art && !this.art.missing(art), shown: !!shown, status: chosen.status,
+      clip: shown?.clip && shown.clip.count > 1 ? shown.clip.name : undefined }
   }
 
   /** Put the chosen model on the floor in front of the viewer (or move it there again). */
@@ -1037,6 +1040,7 @@ export class MediaBrowser {
     if (action === 'lib-book-speed') { this.book.nextSpeed(); this.renderNow(); return }
     if (action === 'lib-book-chapter-previous' || action === 'lib-book-chapter-next') { void this.book.stepChapter(action === 'lib-book-chapter-next' ? 1 : -1).then(() => this.renderNow()); return }
     if (action === 'lib-model-back') { this.chosen = undefined; return }
+    if (action === 'lib-model-clip') { this.models?.nextClip(); this.renderNow(); return }
     if (action === 'lib-model-place') { void this.placeChosen(); return }
     if (action === 'lib-model-remove') {
       const models = this.models, chosen = this.chosen
@@ -1414,6 +1418,9 @@ export class MediaBrowser {
     else if (book && this.bookDrawn !== book.chapterIndex) { this.bookDrawn = book.chapterIndex; if (this.view?.at === 'chapters') { this.version++; this.render() } }
     this.chapterButton.hidden = !book?.chapters
     this.speedButton.hidden = !book
+    const clip = this.models?.shown?.clip
+    this.clipButton.hidden = !clip || clip.count < 2
+    if (clip) { this.clipButton.textContent = 'Next move'; this.clipButton.title = 'Now: ' + clip.name }
     const model = this.models?.shown
     const transport = this.transportState()
     this.matureButton.hidden = this.pinButton.hidden = !this.hasMatureMedia || !this.maturity.ready

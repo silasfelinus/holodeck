@@ -33,7 +33,7 @@ export function deliverPartial(source, workspace, folder, ledger, privateRoot, {
 }
 
 export function runPackWindows(source, workspace, editor, inventory, ledger, privateRoot,
-  { offset = 0, limit = 25, maxWindows = 4, reclaim = false } = {},
+  { offset = 0, limit = 25, maxWindows = 4, reclaim = false, kind = 'static' } = {},
   { run = runArchiveFirst, archive = archiveBatch, partial = deliverPartial } = {}) {
   check(Number.isSafeInteger(offset) && offset >= 0 &&
     Number.isSafeInteger(limit) && limit >= 1 && limit <= 25 &&
@@ -51,14 +51,14 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
     try {
       verifyInputs()
       const plan = prepareBatch(originalInventory, JSON.parse(originalLedger), source,
-        { offset: currentOffset, limit })
+        { offset: currentOffset, limit, ...(kind === 'static' ? {} : { kind }) })
       if (!plan.requests.length) {
         windows.push({ offset: currentOffset, status: 'held-only', held: plan.held })
         nextOffset = plan.nextOffset
         continue
       }
       const result = run(source, workspace, editor, inventory, ledger, privateRoot,
-        { offset: currentOffset, limit })
+        { offset: currentOffset, limit, ...(kind === 'static' ? {} : { kind }) })
       verifyInputs()
       check(result.inventorySha256 === plan.inventorySha256 &&
         result.nextOffset === plan.nextOffset && result.totalCandidates === plan.totalCandidates &&
@@ -70,6 +70,7 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
       const skipped = result.results
         .filter(row => row.status !== 'exported-pending-validation' || row.catalogApproved !== false)
         .map(row => ({ objectPath: row.request.objectPath, status: row.status, error: String(row.error ?? '').slice(0, 300) }))
+      const clips = kind === 'characters' ? { clips: result.results.reduce((n, row) => n + (row.metrics?.animations ?? 0), 0) } : {}
       if (skipped.length) {
         // Nothing usable points at the engine or the pack, not at one model.
         check(result.status === 'batch-finished' && skipped.length < plan.requests.length &&
@@ -79,7 +80,7 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
         verifyInputs()
         check(receipt.delivered === plan.requests.length - skipped.length, 'Partial delivery incomplete')
         windows.push({ offset: currentOffset, status: 'private-candidates-partial', evidence: receipt.evidence,
-          delivered: receipt.delivered, skipped, held: plan.held, reused: false })
+          delivered: receipt.delivered, ...clips, skipped, held: plan.held, reused: false })
         nextOffset = plan.nextOffset
         continue
       }
@@ -90,7 +91,7 @@ export function runPackWindows(source, workspace, editor, inventory, ledger, pri
       check(typeof receipt.archive === 'string' && receipt.delivered === plan.requests.length,
         'Archive receipt incomplete')
       windows.push({ offset: currentOffset, status: 'private-candidates-archived',
-        archive: receipt.archive, delivered: receipt.delivered, held: plan.held,
+        archive: receipt.archive, delivered: receipt.delivered, ...clips, held: plan.held,
         reused: result.status === 'archived-batch-reused' })
       nextOffset = plan.nextOffset
     } catch (error) {

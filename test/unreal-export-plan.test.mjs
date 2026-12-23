@@ -103,15 +103,23 @@ test('audited UE 5.7 stock dependencies are recorded, not a wildcard exemption',
   for (const dep of ['/Script/Unknown', '/Engine/Unknown', '/Plugin/Foo', '/Game/Kobo_ForestVillage/Missing']) {
     assert.equal(plan('5.7.4', [dep]).status, 'blocked')
   }
-  // Stock material functions are accepted as a class; engine textures and materials are not.
+  // Stock material functions are accepted as a class.
   for (const dep of ['/Engine/Functions/Engine_MaterialFunctions01/Texturing/FlattenNormal',
     '/Engine/Functions/Engine_MaterialFunctions03/Blends/Blend_Lighten', '/Engine/EngineMaterials/BlendFunc_DefBase']) {
     const entry = plan('5.7.4', [dep])
     assert.equal(entry.status, 'eligible-for-export-review')
     assert.ok(entry.engineReferences.includes(dep))
   }
-  for (const dep of ['/Engine/EngineMaterials/WorldGridMaterial', '/Engine/EngineMaterials/T_Default_MacroVariation',
-    '/Engine/Functions/../EngineMaterials/Grid_N', '/Engine/Functions']) {
+  // Epic's built-in textures are allowed privately and always marked (owner decision 2026-12-23).
+  for (const dep of ['/Engine/EngineMaterials/WorldGridMaterial', '/Engine/EngineResources/Black',
+    '/Engine/ArtTools/RenderToTexture/MaterialFunctions/ImposterUVs']) {
+    const entry = plan('5.7.4', [dep])
+    assert.equal(entry.status, 'eligible-for-export-review')
+    assert.deepEqual(entry.engineContent, [dep])
+  }
+  assert.equal(plan('5.7.4').engineContent, undefined)
+  for (const dep of ['/Engine/BasicShapes/Cube', '/Engine/EngineMeshes/Sphere', '/Engine/EngineMaterials',
+    '/Engine/Functions/../EngineMaterials/Grid_N', '/Engine/Functions', '/Script/AnimGraphRuntime']) {
     assert.equal(plan('5.7.4', [dep]).status, 'blocked')
   }
   assert.equal(plan('5.6.0').status, 'blocked')

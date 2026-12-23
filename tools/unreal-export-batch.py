@@ -32,7 +32,12 @@ def main():
         filename = request["filename"]
         unreal.log("Holodeck batch export: " + request["objectPath"])
         try:
-            result = helpers["export_mesh"](project, request)
+            if batch.get("kind") == "characters":
+                object_path, name = helpers["validate_request"](request)
+                character = runpy.run_path(str(Path(__file__).resolve().with_name("unreal-character-export.py")))
+                result = character["export_character"](project, request, object_path, name)
+            else:
+                result = helpers["export_mesh"](project, request)
             result["status"] = "exported"
         except Exception as exc:
             # Leave partial bytes in quarantine, never label them exported.
