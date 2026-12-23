@@ -24,15 +24,15 @@ type Preset = { readonly name: string; readonly appearance: PlayerAppearance }
 export const COMPANION_PRESETS: Record<CompanionSlug, readonly Preset[]> = {
   serendipity: [
     { name: 'Storyteller', appearance: COMPANION_DEFAULTS.serendipity },
-    { name: 'Teal evening', appearance: { body: 'default', skin: '#b08560', hair: '#1d1a24', outfit: '#1f6f74', gloves: '#c9a24a' } },
-    { name: 'Prism garden', appearance: { body: 'default', skin: '#b08560', hair: '#2a1f3d', outfit: '#d7c6f2', gloves: '#6b3fa0' } },
-    { name: 'Starlit', appearance: { body: 'default', skin: '#b08560', hair: '#1d1a24', outfit: '#23284f', gloves: '#e8e4dc' } },
+    { name: 'Teal evening', appearance: { body: 'default', skin: '#f8a860', hair: '#1d1a24', outfit: '#1f6f74', gloves: '#c9a24a' } },
+    { name: 'Prism garden', appearance: { body: 'default', skin: '#f8a860', hair: '#2a1f3d', outfit: '#d7c6f2', gloves: '#6b3fa0' } },
+    { name: 'Starlit', appearance: { body: 'default', skin: '#f8a860', hair: '#1d1a24', outfit: '#23284f', gloves: '#e8e4dc' } },
   ],
   sabrina: [
     { name: 'Cabaret velvet', appearance: COMPANION_DEFAULTS.sabrina },
-    { name: 'Oxblood lounge', appearance: { body: 'default', skin: '#b08560', hair: '#e8e4dc', outfit: '#3b0d14', gloves: '#c9a24a' } },
-    { name: 'Plum noir', appearance: { body: 'default', skin: '#b08560', hair: '#e8e4dc', outfit: '#4a1f4f', gloves: '#141016' } },
-    { name: 'Ruby spotlight', appearance: { body: 'default', skin: '#b08560', hair: '#f3efe6', outfit: '#9b1b30', gloves: '#1b1418' } },
+    { name: 'Oxblood lounge', appearance: { body: 'default', skin: '#edb48c', hair: '#b5451f', outfit: '#3b0d14', gloves: '#c9a24a' } },
+    { name: 'Plum noir', appearance: { body: 'default', skin: '#edb48c', hair: '#b5451f', outfit: '#4a1f4f', gloves: '#141016' } },
+    { name: 'Ruby spotlight', appearance: { body: 'default', skin: '#edb48c', hair: '#d15f1d', outfit: '#9b1b30', gloves: '#1b1418' } },
   ],
 }
 export type WardrobeSubject = 'me' | CompanionSlug
