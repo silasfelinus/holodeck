@@ -843,7 +843,9 @@ export async function start(onFirstFrame: () => void) {
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
   const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), face: yaw => faceTo(yaw), enter: place => enterRoom(place), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage(), { media: galleryMedia, gallery: () => { const seen = new Set<string>(); return galleryRoom.config.groups.flatMap(g => g.program.kind === 'slideshow' ? g.program.folders : []).filter(f => { const key = f.libraryId + ':' + f.folderId; return !seen.has(key) && !!seen.add(key) }).slice(0, 8) } })
-  maturity.subscribe(() => city.artRechecked())
+  // Every key of the PIN pad is told here too: only what may be shown, or which libraries there are, matters to the city.
+  let artMay = ''
+  maturity.subscribe(() => { const may = maturity.enabled + ':' + maturity.catalogVersion; if (may !== artMay) { artMay = may; city.artRechecked() } })
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
