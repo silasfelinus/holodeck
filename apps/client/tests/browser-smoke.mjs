@@ -903,7 +903,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
