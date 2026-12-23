@@ -158,7 +158,7 @@ export class FindersKeepers {
     this.saucer = this.mesh('saucer', saucer, paint.scenery); this.beam = this.mesh('beam', saucerBeam, paint.scenery); this.beam.parent = this.saucer; this.beam.setEnabled(false)
     const mat = this.sheet('mat', MAT, MAT, 1); this.mat = mat.mesh; this.matPaint = mat.paint; this.mat.rotation.x = Math.PI / 2; this.mat.position.y = 0.012
     const board = this.sheet('board', BOARD.width, BOARD.height, BOARD.wide); this.board = board.mesh; this.boardPaint = board.paint
-    const clock = this.sheet('clock', CLOCK.width, CLOCK.height, CLOCK.wide); this.clock = clock.mesh; this.clockPaint = clock.paint; this.clock.parent = this.board; this.clock.position.set(0, BOARD.wide * BOARD.height / BOARD.width / 2 + 0.1, -0.01)
+    const clock = this.sheet('clock', CLOCK.width, CLOCK.height, CLOCK.wide); this.clock = clock.mesh; this.clockPaint = clock.paint; this.clock.parent = this.board; this.clock.position.set(0, BOARD.wide * BOARD.height / BOARD.width / 2 + 0.14, -0.01)
     const bubble = this.sheet('bubble', BUBBLE.width, BUBBLE.height, BUBBLE.wide); this.bubble = bubble.mesh; this.bubblePaint = bubble.paint; this.bubbleShown = bubble.material; this.bubble.setEnabled(false)
     const card = this.sheet('card', CARD.width, CARD.height, CARD.wide); this.card = card.mesh; this.cardPaint = card.paint; this.card.setEnabled(false)
     this.chomp = new Chomp(scene, (name, shapes) => this.mesh(name, shapes, paint.near), this.root, this.room.costume)

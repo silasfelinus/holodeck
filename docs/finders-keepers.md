@@ -12,7 +12,7 @@ Pure TypeScript: no Babylon, no page, no clock of its own. The client draws what
 | `space.ts` | The floor. A walker has a clear square with everything in a ring round it, inside the square and within an arm's length of the clear part. Somebody who stands or sits has it round their front and fetches things with a ray. `squareIn` finds the largest square in a headset's own boundary. |
 | `heap.ts` | A slope of loose stuff in columns: a haystack, later ducks. |
 | `place.ts` | Fills a location from a seed. The same seed, floor and eye height is the same room everywhere. |
-| `check.ts` | Proves a filled room fair: everything asked for is in reach, under no more cover than allowed, touching nothing. The tests run it over 2,700 rooms. |
+| `check.ts` | Proves a filled room fair: everything asked for is in reach, under no more cover than allowed, touching nothing. The tests run it over 2,700 rooms; `node tools/finders-keepers-sweep.ts 1000` takes a longer look. |
 | `run.ts` | Time, answers, mistakes, streaks, medals. An answer is a name: one thing fed to CHOMP, or a line between two stars (`answerOf`). A hunt with nothing to pick up uses it as it is. |
 | `loose.ts` | Throws. Only what a hand has touched moves. A near miss goes into CHOMP, and nothing ends up out of reach. |
 | `words.ts` | The Department's and CHOMP's lines that belong to no location, and the memo that opens an assignment. |
@@ -47,4 +47,17 @@ It has a space of its own (`HUNT_SPACE`, zone `finders-keepers`), far south of t
 
 **Cost.** The largest assignment draws about 86,000 triangles in some 40 draws. Object counts above Normal wait for a measured Quest 2.
 
-**To build next in the city.** The other seven attractions each need what the farm has in `outskirts.ts`: a mouth, and room for a poster, medals, a best time and a start button. The wood has its own already.
+**What the city is asked for.** Each attraction gets what the farm has in `outskirts.ts`: an `Entrance` with a mouth, a place to stand, and bare wall for a poster (1.9 x 2.6 m), medals and a best time (1.9 x 0.8 m each) and a START button in reach (1.5 x 0.8 m). `huntDoor.ts` fills it.
+
+| Attraction | Nearest thing in Slime City on 2026-12-23 |
+| --- | --- |
+| The Haystack Incident | Slime City Farm: open |
+| Fairy Difficult | Overflow Wood: room is kept |
+| Curiosities & Questionable Decisions | Slag Causeway, toward the cemetery |
+| What the Duck?! | The Beautiful Catastrophe, or the arcade on Splice Avenue |
+| The Inconvenience Store | Crown Market |
+| Atlantis Lost & Found | The Long Drain |
+| Labsolutely Not | Accident Labs |
+| The Museum of Everything Else | The crossing where visitors arrive |
+
+The central launcher comes with the second location: with one, the city's own list of places already goes to the farm.
