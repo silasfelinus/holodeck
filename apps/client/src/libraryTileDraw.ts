@@ -5,7 +5,7 @@ import type { LibrarySurface, Rect } from './librarySurface'
 
 type Ctx = CanvasRenderingContext2D
 export type TileLook = { text: number; radius: number; lit?: boolean }
-const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', video: '▶', audio: '♪', image: '', model: '◆', comic: '' }
+const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', video: '▶', audio: '♪', image: '', model: '◆', comic: '', book: '' }
 const FACE = 'system-ui, sans-serif'
 
 export function fitText(ctx: Ctx, text: string, width: number) {

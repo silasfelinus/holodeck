@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LibrarySurface } from '../apps/client/src/librarySurface.ts'
-import { LIBRARY_MODEL, LIBRARY_STYLE, LIBRARY_VIEW, libraryBar, libraryBarAt, libraryModelAt, onRemoveCorner } from '../apps/client/src/libraryTabletLayout.ts'
+import { LIBRARY_BOOK, libraryBookAt, LIBRARY_MODEL, LIBRARY_STYLE, LIBRARY_VIEW, libraryBar, libraryBarAt, libraryModelAt, onRemoveCorner } from '../apps/client/src/libraryTabletLayout.ts'
 import type { TileSource } from '../apps/client/src/mediaBrowser.ts'
 
 const source = (key: string, total: number, extra: Partial<TileSource> = {}): TileSource => ({ key, total, shape: 'poster', layout: 'grid', letters: [], at: () => undefined, want: () => {}, ...extra })
@@ -111,6 +111,19 @@ test('a chosen 3D model: a large picture, Place and Remove; the picture is not a
   assert.equal(libraryModelAt(remove.x + 5, remove.y + 5), 'lib-model-remove')
   assert.equal(libraryModelAt(picture.x + 10, picture.y + 10), null)
   assert.ok(picture.width >= 400)
+})
+
+test('the open audiobook: large buttons that never overlap, and a line to scrub along', () => {
+  const { buttons, line, picture, text } = LIBRARY_BOOK
+  const rects = [...buttons.map(([, rect]) => rect), line, picture]
+  for (const [i, a] of rects.entries()) {
+    assert.ok(a.x >= 0 && a.x + a.width <= LIBRARY_VIEW.width && a.y >= LIBRARY_VIEW.y && a.y + a.height <= 512, 'on the page')
+    for (const b of rects.slice(i + 1)) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, 'apart')
+  }
+  assert.ok(text.x + text.width <= LIBRARY_VIEW.width)
+  for (const [action, rect] of buttons) assert.equal(libraryBookAt(rect.x + rect.width / 2, rect.y + rect.height / 2), action)
+  assert.equal(libraryBookAt(line.x + line.width / 4, line.y + 5), .25)
+  assert.equal(libraryBookAt(picture.x + 9, picture.y + 9), null)
 })
 
 test('only the corner of a Recent tile takes it off the list', () => {

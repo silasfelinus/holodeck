@@ -6,6 +6,7 @@
 // Owner direction 2026-12-21: "they don't need to show the image files in the
 // folders, just one link for each asset, mostly image".
 import { modelLibrary } from './category.ts'
+import type { BookMetadata } from './books.ts'
 
 export type GalleryKind = 'audio' | 'video' | 'image' | 'model' | 'document'
 /** What Kapowarr knows about one comic file. */
@@ -24,6 +25,8 @@ export type GalleryItem = { id: string; kind: GalleryKind; name: string; folder:
   metadata?: { title?: string; artist?: string; album?: string }
   video?: { title?: string; show?: string; year?: number; season?: number; episode?: number }
   comic?: ComicMetadata
+  /** On every file of an audiobook: the book it is part of. */
+  book?: BookMetadata
   document?: { format: string; pages?: number } }
 export type GalleryFolder = { id: string; name: string; parentId: string | null; poster?: boolean }
 /** Where a tile's picture comes from; every one is asked for with the viewer's own sign-in. */
@@ -43,6 +46,8 @@ type Source<I> = { items: I[]; folders: GalleryFolder[]; posters: boolean; layou
   poster?: (item: I) => boolean
   /** Comics whose pages this room service can open. */
   comic?: (item: I) => boolean
+  /** An audiobook library: one tile per book, whatever folders it is kept in. */
+  books?: boolean
   /** A folder's own cover picture, such as an album's cover.jpg. */
   cover?: (folderId: string) => string | undefined }
 
@@ -109,12 +114,18 @@ export class Gallery<I extends GalleryItem> {
     this.#source = source
     for (const folder of source.folders) this.#folders.set(folder.id, folder)
     this.#children = groupBy(source.folders, folder => folder.parentId)
+    this.root = this.#children.get(null)?.[0]?.id
+    if (source.books) {
+      const books = show.has('audio') ? source.items.filter(item => item.book?.part === 0) : []
+      if (this.root && books.length) this.#items.set(this.root, books)
+      this.total = books.length
+      return
+    }
     const models = modelLibrary(source)
     for (const [folder, items] of groupBy(source.items, item => item.folder)) {
       const shown = models ? this.#assets(items) : items.filter(item => show.has(item.kind) || (show.has('comic') && this.#comic(item)))
       if (shown.length) this.#items.set(folder!, shown)
     }
-    this.root = this.#children.get(null)?.[0]?.id
     this.total = this.root ? this.#count(this.root) : 0
   }
 
@@ -148,6 +159,7 @@ export class Gallery<I extends GalleryItem> {
     if (item.kind === 'image') return { source: 'card', id: item.id }
     if (item.kind === 'model') return item.picture ? { source: 'card', id: item.picture } : { source: 'model', id: item.id, name: item.name, bytes: item.bytes }
     if (item.kind === 'video' && (this.#source.posters || this.#source.poster?.(item))) return { source: 'poster', of: 'items', id: item.id }
+    if (item.book && this.#source.poster?.(item)) return { source: 'poster', of: 'items', id: item.id }
     // Its own first page, not the picture its whole series shares.
     if (this.#comic(item)) return { source: 'card', id: item.id }
     const cover = this.#source.cover?.(item.folder)
@@ -161,7 +173,7 @@ export class Gallery<I extends GalleryItem> {
     if (known !== undefined) return known ?? undefined
     this.#art.set(id, null)
     let found: GalleryArt | undefined, later: GalleryArt | undefined
-    if (this.#source.posters && this.#folders.get(id)?.poster) found = { source: 'poster', of: 'folders', id }
+    if (this.#source.posters && !this.#source.books && this.#folders.get(id)?.poster) found = { source: 'poster', of: 'folders', id }
     const cover = found ? undefined : this.#source.cover?.(id)
     if (cover) found = { source: 'card', id: cover }
     const consider = (art: GalleryArt | undefined) => {
@@ -185,6 +197,7 @@ export class Gallery<I extends GalleryItem> {
   }
 
   title(item: I) {
+    if (item.book) return item.book.title
     if (item.kind === 'video' && item.video?.title) return item.video.title
     if (item.kind === 'audio' && item.metadata?.title && !/^\d/.test(item.name)) return item.metadata.title
     if (item.comic) return comicName(item.comic)
@@ -211,13 +224,13 @@ export class Gallery<I extends GalleryItem> {
 
   #arrange(tiles: GalleryTile<I>[]): GalleryList<I> {
     const article = /^(?:the|a|an)\s+/i
-    const films = this.#source.layout !== 'files'
+    const films = this.#source.layout !== 'files' || this.#source.books === true
     const name = (tile: GalleryTile<I>) => {
       const text = tile.type === 'folder' ? plain(tile.name) : tile.title ?? this.title(tile.item)
       return films ? text.replace(article, '') : text
     }
     // Tracks and episodes keep the order their files are numbered in.
-    const order = (tile: GalleryTile<I>) => tile.type === 'item' && (tile.item.kind === 'audio' || tile.item.video?.episode !== undefined) ? tile.item.name
+    const order = (tile: GalleryTile<I>) => tile.type === 'item' && tile.item.book ? name(tile) : tile.type === 'item' && (tile.item.kind === 'audio' || tile.item.video?.episode !== undefined) ? tile.item.name
       : tile.type === 'item' && tile.item.comic ? comicPlace(tile.item.comic) : name(tile)
     const keyed = tiles.map(tile => ({ tile, folder: tile.type === 'folder' ? 0 : 1, order: order(tile), name: name(tile) }))
     keyed.sort((a, b) => a.folder - b.folder || natural.compare(a.order, b.order))
@@ -263,7 +276,7 @@ export class Gallery<I extends GalleryItem> {
     if (words.length) {
       for (const folder of this.#folders.values()) if (folder.parentId !== null && this.#count(folder.id) > 0 && match(plain(folder.name))) add(this.#tile(folder))
       for (const items of this.#items.values()) for (const item of items)
-        if (match(plain(stemOf(item.name)), item.video?.title, item.video?.show, item.comic?.series, item.comic?.title, item.metadata?.title, item.metadata?.artist, item.metadata?.album)) add({ type: 'item', item, art: this.itemArt(item) })
+        if (match(plain(stemOf(item.name)), item.video?.title, item.video?.show, item.comic?.series, item.comic?.title, item.metadata?.title, item.metadata?.artist, item.metadata?.album, item.book?.title, item.book?.author, item.book?.narrator, item.book?.series)) add({ type: 'item', item, art: this.itemArt(item) })
     }
     const list = this.#arrange(tiles)
     if (this.#lists.size >= 64) this.#lists.delete(this.#lists.keys().next().value!)
