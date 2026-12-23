@@ -9,7 +9,7 @@ import type { Solids } from './solids.ts'
 export const FIRE = { speed: 34, throwSpeed: 1.1, warm: 0.45, cool: 0.16, life: 3.2, most: 10, radius: 0.22, fall: 3.5 }
 export type Ball = { id: number; at: Vec3; way: Vec3; born: number; size: number }
 export type Drone = { id: number; at: Vec3; downUntil: number; ring: number; height: number; pace: number; phase: number }
-export type FireEvent = { kind: 'wall' | 'drone' | 'fizzle'; at: Vec3; normal: Vec3; size: number; drone?: number; solid?: Solid }
+export type FireEvent = { kind: 'wall' | 'drone' | 'fizzle' | 'mark'; at: Vec3; normal: Vec3; size: number; way?: Vec3; drone?: number; mark?: number; solid?: Solid }
 
 type Track = { at: number; hand: Vec3 }
 /** One hand's fire. Feed it every frame; it says when something is thrown. */
@@ -41,6 +41,8 @@ export class Palm {
 export class FireField {
   readonly balls: Ball[] = []
   readonly drones: Drone[] = []
+  /** Whoever else can be hit just now. */
+  marks: { id: number; at: Vec3; radius: number }[] = []
   hits = 0
   private nextId = 1
   private readonly solids: Solids
@@ -75,6 +77,9 @@ export class FireField {
       const wall = this.solids.trace(ball.at, to, FIRE.radius * ball.size)
       let first = wall?.at ?? 2, struck: Drone | undefined
       for (const drone of this.drones) if (now >= drone.downUntil) { const t = passes(ball.at, to, drone.at, 0.85 + FIRE.radius * ball.size); if (t !== null && t < first) { first = t; struck = drone } }
+      let mark: { id: number; at: Vec3; radius: number } | undefined
+      for (const m of this.marks) { const t = passes(ball.at, to, m.at, m.radius + FIRE.radius * ball.size); if (t !== null && t < first) { first = t; mark = m } }
+      if (mark) { events.push({ kind: 'mark', at: [...mark.at], normal: [0, 1, 0], size: ball.size, way: ball.way, mark: mark.id }); this.balls.splice(i, 1); continue }
       if (struck) { struck.downUntil = now + 9; this.hits++; events.push({ kind: 'drone', at: [...struck.at], normal: [0, 1, 0], size: ball.size, drone: struck.id }); this.balls.splice(i, 1); continue }
       if (wall) { events.push({ kind: 'wall', at: wall.point, normal: wall.normal, size: ball.size, ...(wall.solid ? { solid: wall.solid } : {}) }); this.balls.splice(i, 1); continue }
       ball.at = to

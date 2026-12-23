@@ -169,11 +169,14 @@ export class Course {
 
 /** The five best of each game on this device. */
 export const SCORES_KEY = 'holodeck.superfamous-scores.v1'
-export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd' | 'pads'
+export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd' | 'pads' | 'graves' | 'lab' | 'zoo'
+/** One zombie, two zombies. */
+export const units = (game: Game, score: number) => score === 1 && /^(zombies|mutants|aliens|cats|pads|panes|windows|rats)$/.test(GAMES[game].unit) ? GAMES[game].unit.slice(0, -1) : GAMES[game].unit
 export const GAMES: Record<Game, { name: string; unit: string; low: boolean }> = {
   rush: { name: 'RUSH HOUR', unit: 'm', low: false }, swing: { name: 'NO PAVEMENT', unit: 'm', low: false }, rings: { name: 'THE RUNWAY', unit: 's', low: true },
   duel: { name: 'SPELL DUEL', unit: 'won', low: false }, returns: { name: 'RETURN TO SENDER', unit: 'returned', low: false }, pluck: { name: 'HOLD THAT THOUGHT', unit: 'plucked', low: false }, glass: { name: 'GLASS HOUSES', unit: 'windows', low: false },
   press: { name: 'BAD PRESS', unit: 'swatted', low: false }, prowl: { name: 'NINE LIVES', unit: 'scratched', low: false }, herd: { name: 'CHEESE HEIST', unit: 'caught', low: false }, pads: { name: 'LILY PADS', unit: 'pads', low: false },
+  graves: { name: 'DEAD FAMOUS', unit: 'zombies', low: false }, lab: { name: 'SIDE EFFECTS', unit: 'mutants', low: false }, zoo: { name: 'VISITING HOURS', unit: 'aliens', low: false },
 }
 export type Score = { score: number; who: string }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
