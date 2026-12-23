@@ -14,7 +14,7 @@ import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
 import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint, galleryPoint } from '../src/spaceLayout.ts'
 import { BOARD, BOARD_BUTTONS } from '../src/galleryBoardLayout.ts'
 import { STOREY } from '../../../packages/gallery-core/museum.ts'
-import { DREAM_BOARD, DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
+import { DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -648,6 +648,11 @@ try {
   // The dock's open drawers sit over the lower canvas on the smoke's small viewport: fold them while in the gallery.
   const drawers = await page.evaluate(() => [...document.querySelectorAll('details[data-drawer]')].map(d => { const was = d.open; d.open = false; return was }))
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  // Hide tablet puts the gallery's board away with the page's panels, and brings it back.
+  await toggle.click()
+  assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
+  await toggle.click()
+  assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
@@ -2536,10 +2541,22 @@ try {
   assert.equal(await quest3World.getAttribute('data-gallery-tablet-page'), 'screen')
   await quest3Becomes('xrTool', 'tablet')
   await quest3Becomes('galleryOutlined', 'giant-0')
+  // The board hides like the help card: a click of the left thumbstick puts it away, another brings it up in front of the visitor.
+  // It may already have put itself away on a slow runner, so click until it has been seen to go and to come.
+  const boards = []
+  while (boards.length < 4 && !(boards.includes('away') && boards.at(-1) !== 'away')) boards.push(await quest3Page.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left, session = window.__holodeckTestSession
+    const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+    left.updateButtonValue('thumbstick', 1); await frames(3)
+    left.updateButtonValue('thumbstick', 0); await frames(3)
+    return document.querySelector('#world').dataset.galleryBoardAt
+  }))
+  assert.ok(boards.includes('away') && boards.at(-1) !== 'away', 'the left thumbstick hides the board and brings it back: ' + boards.join(' | '))
+  const [boardX, boardY, boardZ, boardTilt, boardYaw] = boards.at(-1).split(',').map(Number)
   const flightButton = BOARD_BUTTONS['floating-dreamscape'].find(b => b.action === 'flight')
   const across = ((flightButton.x + flightButton.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], along = (0.5 - (flightButton.y + flightButton.height / 2) / BOARD.height) * BOARD.metres[1]
-  const [boardX, boardY, boardZ] = DREAM_BOARD.position
-  const onFlight = galleryPoint([boardX + across, boardY + along * Math.cos(DREAM_BOARD.tilt), boardZ + along * Math.sin(DREAM_BOARD.tilt)])
+  const back = along * Math.sin(boardTilt)
+  const onFlight = [boardX + across * Math.cos(boardYaw) + back * Math.sin(boardYaw), boardY + along * Math.cos(boardTilt), boardZ - across * Math.sin(boardYaw) + back * Math.cos(boardYaw)]
   await quest3Point(onFlight)
   await quest3Becomes('galleryMovement', 'fly')
   await quest3Point(onFlight)

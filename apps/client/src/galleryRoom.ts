@@ -42,6 +42,7 @@ import { MuseumView } from './galleryMuseum'
 import type { MuseumChange } from './galleryMuseum'
 import { GALLERY_ARRIVAL, GALLERY_SPACE, galleryPoint } from './spaceLayout'
 import { pagePoint } from './posterWall'
+import { CARD_SECONDS, TimedCard } from './timedCard'
 
 type Vec3 = [number, number, number]
 const PIXELS: Record<GalleryTier, number> = { giant: 1024, midsize: 640, small: 384, auxiliary: 256 }
@@ -54,6 +55,8 @@ const SETUP_KEY = 'holodeck:gallery-setup'
 const MUSEUM_ARRIVAL: Vec3 = [WAY_IN, 0, -10.2]
 const MUSEUM_BOARD: Vec3 = [WAY_IN, 1.14, -7.5]
 const MUSEUM_PORTAL: Vec3 = [WAY_IN, 1.5, -11.6]
+/** The board when it is called: this far ahead, this far below the eyes, tipped up like the lectern. Farther off than `reach`, it was left behind. */
+const CALLED_BOARD = { ahead: 1.35, below: 0.6, tilt: 0.85, nearest: 0.75, reach: 4 }
 const MAX_IMAGE_LOADS = 4
 const POOL_REFRESH = 120_000
 
@@ -175,6 +178,12 @@ export class GalleryRoom {
   #board: Mesh
   #boardTexture: DynamicTexture
   #boardDrawn = ''
+  /** In a headset the board keeps the help card's hours; on the flat page it goes with the page's other panels. */
+  readonly #boardCard = new TimedCard()
+  #boardTucked = false
+  /** Called to where the visitor stands, it stays there until it is put away. */
+  #boardCalled = false
+  #immersive = false
   #pressed?: { action: BoardAction; until: number }
   #portal: AbstractMesh[] = []
   #materials: StandardMaterial[] = []
@@ -388,7 +397,7 @@ export class GalleryRoom {
     this.#showFloor()
     if (this.#inside) {
       // A new layout starts at its own arrival spot; a changed one keeps the visitor in the same ring of light.
-      if (config.layout !== before.layout || moved) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches() }
+      if (config.layout !== before.layout || moved) { const a = this.arrival(); this.#perch = 0; this.#travel.stand(a.position, a.target, a.floor); this.#showPerches(); this.#greet() }
       else if (this.dreaming && this.movement === 'still' && (before.dreamscape.flight || (rebuild && this.#perch > 0))) this.goPerch(this.#perch)
     }
   }
@@ -651,8 +660,11 @@ export class GalleryRoom {
   /** The lectern and the arch home hang where the layout wants them. */
   #placeFurniture() {
     const dream = this.dreaming, [hx, , hz] = this.#hall, inHall = ([x, y, z]: Vec3): Vec3 => [hx + x, y, hz + z]
-    this.#board.position.copyFromFloats(...galleryPoint(dream ? DREAM_BOARD.position : this.inMuseum ? inHall(MUSEUM_BOARD) : [0, 1.14, 1.6]))
-    this.#board.rotation.x = dream ? DREAM_BOARD.tilt : 0.85
+    if (!this.#boardCalled) {
+      this.#board.position.copyFromFloats(...galleryPoint(dream ? DREAM_BOARD.position : this.inMuseum ? inHall(MUSEUM_BOARD) : [0, 1.14, 1.6]))
+      this.#board.rotation.set(dream ? DREAM_BOARD.tilt : 0.85, 0, 0)
+      this.#sayBoard()
+    }
     for (const mesh of this.#portal) mesh.position.copyFromFloats(...galleryPoint(dream ? DREAM_PORTAL : this.inMuseum ? inHall(MUSEUM_PORTAL) : [0, 1.5, -4.2]))
   }
 
@@ -698,7 +710,8 @@ export class GalleryRoom {
   #setEnabled(on: boolean) {
     if (!this.#built) on = false
     this.root.setEnabled(on)
-    for (const mesh of [...this.#portal, this.#board]) mesh.setEnabled(on)
+    for (const mesh of this.#portal) mesh.setEnabled(on)
+    this.#showBoard()
     this.#showFloor()
     this.#environment.setEnabled(on)
     this.#museum?.setEnabled(on && this.inMuseum)
@@ -795,8 +808,12 @@ export class GalleryRoom {
       if (!inside) { this.speed.stop('left'); this.#releaseAll() }
       else { if (!this.#built) this.#build(); this.#plannedAt = -Infinity; void this.#loadSaved() }
       this.#changed()
-    }
+      this.#immersive = immersive
+      this.#greet()
+    } else if (immersive !== this.#immersive) { this.#immersive = immersive; this.#greet() }
     if (!inside) return
+    if (this.speed.running) this.#boardCard.keep(1)
+    if (this.#boardCard.expire()) this.putBoardAway()
     if (camera && immersive) this.hold(camera, true)
     if (this.inMuseum && this.#museum) {
       this.#museum.update(this.#at, Math.min(deltaMs, 100) / 1000)
@@ -813,7 +830,7 @@ export class GalleryRoom {
     if (clock - this.#plannedAt > 500) { this.#plannedAt = clock; this.#planVideos(camera) }
     for (const decoder of this.#decoders.values()) this.#drawDecoder(decoder)
     this.#keepSmooth(clock)
-    if (clock - this.#boardAt >= 150) { this.#boardAt = clock; this.#drawBoard() }
+    if (this.#board.isEnabled() && clock - this.#boardAt >= 150) { this.#boardAt = clock; this.#drawBoard() }
     this.#canvas.dataset.galleryMovement = this.movement
     // The rest is for a mouse on the flat page: nothing to work out in a headset.
     if (immersive) return
@@ -1240,6 +1257,45 @@ export class GalleryRoom {
   }
 
   // ----- board -----
+  /** Someone arrived, or put a headset on or off: the board stands in its own spot, for a while in a headset. */
+  #greet() {
+    this.#boardCalled = false
+    if (this.#inside && this.#immersive) this.#boardCard.show(CARD_SECONDS.arriving); else this.#boardCard.hide()
+    this.#placeFurniture()
+    this.#showBoard()
+  }
+  #showBoard() {
+    const on = this.root.isEnabled(false) && this.#inside && (this.#immersive ? this.#boardCard.shown : !this.#boardTucked)
+    if (on && !this.#board.isEnabled(false)) this.#boardAt = -Infinity
+    this.#board.setEnabled(on)
+    this.#sayBoard()
+  }
+  /** Where the board stands and which way it is turned, for the browser smoke; `away` when it is hidden. */
+  #sayBoard() {
+    const { position: p, rotation: r } = this.#board
+    this.#canvas.dataset.galleryBoardAt = this.#board.isEnabled(false) ? [p.x, p.y, p.z, r.x, r.y].map(v => v.toFixed(3)).join() : 'away'
+  }
+  /** The flat page's Hide tablet button puts the board away with the page's other panels, and brings it back with them. */
+  tuckBoard(away: boolean) { this.#boardTucked = away; this.#showBoard() }
+  boardNear(head: { x: number; y: number; z: number }) { const p = this.#board.position; return this.#boardCard.shown && Math.hypot(p.x - head.x, p.y - head.y, p.z - head.z) < CALLED_BOARD.reach }
+  /** In a headset: bring the board up in front of a visitor whose head is here, facing this level way. */
+  callBoard(head: { x: number; y: number; z: number }, ahead: { x: number; y: number; z: number }) {
+    if (!this.#inside || !this.#immersive) return
+    let away = CALLED_BOARD.ahead
+    // Not inside one of the museum's walls.
+    if (this.inMuseum && this.#museum) {
+      const walls = new Set<AbstractMesh>(this.#museum.walls), y = head.y - CALLED_BOARD.below
+      const wall = this.#scene.pickWithRay(new Ray(new Vector3(head.x, y, head.z), new Vector3(ahead.x, 0, ahead.z), away + 0.5), mesh => walls.has(mesh))
+      if (wall?.hit) away = Math.max(CALLED_BOARD.nearest, wall.distance - 0.45)
+    }
+    this.#boardCalled = true
+    this.#board.position.copyFromFloats(head.x + ahead.x * away, head.y - CALLED_BOARD.below, head.z + ahead.z * away)
+    this.#board.rotation.set(CALLED_BOARD.tilt, Math.atan2(ahead.x, ahead.z), 0)
+    this.#boardCard.show(CARD_SECONDS.called)
+    this.#showBoard()
+  }
+  putBoardAway() { this.#boardCard.hide(); this.#boardCalled = false; this.#showBoard() }
+  keepBoard(seconds: number) { this.#boardCard.keep(seconds) }
   #drawBoard() {
     const saved = this.#saved[this.#savedIndex]
     const d = this.#diagnostics
@@ -1256,7 +1312,7 @@ export class GalleryRoom {
     FLEET_PRESETS.forEach((p, i) => { labels['fleet-' + i] = p.label + ' screens' })
     const status = d.placed + ' screens · ' + d.videosLive + '/' + this.#videoBudget + ' videos live' +
       (d.videosSuspended ? ' · ' + d.videosSuspended + ' waiting' : '') + (this.speed.running ? ' · speed test: press anything here to stop it' : d.eased ? ' · easing off to stay smooth' : '')
-    const key = JSON.stringify([this.#config.layout, labels, pressed, fleet, status])
+    const key = JSON.stringify([this.#config.layout, labels, pressed, fleet, status, this.#immersive])
     if (key === this.#boardDrawn) return
     this.#boardDrawn = key
     const ctx = this.#boardTexture.getContext() as unknown as CanvasRenderingContext2D
@@ -1273,13 +1329,15 @@ export class GalleryRoom {
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
     }
     ctx.fillStyle = '#9aa0c8'; ctx.font = '26px sans-serif'
-    ctx.fillText(status, 24, 542, BOARD.width - 48)
-    ctx.fillText(this.inMuseum ? 'Doors open as you walk up · pick a floating light to stand there, or any screen to change it' : this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 588, BOARD.width - 48)
+    ctx.fillText(status, 24, 530, BOARD.width - 48)
+    ctx.fillText(this.inMuseum ? 'Doors open as you walk up · pick a floating light to stand there, or any screen to change it' : this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 570, BOARD.width - 48)
+    ctx.fillText(this.#immersive ? 'Click the left thumbstick to hide this board or bring it back' : 'Hide tablet, above the picture, hides this board too', 24, 610, BOARD.width - 48)
     this.#boardTexture.update()
     this.#canvas.dataset.galleryBoard = 'drawn'
   }
   activate(action: BoardAction) {
     this.#pressed = { action, until: performance.now() + 300 }
+    this.#boardCard.keep(CARD_SECONDS.called)
     this.#boardAt = -Infinity
     this.#canvas.dataset.galleryLastAction = action
     if (this.speed.running) { this.speed.stop(); if (action !== 'leave') return }
@@ -1333,7 +1391,7 @@ export class GalleryRoom {
     if (!this.#inside) return false
     // The far screens and lights are farther than the page's usual reach.
     const far = new Ray(ray.origin, ray.direction, 70)
-    const picks = new Set<AbstractMesh>([this.#board, ...[...this.#views.values()].filter(v => v.mesh.isEnabled()).map(v => v.mesh), ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
+    const picks = new Set<AbstractMesh>([...this.#board.isEnabled() ? [this.#board] : [], ...[...this.#views.values()].filter(v => v.mesh.isEnabled()).map(v => v.mesh), ...this.#portal, ...this.#perchMeshes.flatMap(p => p.target.isEnabled() ? [p.target, p.pad] : [])])
     return this.pick(this.#scene.pickWithRay(far, mesh => picks.has(mesh)))
   }
   /** Board centre in world metres, for the browser smoke and desktop focus. */

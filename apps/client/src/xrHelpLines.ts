@@ -20,7 +20,7 @@ export function helpLines(status: HelpStatus): { text: string; tone: 'title' | '
     { text: 'Left X: play or pause · twice: next one', tone: 'body' },
     // Photosensitivity note (t-105); kept small so the card still fits its 600 px texture.
     { text: 'Skies move and can pulse with sound · Tablet > Looks > Sky turns them down or off', tone: 'dim' },
-    { text: 'Click the left thumbstick to show or hide this card', tone: 'dim' },
+    { text: 'Click the left thumbstick to show or hide this card, or the Infinite Gallery\'s board in there', tone: 'dim' },
     { text: (status.room ? 'Room: ' + status.room : 'Not in a room yet (local demo)') +
       ' · controllers L ' + mark(status.controllers.left) + ' R ' + mark(status.controllers.right) +
       ' · teleport L ' + mark(status.teleport.left) + ' R ' + mark(status.teleport.right), tone: 'dim' },
