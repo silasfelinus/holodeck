@@ -4,7 +4,7 @@
 // one screen at a time, the video budget, saved setups and the live diagnostics.
 // The headset has the everyday ones on the gallery tablet (galleryTablet.ts).
 import { defaultGalleryConfig, ARRANGEMENTS, ARRANGEMENT_LABELS, ASPECTS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, GALLERY_TIERS, LAYOUT_LABELS, MAX_GALLERY_GROUPS, MUSEUM_LIMITS, MAX_GALLERY_VIDEOS, PERFORMANCE_PROFILES, VIDEO_RATES, profileSettings, SLIDESHOW_SECONDS, TIER_SPEC, WALL_LIMITS, floorShown, parseScreenId, withFloor, withLayout } from '../../../packages/gallery-core/screens'
-import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, EdgeDetail, GalleryProgram, MuseumSettings, PerformanceProfile, PerformanceSettings, PictureDetail, WallSettings } from '../../../packages/gallery-core/screens'
+import type { Arrangement, Aspect, GalleryConfig, GalleryEnvironment, GalleryGroup, GalleryLayout, EdgeDetail, HeadsetPace, GalleryProgram, MuseumSettings, PerformanceProfile, PerformanceSettings, PictureDetail, WallSettings } from '../../../packages/gallery-core/screens'
 import { adjustScreen, followGroup, groupOf, isOwnGroup, moveToGroup, ownGroup, ownGroupId, programLabel, screenAspect, screenLabel, screenScale, withOwnProgram } from '../../../packages/gallery-core/editing'
 import { galleryScreens } from '../../../packages/gallery-core/screens'
 import type { GalleryFolder } from '../../../packages/gallery-core/catalog'
@@ -158,7 +158,8 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     const value = el('strong', { id: 'gallery-gauge-' + key }), note = el('span', { className: 'hint' }), row = el('div', {}, el('dt', { textContent: label }), el('dd', {}, value, ' ', note))
     gauge.set(key, { value, note, row }); gauges.append(row)
   }
-  const pictures = el('select', { id: 'gallery-pictures' }), videoRate = el('select', { id: 'gallery-video-rate' }), edges = el('select', { id: 'gallery-edges' }), smooth = el('input', { type: 'checkbox', id: 'gallery-smooth' })
+  const pictures = el('select', { id: 'gallery-pictures' }), videoRate = el('select', { id: 'gallery-video-rate' }), edges = el('select', { id: 'gallery-edges' }), smooth = el('input', { type: 'checkbox', id: 'gallery-smooth' }), pace = el('select', { id: 'gallery-pace' })
+  pace.add(new Option('72, steadier', 'steady')); pace.add(new Option('As the headset has it', 'headset'))
   for (const [value, label] of [['full', 'Full'], ['medium', 'Medium (about half the memory)'], ['light', 'Light (a quarter)']] as const) pictures.add(new Option(label, value))
   for (const r of VIDEO_RATES) videoRate.add(new Option(r + ' times a second', String(r)))
   for (const [value, label] of [['headset', 'As the headset has them'], ['sharp', 'Sharp'], ['soft', 'Soft'], ['softest', 'Softest']] as const) edges.add(new Option(label, value))
@@ -170,7 +171,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   const maxVideos = el('input', { type: 'number', id: 'gallery-max-videos', min: '0', max: String(MAX_GALLERY_VIDEOS), step: '1' })
   const focus = el('input', { type: 'checkbox', id: 'gallery-focus' })
   const perf = el('fieldset', { id: 'gallery-performance' }, el('legend', { textContent: 'Performance' }), gauges,
-    labelled('Profile', profile), labelled('Live videos at most', maxVideos), labelled('Picture detail', pictures), labelled('Videos drawn at most', videoRate), labelled('Corners of the view in VR', edges), labelled('Ease off by itself to stay smooth', smooth),
+    labelled('Profile', profile), labelled('Live videos at most', maxVideos), labelled('Picture detail', pictures), labelled('Videos drawn at most', videoRate), labelled('Corners of the view in VR', edges), labelled('Frames a second in VR', pace), labelled('Ease off by itself to stay smooth', smooth),
     el('p', { className: 'hint', textContent: 'These belong to this device and are not changed by opening a saved setup.' }),
     el('div', { className: 'gallery-row' }, speedStart), speedStatus, speedKept)
   const sound = el('fieldset', {}, el('legend', { textContent: 'Sound' }), labelled('One group heard at a time', focus))
@@ -280,7 +281,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
     }
     profile.value = c.performance.profile
     if (!keep(maxVideos)) maxVideos.value = String(c.performance.maxVideos)
-    pictures.value = c.performance.pictures; videoRate.value = String(c.performance.videoRate); edges.value = c.performance.edges; smooth.checked = c.performance.smooth
+    pictures.value = c.performance.pictures; videoRate.value = String(c.performance.videoRate); edges.value = c.performance.edges; smooth.checked = c.performance.smooth; pace.value = c.performance.pace
     focus.checked = c.audio.focus
     fillStatus()
   }
@@ -459,6 +460,7 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   pictures.addEventListener('change', () => tune({ pictures: pictures.value as PictureDetail }, 'Picture detail updated'))
   videoRate.addEventListener('change', () => tune({ videoRate: Number(videoRate.value) as PerformanceSettings['videoRate'] }, 'Videos are drawn up to ' + videoRate.value + ' times a second'))
   edges.addEventListener('change', () => tune({ edges: edges.value as EdgeDetail }, 'The corners change in VR, while you are in the gallery'))
+  pace.addEventListener('change', () => tune({ pace: pace.value as HeadsetPace }, 'The headset is asked for this while you are in the gallery'))
   smooth.addEventListener('change', () => tune({ smooth: smooth.checked }, smooth.checked ? 'The gallery eases off by itself when it falls behind' : 'The gallery never eases off by itself'))
   speedStart.addEventListener('click', () => { if (room.speed.running) room.speed.stop(); else void room.speed.start().catch(error => { room.speed.stop(); say('The speed test did not start: ' + (error as Error).message) }) })
   speedResults.addEventListener('change', fillSpeed)

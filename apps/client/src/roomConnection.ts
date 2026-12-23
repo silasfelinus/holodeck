@@ -38,6 +38,9 @@ export function serviceOrigin(value: string): string {
   return url.origin
 }
 
+/** How long to wait before asking a busy room service again. */
+const BUSY_RETRY_MS = 200
+
 export class RoomConnection {
   private socket?: WebSocket
   private desktopTold?: WebSocket
@@ -463,8 +466,13 @@ export class RoomConnection {
     this.pending = { objectId, position, command, revision: this.revision, phase: 'hold',
       timer: window.setTimeout(() => this.finishMove('Move timed out; check the current scene'), 7000) }
     this.interaction('Acquiring object lease…')
-    ws.send(JSON.stringify({ type: 'hold', objectId, baseRevision: this.revision }))
+    this.sendPending(ws, this.pending)
     return true
+  }
+  /** The part of a move that is waiting for its answer: the hold first, then the move. */
+  private sendPending(ws: WebSocket, { phase, command, objectId, revision, position }: NonNullable<RoomConnection['pending']>) {
+    ws.send(JSON.stringify(phase === 'hold' ? { type: 'hold', objectId, baseRevision: revision }
+      : { type: command, objectId, baseRevision: revision, position }))
   }
 
   sendPose(pose: PlayerPose) {
@@ -615,6 +623,13 @@ export class RoomConnection {
               this.finishChat(data.code === 'conflict' ? 'Chat rate limit; try again shortly' : 'Chat rejected; try again')
               return
             }
+            // The service takes one command at a time from each of us, and is still telling the others about the last
+            // one: ask again shortly, for as long as the move itself may take. Giving up here ended a walk after one step.
+            if (data.code === 'busy' && !data.scope && this.pending) {
+              const pending = this.pending
+              window.setTimeout(() => { if (this.pending === pending && this.socket === ws && ws.readyState === WebSocket.OPEN) this.sendPending(ws, pending) }, BUSY_RETRY_MS)
+              return
+            }
             if (data.code === 'forbidden' && data.scope !== 'interaction') this.deny()
             else this.finishMove(data.code === 'forbidden' ? 'Move denied' :
               data.code === 'conflict' ? 'Move rejected: object occupied, held or revision changed' :
@@ -640,8 +655,7 @@ export class RoomConnection {
                 !Number.isFinite(data.until)) return
             pending.phase = 'move'
             this.interaction(pending.command === 'character-step' ? 'Applying authorized character step…' : 'Applying authorized move…')
-            ws.send(JSON.stringify({ type: pending.command, objectId: pending.objectId,
-              baseRevision: pending.revision, position: pending.position }))
+            this.sendPending(ws, pending)
             return
           }
           if (data.type === 'released') return

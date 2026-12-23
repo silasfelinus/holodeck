@@ -62,7 +62,8 @@ test('a size that had to be stopped ends the bigger ones, and the rest still run
   assert.deepEqual(run(() => 'smooth'), SPEED_STEPS.map(s => s.id))
   const capped = run(id => id === 'screens-64' ? 'stopped' : 'smooth')
   assert.ok(!capped.includes('screens-100') && !capped.includes('screens-200') && capped.includes('place-museum') && capped.includes('scenery-80'))
-  assert.ok(run(id => id === 'screens-36' ? 'slow' : 'smooth').every(id => !id.startsWith('scenery')), 'no more scenery where the usual wall already falls behind')
+  assert.ok(run(id => id === 'screens-36' ? 'slow' : 'smooth').includes('scenery-80'), 'what a piece costs is worth knowing where frames are a little late')
+  assert.ok(run(id => id === 'screens-36' ? 'stopped' : 'smooth').every(id => !id.startsWith('scenery')), 'but not where the usual wall cannot be stood in')
   assert.ok(run(id => id === 'screens-16' ? 'stopped' : 'smooth').every(id => !id.startsWith('scenery')))
   assert.deepEqual(run(id => id === 'scenery-20' ? 'stopped' : 'smooth').filter(id => id.startsWith('scenery')), ['scenery-10', 'scenery-20'])
 })
@@ -142,4 +143,13 @@ test('the room service keeps each account\'s newest tests apart', async () => {
     if (process.platform !== 'win32') assert.equal((await stat(join(root, '.gallery-speed-tests', '1.json'))).mode & 0o777, 0o600)
     assert.ok((await readFile(join(root, '.gallery-speed-tests', '1.json'), 'utf8')).length < 40_000)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('a Quest 2 is asked for 72 frames a second, and what was kept before that still opens', () => {
+  assert.equal(quest.pace, 'steady')
+  assert.equal(profileSettings('desktop').pace, 'headset')
+  const { pace: _pace, ...before } = quest
+  assert.deepEqual(parseGalleryConfig({ ...defaultGalleryConfig(), performance: before }).performance, quest)
+  assert.deepEqual(parseSpeedResult({ ...result([measure('screens-16', 'smooth')]), performance: before }).performance, quest)
+  assert.throws(() => parseGalleryConfig({ ...defaultGalleryConfig(), performance: { ...quest, pace: 'fast' } }))
 })
