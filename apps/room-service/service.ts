@@ -36,6 +36,8 @@ import { SpeedResultStore } from '../../packages/gallery-core/speedStore.ts'
 import { parseSpeedResult } from '../../packages/gallery-core/speedTest.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../packages/media-catalog/media-favorites.ts'
+import { ComicPlaces } from '../../packages/media-catalog/comic-places.ts'
+import { handleComicPlaceRequest, isComicPlaceRequest } from './comic-places.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
 import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
@@ -188,6 +190,8 @@ export function createRoomService(options: Options) {
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
+  const comicPlaces = options.media ? new ComicPlaces(options.root, options.media) : undefined
+  let comicRequests = 0
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
@@ -940,6 +944,25 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }
+      return
+    }
+    if (options.media && comicPlaces && !closing && isComicPlaceRequest(url)) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (comicRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+      comicRequests++
+      try {
+        const bearer = bearerOf(req), actor = await authenticate(bearer)
+        const answer = await handleComicPlaceRequest(options.media, comicPlaces, { method: req.method, url, bearer, actorId: actor.id, body: async () => {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+          return readBody(req)
+        } }).catch(error => { if ((error as Error)?.message === 'Invalid page') fail('invalid', 'Invalid page'); throw error })
+        if (answer) respond(res, 200, answer); else respond(res, 405, { error: 'invalid' })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { comicRequests-- }
       return
     }
     if (url === '/media/preferences' && musicPreferences && !closing) {
@@ -1847,6 +1870,7 @@ export function createRoomService(options: Options) {
       desktopTickets.clear()
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close()
+      comicPlaces?.close()
       sharedMedia.clear()
       sprintRuns.clear()
       voiceMembers.clear()

@@ -21,7 +21,7 @@ const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', image: '', video
 type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 
 const same = (a: SurfaceRow | undefined, b: SurfaceRow | undefined) => a === b || (!!a && !!b && a.key === b.key && a.label === b.label &&
-  a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress && !!a.favorite === !!b.favorite &&
+  a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress && !!a.read === !!b.read && !!a.favorite === !!b.favorite &&
   a.favorite?.saved === b.favorite?.saved && a.favorite?.busy === b.favorite?.busy)
 
 export class LibraryPage {
@@ -167,6 +167,7 @@ export class LibraryPage {
       bar.style.setProperty('--progress', String(row.progress))
       art.append(bar)
     }
+    if (row.read) art.append(node('span', 'media-tile__read', '✓ Read'))
     const words = node('span', 'media-tile__words')
     words.append(node('span', 'media-tile__title', row.label))
     if (row.detail) words.append(node('span', 'media-tile__detail', row.detail))

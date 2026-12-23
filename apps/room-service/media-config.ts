@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { jellyfinUrl, validJellyfinKey } from '../../packages/media-catalog/jellyfin.ts'
 import type { JellyfinSource } from '../../packages/media-catalog/jellyfin.ts'
+import { arrUrl } from '../../packages/media-catalog/arr.ts'
+import type { YacLink } from '../../packages/media-catalog/yacreader.ts'
 import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
 
 type CatalogOptions = Parameters<typeof PrivateMediaCatalog.create>[0]
@@ -71,6 +73,20 @@ async function jellyfinSetting(configPath: string): Promise<JellyfinSource | und
   } catch { console.warn('Jellyfin is not used: its setting could not be read. Run tools/jellyfin-setup.mjs again.'); return undefined }
 }
 
+// YACReader is an extra in the same way (tools/yacreader-setup.mjs): without
+// it Holodeck keeps everyone's place in their comics itself.
+async function yacreaderSetting(configPath: string): Promise<YacLink | undefined> {
+  const path = join(dirname(configPath), 'yacreader.json')
+  if (!await lstat(path).catch(() => undefined)) return undefined
+  try {
+    const file = await boundedFile(path, 1024)
+    const value = record(JSON.parse(file.data.toString('utf8')))
+    keys(value, ['url', 'userId'], ['url', 'userId'])
+    if (typeof value.url !== 'string' || !Number.isSafeInteger(value.userId) || (value.userId as number) < 1) return invalid()
+    return { url: arrUrl(value.url), userId: value.userId as number }
+  } catch { console.warn('YACReader is not used: its setting could not be read. Run tools/yacreader-setup.mjs again.'); return undefined }
+}
+
 // Only trusted operator-supplied startup files are accepted. Neither browser
 // nor room commands can modify roots or media classifications.
 export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCatalog | undefined> {
@@ -131,7 +147,7 @@ export async function loadMediaCatalog(options: Startup): Promise<PrivateMediaCa
       }
       const catalogOptions = { identity: options.identity, idKey: key.data, roots,
         maxEntries: number('maxEntries'), maxDepth: number('maxDepth'),
-        jellyfin: await jellyfinSetting(configuration.canonical), comicArchiver: options.comicArchiver,
+        jellyfin: await jellyfinSetting(configuration.canonical), yacreader: await yacreaderSetting(configuration.canonical), comicArchiver: options.comicArchiver,
         snapshotMs: number('snapshotMs'), maxCachedEntries: number('maxCachedEntries'),
         indexDir: value.indexDir as string | undefined, walkSnapshotMs: number('walkSnapshotMs') }
       phase = 'catalog-initialization'

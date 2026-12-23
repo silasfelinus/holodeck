@@ -25,6 +25,7 @@ import type { DocumentInfo } from './documents.ts'
 import { ComicError, ComicReader } from './comics.ts'
 import type { ComicArchiver } from './comics.ts'
 import { KapowarrListing } from './kapowarr.ts'
+import type { YacLink } from './yacreader.ts'
 import type { FileHandle } from 'node:fs/promises'
 import { MAX_SUBTITLE_BYTES, MAX_SUBTITLE_TRACKS, parseSubtitles, sidecarLabel } from './subtitles.ts'
 import type { SubtitleCue, SubtitleTrack } from './subtitles.ts'
@@ -256,6 +257,7 @@ export class PrivateMediaCatalog {
   #liveWalkEntries = 2_000
   // Titles and artwork for walked video libraries (jellyfin.ts); optional.
   #jellyfin?: JellyfinIndex
+  #yacreader?: YacLink
   #matched = new WeakMap<Catalog, { stamp: number; items: Map<string, JellyfinEntry>; revision: string; poster: boolean }>()
   #categoryPictures?: HostPictures<CategoryId>
   #namPictures?: HostPictures<NamPicture>
@@ -293,6 +295,8 @@ export class PrivateMediaCatalog {
     liveWalkEntries?: number
     /** Optional Jellyfin server, for titles and artwork only. */
     jellyfin?: JellyfinSource
+    /** Optional YACReaderLibrary server, for one person's place in their comics (comic-places.ts). */
+    yacreader?: YacLink
     /** Opens CBR comics (comics.ts); needs indexDir for the unpacked pages. */
     comicArchiver?: ComicArchiver
     now?: () => number
@@ -340,6 +344,10 @@ export class PrivateMediaCatalog {
       }))
     if (options.fetch) catalog.#fetch = options.fetch
     catalog.#now = options.now ?? Date.now
+    if (options.yacreader) {
+      if (!validUser(options.yacreader.userId)) throw new Error('Invalid media library source')
+      catalog.#yacreader = { url: arrUrl(options.yacreader.url), userId: options.yacreader.userId }
+    }
     if (options.jellyfin) {
       if (!validJellyfinKey(options.jellyfin.key) || typeof options.jellyfin.url !== 'string') throw new Error('Invalid media library source')
       catalog.#jellyfin = new JellyfinIndex({ url: jellyfinUrl(options.jellyfin.url), key: options.jellyfin.key }, catalog.#fetch, catalog.#now)
@@ -365,6 +373,8 @@ export class PrivateMediaCatalog {
     return catalog
   }
 
+  /** Server-only: whose reading is kept in YACReader, and where that is. */
+  get yacreader() { return this.#yacreader && { ...this.#yacreader, fetch: this.#fetch } }
   /** Server-only, already validated outside all library roots. */
   get photoCacheDirectory() { return this.#indexDir }
 
@@ -982,6 +992,30 @@ export class PrivateMediaCatalog {
     return rows.filter(row => stillVisible.has(row.libraryId)).sort((a, b) =>
       a.item.kind.localeCompare(b.item.kind, 'en') || a.item.name.localeCompare(b.item.name, 'en') ||
       a.libraryId.localeCompare(b.libraryId, 'en') || a.item.id.localeCompare(b.item.id, 'en'))
+  }
+
+  /** One comic this person may open. */
+  async comic(bearer: string, libraryId: string, itemId: string): Promise<{ libraryId: string; item: Item }> {
+    const root = await this.#root(bearer, libraryId)
+    if (!opaqueId(itemId)) forbidden()
+    const row = (await this.#scan(root)).byId.get(itemId)
+    await this.#root(bearer, libraryId)
+    if (!row || row.hidden || !this.#comic(root, row)) forbidden()
+    return { libraryId, item: row.item }
+  }
+  /** Every comic this person may open. A library still being indexed is left out rather than waited for. */
+  async comics(bearer: string, actorId: number, includeMature: boolean): Promise<{ libraryId: string; item: Item }[]> {
+    const actor = await this.#principal(bearer)
+    if (actor.id !== actorId) forbidden()
+    const found: { libraryId: string; item: Item }[] = []
+    for (const root of this.#roots) {
+      if (!root.kinds.includes('document') || (!includeMature && matureLibrary(root)) || !await this.#allowed(bearer, root, actor)) continue
+      const catalog = await this.#scan(root).catch(error => { if (error instanceof MediaAccessError) throw error; return undefined })
+      if (!catalog) continue
+      await this.#root(bearer, root.id, actorId)
+      for (const row of catalog.byId.values()) if (!row.hidden && this.#comic(root, row)) found.push({ libraryId: root.id, item: row.item })
+    }
+    return found
   }
 
   async browse(bearer: string, libraryId: string, options: {

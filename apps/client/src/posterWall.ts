@@ -199,7 +199,7 @@ export class PosterWall {
   private bandKey(band: number, rows: number) {
     const { grid, source } = this.surface
     const parts: unknown[] = [source.key, source.layout, grid.tile, band]
-    for (const { index, row, picture } of this.tilesOf(band, rows)) parts.push(row ? [row.key, row.label, row.detail, row.progress, !!picture, this.isLit(index)] : 0)
+    for (const { index, row, picture } of this.tilesOf(band, rows)) parts.push(row ? [row.key, row.label, row.detail, row.progress, !!row.read, !!picture, this.isLit(index)] : 0)
     return JSON.stringify(parts)
   }
   private paint(slot: Band, rows: number) {
