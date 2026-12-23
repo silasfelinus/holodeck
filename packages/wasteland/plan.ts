@@ -8,6 +8,7 @@ import type { Panel, Solid } from '../superfamous/plan.ts'
 import type { Lamp, Look, Part, Shape, Vec3 } from './cast.ts'
 import { FRONT, belltower, chain, horned, house, hulk, limb, looming, pylon, ribs } from './gothic.ts'
 import { GULCH, gulch } from './gulch.ts'
+import type { Pane } from './haunts.ts'
 import { POST, postBoards } from './places.ts'
 import { RANGE, range } from './range.ts'
 
@@ -22,7 +23,7 @@ export type Flame = { at: Vec3; size: number; color?: string }
 /** Somebody of Zuzu's world, who stands or sits there: `figures.ts` has their shapes. */
 export type FolkId = 'zuzu' | 'coyote' | 'mags' | 'mittens' | 'peddler' | 'ash' | 'hester'
 export type Folk = { id: FolkId; at: Vec3; yaw: number; says: readonly string[] }
-export type WastePlan = { parts: Part[]; solids: Solid[]; lamps: Lamp[]; signs: Sign[]; notices: Notice[]; flames: Flame[]; folk: Folk[] }
+export type WastePlan = { parts: Part[]; solids: Solid[]; lamps: Lamp[]; signs: Sign[]; notices: Notice[]; flames: Flame[]; folk: Folk[]; /** Lit windows somebody could stand at. */ panes: Pane[] }
 
 const DARK = '#241a1c', TIMBER = '#7d5a43', PALE = '#a5835f', GREY = '#86776c', RED = '#8e4032', TEAL = '#4d6a68', OCHRE = '#b88440', BONE = '#e2d3b4', IRON = '#4a4648', ROCK = '#5a4c50', LIT = '#ffb84e', SLIME = '#b4ec1e'
 /** Where people arrive, and the rip they came through: its middle, upright, and the way somebody faces who steps out of it. */
@@ -37,7 +38,7 @@ export const DOOR = { at: [40, 0, -34] as Vec3, yaw: 2.35 }
 /** Nothing here has kept its colour: everything is painted in what is left of it. */
 const ashen = (color: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)) as Vec3, grey = r * 0.35 + g * 0.5 + b * 0.15; return '#' + [r * 0.62 + grey * 0.35, g * 0.62 + grey * 0.35, b * 0.62 + grey * 0.40].map(v => Math.round(Math.min(255, v * 0.94)).toString(16).padStart(2, '0')).join('') }
 export class Builder {
-  readonly plan: WastePlan = { parts: [], solids: [], lamps: [], signs: [], notices: [], flames: [], folk: [] }
+  readonly plan: WastePlan = { parts: [], solids: [], lamps: [], signs: [], notices: [], flames: [], folk: [], panes: [] }
   private readonly random = dice(18851223)
   rnd(low = 0, high = 1) { return low + (high - low) * this.random() }
   pick<T>(list: readonly T[]): T { return list[Math.floor(this.random() * list.length)]! }

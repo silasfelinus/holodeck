@@ -196,6 +196,42 @@ void main() {
   gl_FragColor = vec4(distant(c, way, vDeep, vAt), 1.0);
 }`
 
+/**
+ * Whoever is there and then is not: flat, black, and cut out by hand. `who` is 0 for one
+ * that stands, 1 for a shadow with nobody to throw it, and from 2 for a head at a window
+ * and whose; `here` how much of it there still is.
+ */
+export const SHADE_VERTEX = /* glsl */ `
+precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying vec3 vAt; varying float vDeep;
+void main() { vUV = uv; vAt = (world * vec4(position, 1.0)).xyz; gl_Position = viewProjection * vec4(vAt, 1.0); vDeep = gl_Position.w; }`
+export const SHADE_FRAGMENT = /* glsl */ `
+precision highp float; varying vec2 vUV; varying vec3 vAt; varying float vDeep; uniform vec3 eye; uniform float who; uniform float here;
+${NIGHT_GLSL}
+void main() {
+  vec2 p = vec2(vUV.x - 0.5, vUV.y); float d, eyes = 1.0;
+  if (who < 1.5) {
+    // Too tall, too narrow, and its hands come down past its knees. The hem never settles.
+    p.x += (lump(vec2(p.y * 5.0, now * 0.5)) - 0.5) * 0.05 * (1.0 - p.y); vec2 q = vec2(abs(p.x), p.y);
+    float hem = 0.02 + 0.05 * lump(vec2(p.x * 26.0, now * 0.8)); d = limb(q, vec2(0.0, 0.06), vec2(0.0, 0.70), 0.150, 0.100); d = max(d, hem - p.y);
+    d = min(d, limb(q, vec2(0.0, 0.70), vec2(0.0, 0.80), 0.115, 0.075)); d = min(d, limb(p, vec2(0.0, 0.80), vec2(0.025, 0.955), 0.075, 0.008)); d = min(d, limb(q, vec2(0.10, 0.69), vec2(0.185, 0.45), 0.034, 0.022)); d = min(d, limb(q, vec2(0.185, 0.45), vec2(0.165, 0.27), 0.020, 0.010));
+    for (int i = 0; i < 3; i++) { float k = float(i) - 1.0; d = min(d, limb(q, vec2(0.165, 0.28), vec2(0.165 + k * 0.030, 0.16 + abs(k) * 0.02), 0.007, 0.001)); }
+    eyes = min(length((p - vec2(0.026, 0.785)) * vec2(1.0, 2.2)), length((p - vec2(-0.022, 0.787)) * vec2(1.0, 2.2))) - 0.009;
+  } else {
+    float kind = floor(who - 1.5), sway = sin(now * 0.4 + kind) * 0.02; p.x += sway; vec2 q = vec2(abs(p.x), p.y);
+    d = limb(q, vec2(0.0, -0.1), vec2(0.26, 0.10), 0.16, 0.10); d = min(d, limb(q, vec2(0.0, 0.1), vec2(0.0, 0.42), 0.10, 0.15));
+    // Ears tell who it is: a hare, a jackal, a stag, a pig, somebody in a hat, and one with none at all.
+    if (kind < 0.5) d = min(d, limb(q, vec2(0.06, 0.52), vec2(0.13, 0.92), 0.040, 0.012)); else if (kind < 1.5) { d = min(d, limb(q, vec2(0.09, 0.50), vec2(0.16, 0.74), 0.055, 0.004)); d = min(d, limb(p, vec2(0.0, 0.40), vec2(0.22, 0.33), 0.09, 0.035)); }
+    else if (kind < 2.5) { d = min(d, limb(q, vec2(0.05, 0.54), vec2(0.24, 0.72), 0.016, 0.010)); d = min(d, limb(q, vec2(0.24, 0.72), vec2(0.27, 0.95), 0.010, 0.002)); d = min(d, limb(q, vec2(0.15, 0.64), vec2(0.13, 0.84), 0.010, 0.002)); } else if (kind < 3.5) d = min(d, limb(q, vec2(0.11, 0.50), vec2(0.19, 0.58), 0.045, 0.015));
+    else if (kind < 4.5) { d = min(d, limb(q, vec2(0.0, 0.52), vec2(0.27, 0.51), 0.022, 0.014)); d = min(d, limb(q, vec2(0.0, 0.55), vec2(0.0, 0.68), 0.13, 0.10)); }
+  }
+  float torn = lump(vUV * vec2(9.0, 17.0) + now * 0.6) * 0.8 + lump(vUV * 43.0) * 0.2;
+  if (d > 0.0 || torn > here * 1.25) discard;
+  // A shadow is only strokes of the pen.
+  if (who > 0.5 && who < 1.5) { if (fract((vAt.x + vAt.z * 0.6) * 5.5) > 0.30 + 0.38 * here) discard; gl_FragColor = vec4(INK * 0.8, 1.0); return; }
+  vec3 c = mix(INK * 0.7, INK * 2.0, smoothstep(-0.012, 0.0, d)); if (eyes < 0.0) c = vec3(0.92, 0.88, 0.72);
+  gl_FragColor = vec4(who < 0.5 ? mix(c, distant(c, vAt - eye, vDeep, vAt), eyes < 0.0 ? 0.25 : 0.72) : c, 1.0);
+}`
+
 export const SKY_VERTEX = /* glsl */ `
 precision highp float; attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; varying vec3 vWay;
 void main() { vWay = position; gl_Position = viewProjection * world * vec4(position, 1.0); }`

@@ -19,7 +19,7 @@ export function tall(x: number, z: number): number {
 }
 export type Grain = { positions: number[]; lights: number[]; sway: number[]; indices: number[] }
 /** In squares, so that what is behind somebody is not drawn. */
-export function grain(lamps: readonly Lamp[], cell = 22): Grain[] {
+export function grain(lamps: readonly Lamp[], cell = 34): Grain[] {
   const light = new Evening(lamps), squares = new Map<string, Grain>()
   let n = 0
   for (let z = -63; z < 64;) {

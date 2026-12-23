@@ -32,7 +32,7 @@ function lancet(b: Builder, on: On, along: number, y: number, w: number, h: numb
   const long = Math.hypot(w / 2 + 0.1, peak + 0.1), lean = Math.atan2(peak, w / 2)
   for (const k of [-1, 1]) b.part('box', on(deep + 0.06, y + h + peak / 2 - 0.03, along + k * (w / 4 + 0.03)), [0.2, 0.11, long], trim, 'plank', { tip: k * turn * lean })
   b.part('box', on(deep + 0.07, y, along), [0.05, h + peak * 0.8, 0.05], trim); b.part('box', on(deep + 0.07, y + h * 0.55, along), [0.05, 0.05, w], trim); b.part('box', on(deep + 0.08, y - 0.18, along), [0.26, 0.1, w + 0.34], trim, 'plank')
-  if (lit) b.lamp(on(deep + 0.8, y + h * 0.6, along), LIT, 6)
+  if (lit) { b.lamp(on(deep + 0.8, y + h * 0.6, along), LIT, 6); b.plan.panes.push({ at: on(deep + 0.056, y, along), yaw: turn > 0 ? W : E, width: w, height: h + peak * 0.6 }) }
 }
 /** Something pointed on top of something. */
 const spike = (b: Builder, at: Vec3, high: number, wide = 0.12) => { b.part('tube', at, [wide, high, wide], IRON, 'iron', { top: 0.05 }); b.part('ball', [at[0], at[1] + high * 0.3, at[2]], [wide * 2.2, wide * 1.8, wide * 2.2], IRON, 'iron') }
