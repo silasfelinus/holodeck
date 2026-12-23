@@ -8,6 +8,7 @@ import { FIRST_FLIGHT, WORLDS, cloudMesh, groundMesh, skyMesh, solarMesh, starsM
 import { CLEARANCE, FLYING, STILL, TIMES, ascentAt, autopilot, descentAt, flyStep, heightAt, steerFrom, stillAt, temperature } from '../packages/space-couch/voyage.ts'
 import type { Flight } from '../packages/space-couch/voyage.ts'
 import { ENCOUNTERS, HOOPS, NEW_TRIP, RACE_START, answer, approach, encounter, flyOn, nearest, raceStep } from '../packages/space-couch/encounters.ts'
+import { toward } from '../packages/space-couch/sculpt.ts'
 import type { MeshData } from '../packages/space-couch/sculpt.ts'
 
 const near = (a: number, b: number, within = 1e-6) => assert.ok(Math.abs(a - b) <= within, a + ' is not ' + b)
@@ -127,6 +128,14 @@ test('the race can be won by someone who slows for the bends and lost by sitting
   race = RACE_START
   for (let t = 0; !race.result && t < 90; t += 1 / 30) race = raceStep(race, [0, 50, 0], 1 / 30)
   assert.equal(race.result, 'lost')
+})
+
+test('the armrest stays open once it is open', () => {
+  let lid = 0
+  for (let i = 0; i < 9; i++) lid = toward(lid, 1, 0.45)
+  assert.equal(lid, 1)
+  assert.equal(toward(lid, 1, 0.45), 1)
+  assert.equal(toward(0, 0, 0.45), 0)
 })
 
 test('a card is pressed where its answers are drawn', () => {

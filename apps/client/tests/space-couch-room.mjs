@@ -47,9 +47,9 @@ export async function rideTheCouchFlat(page, walkTo) {
   await page.keyboard.press('n')
   await until(page, 'couchMode', 'room')
   assert.equal(await canvas.getAttribute('data-couch-seated'), 'true', 'home, still on the couch')
-  // And the quick way: straight up and straight back.
-  await page.keyboard.press('o')
-  await until(page, 'couchLid', 'open')
+  // And the quick way: straight up and straight back. The armrest is still open.
+  assert.equal(await canvas.getAttribute('data-couch-lid'), 'open')
+  await page.waitForTimeout(600)
   await page.keyboard.press('k')
   await until(page, 'couchMode', 'flight', 10000)
   await page.waitForTimeout(600)

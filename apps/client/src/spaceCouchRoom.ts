@@ -13,7 +13,7 @@ import type { Ascent, Flight, Steer } from '../../../packages/space-couch/voyage
 import { ENCOUNTERS, HOOPS, NEW_TRIP, RACE_END, RACE_START, answer, approach, encounter, flyOn, nearest, raceStep, rivalAt } from '../../../packages/space-couch/encounters.ts'
 import type { Keepsake, Race, Trip } from '../../../packages/space-couch/encounters.ts'
 import { auditorMesh, buoyMesh, cakeMesh, cocoaMesh, counterfeitMesh, courierMesh, hoopGlowMesh, hoopsMesh, koiMesh, moxMesh, passengerMesh, sanctuaryMesh, tardigradeMesh } from '../../../packages/space-couch/figures.ts'
-import { clamp, smooth } from '../../../packages/space-couch/sculpt.ts'
+import { clamp, smooth, toward } from '../../../packages/space-couch/sculpt.ts'
 import type { MeshData, Vec3 } from '../../../packages/space-couch/sculpt.ts'
 import { cardHit, drawCard, drawDash, drawRace, drawSideButton, drawTv } from './spaceCouchScreens'
 import type { DashView, TvPicture } from './spaceCouchScreens'
@@ -423,7 +423,7 @@ export class SpaceCouchRoom {
     if (!this.#seated && this.#mode === 'room' && here[2] < EXIT_Z) { this.#host.leave([eye.x, eye.y, eye.z]); return }
     if (this.#dropped >= 0 && this.#clock - this.#dropped > 0.4) { this.#dropped = -1; if (!this.#seated) this.#host.stand(couchPoint([COUCH[0] + STAND[0], 0, COUCH[2] + STAND[2]])) }
     const goal = this.#mode !== 'room' || this.#lidOpen ? 1 : 0
-    this.#lid = goal > this.#lid ? Math.min(1, this.#lid + s / 0.55) : Math.max(0, this.#lid - s / 0.55)
+    this.#lid = toward(this.#lid, goal, s / 0.55)
     if (this.#mode === 'room') this.inRoom(s)
     else if (this.#mode === 'ascent') this.climb(s)
     else if (this.#mode === 'flight') this.fly(s)
@@ -509,7 +509,7 @@ export class SpaceCouchRoom {
     this.scenery(d, Math.max(still?.fade ?? 0, this.#flash, 1 - smooth(0.1, 1.1, this.#t)))
     if (!d.above) this.drawTv({ kind: 'title' })
     this.#sound.set({ rumble: d.above ? 0.1 : 0.4 * (1 - d.bubble) * (d.height > 0.05 ? 1 : 0), wind: d.above ? 0.2 * d.sky : 0.5 * clamp(d.height / 40), frost: 0, hum: 1 - d.sky, drive: 0 })
-    if (d.landed) { this.#mode = 'room'; this.#roof = 0; this.#lidOpen = false; this.#satAt = this.#clock; this.#host.haptic(0.7, 90); this.#sound.notes([523.3, 392], 0.16, 0.6) }
+    if (d.landed) { this.#mode = 'room'; this.#roof = 0; this.#lidOpen = true; this.#satAt = this.#clock; this.#host.haptic(0.7, 90); this.#sound.notes([523.3, 392], 0.16, 0.6) }
   }
 
   /** The couch is at `at` in the solar system, facing `yaw`; the system is `scale` times its size. */

@@ -19,6 +19,8 @@ export const unit = (a: Vec3): Vec3 => { const l = Math.hypot(...a) || 1; return
 export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 export const clamp = (x: number, low = 0, high = 1) => Math.max(low, Math.min(high, x))
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
+/** One step nearer to `goal`, and still once there. */
+export const toward = (now: number, goal: number, step: number) => goal > now ? Math.min(goal, now + step) : Math.max(goal, now - step)
 export const hex = (color: string): Rgb => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255) as unknown as Rgb
 
 export function seeded(seed: number) {
