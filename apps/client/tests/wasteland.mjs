@@ -124,7 +124,10 @@ export async function crossTheTearInXR(page) {
   await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 1))
   await until(page, 'a shot', before => Number(document.querySelector('#world').dataset.wastelandShots) === before + 1, before)
   await page.evaluate(() => { const { right } = window.__holodeckTestDevice.controllers, [x, y, z, a, b, c, d] = window.__gunHand; right.updateButtonValue('trigger', 0); right.position.set(x, y, z); right.quaternion.set(a, b, c, d) })
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'superfamous'); await page.waitForTimeout(500)
+  // Out the way they came, which turns the world back to how the checks after this one know it.
+  await move(-(GULCH.mid - TOWN_RIFT.at[2] - 0.2), GULCH.line + 1.5)
+  await until(page, 'back by the tear', () => document.querySelector('#world').dataset.wastelandArmed === 'false')
+  await move(-1.4, 0); await isIn(page, 'superfamous'); await here(tx - 1.2, tz)
   await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
   console.log('PASS emulated Quest steps through the accident to the wasteland and back, and one trigger is one shot on Boot Hill')
 }
