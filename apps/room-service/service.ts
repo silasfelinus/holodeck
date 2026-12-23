@@ -39,6 +39,8 @@ import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../pa
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
 import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
+import { GearRelay } from '../../packages/band/gear-relay.ts'
+import type { RelayMember } from '../../packages/band/gear-relay.ts'
 import type { SavedRigFile } from '../../packages/band/rig-store.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
@@ -189,6 +191,9 @@ export function createRoomService(options: Options) {
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
+  // Real drums and keys playing the Band Stage: notes pass between one account's own pages and are not kept.
+  const gearRelay = new GearRelay()
+  const gearSockets = new Map<WebSocket, { bearer: string; actorId: number; alive: boolean }>()
   const galleryFolderSets = options.media ? new GalleryFolderSetStore(options.root) : undefined
   const galleryConfigs = options.media ? new GalleryConfigStore(options.root) : undefined
   const gallerySpeedTests = options.media ? new SpeedResultStore(options.root) : undefined
@@ -1420,7 +1425,14 @@ export function createRoomService(options: Options) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: LIMIT, perMessageDeflate: false })
   // Desktop sockets carry small JSON commands in and video out.
   const dwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
+  const gwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   server.on('upgrade', (req, socket, head) => {
+    if (!closing && req.url === '/band/live' && req.headers.origin && origins.has(req.headers.origin) && gwss.clients.size < 32) {
+      // Notes are small and must not wait to be sent together.
+      req.socket.setNoDelay(true)
+      gwss.handleUpgrade(req, socket, head, ws => gwss.emit('connection', ws, req))
+      return
+    }
     if (!closing && desktop && req.url === '/desktop' && req.headers.origin && desktopOrigins.has(req.headers.origin) && desktopSockets.size < 32) {
       dwss.handleUpgrade(req, socket, head, ws => dwss.emit('connection', ws, req))
       return
@@ -1491,6 +1503,43 @@ export function createRoomService(options: Options) {
       } catch { tell({ type: 'desktop-error', code: 'invalid' }) }
     })
   })
+  // The first message signs in: { type: 'join', role: 'gear' | 'stage', bearer }. 4403 says the sign-in is no good.
+  gwss.on('connection', (socket: WebSocket) => {
+    let member: RelayMember | undefined, joining = false
+    const joinTimeout = setTimeout(() => { if (!member) socket.close(1008, 'Join required') }, 8000)
+    socket.on('pong', () => { const seat = gearSockets.get(socket); if (seat) seat.alive = true })
+    socket.on('error', () => socket.terminate())
+    socket.on('close', () => { clearTimeout(joinTimeout); gearSockets.delete(socket); if (member) gearRelay.leave(member) })
+    socket.on('message', async (raw, binary) => {
+      if (binary) { socket.close(1008, 'Invalid'); return }
+      try {
+        if (member) { gearRelay.receive(member, raw.toString()); return }
+        if (joining) throw Error('Not joined')
+        joining = true
+        const join = exact(JSON.parse(raw.toString()), ['type', 'role', 'bearer'])
+        if (join.type !== 'join' || (join.role !== 'gear' && join.role !== 'stage') || typeof join.bearer !== 'string') throw Error('Invalid join')
+        let actor: Principal
+        try { actor = await authenticate(join.bearer) }
+        catch (error) { socket.close(noAnswer(error) ? 1013 : 4403, 'Sign in again'); return }
+        if (socket.readyState !== WebSocket.OPEN) return
+        const joined: RelayMember = { actorId: actor.id, role: join.role, send: text => { if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < LIMIT) socket.send(text) } }
+        if (!gearRelay.join(joined)) { socket.close(1013, 'Too many pages'); return }
+        member = joined
+        clearTimeout(joinTimeout)
+        gearSockets.set(socket, { bearer: join.bearer, actorId: actor.id, alive: true })
+      } catch { socket.close(1008, 'Invalid') }
+    })
+  })
+  const gearHeartbeat = setInterval(() => {
+    for (const [socket, seat] of gearSockets) {
+      if (!seat.alive) { socket.terminate(); continue }
+      seat.alive = false
+      socket.ping()
+      // A sign-in that has been withdrawn stops here; no answer from Kind Robots is not a withdrawal.
+      void authenticate(seat.bearer).then(actor => { if (actor.id !== seat.actorId) socket.close(4403, 'Sign in again') }, error => { if (!noAnswer(error)) socket.close(4403, 'Sign in again') })
+    }
+  }, 30_000)
+  gearHeartbeat.unref()
   wss.on('connection', (socket: WebSocket, req: IncomingMessage) => {
     const peer: Peer = { origin: req.headers.origin ?? '', id: randomBytes(16).toString('hex'), subscribed: false, lastPoseAt: 0, lastChatAt: 0, socket, alive: true, revision: 0, busy: false, checking: false, closed: false }
     peers.add(peer)
@@ -1803,6 +1852,9 @@ export function createRoomService(options: Options) {
       voiceMembers.clear()
       voiceRates.clear()
       clearInterval(heartbeat)
+      clearInterval(gearHeartbeat)
+      for (const socket of gwss.clients) socket.terminate()
+      await new Promise<void>(resolve => gwss.close(() => resolve()))
       clearInterval(presence)
       tickets.clear()
       for (const peer of peers) { peer.session = undefined; peer.socket.terminate() }

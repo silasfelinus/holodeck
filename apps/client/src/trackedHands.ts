@@ -10,7 +10,8 @@ import { HAND_BONES, HAND_JOINTS, STICK, stickInHand } from './handJoints.ts'
 import type { P3 } from './handJoints.ts'
 
 export type HandSide = 'left' | 'right'
-export type TrackedFinger = { side: HandSide; position: Vector3; rotation: null }
+/** `stick` is a hand closed round one, whose fingertip is nowhere near what it strikes. */
+export type TrackedFinger = { side: HandSide; position: Vector3; rotation: null; stick: boolean }
 
 export class TrackedHands {
   private readonly bones: Mesh
@@ -77,8 +78,8 @@ export class TrackedHands {
         this.bone(this.matrices, bones++, a, b, Math.min(a.r, b.r) * 1.9, Math.min(a.r, b.r))
       }
       const tip = at.get('index-finger-tip')!
-      this.fingers.push({ side, position: new Vector3(tip.x, tip.y, tip.z), rotation: null })
       const stick = sticks ? stickInHand(name => at.get(name)) : undefined
+      this.fingers.push({ side, position: new Vector3(tip.x, tip.y, tip.z), rotation: null, stick: !!stick })
       if (stick) this.bone(this.stickMatrices, held++, stick.butt, stick.tip, STICK.wide, 0)
     }
     this.show(this.bones, bones)

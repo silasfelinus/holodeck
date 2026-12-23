@@ -66,6 +66,8 @@ test('the instrument boards fit, never overlap, and stay to a few buttons', () =
   for (const station of RIG_STATIONS) {
     views.push(view({ station }), view({ station, lined: true }))
     for (const part of [...partsOf(station), 'all'] as (RigPart | 'all')[]) views.push(view({ station, mode: 'adjust', part }))
+    if (station !== 'uke') for (const running of [true, false]) for (const gear of ['Your keyboard is connected through the computer.', null]) views.push(view({ station, mode: 'play',
+      play: { level: 'Medium', speed: 0.75, best: 123456, running, gear, canAsk: !gear, sound: true, status: 'Three stars. 100% in time. Try it faster. To play it on the real one, plug it into a computer by USB and open holodeck.example-tailnet.ts.net/gear.html there.' } }))
     for (const every of [true, false]) views.push(view({ station, mode: 'line-up', touch: { name: 'The highest key', done: 1, of: 3, every } }))
   }
   for (const v of views) {

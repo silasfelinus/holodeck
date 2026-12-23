@@ -1,7 +1,7 @@
 // Where the Band Stage's real-kit instruments and their small boards stand,
 // and what each board shows. Pure data with the hit tests, unit tested;
-// bandRig.ts draws it. Three buttons are all a board shows until one is
-// pressed: line up with the real thing, back to it, and adjust.
+// bandRig.ts draws it. Four buttons are all a board shows until one is
+// pressed: play along, line up with the real thing, back to it, and adjust.
 import { RIG_LABELS, measure, partsOf } from '../../../packages/band/rig.ts'
 import type { PoseField, Rig, RigPart, RigStation, Vec3 } from '../../../packages/band/rig.ts'
 
@@ -22,7 +22,7 @@ export type Board = { buttons: BoardButton[]; texts: BoardText[] }
 export type BoardView = {
   station: RigStation
   rig: Rig
-  mode: 'home' | 'adjust' | 'line-up'
+  mode: 'home' | 'adjust' | 'line-up' | 'play'
   /** What the − and + change while adjusting. */
   part: RigPart | 'all'
   canUndo: boolean
@@ -32,7 +32,10 @@ export type BoardView = {
   /** Which touch the line-up is waiting for. */
   touch: { name: string; done: number; of: number; every: boolean } | null
   status: string
+  play: PlayView | null
 }
+/** Playing along: what the board says about it. `gear` is how the real instrument reaches the game, when it does. */
+export type PlayView = { level: string; speed: number; best: number | null; running: boolean; gear: string | null; sound: boolean; canAsk: boolean; status: string }
 
 const NAMES: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
 export const ROWS: readonly { field: PoseField; label: string }[] = [
@@ -84,12 +87,30 @@ export function boardLayout(view: BoardView): Board {
     buttons.push({ id: 'cancel', label: 'Stop', x: W - 168, y: H - 84, w: 138, h: 62 })
     return { buttons, texts }
   }
+  if (view.mode === 'play' && view.play) {
+    const p = view.play
+    texts.push({ text: 'Play along', x: 30, y: 42, size: 38, color: 'bright' })
+    if (p.best !== null) texts.push({ text: 'Best ' + p.best, x: 260, y: 44, size: 26, color: 'accent' })
+    buttons.push({ id: 'done', label: 'Close', x: W - 168, y: 18, w: 138, h: 56 })
+    buttons.push({ id: 'play-level', label: 'Level: ' + p.level, x: 30, y: 96, w: 322, h: 62, disabled: p.running }, { id: 'play-speed', label: 'Speed: ' + Math.round(p.speed * 100) + '%', x: 368, y: 96, w: 322, h: 62, disabled: p.running })
+    if (p.gear) {
+      say(p.gear, 190, 24, 'accent', 34)
+      buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
+    } else if (p.canAsk) {
+      say('Is the real one plugged in here?', 200, 24, 'accent', 34)
+      buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172, w: 250, h: 58 })
+    }
+    say(p.status, 262, 26)
+    buttons.push({ id: p.running ? 'play-stop' : 'play-start', label: p.running ? 'Stop' : 'Start', x: 30, y: H - 92, w: 660, h: 70, go: !p.running })
+    return { buttons, texts }
+  }
   texts.push({ text: NAMES[view.station], x: 30, y: 42, size: 38, color: 'bright' })
   if (view.station === 'uke') {
     buttons.push({ id: 'capo:-', label: '−', x: 300, y: 18, w: 80, h: 56, disabled: view.rig.capo <= 0 }, { id: 'capo:+', label: '+', x: 610, y: 18, w: 80, h: 56, disabled: view.rig.capo >= 7 })
     texts.push({ text: view.rig.capo ? 'Capo on fret ' + view.rig.capo : 'No capo', x: 495, y: 46, size: 26, color: 'bright', align: 'center' })
   } else {
-    buttons.push({ id: 'line-up', label: view.lined ? 'Line up again' : 'Line up with the real one', x: 30, y: H - 168, w: 420, h: 66, go: true })
+    buttons.push({ id: 'play', label: 'Play along', x: 30, y: H - 248, w: 660, h: 66, go: true })
+    buttons.push({ id: 'line-up', label: view.lined ? 'Line up again' : 'Line up with the real one', x: 30, y: H - 168, w: 420, h: 66 })
     buttons.push({ id: 'return', label: 'Back to my spot', x: 466, y: H - 168, w: 224, h: 66, disabled: !view.canReturn })
   }
   buttons.push({ id: 'adjust', label: 'Adjust the layout', x: 30, y: H - 88, w: 420, h: 66 })

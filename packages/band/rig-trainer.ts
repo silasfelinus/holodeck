@@ -1,0 +1,172 @@
+// Playing along on the real-kit instruments (owner direction 2026-12-23:
+// "allowing for training in sync with playing for reals"). The song's own
+// drum pattern becomes a drum part, and its key and chords become a keyboard
+// part; notes fall onto the pads and keys themselves. The same points, timing
+// windows and combos as every Kind Band game. It works the same whether a hit
+// comes from a controller, a real pad or a real key. Pure and deterministic.
+import { STEPS_PER_BEAT, stepTime } from './clock.ts'
+import type { Transport } from './clock.ts'
+import { DRUM_VOICES } from './kits.ts'
+import type { DrumVoice } from './kits.ts'
+import type { DrumPart } from './rig.ts'
+import type { DrumsPart, Song } from './song.ts'
+import { chordAtBar, pentatonic, pitchClass } from './theory.ts'
+import { makeChart } from './trainer.ts'
+import type { TrainerLevel } from './trainer.ts'
+import { WINDOWS, accuracyOf, applyJudgement, emptyTally, judgementFor } from '../hero/scoring.ts'
+import type { Judgement, Tally } from '../hero/scoring.ts'
+
+/** A pad, or a key as its MIDI note. */
+export type RigTarget = DrumPart | number
+export type RigNote = { step: number; target: RigTarget; /** Steps. */ length: number; hand: 'left' | 'right' | 'foot' }
+export type RigChart = { station: 'drums' | 'keys'; level: TrainerLevel; bars: number; stepsInBar: number; notes: RigNote[] }
+
+const PAD_OF: Record<DrumVoice, DrumPart> = {
+  kick: 'kick', snare: 'snare', clap: 'snare', hat: 'hat', 'open-hat': 'hat', 'high-tom': 'tom-1', 'mid-tom': 'tom-2', 'low-tom': 'tom-3', crash: 'crash', ride: 'ride',
+}
+const LEFT: ReadonlySet<DrumPart> = new Set(['snare', 'crash', 'tom-1'])
+/** What is worth keeping when a step asks for more than two hands. */
+const FIRST: readonly DrumPart[] = ['kick', 'snare', 'crash', 'tom-1', 'tom-2', 'tom-3', 'ride', 'hat', 'hat-pedal']
+/** Two beats around the kit, a sixteenth at a time. */
+const FILL: readonly DrumPart[] = ['snare', 'snare', 'tom-1', 'tom-1', 'tom-2', 'tom-2', 'tom-3', 'tom-3']
+export const RIG_BARS = 16
+
+/**
+ * The song's own drum pattern as something to play. Easy is what falls on the
+ * beat, medium what falls on the eighths, hard all of it, with a crash into
+ * each half and a fill around the toms out of it. Never more than two hands.
+ */
+export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, level: TrainerLevel): RigChart {
+  const stepsInBar = transport.beatsPerBar * STEPS_PER_BEAT, every = level === 'easy' ? 4 : level === 'medium' ? 2 : 1
+  const pattern = (step: number) => {
+    const pads = new Set<DrumPart>()
+    for (const voice of DRUM_VOICES) if ((part.steps[voice][step] ?? 0) > 0) pads.add(PAD_OF[voice])
+    return pads
+  }
+  const count = Array.from({ length: stepsInBar }, (_, s) => s).filter(s => s % every === 0 && pattern(s).size).length
+  const notes: RigNote[] = []
+  for (let bar = 0; bar < RIG_BARS; bar++) for (let s = 0; s < stepsInBar; s += every) {
+    let pads = pattern(s)
+    // A pattern with next to nothing on this grid gets a steady hi-hat to hold on to.
+    if (count < 3 && s % STEPS_PER_BEAT === 0) pads.add('hat')
+    if (level === 'hard') {
+      const filled = s - (stepsInBar - FILL.length)
+      if (bar % 4 === 3 && filled >= 0) { pads = new Set([FILL[filled]!]); if (s % STEPS_PER_BEAT === 0) pads.add('kick') }
+      if (bar % 4 === 0 && s === 0) { pads.delete('hat'); pads.delete('ride'); pads.add('crash'); pads.add('kick') }
+    }
+    const list = FIRST.filter(p => pads.has(p)), hands = list.filter((p): p is DrumPart => p !== 'kick' && p !== 'hat-pedal').slice(0, 2)
+    for (const target of list) {
+      if (target === 'kick') notes.push({ step: bar * stepsInBar + s, target, length: 1, hand: 'foot' })
+      else if (hands.includes(target)) notes.push({ step: bar * stepsInBar + s, target, length: 1, hand: LEFT.has(target) ? 'left' : 'right' })
+    }
+  }
+  return { station: 'drums', level, bars: RIG_BARS, stepsInBar, notes }
+}
+
+/** The keyboard part: a tune in the song's key around middle C for the right hand, and on Hard the chord's root and fifth for the left. */
+export function keysChart(song: Pick<Song, 'key' | 'progression' | 'transport'>, level: TrainerLevel): RigChart {
+  const tune = makeChart(song.key, song.progression, song.transport, level, 5), lanes = pentatonic(song.key, 60)
+  const notes: RigNote[] = tune.notes.map(n => ({ step: n.step, target: lanes[n.lane]!, length: n.length, hand: 'right' as const }))
+  if (level === 'hard') for (let bar = 0; bar < tune.bars; bar++) {
+    const root = 36 + pitchClass(chordAtBar(song.key, song.progression, bar).root), half = Math.floor(song.transport.beatsPerBar / 2) * STEPS_PER_BEAT
+    notes.push({ step: bar * tune.stepsInBar, target: root, length: half - 1, hand: 'left' }, { step: bar * tune.stepsInBar + half, target: root + 7, length: half - 1, hand: 'left' })
+  }
+  notes.sort((a, b) => a.step - b.step)
+  return { station: 'keys', level, bars: tune.bars, stepsInBar: tune.stepsInBar, notes }
+}
+
+export type RigRun = Tally & {
+  chart: RigChart
+  /** Step 0 of the chart sounds at this audio time. */
+  origin: number
+  transport: Transport
+  judged: (Judgement | null)[]
+  /** Everything before this note is judged. */
+  from: number
+  last: { judgement: Judgement; target: RigTarget; at: number } | null
+}
+export const startRigRun = (chart: RigChart, origin: number, transport: Transport): RigRun =>
+  ({ chart, origin, transport, judged: chart.notes.map(() => null), from: 0, ...emptyTally(), last: null })
+export const rigNoteTime = (run: RigRun, note: RigNote) => stepTime(run.origin, note.step, run.transport)
+
+function judge(run: RigRun, index: number, judgement: Judgement, at: number): RigRun {
+  const judged = run.judged.slice()
+  judged[index] = judgement
+  let from = run.from
+  while (from < judged.length && judged[from]) from++
+  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at } }
+}
+/** The waiting note a hit on `target` at `at` is nearest to, and how late it was. */
+function nearest(run: RigRun, target: RigTarget, at: number): { index: number; late: number } | undefined {
+  const within = WINDOWS.good
+  let best: { index: number; late: number } | undefined
+  for (let i = run.from; i < run.chart.notes.length; i++) {
+    const note = run.chart.notes[i]!
+    const late = at - rigNoteTime(run, note)
+    if (late < -within) break
+    if (note.target !== target || late > within || run.judged[i]) continue
+    if (!best || Math.abs(late) < Math.abs(best.late)) best = { index: i, late }
+  }
+  return best
+}
+/**
+ * A hit on a pad or a key. An extra tap on a drum costs nothing, because real
+ * drummers put taps between the notes; a wrong key breaks the combo.
+ */
+export function rigHit(run: RigRun, target: RigTarget, at: number): RigRun {
+  const found = nearest(run, target, at)
+  if (found) return judge(run, found.index, judgementFor(found.late)!, at)
+  return run.chart.station === 'drums' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
+}
+export function rigTick(run: RigRun, now: number): RigRun {
+  let next = run
+  for (let i = run.from; i < run.chart.notes.length; i++) {
+    if (now - rigNoteTime(run, run.chart.notes[i]!) <= WINDOWS.good) break
+    if (!next.judged[i]) next = judge(next, i, 'miss', now)
+  }
+  return next
+}
+export const rigFinished = (run: RigRun) => run.from >= run.chart.notes.length
+export function rigResult(run: RigRun): { accuracy: number; stars: 0 | 1 | 2 | 3 } {
+  const accuracy = accuracyOf(run, run.chart.notes.length)
+  return { accuracy, stars: accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0 }
+}
+
+/**
+ * How late this player's hits reach the game: the sound's way to their ears
+ * and the hit's way back. Learned from the hits themselves, so nobody has to
+ * set it. On a steady hi-hat a late hit is as near the next note as its own,
+ * so every hit names each note it could be, and the delay that explains most
+ * of the last hits wins.
+ */
+export class Lateness {
+  private readonly seen: number[][] = []
+  private value: number
+  constructor(start = 0) { this.value = Number.isFinite(start) ? Math.min(0.25, Math.max(-0.1, start)) : 0 }
+  get seconds() { return this.value }
+  /** A hit at the raw time `at`; answers the time to score it by. */
+  hear(run: RigRun, target: RigTarget, at: number): number {
+    const could: number[] = []
+    for (const note of run.chart.notes) {
+      const late = at - rigNoteTime(run, note)
+      if (late < -0.1) break
+      if (note.target === target && late <= 0.25) could.push(late)
+    }
+    if (could.length) {
+      this.seen.push(could)
+      if (this.seen.length > 24) this.seen.shift()
+      if (this.seen.length >= 6) this.learn()
+    }
+    return at - this.value
+  }
+  private learn() {
+    let best: number[] = [], value = this.value
+    for (const guess of this.seen.flat()) {
+      const near = this.seen.flatMap(could => { const c = could.filter(l => Math.abs(l - guess) < 0.035); return c.length ? [c[0]!] : [] })
+      if (near.length > best.length || (near.length === best.length && Math.abs(guess) < Math.abs(value))) { best = near; value = guess }
+    }
+    if (best.length < this.seen.length * 0.6) return
+    best.sort((a, b) => a - b)
+    this.value = best[Math.floor(best.length / 2)]!
+  }
+}

@@ -35,13 +35,18 @@ import { BandRig } from './bandRig.ts'
 import type { RigPlay, RigTip } from './bandRig.ts'
 import { RigAccount } from './bandRigStore.ts'
 import { RIG_SPOT } from './bandRigLayout.ts'
-import type { RigStation } from '../../../packages/band/rig.ts'
+import type { DrumPart, PadHit, RigStation } from '../../../packages/band/rig.ts'
+import { BandPlayAlong } from './bandPlayAlong.ts'
+import type { HitBy } from './bandPlayAlong.ts'
+import { GearInput } from './gearInput.ts'
+import { KIT_NOTES } from '../../../packages/band/gear.ts'
+import type { GearEvent } from '../../../packages/band/gear.ts'
 import { HeroStage } from './heroStage.ts'
 import type { OwnTrack } from './heroStage.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
-export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | null }
+export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | null; /** A hand closed round a stick. */ stick?: boolean }
 /** The right controller while a lead instrument (sax or accordion) is in hand. */
 export type LeadInput = { x: number; y: number; trigger: number; putDown: boolean }
 
@@ -91,6 +96,10 @@ export class BandRoom {
   /** The drums, the keyboard and the ukulele, laid out like the real ones. */
   private readonly rig: BandRig
   private readonly rigAccount = new RigAccount(saved => this.rig.adopt(saved))
+  /** Real drums and a real keyboard, played into the game (gearInput.ts). */
+  private readonly gear = new GearInput(event => this.gearPlayed(event), () => this.rig.draw())
+  private readonly along: BandPlayAlong
+  private account: { origin: string; bearer: string } | null = null
   /** Moves the player so the drawn instruments lie over the real ones; main.ts connects it to the headset. */
   player: PlayerPlace = { move: () => {}, canReturn: () => false, comeBack: () => {} }
   private readonly keybeds: { station: 'synth'; corner: Vec3; whites: Mesh; blacks: Mesh; lit: Mesh[] }[] = []
@@ -139,7 +148,7 @@ export class BandRoom {
   private shownBar = -1
   private drawnKey = ''
   /** Live notes held by a touch or a trigger, by source. */
-  private readonly held = new Map<string, { note: HeldNote; station: 'keys' | 'synth'; key: number }>()
+  private readonly held = new Map<string, { note: HeldNote | null; station: 'keys' | 'synth'; key: number }>()
   private readonly lastTip = new Map<Side, { local: Vec3; at: number }>()
   private readonly lastPadHit = new Map<string, number>()
   private ukeChord: number | null = null
@@ -187,6 +196,22 @@ export class BandRoom {
       canReturn: station => this.player.canReturn(station),
       comeBack: station => this.player.comeBack(station),
       saved: saved => this.rigAccount.save(saved),
+      play: station => station === 'uke' ? null : this.along.view(station),
+      playAct: (station, action) => { if (station !== 'uke') this.along.act(station, action) },
+    })
+    this.along = new BandPlayAlong(scene, this.rig, {
+      song: () => this.song,
+      begin: (station, speed) => this.beginAlong(station, speed),
+      end: () => this.stopTrainer(''),
+      now: () => this.audio.now(),
+      latency: () => this.audio.latency(),
+      askGear: () => void this.gear.ports.open(),
+      gear: station => {
+        const way = this.gear.way(station), its = station === 'drums' ? 'Your kit' : 'Your keyboard'
+        const far = this.gear.pageOpen ? 'The instruments page is open, but it does not see this one yet.' : 'To play it on the real one, plug it into a computer by USB and open ' + location.host + '/gear.html there.'
+        return { way: way ? its + ' is connected' + (way === 'computer' ? ' through the computer.' : ' right here.') : null, canAsk: !way && this.gear.ports.state === 'closed',
+          hint: this.gear.signedIn || this.gear.ports.has.drums || this.gear.ports.has.keys ? far : 'Play it with your hands. To play it on the real one, sign in to Kind Robots first.' }
+      },
     })
 
     // The synth: a two-octave keybed on a stand.
@@ -397,8 +422,10 @@ export class BandRoom {
   /** The band's tempo: slowed while a trainer runs at a practice speed. */
   private transport(): Transport {
     const t = this.song.transport
-    return this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+    return this.training && this.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.speed) } : t
   }
+  /** The share of the song's tempo a practice runs at. */
+  private speed = 1
   private panelMaterial(name: string, texture: DynamicTexture) {
     const material = new StandardMaterial('band-' + name, this.scene)
     material.emissiveTexture = texture
@@ -432,13 +459,13 @@ export class BandRoom {
     this.song = song
     if (this.playing && before.transport.bpm !== song.transport.bpm) {
       const now = this.audio.now()
-      const scale = (t: Transport): Transport => this.training && this.trainer.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.trainer.speed) } : t
+      const scale = (t: Transport): Transport => this.training && this.speed !== 1 ? { ...t, bpm: clampBpm(t.bpm * this.speed) } : t
       this.origin = retime(this.origin, now, scale(before.transport), scale(song.transport))
       this.scheduledUntil = now
       // A trainer's notes follow the band's clock: start the run again from the next bar.
-      if (this.run) this.stopTrainer('The tempo changed, so the trainer stopped.')
+      if (this.training) this.stopTrainer('The tempo changed, so the trainer stopped.')
     }
-    if (this.run && (before.key.root !== song.key.root || before.key.mode !== song.key.mode || before.progression !== song.progression)) this.stopTrainer('The song changed, so the trainer stopped.')
+    if (this.training && (before.key.root !== song.key.root || before.key.mode !== song.key.mode || before.progression !== song.progression)) this.stopTrainer('The song changed, so the trainer stopped.')
     if (this.playing && before.transport.beatsPerBar !== song.transport.beatsPerBar) {
       // A new meter starts at the next bar line of the new grid.
       this.origin = this.audio.now() + 0.05
@@ -470,9 +497,9 @@ export class BandRoom {
     return this.playing ? stepPosition(this.origin, this.audio.now(), this.transport()) : -1
   }
   /** A live note, for the looper while it records. */
-  private capture(part: string, note: number, velocity: number, length = 1) {
+  private capture(part: string, note: number, velocity: number, length = 1, at = this.audio.now()) {
     if (!this.recording || !this.playing) return
-    this.recording = recordNote(this.recording, this.position(), part, note, velocity, length)
+    this.recording = recordNote(this.recording, stepPosition(this.origin, at, this.transport()), part, note, velocity, length)
   }
   private startAudio() {
     const fresh = !this.audio.started
@@ -645,15 +672,15 @@ export class BandRoom {
     // The keyboard has all 88 keys and names them by their notes; the synth's two octaves are set on the screen.
     return { part, midi: part.kind === 'keys' ? key : 12 * (part.octave + 1) + key }
   }
-  private startKey(source: string, station: 'keys' | 'synth', key: number, velocity: number) {
+  private startKey(source: string, station: 'keys' | 'synth', key: number, velocity: number, silent = false) {
     const found = this.keyNote(station, key)
     if (!found) { this.say(INSTRUMENT_LABELS[station] + ' is not in this song: add it on the Band tab.'); return }
     this.startAudio()
     this.stopKey(source)
     const at = this.audio.now()
-    const note = found.part.kind === 'synth' ? this.audio.synth(found.part.patch, found.midi, at, velocity, found.part.id)
+    const note = silent ? null : found.part.kind === 'synth' ? this.audio.synth(found.part.patch, found.midi, at, velocity, found.part.id)
       : found.part.kind === 'keys' ? this.audio.tone(found.part.sound, found.midi, at, velocity, found.part.id) : null
-    if (note) this.held.set(source, { note, station, key })
+    this.held.set(source, { note, station, key })
     this.capture(found.part.id, found.midi, velocity)
     if (this.recording) this.heldStarts.set(source, { position: this.position(), part: found.part.id, note: found.midi })
     this.lightKeys()
@@ -661,7 +688,7 @@ export class BandRoom {
   private stopKey(source: string) {
     const held = this.held.get(source)
     if (!held) return
-    held.note.release()
+    held.note?.release()
     this.held.delete(source)
     const start = this.heldStarts.get(source)
     if (start && this.recording) this.recording = holdNote(this.recording, start.position, start.part, start.note, this.position())
@@ -698,13 +725,14 @@ export class BandRoom {
     const t = this.transport()
     const at = stepTime(this.origin, step, t)
     const length = stepSeconds(t)
-    if ((this.metronome || (this.training && step < this.runStart)) && step % 4 === 0) {
+    // A practice is counted in; a drummer keeps the click, since the drums are theirs.
+    if ((this.metronome || (this.training && (step < this.runStart || this.along.playing === 'drums'))) && step % 4 === 0) {
       const downbeat = step % stepsPerBar(t) === 0
       this.audio.drum('hat', { pitch: downbeat ? 2600 : 1800, decay: 0.03, noise: 0, tone: 1, level: downbeat ? 0.5 : 0.3 }, at, 1, 'metronome')
     }
     for (const event of loopEventsAt(this.song, step)) this.playLooped(event.part, event.note, event.velocity, event.length, at)
     for (const part of this.song.instruments) {
-      if (this.lead && this.lead.part === part.id) continue
+      if ((this.lead && this.lead.part === part.id) || this.along.playing === part.kind) continue
       for (const event of autoEvents(this.song, part, step)) {
         if (event.voice) {
           if (part.kind === 'drums') this.audio.drum(event.voice, voiceSound(part.kit, event.voice, part.tweaks[event.voice]), at, event.velocity, part.id)
@@ -878,12 +906,55 @@ export class BandRoom {
   }
   /** What a hand did to one of the real-kit instruments. */
   private playRig(play: RigPlay, velocity: number, source: string) {
-    if (play.kind === 'drum') this.hitDrum(padVoice(play.part, play.zone), velocity)
-    else if (play.kind === 'key') this.startKey(source, 'keys', play.midi, velocity)
+    if (play.kind === 'drum') this.pad(play.part, play.zone, velocity)
+    else if (play.kind === 'key') { this.startKey(source, 'keys', play.midi, velocity); this.along.hit('keys', play.midi, this.audio.now(), 'hand') }
     else this.strum('down', velocity)
   }
+  private pad(part: DrumPart, zone: PadHit['zone'], velocity: number, by: HitBy = 'hand') {
+    this.hitDrum(padVoice(part, zone), velocity)
+    this.along.hit('drums', part, this.audio.now(), by)
+  }
+  /** A real pad was hit or a real key pressed: it lights, scores, records into a loop and, if asked to, sounds here too. */
+  private gearPlayed(event: GearEvent) {
+    if (!this.inside) return
+    const at = this.audio.now() - Math.max(0, performance.now() - event.at) / 1000, lining = this.rig.liningUp
+    if (event.from === 'drums') {
+      const pad = KIT_NOTES[event.note]
+      if (event.type !== 'on' || !pad) return
+      if (lining) { if (lining === 'drums') this.rig.struckReal(pad.part, event.at); return }
+      if (this.rig.busy) { this.rig.flash(pad.part); return }
+      const voice = pad.open ? 'open-hat' : padVoice(pad.part), part = this.part('drums')
+      if (this.along.sound) this.hitDrum(voice, event.velocity)
+      else if (part) this.capture(part.id, DRUM_VOICES.indexOf(voice), event.velocity, 1, at)
+      this.rig.flash(pad.part)
+      this.along.hit('drums', pad.part, at, 'gear')
+      return
+    }
+    const source = 'gear-' + event.note
+    if (event.type === 'off') { this.stopKey(source); return }
+    if (lining) { if (lining === 'keys' && (event.note === 21 || event.note === 108)) this.rig.struckReal(event.note === 21 ? 'low' : 'high', event.at); return }
+    if (this.rig.busy || !this.part('keys')) return
+    this.startKey(source, 'keys', event.note, event.velocity, !this.along.sound)
+    this.along.hit('keys', event.note, at, 'gear')
+  }
+  /** The band starts again for the drums or keyboard part, two bars counted in: time to pick up the sticks. */
+  private beginAlong(station: 'drums' | 'keys', speed: number) {
+    if (!this.part(station)) return null
+    if (this.training) this.stopTrainer('')
+    this.putDown()
+    this.startAudio()
+    this.training = true
+    this.speed = speed
+    this.playing = false
+    this.play()
+    const t = this.transport()
+    this.runStart = stepsPerBar(t) * 2
+    this.canvas.dataset.bandTrainer = station
+    this.say('Playing along on the ' + (station === 'drums' ? 'drums' : 'keyboard') + '.')
+    return { origin: stepTime(this.origin, this.runStart, t), transport: t }
+  }
   /** The right controller's A while standing on the stage: the kick, which no hand can reach. */
-  kick() { if (this.inside && !this.lead && !this.rig.busy) this.hitDrum('kick', 0.9) }
+  kick() { if (this.inside && !this.lead && !this.rig.busy) this.pad('kick', 'head', 0.9) }
   release(source: string) { this.stopKey(source); this.rig.release(source); this.hero.release(source) }
   pick(info: PickingInfo | null | undefined): boolean {
     const handled = this.press(info, 'mouse')
@@ -981,12 +1052,16 @@ export class BandRoom {
   connectSongs(origin: string, bearer: string) {
     this.songs.connect(origin, bearer)
     this.rigAccount.connect(origin, bearer, this.rig.current)
+    this.account = { origin, bearer }
+    if (this.inside) this.gear.connect(origin, bearer)
     this.shelf = null
     void this.refreshShelf()
   }
   disconnectSongs() {
     this.songs.disconnect()
     this.rigAccount.disconnect()
+    this.account = null
+    this.gear.disconnect()
     this.shelf = null
     this.shelfBusy = false
     this.redraw()
@@ -1061,7 +1136,9 @@ export class BandRoom {
     if (this.lead?.kind !== kind) this.toggleLead(kind, 'right')
     if (this.lead?.kind !== kind) return
     this.trainer = { ...this.trainer, kind }
+    if (this.along.playing) this.stopTrainer('')
     this.training = true
+    this.speed = this.trainer.speed
     // Start the band again at the practice speed, with a bar of count-in clicks.
     this.playing = false
     this.play()
@@ -1076,6 +1153,7 @@ export class BandRoom {
   private stopTrainer(message: string) {
     this.training = false
     this.run = null
+    this.along.stop()
     this.highway.show(false)
     this.canvas.dataset.bandTrainer = 'off'
     this.playing = false
@@ -1148,7 +1226,7 @@ export class BandRoom {
   touch(tips: BandTip[], fingers: readonly BandTip[] = []) {
     if (!this.inside) return
     // A tracked fingertip can line the rig up and move its parts, but only controllers strike.
-    this.rig.follow([...fingers, ...tips].map(tip => ({ side: tip.side, at: this.local(tip.position), rotation: this.localTurn(tip.rotation) }) satisfies RigTip))
+    this.rig.follow([...fingers, ...tips].map(tip => ({ side: tip.side, at: this.local(tip.position), rotation: this.localTurn(tip.rotation), stick: tip.stick === true }) satisfies RigTip))
     if (this.rig.busy) return
     this.hero.touch(tips)
     const now = performance.now()
@@ -1168,7 +1246,7 @@ export class BandRoom {
         if (speed > 0.35 && before.pad?.part !== part && now - (this.lastPadHit.get(key) ?? 0) > 70) {
           this.lastPadHit.set(key, now)
           const velocity = Math.min(1, 0.2 + (speed - 0.35) / 2.6)
-          this.hitDrum(padVoice(part, zone), velocity)
+          this.pad(part, zone, velocity)
           this.haptic(tip.side, 0.25 + velocity * 0.5)
         }
       }
@@ -1184,6 +1262,7 @@ export class BandRoom {
       const held = this.held.get(source)
       if (touching && (!held || held.key !== touching.key || held.station !== touching.station)) {
         this.startKey(source, touching.station, touching.key, 0.75)
+        if (touching.station === 'keys') this.along.hit('keys', touching.key, this.audio.now(), 'hand')
         this.haptic(tip.side, 0.2)
       } else if (!touching && held) this.stopKey(source)
       // Ukulele: a swipe through the strum zone strums the chord in that direction.
@@ -1198,7 +1277,10 @@ export class BandRoom {
   update(inside: boolean, nearby: boolean) {
     if (inside !== this.inside) {
       this.inside = inside
-      if (!inside) { if (this.training) this.stopTrainer(''); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
+      // Real instruments are listened to only on the stage.
+      if (!inside) this.gear.disconnect()
+      else if (this.account) this.gear.connect(this.account.origin, this.account.bearer)
+      if (!inside) { if (this.training) this.stopTrainer(''); this.along.leave(); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
     this.hero.update(inside, Math.min(0.1, this.scene.getEngine().getDeltaTime() / 1000))
@@ -1211,6 +1293,7 @@ export class BandRoom {
     }
     if (!this.playing) return
     if (this.run) this.trainerFrame(this.audio.now())
+    this.along.update()
     if (!this.playing) return
     if (this.recording) {
       const position = this.position()
@@ -1240,6 +1323,8 @@ export class BandRoom {
   dispose() {
     for (const mesh of this.inHand.values()) mesh.parent = null
     this.rigAccount.disconnect()
+    this.gear.dispose()
+    this.along.dispose()
     this.rig.dispose()
     this.hero.dispose()
     this.highway.dispose()
