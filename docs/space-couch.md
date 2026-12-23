@@ -119,7 +119,7 @@ own saves are never touched.
   slow the flight.
 - With reduced motion switched on in the system, the ride up and down becomes a
   few still views with fades between them.
-- The room stands 400 m east of the hub (`COUCH_SPACE`), so neither is drawn
+- The room stands 400 m north of the hub (`COUCH_SPACE`), so neither is drawn
   from the other. It is built on the first visit. The solar system is modelled
   meanwhile in a worker (`spaceCouch.worker.ts`, `sky.ts`), or one shape a
   frame where workers do not run.

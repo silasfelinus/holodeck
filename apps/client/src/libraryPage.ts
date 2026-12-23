@@ -33,6 +33,8 @@ export class LibraryPage {
   #letters = node('nav', 'media-gallery__letters')
   #scene = node('div', 'media-gallery__scene')
   #pending = 0
+  /** A tile under a finger or button is not swapped for its newer self until the press is over, or the press would be lost. */
+  #pressed = false
   #scrolls = new Map<string, number>()
 
   readonly #scroller: HTMLElement
@@ -44,6 +46,12 @@ export class LibraryPage {
       if (this.#source) this.#scrolls.set(this.#source.key, scroller.scrollTop)
       this.#soon()
     }, { passive: true })
+    scroller.addEventListener('pointerdown', () => { this.#pressed = true })
+    for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => {
+      if (this.#pressed) setTimeout(() => { this.#pressed = false; this.#soon() })
+    }, true)
+    // The press has landed: whatever it changes is drawn at once.
+    window.addEventListener('click', () => { this.#pressed = false }, true)
     if ('ResizeObserver' in window) new ResizeObserver(() => { this.#grid = undefined; this.#soon() }).observe(scroller)
   }
 
@@ -107,7 +115,7 @@ export class LibraryPage {
       const row = source.at(index)
       let cell = this.#cells.get(index)
       // A replaced row (its cover or progress changed) is drawn again in place.
-      if (!cell || !same(cell.row, row)) {
+      if (!cell || (!this.#pressed && !same(cell.row, row))) {
         const element = row ? source.layout === 'tracks' ? this.#track(row, index) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
         if (cell) {
           const focused = cell.element.contains(document.activeElement)

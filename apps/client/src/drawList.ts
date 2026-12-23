@@ -30,7 +30,16 @@ export class DrawList {
   #arriving = ARRIVING
   #warm = 0
 
+  /** Tells what a closed door hides from here, or null while nothing is. */
+  #hidden: ((mesh: AbstractMesh) => boolean) | null = null
+
   constructor(scene: Scene) { this.#scene = scene }
+  /** Leave out what stands on the far side of a closed door. */
+  hide(hidden: ((mesh: AbstractMesh) => boolean) | null) {
+    if (this.#hidden === hidden) return
+    this.#hidden = hidden
+    this.#arriving = Math.max(this.#arriving, 1)
+  }
   /** Give the scene this list in place of all its meshes. */
   attach() { this.#scene.getActiveMeshCandidates = () => this.candidates() }
 
@@ -64,7 +73,7 @@ export class DrawList {
     this.#known.add(mesh)
     // Where it is now: nobody else works that out while it is left out.
     mesh.computeWorldMatrix()
-    const far = !mesh.infiniteDistance && !mesh.alwaysSelectAsActiveMesh && distance(mesh, at) > ((mesh.metadata as { seenFrom?: number } | null)?.seenFrom ?? FAR)
+    const far = !mesh.infiniteDistance && !mesh.alwaysSelectAsActiveMesh && (distance(mesh, at) > ((mesh.metadata as { seenFrom?: number } | null)?.seenFrom ?? FAR) || !!this.#hidden?.(mesh))
     if (far) this.#far.add(mesh); else this.#far.delete(mesh)
     // What people bump into, or what reacts to being touched, is kept up to date every frame.
     if (far || (!seen(mesh) && !mesh.checkCollisions && !mesh.actionManager)) this.#resting.add(mesh); else this.#resting.delete(mesh)
