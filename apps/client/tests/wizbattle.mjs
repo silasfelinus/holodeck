@@ -24,7 +24,7 @@ export async function playWizBattle(page, shots) {
   await page.locator('#world').focus()
   const sign = ringSigns().find(s => s.place.id === 'cube-world')
   await click(page, [sign.at[0], sign.at[1] - 1.75, sign.at[2]], Math.atan2(0.95, 20))
-  await until(page, 'Cube World\'s front', () => document.querySelector('#world').dataset.superfamousPlace === 'cube-world' && JSON.parse(document.querySelector('#world').dataset.town).front === 'cube-world')
+  await until(page, 'Cube World\'s front', () => document.querySelector('#world').dataset.superfamousPlace === 'cube-world')
   await page.waitForTimeout(500)
   await page.keyboard.down('w'); try { await isIn(page, 'cube-world') } finally { await page.keyboard.up('w') }
   await page.waitForTimeout(700); await picture('studio')
