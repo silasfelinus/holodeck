@@ -7,12 +7,15 @@ joined to it by an open doorway like the Media Room and Cube World.
 
 ## Playing
 
-- **Drums**: strike a pad downward with either controller (harder is louder),
-  or point at a pad and pull the trigger. Eight sounds, five kits, and each
-  sound can be retuned, lengthened and levelled per song.
+- **Drums**: a kit laid out like the owner's real one (below). Strike a pad
+  into its face with either controller (harder is louder), or point at it and
+  pull the trigger. The outer edge of the hi-hat sounds open, and A on the
+  right controller is the kick. Ten sounds, five kits, and each sound can be
+  retuned, lengthened and levelled per song.
 - **Keyboard and synth**: rest a controller tip on a key to hold it, or point
-  and hold the trigger. Two octaves each; the octave is set on the screen.
-- **Ukulele**: swipe a controller down or up through the strings to strum the
+  and hold the trigger. The keyboard has all 88 keys at their real size; the
+  synth has two octaves, set on the screen.
+- **Ukulele**: a concert ukulele at its real size. Swipe a controller down or up through the strings to strum the
   bar's chord, or point and pull the trigger. The chord panel above it holds
   one chord (press it again to follow the song).
 - **Sax and accordion**: point at one and pull the trigger to pick it up. Tilt
@@ -49,6 +52,37 @@ joined to it by an open doorway like the Media Room and Cube World.
   progression (chord tones, one note at a time), so every chart is original.
 
 On a flat screen every instrument answers a mouse click.
+
+## Your own instruments, in the same place
+
+Owner direction 2026-12-23: the drums, the keyboard and the ukulele are laid
+out like his real ones, and can be moved so the drawn instrument lies over the
+real one. `packages/band/rig.ts` holds where every part is, `bandRig.ts` draws
+it and changes it, `bandRigShapes.ts` is the geometry. No maker's name or mark
+is drawn.
+
+- **The kit** is a 12-inch mesh snare, three 8-inch mesh toms, a 10-inch hi-hat
+  pad, two 12-inch cymbals, a kick tower, two pedals and a module. **The
+  keyboard** has 88 keys, 122.2 cm of them. **The ukulele** is 60 cm long; its
+  pink capo goes on any fret up to 7 from its board.
+- **Adjust the layout** on an instrument's board: point at a part (or put the
+  controller on it) and hold the trigger to move it by hand, or press − and +
+  for a centimetre or two degrees at a time. Whole kit moves, turns or spreads
+  everything. The board shows each part's height, size and tilt in real
+  numbers, so the real one can be set by them too.
+- **Line up**: put the real instrument anywhere in the play space, stand on the
+  stage, and press Line up. Touch what the board names with the front of a
+  controller and pull the trigger, or with a tracked fingertip and a pinch. The
+  first time, seven pads are traced and each drawn pad takes its real place;
+  after that three are enough. The keyboard takes two: the lowest and the
+  highest key. The **player** is moved, not the stage, so the room stays put.
+- **Back to my spot** puts the player back over the real instrument after
+  walking or teleporting off, until the headset is recentred.
+- Put the controllers down and the headset draws the player's own tracked
+  hands (`trackedHands.ts`), with a drumstick in a closed one on the stage.
+- The layout is kept in this browser and, when signed in, on the Kind Robots
+  account: `POST /band/rig` with `{ "action": "load" }` or `{ "action": "save",
+  "saved" }`, one small file per account in `.band-rigs/`; the newest wins.
 
 ## The programming screen
 
@@ -92,7 +126,9 @@ quieter, as music heard through an open door.
 ## Not measured yet
 
 Physical headset frame rate (Quest 2, 72 FPS floor) with the full band on
-auto, and the time from a live hit to its sound on Quest 2.
+auto, and the time from a live hit to its sound on Quest 2. How closely a
+controller's front, or a tracked fingertip, measures a real pad, and how well
+the headset follows hands that hold sticks.
 
 ## Kind Band heroes: the shared core
 

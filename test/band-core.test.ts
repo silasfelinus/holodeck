@@ -119,6 +119,12 @@ test('songs: the default band has every instrument, survives a JSON round trip, 
   bad(s => { s.instruments.find((i: any) => i.kind === 'looper').layers = [{ id: 'layer-1', muted: false, events: [{ step: 99, part: 'keys-1', note: 60, velocity: 1, length: 1 }] }] })
   const looped = updateInstrument<LooperPart>(song, 'looper-1', l => ({ ...l, layers: [{ id: 'layer-1', muted: false, events: [{ step: 3, part: 'keys-1', note: 64, velocity: 0.8, length: 2 }] }] }))
   assert.deepEqual(parseSong(JSON.parse(JSON.stringify(looped))), looped)
+  // A song saved before the kit had a third tom and a ride opens with both silent.
+  const older = JSON.parse(JSON.stringify(defaultSong()))
+  for (const part of older.instruments) if (part.kind === 'drums') for (const table of [part.steps, part.tweaks]) { delete table['mid-tom']; delete table.ride }
+  assert.deepEqual(parseSong(older), defaultSong())
+  delete older.instruments[0].steps.kick
+  assert.throws(() => parseSong(older), 'but a table missing one of the first eight is damaged')
 })
 
 test('auto play: every auto instrument plays in the first bars, live and muted parts stay silent', () => {

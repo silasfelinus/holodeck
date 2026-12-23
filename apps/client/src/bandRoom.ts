@@ -3,8 +3,8 @@
 // live (hit a pad, touch a key, point and pull the trigger) or set to auto,
 // and the programming screen on the far wall sets and shows it all. Sound is
 // made in the headset (bandAudio.ts); nothing is sent to the server.
-import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
-import type { AbstractMesh, Node, PickingInfo, Quaternion, Ray, Scene } from '@babylonjs/core'
+import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import type { AbstractMesh, Node, PickingInfo, Ray, Scene } from '@babylonjs/core'
 import { autoEvents } from '../../../packages/band/auto.ts'
 import { nextBarStep, retime, stepAt, stepPosition, stepSeconds, stepTime, stepsDue, stepsPerBar } from '../../../packages/band/clock.ts'
 import { finishRecording, holdNote, loopEventsAt, recordNote, recordingDone, startRecording } from '../../../packages/band/loop.ts'
@@ -28,9 +28,14 @@ import type { SongShelf } from '../../../packages/band/shelf.ts'
 import type { HeldNote } from './bandAudio.ts'
 import { SCREEN, playheadRect, screenActionAt, screenLayout, shownPart } from './bandScreenLayout.ts'
 import type { BandTab, ScreenLayout, ScreenView } from './bandScreenLayout.ts'
-import { DRUM_PADS, FRONT, KEYBED, KEYBED_WIDTH, LOOPER_PANEL, MIC_HEAD, STAGE_SCREEN, STATIONS, UKE_STRUM, inStrumZone, keyAt, keyCentres, looperButtonAt, padAt } from './bandStageLayout.ts'
+import { FRONT, KEYBED, KEYBED_WIDTH, LOOPER_PANEL, MIC_HEAD, STAGE_SCREEN, STATIONS, keyAt, keyCentres, looperButtonAt, padFor, padVoice } from './bandStageLayout.ts'
 import type { StationId } from './bandStageLayout.ts'
 import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
+import { BandRig } from './bandRig.ts'
+import type { RigPlay, RigTip } from './bandRig.ts'
+import { RigAccount } from './bandRigStore.ts'
+import { RIG_SPOT } from './bandRigLayout.ts'
+import type { RigStation } from '../../../packages/band/rig.ts'
 import { HeroStage } from './heroStage.ts'
 import type { OwnTrack } from './heroStage.ts'
 
@@ -40,12 +45,19 @@ export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | n
 /** The right controller while a lead instrument (sax or accordion) is in hand. */
 export type LeadInput = { x: number; y: number; trigger: number; putDown: boolean }
 
+/** Where the player stands over the stage: a turn (radians, clockwise from above) about a world point, then a step across the floor. */
+export type PlayerPlace = {
+  move(station: RigStation, turn: number, about: Vec3, step: Vec3): void
+  canReturn(station: RigStation): boolean
+  comeBack(station: RigStation): void
+}
+
 const LOOKAHEAD = 0.12
 const SAVE_KEY = 'holodeck-band-song-v1'
 const CURRENT_KEY = 'holodeck-band-song-id-v1'
 const PALETTE = {
-  rug: '#1c2342', stand: '#454b59', head: '#efe8d6', rim: '#2f6fd6', white: '#f4f1e8', black: '#1b1b1f', synth: '#cfe0ff',
-  wood: '#c98a4b', neck: '#7b4f2b', brass: '#e0b04a', bellows: '#b8323b', flash: '#9fd0ff', label: '#0d1630', accent: '#4f9dff',
+  rug: '#1c2342', stand: '#454b59', black: '#1b1b1f', synth: '#cfe0ff',
+  brass: '#e0b04a', bellows: '#b8323b', flash: '#9fd0ff', label: '#0d1630', accent: '#4f9dff',
 } as const
 
 function surface(scene: Scene, name: string, hex: string, glow = 0) {
@@ -76,10 +88,12 @@ export class BandRoom {
   private readonly screen: Mesh
   private readonly screenTexture: DynamicTexture
   private readonly playhead: Mesh
-  private readonly pads: Mesh
-  private readonly padFlash = new Map<DrumVoice, { mesh: Mesh; until: number }>()
-  private readonly keybeds: { station: 'keys' | 'synth'; corner: Vec3; whites: Mesh; blacks: Mesh; lit: Mesh[] }[] = []
-  private readonly uke: Mesh
+  /** The drums, the keyboard and the ukulele, laid out like the real ones. */
+  private readonly rig: BandRig
+  private readonly rigAccount = new RigAccount(saved => this.rig.adopt(saved))
+  /** Moves the player so the drawn instruments lie over the real ones; main.ts connects it to the headset. */
+  player: PlayerPlace = { move: () => {}, canReturn: () => false, comeBack: () => {} }
+  private readonly keybeds: { station: 'synth'; corner: Vec3; whites: Mesh; blacks: Mesh; lit: Mesh[] }[] = []
   private readonly ukeChords: Mesh
   private readonly ukeChordTexture: DynamicTexture
   private readonly leads = new Map<'sax' | 'accordion', Mesh>()
@@ -163,39 +177,26 @@ export class BandRoom {
     add('rug', box('rug', [13, 0.02, 3.4], [0.45, 0.011, 6.1]))
     add('accent', box('screen-trim', [STAGE_SCREEN.width + 0.24, 0.08, 0.06], [0, STAGE_SCREEN.center[1] - STAGE_SCREEN.height / 2 - 0.08, STAGE_SCREEN.center[2]]), 0.6)
 
-    // Drums: pads on stands, played by striking down with a controller or pointing and pulling the trigger.
-    const [dx, , dz] = STATIONS.drums
-    const padMeshes: Mesh[] = []
-    for (const voice of DRUM_VOICES) {
-      const pad = DRUM_PADS[voice]
-      const at: Vec3 = [dx + pad.at[0], pad.height, dz + pad.at[1]]
-      const head = cyl('pad-' + voice, pad.radius * 2, 0.05, [at[0], at[1] - 0.025, at[2]])
-      head.parent = this.root
-      padMeshes.push(head)
-      add('rim', cyl('rim-' + voice, pad.radius * 2 + 0.04, 0.035, [at[0], at[1] - 0.05, at[2]]))
-      add('stand', cyl('stand-' + voice, 0.04, at[1] - 0.06, [at[0], (at[1] - 0.06) / 2, at[2]]))
-      const flash = cyl('flash-' + voice, pad.radius * 2 - 0.02, 0.01, [at[0], at[1] + 0.006, at[2]])
-      flash.parent = this.root
-      flash.material = surface(scene, 'pad-flash-' + voice, PALETTE.flash, 1)
-      flash.isPickable = false
-      flash.setEnabled(false)
-      this.padFlash.set(voice, { mesh: flash, until: 0 })
-      this.meshes.push(flash)
-    }
-    this.pads = Mesh.MergeMeshes(padMeshes, true, true, undefined, false, false)!
-    this.pads.name = 'band-drum-pads'
-    this.pads.material = surface(scene, 'pads', PALETTE.head)
-    this.pads.isPickable = true
-    this.meshes.push(this.pads)
+    // The drums, the keyboard and the ukulele: the owner's own, movable (bandRig.ts).
+    this.rig = new BandRig(scene, this.root, canvas, {
+      haptic: (side, strength) => this.haptic(side, strength),
+      move: (station, move) => {
+        const world = this.root.getWorldMatrix(), about = Vector3.TransformCoordinates(new Vector3(...RIG_SPOT[station]), world), step = Vector3.TransformNormal(new Vector3(move.dx, 0, move.dz), world)
+        this.player.move(station, move.turn, [about.x, about.y, about.z], [step.x, 0, step.z])
+      },
+      canReturn: station => this.player.canReturn(station),
+      comeBack: station => this.player.comeBack(station),
+      saved: saved => this.rigAccount.save(saved),
+    })
 
-    // Keyboard and synth: two-octave keybeds on stands.
-    for (const station of ['keys', 'synth'] as const) {
+    // The synth: a two-octave keybed on a stand.
+    for (const station of ['synth'] as const) {
       const [sx, , sz] = STATIONS[station]
       const corner: Vec3 = [sx - KEYBED_WIDTH / 2, KEYBED.height, sz - KEYBED.whiteDepth / 2]
       add('stand', box(station + '-case', [KEYBED_WIDTH + 0.12, 0.08, KEYBED.whiteDepth + 0.12], [sx, KEYBED.height - 0.06, sz + 0.02]))
       add('stand', box(station + '-leg-l', [0.05, KEYBED.height - 0.1, 0.05], [sx - KEYBED_WIDTH / 2 + 0.05, (KEYBED.height - 0.1) / 2, sz]))
       add('stand', box(station + '-leg-r', [0.05, KEYBED.height - 0.1, 0.05], [sx + KEYBED_WIDTH / 2 - 0.05, (KEYBED.height - 0.1) / 2, sz]))
-      if (station === 'synth') add('accent', box('synth-panel', [KEYBED_WIDTH + 0.12, 0.1, 0.06], [sx, KEYBED.height + 0.04, sz + KEYBED.whiteDepth / 2 + 0.05]), 0.5)
+      add('accent', box('synth-panel', [KEYBED_WIDTH + 0.12, 0.1, 0.06], [sx, KEYBED.height + 0.04, sz + KEYBED.whiteDepth / 2 + 0.05]), 0.5)
       const whiteMeshes: Mesh[] = [], blackMeshes: Mesh[] = []
       keyCentres().forEach(k => {
         if (k.black) blackMeshes.push(box('key', [KEYBED.blackWidth, 0.03, KEYBED.blackDepth], [corner[0] + k.x, corner[1] + 0.018, corner[2] + KEYBED.whiteDepth - KEYBED.blackDepth / 2]))
@@ -205,7 +206,7 @@ export class BandRoom {
       const whites = Mesh.MergeMeshes(whiteMeshes, true, true, undefined, false, false)!
       const blacks = Mesh.MergeMeshes(blackMeshes, true, true, undefined, false, false)!
       whites.name = 'band-' + station + '-whites'; blacks.name = 'band-' + station + '-blacks'
-      whites.material = surface(scene, station + '-whites', station === 'synth' ? PALETTE.synth : PALETTE.white)
+      whites.material = surface(scene, station + '-whites', PALETTE.synth)
       blacks.material = surface(scene, station + '-blacks', PALETTE.black)
       const lit = Array.from({ length: 6 }, () => {
         const m = box('key-lit', [KEYBED.whiteWidth - 0.008, 0.005, KEYBED.whiteDepth * 0.6], [0, 0, 0])
@@ -220,22 +221,13 @@ export class BandRoom {
       this.keybeds.push({ station, corner, whites, blacks, lit })
     }
 
-    // Ukulele on a stand, a strum zone over its sound hole, and a chord panel.
+    // The ukulele's chord panel, beside it so the neck stays in view.
     const [ux, , uz] = STATIONS.uke
-    const body = MeshBuilder.CreateSphere('band-uke-body', { diameterX: 0.3, diameterY: 0.42, diameterZ: 0.09, segments: 12 }, scene)
-    body.position.copyFromFloats(ux, UKE_STRUM.at[1] - 0.04, uz + 0.06)
-    add('wood', body)
-    add('neck', box('uke-neck', [0.05, 0.42, 0.03], [ux, UKE_STRUM.at[1] + 0.36, uz + 0.06]))
-    add('stand', cyl('uke-stand', 0.04, 0.95, [ux, 0.475, uz + 0.12]))
-    this.uke = box('uke-strum', [...UKE_STRUM.size] as Vec3, [ux + UKE_STRUM.at[0], UKE_STRUM.at[1], uz + UKE_STRUM.at[2]])
-    this.uke.parent = this.root
-    this.uke.visibility = 0.001
-    this.meshes.push(this.uke)
     this.ukeChordTexture = new DynamicTexture('band-uke-chords', { width: 512, height: 128 }, scene, true)
     this.textures.push(this.ukeChordTexture)
     this.ukeChords = MeshBuilder.CreatePlane('band-uke-chords', { width: 0.8, height: 0.2 }, scene)
     this.ukeChords.parent = this.root
-    this.ukeChords.position.copyFromFloats(ux, 1.55, uz + 0.1)
+    this.ukeChords.position.copyFromFloats(ux + 0.68, 1.4, uz + 0.1)
     const chordMaterial = new StandardMaterial('band-uke-chords', scene)
     chordMaterial.emissiveTexture = this.ukeChordTexture
     chordMaterial.diffuseColor = Color3.Black()
@@ -431,6 +423,9 @@ export class BandRoom {
   private local(world: Vector3): Vec3 {
     const v = Vector3.TransformCoordinates(world, this.toLocal)
     return [v.x, v.y, v.z]
+  }
+  private localTurn(world: Quaternion | null | undefined) {
+    return world ? Quaternion.Inverse(this.root.absoluteRotationQuaternion).multiply(world) : null
   }
   private set(song: Song) {
     const before = this.song
@@ -634,10 +629,8 @@ export class BandRoom {
 
   // ---- Playing sounds ----
   private flashPad(voice: DrumVoice) {
-    const flash = this.padFlash.get(voice)
-    if (!flash) return
-    flash.until = performance.now() + 110
-    flash.mesh.setEnabled(true)
+    const part = padFor(voice)
+    if (part) this.rig.flash(part)
   }
   private hitDrum(voice: DrumVoice, velocity: number, at?: number) {
     const part = this.part('drums')
@@ -649,8 +642,8 @@ export class BandRoom {
   private keyNote(station: 'keys' | 'synth', key: number): { part: Instrument; midi: number } | null {
     const part = this.part(station)
     if (!part || (part.kind !== 'keys' && part.kind !== 'synth')) return null
-    const base = 12 * (part.kind === 'keys' ? part.octave : part.octave + 1)
-    return { part, midi: base + key }
+    // The keyboard has all 88 keys and names them by their notes; the synth's two octaves are set on the screen.
+    return { part, midi: part.kind === 'keys' ? key : 12 * (part.octave + 1) + key }
   }
   private startKey(source: string, station: 'keys' | 'synth', key: number, velocity: number) {
     const found = this.keyNote(station, key)
@@ -676,6 +669,7 @@ export class BandRoom {
     this.lightKeys()
   }
   private lightKeys() {
+    this.rig.lightKeys([...this.held.values()].filter(h => h.station === 'keys').map(h => h.key))
     const keys = keyCentres()
     for (const bed of this.keybeds) {
       const pressed = [...this.held.values()].filter(h => h.station === bed.station).map(h => h.key)
@@ -810,7 +804,7 @@ export class BandRoom {
 
   // ---- Input ----
   private ours(mesh: AbstractMesh | null | undefined) {
-    return mesh === this.screen || mesh === this.pads || mesh === this.uke || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel || this.hero.ours(mesh) ||
+    return mesh === this.screen || this.rig.ours(mesh) || mesh === this.ukeChords || mesh === this.micHead || mesh === this.micPanel || mesh === this.looperPanel || this.hero.ours(mesh) ||
       this.keybeds.some(b => b.whites === mesh || b.blacks === mesh) || [...this.leads.values()].includes(mesh as Mesh)
   }
   /** Whether a pick landed on something of the stage: the XR trigger is handled on press, so the click that follows is swallowed. */
@@ -825,15 +819,9 @@ export class BandRoom {
     const point = info.pickedPoint
     if (!point) return true
     const local = this.local(point)
-    if (info.pickedMesh === this.pads) {
-      // The pad nearest the hit: pads never overlap.
-      let best: DrumVoice = 'kick', distance = Infinity
-      for (const voice of DRUM_VOICES) {
-        const pad = DRUM_PADS[voice]
-        const d = Math.hypot(local[0] - (STATIONS.drums[0] + pad.at[0]), local[2] - (STATIONS.drums[2] + pad.at[1]))
-        if (d < distance) { distance = d; best = voice }
-      }
-      this.hitDrum(best, 0.85)
+    if (this.rig.ours(info.pickedMesh)) {
+      const play = this.rig.press(info, local, source)
+      if (play) this.playRig(play, 0.85, source)
       return true
     }
     for (const bed of this.keybeds) {
@@ -842,7 +830,6 @@ export class BandRoom {
       if (key !== undefined) this.startKey(source, bed.station, key, 0.8)
       return true
     }
-    if (info.pickedMesh === this.uke) { this.strum('down', 0.8); return true }
     if (info.pickedMesh === this.ukeChords) {
       const uv = info.getTextureCoordinates()
       if (uv) {
@@ -889,7 +876,15 @@ export class BandRoom {
     if (info.pickedMesh === stand) { this.putDown(); return true }
     return false
   }
-  release(source: string) { this.stopKey(source); this.hero.release(source) }
+  /** What a hand did to one of the real-kit instruments. */
+  private playRig(play: RigPlay, velocity: number, source: string) {
+    if (play.kind === 'drum') this.hitDrum(padVoice(play.part, play.zone), velocity)
+    else if (play.kind === 'key') this.startKey(source, 'keys', play.midi, velocity)
+    else this.strum('down', velocity)
+  }
+  /** The right controller's A while standing on the stage: the kick, which no hand can reach. */
+  kick() { if (this.inside && !this.lead && !this.rig.busy) this.hitDrum('kick', 0.9) }
+  release(source: string) { this.stopKey(source); this.rig.release(source); this.hero.release(source) }
   pick(info: PickingInfo | null | undefined): boolean {
     const handled = this.press(info, 'mouse')
     // A mouse click on a key plays a short note.
@@ -898,6 +893,8 @@ export class BandRoom {
   }
   pressRay(ray: Ray, side: Side) {
     const info = this.scene.pickWithRay(ray, mesh => this.ours(mesh))
+    // While the layout is being changed, a trigger near a part takes it, and one while lining up measures.
+    if (this.rig.busy && !this.rig.onButton(info) && this.rig.trigger(side)) return true
     if (this.lead && side === 'right') return this.leadPress(info)
     return this.press(info, side)
   }
@@ -923,6 +920,10 @@ export class BandRoom {
     this.say(INSTRUMENT_LABELS[kind] + ' in hand: tilt the right stick to pick a note, pull the trigger to play. A, or the trigger at its stand, puts it down.')
     this.drawSigns()
   }
+  /** The headset's own idea of the room moved, so a line-up made before it no longer holds. */
+  recentred() { this.rig.lost() }
+  /** The boards say whether the player can be put back. */
+  placed() { this.rig.draw() }
   /** The controller that carries the held instrument (its grip), or null to take it away. */
   holdIn(node: Node | null) {
     if (node === this.hand) return
@@ -979,11 +980,13 @@ export class BandRoom {
   /** Saved songs follow the signed-in account; the bearer never leaves memory. */
   connectSongs(origin: string, bearer: string) {
     this.songs.connect(origin, bearer)
+    this.rigAccount.connect(origin, bearer, this.rig.current)
     this.shelf = null
     void this.refreshShelf()
   }
   disconnectSongs() {
     this.songs.disconnect()
+    this.rigAccount.disconnect()
     this.shelf = null
     this.shelfBusy = false
     this.redraw()
@@ -1142,8 +1145,11 @@ export class BandRoom {
   }
 
   /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
-  touch(tips: BandTip[]) {
+  touch(tips: BandTip[], fingers: readonly BandTip[] = []) {
     if (!this.inside) return
+    // A tracked fingertip can line the rig up and move its parts, but only controllers strike.
+    this.rig.follow([...fingers, ...tips].map(tip => ({ side: tip.side, at: this.local(tip.position), rotation: this.localTurn(tip.rotation) }) satisfies RigTip))
+    if (this.rig.busy) return
     this.hero.touch(tips)
     const now = performance.now()
     for (const tip of tips) {
@@ -1153,20 +1159,22 @@ export class BandRoom {
       if (!last || now - last.at > 100) continue
       const dt = Math.max(1, now - last.at) / 1000
       const vy = (local[1] - last.local[1]) / dt
-      // Drums: moving down into a pad face from above.
-      const voice = padAt(local)
-      if (voice && vy < -0.35 && !padAt(last.local)) {
-        const key = tip.side + voice
-        if (now - (this.lastPadHit.get(key) ?? 0) > 70) {
+      const here = this.rig.under(local), before = this.rig.under(last.local)
+      // Drums: moving into a pad's face, whichever way it leans.
+      if (here.pad) {
+        const { part, zone } = here.pad
+        const speed = (this.rig.above(part, last.local) - here.pad.out) / dt
+        const key = tip.side + part
+        if (speed > 0.35 && before.pad?.part !== part && now - (this.lastPadHit.get(key) ?? 0) > 70) {
           this.lastPadHit.set(key, now)
-          const velocity = Math.min(1, 0.2 + (-vy - 0.35) / 2.6)
-          this.hitDrum(voice, velocity)
+          const velocity = Math.min(1, 0.2 + (speed - 0.35) / 2.6)
+          this.hitDrum(padVoice(part, zone), velocity)
           this.haptic(tip.side, 0.25 + velocity * 0.5)
         }
       }
       // Keys: a tip resting on a key holds it.
       const source = 'touch-' + tip.side
-      let touching: { station: 'keys' | 'synth'; key: number } | null = null
+      let touching: { station: 'keys' | 'synth'; key: number } | null = here.key === undefined ? null : { station: 'keys', key: here.key }
       for (const bed of this.keybeds) {
         const y = local[1] - bed.corner[1]
         if (y < -0.03 || y > 0.035) continue
@@ -1179,7 +1187,7 @@ export class BandRoom {
         this.haptic(tip.side, 0.2)
       } else if (!touching && held) this.stopKey(source)
       // Ukulele: a swipe through the strum zone strums the chord in that direction.
-      if (inStrumZone(local) !== inStrumZone(last.local) && Math.abs(vy) > 0.5) {
+      if (here.strings !== before.strings && Math.abs(vy) > 0.5) {
         this.strum(vy < 0 ? 'down' : 'up', Math.min(1, 0.3 + Math.abs(vy) / 4))
         this.haptic(tip.side, 0.3)
       }
@@ -1194,8 +1202,8 @@ export class BandRoom {
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
     }
     this.hero.update(inside, Math.min(0.1, this.scene.getEngine().getDeltaTime() / 1000))
-    const now = performance.now()
-    for (const flash of this.padFlash.values()) if (flash.until && now > flash.until) { flash.until = 0; flash.mesh.setEnabled(false) }
+    const camera = this.scene.activeCamera
+    this.rig.update(camera && this.rig.liningUp ? { position: camera.globalPosition, forward: camera.getForwardRay(1).direction } : null, this.scene.getEngine().getDeltaTime() / 1000)
     if (this.mic.live) {
       const level = this.mic.loudness()
       this.micLight.setEnabled(true)
@@ -1231,6 +1239,8 @@ export class BandRoom {
 
   dispose() {
     for (const mesh of this.inHand.values()) mesh.parent = null
+    this.rigAccount.disconnect()
+    this.rig.dispose()
     this.hero.dispose()
     this.highway.dispose()
     this.mic.close()

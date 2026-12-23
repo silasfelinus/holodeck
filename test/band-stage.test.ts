@@ -1,10 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BAND_WING, bandStagePoint, spaceLayout } from '../apps/client/src/spaceLayout.ts'
-import { DRUM_PADS, FRONT, HIGHWAY, KEYBED, KEYBED_WIDTH, LOOPER_CELLS, STAGE_SCREEN, STATIONS, looperButtonAt, inStrumZone, isBlack, keyAt, keyCentres, padAt } from '../apps/client/src/bandStageLayout.ts'
+import { FRONT, HIGHWAY, KEYBED, KEYBED_WIDTH, LOOPER_CELLS, PAD_VOICES, STAGE_SCREEN, STATIONS, looperButtonAt, isBlack, keyAt, keyCentres, padFor, padVoice } from '../apps/client/src/bandStageLayout.ts'
 import { BAND_TABS, SCREEN, playheadRect, screenActionAt, screenLayout } from '../apps/client/src/bandScreenLayout.ts'
 import type { ScreenView } from '../apps/client/src/bandScreenLayout.ts'
 import { DRUM_VOICES } from '../packages/band/kits.ts'
+import { BOARD_PX, BOARD_SIZE, RIG_BOARD, RIG_SPOT, RIG_STATIONS, boardActionAt, boardLayout, toStation, wrapWords } from '../apps/client/src/bandRigLayout.ts'
+import type { BoardView } from '../apps/client/src/bandRigLayout.ts'
+import { HAND_BONES, HAND_JOINTS, STICK, stickInHand } from '../apps/client/src/handJoints.ts'
+import { DEFAULT_RIG, DRUM_PARTS, partsOf } from '../packages/band/rig.ts'
+import type { RigPart } from '../packages/band/rig.ts'
 import { editSong } from '../packages/band/edit.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import { pluckSamples } from '../packages/band/pluck.ts'
@@ -25,13 +30,21 @@ test('every station, pad and the screen stand inside the Band Stage, clear of ea
   assert.ok(STAGE_SCREEN.center[1] - STAGE_SCREEN.height / 2 > 0.9, 'screen clears the instruments')
   const xs = Object.values(STATIONS).map(s => s[0]).sort((a, b) => a - b)
   for (let i = 1; i < xs.length; i++) assert.ok(xs[i]! - xs[i - 1]! >= 1.6, 'stations a stride apart')
-  // Pads never overlap.
-  for (const a of DRUM_VOICES) for (const b of DRUM_VOICES) {
-    if (a >= b) continue
-    const pa = DRUM_PADS[a], pb = DRUM_PADS[b]
-    const apart = Math.hypot(pa.at[0] - pb.at[0], pa.at[1] - pb.at[1]) > pa.radius + pb.radius || Math.abs(pa.height - pb.height) > 0.15
-    assert.ok(apart, a + ' / ' + b)
+  // Every part of the real-kit instruments, and the board beside each, stands inside the wing and clear of the next station's.
+  const reach: Record<string, [number, number]> = {}
+  for (const station of RIG_STATIONS) {
+    const xs: number[] = []
+    for (const part of partsOf(station)) {
+      const p = DEFAULT_RIG.parts[part], half = part === 'uke' ? 0.1 : part === 'keys' ? 0.66 : p.size / 2
+      xs.push(RIG_SPOT[station][0] + p.x - half, RIG_SPOT[station][0] + p.x + half)
+      assert.ok(inside(bandStagePoint([RIG_SPOT[station][0] + p.x, 0, RIG_SPOT[station][2] + p.z]), 0.3), part)
+    }
+    const board = RIG_BOARD[station], wide = Math.cos(board.turn * Math.PI / 180) * BOARD_SIZE.width / 2
+    xs.push(RIG_SPOT[station][0] + board.at[0] - wide, RIG_SPOT[station][0] + board.at[0] + wide)
+    assert.ok(inside(bandStagePoint([RIG_SPOT[station][0] + board.at[0], 0, RIG_SPOT[station][2] + board.at[2]]), 0.4), station + ' board')
+    reach[station] = [Math.min(...xs), Math.max(...xs)]
   }
+  assert.ok(reach.drums![1] < reach.keys![0] && reach.keys![1] < STATIONS.synth[0] - KEYBED_WIDTH / 2 - 0.1 && reach.uke![0] > STATIONS.synth[0] + KEYBED_WIDTH / 2 + 0.1, 'no instrument reaches into the next')
   // The path from the doorway to the stations is clear of solid wing parts.
   const solid = spaceLayout().parts.filter(p => p.collision)
   for (let z = 0.2; z < 5; z += 0.25) {
@@ -40,12 +53,50 @@ test('every station, pad and the screen stand inside the Band Stage, clear of ea
   }
 })
 
-test('drum pads and keys answer the right spot', () => {
-  for (const voice of DRUM_VOICES) {
-    const pad = DRUM_PADS[voice]
-    assert.equal(padAt([STATIONS.drums[0] + pad.at[0], pad.height, STATIONS.drums[2] + pad.at[1]]), voice)
+test('every pad of the real kit has a sound, and every sound but the clap a pad', () => {
+  for (const part of DRUM_PARTS) assert.ok(DRUM_VOICES.includes(PAD_VOICES[part]), part)
+  assert.equal(padVoice('hat', 'edge'), 'open-hat')
+  assert.deepEqual(DRUM_VOICES.filter(voice => !padFor(voice)), ['clap'])
+  assert.deepEqual([padFor('mid-tom'), padFor('ride'), padFor('hat')], ['tom-2', 'ride', 'hat'])
+})
+
+test('the instrument boards fit, never overlap, and stay to a few buttons', () => {
+  const view = (extra: Partial<BoardView>): BoardView => ({ station: 'drums', rig: DEFAULT_RIG, mode: 'home', part: 'all', canUndo: true, lined: false, canReturn: true, touch: null, status: 'Laid out like your kit. Line up touches your real pads, so the two sit in the same place.', ...extra })
+  const views: BoardView[] = []
+  for (const station of RIG_STATIONS) {
+    views.push(view({ station }), view({ station, lined: true }))
+    for (const part of [...partsOf(station), 'all'] as (RigPart | 'all')[]) views.push(view({ station, mode: 'adjust', part }))
+    for (const every of [true, false]) views.push(view({ station, mode: 'line-up', touch: { name: 'The highest key', done: 1, of: 3, every } }))
   }
-  assert.equal(padAt([STATIONS.drums[0], 0.2, STATIONS.drums[2]]), undefined, 'nothing below a pad')
+  for (const v of views) {
+    const board = boardLayout(v)
+    for (const b of board.buttons) {
+      assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= BOARD_PX.width && b.y + b.h <= BOARD_PX.height, b.id)
+      assert.equal(boardActionAt(board, b.x + b.w / 2, b.y + b.h / 2), b.disabled ? undefined : b.id)
+      for (const c of board.buttons) if (b.id < c.id) assert.ok(b.x + b.w <= c.x || c.x + c.w <= b.x || b.y + b.h <= c.y || c.y + c.h <= b.y, b.id + ' / ' + c.id)
+      // Words never run under a button.
+      for (const t of board.texts) if (t.align !== 'center') assert.ok(t.y + t.size / 2 <= b.y || t.y - t.size / 2 >= b.y + b.h || t.x + t.text.length * t.size * 0.5 <= b.x || t.x >= b.x + b.w, v.mode + ' "' + t.text + '" / ' + b.id)
+    }
+    if (v.mode === 'home') assert.ok(board.buttons.length <= 4, 'a board at rest is simple')
+  }
+  assert.deepEqual(toStation('drums', RIG_SPOT.drums), [0, 0, 0])
+  assert.deepEqual(wrapWords('one two three', 7), ['one two', 'three'])
+})
+
+test('a closed hand holds a stick that leaves it past the thumb; an open one holds nothing', () => {
+  assert.equal(HAND_JOINTS.length, 25)
+  assert.equal(HAND_BONES.length, 24)
+  assert.ok(HAND_BONES.flat().every(joint => HAND_JOINTS.includes(joint)))
+  const fist: Record<string, [number, number, number]> = { 'thumb-tip': [0.02, 0.01, 0.06], 'index-finger-phalanx-intermediate': [0.03, 0.02, 0.07], 'pinky-finger-metacarpal': [-0.02, 0, -0.02], 'middle-finger-metacarpal': [0, 0.01, 0], 'middle-finger-tip': [0.01, -0.02, 0.03] }
+  const at = (hand: typeof fist) => (joint: string) => { const p = hand[joint]; return p && { x: p[0], y: p[1], z: p[2] } }
+  const stick = stickInHand(at(fist))!
+  assert.ok(stick.tip.z > 0.25 && stick.butt.z < 0)
+  assert.ok(Math.abs(Math.hypot(stick.tip.x - stick.butt.x, stick.tip.y - stick.butt.y, stick.tip.z - stick.butt.z) - STICK.ahead - STICK.behind) < 1e-9)
+  assert.equal(stickInHand(at({ ...fist, 'middle-finger-tip': [0, 0, 0.17] })), undefined)
+  assert.equal(stickInHand(() => undefined), undefined)
+})
+
+test('the synth\'s keys answer the right spot', () => {
   const keys = keyCentres()
   assert.equal(keys.length, KEYBED.keys)
   assert.equal(keys.filter(k => k.black).length, 10)
@@ -56,8 +107,6 @@ test('drum pads and keys answer the right spot', () => {
   })
   assert.equal(keyAt(-0.01, 0.05), undefined)
   assert.equal(keyAt(KEYBED_WIDTH / 2, 0.3), undefined)
-  assert.ok(inStrumZone([STATIONS.uke[0], 1.2, STATIONS.uke[2]]))
-  assert.ok(!inStrumZone([STATIONS.uke[0], 0.6, STATIONS.uke[2]]))
 })
 
 const view = (tab: ScreenView['tab'], song = defaultSong(), extra: Partial<ScreenView> = {}): ScreenView =>

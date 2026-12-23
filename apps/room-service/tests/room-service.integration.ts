@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { defaultSong } from '../../../packages/band/song.ts'
+import { DEFAULT_RIG } from '../../../packages/band/rig.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
@@ -1105,6 +1106,18 @@ test('band songs route keeps each account\'s songs apart with revisions (t-111)'
     assert.equal((await (await post(2, { action: 'load' })).json()).songs.length, 0, 'another account sees none')
     const gone = await post(1, { baseRevision: 1, action: 'delete', id: shelf.saved })
     assert.equal((await gone.json()).songs.length, 0)
+    // The layout of the account's own instruments, by the same rules.
+    const rig = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/band/rig', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const layout = { rig: { ...DEFAULT_RIG, capo: 3 }, savedAt: '2026-12-23T01:00:00.000Z', lined: { drums: true, keys: false } }
+    assert.ok([401, 403].includes((await rig(9, { action: 'load' })).status))
+    assert.equal((await rig(1, { action: 'load' }, 'https://foreign.test')).status, 403)
+    assert.deepEqual(await (await rig(1, { action: 'load' })).json(), { actorId: 1, saved: null })
+    assert.equal((await rig(1, { action: 'save', saved: layout })).status, 200)
+    assert.equal((await rig(1, { action: 'save', saved: { ...layout, rig: { ...layout.rig, capo: 99 } } })).status, 400)
+    assert.deepEqual((await (await rig(1, { action: 'load' })).json()).saved, layout)
+    assert.equal((await (await rig(2, { action: 'load' })).json()).saved, null, 'another account sees none')
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
