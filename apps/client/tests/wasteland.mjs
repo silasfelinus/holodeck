@@ -13,6 +13,23 @@ const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.queryS
 const at = async page => (await world(page, 'wastelandAt')).split(',').map(Number)
 const LOOK = Math.atan2(0.95, 20)
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
+/**
+ * On foot into a zone, in taps: a few frames each while it is far, one once a frame carries far. A held
+ * key on a slow runner, with its long frames, ends well past where it was let go.
+ */
+async function into(page, key, zone) {
+  const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+  const spot = async () => (await page.evaluate(() => { const { superfamousAt, wastelandAt, zone } = document.querySelector('#world').dataset; return (zone === 'wasteland' ? wastelandAt : superfamousAt) ?? '' })).split(',').map(Number)
+  let taps = 4
+  for (let i = 0, last = await spot(); i < 150 && await world(page, 'zone') !== zone; i++) {
+    await page.keyboard.down(key)
+    try { await frames(taps) } finally { await page.keyboard.up(key) }
+    await frames(2)
+    const now = await spot(), gone = Math.hypot(now[0] - last[0], now[2] - last[2])
+    taps = gone > 0.6 ? 1 : gone < 0.2 ? Math.min(6, taps + 1) : taps; last = now
+  }
+  await isIn(page, zone); await frames(3)
+}
 
 /** From the middle of the city, where the eyes are a little up: by the deck to the laboratory, with the far side made. */
 async function toTheTear(page) {
@@ -38,21 +55,21 @@ export async function walkTheWasteland(page, shots) {
   await toTheTear(page)
   await page.waitForTimeout(800)
   if (shots) await page.screenshot({ path: shots + '/holodeck-wasteland-tear.png' })
-  await hold(page, 'w', () => isIn(page, 'wasteland'))
+  await into(page, 'w', 'wasteland')
   await until(page, 'where they are', () => document.querySelector('#world').dataset.wastelandAt)
   await page.waitForTimeout(500)
   let [x, y, z] = await at(page)
   assert.ok(Math.abs(x) < 3 && z > TOWN_RIFT.at[2] && z < TOWN_RIFT.at[2] + 9, 'just inside the desert: ' + [x, y, z])
   if (shots) await page.screenshot({ path: shots + '/holodeck-wasteland.png' })
   // Backwards out of it, and in once more: the tear is where it was.
-  await hold(page, 's', () => isIn(page, 'superfamous'))
-  await hold(page, 'w', () => isIn(page, 'wasteland'))
+  await into(page, 's', 'superfamous')
+  await into(page, 'w', 'wasteland')
   await byThePost(page, 'showdown')
   await until(page, 'the Showdown', () => document.querySelector('#world').dataset.wastelandFront === 'showdown')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-wasteland-showdown.png' }) }
   // The shooting gallery: a shot at its board begins it.
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
-  await toTheTear(page); await hold(page, 'w', () => isIn(page, 'wasteland'))
+  await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'gallery')
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
   await page.waitForTimeout(400);
@@ -63,7 +80,7 @@ export async function walkTheWasteland(page, shots) {
   if (shots) { await page.waitForTimeout(1600); await page.screenshot({ path: shots + '/holodeck-wasteland-alley.png' }) }
   // Boot Hill: walking in begins it, and C is down behind something.
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
-  await toTheTear(page); await hold(page, 'w', () => isIn(page, 'wasteland'))
+  await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'shootout')
   await hold(page, 'w', () => until(page, 'the wash', () => document.querySelector('#world').dataset.wastelandHill.startsWith('on')))
   const shot = Number(await world(page, 'wastelandShots'))
