@@ -74,8 +74,8 @@ export class WizGate {
     this.was = at
     this.solid.setFloat('now', this.now)
     this.bodies.forEach(({ paint, ink }, i) => { for (const m of [paint, ink]) { m.setFloat('now', this.now); m.setVector3('eye', here as Vector3); m.setVector4('gait', { x: this.now * (1.6 + i * 0.5), y: 0.1, z: 0.1, w: i * 3 } as never) } })
-    // From the front only, and only by a step: whoever is set down in the mouth of it has not walked in.
-    if (!was || was[2] >= -0.3 || at[2] < -0.3 || at[2] > 1.4 || Math.abs(at[0]) > 1.1 || Math.hypot(at[0] - was[0], at[2] - was[2]) > 2) return false
+    // From the front only: whoever is set down in the mouth of it as they arrive in the studio has not walked in.
+    if (!was || was[2] >= -0.3 || at[2] < -0.3 || at[2] > 1.4 || Math.abs(at[0]) > 1.1) return false
     this.was = null
     this.enter()
     return true

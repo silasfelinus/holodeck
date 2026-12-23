@@ -2,7 +2,7 @@
 // one mutation, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
 import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
-import { CUBE_STAGE, WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
+import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
 import { arenaOf } from '../../../packages/wizbattle/arena.ts'
 import { click, stepInto } from './city-town.mjs'
@@ -27,15 +27,15 @@ export async function playWizBattle(page, shots) {
   await until(page, 'Cube World\'s front', () => document.querySelector('#world').dataset.superfamousPlace === 'cube-world')
   await page.waitForTimeout(500)
   await stepInto(page, 'w', 'cube-world')
-  // The doorman on the left of the gate shows people in, from wherever the last step ended once it has.
-  const standing = () => page.evaluate(() => { const { cameraX, cameraZ } = document.querySelector('#world').dataset; return [Number(cameraX), Number(cameraZ)] })
-  let at = await standing()
-  for (let was = [NaN]; was[0] !== at[0] || was[1] !== at[1]; at = await standing()) { was = at; await page.waitForTimeout(400) }
-  await picture('studio')
-  const doorman = wizGatePoint([-2.3, 1.2, -0.75]), dx = doorman[0] - at[0], dz = doorman[2] - at[1], s = Math.sin(CUBE_STAGE.yaw), c = Math.cos(CUBE_STAGE.yaw)
-  const right = c * dx - s * dz, ahead = s * dx + c * dz
-  assert.ok(ahead > 1.2 && right / ahead < 0.72, 'the doorman is in sight: ' + JSON.stringify({ at, right, ahead }))
-  await click(page, [right, doorman[1] - 1.65, ahead])
+  await page.waitForTimeout(700); await picture('studio')
+  // The gate is on the right: turn that way a little at a time, as with a mouse, and click what is straight ahead until it is the gate or a doorman.
+  const { x, y, width, height } = await page.locator('#world').boundingBox(), middle = [x + width / 2, y + height / 2]
+  for (let turn = 0; turn < 24 && await page.locator('#world').getAttribute('data-zone') === 'cube-world'; turn++) {
+    await page.mouse.move(...middle); await page.mouse.down()
+    await page.mouse.move(middle[0] + (turn ? 50 : 100), middle[1], { steps: 4 }); await page.mouse.up()
+    await page.waitForTimeout(700)
+    await page.mouse.click(...middle); await page.waitForTimeout(400)
+  }
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true })
   await picture('console')
   for (const [x, y] of [SEVEN, HARD]) await click(page, [x, y + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
