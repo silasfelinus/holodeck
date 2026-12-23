@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { jellyfinUrl, validJellyfinKey } from '../../packages/media-catalog/jellyfin.ts'
 import type { JellyfinSource } from '../../packages/media-catalog/jellyfin.ts'
+import { plexUrl, validPlexToken } from '../../packages/media-catalog/plex.ts'
+import type { PlexSource } from '../../packages/media-catalog/plex.ts'
 import type { IdentityAdapter } from '../../packages/kr-adapter/index.ts'
 
 type CatalogOptions = Parameters<typeof PrivateMediaCatalog.create>[0]
@@ -69,6 +71,30 @@ async function jellyfinSetting(configPath: string): Promise<JellyfinSource | und
       return { url: jellyfinUrl(value.url), key: value.key }
     } finally { file.data.fill(0) }
   } catch { console.warn('Jellyfin is not used: its setting could not be read. Run tools/jellyfin-setup.mjs again.'); return undefined }
+}
+
+// Plex is an extra too (tools/plex-setup.mjs): one sign-in for each Kind
+// Robots account that linked its own, kept beside the configuration.
+export async function plexSetting(configPath: string | undefined): Promise<PlexSource | undefined> {
+  if (!configPath || !isAbsolute(configPath)) return undefined
+  const path = join(dirname(configPath), 'plex.json')
+  if (!await lstat(path).catch(() => undefined)) return undefined
+  try {
+    const file = await boundedFile(path, 64 * 1024)
+    try {
+      const value = record(JSON.parse(file.data.toString('utf8')))
+      keys(value, ['url', 'client', 'accounts'], ['url', 'client', 'accounts'])
+      if (typeof value.url !== 'string' || typeof value.client !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(value.client) || !Array.isArray(value.accounts) || value.accounts.length > 32) return invalid()
+      const accounts = value.accounts.map(raw => {
+        const row = record(raw)
+        keys(row, ['user', 'account', 'server'], ['user', 'account', 'server'])
+        if (!Number.isSafeInteger(row.user) || (row.user as number) <= 0 || !validPlexToken(row.account) || !validPlexToken(row.server)) return invalid()
+        return { user: row.user as number, account: row.account, server: row.server }
+      })
+      if (new Set(accounts.map(row => row.user)).size !== accounts.length) return invalid()
+      return { url: plexUrl(value.url), client: value.client, accounts }
+    } finally { file.data.fill(0) }
+  } catch { console.warn('Plex is not used: its setting could not be read. Run tools/plex-setup.mjs again.'); return undefined }
 }
 
 // Only trusted operator-supplied startup files are accepted. Neither browser

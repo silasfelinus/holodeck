@@ -21,7 +21,7 @@ import type { LibraryModelDetail, LibraryRow, LibraryTabletAction, LibraryTablet
 import { TileArt } from './libraryTileArt'
 import { LibraryFeed } from './libraryFeed'
 import type { FeedPage } from './libraryFeed'
-import { LibraryArt, artRef, categoryRef } from './libraryArt'
+import { LibraryArt, artRef, categoryRef, plexRef } from './libraryArt'
 import type { ArtRef } from './libraryArt'
 import { LibraryPage, node } from './libraryPage'
 import type { TileShape } from './libraryGrid'
@@ -30,6 +30,8 @@ import type { CategoryShelf } from './libraryCategories'
 import type { ComicMetadata, GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
 import type { CategoryId } from '../../../packages/media-catalog/category'
+import { cleanMark, laterPlace, PlexLibrary, PLEX_SHELVES, progressOf } from './plexLibrary'
+import type { PlexMark, PlexShelfId } from './plexLibrary'
 
 export type Kind = 'image' | 'video' | 'audio' | 'model' | 'comic'
 // Radarr-backed libraries are 'films' (genre shelves of single-film folders),
@@ -51,7 +53,11 @@ type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: 
 /** One picture tile, the same object on every surface that shows it. */
 export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => void; art?: ArtRef
   /** The tablet and wall show a model's details first; the page opens it straight away. */
-  select?: () => void; remove?: () => void; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number }
+  select?: () => void; remove?: () => void; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number
+  /** Seen to the end, as Plex counts it. */
+  watched?: boolean
+  /** On the viewer's Plex Watchlist or not; absent for what cannot be. */
+  listed?: { saved: boolean; busy: boolean; toggle: () => void } }
 /** What a surface lays out: how many tiles, how they are shaped, and each one once it is known. */
 export type TileSource = { key: string; total: number; shape: TileShape; layout: 'home' | 'grid' | 'tracks'
   /** The full-page picture behind the tiles: the category that is open. */
@@ -59,7 +65,13 @@ export type TileSource = { key: string; total: number; shape: TileShape; layout:
   letters: { label: string; at: number }[]; at(index: number): SurfaceRow | undefined; want(first: number, last: number): void }
 type LibraryView = { at: 'library'; library: Library; trail: Crumb[]; query: string; shape?: TileShape; feed: LibraryFeed<RawTile>; rows: Map<number, SurfaceRow> }
 type FavoritesView = { at: 'favorites'; kind?: Kind }
-type View = { at: 'home' } | { at: 'recent' } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView
+/** One of the shelves the viewer's own Plex fills, or one collection or genre in it. */
+type PlexView = { at: 'plex-shelf'; shelf: PlexShelfId; group?: Crumb; feed: LibraryFeed<PlexTile>; rows: Map<number, SurfaceRow> }
+type PlexTile = { type: 'item'; library: string; tile: Extract<RawTile, { type: 'item' }>; picture?: string }
+  | { type: 'folder'; library: string; id: string; name: string; count: number; art?: ArtRef }
+  | { type: 'group'; shelf: PlexShelfId; id: string; name: string; count: number; art?: ArtRef }
+  | { type: 'wish'; id: string; name: string; year?: number; art?: ArtRef; mark: PlexMark }
+type View = { at: 'home' } | { at: 'plex' } | PlexView | { at: 'recent' } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView
 
 type FavoriteRow = { libraryId: string; tile: Extract<RawTile, { type: 'item' }> }
 const FAVORITE_TYPES: Readonly<Record<Kind, string>> = { image: 'Pictures', video: 'Videos', audio: 'Audio', model: '3D models', comic: 'Comics' }
@@ -163,13 +175,15 @@ export class MediaBrowser {
   /** The same pictures, decoded for the tablet and the wall. */
   readonly pictures = new TileArt((row, wanted) => row.art ? this.art.load(row.art, wanted) : Promise.resolve(undefined))
   private page: LibraryPage
+  /** The viewer's own Plex, when they linked one. */
+  private plex = new PlexLibrary((path, options = {}) => this.get(path, undefined, options.patience, options.json), () => this.plexChanged())
   // The 3D model chosen on the tablet.
   private chosen?: { library: string; item: Item; label: string; folder: string; status: string; art?: ArtRef; tile: SurfaceRow }
   private modelSpot?: () => Vector3 | undefined
 
   constructor(panel: SharedMediaPanel, private maturity: MatureMedia) {
     this.panel = panel
-    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : maturity.allows(ref.library), (access, ref) =>
+    this.art = new LibraryArt(() => panel.catalogAccess(), ref => 'category' in ref ? this.categories.some(row => row.id === ref.category) : 'plex' in ref ? this.plex.linked : maturity.allows(ref.library), (access, ref) =>
       ref.art.source === 'model' ? modelPicture(access, { library: ref.library, item: ref.art.id, name: ref.art.name, bytes: ref.art.bytes }) : Promise.resolve(undefined))
     this.page = new LibraryPage(document.getElementById('media-browser-grid') as HTMLElement, this.art)
     this.matureButton.addEventListener('click', () => maturity.toggle('flat'))
@@ -187,7 +201,11 @@ export class MediaBrowser {
       this.pinDialog.querySelector('.media-pin-keys')!.append(button)
     }
     maturity.subscribe(() => this.renderMaturity())
-    panel.onPrivateProgress((library, item, seconds, duration) => this.recent.progress(library, item, seconds, duration))
+    this.plex.onTrouble = message => this.say(message)
+    panel.onPrivateProgress((library, item, seconds, duration, state) => {
+      this.recent.progress(library, item, seconds, duration)
+      void this.plex.progress(library, item, seconds, duration, state)
+    })
     panel.onPrivatePage((page, count) => { if (this.comic) this.recent.progress(this.comic.library, this.comic.item, page, count - 1); this.renderNow() })
     this.launcher.addEventListener('click', () => { if (this.root.hidden) void this.open(); else this.close() })
     document.getElementById('media-browser-close')!.addEventListener('click', () => this.close())
@@ -228,7 +246,7 @@ export class MediaBrowser {
     this.launcher.title = available ? 'Browse movies, television, photos and 3D models' : 'Join a private room to browse media'
     window.clearInterval(this.ticker)
     if (available) this.ticker = window.setInterval(() => this.renderNow(), 500)
-    if (!available) { this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.forgetPictures() }
+    if (!available) { this.favoriteActor = undefined; this.resetFavorites(); this.chosen = undefined; this.resetShuffle(); this.matureShuffle = false; this.continuousShuffle = true; this.playEpoch++; this.epoch++; this.tabletTried = false; this.models?.close(); this.renderNow(); this.close(); this.catalog = []; this.loading = undefined; this.show(undefined); this.maturity.bind(); this.recent = new RecentMedia(undefined, 'none'); this.plex.reset(); this.forgetPictures() }
   }
 
   get visible() { return !this.root.hidden }
@@ -241,9 +259,10 @@ export class MediaBrowser {
     if (!this.catalog.length) await this.loadLibraries()
     else {
       // Resume points may have moved since these tiles were made.
-      if (this.view?.at === 'library') this.view.rows.clear()
+      if (this.view && 'rows' in this.view) this.view.rows.clear()
       this.version++
       this.render()
+      if (this.plex.linked) void this.plex.refresh()
     }
     this.search.focus({ preventScroll: true })
   }
@@ -289,6 +308,7 @@ export class MediaBrowser {
       this.renderNow()
       this.show({ at: 'home' })
       if (this.favoriteState === 'idle') void this.refreshFavorites()
+      this.plex.reset(); void this.plex.refresh()
     } catch { if (epoch === this.epoch) { this.say('Media libraries are unavailable. Check the room service media setup.'); this.render() } }
   }
 
@@ -375,10 +395,77 @@ export class MediaBrowser {
 
   /** Put a view up on every surface. */
   private show(view: View | undefined) {
-    if (this.view?.at === 'library' && this.view !== view) this.view.feed.close()
+    if (this.view && 'feed' in this.view && this.view !== view) this.view.feed.close()
     this.view = view
     this.version++
     this.render()
+  }
+
+  /** Marks, shelves or the Watchlist moved: the tiles that show them are made again. */
+  private plexChanged() {
+    if (!this.view) return
+    if ('rows' in this.view) this.view.rows.clear()
+    this.version++
+    this.render()
+  }
+
+  private openPlex() { this.epoch++; this.search.value = ''; this.show({ at: 'plex' }); void this.plex.refresh() }
+
+  private openPlexShelf(shelf: PlexShelfId, group?: Crumb) {
+    this.epoch++
+    this.search.value = ''
+    let view: PlexView
+    const feed = new LibraryFeed<PlexTile>(async (offset, limit, revision, signal) => {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
+      if (revision) params.set('revision', revision)
+      const data = await this.get('/media/plex/shelves/' + shelf + (group ? '/' + group.id : '') + '?' + params, signal, 60_000)
+      if (!opaque.test(data.revision) || !Number.isSafeInteger(data.total) || !Array.isArray(data.tiles)) throw Error('Invalid shelf')
+      return { revision: data.revision, total: data.total, tiles: data.tiles.map((tile: unknown) => this.acceptPlex(tile)) }
+    }, () => { if (this.view === view) { this.version++; this.render() } })
+    view = { at: 'plex-shelf', shelf, group, feed, rows: new Map() }
+    this.show(view)
+    void feed.start()
+  }
+
+  /** Check a tile of a Plex shelf, and keep what it says about the title. */
+  private acceptPlex(raw: unknown): PlexTile {
+    const row = raw as Record<string, unknown>
+    const library = typeof row?.libraryId === 'string' && slug.test(row.libraryId) ? row.libraryId : ''
+    const picture = typeof row?.picture === 'string' && /^[0-9a-f]{32}$/.test(row.picture) ? row.picture : undefined
+    const art = (library ? artRef(library, cleanArt(row.art)) : undefined) ?? (picture ? plexRef(picture) : undefined)
+    const mark = cleanMark(row?.mark), name = text(row?.name, 300), count = whole(row?.count, 1e6) ?? 0
+    if (row?.type === 'item' && library) {
+      const tile = this.accept(row)
+      if (tile.type === 'item') { this.plex.learn(library, tile.item.id, mark); return { type: 'item', library, tile, picture } }
+    }
+    if (row?.type === 'folder' && library && typeof row.id === 'string' && opaque.test(row.id) && name) { this.plex.learn(library, row.id, mark); return { type: 'folder', library, id: row.id, name, count, art } }
+    if (row?.type === 'group' && (row.shelf === 'collections' || row.shelf === 'genres') && typeof row.id === 'string' && /^[cg][0-9a-f]{1,16}$/.test(row.id) && name) return { type: 'group', shelf: row.shelf, id: row.id, name, count, art }
+    if (row?.type === 'wish' && mark?.watchId && name) return { type: 'wish', id: mark.watchId, name, year: whole(row.year, 3000), art, mark }
+    throw Error('Invalid shelf')
+  }
+
+  private plexRow(view: PlexView, tile: PlexTile): SurfaceRow | undefined {
+    if (tile.type === 'wish') return { key: 'wish:' + tile.id, label: tile.name, detail: [tile.year, 'Not in your library'].filter(Boolean).join(' · '), kind: 'folder', hue: posterHue(tile.id), art: tile.art,
+      listed: this.plex.bookmark(tile.mark, () => this.reopenWatchlist(view)), open: () => this.say(tile.name + ' is on your Watchlist, and not in your library yet.') }
+    if (tile.type === 'group') return { key: 'plex:' + tile.id, label: tile.name, detail: tile.count + (tile.count === 1 ? ' title' : ' titles'), kind: 'folder', hue: posterHue(tile.id), art: tile.art,
+      open: () => this.openPlexShelf(tile.shelf, { id: tile.id, name: tile.name }) }
+    const library = this.libraries.find(row => row.id === tile.library)
+    if (!library) return undefined
+    const row = tile.type === 'item' ? this.itemRow(library, tile.tile)
+      : this.folderRow(library, { type: 'folder', id: tile.id, name: tile.name, count: tile.count }, tile.name, '', [{ id: '', name: library.label }])
+    return { ...row, art: row.art ?? (tile.type === 'folder' ? tile.art : tile.picture ? plexRef(tile.picture) : undefined),
+      listed: this.plex.bookmark(this.plex.mark(library.id, tile.type === 'item' ? tile.tile.item.id : tile.id), () => this.reopenWatchlist(view)) }
+  }
+  private reopenWatchlist(view: PlexView) { if (this.view === view && view.shelf === 'watchlist') this.openPlexShelf('watchlist') }
+
+  private plexShelves(): SurfaceRow[] {
+    return this.plex.shelves.filter(shelf => shelf.count > 0 || shelf.id === 'watchlist').map(shelf => {
+      let art: ArtRef | undefined
+      if (shelf.tile) try { const tile = this.acceptPlex(shelf.tile); art = tile.type === 'item' ? artRef(tile.library, tile.tile.art) ?? (tile.picture ? plexRef(tile.picture) : undefined) : tile.art } catch { /* no picture */ }
+      const words = shelf.id === 'collections' ? 'collection' : shelf.id === 'genres' ? 'genre' : 'title'
+      return { key: 'plex-shelf:' + shelf.id, label: PLEX_SHELVES[shelf.id], detail: shelf.count.toLocaleString('en-US') + ' ' + words + (shelf.count === 1 ? '' : 's'), kind: 'folder', hue: posterHue('plex ' + shelf.id), art,
+        open: () => this.openPlexShelf(shelf.id) }
+    })
   }
 
   private openCategory(id: CategoryId) {
@@ -452,13 +539,26 @@ export class MediaBrowser {
     const view = this.view
     if (!view) return NOTHING
     if (this.sourceCache?.view === view && this.sourceCache.version === this.version) return this.sourceCache.source
-    const source = view.at === 'library' ? this.librarySource(view) : this.listSource(view)
+    const source = view.at === 'library' ? this.librarySource(view) : view.at === 'plex-shelf' ? this.plexSource(view) : this.listSource(view)
     this.sourceCache = { view, version: this.version, source }
     return source
   }
 
-  private listSource(view: Exclude<View, LibraryView>): TileSource {
-    const rows = view.at === 'home' ? this.homeRows() : view.at === 'recent' ? this.recentTiles() : view.at === 'favorites' ? this.favoriteTiles(view)
+  private plexSource(view: PlexView): TileSource {
+    const { feed } = view
+    return { key: 'plex:' + view.shelf + ':' + (view.group?.id ?? ''), total: feed.state === 'ready' ? feed.total : feed.state === 'loading' ? 24 : 0,
+      shape: 'poster', layout: 'grid', letters: [], want: (from, to) => feed.want(from, to),
+      at: index => {
+        const held = view.rows.get(index), tile = held ? undefined : feed.at(index)
+        if (!tile) return held
+        const row = this.plexRow(view, tile)
+        if (row) view.rows.set(index, row)
+        return row
+      } }
+  }
+
+  private listSource(view: Exclude<View, LibraryView | PlexView>): TileSource {
+    const rows = view.at === 'home' ? this.homeRows() : view.at === 'plex' ? this.plexShelves() : view.at === 'recent' ? this.recentTiles() : view.at === 'favorites' ? this.favoriteTiles(view)
       : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
     const small = view.at === 'recent' || view.at === 'favorites'
     return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : ''), total: rows.length, layout: small ? 'grid' : 'home',
@@ -467,6 +567,8 @@ export class MediaBrowser {
 
   private homeRows(): SurfaceRow[] {
     const rows: SurfaceRow[] = this.categories.map(shelf => this.categoryRow(shelf))
+    if (this.plex.linked) rows.push({ key: 'plex', label: 'Plex', detail: 'Continue watching, Watchlist, collections and genres', kind: 'folder', hue: posterHue('plex'), art: this.plexShelves().find(row => row.art)?.art,
+      open: () => this.openPlex() })
     if (this.favoriteActor) rows.push({ key: 'favorites', label: 'Favorites', detail: 'Your saved media, sorted by type', kind: 'folder', hue: posterHue('favorites'),
       open: () => this.openFavorites() })
     const recent = this.recentRows().length
@@ -527,7 +629,7 @@ export class MediaBrowser {
       const art: GalleryArt | undefined = row.kind === 'image' || row.kind === 'comic' ? { source: 'card', id: row.itemId }
         : row.kind === 'video' && library ? { source: 'poster', of: 'items', id: row.itemId } : undefined
       return { key: 'recent:' + row.libraryId + ':' + row.itemId, label: title.title, detail: title.detail || KIND_WORD[row.kind], kind: row.kind, hue: posterHue(row.itemId),
-        art: artRef(row.libraryId, art), progress: progressFraction(row), resume: row.kind === 'comic' ? resumePage(row) > 0 : resumePoint(row) > 0,
+        art: artRef(row.libraryId, art), ...(row.kind === 'video' ? progressOf(row, this.plex.mark(row.libraryId, row.itemId)) : { progress: progressFraction(row), resume: row.kind === 'comic' ? resumePage(row) > 0 : resumePoint(row) > 0 }),
         open: () => void (row.kind === 'comic' ? this.openComic(row.libraryId, { id: row.itemId, name: row.name }, []) : this.play(row.libraryId, row.kind, row.itemId, row.name, [row.itemId])), remove: () => this.forget(row) }
     })
   }
@@ -571,10 +673,15 @@ export class MediaBrowser {
     const art = artRef(library.id, tile.art)
     if (tile.type === 'folder') {
       const title = displayTitle(tile.name, 'video')
-      return { key: tile.id, label: title.title, detail: [title.detail, countWords(tile.count, library)].filter(Boolean).join(' · '), kind: 'folder', hue: posterHue(tile.id), art,
-        open: () => this.openLibrary(library, { id: tile.id, name: title.title }, view.trail) }
+      return { ...this.folderRow(library, tile, title.title, title.detail, view.trail), art }
     }
     return this.itemRow(library, tile, view, index)
+  }
+
+  private folderRow(library: Library, tile: Extract<RawTile, { type: 'folder' }>, name: string, detail: string, trail: Crumb[]): SurfaceRow {
+    const mark = library.layout === 'series' ? this.plex.mark(library.id, tile.id) : undefined
+    return { key: tile.id, label: name, detail: [detail, countWords(tile.count, library), mark?.left && mark.left < tile.count ? mark.left.toLocaleString('en-US') + ' left' : ''].filter(Boolean).join(' · '),
+      kind: 'folder', hue: posterHue(tile.id), watched: !!mark?.watched, listed: this.plex.bookmark(mark), open: () => this.openLibrary(library, { id: tile.id, name }, trail) }
   }
 
   private itemRow(library: Library, tile: Extract<RawTile, { type: 'item' }>, view?: LibraryView, index = 0): SurfaceRow {
@@ -598,8 +705,15 @@ export class MediaBrowser {
     const kind = item.kind
     const title = kind === 'video' ? videoTitle(item.name, item.video) : kind === 'audio' ? audioTitle(item.name, item.metadata) : displayTitle(item.name, 'image')
     return { key: item.id, label: tile.title ?? title.title, detail: title.detail, kind, hue: posterHue(item.id), art, favorite, number: index + 1,
-      progress: progressFraction(entry), resume: kind !== 'image' && resumePoint(entry) > 0,
+      ...this.playedRow(library.id, kind, item.id, entry),
       open: () => void this.play(library.id, kind, item.id, item.name, kind === 'video' || !view ? [item.id] : () => this.neighbours(view, item)) }
+  }
+
+  /** How far in, watched, and on the Watchlist: Plex's word for a film it knows, this device's own otherwise. */
+  private playedRow(library: string, kind: 'image' | 'video' | 'audio', item: string, entry: RecentEntry | undefined): Partial<SurfaceRow> {
+    if (kind !== 'video') return { progress: progressFraction(entry), resume: kind === 'audio' && resumePoint(entry) > 0 }
+    const mark = this.plex.mark(library, item)
+    return { ...progressOf(entry, mark), listed: this.plex.bookmark(mark) }
   }
 
   /** The comics after this one, as far as the shelf on screen has loaded. */
@@ -681,6 +795,13 @@ export class MediaBrowser {
       return undefined
     }
     if (view.at === 'recent') return this.recentRows().length ? undefined : 'Nothing played yet. Pick a film or a photo album to begin.'
+    if (view.at === 'plex' || view.at === 'plex-shelf') {
+      if (this.plex.trouble === 'sign-in') return 'Plex does not accept its sign-in any more. Run the Plex setup again on the PC.'
+      if (view.at === 'plex') return this.plex.ready ? undefined : this.plex.trouble ? 'Plex is not answering right now.' : 'Reading your Plex libraries. The first time takes a few minutes.'
+      const { state, total } = view.feed
+      return state === 'indexing' ? 'Reading your Plex libraries. The first time takes a few minutes.' : state === 'changed' ? 'This shelf changed while loading. Choose it again.' : state === 'failed' ? (view.shelf === 'watchlist' ? 'Your Watchlist did not answer. Try again in a moment.' : 'Plex is not answering right now.')
+        : state === 'ready' && !total ? (view.shelf === 'watchlist' ? 'Your Watchlist is empty. Tap the bookmark on a film or show to add it.' : 'Nothing here yet.') : undefined
+    }
     if (view.at !== 'library') return this.libraries.length ? undefined : 'No movie, television, music or photo libraries are shared with you yet.'
     const { state, total } = view.feed
     return state === 'indexing' ? 'This library is still being indexed. A big one takes a while the first time; try again in a few minutes.'
@@ -695,6 +816,8 @@ export class MediaBrowser {
     if (view.at === 'favorites') return this.favoriteMessage || (this.favoriteState === 'error' ? 'Favorites could not load' : view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites · sorted by type')
     if (this.favoriteMessage) return this.favoriteMessage
     if (view.at === 'recent') return this.recentRows().length + ' recently opened'
+    if (view.at === 'plex') return this.plex.trouble ? 'Plex is not answering right now; this is what it last said' : 'From your own Plex'
+    if (view.at === 'plex-shelf') return view.feed.state === 'ready' ? view.feed.total.toLocaleString('en-US') + (view.feed.total === 1 ? ' title' : view.group || view.shelf === 'continue' || view.shelf === 'watchlist' ? ' titles' : ' ' + view.shelf) : 'Loading ' + (view.group?.name ?? PLEX_SHELVES[view.shelf]) + '…'
     if (view.at === 'category') return this.tiles().total + ' libraries'
     if (view.feed.state !== 'ready') return 'Loading ' + (view.trail.at(-1)?.name ?? view.library.label) + '…'
     const { total } = view.feed
@@ -707,6 +830,7 @@ export class MediaBrowser {
     if (!view || view.at === 'home') return undefined
     const home = () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) }
     if (view.at === 'favorites' && view.kind) return () => this.openFavorites()
+    if (view.at === 'plex-shelf') return () => view.group ? this.openPlexShelf(view.shelf) : this.openPlex()
     if (view.at !== 'library') return home
     if (view.query) return () => this.openLibrary(view.library)
     if (view.trail.length > 2) return () => this.openLibrary(view.library, view.trail.at(-2), view.trail.slice(0, -2))
@@ -767,6 +891,8 @@ export class MediaBrowser {
     const view = this.view
     if (!view || view.at === 'home') return { title: 'Library', path: '' }
     if (view.at === 'recent') return { title: 'Recent', path: '' }
+    if (view.at === 'plex') return { title: 'Plex', path: '' }
+    if (view.at === 'plex-shelf') return { title: view.group?.name ?? PLEX_SHELVES[view.shelf], path: 'Plex' + (view.group ? ' / ' + PLEX_SHELVES[view.shelf] : '') }
     if (view.at === 'favorites') return { title: 'Favorites', path: view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites' }
     if (view.at === 'category') return { title: this.categories.find(row => row.id === view.id)?.label ?? '', path: '' }
     return { title: view.library.label, path: view.query ? '“' + view.query + '”' : view.trail.slice(1).map(crumb => crumb.name).join(' / ') }
@@ -795,11 +921,12 @@ export class MediaBrowser {
   /** The front page's stops in order, for the tabs. */
   private stops(): { id: string; label: string; open: () => void }[] {
     return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
+      ...(this.plex.linked ? [{ id: 'plex', label: 'Plex', open: () => this.openPlex() }] : []),
       ...(this.favoriteActor ? [{ id: 'favorites', label: 'Favorites', open: () => this.openFavorites() }] : []),
       { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }) } },
       ...this.categories.map(shelf => ({ id: shelf.id as string, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
   }
-  private stopNow() { const view = this.view; return !view ? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at }
+  private stopNow() { const view = this.view; return !view ? '' : view.at === 'library' ? view.library.category : view.at === 'category' ? view.id : view.at === 'plex-shelf' ? 'plex' : view.at }
 
   wallActivate(action: LibraryTabletAction) {
     if (this.launcher.disabled) return
@@ -845,7 +972,7 @@ export class MediaBrowser {
 
   private renderRail() {
     const active = this.stopNow()
-    const drawn = JSON.stringify([active, this.catalog.length > 0, !!this.favoriteActor, this.categories.map(shelf => [shelf.id, shelf.label])])
+    const drawn = JSON.stringify([active, this.catalog.length > 0, !!this.favoriteActor, this.plex.linked, this.categories.map(shelf => [shelf.id, shelf.label])])
     if (this.rail.dataset.drawn === drawn) return
     this.rail.dataset.drawn = drawn
     this.rail.replaceChildren(...(this.catalog.length ? this.stops() : []).map(stop => {
@@ -866,6 +993,11 @@ export class MediaBrowser {
       if (view.kind) steps.push({ name: FAVORITE_TYPES[view.kind] })
     }
     if (view?.at === 'recent') steps.push({ name: 'Recently opened' })
+    if (view?.at === 'plex' || view?.at === 'plex-shelf') steps.push({ name: 'Plex', open: view.at === 'plex' ? undefined : () => this.openPlex() })
+    if (view?.at === 'plex-shelf') {
+      steps.push({ name: PLEX_SHELVES[view.shelf], open: view.group ? () => this.openPlexShelf(view.shelf) : undefined })
+      if (view.group) steps.push({ name: view.group.name })
+    }
     if (view?.at === 'category') steps.push({ name: this.heading().title })
     if (view?.at === 'library') {
       const shelf = this.categories.find(row => row.id === view.library.category)
@@ -900,7 +1032,7 @@ export class MediaBrowser {
 
   private forget(row: RecentEntry) {
     if (!this.recent.remove(row.libraryId, row.itemId)) return
-    if (this.view && this.view.at !== 'library') { this.version++; this.render() }
+    if (this.view && !('feed' in this.view)) { this.version++; this.render() }
   }
 
   // Use the provisioner's explicit library IDs, not the current folder,
@@ -1007,11 +1139,15 @@ export class MediaBrowser {
     if (this.panel.privateNow()) this.panel.closePrivate()
     const entry = this.recent.get(library, item)
     this.say(kind === 'image' ? 'Opening photo…' : 'Starting ' + (kind === 'audio' ? audioTitle(name, this.music.get(item)) : displayTitle(name, 'video')).title + '…')
-    this.recent.touch({ libraryId: library, itemId: item, kind, name })
+    // A film goes on from wherever it was last watched, here or on any Plex screen.
     this.pendingLibrary = library
+    const mark = kind === 'video' ? await this.plex.place(library, item) : undefined
+    if (play !== this.playEpoch || !this.maturity.allows(library)) return
+    const place = kind === 'video' ? laterPlace(entry, mark) : entry
+    this.recent.touch({ libraryId: library, itemId: item, kind, name, ...(place ? { seconds: Math.round(place.seconds), duration: Math.round(place.duration) } : {}) })
     const around = typeof siblings === 'function' ? await siblings() : siblings
     if (play !== this.playEpoch || !this.maturity.allows(library)) return
-    const opened = await this.panel.openFromBrowser(library, kind, item, around, resume && kind !== 'image' ? resumePoint(entry) : 0, name)
+    const opened = await this.panel.openFromBrowser(library, kind, item, around, resume && kind !== 'image' ? resumePoint(place) : 0, name)
     if (play !== this.playEpoch) return
     this.pendingLibrary = undefined
     if (!opened) { this.say(kind === 'audio' ? 'Could not play that track here, or your access changed.' : 'Could not open that one. It may need conversion or your access changed.'); return }

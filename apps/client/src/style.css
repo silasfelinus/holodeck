@@ -200,6 +200,8 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 .media-favorite { position: absolute; top: .35rem; right: .35rem; z-index: 2; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 1px solid #f2c46b66; border-radius: 50%; background: #130d22ed; color: #ffd98a; padding: 0; font: 700 1.5rem/1 system-ui, sans-serif; cursor: pointer; }
 .media-favorite:hover, .media-favorite:focus-visible, .media-favorite[aria-pressed='true'] { background: #483020; border-color: #ffd98a; }
 .media-favorite[aria-disabled='true'] { cursor: wait; opacity: .65; }
+.media-listed { right: auto; left: .35rem; }
+.media-tile__watched { position: absolute; right: .4rem; bottom: .4rem; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border-radius: 50%; background: #0b0a14e0; color: #65e6cf; font: 800 1rem/1 system-ui, sans-serif; }
 .media-favorite-track .media-track { padding-right: 3.6rem; }
 .media-favorite-track .media-favorite { top: 50%; transform: translateY(-50%); }
 .media-favorite-track .media-track__detail { max-width: min(18vw, 12rem); }

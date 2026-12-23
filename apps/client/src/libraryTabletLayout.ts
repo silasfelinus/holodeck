@@ -25,6 +25,10 @@ export function libraryBarAt(x: number, y: number, returning: boolean, up: boole
 export function removeCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 50, y: tile.y, width: 50, height: 50 } }
 export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside(removeCorner(tile), x, y) }
 
+/** The other corner, for the Plex Watchlist. */
+export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, width: 50, height: 50 } }
+export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }
+
 /** A chosen 3D model: its picture as large as the page allows, what it is, and where to put it. */
 export const LIBRARY_MODEL = { picture: { x: 14, y: 76, width: 424, height: 424 }, text: { x: 456, y: 84, width: 298 },
   place: { x: 456, y: 352, width: 298, height: 68 }, remove: { x: 456, y: 432, width: 298, height: 68 } } as const
