@@ -233,6 +233,8 @@ button.media-browser__crumb { cursor: pointer; text-decoration: underline dotted
 @media (hover: none) { .media-recent__remove { opacity: 1; } }
 .media-tile__progress::after { content: ''; position: absolute; inset: 0; width: calc(var(--progress) * 100%); background: #ff7ab6; }
 .media-now { position: absolute; left: 50%; bottom: .9rem; z-index: 19; transform: translateX(-50%); display: flex; align-items: center; gap: .45rem; max-width: calc(100% - 1.5rem); padding: .5rem .6rem .5rem 1rem; border-radius: 999px; border: 1px solid #f2c46b66; background: #0b0a14e6; color: #f3ead8; box-shadow: 0 8px 26px #000b; }
+/* The city's deck reaches down to where this lies, and is what somebody is pressing. */
+.stage:has(#world[data-city-deck='open']) .media-now { visibility: hidden; }
 .media-now__text { display: grid; min-width: 0; margin-right: .4rem; }
 .media-now__text strong { font: 700 .9rem/1.2 Georgia, serif; color: #ffd98a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 16rem; }
 .media-now__text span { font-size: .72rem; color: #cdbb98; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22rem; }

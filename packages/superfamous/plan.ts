@@ -16,14 +16,15 @@ export type Vec3 = [number, number, number]
 /** What a surface is made of: one inked tile each (tools/slime-streets), but for `glow`, which is only bright. */
 export type Look = 'plain' | 'flats' | 'glass' | 'deco' | 'glow' | 'brick' | 'shutter' | 'plate' | 'flesh' | 'goo' | 'stone' | 'road'
 export const LOOKS: readonly Look[] = ['plain', 'flats', 'glass', 'deco', 'glow', 'brick', 'shutter', 'plate', 'flesh', 'goo', 'stone', 'road']
-export type Shape = 'box' | 'tube' | 'cone' | 'ball' | 'wedge' | 'ring' | 'drip'
+export type Shape = 'box' | 'tube' | 'cone' | 'ball' | 'wedge' | 'ring' | 'drip' | 'turned' | 'hose'
 /**
  * One piece. `at` is the middle of its underside and `size` its width, height and
  * depth. A tube and a cone take `top`, the width of the upper end as a share of
  * the lower; a wedge is a ridge along its depth; a ring lies flat, `size` being
  * its width, its thickness and unused. A drip is slime over a ledge: `at` is the
  * middle of its top edge, `size` its width, its longest tongue and how far it
- * stands off the wall behind it.
+ * stands off the wall behind it. Something turned goes round `outline`, and a hose
+ * runs along `path`, `size` being how thick it is where it starts and where it ends.
  */
 export type Part = {
   shape: Shape; at: Vec3; size: Vec3; color: string; look: Look
@@ -32,6 +33,10 @@ export type Part = {
   top?: number; seed?: number
   /** Every other panel of something round, like a tent. */
   stripe?: string
+  /** Of something turned: how far out, as a share of half its width, and how far up, from where it starts to where it ends; and how lumpy it came out. */
+  outline?: readonly (readonly [number, number])[]; lumps?: number
+  /** Of a hose: the points it passes, from `at`. */
+  path?: readonly Vec3[]
 }
 /** A box nothing passes through. */
 export type Solid = { min: Vec3; max: Vec3 }
