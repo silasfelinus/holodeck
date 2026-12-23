@@ -57,7 +57,7 @@ def studio():
     background.inputs[1].default_value = 0.55
     rig = bpy.data.objects.new("rig", None)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.lens = 70
+    camera.data.lens = 85
     camera.location = (0, -3.3, 0.75)
     camera.rotation_euler = (-camera.location).to_track_quat("-Z", "Y").to_euler()
     key = bpy.data.objects.new("key", bpy.data.lights.new("key", "SUN"))
