@@ -17,6 +17,8 @@ export async function rideTheCouchFlat(page) {
   const canvas = world(page)
   // A couch that has been out before: an autopilot, some money, and a job for the bar that only wants handing in.
   await page.evaluate(() => localStorage.setItem('holodeck.space-couch.v1', JSON.stringify({ credits: 300, cargo: { springsteel: 5 }, levels: { autopilot: 1 }, quests: { done: [], active: 'table-four', count: 0 } })))
+  // Pressing reset works on the next frame and lets go of every held key, so stand at the spawn first.
+  await page.waitForFunction(([x, z]) => { const { zone, cameraX, cameraZ } = document.querySelector('#world').dataset; return zone === 'hub' && Math.abs(Number(cameraX) - x) < 0.08 && Math.abs(Number(cameraZ) - z) < 0.08 }, [HUB_SPAWN.position[0], HUB_SPAWN.position[2]], { timeout: 10000 })
   // From the spawn the south-east doorway is straight to the right.
   await page.keyboard.down('d')
   try { await until(page, 'zone', 'space-couch', 20000) } finally { await page.keyboard.up('d') }
