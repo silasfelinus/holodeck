@@ -577,6 +577,8 @@ export class SuperfamousCity {
   carriedOff() { this.body.still(); this.letGo(); this.stood = null; this.springing = this.next = null; this.deck.hide() }
   /** How far from the way down to Slime City they are. */
   get toManhole() { return this.lastEyes && this.isInside ? Math.hypot(this.lastEyes[0] - MANHOLE.city[0], this.lastEyes[2] - MANHOLE.city[1]) : Infinity }
+  private opening = false
+  private welcome() { this.say(`Point at a sign to go there. ${this.immersive ? 'X' : 'P'} opens every place and power.${this.hunt.found.size ? ` ${this.hunt.found.size} of ${this.hunt.total} found so far.` : ''}`, 7) }
   /** Out on the pavement, just come through this door. */
   outside(place: TownPlace) { this.doorway = place; return this.pose(this.town.outside(place)) }
   private pose({ feet: [x, y, z], look }: Spot): { position: Vec3; target: Vec3 } { return { position: cityPoint([x, y + 1.65, z]), target: cityPoint(look) } }
@@ -897,7 +899,7 @@ export class SuperfamousCity {
     const hand = this.immersive, admin = this.travel.admin(), games = this.tab === 'games', labels: [string, number, number][] = [], tiles: Tile[] = ([['places', 'Places', '#ff5fa2'], ['powers', 'Powers', '#5fe0e6'], ['games', 'Games', '#ffd23f']] as const).map(([id, title, color], i) => ({ id: 'tab-' + id, x: 28 + i * 326, y: 96, w: 316, h: 62, title, color, on: this.tab === id }))
     if (this.tab === 'places') {
       ;(Object.keys(AVENUES) as Avenue[]).forEach((id, i) => tiles.push({ id: 'street-' + id, x: 28 + i * 243.4, y: 170, w: 236, h: 56, title: AVENUES[id].name, color: AVENUES[id].color, on: this.street === id }))
-      const here = [{ id: 'middle', name: 'The middle', line: 'Back where the signs are', color: '#ffffff' }, ...PLACES.filter(place => place.avenue === this.street)]
+      const here = [{ id: 'middle', name: 'The middle', line: 'Back where the signs are', color: '#ffffff' }, ...PLACES.filter(place => place.avenue === this.street), ...(this.street === 'east' ? [{ id: 'hall', name: 'The old hall', line: 'Through the arch at the cafe', color: '#5fe0e6' }] : [])]
       here.forEach(({ id, name, line, color }, i) => tiles.push({ id: 'place-' + id, x: 28 + (i % 3) * 326, y: 238 + Math.floor(i / 3) * 104, w: 316, h: 96, title: name, line, color }))
     } else if (games) PLAYED.forEach(([id, color], i) => tiles.push({ id: 'game-' + id, x: 28 + (i % 3) * 326, y: 172 + Math.floor(i / 3) * 96, w: 316, h: 90, title: GAMES[id].name, line: this.bestOf(id), color }))
     else {
@@ -924,6 +926,7 @@ export class SuperfamousCity {
     if (kind === 'act') { this.setAct(what as Act); this.deck.hide(); return }
     if (kind === 'tab') { this.tab = what as 'places' | 'powers' | 'games'; this.redeck(this.powerPage()); return }
     if (kind === 'street') { this.street = what as Avenue; this.redeck(this.powerPage()); return }
+    if (id === 'place-hall') { this.deck.hide(); this.travel.leave(); return }
     if (kind === 'place') { this.goTo(id.slice(6)); return }
     if (kind === 'up' || kind === 'down') { if (this.ended?.place) { this.scores.letter(this.ended.game, this.ended.place, Number(what), kind === 'up' ? 1 : -1); this.redeck(this.endPage()) } return }
     if (id === 'all') { if (this.travel.admin()) { this.allPowers(); this.redeck(this.powerPage()) } return }
@@ -1176,7 +1179,7 @@ export class SuperfamousCity {
       this.atOnce()
       this.canvas.dataset.superfamousInside = String(inside)
       this.body.still(); this.course.stop(); this.streak.going = false; this.deck.hide(); if (this.race) this.leaveRace(); this.letGo(); this.acts.quiet(); this.pageDown = false; this.lastEyes = this.stood = this.visited = this.carried = null; this.quarry.clear(); this.critics.tomatoes.length = 0; this.doing.left = this.doing.right = this.doing.page = null
-      if (inside) { this.pictures.start(); this.say(`Point at a sign to go there. ${immersive ? 'X' : 'P'} opens every place and power.${this.hunt.found.size ? ` ${this.hunt.found.size} of ${this.hunt.total} found so far.` : ''}`, 7) } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
+      if (inside) { this.pictures.start(); this.immersive = immersive; if (this.built) this.welcome() } else { this.audio.quiet(); this.toast.setEnabled(false); this.palms.left.put(); this.palms.right.put(); this.field.balls.length = 0; this.vignette.update(null, 0, 1) }
     }
     if (!inside || !eyes) return
     if (!this.built) { const until = performance.now() + 14; do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
@@ -1189,7 +1192,8 @@ export class SuperfamousCity {
     const speed = this.race ? this.rush.run!.speed : Math.hypot(...velocity)
     this.vignette.update(immersive ? camera : null, this.race ? 0.35 : tunnel(velocity), dt)
     this.drawBoard()
-    if (!this.built) return
+    if (!this.built) { if (!this.toast.isEnabled(false)) this.say('The city is on its way up...', 30); this.placeToast(eyes, look); this.opening = true; return }
+    if (this.opening) { this.opening = false; this.welcome() }
     if (this.race) { this.drawSparks(eyes, dt); this.audio.air(speed, 0, 0); this.audio.jet(0); if (this.toast.isEnabled(false)) this.placeToast(eyes, look); return }
     this.rush.prepare()
     this.runMoves(here)
@@ -1514,7 +1518,7 @@ export class SuperfamousCity {
     g.addColorStop(0, '#5fe0e6'); g.addColorStop(1, '#5a2ad0'); c.fillStyle = g; c.fillRect(0, 0, 512, 674)
     c.strokeStyle = '#ffd23f'; c.lineWidth = 26; c.strokeRect(13, 13, 486, 648)
     c.fillStyle = '#120626'; c.fillRect(26, 40, 460, 150)
-    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffffff'; c.font = '900 64px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('BACK TO', 256, 82, 440); c.fillText('THE HUB', 256, 150, 440)
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffffff'; c.font = '900 64px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('BACK TO', 256, 82, 440); c.fillText('THE OLD HALL', 256, 150, 440)
     for (let i = 0; i < 5; i++) { c.strokeStyle = `rgba(255,255,255,${0.7 - i * 0.12})`; c.lineWidth = 10; c.beginPath(); c.ellipse(256, 440, 40 + i * 38, 46 + i * 40, 0, 0, Math.PI * 2); c.stroke() }
     texture.update(true)
   }

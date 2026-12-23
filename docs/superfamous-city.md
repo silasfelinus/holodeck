@@ -5,10 +5,11 @@ billboards, cat shops, and stores for heroes and villains. It is its own space,
 x > 300 in the Holodeck's metres (`CITY_SPACE` in `spaceLayout.ts`). Nothing in
 it is shared with a room: each visitor has a city of their own.
 
-**Getting in.** Walk into the pink SUPERFAMOUS gate in the launch hub, ahead of
-the start and to the right, or press **Superfamous city** in the page's dock.
-Everybody arrives in the middle of the crossing. The arch at the cafe, on the
-corner behind and to the right, leads back to the hub.
+**Getting in.** It is where the Holodeck starts, in the middle of the crossing.
+The hall that was the start before it is through the arch at the cafe, on the
+corner behind and to the right, or **The old hall** in the page's dock and on the
+deck; its pink SUPERFAMOUS gate leads back. `?start=hall` in the page's address
+starts there.
 
 ## The town
 

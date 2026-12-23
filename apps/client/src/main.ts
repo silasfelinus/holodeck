@@ -440,6 +440,8 @@ export async function start(onFirstFrame: () => void) {
   let xrPose: (() => PlayerPose | null) | undefined
   let immersive = false
   let heldMove = 0
+  /** The Superfamous city is where everybody starts (owner direction 2026-12-22: "This will become the new hub"); `?start=hall` begins in the hall that was. */
+  const startInCity = new URLSearchParams(location.search).get('start') !== 'hall'
   let resetPending = false
   let resetCount = 0
   function spawn(pose?: Pose) {
@@ -454,7 +456,8 @@ export async function start(onFirstFrame: () => void) {
     camera.movement.resetRotationVelocity()
     camera.movement.resetZoomVelocity()
     camera.rotationQuaternion = null
-    if (!pose) {
+    if (!pose && startInCity) goCity()
+    else if (!pose) {
       camera.position.set(...HUB_SPAWN.position)
       camera.setTarget(new Vector3(...HUB_SPAWN.target))
     } else {
@@ -820,9 +823,12 @@ export async function start(onFirstFrame: () => void) {
   }
   /** Someone who came through the hall's gate steps back out of it; from the dock or tablet they return to the hub's start. */
   let throughGate = false
-  function goGallery(gate = false) { if (zone !== 'infinite-gallery') throughGate = gate; const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
+  /** The gallery was opened from somewhere in the city, by the dock or the tablet: that is where leaving it goes. */
+  let galleryFromCity = false
+  function goGallery(gate = false) { if (zone !== 'infinite-gallery') { throughGate = gate; galleryFromCity = zone === 'superfamous' } const spot = galleryRoom.arrival(); standAt(spot.position, spot.target, spot.floor); canvas.dataset.galleryTravel = String(Number(canvas.dataset.galleryTravel ?? 0) + 1) }
   function leaveGallery() {
     if (cityDoor) { toStreet(cityDoor); return }
+    if (galleryFromCity) { goCity(); return }
     const spot = throughGate ? hubGateReturn() : HUB_SPAWN; throughGate = false; standAt(spot.position, spot.target)
   }
   const galleryPanel = createGalleryPanel(element('gallery-panel'), galleryRoom, galleryMedia, () => goGallery(), leaveGallery)
@@ -1542,6 +1548,8 @@ export async function start(onFirstFrame: () => void) {
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
   }
+  // A private room that connects moves nobody; without one, the start is the middle of the city.
+  if (startInCity && !sharedMode) goCity()
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0
   engine.runRenderLoop(() => {
@@ -1636,7 +1644,7 @@ export async function start(onFirstFrame: () => void) {
     if (toCity < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
     if (couchBelow !== null) city.backdrop({ ...COUCH_ROUND, below: couchBelow }, engine.getDeltaTime())
-    const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'
+    const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Superfamous city'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
