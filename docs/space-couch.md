@@ -21,6 +21,7 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Fire the armrests, in a fight | each trigger fires its own side, where that hand points | hold the mouse button or F, at the pointer |
 | In a mission: duck | lower your head, or stick back | hold S, C or Shift |
 | In a mission: move up when it is clear, or tell the squad who | stick forward | W |
+| In a mission: leave | the button on the dial, twice | X, twice |
 | Mine, scan or hook whatever is near | hold the trigger | hold F |
 | Answer someone, buy, play | point at a row, trigger | click it, or its number; Enter to fly on |
 | Stand up | push a stick, or the small button | W A S D, or Escape |

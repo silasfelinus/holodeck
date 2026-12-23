@@ -209,7 +209,7 @@ export function drawFight(ctx: Ctx, w: number, h: number, view: FightView) {
   text(ctx, 'Bubble', w * 0.85, h * 0.52, h * 0.06, '#c9fff8', 'center', 'normal')
   for (let i = 0; i < view.most; i++) { ctx.beginPath(); ctx.arc(w * 0.85 + (i % 6 - (Math.min(6, view.most) - 1) / 2) * 34, h * 0.62 + Math.floor(i / 6) * 36, 13, 0, 7); if (i < view.shield) { ctx.fillStyle = '#8ff0e4'; ctx.fill() } else { ctx.strokeStyle = '#5a6a70'; ctx.lineWidth = 3; ctx.stroke() } }
 }
-export type RaidPicture = { line: string; hint: string; health: number; most: number; stage: number; of: number; boss: number | null; hurt: boolean; /** Clear: on to the next cover. */ go: boolean; /** Asked once already. */ sure: boolean }
+export type RaidPicture = { line: string; hint: string; health: number; most: number; stage: number; of: number; boss: number | null; hurt: boolean; /** Clear: on to the next cover. */ go: boolean; /** Asked once already. */ sure: boolean; leave: string }
 /** Where the way out is, as shares of the card. */
 export const RAID_OUT: Box = [0.72, 0.74, 0.96, 0.95]
 /** The little dial on top of whatever you are hiding behind. */
@@ -225,7 +225,7 @@ export function drawRaid(ctx: Ctx, w: number, h: number, view: RaidPicture) {
   text(ctx, 'Cover ' + view.stage + ' of ' + view.of, w * 0.06, h * 0.85, h * 0.095, '#8ff0e4', 'left', 'normal')
   const [l, t, r, b] = RAID_OUT
   ctx.fillStyle = view.sure ? '#ffcf66' : '#23305c'; ctx.beginPath(); ctx.roundRect(l * w, t * h, (r - l) * w, (b - t) * h, 18); ctx.fill()
-  text(ctx, view.sure ? 'Really?' : 'Leave', (l + r) / 2 * w, (t + b) / 2 * h + 2, h * 0.095, view.sure ? '#20160a' : '#ffffff', 'center', 'bold', (r - l) * w * 0.9)
+  text(ctx, view.sure ? 'Really?' : view.leave, (l + r) / 2 * w, (t + b) / 2 * h + 2, h * 0.095, view.sure ? '#20160a' : '#ffffff', 'center', 'bold', (r - l) * w * 0.9)
 }
 export type RaceView = { hoop: number; of: number; ahead: boolean }
 export function drawRace(ctx: Ctx, w: number, h: number, race: RaceView) {

@@ -117,7 +117,7 @@ export class SpaceCouchRaid {
     return {
       line: up ? (hands ? 'Clear. Stick forward to move up' : 'Clear. W to move up') : boss ? story.boss : r.bossDue && !left ? 'Something is getting up' : left === 1 ? 'One left' : left + ' ' + story.foes + ' left',
       hint: hands ? 'Duck, or stick back. Forward: squad, that one' : 'Mouse or F fires. Hold S to duck. W: squad, that one',
-      health: r.health, most: r.most, stage: r.stage + 1, of: r.arena.stages.length, boss: boss ? boss.health / NAP.boss : null, hurt: this.#hurt > 0.1, go: up, sure: this.#sure > 0,
+      health: r.health, most: r.most, stage: r.stage + 1, of: r.arena.stages.length, boss: boss ? boss.health / NAP.boss : null, hurt: this.#hurt > 0.1, go: up, sure: this.#sure > 0, leave: hands ? 'Leave' : 'Leave: X',
     }
   }
   /** The way out is asked for twice, because the trigger is busy. */

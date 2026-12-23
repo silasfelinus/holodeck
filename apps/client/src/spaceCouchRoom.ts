@@ -412,6 +412,7 @@ export class SpaceCouchRoom {
     const rows = this.panel()?.rows.length ?? 0
     if (/^Digit[1-8]$/.test(event.code) && Number(event.code.slice(5)) <= rows) this.choose(Number(event.code.slice(5)) - 1)
     else if (rows === 1 && event.code === 'Enter') this.choose(0)
+    else if (this.#raid && event.code === 'KeyX') this.leaveRaid()
     else if (event.code === 'KeyO') this.press('lid')
     else if (event.code === 'KeyL') this.press('launch')
     else if (event.code === 'KeyK') this.press('quick')
@@ -466,7 +467,7 @@ export class SpaceCouchRoom {
     if (!press || !this.#inside) return false
     if (this.#fight && press !== 'launch') return true
     const uv = press === 'card' || press === 'quick' ? info!.getTextureCoordinates() : null
-    if (this.#raid) { const [l, t, r, b] = RAID_OUT, now = performance.now(); if (press === 'card' && uv && uv.x > l && uv.x < r && 1 - uv.y > t && 1 - uv.y < b && now - this.#pressedAt > 450) { this.#pressedAt = now; if (this.#raid.leave()) this.endRaid(cosmos => lostRaid(cosmos, true)); else this.#sound.click() } return true }
+    if (this.#raid) { const [l, t, r, b] = RAID_OUT, now = performance.now(); if (press === 'card' && uv && uv.x > l && uv.x < r && 1 - uv.y > t && 1 - uv.y < b && now - this.#pressedAt > 450) { this.#pressedAt = now; this.leaveRaid() } return true }
     if (press === 'card') { const panel = this.panel(), hit = uv && panel ? rowAt(uv.x, 1 - uv.y, panel.rows.length, panel.list) : null, now = performance.now(); if (hit !== null && now - this.#pressedAt > 450) { this.#pressedAt = now; this.choose(hit) } return true }
     if (press === 'quick' && uv && this.#mode === 'flight' && this.#lid > 0.6) { const now = performance.now(); if (now - this.#pressedAt > 450) { this.#pressedAt = now; this.headFor(mapSpot(uv.x, 1 - uv.y)) } return true }
     this.press(press)
@@ -802,6 +803,7 @@ export class SpaceCouchRoom {
     this.#sound.set({ rumble: 0, wind: 0.05, frost: 0, hum: 0.25, drive: 0 })
     if (raid.raid.over) { const won = raid.raid.over === 'won'; this.endRaid(won ? wonRaid : cosmos => lostRaid(cosmos)); this.#sound.notes(won ? [523.3, 659.3, 784, 1046.5] : [392, 330, 262], 0.14, 0.7) }
   }
+  private leaveRaid() { if (this.#raid?.leave()) this.endRaid(cosmos => lostRaid(cosmos, true)); else this.#sound.click() }
   /** Back on the couch, however it went. */
   private endRaid(then: (cosmos: Cosmos) => Cosmos) {
     this.#raid?.dispose(); this.#raid = null; this.#raidKit?.dispose(); this.#raidKit = null; this.#aims = []; this.#pushed = false; this.#clicking = false; this.#keys.clear()

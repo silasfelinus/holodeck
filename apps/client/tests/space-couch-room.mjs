@@ -6,7 +6,7 @@ import { COUCH_SPACE, couchLocal, couchPoint } from '../src/spaceLayout.ts'
 import { CONSOLE, COUCH, RIDER } from '../../../packages/space-couch/room.ts'
 
 const world = page => page.locator('#world')
-const state = page => page.evaluate(() => { const { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchVisitor, xrPoseX, xrPoseY, xrPoseZ, cameraX, cameraZ, xrFrames } = document.querySelector('#world').dataset; return { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchVisitor, xr: [xrPoseX, xrPoseY, xrPoseZ], camera: [cameraX, cameraZ], xrFrames } })
+const state = page => page.evaluate(() => { const { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchRaid, couchVisitor, xrPoseX, xrPoseY, xrPoseZ, cameraX, cameraZ, xrFrames } = document.querySelector('#world').dataset; return { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchRaid, couchVisitor, xr: [xrPoseX, xrPoseY, xrPoseZ], camera: [cameraX, cameraZ], xrFrames } })
 async function until(page, key, want, timeout = 45000) {
   try {
     await page.waitForFunction(({ key, want }) => { const value = document.querySelector('#world')?.dataset[key] ?? ''; return want === '*' ? value !== '' : want.startsWith('~') ? value.includes(want.slice(1)) : value === want }, { key, want }, { timeout })
@@ -49,6 +49,21 @@ export async function rideTheCouchFlat(page) {
   await row('2')
   await page.waitForTimeout(300)
   await page.keyboard.press('2')
+  // Trouble on the terrace: in behind a card table, shoot, duck, and think better of it.
+  await until(page, 'couchPanel', 'tables', 10000)
+  await row('5', 'raid-casino')
+  await row('1')
+  await until(page, 'couchRaid', '~casino:0:', 60000)
+  await page.keyboard.down('f')
+  await page.waitForTimeout(1200)
+  await page.keyboard.up('f')
+  await page.keyboard.down('s')
+  await page.waitForTimeout(500)
+  await page.keyboard.up('s')
+  await page.keyboard.press('x')
+  await page.keyboard.press('x')
+  await until(page, 'couchRaid', '', 10000)
+  await until(page, 'couchPanel', 'tables', 10000)
   assert.match(await page.evaluate(() => localStorage.getItem('holodeck.space-couch.v1')), /"springs":1/, 'the couch keeps what it buys')
   await page.waitForTimeout(600)
   await page.keyboard.press('n')
@@ -83,7 +98,7 @@ export async function rideTheCouchFlat(page) {
   await until(page, 'zone', 'hub')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()
-  console.log('PASS the Space Couch: walk in, sit, armrest, launch, hand in a job, buy an upgrade, play a hand, meet someone, fly and come home')
+  console.log('PASS the Space Couch: walk in, sit, armrest, launch, hand in a job, buy an upgrade, play a hand, step into a mission, meet someone, fly and come home')
 }
 
 export async function rideTheCouchInXR(page) {
