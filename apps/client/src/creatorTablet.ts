@@ -62,8 +62,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // The poster wall as this person's own big screen (posterWall.ts).
   let wall: { state(): 'none' | 'call' | 'away'; toggle(): void } | undefined
   let canReturn = () => false
-  // Whether a closing hand took hold of something in the room, so its grip is not the tablet's.
-  let takesHold: (controller: WebXRInputSource) => boolean = () => false
+  // A closing hand that is not taking the tablet across takes hold of something in the room.
+  let takesHold: (controller: WebXRInputSource) => void = () => {}
   let returnToHolodeck = () => {}
   let meshControls: { list(signal: AbortSignal): Promise<MeshChoice[]>; place(choice: MeshChoice): Promise<string>; transform(objectId: string, action: MeshTransformAction): Promise<void> } | undefined
   let meshRoom = 0, meshIndex = 0, meshAuthorized = false, meshBusy = false
@@ -285,8 +285,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const labels: Record<MicState, string> = {
         off: 'Mic off · Join voice on the room panel',
         joining: 'Mic pending · Waiting for permission',
-        muted: 'Mic muted · Hold right B to talk',
-        live: 'Mic live · Release B to mute',
+        muted: 'Mic muted · Hold B or Y to talk',
+        live: 'Mic live · Let go to mute',
         unavailable: 'Mic unavailable · Check microphone',
       }
       context.fillStyle = mic === 'live' ? '#ffb1a8' : mic === 'unavailable' ? '#ffd287' : '#b5d9f5'
@@ -333,7 +333,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillStyle = '#a6c5d8'
       context.font = '22px sans-serif'
       context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
-      context.fillText('Shift, Ctrl and Alt apply to the next key · squeeze grip to stow', 32, 496, 704)
+      context.fillText('Shift, Ctrl and Alt apply to the next key · B or Y closes', 32, 496, 704)
       texture.update()
     }
 
@@ -797,7 +797,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'library-player') {
         context.fillStyle = '#a6c5d8'
         context.font = '25px sans-serif'
-        context.fillText('Same grip: stow · Other grip near tablet: pass', 32, 505, 704)
+        context.fillText('B or Y: open or close · Grip it with the other hand: pass', 32, 505, 704)
       }
       texture.update()
     }
@@ -944,31 +944,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
             (hand !== 'left' && hand !== 'right') ||
             source.targetRayMode !== 'tracked-pointer' || !source.gripSpace) return
         const closing = xr.input.controllers.find(input => input.inputSource === source)
-        if (!state.equipped) {
-          if (closing && takesHold(closing)) return
-          if (hand !== state.hand) return
-          state.grip()
-        } else if (hand === (heldHand ?? state.hand)) {
-          stow()
-        } else {
-          const other = closing
-          if (!other) return
-          if (!other.grip || !holder || !root.isEnabled()) { takesHold(other); return }
-          try {
-            if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
-          } catch { return }
-          other.grip.computeWorldMatrix(true)
-          root.computeWorldMatrix(true).invertToRef(tabletInverse)
-          Vector3.TransformCoordinatesToRef(other.grip.getAbsolutePosition(), tabletInverse, gripPoint)
-          // Near the face/edge of the physical shell, not a ray across the room.
-          // Local coordinates keep this aligned with the large comfort preset.
-          if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
-              Math.abs(gripPoint.z) > 0.09) { takesHold(other); return }
-          heldHand = hand
-          facingChecked = false
-          holder = other
-          root.parent = other.grip
-        }
+        // The hand that has the tablet is full; its grip does nothing.
+        if (!closing || (state.equipped && hand === (heldHand ?? state.hand))) return
+        if (!state.equipped || !closing.grip || !holder || !root.isEnabled()) { takesHold(closing); return }
+        try {
+          if (!event.frame.getPose(source.gripSpace, manager.referenceSpace)) return
+        } catch { return }
+        closing.grip.computeWorldMatrix(true)
+        root.computeWorldMatrix(true).invertToRef(tabletInverse)
+        Vector3.TransformCoordinatesToRef(closing.grip.getAbsolutePosition(), tabletInverse, gripPoint)
+        // Near the face/edge of the physical shell, not a ray across the room.
+        // Local coordinates keep this aligned with the large comfort preset.
+        if (Math.abs(gripPoint.x) > 0.19 || Math.abs(gripPoint.y) > 0.16 ||
+            Math.abs(gripPoint.z) > 0.09) { takesHold(closing); return }
+        heldHand = hand
+        facingChecked = false
+        holder = closing
+        root.parent = closing.grip
         sync()
         void pulseToolkitFeedback(state.haptics, source.gamepad)
       }
@@ -1032,6 +1024,20 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         armed.clear()
         softLayer = 'letters'
         sync()
+      },
+      /** B or Y on this hand: puts the tablet in it, or away if this hand has it. */
+      press(hand: Hand) {
+        const controller = xr.input.controllers.find(input => input.inputSource.handedness === hand &&
+          input.inputSource.targetRayMode === 'tracked-pointer' && input.grip && input.inputSource.gripSpace)
+        if (!controller || xr.baseExperience.state !== WebXRState.IN_XR) return
+        if (state.equipped && hand === (heldHand ?? state.hand)) stow()
+        else {
+          state.equip(state.preferredTool)
+          heldHand = hand
+          facingChecked = false
+        }
+        sync()
+        void pulseToolkitFeedback(state.haptics, controller.inputSource.gamepad)
       },
       /** Whether this controller is the hand holding the tablet right now. */
       holding(controller: WebXRInputSource) { return !!holder && root.isEnabled() && controller === holder },
@@ -1219,8 +1225,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   return {
     attach,
     connectEquipmentGloves(apply: (palette: EquipmentPalette) => void) { updateGloves = apply; sync() },
-    /** Asked first when a free hand closes: true when it took hold of something in the room. */
-    connectHold(takes: (controller: WebXRInputSource) => boolean) { takesHold = takes },
+    /** Told when a free hand closes, to take hold of something in the room. */
+    connectHold(takes: (controller: WebXRInputSource) => void) { takesHold = takes },
     /** This headset's saved fit and walking choice now, and every later change. */
     connectFit(apply: (value: XrFit) => void) { applyFit = apply; sync(); return fit },
     fit: () => fit,

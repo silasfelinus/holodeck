@@ -55,8 +55,8 @@ import { shaftMesh } from './manholeRide'
 /** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
 export type CityStick = { x: number; y: number }
-/** A on the right controller jumps, X on the left opens the powers and Y uses the big one. */
-export type CityButtons = { a: boolean; x: boolean; y?: boolean }
+/** A on the right controller jumps; X on the left opens the powers with a tap and uses the big one when held. */
+export type CityButtons = { a: boolean; deck: boolean; big: boolean }
 export type CityKeys = { up: boolean; down: boolean; fast: boolean; line: boolean }
 /** `admin` is whether this visitor may switch the hidden powers on. */
 /** `face` turns the visitor to a heading, and `enter` takes them through the door of a room. */
@@ -100,7 +100,7 @@ export class SuperfamousCity {
   private readonly ropes: Record<Holder, Rope | null> = { left: null, right: null, page: null }
   private readonly gripped = { left: false, right: false, page: false }
   private readonly from: Record<Holder, Vec3> = { left: [0, 0, 0], right: [0, 0, 0], page: [0, 0, 0] }
-  private readonly tapped = { a: false, x: false, y: false }
+  private readonly tapped = { a: false, deck: false, big: false }
   /** How high these eyes are above their floor, in the headset's metres. */
   private tall = 1.65
   private hits = 0
@@ -637,12 +637,10 @@ export class SuperfamousCity {
   }
   private atOnce() { this.wish = 1; if (this.size !== 1) { this.hold([0, 0, 0], CITY_SPACE.origin, 1); this.settling = 2 } }
 
-  /** In the city a closing hand always moves its owner; the tablet is a tile on the deck. */
-  takesSqueeze() { return this.inside }
   /** One headset frame: moves the head, throws what was thrown. `tall` is how high these eyes are above their own floor. */
   headset(head: Vector3, look: Vector3, tall: number, hands: readonly CityHand[], stick: CityStick, buttons: CityButtons, stickSpeed: number, seconds: number, gentle: boolean) {
-    const jump = buttons.a && !this.tapped.a, menu = buttons.x && !this.tapped.x, star = !!buttons.y && !this.tapped.y
-    this.tapped.a = buttons.a; this.tapped.x = buttons.x; this.tapped.y = !!buttons.y; this.tall = tall; this.stepped = Math.min(0.1, seconds)
+    const jump = buttons.a && !this.tapped.a, menu = buttons.deck && !this.tapped.deck, star = buttons.big && !this.tapped.big
+    this.tapped.a = buttons.a; this.tapped.deck = buttons.deck; this.tapped.big = buttons.big; this.tall = tall; this.stepped = Math.min(0.1, seconds)
     if (menu) this.toggleDeck(head, look)
     const here = this.local(head), was = this.carried ? null : this.stood
     if (this.settling) { this.settling--; hands = [] }
@@ -746,8 +744,8 @@ export class SuperfamousCity {
   }
   /** Something worth filming: it charges the big power. */
   private famous(much: number) { if (this.acts.fame.add(much)) this.full() }
-  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Press Y' : 'Press B'} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
-  /** Y on the left controller, and B on the page: the big power, once it is charged, and away with it again. */
+  private full() { this.audio.chime(9); this.say(`Fame: full. ${this.immersive ? 'Hold X' : 'Press B'} for ${ACTS[this.loadout.picks.big].name}.`, 5) }
+  /** X held on the left controller, and B on the page: the big power, once it is charged, and away with it again. */
   bigPower() {
     if (!this.built || this.race) return
     if (this.acts.lent || this.acts.bout?.game === 'pads') { this.say('Finish this first, or call it off.', 2); return }
@@ -884,7 +882,7 @@ export class SuperfamousCity {
     if (!this.kit.all && !this.kit.has('soar') && this.picked === 'soar') this.picked = 'jet'
     this.say(this.kit.all ? 'Every power is yours.' : 'The hidden ones are hidden again.')
   }
-  /** The page's P, and X on the left controller. */
+  /** The page's P, and a tap of X on the left controller. */
   toggleDeck(eyes?: Vector3, look?: Vector3) {
     if (!this.inside) return
     if (this.race) { this.leaveRace(); this.say('Back in the city.'); return }
@@ -1101,7 +1099,7 @@ export class SuperfamousCity {
     this.canvas.dataset.superfamousAct = act
     if (slot !== 'big') { this.say(`${name}. ${this.immersive ? `${SLOTS[slot].hands}: ${how[0]!.toLowerCase()}${how.slice(1)}` : keys}`, 6); return }
     if (fame.on) { this.bigTurned(true); this.say(`${name}. ${this.immersive ? how : keys}`, 6); return }
-    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Press Y' : 'Press B'} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
+    this.say(`${name}. ${fame.ready ? `${this.immersive ? 'Hold X' : 'Press B'} when you want it.` : `Your fame is at ${Math.floor(fame.charge * 100)}%.`}`, 5)
   }
   private readonly aiming = new Ray(new Vector3(), new Vector3(0, 0, 1), 100)
   /** Where the mouse points in the city, on the page. */

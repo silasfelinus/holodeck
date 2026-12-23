@@ -1,6 +1,7 @@
 import { Color3, Color4, DynamicTexture, Engine, HemisphericLight, Matrix, MeshBuilder, PointerEventTypes,
   Ray, Scene, StandardMaterial, TransformNode, UniversalCamera, Vector3, WebXRSessionManager, WebXRState } from '@babylonjs/core'
 import type { Mesh, WebXRDefaultExperience } from '@babylonjs/core'
+import { TapHold } from './buttonPresses'
 import { newPractice, practiceShot, tickPractice, togglePractice } from '../../../packages/cube-world/practice'
 import type { PracticeState, Stance } from '../../../packages/cube-world/practice'
 import { aimStep, targetPlacement } from '../../../packages/cube-world/comfort'
@@ -487,16 +488,21 @@ export class CubeArena {
           ray.length = 20
           this.shoot(scene.pickWithRay(ray, mesh => this.isTarget(mesh))?.pickedMesh, ray)
         }
-        const squeeze = (event: XRInputSourceEvent) => {
-          if (this.immersive && this.calibrated && event.inputSource.targetRayMode === 'tracked-pointer') this.toggleRun()
-        }
+        // A or X starts and pauses: a grip is for holding things, and B and Y are the tablet's everywhere else.
+        const lower = { left: new TapHold(), right: new TapHold() }
+        const buttons = xr.baseExperience.sessionManager.onXRFrameObservable.add(() => {
+          for (const side of ['left', 'right'] as const) {
+            const pad = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')?.gamepad
+            const { tap } = lower[side].step(pad?.mapping === 'xr-standard' ? pad.buttons[4]?.pressed ?? null : null, 0, false)
+            if (tap && this.immersive && this.calibrated) this.toggleRun()
+          }
+        })
         const visibility = () => { if (session.visibilityState !== 'visible') this.pause() }
         session.addEventListener('select', shoot)
-        session.addEventListener('squeeze', squeeze)
         session.addEventListener('visibilitychange', visibility)
         session.addEventListener('end', () => {
           session.removeEventListener('select', shoot)
-          session.removeEventListener('squeeze', squeeze)
+          xr.baseExperience.sessionManager.onXRFrameObservable.remove(buttons)
           session.removeEventListener('visibilitychange', visibility)
         }, { once: true })
       })
@@ -617,7 +623,7 @@ export class CubeArena {
     this.panel.dataset.phase = state.phase
     this.panel.dataset.hits = String(state.hits)
     this.panel.dataset.shots = String(state.shots)
-    const boardText = state.phase === 'running' ? 'TRIGGER: AIM / SQUEEZE: PAUSE' : state.phase === 'finished' ? 'REST / SQUEEZE: RESTART' : 'PRACTICE: SQUEEZE TO START'
+    const boardText = state.phase === 'running' ? 'TRIGGER: AIM / A OR X: PAUSE' : state.phase === 'finished' ? 'REST / A OR X: RESTART' : 'PRACTICE: A OR X TO START'
     const score = Math.ceil((state.durationMs - state.elapsedMs) / 1000) + 's  |  ' + state.hits + ' HITS  |  ' + accuracy + '%'
     if (this.board && this.lastBoard !== boardText + score) {
       this.lastBoard = boardText + score
@@ -656,7 +662,7 @@ export class CubeArena {
     this.panel.dataset.shots = String(s.shots)
     this.panel.dataset.sprintScore = String(s.score)
     this.panel.dataset.effects = this.reduced.checked ? 'reduced' : 'normal'
-    const headline = s.phase === 'finished' ? 'SPRINT COMPLETE / REST' : s.phase === 'running' ? 'SPLATTER SPRINT / UNRANKED' : 'SQUEEZE TO START / RESUME'
+    const headline = s.phase === 'finished' ? 'SPRINT COMPLETE / REST' : s.phase === 'running' ? 'SPLATTER SPRINT / UNRANKED' : 'A OR X TO START / RESUME'
     if (this.board && this.lastBoard !== headline + score) {
       this.lastBoard = headline + score
       this.board.drawText(headline, null, 80, 'bold 43px sans-serif', '#ffc357', '#211744', true, false)
@@ -711,7 +717,7 @@ export class CubeArena {
     const prompt = activeCue ? (this.cueCompleted === activeCue.id ? 'OPTIONAL MOVE COMPLETE / REST' : cueText(activeCue.kind)) : null
     this.panel.dataset.movement = activeCue?.kind ?? 'off'
     this.panel.dataset.movementCount = String(this.movementCount)
-    const headline = prompt ?? (s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'SQUEEZE TO START / RESUME')
+    const headline = prompt ?? (s.phase === 'running' ? 'CARNAGE / WAVE ' + s.wave : s.phase === 'finished' ? 'SHOW OVER / REST' : 'A OR X TO START / RESUME')
     const score = s.score + ' PTS  |  ' + s.kills + ' CUBES  |  ' + accuracy + '%'
     if (this.board && this.lastBoard !== headline + score) {
       this.lastBoard = headline + score

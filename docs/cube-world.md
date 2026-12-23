@@ -23,10 +23,10 @@ The local arena now offers an independent WebXR session with teleportation and
 Babylon pointer selection disabled. First tracked head pose anchors the
 entire arena to the user's initial facing and height; compact/standard/wide
 angular spread and left/right/both trigger hands are selectable before play.
-A 3D scoreboard shows timer, hits, accuracy and grip-squeeze instructions.
-Native select rays score only the active target, grip squeeze starts/pauses,
+A 3D scoreboard shows timer, hits, accuracy and button instructions.
+Native select rays score only the active target, A or X starts/pauses,
 and XR visibility loss or system exit pauses. The desktop room remains a
-separate scene. A synthetic Quest emulator smoke checks grip start, native
+separate scene. A synthetic Quest emulator smoke checks the A button's start, native
 trigger hit and exit. Physical comfort and authenticated persistent room
 integration, complete mode launcher and additional effects controls remain.
 
@@ -36,7 +36,7 @@ The mode launcher identifies the three planned modes without claiming they are
 playable. The active unranked studio practice supports bounded target height,
 reach, reduced glow (system reduced-motion preference by default), keyboard
 arrow-key aiming and Space shots, Enter start/pause, Escape pause, and explicit
-reset while stopped. Pointer/touch and native XR trigger/grip remain supported.
+reset while stopped. Pointer/touch and native XR trigger and A/X remain supported.
 Settings affecting target placement are locked during a run. No network score
 or shared room is created. Authorized destination binding still needs the
 shared spatial-destination contract; no physical headset evidence claimed.

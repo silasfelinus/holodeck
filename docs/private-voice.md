@@ -32,8 +32,9 @@ silence when pose information is stale or absent. Room-wide audio is the default
 and can be restored instantly; this is not a privacy or authorization boundary.
 No audio graph bypasses the selected output device or mute. Directional stereo
 panning, captions and physical headset tests remain. After explicitly joining
-voice on the private room panel, hold the right Quest Touch B button in room
-XR to talk. Trigger, grip and thumbstick remain reserved for existing controls.
+voice on the private room panel, hold Quest Touch B or Y, on either hand, in
+room XR to talk; a tap of the same button is the tablet (`buttonPresses.ts`), and
+one press is never both. The microphone opens 0.3 seconds into the press.
 A fresh release is required after entry, reconnect, loss of controller, focus,
 or visibility; leaving XR immediately disables the microphone track. Other
 controller profiles keep desktop controls; no automatic microphone permission. No deployment or physical device verification.

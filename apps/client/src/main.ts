@@ -68,7 +68,8 @@ import type { PreviewMotion } from './characterPreviewMotion'
 import { CubeArena } from './cubeArena'
 import { attachControllerHands } from './controllerHands'
 import { createToolkit } from './creatorTablet'
-import { editMediaSearch, pulseToolkitFeedback, quickMediaPresses } from './toolkitState'
+import { editMediaSearch, pulseToolkitFeedback } from './toolkitState'
+import { QuickMedia, TapHold } from './buttonPresses'
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
@@ -1551,7 +1552,7 @@ export async function start(onFirstFrame: () => void) {
       return
     }
     if (destination.mode === 'gallery') { goGallery(true); return }
-    if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, at.y, at.z], COUCH_ENTRY_DEPTH)); return }
+    if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, HUB_SPAWN.position[1], at.z], COUCH_ENTRY_DEPTH)); return }
     if (destination.mode === 'city') { goCity(); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
@@ -1804,12 +1805,21 @@ export async function start(onFirstFrame: () => void) {
     }
     xr.baseExperience.sessionManager.onXRSessionInit.add(session => {
       const manager = xr.baseExperience.sessionManager
+      // B and Y, the same on either hand: a tap is the tablet, and held it is the microphone.
+      // With no voice joined there is nothing to hold it for, so the tablet comes as the button goes down.
+      const upper = { left: new TapHold(), right: new TapHold() }
       const voiceFrame = manager.onXRFrameObservable.add(() => {
-        const right = Array.from(session.inputSources).find(source =>
-          source.handedness === 'right' && source.targetRayMode === 'tracked-pointer' &&
-          source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
-        const button = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad.buttons[5] : undefined
-        voice.updateXRVoice(immersive, session.visibilityState === 'visible' && button ? button.pressed : null)
+        const now = performance.now(), heard = voice.microphoneState(), talks = heard === 'muted' || heard === 'live'
+        let talk: boolean | null = null
+        for (const side of ['left', 'right'] as const) {
+          const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
+          const button = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad.buttons[5] : undefined
+          const ready = immersive && session.visibilityState === 'visible' && !!button
+          const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
+          if (tap) tablet.press(side)
+          if (ready && source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch'))) talk = !!talk || held
+        }
+        voice.updateXRVoice(immersive, talk)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
       })
       const floorFrame = manager.onXRFrameObservable.add(() => {
@@ -1817,15 +1827,18 @@ export async function start(onFirstFrame: () => void) {
         const height = xr.baseExperience.camera.realWorldHeight
         if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
       })
-      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps and X opens the powers.
+      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps, and X opens the powers or, held, uses the big one.
       const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const cityX = new TapHold()
       const cityFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined || ladder.riding) return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous') { cityX.step(null, 0); return }
+        if (floorPending !== undefined || ladder.riding) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         // Just sent home, before the zone is worked out again: the city would hold them at its edge.
         if (spaceZone([head.position.x, head.position.y, head.position.z]) !== 'superfamous') return
         let stick = { x: 0, y: 0 }
-        const buttons = { a: false, x: false, y: false }
+        const buttons = { a: false, deck: false, big: false }
+        let leftX: boolean | null = null
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
@@ -1835,9 +1848,12 @@ export async function start(onFirstFrame: () => void) {
           hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger, squeeze: pad?.buttons[1]?.pressed === true,
             busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!gameHands[side] || !!city.aimsAt(cityRay) })
           if (side === walking.walk && pad?.mapping === 'xr-standard' && !steam.gameKeys && !gameHands[side]) stick = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
-          if (pad?.buttons[4]?.pressed) buttons[side === 'right' ? 'a' : 'x'] = true
-          if (side === 'left' && pad?.buttons[5]?.pressed) buttons.y = true
+          if (side === 'right') buttons.a = pad?.buttons[4]?.pressed === true
+          else leftX = pad?.buttons[4]?.pressed ?? null
         }
+        const x = cityX.step(leftX, performance.now())
+        buttons.deck = x.tap
+        buttons.big = x.held
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
@@ -1864,20 +1880,17 @@ export async function start(onFirstFrame: () => void) {
         head.position.x += move.x
         head.position.z += move.z
       })
-      // Left X: play/pause, left Y: next photo, track or +15 s, for private media only.
-      let quickHeld: boolean[] = [false, false]
+      // Left X: play/pause, and twice for the next photo, track or +15 s, for private media only.
+      const quick = new QuickMedia()
       const mediaFrame = manager.onXRFrameObservable.add(() => {
         const left = Array.from(session.inputSources).find(source =>
           source.handedness === 'left' && source.targetRayMode === 'tracked-pointer' &&
           source.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))
         const pad = left?.gamepad?.mapping === 'xr-standard' ? left.gamepad : undefined
-        const held = [pad?.buttons[4]?.pressed === true, pad?.buttons[5]?.pressed === true]
-        const presses = quickMediaPresses(quickHeld, held)
-        quickHeld = held
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
-        // X and Y are the city's own while someone is in it.
-        for (const action of presses) if (zone !== 'superfamous' && mediaBrowser.quickAction(action))
-          void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
+        // X is the city's own while someone is in it.
+        const action = quick.step(pad?.buttons[4]?.pressed === true,
+          immersive && !cubeArena.active && session.visibilityState === 'visible' && zone !== 'superfamous', performance.now())
+        if (action && mediaBrowser.quickAction(action)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
       // Trigger is the left button; A on the right controller is the right button.
@@ -1996,11 +2009,12 @@ export async function start(onFirstFrame: () => void) {
         if (posterWall.owns(scene.pickWithRay(ray))) posterWall.take(controller, ray)
       }
       const wallDrop = (event: XRInputSourceEvent) => { const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource); if (controller) posterWall.letGo(controller) }
-      // The grip takes hold of an open comic: an edge turns its page, the middle carries it.
+      // A closing hand takes hold of an open comic: an edge turns its page, the middle carries it.
       toolkit.connectHold(controller => {
         const side = controller.inputSource.handedness
-        if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return false
-        if (zone === 'superfamous' && city.takesSqueeze()) return true
+        if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return
+        // In the city a closing hand moves its owner.
+        if (zone === 'superfamous') return
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -2008,7 +2022,6 @@ export async function start(onFirstFrame: () => void) {
           return scene.pickWithRay(ray)
         })
         if (took) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', controller.inputSource.gamepad)
-        return took
       })
       const comicRelease = (event: XRInputSourceEvent) => {
         const side = event.inputSource.handedness
@@ -2170,7 +2183,7 @@ export async function start(onFirstFrame: () => void) {
         session.removeEventListener('squeezeend', comicRelease)
         session.removeEventListener('visibilitychange', comicDrop)
         session.removeEventListener('inputsourceschange', comicDrop)
-        toolkit.connectHold(() => false)
+        toolkit.connectHold(() => {})
         comicStand.drop()
         libraryStick = undefined
         if (teleport) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = true
@@ -2266,7 +2279,7 @@ export async function start(onFirstFrame: () => void) {
       reset.disabled = state !== WebXRState.NOT_IN_XR
       enter.textContent = state === WebXRState.IN_XR ? 'Exit VR' : 'Enter VR'
       if (state === WebXRState.IN_XR) {
-        xrStatus.textContent = 'Grip: summon/stow · other grip near tablet: pass · grip a comic page: turn or move it · trigger: select · X: play/pause · Y: next · B: hold to talk after joining voice · ' +
+        xrStatus.textContent = 'B or Y: open or close the tablet · grip: take the tablet across, turn or move a comic · trigger: select · X: play/pause, twice for next · hold B or Y to talk after joining voice · ' +
           (walking.walk === 'off' ? 'thumbstick: teleport / turn' : walking.walk + ' stick: walk · other stick: teleport / turn')
       } else if (state === WebXRState.NOT_IN_XR) {
         xrStatus.textContent = 'Immersive VR available · controller teleport'

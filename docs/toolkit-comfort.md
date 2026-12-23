@@ -3,8 +3,9 @@
 The same private toolkit state controls the desktop/touch settings and the
 headset tablet. Comfort exposes snap angle, two fixed readable tablet sizes
 (regular or 30% larger), left/right hand selection, and opt-in controller
-haptics. Changing the holding hand stows the tool: squeeze the newly selected
-controller to summon it. Scaling applies to both shell and hit surface, not
+haptics. B or Y opens the tablet in the hand that pressed it, whichever hand is
+selected; the selected hand is the one it appears in when a page or a room opens it
+by itself. Changing it stows the tool. Scaling applies to both shell and hit surface, not
 the semantic hit map or controller pose. Defaults remain regular size, left
 hand, 30-degree snap and haptics off. These settings are session-local;
 fit and walking (below) are saved.
@@ -21,7 +22,7 @@ actuator behavior, seated reach and readability on Quest 2 remain unverified.
 
 ## Local clipboard and tool selection
 
-The holding hand now summons the chosen registered tool. The other hand can switch between tablet and clipboard using the header button; grip stows and recalls the selection. The clipboard is a separate local tool mode on the same grip-attached surface, with a paper-colored display and paginated text. Type up to 1,200 characters in the flat notes panel. Notes stay in this browser session's memory and are cleared on room departure or reconnect. Nothing is submitted, persisted, broadcast, or treated as a scene command. This is not the t-041 authorized creative command or teleport interface. Browser/Quest emulator tests cover grip selection, stow, private text isolation and unit hit boundaries. Real physical readability and controller comfort remain unverified.
+The other hand can switch between tablet and clipboard using the header button. The clipboard is a separate local tool mode on the same grip-attached surface, with a paper-colored display and paginated text. Type up to 1,200 characters in the flat notes panel. Notes stay in this browser session's memory and are cleared on room departure or reconnect. Nothing is submitted, persisted, broadcast, or treated as a scene command. This is not the t-041 authorized creative command or teleport interface. Browser/Quest emulator tests cover selection, stow, private text isolation and unit hit boundaries. Real physical readability and controller comfort remain unverified.
 
 
 ## Adjustable local grip placement
@@ -40,10 +41,12 @@ certification, and not imported style-kit grip offsets.
 ## Hand-off and microphone note
 
 The held screen faces the viewer while staying at the chosen grip position, so an
-angled wrist no longer makes it edge-on. Squeeze the preferred hand to summon;
-with the tablet out, bring the other controller to the screen and squeeze to
-take it. Squeeze again with the hand holding it to stow. The hand-off is temporary
-and does not change the preferred hand. Both tracked gloves use original rounded
+angled wrist no longer makes it edge-on. Tap B or Y to open it in that
+hand (owner direction 2026-12-23: "Either hand should be able to reveal the tablet
+with b or y. Grips shouldn't also be the toggles"). The same hand's B or Y puts it
+away, and the other hand's brings it across. With the tablet out, the other hand
+can also take it by closing its grip on it; a grip never opens or closes it. Which
+hand has it is temporary and does not change the preferred hand. Both tracked gloves use original rounded
 procedural geometry with the same grip/trigger finger motion and equipment colors.
 The private tablet header shows the mic state and push-to-talk hint; there is no
 separate head-locked mute banner. Voice permissions and flat controls are unchanged.

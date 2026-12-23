@@ -136,8 +136,7 @@ second index, crawler or stream path. It uses the same `/media/libraries`,
   page rolls over with the hand; let go past a third of its width, or with a
   flick, and it turns, and otherwise it falls back. Close the grip on the middle
   or the bar to carry the comic: it faces you, the thumbstick brings it nearer or
-  sends it off, and later pages and issues open there until you walk away. A grip
-  on the comic never opens the tablet. The pages either side load ahead, each
+  sends it off, and later pages and issues open there until you walk away. The pages either side load ahead, each
   through its own short private grant that is given back once the bytes are in,
   and so does the first page of the next issue near the end of this one
   (`comicPages.ts`); at most five are held, in memory only. After the last page, Next opens the next issue on the
@@ -599,10 +598,10 @@ every library. The tool refuses otherwise.
   controller is ready to teleport, and the build; click the left thumbstick
   to show or hide it (in the Infinite Gallery that click works its board instead). The page footer shows the same build (the Holodeck
   commit), in amber when the server was started before the last pull.
-- On Quest 2 and Quest 3 controllers, left **X** plays or pauses and left
-  **Y** skips ahead (next photo, next track, or 15 s in a film) for private
-  playback. Right B stays hold-to-talk; grip, trigger and thumbstick are
-  unchanged.
+- On Quest 2 and Quest 3 controllers, left **X** plays or pauses and,
+  pressed twice, skips ahead (next photo, next track, or 15 s in a film) for
+  private playback. **B** or **Y** on either hand opens and closes the tablet,
+  and held down it is the microphone once voice is joined.
 - A library over 250,000 files and folders reports "could not be indexed".
   Split it with `--only` or narrower folders.
 
