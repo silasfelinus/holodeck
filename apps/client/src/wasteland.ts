@@ -247,6 +247,8 @@ export class Wasteland {
   get isInside() { return this.inside }
   /** Begin making it before anyone steps in: called while they are near the tear. */
   prepare() { this.set.start(this.plan); if (!this.built) { this.work ??= this.build(); if (this.work.next().done) this.work = undefined } }
+  /** On the way to it: a step a frame. Where frames are long already, as on a slow computer, a share of each, or it would take minutes. */
+  approach(ms: number) { const until = performance.now() + (ms > 100 ? Math.min(250, ms * 0.3) : 0); do this.prepare(); while (!this.built && !this.set.coming && performance.now() < until) }
   /** The view of the laboratory, for this side of the tear, and of this place for the other. */
   get views() { return this.set.views }
   local(eyes: Vector3): Vec3 { const [x, y, z] = WASTE_SPACE.origin; return [eyes.x - x, eyes.y - y, eyes.z - z] }

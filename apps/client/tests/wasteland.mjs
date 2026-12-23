@@ -38,7 +38,7 @@ async function toTheTear(page) {
   await tile(page, 389, 198, LOOK); await page.waitForTimeout(400)
   await tile(page, 838, 494, LOOK)
   await until(page, 'the laboratory', () => document.querySelector('#world').dataset.superfamousPlace === 'zuzu-wasteland')
-  await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built')
+  await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built', undefined, 120000)
   await page.waitForTimeout(500)
 }
 /** Just out of the tear: a press on one board of the signpost. */
@@ -104,7 +104,7 @@ export async function crossTheTearInXR(page) {
   const here = (x, z) => until(page, `${x}, ${z}`, ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 1.2 }, [x, z])
   const [tx, , tz] = LAB_RIFT.at
   await here(0, 0); await move(0, tz); await here(0, tz); await move(tx - 1.2, 0); await here(tx - 1.2, tz)
-  await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built')
+  await until(page, 'the far side', () => document.querySelector('#world').dataset.wasteland === 'built', undefined, 120000)
   await move(1.4, 0); await isIn(page, 'wasteland'); await page.waitForTimeout(500)
   const [x, y, z] = await page.evaluate(() => { const { xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return [xrPoseX, xrPoseY, xrPoseZ].map(Number) })
   assert.ok(Math.hypot(x - WASTE_SPACE.origin[0] - TOWN_RIFT.at[0], z - WASTE_SPACE.origin[2] - TOWN_RIFT.at[2]) < 1.2 && y > 1, 'a step into the desert: ' + [x, y, z])

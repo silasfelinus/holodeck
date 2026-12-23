@@ -1701,7 +1701,7 @@ export async function start(onFirstFrame: () => void) {
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive, !opened)
     // The far side is made while somebody is on their way to the tear, so that it stands when they step through.
     const lab = zone === 'superfamous' && here ? city.within(here) : null, toTear = lab ? farFrom(LAB_RIFT, lab) : Infinity
-    if (toTear < 45) wasteland.prepare()
+    if (toTear < 45) wasteland.approach(engine.getDeltaTime())
     if (toTear < 90) city.seeDesert(wasteland.views.waste)
     if (zone === 'wasteland' && here && farFrom(TOWN_RIFT, wasteland.local(here)) < 16) city.prepare()
     wasteland.update(zone === 'wasteland', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
