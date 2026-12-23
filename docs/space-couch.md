@@ -19,6 +19,8 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Skip the ride up or down; with an autopilot, fly to the next stop | the small button behind it | click it, or N |
 | Fly | left stick ahead, back and turn; right stick up, down and turn | W S, A D, Space and Q |
 | Fire the armrests, in a fight | each trigger fires its own side, where that hand points | hold the mouse button or F, at the pointer |
+| In a mission: duck | lower your head, or stick back | hold S, C or Shift |
+| In a mission: move up when it is clear, or tell the squad who | stick forward | W |
 | Mine, scan or hook whatever is near | hold the trigger | hold F |
 | Answer someone, buy, play | point at a row, trigger | click it, or its number; Enter to fly on |
 | Stand up | push a stick, or the small button | W A S D, or Escape |
@@ -52,6 +54,16 @@ space bar; and upgrades to steer itself, go faster and get better gear and TVs.
   for each hand's trigger, or both on the mouse. Beaten recliners fold; nobody
   is killed. A popped bubble costs half the minerals aboard and a tow, and the
   job stays open. `bounties.ts` makes the boards and `dogfight.ts` is the fight.
+- **Missions**: each outer port, and the casino, has trouble you can go in and
+  help with, on its own card or as a bounty: water raiders at the oasis,
+  poachers at the zoo, the old owners' hired necks at the Velvet Nebula, loan
+  sharks on the terrace. A cover shooter in three stages with two friends,
+  Marjoram and Bix. A bolt that meets something solid stops, so ducking is just
+  where your head is: lower it, or pull the stick back. Blasters are set to
+  nap and nobody is hurt. The place is laid round the rider, so nobody is
+  moved. `skirmish.ts` is the rules, `arenas.ts` the places and people,
+  `raids.ts` the words, `spaceCouchRaid.ts` the view; a place is only modelled
+  once somebody says they will go in.
 - **Ports**: Serendipity, the camp by Pluto, the Mirage (an oasis), the Zoo of
   Reasonable Animals, and the Velvet Nebula, a bordello kept to PG-13: velvet,
   a band, dancing, and being listened to, run by the people who work there.

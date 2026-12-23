@@ -4,6 +4,8 @@
 // stays the same until one of them is done. Pure.
 import { IONE, PLACES, place } from './finds.ts'
 import type { PlaceId } from './finds.ts'
+import { RAIDS } from './raids.ts'
+import type { ArenaId } from './skirmish.ts'
 import type { Squadron } from './dogfight.ts'
 import { WORLDS } from './places.ts'
 import type { Ledger } from './ledger.ts'
@@ -16,6 +18,7 @@ export type Bounty = Common & (
   | { kind: 'fetch'; thing: string; at: Vec3 }
   | { kind: 'haul'; from: PlaceId; crates: number; what: string }
   | { kind: 'hunt'; at: Vec3; squadron: Squadron }
+  | { kind: 'raid'; arena: ArenaId }
 )
 const THINGS: readonly [thing: string, title: string, ask: string][] = [
   ['toaster', 'A runaway toaster', '"It left on a Tuesday. It is not dangerous. It is just very warm and does not know anybody."'],
@@ -48,11 +51,15 @@ export function offers(board: number, done: number): readonly Bounty[] {
   const [thing, title, ask] = THINGS[(board + Math.floor(random() * 2)) % THINGS.length]!, fetchTo = pickOf(random, ports), lost = spot(random, 60, 230)
   const from = pickOf(random, ports), to = other(from), what = pickOf(random, GOODS), crates = [4, 6, 12, 24][Math.min(3, Math.floor(done / 2 + random() * 1.6))]!, far = gap(place(from)!.at, place(to)!.at)
   const gang = GANGS[Math.min(GANGS.length - 1, Math.floor(done / 2.5 + random() * 1.3))]!, lair = spot(random, 70, 200)
-  return [
+  const arena = (['oasis', 'zoo', 'velvet', 'casino'] as const)[Math.floor(board / 2) % 4]!, story = RAIDS[arena]
+  const all: Bounty[] = [
     { kind: 'fetch', title, ask, thing, at: lost, to: fetchTo, pay: Math.round((35 + gap(lost, place(fetchTo)!.at) * 0.12) / 5) * 5 },
     { kind: 'haul', title: crates + ' crates of ' + what, ask: '"From ' + place(from)!.name + ' to ' + place(to)!.name + '. ' + (crates > 8 ? 'You will want a bigger ottoman. ' : '') + 'This way up is only a suggestion."', from, to, crates, what, pay: Math.round(crates * (5 + far * 0.022) / 5) * 5 + 20 },
     { kind: 'hunt', title: gang.title, ask: gang.ask, at: lair, to: 'serendipity', squadron: { fighters: gang.fighters, boss: gang.boss }, pay: gang.boss ? 260 : 25 + 12 * gang.fighters.reduce((n, x) => n + x, 0) },
+    { kind: 'raid', title: story.title, ask: story.ask, to: story.where, arena, pay: story.pay + 40 },
   ]
+  // Three pins to a board: a different kind is missing from each.
+  return all.filter((_, i) => i !== [3, 0, 1, 2][board % 4])
 }
 export const bountyOf = (ledger: Ledger): Bounty | null => ledger.bounty.taken === null ? null : offers(ledger.bounty.board, ledger.bounty.done)[ledger.bounty.taken] ?? null
 /** One line on what is left to do. */
@@ -60,6 +67,7 @@ export function bountyTodo(ledger: Ledger): string {
   const b = bountyOf(ledger)
   if (!b) return ''
   if (b.kind === 'hunt') return 'Find them and see them off'
+  if (b.kind === 'raid') return 'Help out at ' + place(b.to)!.name + (b.arena === 'casino' ? ', at the tables' : '')
   if (b.kind === 'haul') return ledger.bounty.stage ? 'Take the crates to ' + place(b.to)!.name : 'Load up at ' + place(b.from)!.name
   return ledger.bounty.stage ? 'Bring it to ' + place(b.to)!.name : 'Find it and hold on to hook it'
 }
@@ -67,7 +75,7 @@ export function bountyTarget(ledger: Ledger): { at: Vec3; reach: number; berth?:
   const b = bountyOf(ledger)
   if (!b) return null
   if (b.kind === 'haul') return place(ledger.bounty.stage ? b.to : b.from)!
-  if (b.kind === 'fetch' && ledger.bounty.stage) return place(b.to)!
+  if (b.kind === 'raid' || (b.kind === 'fetch' && ledger.bounty.stage)) return place(b.to)!
   return { at: b.at, reach: b.kind === 'hunt' ? 24 : 11 }
 }
 export const take = (ledger: Ledger, index: number): Ledger => ({ ...ledger, bounty: { ...ledger.bounty, taken: index, stage: 0, crates: 0 } })

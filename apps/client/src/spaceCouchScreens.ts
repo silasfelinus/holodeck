@@ -179,7 +179,7 @@ export function drawPanel(ctx: Ctx, w: number, h: number, panel: Panel, hover: n
     ctx.globalAlpha = row.off ? 0.45 : 1
     ctx.fillStyle = on ? '#ffcf66' : '#23305c'; ctx.beginPath(); ctx.roundRect(l * w, t * h, wide, (b - t) * h, 16); ctx.fill()
     const tone = on ? '#20160a' : '#ffffff'
-    if (row.note) { text(ctx, row.label, l * w + w * 0.02, middle, h * 0.052, tone, 'left', 'bold', wide * 0.56); text(ctx, row.note, r * w - w * 0.018, middle, h * 0.045, on ? '#20160a' : '#8ff0e4', 'right', 'normal', wide * 0.38) }
+    if (row.note) { text(ctx, row.note, r * w - w * 0.018, middle, h * 0.045, on ? '#20160a' : '#8ff0e4', 'right', 'normal', wide * 0.38); const note = Math.min(wide * 0.38, ctx.measureText(row.note).width); text(ctx, row.label, l * w + w * 0.02, middle, h * 0.052, tone, 'left', 'bold', wide - note - w * 0.055) }
     else text(ctx, row.label, (l + r) / 2 * w, middle, h * (wide > w * 0.6 ? 0.06 : 0.052), tone, 'center', 'bold', wide * 0.94)
     ctx.globalAlpha = 1
   })
@@ -208,6 +208,24 @@ export function drawFight(ctx: Ctx, w: number, h: number, view: FightView) {
   text(ctx, view.how, w * 0.15, h * 0.64, h * 0.05, '#c9fff8', 'center', 'normal', w * 0.27)
   text(ctx, 'Bubble', w * 0.85, h * 0.52, h * 0.06, '#c9fff8', 'center', 'normal')
   for (let i = 0; i < view.most; i++) { ctx.beginPath(); ctx.arc(w * 0.85 + (i % 6 - (Math.min(6, view.most) - 1) / 2) * 34, h * 0.62 + Math.floor(i / 6) * 36, 13, 0, 7); if (i < view.shield) { ctx.fillStyle = '#8ff0e4'; ctx.fill() } else { ctx.strokeStyle = '#5a6a70'; ctx.lineWidth = 3; ctx.stroke() } }
+}
+export type RaidPicture = { line: string; hint: string; health: number; most: number; stage: number; of: number; boss: number | null; hurt: boolean; /** Clear: on to the next cover. */ go: boolean; /** Asked once already. */ sure: boolean }
+/** Where the way out is, as shares of the card. */
+export const RAID_OUT: Box = [0.72, 0.74, 0.96, 0.95]
+/** The little dial on top of whatever you are hiding behind. */
+export function drawRaid(ctx: Ctx, w: number, h: number, view: RaidPicture) {
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = view.hurt ? 'rgba(96,12,22,0.95)' : 'rgba(9,14,34,0.93)'; ctx.beginPath(); ctx.roundRect(4, 4, w - 8, h - 8, 40); ctx.fill()
+  ctx.strokeStyle = view.go ? '#73ffd9' : '#ffcf66'; ctx.lineWidth = 8; ctx.stroke()
+  text(ctx, view.line, w / 2, h * 0.2, h * 0.15, view.go ? '#73ffd9' : '#ffffff', 'center', 'bold', w * 0.92)
+  if (view.boss !== null) { ctx.fillStyle = '#3a1420'; ctx.fillRect(w * 0.08, h * 0.35, w * 0.84, h * 0.08); ctx.fillStyle = '#ff7a4a'; ctx.fillRect(w * 0.08, h * 0.35, w * 0.84 * view.boss, h * 0.08) }
+  else text(ctx, view.hint, w / 2, h * 0.39, h * 0.078, '#c9d4ff', 'center', 'normal', w * 0.92)
+  const gap = Math.min(88, w * 0.86 / view.most)
+  for (let i = 0; i < view.most; i++) { const x = w / 2 + (i - (view.most - 1) / 2) * gap, y = h * 0.575, r = 27; ctx.beginPath(); ctx.moveTo(x, y + r); ctx.bezierCurveTo(x - r * 1.9, y - r * 0.2, x - r * 0.9, y - r * 1.5, x, y - r * 0.45); ctx.bezierCurveTo(x + r * 0.9, y - r * 1.5, x + r * 1.9, y - r * 0.2, x, y + r); if (i < view.health) { ctx.fillStyle = '#ff5a7a'; ctx.fill() } else { ctx.strokeStyle = '#6a6f8a'; ctx.lineWidth = 5; ctx.stroke() } }
+  text(ctx, 'Cover ' + view.stage + ' of ' + view.of, w * 0.06, h * 0.85, h * 0.095, '#8ff0e4', 'left', 'normal')
+  const [l, t, r, b] = RAID_OUT
+  ctx.fillStyle = view.sure ? '#ffcf66' : '#23305c'; ctx.beginPath(); ctx.roundRect(l * w, t * h, (r - l) * w, (b - t) * h, 18); ctx.fill()
+  text(ctx, view.sure ? 'Really?' : 'Leave', (l + r) / 2 * w, (t + b) / 2 * h + 2, h * 0.095, view.sure ? '#20160a' : '#ffffff', 'center', 'bold', (r - l) * w * 0.9)
 }
 export type RaceView = { hoop: number; of: number; ahead: boolean }
 export function drawRace(ctx: Ctx, w: number, h: number, race: RaceView) {

@@ -25,9 +25,9 @@ test('every board has work that can be found, read and done', () => {
     const list = offers(board, done)
     assert.deepEqual(list, offers(board, done), 'the board stays as it was')
     for (const o of list) {
-      assert.ok(o.pay >= 40 && o.pay <= 420, o.title + ' pays ' + o.pay); assert.ok(o.title.length <= 34, o.title); assert.ok(o.ask.length <= 180, o.ask)
+      assert.ok(o.pay >= 40 && o.pay <= 420, o.title + ' pays ' + o.pay); assert.ok(o.title.length <= 34, o.title); assert.ok(o.ask.length <= (o.kind === 'raid' ? 215 : 180), o.ask)
       if (o.kind === 'haul') { assert.notEqual(o.from, o.to); assert.ok(o.crates <= 60); if (!done) assert.ok(o.crates <= 8, 'a new couch can carry it') }
-      else for (const w of [...WORLDS, ...IONE.bodies]) assert.ok(gap(o.at, w.at) > w.radius + 8, o.title)
+      else if (o.kind !== 'raid') for (const w of [...WORLDS, ...IONE.bodies]) assert.ok(gap(o.at, w.at) > w.radius + 8, o.title)
       if (o.kind === 'fetch') assert.ok(THING_NAMES.includes(o.thing), o.thing)
     }
   }
