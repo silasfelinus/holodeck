@@ -36,6 +36,10 @@ import { SpeedResultStore } from '../../packages/gallery-core/speedStore.ts'
 import { parseSpeedResult } from '../../packages/gallery-core/speedTest.ts'
 import { PlaylistStore, PlaylistConflict, parsePlaylistUpdate } from '../../packages/media-catalog/playlists.ts'
 import { MediaFavoriteStore, FavoritesFull, parseFavoriteChange } from '../../packages/media-catalog/media-favorites.ts'
+import { BookPlaces } from '../../packages/media-catalog/book-places.ts'
+import { ComicError } from '../../packages/media-catalog/comics.ts'
+import { MediaIndexingError } from '../../packages/media-catalog/snapshot.ts'
+import { handleBookRequest, isBookRequest } from './books.ts'
 import { MusicPreferenceStore, PreferenceConflict, parsePreferenceUpdate } from '../../packages/media-catalog/music-preferences.ts'
 import { BandSongStore, SongConflict, SongShelfFull, parseSongUpdate } from '../../packages/band/song-store.ts'
 import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
@@ -186,6 +190,8 @@ export function createRoomService(options: Options) {
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
+  const bookPlaces = options.media ? new BookPlaces(options.root, options.media) : undefined
+  let bookRequests = 0
   // Band Stage songs (t-111), per account, whether or not private media is set up.
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
@@ -935,6 +941,27 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { playbackControls-- }
+      return
+    }
+    if (options.media && bookPlaces && !closing && isBookRequest(url)) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      if (bookRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+      bookRequests++
+      try {
+        const bearer = bearerOf(req), actor = await authenticate(bearer)
+        const answer = await handleBookRequest(options.media, bookPlaces, { method: req.method, url, bearer, actorId: actor.id, body: async () => {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+          return readBody(req)
+        } }).catch(error => { if ((error as Error)?.message === 'Invalid place') fail('invalid', 'Invalid place'); throw error })
+        if (answer) respond(res, 200, answer); else respond(res, 405, { error: 'invalid' })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof ComicError) respond(res, 403, { error: 'book', reason: error.reason })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else if (error instanceof MediaIndexingError) respond(res, 503, { error: 'indexing' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { bookRequests-- }
       return
     }
     if (url === '/media/preferences' && musicPreferences && !closing) {
@@ -1797,7 +1824,7 @@ export function createRoomService(options: Options) {
       desktop?.shutdown()
       desktopTickets.clear()
       for (const record of desktopSockets) record.socket.terminate()
-      playback?.close()
+      playback?.close(); bookPlaces?.close()
       sharedMedia.clear()
       sprintRuns.clear()
       voiceMembers.clear()

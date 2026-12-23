@@ -39,6 +39,8 @@ function utf8Text(b: Buffer) {
   catch { return false }
 }
 
+// Audiobook makers write whichever general MP4 brand their tool defaults to.
+const AUDIO_BRANDS = ['M4B ', 'M4A ', 'isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'dash']
 export function mediaMime(ext: string, b: Buffer): string | undefined {
   const ascii = (start: number, end: number) => b.toString('ascii', start, end)
   const prefix = (hex: string) => b.subarray(0, hex.length / 2).toString('hex') === hex
@@ -59,8 +61,8 @@ export function mediaMime(ext: string, b: Buffer): string | undefined {
     case '.ogg': case '.opus': return ascii(0, 4) === 'OggS' ? 'audio/ogg' : undefined
     case '.mp3': return ascii(0, 3) === 'ID3' || (b.length >= 2 && b[0] === 255 && (b[1]! & 0xe0) === 0xe0) ? 'audio/mpeg' : undefined
     case '.aac': return b.length >= 2 && b[0] === 255 && (b[1]! & 0xf6) === 0xf0 ? 'audio/aac' : undefined
-    case '.m4a': return iso && ['M4A ', 'isom', 'mp42', 'mp41'].includes(brand) ? 'audio/mp4' : undefined
-    case '.m4b': return iso && ['M4B ', 'M4A ', 'isom', 'mp42'].includes(brand) ? 'audio/mp4' : undefined
+    case '.m4a': return iso && AUDIO_BRANDS.includes(brand) ? 'audio/mp4' : undefined
+    case '.m4b': return iso && AUDIO_BRANDS.includes(brand) ? 'audio/mp4' : undefined
     case '.mp4': return iso && ['isom', 'iso2', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'dash', 'M4V '].includes(brand) ? 'video/mp4' : undefined
     case '.mov': return iso && brand === 'qt  ' ? 'video/quicktime' : undefined
     case '.webm': return ebml && b.includes(Buffer.from('webm')) ? 'video/webm' : undefined
