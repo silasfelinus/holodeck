@@ -482,6 +482,52 @@ much of each library Jellyfin has, and writes `jellyfin.json` beside
   hour in the background. When Jellyfin is away, what was known stays; when it
   was never set up, or its setting is broken, libraries keep their file names.
 
+### Plex: places, watched marks, Watchlist, collections and genres (opt-in)
+
+Owner request 2026-12-23: "can we actually get synced with plex playtimes?
+Watchlist? Categories?" (t-137). Once, on the PC that runs the room service:
+
+```
+git pull; node tools/plex-setup.mjs --media D:\holodeck-media; pm2 restart holodeck-room
+```
+
+The tool shows a four-character code to type at plex.tv/link while signed in to
+Plex. Nobody copies a token. It finds the Plex server beside the shares (`--url`
+names another address), says which libraries it has, and writes `plex.json`
+beside `media-config.json`. The link belongs to one Kind Robots account: the one
+the personal shelves belong to, or `--user <number>`. Someone else links their
+own Plex with their own `--user`; nobody sees or changes another person's
+places. `--off` forgets it, and Plex lists it as Holodeck under Authorized
+Devices.
+
+- The files here stay the list. A film or episode is matched to Plex by its
+  file name and the folders above it. A file Plex does not know, or a film split
+  over several files, keeps this device's own place as before.
+- **Places.** Opening a film asks Plex where it was left (four seconds at most)
+  and goes on from the later of that and this device's own. While it plays, Plex
+  hears every ten seconds, and at once on a pause or a stop. The first minute is
+  not reported. A place Plex did not take is kept in memory and sent again within
+  a minute or so, unless Plex has a newer one by then. A film that began without
+  Plex's place does not write over it until it has passed it.
+- **Watched.** A film stopped in its last 5% counts once. A tick marks it, and a
+  show says how many episodes are left.
+- **Watchlist.** It lives with Plex, not on the server in the house, so it needs
+  the internet. The bookmark on a film or show adds and removes it. A title that
+  is not in a library here is shown as such and does not play. A title only
+  Plex's old agents know has no bookmark.
+- **Collections and genres** are shelves on the Plex page, with Continue
+  watching. One that holds nothing that opens here is not named.
+- Mature libraries take no part: nothing in them is matched, reported, named or
+  bookmarked, whatever the mature switch says.
+- The listing is refreshed every half hour, collections and genres every six
+  hours, and what was watched last once a minute while someone browses. When Plex
+  is away, what was known stays and films play as before.
+- Shared room sessions are not reported, only private viewing.
+
+Plex documents its server API at developer.plex.tv. The Watchlist calls are not
+documented there; they are the ones the open source python-plexapi uses, so a
+change at Plex can break them without notice.
+
 ### Adult genre libraries
 
 Owner direction 2026-12-18: `movies/sensual`, `movies/animation_mature`,

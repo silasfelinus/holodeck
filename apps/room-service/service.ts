@@ -28,6 +28,8 @@ import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage,
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
 import { handleMediaRequest, isPictureRequest } from './media.ts'
+import { handlePlexRequest, isPlexPicture } from './plex.ts'
+import type { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
 import { GalleryFolderSetStore, FolderSetConflict, parseFolderSetUpdate } from '../../packages/gallery-core/foldersets.ts'
 import { GalleryConfigStore, GalleryConflict, parseGalleryUpdate } from '../../packages/gallery-core/configs.ts'
@@ -62,6 +64,11 @@ import { DesktopHub, DesktopRefusal } from './desktop.ts'
 import type { DesktopConnection, DesktopHost } from './desktop.ts'
 import { isDesktopInput, parseDesktopCommand } from '../../packages/scene-protocol/desktop.ts'
 import type { DesktopShareNotice } from '../../packages/scene-protocol/desktop.ts'
+import { GameHub } from './games.ts'
+import type { GameConnection } from './games.ts'
+import type { GameHost } from './game-browser.ts'
+import { parseGameCommand, parseGameRequest } from '../../packages/scene-protocol/games.ts'
+import type { GameEvent, GameRequest } from '../../packages/scene-protocol/games.ts'
 import type { SteamShelf } from './steam.ts'
 import type { VaultShelf } from './vault.ts'
 import { parseVaultQueueRequest } from '../../packages/scene-protocol/vault.ts'
@@ -82,6 +89,8 @@ type Options = {
   heartbeatMs?: number
   avatarRefreshMs?: number
   media?: PrivateMediaCatalog
+  /** Places, Watchlist and shelves from each linked person's own Plex (t-137). */
+  plex?: PlexSync
   photoPreviews?: PhotoPreviewCache
   audioConverter?: AudioConverter
   // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
@@ -97,6 +106,8 @@ type Options = {
   desktopOrigins?: readonly string[]
   // How long the desktop owner may be missing from their room before it ends.
   desktopGraceMs?: number
+  // Kind Robots games on a table or a screen (t-045): a hidden browser on this machine.
+  games?: GameHost
   // Steam library (t-097): games installed on this host, played through the desktop.
   steam?: SteamShelf
   // Unreal vault (tablet list of packs not in Holodeck yet): admin-only host metadata.
@@ -185,7 +196,7 @@ export function createRoomService(options: Options) {
   let closing = false
   let requests = 0
   let mediaRequests = 0, pictureRequests = 0
-  let previewRequests = 0
+  let previewRequests = 0, plexRequests = 0
   let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
@@ -223,6 +234,13 @@ export function createRoomService(options: Options) {
   const steam = desktop ? options.steam : undefined
   let steamRequests = 0
   let vaultRequests = 0
+  // Kind Robots games (t-045): their own tickets and sockets, like the desktop's, for any account that may sign in here.
+  type GameSeat = { actorId: number; bearer: string; request: GameRequest; until: number }
+  type GameSocket = { socket: WebSocket; alive: boolean; checking: boolean; refused?: number; seat?: GameSeat; conn?: GameConnection }
+  const games = options.games ? new GameHub(options.games) : undefined
+  const gameTickets = new Map<string, GameSeat>()
+  const gameSockets = new Set<GameSocket>()
+  let gameRequests = 0
   function desktopNotice(peer: Peer): DesktopShareNotice {
     const roomId = peer.session!.roomId
     const available = !!desktop && desktopOrigins.has(peer.origin)
@@ -586,6 +604,7 @@ export function createRoomService(options: Options) {
   function expireTickets() {
     for (const [token, s] of tickets) if (s.until <= Date.now()) tickets.delete(token)
     for (const [token, s] of desktopTickets) if (s.until <= Date.now()) desktopTickets.delete(token)
+    for (const [token, s] of gameTickets) if (s.until <= Date.now()) gameTickets.delete(token)
   }
   async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = req.url ?? ''
@@ -812,6 +831,30 @@ export function createRoomService(options: Options) {
       } finally { playbackControls-- }
       return
     }
+    if (url === '/games/ticket' && !closing) {
+      // A seat at a Kind Robots game (t-045), for the signed-in account alone; the ticket opens one /games/play socket.
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (!games) { respond(res, 404, { error: 'not-found' }); return }
+      if (gameRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      gameRequests++
+      try {
+        const bearer = bearerOf(req)
+        const actor = await authenticate(bearer)
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        let request: GameRequest
+        try { request = parseGameRequest(body) } catch { fail('invalid', 'Invalid game request') }
+        expireTickets()
+        if (gameTickets.size >= 64) { respond(res, 503, { error: 'busy' }); return }
+        const ticket = randomBytes(32).toString('base64url'), until = Date.now() + ticketMs
+        gameTickets.set(ticket, { actorId: actor.id, bearer, request: request!, until })
+        respond(res, 200, { ticket, expiresAt: until })
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { gameRequests-- }
+      return
+    }
     if (url === '/band/songs' && !closing) {
       // POST only, as the account routes: { action: 'load' }, or a save or delete with the revision it was based on.
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
@@ -969,6 +1012,23 @@ export function createRoomService(options: Options) {
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
       } finally { comicRequests-- }
+      return
+    }
+    // Plex (t-137). Without it the answer is that nobody is linked.
+    if ((url === '/media/plex' || url.startsWith('/media/plex/')) && options.media && !closing) {
+      if (!options.tls) { respond(res, 403, { error: 'forbidden' }); return }
+      const picture = isPlexPicture(url)
+      if (picture ? pictureRequests >= 24 : plexRequests >= 8) { respond(res, 503, { error: 'busy' }); return }
+      if (picture) pictureRequests++; else plexRequests++
+      try {
+        const bearer = bearerOf(req)
+        await authenticate(bearer)
+        const body = req.method === 'POST' && req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() === 'application/json' ? await readBody(req) : undefined
+        await handlePlexRequest(options.plex, req, res, bearer, body)
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
+        else if (!res.destroyed) res.destroy()
+      } finally { if (picture) pictureRequests--; else plexRequests-- }
       return
     }
     if (options.media && bookPlaces && !closing && isBookRequest(url)) {
@@ -1476,7 +1536,13 @@ export function createRoomService(options: Options) {
   // Desktop sockets carry small JSON commands in and video out.
   const dwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
   const gwss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false })
+  const pwss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
   server.on('upgrade', (req, socket, head) => {
+    if (!closing && games && req.url === '/games/play' && req.headers.origin && origins.has(req.headers.origin) && gameSockets.size < 16) {
+      req.socket.setNoDelay(true)
+      pwss.handleUpgrade(req, socket, head, ws => pwss.emit('connection', ws, req))
+      return
+    }
     if (!closing && req.url === '/band/live' && req.headers.origin && origins.has(req.headers.origin) && gwss.clients.size < 32) {
       // Notes are small and must not wait to be sent together.
       req.socket.setNoDelay(true)
@@ -1551,6 +1617,37 @@ export function createRoomService(options: Options) {
           else tell({ type: 'desktop-error', code: error.code })
         }
       } catch { tell({ type: 'desktop-error', code: 'invalid' }) }
+    })
+  })
+  // The first message is { type: 'game-join', ticket }; after that, only game commands, or { type: 'game-leave' } to close the page now.
+  pwss.on('connection', (socket: WebSocket) => {
+    const record: GameSocket = { socket, alive: true, checking: false }
+    gameSockets.add(record)
+    const joinTimeout = setTimeout(() => { if (!record.conn) socket.close(1008, 'Ticket required') }, 5000)
+    socket.on('pong', () => { record.alive = true })
+    socket.on('error', () => socket.terminate())
+    socket.on('close', () => { clearTimeout(joinTimeout); gameSockets.delete(record); if (record.conn) games!.leave(record.conn); record.conn = undefined })
+    socket.on('message', (raw, binary) => {
+      if (binary) { socket.close(1008, 'Invalid'); return }
+      let message: any
+      try { message = JSON.parse(raw.toString()) } catch { socket.close(1008, 'Invalid'); return }
+      if (!record.conn) {
+        const seat = message?.type === 'game-join' && typeof message.ticket === 'string' ? gameTickets.get(message.ticket) : undefined
+        if (seat) gameTickets.delete(message.ticket) // single use
+        if (!seat || seat.until <= Date.now()) { socket.close(1008, 'Ticket expired or consumed'); return }
+        clearTimeout(joinTimeout)
+        record.seat = seat
+        const conn: GameConnection = record.conn = { id: randomBytes(16).toString('hex'), actorId: seat.actorId,
+          send: (event: GameEvent) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event)) },
+          sendFrame: frame => { if (socket.readyState === WebSocket.OPEN) socket.send(frame, { binary: true }) },
+          buffered: () => socket.bufferedAmount, close: () => socket.close(1000, 'Game ended') }
+        games!.admit(conn, seat.bearer, seat.request.game, seat.request.codecs)
+        return
+      }
+      if (message?.type === 'game-leave') { games!.end(record.conn); socket.close(1000, 'Game ended'); return }
+      let command
+      try { command = parseGameCommand(message) } catch { return }
+      if (!games!.command(record.conn, command)) socket.close(1008, 'Not playing')
     })
   })
   // The first message signs in: { type: 'join', role: 'gear' | 'stage', bearer }. 4403 says the sign-in is no good.
@@ -1872,6 +1969,22 @@ export function createRoomService(options: Options) {
         } catch { if (record.conn === conn) desktopDrop(record, 'denied') }
       })().finally(() => { record.checking = false })
     }
+    // Players are re-checked too. No answer from Kind Robots is not a no: the game goes on for a while.
+    for (const record of gameSockets) {
+      if (record.socket.readyState !== WebSocket.OPEN) continue
+      if (!record.alive) { record.socket.terminate(); continue }
+      record.alive = false
+      record.socket.ping()
+      const seat = record.seat
+      if (!seat || !record.conn || record.checking) continue
+      record.checking = true
+      void authenticate(seat.bearer).then(actor => {
+        record.refused = undefined
+        if (actor.id !== seat.actorId) games!.deny(seat.actorId)
+      }, error => {
+        if (!noAnswer(error) || Date.now() - (record.refused ??= Date.now()) > sessionMs) games!.deny(seat.actorId)
+      }).finally(() => { record.checking = false })
+    }
     // The owner's desktop does not outlive their visit to the room.
     const owner = desktop?.ownerSession()
     if (!owner || roomPeers(owner.roomId).some(peer => peer.session!.actor.id === owner.actorId)) desktopOwnerMissing = 0
@@ -1895,8 +2008,12 @@ export function createRoomService(options: Options) {
       closing = true
       desktop?.shutdown()
       desktopTickets.clear()
+      games?.shutdown()
+      gameTickets.clear()
+      for (const record of gameSockets) record.socket.terminate()
       for (const record of desktopSockets) record.socket.terminate()
       playback?.close(); bookPlaces?.close(); comicPlaces?.close()
+      options.plex?.close()
       sharedMedia.clear()
       sprintRuns.clear()
       voiceMembers.clear()
@@ -1910,6 +2027,7 @@ export function createRoomService(options: Options) {
       for (const peer of peers) { peer.session = undefined; peer.socket.terminate() }
       await new Promise<void>(resolve => wss.close(() => resolve()))
       await new Promise<void>(resolve => dwss.close(() => resolve()))
+      await new Promise<void>(resolve => pwss.close(() => resolve()))
       await new Promise<void>(resolve => server.close(() => resolve()))
     },
   }

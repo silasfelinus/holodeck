@@ -71,11 +71,20 @@ is drawn.
   everything. The board shows each part's height, size and tilt in real
   numbers, so the real one can be set by them too.
 - **Line up**: put the real instrument anywhere in the play space, stand on the
-  stage, and press Line up. Touch what the board names with the front of a
-  controller and pull the trigger, or with a tracked fingertip and a pinch. The
-  first time, seven pads are traced and each drawn pad takes its real place;
-  after that three are enough. The keyboard takes two: the lowest and the
-  highest key. The **player** is moved, not the stage, so the room stays put.
+  stage, and press Line up. **The drums map themselves** (`packages/band/motion.ts`):
+  put the controllers down, take the sticks and play round the real kit, a few
+  hits on each pad in any order. The places the sticks land in are gathered
+  into pads, matched to the drawn ones by their shape, heights and the player's
+  seat, and every drawn pad takes its real place. A disc shows each pad as it is
+  found. Once a kit is known, four pads are enough. A stick's end is worked out
+  from the grip, so this is good to about 5 cm; *Touch each pad instead* is the
+  exact way: the front of a controller and the trigger, or a tracked fingertip
+  and a pinch, on seven pads the first time and three after that. The keyboard
+  takes a fingertip resting on its lowest key and one on its highest, held
+  still, or the two touched one by one. The **player** is moved, not the stage,
+  so the room stays put.
+  The game cannot look at the real kit: a browser gives a page no camera
+  pictures on Quest 2, which is why it watches the sticks.
   With the real one connected (below), just tap its pads or its two end keys
   with a fingertip or a controller, in any order: the hit itself measures.
 - **Back to my spot** puts the player back over the real instrument after
@@ -91,10 +100,19 @@ is drawn.
 - **Play along** on an instrument's board (`bandPlayAlong.ts`,
   `bandFall.ts`): the song's own drum pattern, or a tune in its key, falls onto
   the pads and keys themselves, or its chords come in as strums, while the rest of the band plays. Three levels,
-  three speeds, two bars counted in, and the points, timing windows and combos
+  three speeds, two bars counted in (four with nothing connected), and the points, timing windows and combos
   of every Kind Band game (`packages/band/rig-trainer.ts`). Controllers, fingers
   on the keys and the real instruments all score. An extra tap on a drum is
   free; a wrong key breaks the combo.
+  **Training** goes round until it is stopped, with no points, and says whether
+  each hit was early, late or on the beat. **Score** plays it once.
+- **No cable is needed** (`packages/band/motion.ts`, `BandRoom.watch`): the
+  headset's hand tracking gives each stick's end, and a stroke is the end coming
+  down fast and turning. It counts for the nearest pad, and between two pads
+  for the one that is asked for. Fingers on the real keys are told the same way
+  against the keys that are asked for. A steady delay is learned, as for every
+  other way to play. Feet are not tracked, so the kick is shown and not counted.
+  Once an instrument is connected, its own notes are used instead.
 - **The real instruments** (`packages/band/gear.ts`): a Roland TD-17's factory
   notes and an 88-key keyboard, read with the browser's Web MIDI. Plugged into
   the device that shows the stage, *Listen to it* on the board asks the browser
@@ -162,7 +180,9 @@ quieter, as music heard through an open door.
 Physical headset frame rate (Quest 2, 72 FPS floor) with the full band on
 auto, and the time from a live hit to its sound on Quest 2. How closely a
 controller's front, or a tracked fingertip, measures a real pad, and how well
-the headset follows hands that hold sticks.
+the headset follows hands that hold sticks: strokes, and the kit found from
+them, have only met simulated hands (30 to 60 looks a second, a few centimetres
+off, now and then out of sight).
 
 ## Kind Band heroes: the shared core
 

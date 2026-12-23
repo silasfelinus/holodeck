@@ -66,20 +66,21 @@ export async function listJellyfin(source: JellyfinSource, request: Fetch = fetc
 /**
  * Which entry is which file. Jellyfin sees the share under a path of its own,
  * so a file matches on its name and the folders just above it, the library's
- * own folder included; a name found once on both sides is enough. Two entries
+ * own folder included; a name found once on both sides is enough. Plex sees
+ * the share the same way and is matched here too (plex-sync.ts). Two entries
  * that fit equally well match neither.
  */
-export function matchJellyfin(folder: string, files: readonly { id: string; path: string }[], entries: readonly JellyfinEntry[]): Map<string, JellyfinEntry> {
-  const byName = new Map<string, JellyfinEntry[]>()
+export function matchJellyfin<E extends { path: string[] } = JellyfinEntry>(folder: string, files: readonly { id: string; path: string }[], entries: readonly E[]): Map<string, E> {
+  const byName = new Map<string, E[]>()
   for (const entry of entries) { const name = entry.path.at(-1)!, list = byName.get(name); if (list) list.push(entry); else byName.set(name, [entry]) }
   const mine = files.map(file => ({ id: file.id, path: [folder.normalize('NFC').toLowerCase(), ...parts(file.path)] }))
   const count = new Map<string, number>()
   for (const { path } of mine) count.set(path.at(-1)!, (count.get(path.at(-1)!) ?? 0) + 1)
-  const found = new Map<string, JellyfinEntry>()
+  const found = new Map<string, E>()
   for (const { id, path } of mine) {
     const same = byName.get(path.at(-1)!)
     if (!same) continue
-    let best = 0, choice: JellyfinEntry | undefined, tied = false
+    let best = 0, choice: E | undefined, tied = false
     for (const entry of same) {
       let run = 1
       while (run < path.length && run < entry.path.length && path.at(-1 - run) === entry.path.at(-1 - run)) run++

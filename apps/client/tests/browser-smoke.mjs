@@ -2,6 +2,7 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
+import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -23,6 +24,8 @@ import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
 import { once } from 'node:events'
 import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
+import { PlexSync } from '../../../packages/media-catalog/plex-sync.ts'
+import { plexStandIn, TOKENS as PLEX_TOKENS } from './plex-stand-in.mjs'
 import { guestMediaHost } from '../guest-media-host.mjs'
 import { verifyArcade } from './arcade-preview.mjs'
 import { audiobookshelf } from './audiobookshelf-stand-in.mjs'
@@ -245,6 +248,10 @@ try {
       classification: 'reviewed-general', kinds: ['audio'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
+  // A pretend Plex that only the headset's person linked.
+  const housePlex = plexStandIn({ films: [{ key: 11, title: 'motion', file: '/data/video/motion.webm', watch: 'a'.repeat(24), genres: ['Comedy'], duration: 20 }],
+    collections: [{ key: 30, title: 'Good Robots', members: [11] }], wishes: [{ watch: 'b'.repeat(24), title: 'Not Out Yet', year: 2027 }], picture: await readFile(join(photoRoot, 'red.png')) })
+  const plex = new PlexSync(media, { ...housePlex.source, accounts: [{ user: 2, ...PLEX_TOKENS }] }, { fetch: housePlex.request })
   // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
   // decodes) and an input stand-in that records what would reach the PC.
   const desktopInput = []
@@ -258,7 +265,7 @@ try {
   const photoPreviews = await PhotoPreviewCache.create(scratch, localPhotoConverter(execFileSync('which', ['ffmpeg']).toString().trim()))
   const startRoomService = async (port = 0) => {
     roomService = createRoomService({ root: roomRoot, origins: [origin], desktop: desktopHost(), desktopOrigins: [origin],
-      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, photoPreviews, cubeWorldRoomIds: [ROOM],
+      identity, tls: { key, cert }, heartbeatMs: 1000, avatarRefreshMs: 1000, media, plex, photoPreviews, cubeWorldRoomIds: [ROOM],
       videoStreamer: localStreamConverter(execFileSync('which', ['ffmpeg']).toString().trim()) })
     return await roomService.listen(port)
   }
@@ -408,6 +415,8 @@ try {
   await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
+  // A room's Blender-built set is fetched when someone comes near it: here none can be, and its plain room stands instead.
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort())
   await watchRoomStatus(page, 'desktop')
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -513,7 +522,7 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
-  // The Media Room's, Cube World's and the Band Stage's doorways stand open, so the hall has three membranes fewer than it has rooms.
+  // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
   assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
@@ -525,6 +534,29 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+  const shots = process.env.HOLODECK_SCREENSHOT_DIR
+  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
+  assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  await canvas.focus()
+  await page.keyboard.down('Space')
+  try {
+    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
+  } finally { await page.keyboard.up('Space') }
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
+  await canvas.click({ position: { x: 400, y: 200 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
+  await page.keyboard.press('r')
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
+  await page.keyboard.press('p')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
@@ -533,9 +565,12 @@ try {
   // Short taps up to each corner, one frame to begin with, so a slow runner's long frames cannot carry the walk
   // past it; where one frame hardly moves, the taps lengthen until they do.
   const frames = count => page.evaluate(count => new Promise(resolve => { const tick = () => count-- ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+  const settle = async axis => { for (let last = NaN, now; last !== (now = await canvas.getAttribute('data-camera-' + axis));) { last = now; await frames(3) } }
   const walkTo = async (axis, target, more, less) => {
     const at = async () => Number(await canvas.getAttribute('data-camera-' + axis))
     let hold = 1
+    // Whoever has just let a key go is still gliding: stand still before judging where that is.
+    await settle(axis)
     for (let tap = 0; tap < 40; tap++) {
       const from = await at()
       if (Math.abs(from - target) < 0.5) return
@@ -543,13 +578,14 @@ try {
       await page.keyboard.down(key)
       await frames(hold)
       await page.keyboard.up(key)
-      for (let last = NaN; last !== await at();) { last = await at(); await frames(3) }
+      await settle(axis)
       const moved = Math.abs(await at() - from)
       hold = moved < 0.2 ? Math.min(12, hold * 2) : moved > 0.6 ? 1 : hold
     }
     assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
   }
   await canvas.focus()
+  await rideTheCouchFlat(page)
   // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
   // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
   await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
@@ -564,6 +600,31 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await frames(3)
   assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
+  // Slime City (t-052), west of the hall: its curtain opens for whoever comes near. None of the room's
+  // files can be fetched here, so the plain room stands, with the game's table in it.
+  assert.equal(JSON.parse(await canvas.getAttribute('data-slime-city')).open, 0)
+  await page.locator('#reset').click()
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
+  await canvas.focus()
+  // Clear of the planter beside the start, then of the dressing mirror. The long stretches are walked without letting go.
+  const stride = async (axis, sign, until, key) => {
+    await canvas.focus()
+    // A key that goes down while focus is still moving is let go again by the page.
+    await frames(3)
+    await page.keyboard.down(key)
+    try { await page.waitForFunction(([axis, sign, until]) => Number(document.querySelector('#world').getAttribute('data-camera-' + axis)) * sign > until * sign, [axis, sign, until], { timeout: 15000 }) } finally { await page.keyboard.up(key) }
+  }
+  await stride('z', 1, HUB_SPAWN.position[2] + 1.6, 'w')
+  await stride('x', -1, HUB.center[0] - 3.6, 'a')
+  await walkTo('x', HUB.center[0] - 4.4, 'd', 'a')
+  await stride('z', 1, HUB.center[2] - 1.4, 'w')
+  await walkTo('z', HUB.center[2], 'w', 's')
+  await page.keyboard.down('a')
+  try {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'slime-city', undefined, { timeout: 15000 })
+  } finally { await page.keyboard.up('a') }
+  await page.waitForFunction(() => { const room = JSON.parse(document.querySelector('#world').dataset.slimeCity); return room.set === 'plain' && room.inside && room.open === 1 }, undefined, { timeout: 15000 })
+  console.log('PASS Slime City opens from the hall and stands without its files')
   await page.locator('#gallery-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
@@ -1151,10 +1212,9 @@ try {
 
   // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
   // one-click play onto the in-room screen, slideshow and Recent.
-  const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Plex|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
   assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Audiobooks', 'Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
@@ -1175,6 +1235,42 @@ try {
   await xrPage.getByRole('button', { name: 'Remove motion from favorites', exact: true }).click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   console.log('PASS signed-in Favorites adds, filters, opens All, removes and refreshes account favorites')
+  // Plex: onto the Watchlist from a tile, off it from the shelf, a genre and a
+  // collection that hold the film, and a film seen to the end counted once.
+  await xrPage.getByRole('button', { name: 'Add motion to your Plex Watchlist', exact: true }).click()
+  await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).waitFor()
+  assert.deepEqual(housePlex.state.wishes.map(row => row.title), ['motion', 'Not Out Yet'])
+  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names).catch(async error => {
+    // Say what was there instead: a timeout alone tells the next reader nothing.
+    console.error('Waiting for the tiles ' + names + ', the browser shows ' + await xrPage.locator('#media-browser-grid').innerText() + '; its Watchlist holds ' + JSON.stringify(housePlex.state.wishes.map(row => row.title)) + '; last asked ' + JSON.stringify(housePlex.state.calls.slice(-12)))
+    throw error
+  })
+  await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
+  await gridTitles('Watchlist|Collections|Genres')
+  if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-plex.png') })
+  await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: 'Watchlist' }).click()
+  await gridTitles('motion|Not Out Yet')
+  await xrPage.waitForFunction(() => { const img = [...document.querySelectorAll('#media-browser-grid .media-tile__thumb')].at(-1); return img?.complete && img.naturalWidth > 0 })
+  await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).click()
+  await gridTitles('Not Out Yet')
+  for (const [shelf, group] of [['Genres', 'Comedy'], ['Collections', 'Good Robots']]) {
+    await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: shelf }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--folder', { hasText: group }).click()
+    await xrPage.locator('#media-browser-grid .media-tile--video', { hasText: 'motion' }).waitFor()
+  }
+  await xrPage.locator('#media-browser-grid .media-tile--video').first().click()
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.3)
+  await xrPage.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .5 })
+  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('#media-browser-grid .media-tile--video .media-tile__watched').waitFor()
+  assert.equal(housePlex.state.views.get('11'), 1)
+  assert.equal(housePlex.state.reports.at(-1).state, 'stopped')
+  await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
+  console.log('PASS Plex Watchlist, genres, collections and a watched mark from one viewer\'s own account')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-films.png') })
   await xrPage.locator('.media-tile--video').first().click()
   await xrPage.waitForFunction(() => document.querySelector('#media-browser')?.hidden === true &&
@@ -2206,6 +2302,8 @@ try {
       await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
+    // Last, because sitting down turns the emulator's tracking space to face the TV.
+    if (cycle === 1) await rideTheCouchInXR(xrPage)
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

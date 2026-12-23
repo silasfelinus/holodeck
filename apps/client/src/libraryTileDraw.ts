@@ -79,6 +79,13 @@ export function drawTile(ctx: Ctx, row: SurfaceRow | undefined, picture: ImageBi
     ctx.fillText(fitText(ctx, row.label, inner), rect.x + text * .6, rect.y + rect.height - text * (large && row.detail ? 1.75 : .7))
     if (large && row.detail) { ctx.fillStyle = '#ffffffc8'; ctx.font = '500 ' + text * .8 + 'px ' + FACE; ctx.fillText(fitText(ctx, row.detail, inner), rect.x + text * .6, rect.y + rect.height - text * .65) }
   }
+  if (row.watched) {
+    // Seen to the end: a tick above the name.
+    const r = text * .75, x = rect.x + rect.width - r - text * .5, y = rect.y + rect.height - text * 3.2 - r
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = '#0c1b2ae0'; ctx.fill()
+    ctx.beginPath(); ctx.moveTo(x - r * .45, y + r * .02); ctx.lineTo(x - r * .1, y + r * .38); ctx.lineTo(x + r * .48, y - r * .34)
+    ctx.lineWidth = text * .18; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = '#65e6cf'; ctx.stroke()
+  }
   if (row.resume && row.progress) {
     ctx.fillStyle = '#00000090'; ctx.fillRect(rect.x, rect.y + rect.height - text * .35, rect.width, text * .35)
     ctx.fillStyle = '#65e6cf'; ctx.fillRect(rect.x, rect.y + rect.height - text * .35, rect.width * row.progress, text * .35)
@@ -91,6 +98,14 @@ export function drawTile(ctx: Ctx, row: SurfaceRow | undefined, picture: ImageBi
   }
   ctx.restore()
   if (look.lit) { roundBox(ctx, { x: rect.x + 2, y: rect.y + 2, width: rect.width - 4, height: rect.height - 4 }, look.radius); ctx.lineWidth = text * .25; ctx.strokeStyle = '#ffd98a'; ctx.stroke() }
+}
+
+/** A bookmark ribbon, filled when the title is on the Plex Watchlist. */
+export function drawRibbon(ctx: Ctx, x: number, y: number, tall: number, filled: boolean, colour: string) {
+  const w = tall * .32, h = tall / 2
+  ctx.beginPath(); ctx.moveTo(x - w, y - h); ctx.lineTo(x + w, y - h); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h * .45); ctx.lineTo(x - w, y + h); ctx.closePath()
+  ctx.lineWidth = tall * .12; ctx.lineJoin = 'round'; ctx.strokeStyle = ctx.fillStyle = colour; ctx.stroke()
+  if (filled) ctx.fill()
 }
 
 /** A line of an album: its number, small cover, name and length. */

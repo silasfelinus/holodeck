@@ -19,29 +19,34 @@ const PAINT_MS = 3
 const LEVELS = 5
 
 export type Paint = (context: CanvasRenderingContext2D, width: number, height: number) => void
-type Slot = { sheet: Sheet; layer: number; next: number; mix: number; pose?: SurfacePose; shown: boolean }
+type Slot = { sheet: Sheet; layer: number; next: number; mix: number; pose?: SurfacePose; shown: boolean; mirrored: boolean }
 type Sheet = {
   width: number; height: number; levels: number; layers: number; free: number[]
   /** Where a picture lands first: the browser hands a canvas straight to a flat texture, but reads it back for an array. */
   desk?: WebGLTexture
   texture: RawTexture2DArray; mesh: Mesh; material: ShaderMaterial; canvas: HTMLCanvasElement; context: CanvasRenderingContext2D
-  slots: Slot[]; drawn: Slot[]; values: Float32Array; moved: boolean; faded: boolean
+  slots: Slot[]
+  /** What is drawn: the screens themselves, then those the floor shows. */
+  drawn: Slot[]; upright: number; values: Float32Array; moved: boolean; faded: boolean
 }
 
 const VERTEX = `precision highp float;
-attribute vec3 position; attribute vec2 uv; attribute vec3 sheet;
+attribute vec3 position; attribute vec2 uv; attribute vec4 sheet;
 #include<instancesDeclaration>
 uniform mat4 viewProjection;
-varying vec2 vUV; varying vec3 vSheet;
+varying vec2 vUV; varying vec4 vSheet; varying float vHeight;
 void main() {
 #include<instancesVertex>
-  gl_Position = viewProjection * finalWorld * vec4(position, 1.0);
-  vUV = uv; vSheet = sheet;
+  vec4 at = finalWorld * vec4(position, 1.0);
+  gl_Position = viewProjection * at;
+  vUV = uv; vSheet = sheet; vHeight = at.y;
 }`
 const FRAGMENT = `precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray pictures;
-varying vec2 vUV; varying vec3 vSheet;
+varying vec2 vUV; varying vec4 vSheet; varying float vHeight;
 void main() {
+  // The floor's picture of a screen: soft, from the smaller copies, and fainter the deeper it lies.
+  if (vSheet.w > 0.0) { gl_FragColor = vec4(textureLod(pictures, vec3(vUV, floor(vSheet.y + 0.5)), 3.2).rgb * vSheet.w * exp(vHeight * 0.2), 1.0); return; }
   vec3 now = texture(pictures, vec3(vUV, floor(vSheet.x + 0.5))).rgb;
   if (vSheet.z > 0.0) now = mix(now, texture(pictures, vec3(vUV, floor(vSheet.y + 0.5))).rgb, vSheet.z);
   gl_FragColor = vec4(now, 1.0);
@@ -55,6 +60,8 @@ export class ScreenSheets {
   #queue = new Map<string, { paint: Paint; fade: boolean }>()
   #from?: WebGLFramebuffer
   #restored: Observer<ThinEngine> | null
+  /** The screens stand on a floor that shows them: each is drawn a second time below it, in the same draw call. */
+  #mirror = 0
   /** The browser took the graphics memory back and gave it again: every picture has to be painted anew. */
   onLost: () => void = () => {}
 
@@ -78,7 +85,7 @@ export class ScreenSheets {
     for (const [key, ids] of sizes) for (let from = 0; from < ids.length; from += most - SPARE) {
       const [width, height] = key.split('x').map(Number) as [number, number], here = ids.slice(from, from + most - SPARE)
       const sheet = this.#sheet(width, height, here.length)
-      here.forEach((id, layer) => { const slot: Slot = { sheet, layer, next: layer, mix: 0, shown: false }; sheet.slots.push(slot); this.#slots.set(id, slot) })
+      here.forEach((id, layer) => { const slot: Slot = { sheet, layer, next: layer, mix: 0, shown: false, mirrored: false }; sheet.slots.push(slot); this.#slots.set(id, slot) })
     }
   }
   get #engine() { return this.#scene.getEngine() as Engine }
@@ -98,7 +105,7 @@ export class ScreenSheets {
     canvas.width = width; canvas.height = height
     const sheet: Sheet = {
       width, height, layers, levels: Math.min(LEVELS, Math.floor(Math.log2(Math.max(width, height)))), free: Array.from({ length: spare }, (_, i) => count + i),
-      texture, mesh, material, canvas, context: canvas.getContext('2d', { alpha: false })!, slots: [], drawn: [], values: new Float32Array(0), moved: true, faded: false,
+      texture, mesh, material, canvas, context: canvas.getContext('2d', { alpha: false })!, slots: [], drawn: [], upright: 0, values: new Float32Array(0), moved: true, faded: false,
     }
     this.#store(sheet)
     this.#sheets.push(sheet)
@@ -137,11 +144,14 @@ export class ScreenSheets {
     gl.bindTexture(gl.TEXTURE_2D, null)
   }
 
-  /** Where a screen hangs, and whether its picture is to be seen. */
-  place(id: string, pose: SurfacePose, shown: boolean) {
+  /** How strongly the floor shows the screens; 0 not at all. */
+  set mirror(strength: number) { if (strength === this.#mirror) return; this.#mirror = strength; for (const s of this.#sheets) s.moved = true }
+  get mirror() { return this.#mirror }
+  /** Where a screen hangs, whether its picture is to be seen, and whether the floor may show it: also while a video stands in for its still. */
+  place(id: string, pose: SurfacePose, shown: boolean, mirrored = shown) {
     const slot = this.#slots.get(id)
-    if (!slot || (slot.pose === pose && slot.shown === shown)) return
-    slot.pose = pose; slot.shown = shown
+    if (!slot || (slot.pose === pose && slot.shown === shown && slot.mirrored === mirrored)) return
+    slot.pose = pose; slot.shown = shown; slot.mirrored = mirrored
     slot.sheet.moved = true
   }
   /** Paint a screen's picture soon: at once over what is there, or faded in. The last one asked for wins. */
@@ -172,10 +182,12 @@ export class ScreenSheets {
       sheet.faded = false
     }
   }
-  #values(sheet: Sheet) { sheet.drawn.forEach((slot, i) => { sheet.values[i * 3] = slot.layer; sheet.values[i * 3 + 1] = slot.next; sheet.values[i * 3 + 2] = slot.mix }) }
+  #values(sheet: Sheet) { sheet.drawn.forEach((slot, i) => { sheet.values[i * 4] = slot.layer; sheet.values[i * 4 + 1] = slot.next; sheet.values[i * 4 + 2] = slot.mix; sheet.values[i * 4 + 3] = i < sheet.upright ? 0 : this.#mirror }) }
   #arrange(sheet: Sheet) {
     sheet.moved = false
-    sheet.drawn = sheet.slots.filter(s => s.shown && s.pose)
+    const upright = sheet.slots.filter(s => s.shown && s.pose)
+    sheet.upright = upright.length
+    sheet.drawn = this.#mirror > 0 ? [...upright, ...sheet.slots.filter(s => s.mirrored && s.pose)] : upright
     const n = sheet.drawn.length
     sheet.mesh.setEnabled(n > 0)
     if (!n) return
@@ -185,11 +197,13 @@ export class ScreenSheets {
       Quaternion.RotationYawPitchRollToRef(pose!.yaw, -pose!.pitch, 0, turn)
       Matrix.ComposeToRef(size, turn, at, matrix)
       matrix.copyToArray(matrices, i * 16)
+      // Upside down below the floor, which lies at height 0.
+      if (i >= sheet.upright) for (const k of [1, 5, 9, 13]) matrices[i * 16 + k] = -matrices[i * 16 + k]!
     })
-    sheet.values = new Float32Array(n * 3)
+    sheet.values = new Float32Array(n * 4)
     this.#values(sheet)
     sheet.mesh.thinInstanceSetBuffer('matrix', matrices, 16, true)
-    sheet.mesh.thinInstanceSetBuffer('sheet', sheet.values, 3, false)
+    sheet.mesh.thinInstanceSetBuffer('sheet', sheet.values, 4, false)
   }
 
   /** Paint a picture on the desk, make its smaller copies there, and copy them all into one layer. */

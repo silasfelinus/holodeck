@@ -4,7 +4,7 @@
 // part; notes fall onto the pads and keys themselves. The same points, timing
 // windows and combos as every Kind Band game. It works the same whether a hit
 // comes from a controller, a real pad or a real key. Pure and deterministic.
-import { STEPS_PER_BEAT, stepTime } from './clock.ts'
+import { STEPS_PER_BEAT, stepSeconds, stepTime } from './clock.ts'
 import type { Transport } from './clock.ts'
 import { DRUM_VOICES } from './kits.ts'
 import type { DrumVoice } from './kits.ts'
@@ -12,7 +12,7 @@ import type { DrumPart } from './rig.ts'
 import type { DrumsPart, Song, UkePart } from './song.ts'
 import { UKE_PATTERNS } from './auto.ts'
 import { chordIn, isChord } from './listen.ts'
-import { NOTE_NAMES, chordAtBar, pentatonic, pitchClass } from './theory.ts'
+import { NOTE_NAMES, chordAtBar, pentatonic, pitchClass, progression } from './theory.ts'
 import { makeChart } from './trainer.ts'
 import type { TrainerLevel } from './trainer.ts'
 import { WINDOWS, accuracyOf, applyJudgement, emptyTally, judgementFor } from '../hero/scoring.ts'
@@ -82,14 +82,16 @@ export function ukeChart(song: Pick<Song, 'key' | 'progression' | 'transport'>, 
   const stepsInBar = song.transport.beatsPerBar * STEPS_PER_BEAT, notes: RigNote[] = []
   // A plucked pattern is no strum: it plays the plain one.
   const pattern = UKE_PATTERNS[part.strum === 'pick' ? 'down' : part.strum]
-  for (let bar = 0; bar < RIG_BARS; bar++) {
+  // A whole number of times through the chords, so it can go round with the band.
+  const length = progression(song.progression).degrees.length, bars = Math.ceil(RIG_BARS / length) * length
+  for (let bar = 0; bar < bars; bar++) {
     const { name, notes: tones } = chordAtBar(song.key, song.progression, bar + from), chord = { name, notes: tones }
     for (let eighth = 0; eighth * 2 < stepsInBar; eighth++) {
       const slot = level === 'hard' ? pattern[eighth] : eighth % 2 ? '-' : level === 'medium' || eighth % 4 === 0 ? 'D' : '-'
       if (slot && slot !== '-') notes.push({ step: bar * stepsInBar + eighth * 2, target: 'strum', length: 2, hand: 'right', chord, up: slot === 'U' })
     }
   }
-  return { station: 'uke', level, bars: RIG_BARS, stepsInBar, notes }
+  return { station: 'uke', level, bars, stepsInBar, notes }
 }
 
 export type RigRun = Tally & {
@@ -97,21 +99,39 @@ export type RigRun = Tally & {
   /** Step 0 of the chart sounds at this audio time. */
   origin: number
   transport: Transport
-  judged: (Judgement | null)[]
+  /** 'free' is a note that was not asked for: it counts neither way. */
+  judged: (Judgement | 'free' | null)[]
   /** Everything before this note is judged. */
   from: number
-  last: { judgement: Judgement; target: RigTarget; at: number; /** The chord heard in place of the right one. */ heard?: string } | null
+  last: { judgement: Judgement; target: RigTarget; at: number; /** Seconds after the note, for a hit on one. */ late?: number; /** The chord heard in place of the right one. */ heard?: string } | null
 }
 export const startRigRun = (chart: RigChart, origin: number, transport: Transport): RigRun =>
   ({ chart, origin, transport, judged: chart.notes.map(() => null), from: 0, ...emptyTally(), last: null })
 export const rigNoteTime = (run: RigRun, note: RigNote) => stepTime(run.origin, note.step, run.transport)
 
-function judge(run: RigRun, index: number, judgement: Judgement, at: number, heard?: string): RigRun {
+function judge(run: RigRun, index: number, judgement: Judgement, at: number, late?: number, heard?: string): RigRun {
   const judged = run.judged.slice()
   judged[index] = judgement
   let from = run.from
   while (from < judged.length && judged[from]) from++
-  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at, ...(heard ? { heard } : {}) } }
+  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at, ...(late === undefined ? {} : { late }), ...(heard ? { heard } : {}) } }
+}
+function pass(run: RigRun, index: number): RigRun {
+  const judged = run.judged.slice()
+  judged[index] = 'free'
+  let from = run.from
+  while (from < judged.length && judged[from]) from++
+  return { ...run, judged, from }
+}
+/** What is waiting to be hit about now. */
+export const waiting = (run: RigRun, at: number, within = 0.22): RigTarget[] => {
+  const out: RigTarget[] = []
+  for (let i = run.from; i < run.chart.notes.length; i++) {
+    const note = run.chart.notes[i]!, off = rigNoteTime(run, note) - at
+    if (off > within) break
+    if (!run.judged[i] && off > -within) out.push(note.target)
+  }
+  return out
 }
 /** The waiting note a hit on `target` at `at` is nearest to, and how late it was. */
 function nearest(run: RigRun, target: RigTarget, at: number): { index: number; late: number } | undefined {
@@ -136,23 +156,35 @@ export function rigHit(run: RigRun, target: RigTarget, at: number, notes?: reado
   const found = nearest(run, target, at)
   if (found) {
     const chord = run.chart.notes[found.index]!.chord
-    if (!notes || !chord || isChord(notes, chord.notes)) return judge(run, found.index, judgementFor(found.late)!, at)
+    if (!notes || !chord || isChord(notes, chord.notes)) return judge(run, found.index, judgementFor(found.late)!, at, found.late)
     const other = chordIn(notes)
-    return judge(run, found.index, 'good', at, NOTE_NAMES[other.root] + (other.minor ? 'm' : ''))
+    return judge(run, found.index, 'good', at, found.late, NOTE_NAMES[other.root] + (other.minor ? 'm' : ''))
   }
   return run.chart.station !== 'keys' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
 }
-export function rigTick(run: RigRun, now: number): RigRun {
+/** Notes nobody played in time are missed, but for those `free` names: the kick, say, where only the hands are seen. */
+export function rigTick(run: RigRun, now: number, free: (note: RigNote) => boolean = () => false): RigRun {
   let next = run
   for (let i = run.from; i < run.chart.notes.length; i++) {
     if (now - rigNoteTime(run, run.chart.notes[i]!) <= WINDOWS.good) break
-    if (!next.judged[i]) next = judge(next, i, 'miss', now)
+    if (next.judged[i]) continue
+    if (free(run.chart.notes[i]!)) next = pass(next, i)
+    else next = judge(next, i, 'miss', now)
   }
   return next
 }
+/** The part twice over, for training: what comes round next is always in sight. */
+export const roundChart = (chart: RigChart): RigChart =>
+  ({ ...chart, bars: chart.bars * 2, notes: [...chart.notes, ...chart.notes.map(n => ({ ...n, step: n.step + chart.bars * chart.stepsInBar }))] })
+/** Once a round of a `roundChart` is over, the next one becomes the first. The same run while it is not. */
+export function nextRound(run: RigRun, now: number): RigRun {
+  const half = run.chart.notes.length / 2, seconds = run.chart.bars / 2 * run.chart.stepsInBar * stepSeconds(run.transport)
+  if (run.from < half || now < run.origin + seconds + 0.2) return run
+  return { ...run, origin: run.origin + seconds, judged: [...run.judged.slice(half), ...new Array<null>(half).fill(null)], from: run.from - half }
+}
 export const rigFinished = (run: RigRun) => run.from >= run.chart.notes.length
 export function rigResult(run: RigRun): { accuracy: number; stars: 0 | 1 | 2 | 3 } {
-  const accuracy = accuracyOf(run, run.chart.notes.length)
+  const accuracy = accuracyOf(run, run.chart.notes.length - run.judged.filter(j => j === 'free').length)
   return { accuracy, stars: accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0 }
 }
 

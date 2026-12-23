@@ -46,7 +46,7 @@ export class SharedMediaPanel {
   private trackIndex = 0
   private lastProgress = 0
   private audioEndListener?: () => boolean
-  private progressListener?: (library: string, item: string, seconds: number, duration: number) => void
+  private progressListener?: (library: string, item: string, seconds: number, duration: number, state: 'playing' | 'paused' | 'stopped') => void
   // An open comic: its pages are the slides, turned by hand and never wrapping round.
   private slideComic = false
   private pageListener?: (page: number, count: number) => void
@@ -292,6 +292,7 @@ export class SharedMediaPanel {
       if (this.isHost() && this.state?.playing) this.control('pause')
       if (this.privateAudio && this.audioEndListener?.()) return
       if (this.privateAudio && this.trackIndex < this.trackItems.length - 1) { void this.stepTrack(1); return }
+      if (this.privateKind === 'video' && !this.privateAudio) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaDuration(), this.mediaDuration(), 'stopped')
       this.message('End of media')
     })
     this.backToRoom.addEventListener('click', () => {
@@ -321,11 +322,11 @@ export class SharedMediaPanel {
       const now = performance.now()
       if (this.progressListener && now - this.lastProgress > 5000) {
         this.lastProgress = now
-        this.progressListener(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
+        this.progressListener(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration(), this.video.paused ? 'paused' : 'playing')
       }
     })
     this.video.addEventListener('pause', () => {
-      if (this.privateKind === 'video') this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
+      if (this.privateKind === 'video') this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration(), 'paused')
     })
     this.video.addEventListener('loadedmetadata', () => {
       if (this.privateKind === 'video' && !this.converted && this.resumeAt > 0 && Number.isFinite(this.video.duration) && this.resumeAt < this.video.duration - 5)
@@ -550,7 +551,7 @@ export class SharedMediaPanel {
     this.epoch++
     window.clearTimeout(this.renew)
     window.clearTimeout(this.slideTimer)
-    if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration())
+    if (this.privateKind === 'video' && this.mediaTime() > 0) this.progressListener?.(this.privateLibrary, this.privateItem, this.mediaTime(), this.mediaDuration(), 'stopped')
     this.converted = undefined; this.streamOffset = 0; this.convertTried = false
     this.privateAudio = false; this.trackItems = []; this.trackIndex = 0
     if (this.slideComic) {
@@ -876,7 +877,7 @@ export class SharedMediaPanel {
   }
   closePrivate() { if (this.privateKind) { const invite = this.invitation; this.clearMedia(); this.invitation = invite; this.controls() } }
   /** Private playback position reports for resume, at most every few seconds. */
-  onPrivateProgress(listener: (library: string, item: string, seconds: number, duration: number) => void) { this.progressListener = listener }
+  onPrivateProgress(listener: NonNullable<SharedMediaPanel['progressListener']>) { this.progressListener = listener }
   /** The page of a comic just turned to, counted from 0. */
   onPrivatePage(listener: (page: number, count: number) => void) { this.pageListener = listener }
   onPrivateAudioEnd(listener: () => boolean) { this.audioEndListener = listener }

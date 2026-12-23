@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HUB, HUB_BUDGET, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
 import {
-  BAND_STAGE, BAND_WING, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
+  BAND_STAGE, BAND_WING, SLIME_BOUNDS, SLIME_STAGE, slimeCityPoint, CUBE_STAGE, CUBE_WING, HUB_THRONE_SPOT, bandStagePoint, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, MEDIA_WING, cubeStagePoint, spaceLayout, spaceZone,
 } from '../apps/client/src/spaceLayout.ts'
 import type { WingBounds } from '../apps/client/src/spaceLayout.ts'
 import { cinemaScreenPose } from '../apps/client/src/cinemaLayout.ts'
@@ -140,6 +140,23 @@ for (const [name, bounds, side, spot] of [
     }
   })
 }
+
+test('Slime City opens west of the hall, clear of the other wings, and brings its own walls', () => {
+  assert.equal(HUB_SIDES['slime-city'], 6)
+  assert.ok(HUB_WALK_IN.has('slime-city'))
+  assert.ok(Math.abs(SLIME_BOUNDS.maxX - (HUB.center[0] - OUTER)) < 0.001, 'west')
+  assert.ok(SLIME_BOUNDS.maxZ < MEDIA_WING.minZ && SLIME_BOUNDS.minZ > BAND_WING.maxZ)
+  // Room-local: walking in faces west; the walker's right is north.
+  const entry = slimeCityPoint([0, 0, 0]), ahead = slimeCityPoint([0, 1, 5]), right = slimeCityPoint([1, 0, 0])
+  assert.deepEqual(entry, SLIME_STAGE.origin)
+  assert.ok(ahead[0] < entry[0] - 4.99 && right[2] > entry[2] + 0.99)
+  assert.equal(spaceZone(slimeCityPoint([0, 1.65, 2])), 'slime-city')
+  assert.equal(spaceZone(slimeCityPoint([0, 1.65, -0.2])), 'hub', 'standing in its doorway')
+  // Its floor is there for feet and teleports, and is never drawn.
+  const floor = space.floors.find(f => f.name === 'walkable-floor-slime-city')!
+  assert.ok(floor.hidden && Math.abs(floor.center[0] + floor.depth / 2 + HUB.apothem) < 0.01)
+  for (let r = HUB.daisRadius + 0.5; r <= OUTER; r += 0.1) assert.equal(solid.find(p => blocks(p, HUB.center[0] - r, HUB.center[2])), undefined, 'blocked at ' + r.toFixed(2))
+})
 
 test('zones: each room\'s rules start past its doorway', () => {
   assert.equal(spaceZone([0, 1.65, MEDIA_WING.minZ - 0.2]), 'hub', 'standing in the Media Room doorway')

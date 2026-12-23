@@ -22,7 +22,8 @@ type Cell = { element: HTMLElement; row?: SurfaceRow; index: number }
 
 const same = (a: SurfaceRow | undefined, b: SurfaceRow | undefined) => a === b || (!!a && !!b && a.key === b.key && a.label === b.label &&
   a.detail === b.detail && a.art?.key === b.art?.key && a.picture === b.picture && a.progress === b.progress && !!a.read === !!b.read && !!a.favorite === !!b.favorite &&
-  a.favorite?.saved === b.favorite?.saved && a.favorite?.busy === b.favorite?.busy)
+  a.favorite?.saved === b.favorite?.saved && a.favorite?.busy === b.favorite?.busy && a.resume === b.resume && a.watched === b.watched &&
+  a.listed?.saved === b.listed?.saved && a.listed?.busy === b.listed?.busy)
 
 export class LibraryPage {
   #cells = new Map<number, Cell>()
@@ -32,6 +33,8 @@ export class LibraryPage {
   #letters = node('nav', 'media-gallery__letters')
   #scene = node('div', 'media-gallery__scene')
   #pending = 0
+  /** A tile under a finger or button is not swapped for its newer self until the press is over, or the press would be lost. */
+  #pressed = false
   #scrolls = new Map<string, number>()
 
   readonly #scroller: HTMLElement
@@ -43,6 +46,12 @@ export class LibraryPage {
       if (this.#source) this.#scrolls.set(this.#source.key, scroller.scrollTop)
       this.#soon()
     }, { passive: true })
+    scroller.addEventListener('pointerdown', () => { this.#pressed = true })
+    for (const over of ['pointerup', 'pointercancel']) window.addEventListener(over, () => {
+      if (this.#pressed) setTimeout(() => { this.#pressed = false; this.#soon() })
+    }, true)
+    // The press has landed: whatever it changes is drawn at once.
+    window.addEventListener('click', () => { this.#pressed = false }, true)
     if ('ResizeObserver' in window) new ResizeObserver(() => { this.#grid = undefined; this.#soon() }).observe(scroller)
   }
 
@@ -106,13 +115,13 @@ export class LibraryPage {
       const row = source.at(index)
       let cell = this.#cells.get(index)
       // A replaced row (its cover or progress changed) is drawn again in place.
-      if (!cell || !same(cell.row, row)) {
+      if (!cell || (!this.#pressed && !same(cell.row, row))) {
         const element = row ? source.layout === 'tracks' ? this.#track(row, index) : this.#tile(row, source.layout) : this.#placeholder(source.layout)
         if (cell) {
           const focused = cell.element.contains(document.activeElement)
-          const favoriting = document.activeElement?.classList.contains('media-favorite')
+          const corner = document.activeElement?.classList.contains('media-listed') ? '.media-listed' : document.activeElement?.classList.contains('media-favorite') ? '.media-favorite:not(.media-listed)' : ''
           cell.element.replaceWith(element)
-          if (focused) (favoriting ? element.querySelector<HTMLButtonElement>('.media-favorite') :
+          if (focused) (corner ? element.querySelector<HTMLButtonElement>(corner) :
             element.matches('button') ? element : element.querySelector('button'))?.focus({ preventScroll: true })
         } else {
           // Keep reading order the same as the order on screen.
@@ -168,13 +177,14 @@ export class LibraryPage {
       art.append(bar)
     }
     if (row.read) art.append(node('span', 'media-tile__read', '✓ Read'))
+    if (row.watched) { const tick = node('span', 'media-tile__watched', '✓'); tick.setAttribute('aria-label', 'Watched'); art.append(tick) }
     const words = node('span', 'media-tile__words')
     words.append(node('span', 'media-tile__title', row.label))
     if (row.detail) words.append(node('span', 'media-tile__detail', row.detail))
     tile.append(art, words)
     tile.title = row.kind === 'model' ? 'Show ' + row.label + ' in the room' : row.kind === 'video' || row.kind === 'book' ? (row.resume ? 'Resume ' : 'Play ') + row.label : row.label
     tile.addEventListener('click', () => row.open())
-    if (row.favorite) return this.#favoriteCell(row, tile)
+    if (row.favorite || row.listed) return this.#favoriteCell(row, tile)
     if (!row.remove) return tile
     const cell = node('div', 'media-recent')
     const remove = node('button', 'media-recent__remove', '×')
@@ -199,8 +209,11 @@ export class LibraryPage {
   }
 
   #favoriteCell(row: SurfaceRow, open: HTMLButtonElement, track = false) {
-    const favorite = row.favorite!
+    const { favorite, listed } = row
     const cell = node('div', 'media-recent' + (track ? ' media-favorite-track' : ''))
+    cell.append(open)
+    if (listed) cell.append(this.#listedButton(row.label, listed))
+    if (!favorite) return cell
     const button = node('button', 'media-favorite', favorite.saved ? '★' : '☆')
     button.type = 'button'
     button.setAttribute('aria-pressed', String(favorite.saved))
@@ -209,8 +222,22 @@ export class LibraryPage {
     button.title = label
     button.setAttribute('aria-label', label)
     button.addEventListener('click', () => { if (!favorite.busy) favorite.toggle() })
-    cell.append(open, button)
+    cell.append(button)
     return cell
+  }
+
+  /** The bookmark in the other corner: on or off the viewer's Plex Watchlist. */
+  #listedButton(title: string, listed: NonNullable<SurfaceRow['listed']>) {
+    const button = node('button', 'media-favorite media-listed')
+    button.type = 'button'
+    button.innerHTML = '<svg viewBox="0 0 16 20" width="14" height="18" aria-hidden="true"><path d="M2 1.5h12v17l-6-5-6 5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="' + (listed.saved ? 'currentColor' : 'none') + '"/></svg>'
+    const label = listed.saved ? 'Remove ' + title + ' from your Plex Watchlist' : 'Add ' + title + ' to your Plex Watchlist'
+    button.title = label
+    button.setAttribute('aria-label', label)
+    button.setAttribute('aria-pressed', String(listed.saved))
+    button.setAttribute('aria-disabled', String(listed.busy))
+    button.addEventListener('click', () => { if (!listed.busy) listed.toggle() })
+    return button
   }
 
   #drawLetters(source: TileSource) {

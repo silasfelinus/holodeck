@@ -53,11 +53,14 @@ teleports you between rooms, and nothing closes the page or the VR session.
   seed orb, a halo ring with one orbiting marker per room, and a KIND ROBOTS title
   facing the spawn. Static parts merge into one mesh per material; the layout and
   its Quest 2 budget are unit tested in `test/launch-hub.test.ts`.
-- **Doorways:** seven of the eight walls hold a doorway with a lit frame, a sign
-  and a coloured guide line on the floor from the core. The wall behind the spawn
-  stays plain. Destinations, clockwise from straight ahead:
-  Media Room, Arcade Hall, Cube World, Space Couch, (spawn wall), Tarot Room,
-  Hub Styles, Kind Robots World. The last five are not built; their signs say so.
+- **Doorways:** all eight walls hold a doorway with a lit frame, a sign
+  and a coloured guide line on the floor from the core. Destinations, clockwise
+  from straight ahead: Media Room, Arcade Hall, Cube World, Space Couch, Band
+  Stage (behind the spawn), Tarot Room, Slime City, Kind Robots World. Signs say
+  which are not built.
+- **Slime City** (owner direction 2026-12-23) stands west of the hall, behind a
+  curtain of slime (`docs/slime-city-room.md`). It took the wall of the unbuilt
+  Hub Styles, whose flat preview is still at `?preview=nexus`.
 - **The Infinite Gallery's gate** (owner direction 2026-12-21) stands free in the
   hall between the Media Room and Kind Robots World routes, in place of one
   planter, because all eight walls are taken. It opens like any doorway, moves
@@ -65,7 +68,12 @@ teleports you between rooms, and nothing closes the page or the VR session.
   (`HUB_GATE`, `hubGateReturn`). Its frame uses the hall's glow and its sign and
   picture are one texture, so the hall stays at its 40 draw-call budget. The
   dressing mirror stands 0.4 m further left so it does not hide the gate from
-  the spawn. A new destination needs its way in here, inside the hall.
+  the spawn. A new destination needs its way in here, inside the hall. Another
+  gate needs only its id in `HUB_GATES` and a half side in `HUB_SIDES`. The halo
+  ring's markers are one mesh, which leaves the hall under its draw-call budget.
+- **The Superfamous gate** (owner direction 2026-12-22) is its twin on the other
+  side of the Media Room's doorway, between it and the Arcade Hall. It leads to
+  the city in `superfamous-city.md`; the arch at the city's cafe leads back.
 - **Opening a doorway:** walk into it, point a controller at it and pull the
   trigger, or click it on desktop from within 6 m (a click to focus the canvas
   from across the hall does nothing).
@@ -73,10 +81,12 @@ teleports you between rooms, and nothing closes the page or the VR session.
     on the flat page fires a cancelable `holodeck:enter-room` window event and,
     unhandled, opens the Join a room drawer.
   - Cube World has no membrane either: walk into its studio.
-  - Arcade Hall, Space Couch, Tarot Room, Hub Styles and Kind Robots World are
-    not built: the doorway says so. On the flat page the status line also links
-    the existing flat authoring preview (`?preview=arcade`, `space-couch`,
-    `tarot`, `nexus`) in a new tab.
+  - Space Couch steps into its living room (`docs/space-couch.md`). The room
+    stands in a place of its own, 400 m north, because its ceiling opens onto a
+    sky; going through keeps heading and stride, like any doorway.
+  - Arcade Hall, Tarot Room and Kind Robots World are not built: the doorway
+    says so. On the flat page the status line also links the existing flat
+    authoring preview (`?preview=arcade`, `tarot`) in a new tab.
 - **A doorway never closes the page or ends the VR session** (owner direction
   2026-12-19). A room that is not here yet shows a notice in its doorway for a
   few seconds (`data-hub-notice` on the canvas) and the visitor stays in the hub.

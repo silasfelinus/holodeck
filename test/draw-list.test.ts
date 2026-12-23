@@ -17,9 +17,10 @@ function stage(meshes: Fake[]) {
   let frame = 0
   const camera = { globalPosition: { x: 0, y: 0, z: 0 } }
   const scene = { meshes, activeCamera: camera, getFrameId: () => frame, getActiveMeshCandidates: undefined as unknown as () => { data: Fake[]; length: number } }
-  new DrawList(scene as never).attach()
+  const list = new DrawList(scene as never)
+  list.attach()
   const names = () => { const l = scene.getActiveMeshCandidates(); assert.equal(l.data.length, l.length); return l.data.map(m => m.name) }
-  return { camera, scene, names, next: (n = 1) => { let last: string[] = []; while (n--) { frame++; last = names() } return last } }
+  return { camera, scene, list, names, next: (n = 1) => { let last: string[] = []; while (n--) { frame++; last = names() } return last } }
 }
 
 test('what is switched off, invisible or beyond every room is not looked at for each eye', () => {
@@ -64,4 +65,16 @@ test('switched-off objects are still made ready, a few a frame', () => {
   const rooms = Array.from({ length: 40 }, (_, i) => mesh('room' + i, 0, { enabled: false })), s = stage(rooms)
   s.next(10)
   assert.ok(rooms.every(m => m.asked === 1))
+})
+
+test('what a closed door hides is left out at once, and back at once when it opens', () => {
+  const s = stage([mesh('table', 0), mesh('hall', 12), mesh('friend', 13)])
+  assert.deepEqual(s.next(60), ['table', 'hall', 'friend'])
+  const behind = (one: { getBoundingInfo(): { boundingSphere: { centerWorld: { x: number } } } }) => one.getBoundingInfo().boundingSphere.centerWorld.x > 10
+  s.list.hide(behind as never)
+  assert.deepEqual(s.next(), ['table'])
+  s.list.hide(behind as never)
+  assert.deepEqual(s.next(60), ['table'])
+  s.list.hide(null)
+  assert.deepEqual(s.next(), ['table', 'hall', 'friend'])
 })

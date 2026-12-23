@@ -5,13 +5,15 @@ import { join } from 'node:path'
 import { localComicArchiver } from '../../packages/media-catalog/comics.ts'
 import { createRoomService } from './service.ts'
 import { kindRobotsAdapter } from '../../packages/kr-adapter/index.ts'
-import { loadMediaCatalog } from './media-config.ts'
+import { loadMediaCatalog, plexSetting } from './media-config.ts'
+import { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import { localAudioConverter } from './audio-fallback.ts'
 import { localStreamConverter } from './video-stream.ts'
 import { desktopQuality, ffmpegDesktopSource } from './desktop-stream.ts'
 import { fixedDesktopInput, windowsDesktopInput } from './desktop-input.ts'
 import { SteamShelf, windowsSteamHost } from './steam.ts'
 import { VaultShelf } from './vault.ts'
+import { findGameBrowser, gameBrowser } from './game-browser.ts'
 
 const { HOLODECK_ROOT, HOLODECK_ORIGINS, HOLODECK_TLS_KEY, HOLODECK_TLS_CERT } = process.env
 if (!HOLODECK_ROOT || !HOLODECK_ORIGINS) throw new Error('Configure private storage and trusted origins')
@@ -27,6 +29,9 @@ const media = await loadMediaCatalog({ configPath: process.env.HOLODECK_MEDIA_CO
   comicArchiver: archiver && existsSync(archiver) ? localComicArchiver(archiver) : undefined,
   keyPath: process.env.HOLODECK_MEDIA_ID_KEY_FILE, roomRoot: HOLODECK_ROOT,
   tlsEnabled: Boolean(tls), identity })
+// Plex, for the accounts that linked their own (tools/plex-setup.mjs).
+const plexSource = media ? await plexSetting(process.env.HOLODECK_MEDIA_CONFIG) : undefined
+const plex = media && plexSource ? new PlexSync(media, plexSource) : undefined
 // Viewers of an admin's first room: the accounts granted Movies or Photos.
 async function defaultRoomViewers(path: string | undefined): Promise<number[]> {
   if (!path) return []
@@ -68,6 +73,15 @@ function vaultShelf() {
   if (!/^([A-Za-z]:\\|\/)/.test(workspace)) throw new Error('HOLODECK_VAULT_WORKSPACE must be a full path')
   return new VaultShelf(workspace)
 }
+// Kind Robots games on Holodeck's tables and screens (t-045): on wherever
+// Chrome or Edge is installed. Nothing starts until someone sits down to play.
+// HOLODECK_GAMES=0 switches it off; HOLODECK_GAME_BROWSER names another browser.
+function gameHost() {
+  if (process.env.HOLODECK_GAMES === '0') return undefined
+  const binary = findGameBrowser()
+  if (!binary) { console.log('Kind Robots games: no Chrome or Edge found, so the game tables stay off'); return undefined }
+  return gameBrowser({ origin: process.env.HOLODECK_KR_ORIGIN || 'https://kindrobots.org', binary })
+}
 // Use a configured local executable or the host's existing FFmpeg, never a
 // remote conversion service. The catalog validates the private cache root.
 const photoPreviews = media?.photoCacheDirectory
@@ -82,7 +96,7 @@ const service = createRoomService({
   origins: HOLODECK_ORIGINS.split(',').map(x => x.trim()),
   // Kind Robots pages that may read private media here (Serendipity's Media tab).
   mediaOrigins: (process.env.HOLODECK_MEDIA_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
-  identity, tls, media, photoPreviews,
+  identity, tls, media, photoPreviews, plex,
   audioConverter: media && process.env.HOLODECK_AUDIO_FFMPEG ? localAudioConverter(process.env.HOLODECK_AUDIO_FFMPEG) : undefined,
   // Opt-in: an absolute FFmpeg path turns on full-length conversion for films
   // the headset cannot play directly (MKV, HEVC, AC3/DTS).
@@ -91,6 +105,7 @@ const service = createRoomService({
   desktop,
   steam: steamShelf(),
   vault: vaultShelf(),
+  games: gameHost(),
   desktopOrigins: (process.env.HOLODECK_DESKTOP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean),
   cubeWorldRoomIds: (process.env.HOLODECK_CUBE_WORLD_ROOMS ?? '').split(',').map(x => x.trim()).filter(Boolean),
 })
@@ -98,6 +113,7 @@ await service.listen(Number(process.env.HOLODECK_PORT || 8787), process.env.HOLO
 console.log('Holodeck room service listening')
 // Build media indexes in the background so the first browse is quick.
 if (media) void media.prewarm()
+if (plex) void plex.prewarm()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => { await service.close(); process.exit(0) })
 }

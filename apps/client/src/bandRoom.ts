@@ -34,19 +34,22 @@ import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
 import { BandRig } from './bandRig.ts'
 import type { RigPlay, RigTip } from './bandRig.ts'
 import { RigAccount } from './bandRigStore.ts'
-import { RIG_SPOT, RIG_STATIONS } from './bandRigLayout.ts'
+import { RIG_SPOT, RIG_STATIONS, toStation } from './bandRigLayout.ts'
+import { WHITE_KEYS, keyMiddles, toPart } from '../../../packages/band/rig.ts'
 import type { DrumPart, PadHit, RigStation } from '../../../packages/band/rig.ts'
 import { BandPlayAlong } from './bandPlayAlong.ts'
 import type { HitBy } from './bandPlayAlong.ts'
 import { GearInput } from './gearInput.ts'
 import { KIT_NOTES } from '../../../packages/band/gear.ts'
 import type { GearEvent } from '../../../packages/band/gear.ts'
+import { FINGER_STROKE, STICK_STROKE, StrokeFinder, padStruck, strikeVelocity } from '../../../packages/band/motion.ts'
+import type { Strike } from '../../../packages/band/motion.ts'
 import { HeroStage } from './heroStage.ts'
 import type { OwnTrack } from './heroStage.ts'
 
 type Vec3 = [number, number, number]
 type Side = 'left' | 'right'
-export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | null; /** A hand closed round a stick. */ stick?: boolean }
+export type BandTip = { side: Side; position: Vector3; rotation?: Quaternion | null; /** A hand closed round a stick. */ stick?: boolean; end?: Vector3; fingertips?: Vector3[] }
 /** The right controller while a lead instrument (sax or accordion) is in hand. */
 export type LeadInput = { x: number; y: number; trigger: number; putDown: boolean }
 
@@ -99,6 +102,12 @@ export class BandRoom {
   /** Real drums and a real keyboard, played into the game (gearInput.ts). */
   private readonly gear = new GearInput(event => this.gearPlayed(event), () => this.rig.draw())
   private readonly along: BandPlayAlong
+  /** The player's own hands: a stroke finder for each stick or first finger, and one for every fingertip over the keys. */
+  private readonly sticks = { left: new StrokeFinder(STICK_STROKE), right: new StrokeFinder(STICK_STROKE) }
+  private readonly presses = { left: Array.from({ length: 5 }, () => new StrokeFinder(FINGER_STROKE)), right: Array.from({ length: 5 }, () => new StrokeFinder(FINGER_STROKE)) }
+  private readonly struck = { left: -Infinity, right: -Infinity }
+  private readonly grips = { left: false, right: false }
+  private handsAt = -Infinity
   private account: { origin: string; bearer: string } | null = null
   /** Moves the player so the drawn instruments lie over the real ones; main.ts connects it to the headset. */
   player: PlayerPlace = { move: () => {}, canReturn: () => false, comeBack: () => {} }
@@ -196,16 +205,18 @@ export class BandRoom {
       canReturn: station => this.player.canReturn(station),
       comeBack: station => this.player.comeBack(station),
       saved: saved => this.rigAccount.save(saved),
+      head: () => { const eyes = this.scene.activeCamera?.globalPosition; return eyes ? this.local(eyes) : [...RIG_SPOT.drums] },
       play: station => this.along.view(station),
       playAct: (station, action) => this.along.act(station, action),
     })
     this.along = new BandPlayAlong(scene, this.rig, {
       song: () => this.song,
-      begin: (station, speed) => this.beginAlong(station, speed),
+      begin: (station, speed, countIn) => this.beginAlong(station, speed, countIn),
       end: () => this.stopTrainer(''),
       now: () => this.audio.now(),
       latency: () => this.audio.latency(),
       askGear: station => void this.gear.ask(station),
+      hands: () => performance.now() - this.handsAt < 3000,
       gear: station => {
         const way = this.gear.way(station), canAsk = this.gear.canAsk(station)
         if (station === 'uke') return { canAsk, way: !way ? null : way === 'here' ? 'Listening through this microphone. Headphones keep the band out of it.' : 'Your ukulele is heard through the computer.',
@@ -942,8 +953,8 @@ export class BandRoom {
     this.startKey(source, 'keys', event.note, event.velocity, !this.along.sound)
     this.along.hit('keys', event.note, at, 'gear')
   }
-  /** The band starts again for the drums or keyboard part, two bars counted in: time to pick up the sticks. */
-  private beginAlong(station: RigStation, speed: number) {
+  /** The band starts again for the drums or keyboard part, counted in for some bars: time to pick up the sticks. */
+  private beginAlong(station: RigStation, speed: number, countIn: number) {
     if (!this.part(station)) return null
     if (this.training) this.stopTrainer('')
     this.putDown()
@@ -953,10 +964,10 @@ export class BandRoom {
     this.playing = false
     this.play()
     const t = this.transport()
-    this.runStart = stepsPerBar(t) * 2
+    this.runStart = stepsPerBar(t) * countIn
     this.canvas.dataset.bandTrainer = station
     this.say('Playing along on the ' + INSTRUMENT_LABELS[station].toLowerCase() + '.')
-    return { origin: stepTime(this.origin, this.runStart, t), transport: t, bar: 2 }
+    return { origin: stepTime(this.origin, this.runStart, t), transport: t, bar: countIn }
   }
   /** The right controller's A while standing on the stage: the kick, which no hand can reach. */
   kick() { if (this.inside && !this.lead && !this.rig.busy) this.pad('kick', 'head', 0.9) }
@@ -968,6 +979,8 @@ export class BandRoom {
     return handled
   }
   pressRay(ray: Ray, side: Side) {
+    // A hand gripping a stick can look like a pinch: while it is playing it presses nothing.
+    if (performance.now() - this.struck[side] < 1500) return true
     const info = this.scene.pickWithRay(ray, mesh => this.ours(mesh))
     // While the layout is being changed, a trigger near a part takes it, and one while lining up measures.
     if (this.rig.busy && !this.rig.onButton(info) && this.rig.trigger(side)) return true
@@ -1231,8 +1244,8 @@ export class BandRoom {
   /** Controller tips every frame: strike pads, touch keys, swipe the ukulele. */
   touch(tips: BandTip[], fingers: readonly BandTip[] = []) {
     if (!this.inside) return
-    // A tracked fingertip can line the rig up and move its parts, but only controllers strike.
-    this.rig.follow([...fingers, ...tips].map(tip => ({ side: tip.side, at: this.local(tip.position), rotation: this.localTurn(tip.rotation), stick: tip.stick === true }) satisfies RigTip))
+    this.rig.follow([...fingers, ...tips].map(tip => ({ side: tip.side, at: this.local(tip.position), rotation: this.localTurn(tip.rotation), stick: tip.stick === true, ...(tip.end ? { end: this.local(tip.end) } : {}) }) satisfies RigTip))
+    this.watch(fingers)
     if (this.rig.busy) return
     this.hero.touch(tips)
     const now = performance.now()
@@ -1277,6 +1290,51 @@ export class BandRoom {
         this.haptic(tip.side, 0.3)
       }
     }
+  }
+
+  /** The player's own hands every frame: their strokes on the real kit and keys are told by motion alone. */
+  private watch(hands: readonly BandTip[]) {
+    const now = performance.now(), keys = this.rig.rig.parts.keys
+    for (const side of ['left', 'right'] as const) {
+      const hand = hands.find(h => h.side === side)
+      if (hand) this.handsAt = now
+      // Taking up a stick or putting it down moves the end by a stick's length: that is no stroke.
+      if (hand && this.grips[side] !== (hand.stick === true)) { this.grips[side] = hand.stick === true; this.sticks[side].reset() }
+      const strike = this.sticks[side].feed(now, hand?.end ? this.local(hand.end) : null)
+      if (strike) this.stroke(side, strike)
+      // Fingers press keys only when they play along: idle ones rest on them.
+      const playing = this.along.playing === 'keys' && !this.gear.way('keys')
+      this.presses[side].forEach((finger, i) => {
+        const tip = playing && !hand?.stick ? hand?.fingertips?.[i] : undefined
+        const press = finger.feed(now, tip ? this.local(tip) : null)
+        if (!press) return
+        const [across, out, far] = toPart(keys, toStation('keys', press.point))
+        if (Math.abs(out) > 0.045 || far < -0.03 || far > 0.17) return
+        // The nearest key that is asked for: a finger is seen to a centimetre or two, which is a key's width.
+        const at = this.audio.now() - (now - press.at) / 1000, middles = keyMiddles(keys.size), reach = keys.size / WHITE_KEYS * 1.8
+        const key = this.along.asked('keys', at).filter((k): k is number => typeof k === 'number' && Math.abs(middles[k - 21]!.x - across) < reach)
+          .sort((a, b) => Math.abs(middles[a - 21]!.x - across) - Math.abs(middles[b - 21]!.x - across))[0]
+        if (key === undefined) return
+        this.struck[side] = now
+        if (this.along.sound) { const source = 'seen-' + side + i; this.startKey(source, 'keys', key, 0.7); setTimeout(() => this.stopKey(source), 260) }
+        this.along.hit('keys', key, at, 'motion')
+      })
+    }
+  }
+  private stroke(side: Side, strike: Strike) {
+    // Over a cable the kit says itself what was hit.
+    const cable = this.gear.way('drums')
+    if (this.rig.finds) { this.struck[side] = performance.now(); if (!cable) this.rig.landed(strike.point); return }
+    if (this.rig.busy || cable) return
+    const at = this.audio.now() - (performance.now() - strike.at) / 1000
+    const part = padStruck(this.rig.rig, toStation('drums', strike.point), this.along.asked('drums', at).filter((t): t is DrumPart => typeof t === 'string' && t !== 'strum'))
+    if (!part) return
+    this.struck[side] = performance.now()
+    const voice = padVoice(part), velocity = strikeVelocity(strike.speed), kit = this.part('drums')
+    if (this.along.sound) this.hitDrum(voice, velocity)
+    else if (kit) this.capture(kit.id, DRUM_VOICES.indexOf(voice), velocity, 1, at)
+    this.rig.flash(part)
+    this.along.hit('drums', part, at, 'motion')
   }
 
   /** Every frame: schedule the band ahead of the clock, move the playhead, fade with distance. */

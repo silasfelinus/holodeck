@@ -76,7 +76,7 @@ type RootConfig = {
   category?: CategoryId
 }
 type Library = { id: string; label: string; kinds: Kind[]; layout: 'files' | 'films' | 'series'; posters: boolean; category: CategoryId; mature?: true }
-type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata; book?: BookMetadata;
+export type Item = { id: string; kind: Kind; name: string; folder: string; bytes: number; metadata?: MusicMetadata; video?: VideoMetadata; comic?: ComicMetadata; book?: BookMetadata;
   document?: DocumentInfo
   /** The picture saved beside a 3D model, video, track or book: the item ID of `<name>_preview.<image>`, `<name>-poster.<image>` or `<name>.<image>`. */
   picture?: string }
@@ -96,6 +96,11 @@ type Root = RootConfig & { canonical: string; arrBase?: string }
 // Snapshot-local derived lookups. Weak keys release old revisions when the
 // snapshot cache evicts them; the signed disk format remains unchanged.
 type FolderLookup = { items: Map<string, Item[]>; children: Map<string | null, Folder[]>; parents: Map<string, string | null> }
+/** One library's videos as a watch service has to know them: by file, never shown to a client as such. */
+export type VideoShelf = { id: string; folder: string; posters: boolean; videos: readonly { id: string; path: string; item: Item }[]
+  /** The opaque ID of a folder below this library, if there is one. */
+  folderId: (path: string) => string | undefined }
+const videoLists = new WeakMap<Catalog, VideoShelf['videos']>()
 const folderLookups = new WeakMap<Catalog, FolderLookup>()
 const galleries = new WeakMap<Catalog, Map<string, Gallery<Item>>>()
 function folderLookup(catalog: Catalog): FolderLookup {
@@ -1015,6 +1020,33 @@ export class PrivateMediaCatalog {
     }
     if ((await this.#principal(bearer)).id !== actorId) forbidden()
     return refs.filter(ref => allowed.has(ref.libraryId + ':' + ref.itemId))
+  }
+
+  /**
+   * The videos this person may open, for matching with a watch service
+   * (plex-sync.ts). Mature libraries are never offered, whatever the switch
+   * says: what is watched there stays in Holodeck. A library that is still
+   * being indexed or does not answer is left out for now.
+   */
+  async videoShelves(bearer: string): Promise<{ actorId: number; shelves: VideoShelf[] }> {
+    const actor = await this.#principal(bearer)
+    const shelves: VideoShelf[] = []
+    // One after another: a second folder walk at the same time would be turned away.
+    for (const root of this.#roots) {
+      if (!root.kinds.includes('video') || matureLibrary(root) || !this.#granted(root, actor)) continue
+      let catalog: Catalog
+      try { catalog = await this.#scan(root) } catch { continue }
+      let videos = videoLists.get(catalog)
+      if (!videos) {
+        videos = [...catalog.byId.values()].filter(row => row.item.kind === 'video' && !row.hidden).map(row => ({ id: row.item.id, path: row.relativePath, item: row.item }))
+        videoLists.set(catalog, videos)
+      }
+      shelves.push({ id: root.id, folder: basename(root.canonical), posters: !!root.arr, videos, folderId: (path: string) => { const id = this.#id(root, 'folder', path); return catalog.folderPaths.has(id) ? id : undefined } })
+    }
+    // Access may have changed while a listing was on its way.
+    const after = await this.#principal(bearer)
+    if (after.id !== actor.id) forbidden()
+    return { actorId: actor.id, shelves: shelves.filter(shelf => this.#roots.some(root => root.id === shelf.id && this.#granted(root, after))) }
   }
 
   /** Resolve only bookmarked media visible to this caller, once per indexed library. */

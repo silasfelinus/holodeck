@@ -85,15 +85,28 @@ import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
+import { GameTables } from './gameSurface'
+import type { GameHand } from './gameSurface'
 import { applyGalleryLighting } from './galleryEnvironment'
 import { GalleryMedia } from './galleryMedia'
 import { createGalleryPanel } from './galleryPanel'
 import { GalleryTablet } from './galleryTablet'
+import { SuperfamousCity } from './superfamousCity'
+import type { CityHand } from './superfamousCity'
+import { CityPictures } from './cityPictures'
+import { CitySet } from './citySet'
+import { paintTableCard } from './cityArt'
+import { CAFE } from '../../../packages/superfamous/plan.ts'
 import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import { CITY_SPACE, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
+import { paintCouchTv } from './spaceCouchScreens'
+import { TV } from '../../../packages/space-couch/room.ts'
+import { rideInXR, sitInXR } from './spaceCouchXR'
+import { SlimeRoom } from './slimeRoom'
 import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -118,7 +131,8 @@ export async function start(onFirstFrame: () => void) {
     stencil: true,
   })
   const scene = new Scene(engine)
-  new DrawList(scene).attach()
+  const drawList = new DrawList(scene)
+  drawList.attach()
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
   const showBuild = () => {
     const stamp = document.getElementById('build-stamp')
@@ -179,6 +193,31 @@ export async function start(onFirstFrame: () => void) {
   // The Band Stage, in the wing south of the hall (owner direction 2026-12-21).
   let bandHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const bandRoom = new BandRoom(scene, canvas, (side, strength) => bandHaptic(side, strength))
+  // The Space Couch (owner direction 2026-12-22): its own place, stepped into through the hall's south-east doorway.
+  let couchSit: ((eyes: Vec3, yaw: number) => void) | undefined
+  let couchPace = () => 1
+  const spaceCouch = new SpaceCouchRoom(scene, canvas, {
+    sit: (eyes, yaw) => {
+      if (immersive) { couchSit?.(eyes, yaw); return }
+      stopWalking()
+      camera.rotationQuaternion = null
+      camera.position.set(...eyes)
+      camera.rotation.set(0.1, yaw, 0)
+    },
+    stand: to => { if (immersive) xrMove?.(new Vector3(...to), 0); else { stopWalking(); camera.position.set(to[0], HUB_SPAWN.position[1], to[2]) } },
+    leave: from => carry(couchExit(from)),
+    haptic: (strength, ms) => couchHaptic(strength, ms),
+    // The real Space Couch, on the TV.
+    tv: () => games.add({ name: 'space-couch-tv', game: 'space-couch', width: TV.size[0], paint: paintCouchTv }),
+    pace: () => immersive ? couchPace() : comfort.value === 'gentle' ? 0.6 : 1,
+    // Credits, minerals and upgrades stay on this device, like the comfort settings.
+    notebook: {
+      read: () => { try { return localStorage.getItem('holodeck.space-couch.v1') } catch { return null } },
+      write: note => { try { localStorage.setItem('holodeck.space-couch.v1', note) } catch { /* a private window keeps it for the visit */ } },
+    },
+  })
+  let couchHaptic: (strength: number, ms: number) => void = () => {}
+  floors.push(spaceCouch.floor)
   // First generated Kind Robots prop: the catalogued Mushroom Throne, set
   // beside the tableau. Absent proxy or refused catalog = unchanged room.
   void placeCatalogProp(scene, new Vector3(...HUB_THRONE_SPOT))
@@ -401,6 +440,7 @@ export async function start(onFirstFrame: () => void) {
   let resetPending = false
   let resetCount = 0
   function spawn(pose?: Pose) {
+    spaceCouch.release()
     heldMove = 0
     camera.detachControl()
     camera.attachControl(canvas, true)
@@ -463,7 +503,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void')
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -476,6 +516,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'band-stage') {
       // A deep stage blue.
       scene.clearColor = new Color4(0.02, 0.035, 0.1, 1)
+      ambient.intensity = 0.9
+    } else if (zone === 'superfamous') {
+      // The city brings its own dusk.
+      scene.clearColor = new Color4(0.16, 0.08, 0.3, 1)
       ambient.intensity = 0.9
     } else if (zone === 'infinite-gallery' && applyGalleryLighting(galleryRoom.config.environment, scene, ambient)) {
       // One of the gallery's environments: its light is set.
@@ -723,7 +767,7 @@ export async function start(onFirstFrame: () => void) {
     },
   })
   floors.push(galleryRoom.floor)
-  camera.onAfterCheckInputsObservable.add(() => { if (!immersive) galleryRoom.hold(camera.position, false) })
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive) { galleryRoom.hold(camera.position, false); spaceCouch.hold(camera.position) } })
   /** The headset's teleport, once VR is ready. */
   let teleportSurfaces: { addFloorMesh(mesh: AbstractMesh): void; removeFloorMesh(mesh: AbstractMesh): void } | undefined
   // Mature-media changes (also every library load elsewhere): the gallery asks again only while someone is in it.
@@ -732,15 +776,23 @@ export async function start(onFirstFrame: () => void) {
   let xrMove: ((to: Vector3, floor: number) => void) | undefined
   function standAt(to: [number, number, number], target: [number, number, number], floor = 0) {
     if (cubeArena.active) return
+    spaceCouch.release()
     if (immersive) { xrMove?.(new Vector3(...to), floor); return }
+    stopWalking()
+    camera.rotationQuaternion = null
+    camera.position.set(...to)
+    camera.setTarget(new Vector3(...target))
+  }
+  function stopWalking() {
     heldMove = 0
     camera.cameraDirection.set(0, 0, 0)
     camera.cameraRotation.set(0, 0)
     camera.movement.resetPanVelocity()
     camera.movement.resetRotationVelocity()
-    camera.rotationQuaternion = null
-    camera.position.set(...to)
-    camera.setTarget(new Vector3(...target))
+  }
+  /** Through a doorway that stands in two places: heading and stride carry on. */
+  function carry(to: Vec3) {
+    if (immersive) { const eyes = scene.activeCamera!.position; eyes.x = to[0]; eyes.z = to[2] } else camera.position.set(...to)
   }
   /** Someone who came through the hall's gate steps back out of it; from the dock or tablet they return to the hub's start. */
   let throughGate = false
@@ -750,6 +802,41 @@ export async function start(onFirstFrame: () => void) {
   const galleryTablet = new GalleryTablet(galleryRoom, galleryMedia, { go: () => goGallery(), leave: leaveGallery })
   const galleryEnter = element<HTMLButtonElement>('gallery-enter')
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
+  // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
+  let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
+  const citySet = new CitySet()
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage())
+  floors.push(city.floor)
+  const CITY_GATE = hubGateReturn('superfamous')
+  function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
+  function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
+  const cityEnter = element<HTMLButtonElement>('city-enter')
+  cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
+  // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
+  const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
+  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
+  let cityLine = false
+  canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
+  canvas.addEventListener('keydown', event => {
+    cityKeys.add(event.code)
+    if (zone !== 'superfamous') return
+    if (event.code === 'Space') event.preventDefault()
+    if (event.repeat) return
+    const nth = CITY_KEYS.indexOf(event.code)
+    if (nth >= 0) city.choose(nth + 1)
+    if (event.code === 'KeyP') city.toggleDeck()
+    if (event.code === 'KeyB') city.bigPower()
+    const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
+    if (spell) city.spell(spell)
+    if (event.code === 'KeyR') city.startRace()
+  })
+  window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
+  window.addEventListener('blur', () => cityKeys.clear())
+  camera.onAfterCheckInputsObservable.add(() => {
+    if (!immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west)
+      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
+    cityBefore.copyFrom(camera.position)
+  })
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {
@@ -817,6 +904,18 @@ export async function start(onFirstFrame: () => void) {
     if (focused) camera.detachControl()
     else if (!cubeArena.active) camera.attachControl(canvas, true)
   })
+  // Kind Robots games on tables and screens (t-045): each room adds its own surface with games.add().
+  const games = new GameTables(scene, canvas, focused => {
+    if (focused) camera.detachControl()
+    else if (!cubeArena.active) camera.attachControl(canvas, true)
+  })
+  // Slime City, west of the hall (owner direction 2026-12-23): the game on a table over the sewer.
+  const slimeRoom = new SlimeRoom(scene, canvas, games, SLIME_STAGE.origin, SLIME_STAGE.yaw)
+  // The real board game, on the cafe's big table, its foot toward the empty chair.
+  const cafeGame = games.add({ name: 'superfamous-table', game: 'superfamous', width: 1.2, paint: paintTableCard })
+  cafeGame.root.parent = city.root
+  cafeGame.root.position.set(CAFE.table[0], CAFE.table[1] + 0.012, CAFE.table[2])
+  cafeGame.root.rotation.set(Math.PI / 2, CAFE.tableYaw, 0)
   toolkit.connectDesktop({
     snapshot: () => desktop.snapshot(),
     activate: action => {
@@ -929,7 +1028,7 @@ export async function start(onFirstFrame: () => void) {
     if (state !== 'connected' && mediaBrowserAvailable) { mediaBrowserAvailable = false; mediaBrowser.setAvailable(false); guestMedia.setPrivateRoom(false) }
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
-    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs() }
+    if (state === 'denied' || state === 'disconnected') { music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1110,6 +1209,19 @@ export async function start(onFirstFrame: () => void) {
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
   }, connection.sprintTransport())
   let xrAvailable = false
+  // Stone and ice work for as long as the page's button is held.
+  scene.onPointerObservable.add(info => {
+    const second = (info.event as PointerEvent).button === 2
+    if (second) cityLine = info.type === PointerEventTypes.POINTERDOWN && zone === 'superfamous'
+    else if (info.type === PointerEventTypes.POINTERUP) city.release()
+    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); if (!games.owns(hit?.pickedMesh)) city.press(ray, hit) }
+  }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
+  // A click there may be at nothing at all: the sky is where most fire goes.
+  scene.onPointerObservable.add(info => {
+    if (immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
+    const hit = scene.pick(scene.pointerX, scene.pointerY)
+    if (!games.owns(hit?.pickedMesh)) city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
+  }, PointerEventTypes.POINTERTAP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
@@ -1117,7 +1229,7 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1128,6 +1240,8 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
     // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
     if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
+    if (zone === 'space-couch' && (immersive || spaceCouch.pick(info.pickInfo))) return
+    if (zone === 'superfamous') return
     // In the headset the trigger press already played it; the click that follows is swallowed.
     if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
     if (!immersive) handlePlacementPick(info.pickInfo)
@@ -1140,6 +1254,7 @@ export async function start(onFirstFrame: () => void) {
       connection.connect(service, roomId, bearer)
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
+      games.client.connect(serviceOrigin(service), bearer)
       sharedMedia.configure(service, bearer)
       desktop.configure(serviceOrigin(service), roomId, bearer)
       steam.configure(serviceOrigin(service), roomId, bearer)
@@ -1368,6 +1483,8 @@ export async function start(onFirstFrame: () => void) {
       return
     }
     if (destination.mode === 'gallery') { goGallery(true); return }
+    if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, at.y, at.z], COUCH_ENTRY_DEPTH)); return }
+    if (destination.mode === 'city') { goCity(); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
@@ -1428,8 +1545,20 @@ export async function start(onFirstFrame: () => void) {
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
+    spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
+    slimeRoom.update(here, engine.getDeltaTime())
+    drawList.hide(slimeRoom.sealed ? slimeRoom.beyond : null)
+    cafeGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, cafeGame.mesh.getAbsolutePosition()) < 9
+    games.update(engine.getDeltaTime(), immersive)
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
+    // Its first pieces are made while someone takes the last steps to its gate.
+    const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
+    if (toCity < 7) citySet.start(city.plan)
+    if (toCity < 2.2) city.prepare()
+    city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
+    const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'
+    if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel
     const galleryLabel = zone === 'infinite-gallery' ? 'Back to the hub' : 'Infinite Gallery'
     if (galleryEnter.textContent !== galleryLabel) galleryEnter.textContent = galleryLabel
     skyPulse.update(engine.getDeltaTime())
@@ -1469,7 +1598,11 @@ export async function start(onFirstFrame: () => void) {
     cubeArena.dispose()
     cubeRoom.dispose()
     bandRoom.dispose()
+    spaceCouch.dispose()
     galleryRoom.dispose()
+    slimeRoom.dispose()
+    city.dispose()
+    games.dispose()
     cinema.dispose()
     comicStand.dispose()
     desktop.clear()
@@ -1581,8 +1714,31 @@ export async function start(onFirstFrame: () => void) {
         const height = xr.baseExperience.camera.realWorldHeight
         if (height > 0) { xr.baseExperience.camera.position.y = floorPending + height; floorPending = undefined }
       })
+      // Superfamous: the grip moves, the trigger casts, the walking stick walks, A jumps and X opens the powers.
+      const cityRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const cityFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined) return
+        const head = xr.baseExperience.camera, hands: CityHand[] = []
+        let stick = { x: 0, y: 0 }
+        const buttons = { a: false, x: false, y: false }
+        for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(cityRay)
+          cityRay.length = 20
+          const trigger = pad?.buttons[0]?.pressed === true
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: cityRay.direction.clone(), trigger, squeeze: pad?.buttons[1]?.pressed === true,
+            busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!gameHands[side] || !!city.aimsAt(cityRay) })
+          if (side === walking.walk && pad?.mapping === 'xr-standard' && !steam.gameKeys && !gameHands[side]) stick = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
+          if (pad?.buttons[4]?.pressed) buttons[side === 'right' ? 'a' : 'x'] = true
+          if (side === 'left' && pad?.buttons[5]?.pressed) buttons.y = true
+        }
+        head.getDirectionToRef(AHEAD, heading)
+        city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
+      })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || libraryStick === walking.walk) return
+        if (zone === 'superfamous') return
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
         const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
@@ -1614,7 +1770,8 @@ export async function start(onFirstFrame: () => void) {
         const presses = quickMediaPresses(quickHeld, held)
         quickHeld = held
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
-        for (const action of presses) if (mediaBrowser.quickAction(action))
+        // X and Y are the city's own while someone is in it.
+        for (const action of presses) if (zone !== 'superfamous' && mediaBrowser.quickAction(action))
           void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
@@ -1636,6 +1793,22 @@ export async function start(onFirstFrame: () => void) {
           if (immersive && !cubeArena.active && session.visibilityState === 'visible' && desktopScreen.showing)
             tablet.openDesktopKeyboard()
         })
+      })
+      // Game tables and screens: the hands on them, by ray or by touch.
+      let gameHands: ReturnType<GameTables['xrFrame']> = {}
+      const gameFrame = manager.onXRFrameObservable.add(() => {
+        const hands: GameHand[] = []
+        if (immersive && !cubeArena.active && session.visibilityState === 'visible') for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
+          const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+          controller.getWorldPointerRayToRef(ray)
+          ray.length = 20
+          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          hands.push({ side, ray, trigger: pad?.buttons[0]?.pressed === true, tip: controller.pointer.absolutePosition })
+        }
+        const held = scene.getNodeByName('private-tool-tablet')
+        gameHands = games.xrFrame(hands, mesh => !!held && mesh.isEnabled() && mesh.isDescendantOf(held))
       })
       // Steam game keys: the sticks and a few buttons become keys on the PC,
       // and teleport and walking step aside until they are switched off.
@@ -1695,6 +1868,8 @@ export async function start(onFirstFrame: () => void) {
             if (comicStand.stick(side, pad?.mapping === 'xr-standard' ? pad.axes[2] ?? 0 : 0)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
             continue
           }
+          const table = gameHands[side]
+          if (table) { stick = side; table.stick(tilt, seconds); continue }
           if (posterWall.follow(controller, libraryRay, () => {
             if (ask) nearestIsWall[side] = posterWall.owns(scene.pickWithRay(libraryRay))
             return nearestIsWall[side]
@@ -1703,7 +1878,9 @@ export async function start(onFirstFrame: () => void) {
         // Held a moment longer, so the end of a scroll is not the start of a teleport.
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
-        if (teleport && teleport.teleportationEnabled !== !libraryStick) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = !libraryStick
+        // On the Space Couch the sticks fly it.
+        const free = !libraryStick && !spaceCouch.holdsSticks
+        if (teleport && teleport.teleportationEnabled !== free) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = free
       })
       const wallTake = (event: XRInputSourceEvent) => {
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
@@ -1718,6 +1895,7 @@ export async function start(onFirstFrame: () => void) {
       toolkit.connectHold(controller => {
         const side = controller.inputSource.handedness
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return false
+        if (zone === 'superfamous' && city.takesSqueeze()) return true
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -1754,6 +1932,8 @@ export async function start(onFirstFrame: () => void) {
         ray.length = 20
         if (tablet.select(controller, ray)) return
         const worldHit = scene.pickWithRay(ray)
+        // Pressed as it went down, by the frame above.
+        if (games.owns(worldHit?.pickedMesh)) return
         if (comicStand.pick(worldHit)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         if (zone === 'hub' && dressingMirror.pick(worldHit, ray.origin, HUB_CLICK_REACH)) {
           tablet.openWardrobe()
@@ -1769,6 +1949,8 @@ export async function start(onFirstFrame: () => void) {
         if (zone === 'hub' && hub.pickRay(ray)) return
         if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
+        if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
+        if (zone === 'superfamous') { city.pickRay(ray); return }
         // Played on the trigger press (selectstart), not on its release.
         if (zone === 'band-stage' && bandRoom.hitsRay(ray)) return
         if (!current) return
@@ -1790,6 +1972,7 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if (side === 'left' || side === 'right') bandRoom.release(side)
       }
+      cityHaptic = (side, strength) => bandHaptic(side, strength)
       session.addEventListener('selectstart', bandPress)
       session.addEventListener('selectend', bandRelease)
       bandHaptic = (side, strength) => {
@@ -1798,6 +1981,8 @@ export async function start(onFirstFrame: () => void) {
         const actuator = (source?.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]
         try { void actuator?.pulse?.(Math.min(1, strength), 18) } catch { /* no rumble on this controller */ }
       }
+      rideInXR(spaceCouch, xr, session, () => immersive && !cubeArena.active && zone === 'space-couch', controller => tablet.holding(controller), side => libraryStick === side)
+      couchHaptic = (strength, ms) => { if (canvas.dataset.toolHaptics === 'true') for (const source of session.inputSources) try { void (source.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]?.pulse?.(Math.min(1, strength), ms) } catch { /* no rumble on this controller */ } }
       // Controller tips strike drum pads, touch keys and swipe the ukulele; a lead instrument in hand takes the right stick.
       let bandTeleportParked = false
       // The Band Stage's real-kit instruments (bandRig.ts): lining up moves the
@@ -1871,6 +2056,8 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(floorFrame)
         floorPending = undefined
         manager.onXRFrameObservable.remove(walkFrame)
+        manager.onXRFrameObservable.remove(cityFrame)
+        cityHaptic = () => {}
         manager.onXRFrameObservable.remove(libraryFrame)
         session.removeEventListener('selectstart', wallTake)
         session.removeEventListener('selectend', wallDrop)
@@ -1885,6 +2072,8 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(mediaFrame)
         manager.onXRFrameObservable.remove(desktopFrame)
         manager.onXRFrameObservable.remove(gameKeysFrame)
+        manager.onXRFrameObservable.remove(gameFrame)
+        games.blur()
         manager.onXRFrameObservable.remove(bandFrame)
         session.removeEventListener('selectstart', bandPress)
         session.removeEventListener('selectend', bandRelease)
@@ -1926,6 +2115,8 @@ export async function start(onFirstFrame: () => void) {
       }
       return result
     }
+    couchSit = (eyes, yaw) => { floorPending = undefined; sitInXR(xr, eyes, yaw) }
+    couchPace = () => ({ slow: 0.55, normal: 1, fast: 1.3 })[walking.speed]
     exitImmersive = () => {
       if (xr.baseExperience.state === WebXRState.IN_XR) void xr.baseExperience.exitXRAsync().catch(() => {})
     }

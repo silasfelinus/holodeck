@@ -25,6 +25,10 @@ export function libraryBarAt(x: number, y: number, returning: boolean, up: boole
 export function removeCorner(tile: Rect): Rect { return { x: tile.x + tile.width - 50, y: tile.y, width: 50, height: 50 } }
 export function onRemoveCorner(tile: Rect, x: number, y: number) { return inside(removeCorner(tile), x, y) }
 
+/** The other corner, for the Plex Watchlist. */
+export function listCorner(tile: Rect): Rect { return { x: tile.x, y: tile.y, width: 50, height: 50 } }
+export function onListCorner(tile: Rect, x: number, y: number) { return inside(listCorner(tile), x, y) }
+
 /** The open audiobook: its cover, what is being read, a line to scrub along, and large buttons under it. */
 const BOOK_BUTTON = (index: number): Rect => ({ x: 14 + index * 150, y: 416, width: 140, height: 82 })
 const BOOK_SMALL = (x: number, width: number): Rect => ({ x, y: 270, width, height: 54 })

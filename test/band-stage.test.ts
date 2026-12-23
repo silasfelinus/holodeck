@@ -66,8 +66,8 @@ test('the instrument boards fit, never overlap, and stay to a few buttons', () =
   for (const station of RIG_STATIONS) {
     views.push(view({ station }), view({ station, lined: true }))
     for (const part of [...partsOf(station), 'all'] as (RigPart | 'all')[]) views.push(view({ station, mode: 'adjust', part }))
-    if (station !== 'uke') for (const running of [true, false]) for (const gear of ['Your keyboard is connected through the computer.', null]) views.push(view({ station, mode: 'play',
-      play: { level: 'Medium', speed: 0.75, best: 123456, running, gear, canAsk: !gear, sound: true, status: 'Three stars. 100% in time. Try it faster. To play it on the real one, plug it into a computer by USB and open holodeck.example-tailnet.ts.net/gear.html there.' } }))
+    if (station !== 'uke') for (const training of [true, false]) for (const running of [true, false]) for (const gear of ['Your keyboard is connected through the computer.', null]) views.push(view({ station, mode: 'play',
+      play: { training, level: 'Medium', speed: 0.75, best: 123456, running, gear, canAsk: !gear, sound: true, status: 'Three stars. 100% in time. Try it faster. To play it on the real one, plug it into a computer by USB and open holodeck.example-tailnet.ts.net/gear.html there.' } }))
     for (const every of [true, false]) views.push(view({ station, mode: 'line-up', touch: { name: 'The highest key', done: 1, of: 3, every } }))
   }
   for (const v of views) {
@@ -96,6 +96,9 @@ test('a closed hand holds a stick that leaves it past the thumb; an open one hol
   assert.ok(Math.abs(Math.hypot(stick.tip.x - stick.butt.x, stick.tip.y - stick.butt.y, stick.tip.z - stick.butt.z) - STICK.ahead - STICK.behind) < 1e-9)
   assert.equal(stickInHand(at({ ...fist, 'middle-finger-tip': [0, 0, 0.17] })), undefined)
   assert.equal(stickInHand(() => undefined), undefined)
+  // A grip that loosens a little on a stroke keeps the stick, and does not take one up.
+  const loose = at({ ...fist, 'middle-finger-tip': [0, 0, 0.105] })
+  assert.ok(stickInHand(loose, true) && !stickInHand(loose))
 })
 
 test('the synth\'s keys answer the right spot', () => {

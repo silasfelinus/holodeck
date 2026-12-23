@@ -99,7 +99,7 @@ export default defineConfig({
     ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
-        '^/(rooms|media|socket|desktop|health|band)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/(rooms|media|socket|desktop|health|band|games)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         // Every /account route the page calls belongs here (test/room-proxy-paths.test.mjs checks):
         // one left out works on the tailnet name and silently fails under the public one.
         '^/account/(avatar|companions|companion-chat|walkthrough)$': roomProxy(HOLODECK_ROOM_PROXY),
@@ -145,6 +145,55 @@ export default defineConfig({
         changeOrigin: true,
         secure: true,
         rewrite: (path) => path.replace('/kr-set/', '/kind-band/nam/set/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
+      // Rooms made in Blender (tools/*-set), as delivered with Kind Robots; checked the same way.
+      '^/kr-room/[a-z0-9-]+/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-room/', '/holodeck/sets/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
+      // The Superfamous city's billboards: the cast's own scenes, as delivered with the board game.
+      '^/kr-cast/[a-z0-9-]+\\.webp$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/kr-cast\/([a-z0-9-]+)\.webp$/, '/comet-city-academy/identities/$1/outcomes/hero.webp'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
+      // The same city as Blender built and lit it (tools/superfamous-city/), as delivered with
+      // Kind Robots. Each file is checked against its digest before it is used.
+      '^/kr-city/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-city/', '/superfamous/city/'),
         configure: (proxy) => {
           proxy.on('proxyReq', (request) => {
             request.removeHeader('cookie')

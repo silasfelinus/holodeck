@@ -8,10 +8,12 @@
 // place a default room's spawn, screen, jukebox and poster wall already
 // occupy, so nothing about a joined room moves. The Cube World wing stands
 // east of the hub, to the right of the spawn. The Band Stage wing stands
-// south of the hub, behind the spawn. Pure data, unit tested;
+// south of the hub, behind the spawn. Slime City stands west of it and brings
+// its own walls (slimeRoom.ts). Pure data, unit tested;
 // launchHub.ts merges these parts with the hall's own.
-import { HUB } from './launchHubLayout.ts'
+import { HUB, HUB_SIDES } from './launchHubLayout.ts'
 import type { HubMaterial, HubPart } from './launchHubLayout.ts'
+import { SLIME } from './slimeCityLayout.ts'
 
 type Vec3 = [number, number, number]
 
@@ -25,6 +27,7 @@ const MEDIA: Wing = { side: 0, half: 6.5, depth: 7.6, accent: 'accent-media-room
 const CUBE: Wing = { side: 2, half: 6, depth: 12.7, accent: 'accent-cube-world' }
 /** Room for a whole band (owner direction 2026-12-21: "We might need more space"). */
 const BAND: Wing = { side: 4, half: 7, depth: 11, accent: 'accent-band-stage' }
+const SLIME_WING: Wing = { side: 6, half: SLIME.half, depth: SLIME.depth, accent: 'accent-slime-city' }
 const wingYaw = (wing: Wing) => wing.side * (2 * Math.PI / HUB.sides)
 
 /** World point `radial` metres out from the hall's centre along a wing's direction, `tangent` metres to its right. */
@@ -34,7 +37,7 @@ function place(wing: Wing, radial: number, tangent: number, y: number): Vec3 {
 }
 
 export type WingBounds = { minX: number; maxX: number; minZ: number; maxZ: number; wallHeight: number; wallThickness: number }
-/** A wing's interior in Babylon world metres. Wings stand on the hall's north, east and south sides, so they are axis-aligned. */
+/** A wing's interior in Babylon world metres. Wings stand on the hall's straight sides, so they are axis-aligned. */
 function bounds(wing: Wing): WingBounds {
   const a = place(wing, OUTER, -wing.half, 0), b = place(wing, OUTER + wing.depth, wing.half, 0)
   return {
@@ -45,6 +48,7 @@ function bounds(wing: Wing): WingBounds {
 export const MEDIA_WING = bounds(MEDIA)
 export const CUBE_WING = bounds(CUBE)
 export const BAND_WING = bounds(BAND)
+export const SLIME_BOUNDS = bounds(SLIME_WING)
 
 /**
  * Where a default room's spawn stands (room-service `defaultRoomDraft`:
@@ -77,6 +81,12 @@ export function bandStagePoint(local: Vec3): Vec3 {
   return place(BAND, OUTER + local[2], local[0], local[1])
 }
 
+/** Slime City, in the same terms: x to the right of someone who walks in (north), z toward the sewer (west). */
+export const SLIME_STAGE = { yaw: round(wingYaw(SLIME_WING)), origin: place(SLIME_WING, OUTER, 0, 0) }
+export function slimeCityPoint(local: Vec3): Vec3 {
+  return place(SLIME_WING, OUTER + local[2], local[0], local[1])
+}
+
 /**
  * The Infinite Gallery (t-032, owner roadmap 2026-12-21): a separate
  * destination rather than a wing, because every wall of the hall already has
@@ -97,7 +107,43 @@ export function galleryPoint(local: Vec3): Vec3 {
 /** Where a visitor arrives: a step behind the viewing spot, eyes at standing height, facing the wall. */
 export const GALLERY_ARRIVAL = { position: galleryPoint([0, 1.65, -1.2]), target: galleryPoint([0, 3.2, 12]) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery'
+/**
+ * The Space Couch (t-050, owner direction 2026-12-22): its ceiling opens onto
+ * a sky and a solar system, so it stands in its own place far to the north. It
+ * keeps the hall's south-east doorway: walking through is a plain step
+ * sideways of the whole world, so heading and stride carry on and the
+ * doorway behind you is the same way round. Room-local x is to the right of
+ * someone walking in, z into the room, y up; the doorway is the origin.
+ */
+export const COUCH_SPACE = { away: 400, from: 300, to: 500, yaw: HUB_SIDES['space-couch'] * (2 * Math.PI / HUB.sides), radial: HUB.apothem + HUB.wallThickness / 2 }
+const couchFrame = (away: number, radial: number, tangent: number, y: number): Vec3 => {
+  const s = Math.sin(COUCH_SPACE.yaw), c = Math.cos(COUCH_SPACE.yaw)
+  return [HUB.center[0] + s * radial + c * tangent, y, HUB.center[2] + away + c * radial - s * tangent]
+}
+export function couchPoint(local: Vec3): Vec3 { return couchFrame(COUCH_SPACE.away, COUCH_SPACE.radial + local[2], local[0], local[1]) }
+export function couchLocal(at: Vec3): Vec3 {
+  const s = Math.sin(COUCH_SPACE.yaw), c = Math.cos(COUCH_SPACE.yaw), dx = at[0] - HUB.center[0], dz = at[2] - HUB.center[2] - COUCH_SPACE.away
+  return [c * dx - s * dz, at[1], s * dx + c * dz - COUCH_SPACE.radial]
+}
+/** Through the hall's doorway, `depth` metres into the room, still as far to the left or right. */
+export function couchEntry(at: Vec3, depth: number): Vec3 {
+  const local = couchLocal([at[0], at[1], at[2] + COUCH_SPACE.away])
+  return couchPoint([Math.max(-0.75, Math.min(0.75, local[0])), at[1], depth])
+}
+/** And back: into the hall, clear of the doorway's reach. */
+export function couchExit(at: Vec3): Vec3 { return couchFrame(0, HUB.apothem - 1.35, Math.max(-0.75, Math.min(0.75, couchLocal(at)[0])), at[1]) }
+
+/**
+ * The Superfamous city (t-053): its own space too, far to the east. Everything
+ * past `west` is the city's. City metres are x east, z north from the middle of
+ * its crossing; the gate in the hall and the arch at its cafe lead to and fro.
+ */
+export const CITY_SPACE = { origin: [600, 0, 0] as Vec3, west: 300, ground: 400 }
+export function cityPoint(local: Vec3): Vec3 {
+  return [CITY_SPACE.origin[0] + local[0], CITY_SPACE.origin[1] + local[1], CITY_SPACE.origin[2] + local[2]]
+}
+
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -109,13 +155,16 @@ const within = (b: WingBounds, x: number, z: number) =>
 export function spaceZone(position: Vec3): SpaceZone {
   const [x, , z] = position
   if (x < GALLERY_SPACE.origin[0] + GALLERY_SPACE.east) return 'infinite-gallery'
+  if (x > CITY_SPACE.west) return 'superfamous'
+  if (z > COUCH_SPACE.from && z < COUCH_SPACE.to) return 'space-couch'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
   if (z < BAND_WING.maxZ && within(BAND_WING, x, z)) return 'band-stage'
+  if (x < SLIME_BOUNDS.maxX && within(SLIME_BOUNDS, x, z)) return 'slime-city'
   return 'hub'
 }
 
-export type WingFloor = { name: string; center: Vec3; width: number; depth: number; yaw: number }
+export type WingFloor = { name: string; center: Vec3; width: number; depth: number; yaw: number; /** The room lays its own floor over this one. */ hidden?: boolean }
 export type SpaceLayout = {
   /** Walls and trim of every built room, in the hall's materials. */
   parts: HubPart[]
@@ -161,7 +210,7 @@ export function spaceLayout(): SpaceLayout {
   parts.push({ shape: 'box', size: [round(2 * MEDIA.half - 1), 0.08, 0.06], position: place(MEDIA, OUTER + MEDIA.depth - 0.03, 0, 1.1), material: 'glow', collision: false })
   return {
     parts,
-    floors: [wingFloor(MEDIA, 'walkable-floor-media-room'), wingFloor(CUBE, 'walkable-floor-cube-world'), wingFloor(BAND, 'walkable-floor-band-stage')],
+    floors: [wingFloor(MEDIA, 'walkable-floor-media-room'), wingFloor(CUBE, 'walkable-floor-cube-world'), wingFloor(BAND, 'walkable-floor-band-stage'), { ...wingFloor(SLIME_WING, 'walkable-floor-slime-city'), hidden: true }],
     mediaSign: { position: [0, MEDIA_ENTRY_POSE.position[1], -0.06], size: [3.4, 1.7] },
   }
 }
