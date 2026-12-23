@@ -24,17 +24,18 @@ export class Solids {
     return found
   }
   /** Whether a ball of this size fits here. */
-  free([x, y, z]: Vec3, radius: number): boolean {
+  free([x, y, z]: Vec3, radius: number, passes: (solid: Solid) => boolean = () => false): boolean {
     for (const s of this.near(x - radius, z - radius, x + radius, z + radius)) {
+      if (passes(s)) continue
       const dx = Math.max(s.min[0] - x, 0, x - s.max[0]), dy = Math.max(s.min[1] - y, 0, y - s.max[1]), dz = Math.max(s.min[2] - z, 0, z - s.max[2])
       if (dx * dx + dy * dy + dz * dz < radius * radius) return false
     }
     return true
   }
   /** The highest thing to stand on at or under these feet; the street is at 0. */
-  under(x: number, z: number, feet: number, reach = 0.3): number {
+  under(x: number, z: number, feet: number, reach = 0.3, step = 0.36): number {
     let top = 0
-    for (const s of this.near(x - reach, z - reach, x + reach, z + reach)) if (x > s.min[0] - reach && x < s.max[0] + reach && z > s.min[2] - reach && z < s.max[2] + reach && s.max[1] <= feet + 0.36 && s.max[1] > top) top = s.max[1]
+    for (const s of this.near(x - reach, z - reach, x + reach, z + reach)) if (x > s.min[0] - reach && x < s.max[0] + reach && z > s.min[2] - reach && z < s.max[2] + reach && s.max[1] <= feet + step && s.max[1] > top) top = s.max[1]
     return top
   }
   /**
@@ -42,7 +43,7 @@ export class Solids {
    * whatever is in the way. Eyes in, eyes out. A step longer than their own
    * width is taken in shorter ones, so nobody goes through a wall by being fast.
    */
-  slide(eyes: Vec3, step: Vec3, tall: number, radius = 0.42): Vec3 {
+  slide(eyes: Vec3, step: Vec3, tall: number, radius = 0.42, passes: (solid: Solid) => boolean = () => false): Vec3 {
     const long = Math.hypot(...step), cuts = Math.max(1, Math.ceil(long / (radius * 0.9)))
     let [x, y, z] = eyes
     for (let i = 0; i < cuts; i++) {
@@ -51,7 +52,7 @@ export class Solids {
         let moved = false
         const feet = y - tall, head = y + 0.18
         for (const s of this.near(x - radius, z - radius, x + radius, z + radius)) {
-          if (x + radius <= s.min[0] || x - radius >= s.max[0] || z + radius <= s.min[2] || z - radius >= s.max[2] || head <= s.min[1] || feet >= s.max[1]) continue
+          if (x + radius <= s.min[0] || x - radius >= s.max[0] || z + radius <= s.min[2] || z - radius >= s.max[2] || head <= s.min[1] || feet >= s.max[1] || passes(s)) continue
           // The shortest way out of the box; up on top of it if that is nearly where the feet are.
           const outs: [number, number][] = [[s.min[0] - radius - x, 0], [s.max[0] + radius - x, 0], [s.min[1] - head, 1], [s.max[1] - feet, 1], [s.min[2] - radius - z, 2], [s.max[2] + radius - z, 2]]
           const [by, axis] = outs.reduce((a, b) => Math.abs(b[0]) < Math.abs(a[0]) ? b : a)

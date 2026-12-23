@@ -67,6 +67,13 @@ export class Panes {
     if (this.zones.length > SHOUT.zones) this.zones.shift()
     return { broken, some, zone }
   }
+  /** Breaks everything within a few metres: a giant's fist, or claws. */
+  smash(at: Vec3, radius: number, now: number): number {
+    let broken = 0
+    for (let i = 0; i < this.count; i++) { if (this.until[i]! > now || (this.at[i * 3]! - at[0]) ** 2 + (this.at[i * 3 + 1]! - at[1]) ** 2 + (this.at[i * 3 + 2]! - at[2]) ** 2 > radius ** 2) continue; this.until[i] = now + SHOUT.heals; broken++ }
+    if (broken) { this.zones.push({ at: [...at], radius: radius + 1, born: now }); if (this.zones.length > SHOUT.zones) this.zones.shift() }
+    return broken
+  }
   /** How wide a zone is now: it opens as the wave arrives and closes when the glaziers have been. */
   width(zone: Zone, now: number) { const age = now - zone.born; return age > SHOUT.heals ? 0 : Math.min(zone.radius, age * SHOUT.wave) * Math.min(1, (SHOUT.heals - age) / 1.5) }
   tidy(now: number) { while (this.zones[0] && now - this.zones[0].born > SHOUT.heals) this.zones.shift() }

@@ -70,10 +70,10 @@ export class CityDeck {
       c.textAlign = 'center'; c.fillStyle = ink; c.font = `900 ${t.line ? 42 : 46}px ${DISPLAY}`; c.fillText(t.title, middle, t.y + (t.line ? 38 : t.h / 2 + 2), t.w - 36)
       if (!t.line) continue
       // Up to three short lines of what it does.
-      c.font = `600 23px ${BODY}`
+      c.font = `600 ${t.w < 200 ? 21 : 23}px ${BODY}`
       const words = t.line.split(' '), lines = ['']
       for (const word of words) { const next = (lines[lines.length - 1] + ' ' + word).trim(); if (c.measureText(next).width > t.w - 34 && lines[lines.length - 1]) lines.push(word); else lines[lines.length - 1] = next }
-      lines.slice(0, 3).forEach((line, i) => c.fillText(line, middle, t.y + 76 + i * 26, t.w - 30))
+      lines.slice(0, Math.floor((t.h - 62) / 26)).forEach((line, i) => c.fillText(line, middle, t.y + 76 + i * 26, t.w - 30))
     }
     this.texture.update(true)
   }

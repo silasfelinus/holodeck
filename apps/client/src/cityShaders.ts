@@ -12,7 +12,7 @@ const HAZE_GLSL = /* glsl */ `
 vec3 distant(vec3 c, float d) { float f = 1.0 - exp(-max(d - 24.0, 0.0) * 0.0042); return mix(c, vec3(0.72, 0.44, 0.62), min(f, 0.78)); }`
 
 const WALL_VERTEX = /* glsl */ `
-precision highp float;
+precision highp float; uniform float grown;
 attribute vec3 position; attribute vec4 color; attribute vec4 face;
 uniform mat4 viewProjection;
 #include<instancesDeclaration>
@@ -21,7 +21,7 @@ void main() {
 #include<instancesVertex>
   vAt = (finalWorld * vec4(position, 1.0)).xyz; vPaint = color.rgb; vOn = face.xy; vLook = face.z; vSeed = face.w;
   gl_Position = viewProjection * finalWorld * vec4(position, 1.0);
-  vDeep = gl_Position.w;
+  vDeep = gl_Position.w * grown;
 }`
 const WALL_FRAGMENT = /* glsl */ `
 precision highp float;
@@ -74,14 +74,14 @@ void main() {
 }`
 
 const GROUND_VERTEX = /* glsl */ `
-precision highp float;
+precision highp float; uniform float grown;
 attribute vec3 position; attribute vec4 color;
 uniform mat4 world; uniform mat4 viewProjection; uniform float span;
 varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
 void main() {
   vLight = color.rgb; vAt = position.xz; vUV = position.xz / span + 0.5;
   gl_Position = viewProjection * world * vec4(position, 1.0);
-  vDeep = gl_Position.w;
+  vDeep = gl_Position.w * grown;
 }`
 const GROUND_FRAGMENT = /* glsl */ `
 precision highp float;
@@ -104,11 +104,11 @@ void main() {
 }`
 
 const PAPER_VERTEX = /* glsl */ `
-precision highp float;
+precision highp float; uniform float grown;
 attribute vec3 position; attribute vec2 uv;
 uniform mat4 world; uniform mat4 viewProjection; uniform vec2 shift;
 varying vec2 vUV; varying float vDeep;
-void main() { vUV = uv + shift; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
+void main() { vUV = uv + shift; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
 const PAPER_FRAGMENT = /* glsl */ `
 precision highp float;
 varying vec2 vUV; varying float vDeep;
@@ -117,11 +117,11 @@ ${HAZE_GLSL}
 void main() { vec3 c = texture2D(picture, vUV).rgb * bright; gl_FragColor = vec4(mix(c, distant(c, vDeep), 0.6), 1.0); }`
 
 const SCREEN_VERTEX = /* glsl */ `
-precision highp float;
+precision highp float; uniform float grown;
 attribute vec3 position; attribute vec2 uv; attribute vec4 show;
 uniform mat4 world; uniform mat4 viewProjection;
 varying vec2 vUV; varying vec4 vShow; varying float vDeep;
-void main() { vUV = uv; vShow = show; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
+void main() { vUV = uv; vShow = show; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
 const SCREEN_FRAGMENT = /* glsl */ `
 precision highp float;
 varying vec2 vUV; varying vec4 vShow; varying float vDeep;
@@ -188,9 +188,12 @@ uniform float close;
 void main() { float from = mix(1.9, 0.78, close); gl_FragColor = vec4(0.05, 0.02, 0.1, smoothstep(from, from + 0.55, vOut)); }`
 
 function made(scene: Scene, name: string, vertexSource: string, fragmentSource: string, attributes: string[], uniforms: string[] = [], samplers: string[] = [], blend = false) {
-  const material = new ShaderMaterial('city-' + name, scene, { vertexSource, fragmentSource }, { attributes, uniforms: ['world', 'viewProjection', ...uniforms], samplers, needAlphaBlending: blend })
+  const material = new ShaderMaterial('city-' + name, scene, { vertexSource, fragmentSource }, { attributes, uniforms: ['world', 'viewProjection', 'grown', ...uniforms], samplers, needAlphaBlending: blend })
+  material.setFloat('grown', 1)
   return material
 }
+/** Haze is measured in the city's own metres, for giants too. */
+export function setGrown(scene: Scene, size: number) { for (const material of scene.materials) if (material instanceof ShaderMaterial && material.name.startsWith('city-')) material.setFloat('grown', size) }
 export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'face'], ['warmth', 'broken']); m.setFloat('warmth', 1); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
 export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span', 'lit'], ['streets', 'light']); m.setFloat('span', span); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }

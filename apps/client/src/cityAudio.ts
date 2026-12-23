@@ -74,6 +74,12 @@ export class CityAudio {
     this.hiss(0.9, 1400, 90, 0.5 + power * 0.4); this.note(110, 0, 0.8, 0.4 * power, 'sawtooth', 0.35)
     for (let i = 0; i < Math.min(14, Math.ceil(windows / 6)); i++) this.note(2200 + Math.random() * 3600, 0.12 + i * 0.05 + Math.random() * 0.08, 0.2 + Math.random() * 0.25, 0.05, 'triangle', 0.8)
   }
+  puff() { this.hiss(0.4, 1800, 120, 0.5); this.note(330, 0, 0.3, 0.2, 'sine', 0.3) }
+  growl() { this.note(70, 0, 0.9, 0.35, 'sawtooth', 0.7); this.note(76, 0.02, 0.9, 0.3, 'sawtooth', 0.65); this.hiss(0.8, 500, 120, 0.3) }
+  slash() { this.hiss(0.18, 9000, 2200, 0.4) }
+  meow(coat: number) { const f = [620, 520, 760][coat % 3]!; this.note(f, 0, 0.22, 0.14, 'triangle', 1.5); this.note(f * 1.5, 0.2, 0.34, 0.13, 'triangle', 0.6) }
+  purr() { for (let i = 0; i < 8; i++) this.note(52, i * 0.06, 0.05, 0.16, 'triangle', 0.9) }
+  squeak() { this.note(2400, 0, 0.09, 0.08, 'triangle', 1.5) }
   ping() { this.note(1760, 0, 0.3, 0.14, 'triangle', 1.5) }
   zap(spell: 'fire' | 'stone' | 'ice') { this.hiss(0.5, spell === 'ice' ? 7000 : 2400, spell === 'stone' ? 60 : 400, 0.35); this.note({ fire: 260, stone: 90, ice: 880 }[spell], 0, 0.5, 0.2, 'triangle', spell === 'ice' ? 0.5 : 2) }
   /** Time slowing down, or catching up. */

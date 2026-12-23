@@ -774,6 +774,7 @@ export async function start(onFirstFrame: () => void) {
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
+  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
   let cityLine = false
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
@@ -781,7 +782,8 @@ export async function start(onFirstFrame: () => void) {
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat) return
-    if (/^Digit[1-8]$/.test(event.code)) city.choose(Number(event.code.slice(5)))
+    const nth = CITY_KEYS.indexOf(event.code)
+    if (nth >= 0) city.choose(nth + 1)
     if (event.code === 'KeyP') city.toggleDeck()
     const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
     if (spell) city.spell(spell)
