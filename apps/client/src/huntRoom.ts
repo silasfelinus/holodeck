@@ -104,6 +104,8 @@ export class FindersKeepers {
   private snapped = false
   private looked: { camera: Camera; fov: number } | null = null
   private landing = 0
+  /** How high the eyes are when nobody is bending down. */
+  private tall = EYES
   private spots: readonly number[] = []
   private leaveLabel = 'Back to the hub'
 
@@ -234,7 +236,7 @@ export class FindersKeepers {
   /** What the hunt is fitted to: the measured floor in a headset, the smallest on a page. */
   private space(): PlaySpace {
     if (!this.inHeadset) return playSpace({ stance: 'walk', size: 2, eye: EYES })
-    return playSpace({ ...this.settings, eye: this.eyes.y })
+    return playSpace({ ...this.settings, eye: this.tall })
   }
   /** Fills the room for an assignment and puts its memo up. */
   open(challenge = this.challenge, seed = freshSeed()) {
@@ -353,7 +355,7 @@ export class FindersKeepers {
     else if (what === 'quit') { this.run?.end('left'); this.finish() }
     else if (what === 'sound' || what === 'music') { this.settings[what] = !this.settings[what]; this.save(); this.listen() }
     else if (what === 'leave') this.do_.leave()
-    else if (what === 'stance') { this.settings.stance = which as Stance; again() }
+    else if (what === 'stance') { this.settings.stance = which as Stance; this.tall = this.eyes.y; again() }
     else if (what === 'size') { this.settings.size = Number(which); again() }
     else if (what === 'crouch') { this.settings.crouch = which === 'on'; again() }
     else if (what === 'centre') { this.centre(false); again() }
@@ -644,7 +646,8 @@ export class FindersKeepers {
       // The headset's own floor is only known where it has been set down once it has stood there for a moment.
       this.landing = inside ? this.inHeadset ? 5 : 1 : 0
     }
-    if (this.landing > 0 && --this.landing === 0) this.arrive()
+    if (this.landing > 0) { this.tall = 0; if (--this.landing === 0) { this.tall = this.eyes.y; this.arrive() } }
+    else if (inside && eyes) this.tall = Math.max(eyes.y - this.origin.y, this.tall - Math.min(0.1, dt) * 0.004)
     const { run, pop, loose } = this
     this.sound.update(inside && awake, run?.phase === 'running' && !this.hold)
     if (!inside || !run || !pop || !loose) return
@@ -725,9 +728,8 @@ export class FindersKeepers {
     if (this.said.text && this.time > this.said.until) { this.quiet(); if (this.challenge.lessons && run?.phase === 'running') this.teach() }
     if (run?.phase === 'running' && !this.hold && !this.challenge.lessons) { this.hungry -= dt; if (this.hungry < 0 && !this.said.text) { this.hungry = 16 + Math.random() * 12; this.say(this.lines.next(this.room.words.hungry)) } }
     if (!this.said.text) return
-    // Beside CHOMP on the side its player mostly looks, and never overhead.
-    const [x, , z] = pop!.mouth.at, k = Math.hypot(x, z) || 1, back = x > 0 ? 1 : -1, bx = x / k * Math.max(1.02, k) - z / k * -0.5 * back * -1, at = new Vector3(bx, 0, z / k * Math.max(1.02, k) + Math.abs(x) / k * 0.52)
-    at.y = Math.max(pop!.mouth.at[1] + 0.72, this.eyes.y + 0.1); this.bubble.position.copyFrom(at)
+    // Beside CHOMP on the side its player mostly looks, nearer than the hay and never overhead.
+    const [x, , z] = pop!.mouth.at, bearing = Math.atan2(x, z), side = bearing - Math.sign(bearing) * 0.66, at = new Vector3(Math.sin(side) * 0.86, Math.max(pop!.mouth.at[1] + 0.7, this.eyes.y + 0.22), Math.cos(side) * 0.86); this.bubble.position.copyFrom(at)
     const to = this.eyes.subtract(at); this.bubble.rotation.set(Math.atan2(-to.y, Math.hypot(to.x, to.z)) * 0.8, Math.atan2(-to.x, -to.z), Math.sin(this.time * 1.4) * 0.015)
     const age = this.said.until - this.time; this.bubbleShown.setFloat('shown', 1); this.bubble.scaling.setAll(Math.min(1, Math.max(0.01, age * 9)))
   }
