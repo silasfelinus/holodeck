@@ -9,7 +9,7 @@ const layout = hubLayout()
 
 test('one doorway per room, each on its own side; only an open walk-in room behind the spawn', () => {
   assert.deepEqual(HUB_DESTINATIONS.map(d => d.id),
-    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery'])
+    ['media-room', 'cube-world', 'band-stage', 'arcade', 'space-couch', 'tarot', 'slime-city', 'kind-robots-world', 'infinite-gallery', 'superfamous'])
   assert.equal(HUB_SIDES['cube-world'], 2, 'Cube World is to the right of the spawn, on a straight side')
   const sides = Object.values(HUB_SIDES)
   assert.equal(new Set(sides).size, sides.length)
@@ -90,10 +90,10 @@ test('walking into any doorway is noticed, built or not', () => {
   assert.equal(portalAt(at(7, stop), layout.portals), 'kind-robots-world', 'an unbuilt room still answers, with a notice')
 })
 
-test('the Infinite Gallery is entered from inside the hall, through its own gate', () => {
+for (const [id, mode] of [['infinite-gallery', 'gallery'], ['superfamous', 'city']] as const) test('the ' + id + ' is entered from inside the hall, through its own gate', () => {
   // Owner direction 2026-12-21: "Link should be inside the holodeck hub, not only reachable outside for testing."
-  const gate = layout.portals.find(p => p.destination.id === 'infinite-gallery')!
-  assert.equal(gate.destination.mode, 'gallery')
+  const gate = layout.portals.find(p => p.destination.id === id)!
+  assert.equal(gate.destination.mode, mode)
   assert.equal(hubDoorNotice(gate.destination), undefined, 'it opens; it never says not built')
   const [cx, , cz] = HUB.center
   const radialOf = (p: readonly number[]) => Math.sin(gate.yaw) * (p[0]! - cx) + Math.cos(gate.yaw) * (p[2]! - cz)
@@ -113,8 +113,9 @@ test('the Infinite Gallery is entered from inside the hall, through its own gate
     assert.equal(blockedAt(at[0], at[2]), undefined, 'blocked at ' + at)
     entered = portalAt(at, layout.portals)
   }
-  assert.equal(entered, 'infinite-gallery')
+  assert.equal(entered, id)
   // The dressing mirror, frame included, neither hides the gate from the spawn nor stands in that walk.
+  if (id === 'infinite-gallery') {
   const [mx, , mz] = WARDROBE_MIRROR.position, mirrorEdge = mx + WARDROBE_MIRROR.width / 2 + 0.09
   const gateEdge = Math.min(...[-1, 1].map(s => {
     const t = s * (HUB_GATE.width / 2 + HUB_GATE.post)
@@ -122,8 +123,9 @@ test('the Infinite Gallery is entered from inside the hall, through its own gate
   }))
   assert.ok(Math.atan2(mirrorEdge - sx, mz - sz) < gateEdge, 'the mirror covers the gate')
   assert.ok(sx + (gate.membrane[0] - sx) * (mz - sz) / (gate.membrane[2] - sz) - 0.32 > mirrorEdge, 'the mirror stands in the way')
+  }
   // Coming back out stands clear of the gate, so it does not open again at once, and clear of everything solid.
-  const back = hubGateReturn()
+  const back = hubGateReturn(id)
   assert.equal(portalAt(back.position, layout.portals), undefined)
   assert.equal(blockedAt(back.position[0], back.position[2]), undefined)
   // From behind it is only a wall.
@@ -168,7 +170,7 @@ test('orbit markers circle the halo ring', () => {
 
 test('atrium planter footprints preserve every radial doorway approach', () => {
   const planters = layout.parts.filter(part => part.material === 'soil')
-  assert.equal(planters.length, 7, 'the gallery gate stands in place of the eighth')
+  assert.equal(planters.length, 6, 'the two gates stand in place of the others')
   for (const portal of layout.portals) {
     for (const part of planters) {
       const dx = part.position[0] - HUB.center[0], dz = part.position[2] - HUB.center[2]

@@ -183,7 +183,8 @@ export class MuseumPlan {
       if (Math.abs(X) > HALL_HALF - pad && !through('x', X, Z, 1)) return true
       if (Math.abs(Z) > HALL_HALF - pad && !through('z', Z, X, 1)) return true
       if (Math.hypot(X, Z) < COLUMN + BODY.radius) return true
-      return feet < 2 && HALL_STATUES.some(s => Math.hypot(X - s[0], Z - s[1]) < s[2] + BODY.radius)
+      if (HALL_PIER.at.some(([x, z]) => Math.max(Math.abs(X - x), Math.abs(Z - z)) < HALL_PIER.half + BODY.radius)) return true
+      return feet < 2 && [...HALL_STATUES, HALL_TREE].some(s => Math.hypot(X - s[0], Z - s[1]) < s[2] + BODY.radius)
     }
     const [u, v] = place.axis === 'x' ? [X, -Z] : [Z, X]
     if (Math.abs(v) > ROOM.half - pad) return true
@@ -269,6 +270,11 @@ export function rampTurn(X: number, Z: number) {
 export const WAY_IN = 5.2
 /** Two sculptures on every ground floor: x, z and radius of the plinth. */
 export const HALL_STATUES: readonly [number, number, number][] = [[-6.6, -8, 1.2], [-6.4, 7.7, 1.1]]
+
+/** Square piers at the corners of the opening, on every floor. */
+export const HALL_PIER = { half: 0.2, at: [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, z]) => [x! * (VOID_HALF + 0.24), z! * (VOID_HALF + 0.24)] as [number, number]) } as const
+/** The tree on the ground floor, and the seat round it: x, z and radius. */
+export const HALL_TREE: readonly [number, number, number] = [6.9, 7, 1]
 
 /** Free-standing walls from the room's centre: u along the wing, v to the right of someone walking that way. Pictures hang on both faces. */
 export type Block = { u: number; v: number; halfU: number; halfV: number }

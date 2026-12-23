@@ -522,7 +522,7 @@ try {
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
   // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -533,6 +533,29 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+  const shots = process.env.HOLODECK_SCREENSHOT_DIR
+  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
+  assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  await canvas.focus()
+  await page.keyboard.down('Space')
+  try {
+    await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
+  } finally { await page.keyboard.up('Space') }
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
+  await canvas.click({ position: { x: 400, y: 200 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
+  await page.keyboard.press('r')
+  await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
+  await page.keyboard.press('p')
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')
@@ -910,7 +933,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '5')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -1187,7 +1210,6 @@ try {
 
   // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
   // one-click play onto the in-room screen, slideshow and Recent.
-  const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
   await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Plex|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')

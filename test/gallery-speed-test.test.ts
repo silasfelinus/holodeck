@@ -39,8 +39,10 @@ test('the five sizes are the owner\'s, and every step is a wall the gallery can 
     assert.equal(shows.filter(k => k === 'image').length, screens.length - step.videos, step.id)
     assert.ok(config.groups.every(g => g.audio.muted))
   }
-  // Every environment but the plain dark room, and all three layouts, are met.
-  assert.equal(new Set(SPEED_STEPS.map(s => s.environment)).size, 6)
+  // Every environment and all three layouts are met, and the wall with all its furniture and lights, whatever the device usually shows.
+  assert.equal(new Set(SPEED_STEPS.map(s => s.environment)).size, 7)
+  assert.equal(speedConfig(SPEED_STEPS.find(s => s.id === 'place-studio')!, quest).performance.furnishing, 'full')
+  assert.equal(speedConfig(SPEED_STEPS[0]!, quest).performance.furnishing, 'light')
   assert.equal(new Set(SPEED_STEPS.map(s => s.layout)).size, 3)
 })
 

@@ -4,11 +4,13 @@
 // baked into the vertex colours, one mesh a material, so a hall costs a
 // headset five draw calls and no lights. Pure and deterministic; positions
 // are relative to the place's centre.
-import { COLUMN, DOOR, HALL_HALF, HALL_STATUES, PALETTES, RAMP, ROOM, SLAB, STAIRS, STOREY, VOID_HALF, WALL, museumHash, museumRandom, roomBenches, roomPartitions } from './museum.ts'
+import { COLUMN, DOOR, HALL_HALF, HALL_PIER, HALL_STATUES, HALL_TREE, PALETTES, RAMP, ROOM, SLAB, STAIRS, STOREY, VOID_HALF, WALL, museumHash, museumRandom, roomBenches, roomPartitions } from './museum.ts'
 import type { Door, Hall, MuseumPlan, Place, Room, Vec3 } from './museum.ts'
 import { stretches } from './museumHang.ts'
+import { Shape as Sheet, bench, daylight, hoopSculpture, mix, pier, planter, rgb, ringPendant, ringSeat, spot, stripLight, tint as toned, twistSculpture } from './kit.ts'
+import type { KitMesh, Rgb } from './kit.ts'
 
-export type MuseumMesh = { positions: number[]; colors: number[]; uvs: number[]; indices: number[] }
+export type MuseumMesh = KitMesh
 /**
  * solid: walls, stairs, ramp and column. floor: what the Floor switch turns to
  * clear glass. glass: balustrades. mural: painted walls, sharing one picture of
@@ -17,82 +19,8 @@ export type MuseumMesh = { positions: number[]; colors: number[]; uvs: number[];
 export type MuseumGeometry = Record<'solid' | 'floor' | 'glass' | 'mural' | 'steps', MuseumMesh>
 /** Paintings stacked in the shared mural picture. */
 export const MURALS = 4
-type Rgb = [number, number, number]
-const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb
-const WHITE = rgb('#f6f3ee'), PLASTER = rgb('#ebe6df'), LIGHT: Rgb = [1, 0.99, 0.95], WOOD = rgb('#c79a68'), DARK = rgb('#3a3b45')
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-/** Soft daylight from the south-west and above, so every face of a corner reads. */
-const SUN: Vec3 = [-0.42, 0.78, -0.46]
-const shade = (n: Vec3) => 0.85 + 0.17 * Math.max(0, n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) + (n[1] < -0.9 ? 0.06 : 0)
-
-class Sheet {
-  readonly mesh: MuseumMesh = { positions: [], colors: [], uvs: [], indices: [] }
-  /** Four corners in order round the edge, facing `normal`. */
-  quad(points: readonly Vec3[], normal: Vec3, colors: Rgb | readonly Rgb[], alpha = 1, uvs?: readonly (readonly [number, number])[], both = false) {
-    const m = this.mesh, base = m.positions.length / 3, [a, b, c] = points as [Vec3, Vec3, Vec3]
-    // Pushed one number at a time: a hall is some four thousand of these, built between two frames.
-    const each = Array.isArray(colors[0]) ? colors as readonly Rgb[] : undefined, all = colors as Rgb
-    for (let i = 0; i < 4; i++) {
-      const p = points[i]!, color = each ? each[i]! : all, uv = uvs?.[i]
-      m.positions.push(p[0], p[1], p[2])
-      m.colors.push(Math.min(1, color[0]), Math.min(1, color[1]), Math.min(1, color[2]), alpha)
-      m.uvs.push(uv ? uv[0] : 0, uv ? uv[1] : 0)
-    }
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
-    const facing = (uy * vz - uz * vy) * normal[0] + (uz * vx - ux * vz) * normal[1] + (ux * vy - uy * vx) * normal[2]
-    // Babylon's left-handed front faces wind the other way from the cross product.
-    if (facing < 0 || both) m.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
-    if (facing >= 0 || both) m.indices.push(base, base + 2, base + 1, base, base + 3, base + 2)
-  }
-  flat(x0: number, z0: number, x1: number, z1: number, y: number, up: boolean, color: Rgb, alpha = 1) {
-    const n: Vec3 = [0, up ? 1 : -1, 0], s = shade(n)
-    this.quad([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], n, color.map(c => c * s) as Rgb, alpha)
-  }
-  /** An upright wall between two floor points, darker towards the floor. */
-  wall(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, normal: Vec3, color: Rgb) {
-    const s = shade(normal), rows: [number, number][] = [[y0, 0.8], [Math.min(y0 + 0.9, y1), 0.97], [y1, 1]]
-    for (let i = 0; i < 2; i++) {
-      const [ya, a] = rows[i]!, [yb, b] = rows[i + 1]!
-      if (yb - ya < 0.01) continue
-      const low = color.map(c => c * s * a) as Rgb, high = color.map(c => c * s * b) as Rgb
-      this.quad([[x0, ya, z0], [x1, ya, z1], [x1, yb, z1], [x0, yb, z0]], normal, [low, low, high, high])
-    }
-  }
-  box(centre: Vec3, half: Vec3, color: Rgb, skip = '') {
-    const [x, y, z] = centre, [a, b, c] = half
-    const side = (n: Vec3, points: Vec3[]) => { const s = shade(n); this.quad(points, n, color.map(v => Math.min(1, v * s)) as Rgb) }
-    side([1, 0, 0], [[x + a, y - b, z - c], [x + a, y - b, z + c], [x + a, y + b, z + c], [x + a, y + b, z - c]])
-    side([-1, 0, 0], [[x - a, y - b, z - c], [x - a, y - b, z + c], [x - a, y + b, z + c], [x - a, y + b, z - c]])
-    side([0, 0, 1], [[x - a, y - b, z + c], [x + a, y - b, z + c], [x + a, y + b, z + c], [x - a, y + b, z + c]])
-    side([0, 0, -1], [[x - a, y - b, z - c], [x + a, y - b, z - c], [x + a, y + b, z - c], [x - a, y + b, z - c]])
-    if (!skip.includes('t')) side([0, 1, 0], [[x - a, y + b, z - c], [x + a, y + b, z - c], [x + a, y + b, z + c], [x - a, y + b, z + c]])
-    if (!skip.includes('b')) side([0, -1, 0], [[x - a, y - b, z - c], [x + a, y - b, z - c], [x + a, y - b, z + c], [x - a, y - b, z + c]])
-  }
-  ball(centre: Vec3, radius: Vec3, color: Rgb, around = 14, up = 9) {
-    const base = this.mesh.positions.length / 3, m = this.mesh
-    for (let i = 0; i <= up; i++) for (let j = 0; j <= around; j++) {
-      const lat = (i / up - 0.5) * Math.PI, lon = j / around * 2 * Math.PI, n: Vec3 = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)]
-      const s = 0.62 + 0.42 * Math.max(0, n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) + 0.08 * n[1]
-      m.positions.push(centre[0] + n[0] * radius[0], centre[1] + n[1] * radius[1], centre[2] + n[2] * radius[2])
-      m.colors.push(Math.min(1, color[0] * s), Math.min(1, color[1] * s), Math.min(1, color[2] * s), 1); m.uvs.push(0, 0)
-    }
-    const row = around + 1
-    for (let i = 0; i < up; i++) for (let j = 0; j < around; j++) { const a = base + i * row + j; m.indices.push(a, a + 1, a + row, a + 1, a + row + 1, a + row) }
-  }
-  tube(x: number, z: number, y0: number, y1: number, r0: number, r1: number, color: Rgb, sides = 18) {
-    for (let i = 0; i < sides; i++) {
-      const a = i / sides * 2 * Math.PI, b = (i + 1) / sides * 2 * Math.PI, n: Vec3 = [Math.cos((a + b) / 2), 0, Math.sin((a + b) / 2)], s = shade(n)
-      const c = color.map(v => v * s) as Rgb
-      this.quad([[x + Math.cos(a) * r0, y0, z + Math.sin(a) * r0], [x + Math.cos(b) * r0, y0, z + Math.sin(b) * r0], [x + Math.cos(b) * r1, y1, z + Math.sin(b) * r1], [x + Math.cos(a) * r1, y1, z + Math.sin(a) * r1]], n, c)
-    }
-  }
-  disc(x: number, z: number, y: number, r: number, color: Rgb, sides = 18) {
-    for (let i = 0; i < sides; i += 2) {
-      const at = (k: number): Vec3 => [x + Math.cos(k / sides * 2 * Math.PI) * r, y, z + Math.sin(k / sides * 2 * Math.PI) * r]
-      this.quad([[x, y, z], at(i), at(i + 1), at(i + 2)], [0, 1, 0], color)
-    }
-  }
-}
+const WHITE = rgb('#f6f3ee'), PLASTER = rgb('#ebe6df'), LIGHT: Rgb = [1, 0.99, 0.95], WOOD = rgb('#c79a68'), DARK = rgb('#3a3b45'), METAL = rgb('#8b8f9b'), LEAF = rgb('#6aa05a'), BARK = rgb('#7a5a42')
+const shade = daylight
 
 /** Radius of the lattice column at a height: slim beside the ramp, spreading into the roof. */
 export function columnRadius(y: number, top: number) { return 0.85 + 6.7 * Math.max(0, Math.min(1, y / top)) ** 7 + 0.4 * Math.max(0, 1 - y / 1.6) ** 2 }
@@ -127,7 +55,13 @@ function doorway(solid: Sheet, axis: 'x' | 'z', wallAt: number, inward: 1 | -1, 
 /** One side of a place on one floor: its wall, with a doorway in the middle when there is one. */
 function side(solid: Sheet, axis: 'x' | 'z', at: number, reach: number, y: number, tall: number, door: boolean, color: Rgb, accent: Rgb) {
   const inward = at > 0 ? -1 : 1, face = at + inward * WALL / 2, normal: Vec3 = axis === 'x' ? [inward, 0, 0] : [0, 0, inward]
-  const wall = (a: number, b: number, y0: number, y1: number) => axis === 'x' ? solid.wall(face, a, face, b, y0, y1, normal, color) : solid.wall(a, face, b, face, y0, y1, normal, color)
+  const wall = (a: number, b: number, y0: number, y1: number) => {
+    if (axis === 'x') solid.wall(face, a, face, b, y0, y1, normal, color); else solid.wall(a, face, b, face, y0, y1, normal, color)
+    // A skirting board, thinner than the space behind a picture.
+    const out = face + inward * 0.035, h = 0.16, p = (u: number, v: number, w: number): Vec3 => axis === 'x' ? [w, v, u] : [u, v, w], trim = mix(color, DARK, 0.3)
+    solid.face([p(a, y0, out), p(b, y0, out), p(b, y0 + h, out), p(a, y0 + h, out)], normal, trim)
+    solid.face([p(a, y0 + h, out), p(b, y0 + h, out), p(b, y0 + h, face), p(a, y0 + h, face)], [0, 1, 0], trim)
+  }
   if (!door) { wall(-reach, reach, y, y + tall); return }
   wall(-reach, -DOOR.half, y, y + tall); wall(DOOR.half, reach, y, y + tall)
   const s = shade(normal), lintel = color.map(c => c * s) as Rgb, p = (a: number, h: number): Vec3 => axis === 'x' ? [face, y + h, a] : [a, y + h, face]
@@ -135,10 +69,13 @@ function side(solid: Sheet, axis: 'x' | 'z', at: number, reach: number, y: numbe
   doorway(solid, axis, face, inward, y, accent)
 }
 
-const lamp = (solid: Sheet, x: number, z: number, halfX: number, halfZ: number, y: number) => solid.quad([[x - halfX, y, z - halfZ], [x + halfX, y, z - halfZ], [x + halfX, y, z + halfZ], [x - halfX, y, z + halfZ]], [0, -1, 0], LIGHT)
+const lamp = (solid: Sheet, x: number, z: number, halfX: number, halfZ: number, y: number) => stripLight(solid, x, z, halfX, halfZ, y, LIGHT)
 
-/** Rounded figures in the spirit of the owner's picture: a few soft shapes leaning together. */
+/** Sculptures: rounded figures in the spirit of the owner's picture, a few soft shapes leaning together, or hoops, or a turning slab. */
 function statue(solid: Sheet, x: number, y: number, z: number, size: number, random: () => number, colors: readonly Rgb[]) {
+  const kind = random(), three = [colors[0]!, colors[1 % colors.length]!, colors[2 % colors.length]!]
+  if (kind < 0.3) { solid.at([x, y, z], random() * 6, () => hoopSculpture(solid, 0, size * 1.25, three)); return }
+  if (kind < 0.55) { solid.at([x, y, z], random() * 6, () => twistSculpture(solid, 0, size * 1.15, three)); return }
   const count = 3 + Math.floor(random() * 2)
   let h = y
   for (let i = 0; i < count; i++) {
@@ -157,6 +94,13 @@ function buildHall(plan: MuseumPlan, hall: Hall): MuseumGeometry {
   // Ground floor in broad pale tiles.
   const tiles = 8, size = 2 * F / tiles
   for (let a = 0; a < tiles; a++) for (let b = 0; b < tiles; b++) floor.flat(-F + a * size, -F + b * size, -F + (a + 1) * size, -F + (b + 1) * size, 0, true, mix(PLASTER, mix(WHITE, second, 0.25), (a + b) % 2 ? 0.75 : 0.1))
+  // A band of colour let into the floor round the foot of the ramp.
+  for (const [r0, r1, k] of [[5.75, 5.85, 0.75], [6.0, 6.55, 0.3]] as const) floor.annulus(r0, r1, 0.012, toned(mix(PLASTER, accent, k), 1), undefined, 48)
+  // Piers at the corners of the opening carry the balconies up to the roof.
+  for (const [x, z] of HALL_PIER.at) solid.at([x, 0, z], 0, () => pier(solid, HALL_PIER.half, top, STOREY, WHITE, accent, LIGHT))
+  // Under the open corner, a tree with a seat round it; over the two corners without a giant picture, hoops of light.
+  solid.at([HALL_TREE[0], 0, HALL_TREE[1]], 0, () => { ringSeat(solid, 0.52, HALL_TREE[2], 0.45, mix(WOOD, WHITE, 0.15), DARK); planter(solid, 0.52, 4.3, WHITE, LEAF, BARK) })
+  for (const w of [-1, 1]) for (const [k, r] of [[1.6, 0.85], [2.6, 0.6], [3.5, 0.4]] as const) solid.at([w * 6.6, top - k, -w * 6.6], 0, () => ringPendant(solid, r, k - 0.02, METAL, LIGHT))
   for (let s = 0; s < storeys; s++) {
     const y = s * STOREY, tall = STOREY - (s === storeys - 1 ? 0 : SLAB)
     for (const axis of ['x', 'z'] as const) for (const sign of [-1, 1]) side(solid, axis, sign * HALL_HALF, F, y, tall, has(axis, sign, s), WHITE, accent)
@@ -291,11 +235,30 @@ function buildRoom(plan: MuseumPlan, room: Room): MuseumGeometry {
     const [x, z] = at(b.u, b.v)
     solid.box([x, height / 2, z], [turn ? b.halfU : b.halfV, height / 2, turn ? b.halfV : b.halfU], color, 'b')
   }
-  for (const p of roomPartitions(room)) block(p, 3.4, mix(WHITE, room.style === 'salon' ? accent : second, 0.7))
+  for (const p of roomPartitions(room)) {
+    const color = mix(WHITE, room.style === 'salon' ? accent : second, 0.7)
+    block(p, 3.4, color)
+    // A dark foot, set forward a finger's breadth like the walls' own.
+    const [x, z] = at(p.u, p.v), a = p.halfU + 0.03, b = p.halfV + 0.03
+    solid.box([x, 0.08, z], [turn ? a : b, 0.08, turn ? b : a], mix(color, DARK, 0.35), 'b')
+  }
+  // Tracks of spotlights along the ceiling, turned to the walls.
+  for (const v of [-1, 1]) {
+    const rail = (u: number): Vec3 => { const [x, z] = at(u, v * 1.55); return [x, tall - 0.12, z] }
+    solid.bar(rail(-U + 0.6), rail(U - 0.6), 0.03, METAL)
+    for (const u of [-4.2, -2.1, 0, 2.1, 4.2]) { const [x, z] = at(0, v); spot(solid, rail(u), [x * 0.9, -0.75, z * 0.9], 0.22, DARK, LIGHT) }
+  }
+  // A rug under what stands in the middle.
+  if (room.style !== 'bays') {
+    const [long2, wide2] = room.style === 'open' ? [4.1, 1.25] : [3.7, 1.75], soft = mix(WHITE, second, 0.8)
+    for (const [k, y, color] of [[0, 0.012, mix(soft, deep, 0.45)], [0.12, 0.016, soft], [0.3, 0.02, mix(soft, accent, 0.25)], [0.36, 0.024, soft]] as const) { const [x0, z0] = at(-long2 + k, -wide2 + k), [x1, z1] = at(long2 - k, wide2 - k); floor.flat(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y, true, color) }
+  }
   const random = museumRandom(plan.plan, 'figure', room.key)
   for (const b of roomBenches(room)) {
-    block(b, b.height, b.height > 0.8 ? WHITE : mix(WOOD, DARK, 0.15))
-    if (b.height > 0.8) { const [x, z] = at(b.u, b.v); statue(solid, x, b.height, z, 0.42, random, [accent, deep, second]) }
+    const [x, z] = at(b.u, b.v)
+    if (b.height < 0.8) { solid.at([x, 0, z], (b.halfU > b.halfV) === turn ? 0 : Math.PI / 2, () => bench(solid, Math.max(b.halfU, b.halfV), Math.min(b.halfU, b.halfV), b.height, mix(accent, WHITE, 0.12), mix(WOOD, DARK, 0.35))); continue }
+    block(b, b.height, WHITE)
+    { statue(solid, x, b.height, z, 0.42, random, [accent, deep, second]) }
   }
   const none = (): MuseumMesh => ({ positions: [], colors: [], uvs: [], indices: [] })
   return { solid: solid.mesh, floor: floor.mesh, glass: none(), mural: none(), steps: none() }
