@@ -738,7 +738,7 @@ export async function start(onFirstFrame: () => void) {
     element<HTMLButtonElement>('media-browser-open').hidden = !available
     if (available !== mediaBrowserAvailable) {
       mediaBrowserAvailable = available; mediaBrowser.setAvailable(available); guestMedia.setPrivateRoom(available)
-      galleryMedia.forgetPools(); galleryMedia.forgetNames(); galleryRoom.refreshMedia(); galleryPanel.accessChanged(); galleryTablet.accessChanged()
+      galleryMedia.forgetPools(); galleryMedia.forgetNames(); galleryRoom.refreshMedia(); galleryPanel.accessChanged(); galleryTablet.accessChanged(); city.artChanged()
     }
   }, 500)
   // The Infinite Gallery (t-032): its own destination, reached through its gate in the hub hall, and from the dock and the tablet.
@@ -842,7 +842,8 @@ export async function start(onFirstFrame: () => void) {
   // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
   const citySet = new CitySet()
-  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), face: yaw => faceTo(yaw), enter: place => enterRoom(place), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage())
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), citySet, { leave: () => leaveCity(), face: yaw => faceTo(yaw), enter: place => enterRoom(place), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden, tablet: () => toolkit.showLibrary() }, storage(), { media: galleryMedia, gallery: () => { const seen = new Set<string>(); return galleryRoom.config.groups.flatMap(g => g.program.kind === 'slideshow' ? g.program.folders : []).filter(f => { const key = f.libraryId + ':' + f.folderId; return !seen.has(key) && !!seen.add(key) }).slice(0, 8) } })
+  maturity.subscribe(() => city.artRechecked())
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
@@ -880,6 +881,7 @@ export async function start(onFirstFrame: () => void) {
     if (nth >= 0) city.choose(nth + 1)
     if (event.code === 'KeyP') city.toggleDeck()
     if (event.code === 'KeyB') city.bigPower()
+    if (event.code === 'KeyH') city.toggleHover()
     const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
     if (spell) city.spell(spell)
     if (event.code === 'KeyR') city.startRace()

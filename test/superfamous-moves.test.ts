@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { CAFE, CITY, cityPlan } from '../packages/superfamous/plan.ts'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
-import { Body, Course, JET, RING, SCORES_KEY, SWING, Scores, Streak, shoot, thrust } from '../packages/superfamous/moves.ts'
+import { Body, Course, HOVER, JET, RING, SCORES_KEY, SWING, Scores, Streak, shoot, thrust } from '../packages/superfamous/moves.ts'
 import type { Push, Rope } from '../packages/superfamous/moves.ts'
 import { RUSH, Rush, THINGS } from '../packages/superfamous/rush.ts'
 
@@ -106,4 +106,25 @@ test('scores: the five best with their letters, in order, kept on the device', (
   scores.add('rings', 60); assert.equal(scores.add('rings', 45.27), 1); assert.deepEqual(of(scores, 'rings'), [45.3, 60])
   assert.equal(scores.add('swing', NaN), null)
   kept.set(SCORES_KEY, '{"who":"<b>","rush":["9",{"score":-4},{"score":12,"who":"lol"}]}'); assert.deepEqual(new Scores(store).best('rush'), [{ score: 12, who: 'CAT' }])
+})
+
+test('hovering hangs still in the air, drifts with the stick, sinks when asked and lands softly', () => {
+  const solids = new Solids([]), body = new Body(), still: Push = { walk: [0, 0, 0], force: [0, 0, 0], ropes: [], look: [0, 0, 1], jump: false, drag: 0.3, most: 20 }
+  let at: Vec3 = [0, 31.65, 0]
+  body.grounded = false; body.speed = [6, 9, 0]
+  const fly = (push: Push, seconds: number) => { for (let t = 0; t < seconds; t += 1 / 72) at = body.move(solids, at, 1.65, 1 / 72, push) }
+  fly({ ...still, hover: { rise: 0 } }, 3)
+  const hung = [...at]
+  assert.ok(Math.hypot(...body.speed) < 0.02, 'it comes to rest'); assert.ok(hung[1]! > 31.65 && hung[1]! < 36)
+  fly({ ...still, hover: { rise: 0 } }, 20)
+  assert.ok(Math.hypot(at[0] - hung[0]!, at[1] - hung[1]!, at[2] - hung[2]!) < 0.02, 'and stays there')
+  fly({ ...still, walk: [0, 0, 40], hover: { rise: 0 } }, 2)
+  assert.ok(at[2] > 6 && at[2] <= 2 * HOVER.drift + 0.01, 'a gentle drift, however hard the push')
+  assert.ok(Math.abs(at[1] - hung[1]!) < 0.05)
+  fly({ ...still, hover: { rise: -1 } }, 12)
+  assert.ok(body.grounded); assert.ok(Math.abs(at[1] - 1.65) < 0.05); assert.ok(body.landed < 11)
+  // Without it the same visitor falls.
+  at = [0, 31.65, 0]; body.grounded = false; body.speed = [0, 0, 0]
+  fly(still, 1)
+  assert.ok(at[1] < 29)
 })
