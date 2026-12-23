@@ -8,7 +8,7 @@ import { BELT, WORLDS } from './places.ts'
 import type { Vec3 } from './sculpt.ts'
 
 /** What stays with the couch once an encounter is over. */
-export type Keepsake = 'buoy' | 'cocoa' | 'passenger' | 'koi' | 'cake' | 'stamp'
+export type Keepsake = 'buoy' | 'passenger' | 'koi' | 'cake' | 'stamp'
 export type Choice = { label: string; reply: string; keep?: Keepsake; race?: true }
 export type Encounter = { id: string; title: string; at: Vec3; /** How near counts as arriving, metres. */ reach: number; text: string; choices: readonly [Choice, Choice, Choice] }
 
@@ -22,15 +22,6 @@ export const ENCOUNTERS: readonly Encounter[] = [
       { label: 'Invite it along', reply: 'The lamp goes from amber to gold. It falls in behind you at a respectful distance, and will stay there.', keep: 'buoy' },
       { label: 'Wave and wait', reply: 'It waves a leg back. After a while it lights the way ahead of you instead, and hums.' },
       { label: 'Try to lose it', reply: 'You take a sharp left. So does it. It appears to believe this is the game.', keep: 'buoy' },
-    ],
-  },
-  {
-    id: 'sanctuary', title: 'Serendipity Sanctuary', at: near('venus', [-13, 5, 3]), reach: 15,
-    text: 'A small bar on an orbital ring, neon on, door open. Barkeep Vox keeps a tab on everyone, including the building. "You brought your own seating. Good."',
-    choices: [
-      { label: 'Order something hot', reply: 'Cocoa arrives by tray, by drone, by apology. It is on your side table now, steaming.', keep: 'cocoa' },
-      { label: 'Ask for the news', reply: '"The Census is out past the belt, somebody lost a courier by Jupiter, and there is another couch about. Not a better one."' },
-      { label: 'Put it on the tab', reply: 'Vox writes: one couch, parked badly. The tab is now longer than the bar.' },
     ],
   },
   {

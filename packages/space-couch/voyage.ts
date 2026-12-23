@@ -86,7 +86,7 @@ export type Flight = { at: Vec3; yaw: number; /** Metres a second along the head
 export type Steer = { thrust: number; turn: number; climb: number }
 export const STILL: Steer = { thrust: 0, turn: 0, climb: 0 }
 export const FLYING = { speed: 17, back: 5, climb: 7, turn: 0.62, edge: 292, ceiling: 62, ease: 0.75, turnEase: 0.28 }
-export type Body = { id: string; at: Vec3; radius: number }
+export type Body = { at: Vec3; radius: number }
 /** How near the couch may come to a world: the bubble, and a little. */
 export const CLEARANCE = 4.2
 

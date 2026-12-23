@@ -2,9 +2,13 @@
 // the little screen in the armrest, the cards you answer, and the picture in
 // the hub's doorway. Plain canvas drawing; spaceCouchRoom.ts owns the textures.
 import { captionLines } from './cinemaLayout.ts'
-import { ENCOUNTERS, encounter } from '../../../packages/space-couch/encounters.ts'
+import { face, red } from '../../../packages/space-couch/casino.ts'
+import type { Card } from '../../../packages/space-couch/casino.ts'
+import type { Panel } from '../../../packages/space-couch/cosmos.ts'
+import { ENCOUNTERS } from '../../../packages/space-couch/encounters.ts'
 import type { Trip } from '../../../packages/space-couch/encounters.ts'
 import { BELT, WORLDS } from '../../../packages/space-couch/places.ts'
+import type { Vec3 } from '../../../packages/space-couch/sculpt.ts'
 import type { Flight } from '../../../packages/space-couch/voyage.ts'
 
 type Ctx = CanvasRenderingContext2D
@@ -61,7 +65,14 @@ export function paintCouchTv(ctx: Ctx, card: { line: string; note: string }) {
 export type DashView =
   | { kind: 'ready' }
   | { kind: 'climb'; label: string; degrees: number }
-  | { kind: 'map'; flight: Flight; trip: Trip; auto: boolean }
+  | { kind: 'map'; flight: Flight; trip: Trip; auto: boolean; credits: number; marks: readonly Mark[]; goal: Vec3 | null }
+/** Something on the armrest map that is not an encounter. */
+export type Mark = { at: Vec3; kind: 'bar' | 'camp' | 'quest' | 'springsteel' | 'velvetite' | 'lumenite' | 'lint' | 'creature' | 'visitor' }
+const MARKS: Record<Mark['kind'], [tone: string, size: number]> = { bar: ['#ff5fa2', 0.03], camp: ['#ffb35c', 0.024], quest: ['#ffffff', 0.046], springsteel: ['#b9cbe0', 0.011], velvetite: ['#ff5fc0', 0.011], lumenite: ['#5ff0ff', 0.011], lint: ['#8d8d98', 0.011], creature: ['#a6ff7a', 0.016], visitor: ['#ff5a4a', 0.024] }
+/** The map's middle is the Sun; this many metres reach its edge. */
+const MAP_REACH = 292 / 0.45
+/** What a spot on the armrest's map is, out there. */
+export const mapSpot = (u: number, v: number): [number, number] => [(u - 0.5) * MAP_REACH, (0.5 - v) * MAP_REACH]
 export function drawDash(ctx: Ctx, size: number, view: DashView) {
   const s = size
   ctx.fillStyle = '#06151c'; ctx.fillRect(0, 0, s, s)
@@ -84,7 +95,7 @@ export function drawDash(ctx: Ctx, size: number, view: DashView) {
     return
   }
   // The chart: the Sun in the middle, the couch as an arrow, someone new as a gold dot.
-  const middle = s / 2, k = s * 0.45 / 292, x = (v: number) => middle + v * k, y = (v: number) => middle - v * k
+  const middle = s / 2, k = s / MAP_REACH, x = (v: number) => middle + v * k, y = (v: number) => middle - v * k
   ctx.lineWidth = s * 0.004; ctx.strokeStyle = 'rgba(47,214,196,0.28)'
   for (const w of WORLDS) if (w.id !== 'sun' && w.id !== 'moon') { ctx.beginPath(); ctx.arc(middle, middle, Math.hypot(w.at[0], w.at[2]) * k, 0, 7); ctx.stroke() }
   ctx.strokeStyle = 'rgba(200,170,140,0.35)'; ctx.lineWidth = (BELT.outer - BELT.inner) * k; ctx.beginPath(); ctx.arc(middle, middle, (BELT.outer + BELT.inner) / 2 * k, 0, 7); ctx.stroke()
@@ -95,11 +106,22 @@ export function drawDash(ctx: Ctx, size: number, view: DashView) {
     ctx.beginPath(); ctx.arc(x(e.at[0]), y(e.at[2]), s * 0.021, 0, 7)
     if (met) { ctx.strokeStyle = '#7fd35f'; ctx.lineWidth = s * 0.009; ctx.stroke() } else { ctx.fillStyle = '#ffcf40'; ctx.fill(); ctx.strokeStyle = '#06151c'; ctx.lineWidth = s * 0.008; ctx.stroke() }
   }
+  for (const mark of view.marks) {
+    const [tone, big] = MARKS[mark.kind], mx = x(mark.at[0]), my = y(mark.at[2]), r = s * big
+    ctx.beginPath()
+    if (mark.kind === 'quest') { ctx.arc(mx, my, r, 0, 7); ctx.strokeStyle = tone; ctx.lineWidth = s * 0.012; ctx.stroke(); continue }
+    if (mark.kind === 'bar') { for (let i = 0; i < 10; i++) { const a = i / 10 * 6.2832, q = i % 2 ? r * 0.45 : r; ctx[i ? 'lineTo' : 'moveTo'](mx + Math.sin(a) * q, my - Math.cos(a) * q) } ctx.closePath() }
+    else if (mark.kind === 'camp') { ctx.moveTo(mx, my - r); ctx.lineTo(mx + r, my + r * 0.8); ctx.lineTo(mx - r, my + r * 0.8); ctx.closePath() }
+    else ctx.arc(mx, my, r, 0, 7)
+    ctx.fillStyle = tone; ctx.fill()
+  }
+  if (view.goal) { ctx.strokeStyle = '#ffcf40'; ctx.lineWidth = s * 0.008; ctx.setLineDash([s * 0.02, s * 0.016]); ctx.beginPath(); ctx.moveTo(x(view.flight.at[0]), y(view.flight.at[2])); ctx.lineTo(x(view.goal[0]), y(view.goal[2])); ctx.stroke(); ctx.setLineDash([]) }
   ctx.save(); ctx.translate(x(view.flight.at[0]), y(view.flight.at[2])); ctx.rotate(view.flight.yaw)
   ctx.fillStyle = '#ff3b55'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = s * 0.009
   ctx.beginPath(); ctx.moveTo(0, -s * 0.05); ctx.lineTo(s * 0.034, s * 0.036); ctx.lineTo(0, s * 0.016); ctx.lineTo(-s * 0.034, s * 0.036); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore()
   text(ctx, view.trip.met.length + ' of ' + ENCOUNTERS.length + ' met', s * 0.05, s * 0.075, s * 0.065, '#ffe9d2', 'left')
   if (view.auto) text(ctx, 'AUTO', s * 0.95, s * 0.075, s * 0.065, '#ffcf40', 'right')
+  text(ctx, view.credits + ' cr', s * 0.95, s * 0.93, s * 0.062, '#8ff0e4', 'right')
   text(ctx, 'red: home', s * 0.05, s * 0.93, s * 0.055, '#ff9aa8', 'left', 'normal')
 }
 export function drawSideButton(ctx: Ctx, w: number, h: number, label: string, lit: boolean) {
@@ -108,29 +130,68 @@ export function drawSideButton(ctx: Ctx, w: number, h: number, label: string, li
   text(ctx, label, w / 2, h * 0.54, h * 0.5, lit ? '#241400' : '#e8fffb', 'center', 'bold', w * 0.92)
 }
 
-/** The answers on a card, as shares of it: [left, top, right, bottom], top down. */
-export const ANSWERS: readonly [number, number, number, number][] = [0, 1, 2].map(i => [0.045, 0.555 + i * 0.145, 0.955, 0.68 + i * 0.145])
-export const DONE: [number, number, number, number] = [0.3, 0.8, 0.7, 0.945]
-export function cardHit(u: number, v: number, said: boolean): number | 'done' | null {
-  const inside = ([l, t, r, b]: readonly [number, number, number, number]) => u >= l && u <= r && v >= t && v <= b
-  if (said) return inside(DONE) ? 'done' : null
-  const i = ANSWERS.findIndex(inside)
+type Box = readonly [left: number, top: number, right: number, bottom: number]
+/** Where a card's rows go, as shares of it, top down: one column up to three, then two. A single row is a button in the middle. */
+export function rowBoxes(count: number, list = false): readonly Box[] {
+  // A list: long rows from higher up, and the last two side by side.
+  if (list && count > 3) return Array.from({ length: count }, (_, i): Box => { const line = Math.min(i, count - 2), top = 0.845 - (count - 2 - line) * 0.145, left = i === count - 1 ? 0.51 : 0.045; return [left, top, i === count - 2 ? 0.49 : 0.955, top + 0.125] })
+  if (count === 1) return [[0.3, 0.8, 0.7, 0.945]]
+  const columns = count > 3 ? 2 : 1, lines = Math.ceil(count / columns), wide = (0.91 - (columns - 1) * 0.02) / columns
+  return Array.from({ length: count }, (_, i): Box => {
+    const column = i % columns, top = 0.555 + (3 - lines) * 0.145 + Math.floor(i / columns) * 0.145, left = 0.045 + column * (wide + 0.02)
+    return [left, top, i === count - 1 && column === 0 ? 0.955 : left + wide, top + 0.125]
+  })
+}
+export function rowAt(u: number, v: number, count: number, list = false): number | null {
+  const i = rowBoxes(count, list).findIndex(([l, t, r, b]) => u >= l && u <= r && v >= t && v <= b)
   return i < 0 ? null : i
 }
-export function drawCard(ctx: Ctx, w: number, h: number, open: NonNullable<Trip['open']>, hover: number | 'done' | null, note?: string) {
-  const e = encounter(open.id)!, said = open.said === null ? undefined : e.choices[open.said]
+function playingCard(ctx: Ctx, x: number, y: number, tall: number, card: Card | null) {
+  const wide = tall * 0.7
+  ctx.fillStyle = card ? '#fbf7ec' : '#1c3fae'; ctx.beginPath(); ctx.roundRect(x, y, wide, tall, tall * 0.08); ctx.fill()
+  ctx.strokeStyle = card ? '#20160a' : '#ffcf66'; ctx.lineWidth = tall * 0.025; ctx.stroke()
+  if (!card) { text(ctx, '\u2605', x + wide / 2, y + tall * 0.52, tall * 0.4, '#ffcf66'); return }
+  const tone = red(card) ? '#c4182f' : '#15151c'
+  const name = face(card)
+  text(ctx, name.slice(0, -1), x + wide * 0.34, y + tall * 0.25, tall * 0.32, tone); text(ctx, name.slice(-1), x + wide * 0.6, y + tall * 0.68, tall * 0.42, tone)
+}
+/** Whatever is being said, and the ways to answer it. */
+export function drawPanel(ctx: Ctx, w: number, h: number, panel: Panel, hover: number | null, purse?: string) {
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = 'rgba(9,14,34,0.93)'; ctx.beginPath(); ctx.roundRect(4, 4, w - 8, h - 8, 34); ctx.fill()
   ctx.strokeStyle = '#ffcf66'; ctx.lineWidth = 6; ctx.stroke()
-  text(ctx, e.title, w * 0.05, h * 0.105, h * 0.092, '#ffcf66', 'left', 'bold', w * 0.9)
-  const size = h * 0.062, lines = (words: string) => { ctx.font = `normal ${size}px ${FONT}`; return captionLines(words, line => ctx.measureText(line).width, w * 0.9, 6) }
-  lines(note ?? said?.reply ?? e.text).forEach((line, i) => text(ctx, line, w * 0.05, h * 0.225 + i * size * 1.25, size, '#f4f1ea', 'left', 'normal'))
-  const button = ([l, t, r, b]: readonly [number, number, number, number], label: string, on: boolean) => {
-    ctx.fillStyle = on ? '#ffcf66' : '#23305c'; ctx.beginPath(); ctx.roundRect(l * w, t * h, (r - l) * w, (b - t) * h, 16); ctx.fill()
-    text(ctx, label, (l + r) / 2 * w, (t + b) / 2 * h + 2, h * 0.06, on ? '#20160a' : '#ffffff', 'center', 'bold', (r - l) * w * 0.94)
+  text(ctx, panel.title, w * 0.05, h * 0.105, h * 0.092, '#ffcf66', 'left', 'bold', w * (purse ? 0.6 : 0.9))
+  if (purse) text(ctx, purse, w * 0.95, h * 0.1, h * 0.056, '#8ff0e4', 'right')
+  const boxes = rowBoxes(panel.rows.length, panel.list), floor = boxes[0]![1] - 0.02, size = h * 0.062, wrapped = (at: number) => { ctx.font = `normal ${at}px ${FONT}`; return captionLines(panel.text, line => ctx.measureText(line).width, w * 0.9, 8) }
+  // Long words get a little smaller rather than run into the answers.
+  let use = size, lines = wrapped(use)
+  while (!panel.cards && use > h * 0.046 && h * 0.225 + (lines.length - 0.5) * use * 1.25 > floor * h) lines = wrapped(use *= 0.94)
+  lines.slice(0, panel.cards ? 1 : 8).forEach((line, i) => text(ctx, line, w * 0.05, h * 0.225 + i * use * 1.25, use, '#f4f1ea', 'left', 'normal'))
+  if (panel.cards) {
+    const { you, dealer, hidden } = panel.cards, tall = h * (panel.rows.length > 2 ? 0.2 : 0.24), lay = (cards: readonly (Card | null)[], x: number, label: string) => {
+      const step = Math.min(tall * 0.76, (w * 0.42 - tall * 0.7) / Math.max(1, cards.length - 1))
+      text(ctx, label, x, h * 0.3, h * 0.05, '#c9d4ff', 'left', 'normal'); cards.forEach((card, i) => playingCard(ctx, x + i * step, h * 0.33, tall, card))
+    }
+    lay(you, w * 0.05, 'You'); lay(dealer.map((card, i) => hidden && i === 1 ? null : card), w * 0.53, 'Dealer')
   }
-  if (said || note) button(DONE, 'Fly on', hover === 'done')
-  else e.choices.forEach((c, i) => button(ANSWERS[i]!, c.label, hover === i))
+  panel.rows.forEach((row, i) => {
+    const [l, t, r, b] = boxes[i]!, on = hover === i && !row.off, middle = (t + b) / 2 * h + 2, wide = (r - l) * w
+    ctx.globalAlpha = row.off ? 0.45 : 1
+    ctx.fillStyle = on ? '#ffcf66' : '#23305c'; ctx.beginPath(); ctx.roundRect(l * w, t * h, wide, (b - t) * h, 16); ctx.fill()
+    const tone = on ? '#20160a' : '#ffffff'
+    if (row.note) { text(ctx, row.label, l * w + w * 0.02, middle, h * 0.052, tone, 'left', 'bold', wide * 0.56); text(ctx, row.note, r * w - w * 0.018, middle, h * 0.045, on ? '#20160a' : '#8ff0e4', 'right', 'normal', wide * 0.38) }
+    else text(ctx, row.label, (l + r) / 2 * w, middle, h * (wide > w * 0.6 ? 0.06 : 0.052), tone, 'center', 'bold', wide * 0.94)
+    ctx.globalAlpha = 1
+  })
+}
+/** A line of news where the card would be: what was mined, what is in reach. */
+export function drawNote(ctx: Ctx, w: number, h: number, words: string, done: number | null) {
+  ctx.clearRect(0, 0, w, h)
+  const size = h * 0.068; ctx.font = `normal ${size}px ${FONT}`
+  const lines = captionLines(words, line => ctx.measureText(line).width, w * 0.86, 4), tall = lines.length * size * 1.25 + h * (done === null ? 0.08 : 0.15), top = h * 0.96 - tall
+  ctx.fillStyle = 'rgba(9,14,34,0.88)'; ctx.beginPath(); ctx.roundRect(w * 0.03, top, w * 0.94, tall, 30); ctx.fill(); ctx.strokeStyle = '#2fd6c4'; ctx.lineWidth = 5; ctx.stroke()
+  lines.forEach((line, i) => text(ctx, line, w / 2, top + h * 0.045 + (i + 0.5) * size * 1.25, size, '#f4f1ea', 'center', 'normal'))
+  if (done !== null) { ctx.fillStyle = '#14333c'; ctx.fillRect(w * 0.1, top + tall - h * 0.075, w * 0.8, h * 0.035); ctx.fillStyle = '#73ffd9'; ctx.fillRect(w * 0.1, top + tall - h * 0.075, w * 0.8 * done, h * 0.035) }
 }
 export type RaceView = { hoop: number; of: number; ahead: boolean }
 export function drawRace(ctx: Ctx, w: number, h: number, race: RaceView) {
@@ -139,6 +200,13 @@ export function drawRace(ctx: Ctx, w: number, h: number, race: RaceView) {
   ctx.strokeStyle = '#73ffd9'; ctx.lineWidth = 6; ctx.stroke()
   text(ctx, 'Hoop ' + Math.min(race.hoop + 1, race.of) + ' of ' + race.of, w / 2, h * 0.43, h * 0.13, '#ffffff')
   text(ctx, race.ahead ? 'You are ahead' : 'They are ahead', w / 2, h * 0.58, h * 0.08, race.ahead ? '#73ffd9' : '#ff9a7c', 'center', 'normal')
+}
+
+/** Words on a sign: neon for the bar, chalk for the camp. */
+export function drawSign(ctx: Ctx, w: number, h: number, words: string, neon: boolean) {
+  ctx.clearRect(0, 0, w, h)
+  if (neon) { ctx.shadowColor = '#ff5fa2'; ctx.shadowBlur = h * 0.18; text(ctx, words, w / 2, h * 0.53, h * 0.6, '#ff8fc0', 'center', 'bold', w * 0.94); ctx.shadowBlur = 0; text(ctx, words, w / 2, h * 0.53, h * 0.6, '#ffe3f0', 'center', 'normal', w * 0.94) }
+  else text(ctx, words, w / 2, h * 0.54, h * 0.5, '#fff3d6', 'center', 'bold', w * 0.92)
 }
 
 /** What the hub's doorway shows: the room beyond it. */

@@ -132,7 +132,7 @@ export function frostMesh(): MeshData {
 }
 
 // ----- A small solar system -----
-export type World = Body & { name: string }
+export type World = Body & { id: string; name: string }
 const orbit = (degrees: number, radius: number, y = 0): Vec3 => { const a = degrees * Math.PI / 180; return [Math.sin(a) * radius, y, Math.cos(a) * radius] }
 export const HOME: World = { id: 'earth', name: 'Home', at: orbit(180, 66), radius: 4.4 }
 export const WORLDS: readonly World[] = [

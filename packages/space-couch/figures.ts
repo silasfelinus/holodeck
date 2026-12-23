@@ -7,22 +7,22 @@ import { Sculpt, dot, hex, mix, noise, seeded, times, unit } from './sculpt.ts'
 import type { Light, MeshData, Paint, Rgb, Vec3 } from './sculpt.ts'
 
 const KEY = unit([-0.4, 0.75, -0.65]), RIM = unit([0.7, 0.1, 0.6])
-const lit: Light = (_p, n, c) => { const k = 0.42 + 0.14 * n[1] + 0.62 * Math.max(0, dot(n, KEY)), r = 0.22 * Math.max(0, dot(n, RIM)); return [c[0] * k + r * 0.55 * c[0], c[1] * k + r * 0.6 * c[1], c[2] * k + r * c[2]] }
+export const lit: Light = (_p, n, c) => { const k = 0.42 + 0.14 * n[1] + 0.62 * Math.max(0, dot(n, KEY)), r = 0.22 * Math.max(0, dot(n, RIM)); return [c[0] * k + r * 0.55 * c[0], c[1] * k + r * 0.6 * c[1], c[2] * k + r * c[2]] }
 /** Paints its own light: neon, lamps, candles. */
-class Glowing {
+export class Glowing {
   readonly s: Sculpt
   #on = false
   constructor() { this.s = new Sculpt((p, n, c) => this.#on ? c : lit(p, n, c)) }
   glow(draw: () => void) { this.#on = true; draw(); this.#on = false }
 }
-const GOLD = hex('#ffcf66'), STEEL = hex('#a9b3bf'), INK: Rgb = [0.09, 0.09, 0.12]
+export const GOLD = hex('#ffcf66'), STEEL = hex('#a9b3bf'), INK: Rgb = [0.09, 0.09, 0.12]
 
-function eyes(s: Sculpt, y: number, z: number, gap: number, size: number) {
+export function eyes(s: Sculpt, y: number, z: number, gap: number, size: number) {
   for (const side of [-1, 1]) s.ball(size, [side * gap, y, z], [0.97, 0.97, 0.95], 6, 9).ball(size * 0.55, [side * gap, y, z - size * 0.62], INK, 5, 7)
 }
-type Person = { skin: Rgb; top: Rgb; legs: Rgb; hair: Rgb; seated?: boolean; arms?: readonly [Vec3, Vec3] }
+export type Person = { skin: Rgb; top: Rgb; legs: Rgb; hair: Rgb; seated?: boolean; arms?: readonly [Vec3, Vec3] }
 /** Seated, the origin is the seat's edge of the floor; the hips are at 0.5 m. */
-function person(s: Sculpt, look: Person) {
+export function person(s: Sculpt, look: Person) {
   const hip = look.seated ? 0.52 : 0.9, limb = (points: Vec3[], thick: number, tone: Rgb) => s.tube(points, t => thick * (1 - 0.25 * t), tone, 8)
   for (const side of [-1, 1]) {
     if (look.seated) limb([[side * 0.1, hip + 0.05, 0.1], [side * 0.12, hip + 0.06, -0.32], [side * 0.12, 0.08, -0.4]], 0.075, look.legs)
@@ -77,10 +77,9 @@ export function buoyMesh(): MeshData {
   eyes(s, 0.62, -0.63, 0.2, 0.1)
   return s.mesh
 }
-export function sanctuaryMesh(): MeshData {
+/** The Serendipity bar, on its deck. */
+export function barMesh(): MeshData {
   const g = new Glowing(), s = g.s, violet = hex('#4a2f78')
-  // The ring, with a deck laid over it and the bar on the deck.
-  s.within({ at: [0, -0.6, 0], pitch: 0.18, roll: 0.12 }, () => { s.torus(6.4, 0.28, [0, 0, 0], STEEL, 64, 8); g.glow(() => s.torus(6.4, 0.07, [0, 0.29, 0], hex('#4fe3d6'), 64, 5)) })
   s.lathe([[0.4, -1.5], [3, -0.35], [3.3, -0.1], [3.3, 0], [0, 0]], [0, 0, 0], p => p[1] > -0.02 ? times(hex('#6b4a3a') as Vec3, 0.8 + 0.3 * noise([p[0] * 6, 0, p[2] * 2], 2)) : violet, 36)
   s.box([4.2, 2.5, 0.2], [0, 1.25, 1.8], violet, { steps: 4 })
   for (const x of [-1.9, 1.9]) s.cylinder(0.09, 0.09, 2.6, [x, 1.3, -0.5], hex('#c98b4b'), 12)

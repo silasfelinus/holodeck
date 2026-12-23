@@ -6,7 +6,7 @@ import { COUCH_SPACE, couchLocal, couchPoint } from '../src/spaceLayout.ts'
 import { CONSOLE, COUCH, RIDER } from '../../../packages/space-couch/room.ts'
 
 const world = page => page.locator('#world')
-const state = page => page.evaluate(() => { const { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, xrPoseX, xrPoseY, xrPoseZ, cameraX, cameraZ, xrFrames } = document.querySelector('#world').dataset; return { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, xr: [xrPoseX, xrPoseY, xrPoseZ], camera: [cameraX, cameraZ], xrFrames } })
+const state = page => page.evaluate(() => { const { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchVisitor, xrPoseX, xrPoseY, xrPoseZ, cameraX, cameraZ, xrFrames } = document.querySelector('#world').dataset; return { zone, couchMode, couchSeated, couchLid, couchMeeting, couchMet, couchAt, couchPanel, couchCredits, couchJob, couchVisitor, xr: [xrPoseX, xrPoseY, xrPoseZ], camera: [cameraX, cameraZ], xrFrames } })
 async function until(page, key, want, timeout = 45000) {
   try {
     await page.waitForFunction(({ key, want }) => { const value = document.querySelector('#world')?.dataset[key] ?? ''; return want === '*' ? value !== '' : want.startsWith('~') ? value.includes(want.slice(1)) : value === want }, { key, want }, { timeout })
@@ -15,6 +15,8 @@ async function until(page, key, want, timeout = 45000) {
 
 export async function rideTheCouchFlat(page) {
   const canvas = world(page)
+  // A couch that has been out before: an autopilot, some money, and a job for the bar that only wants handing in.
+  await page.evaluate(() => localStorage.setItem('holodeck.space-couch.v1', JSON.stringify({ credits: 300, cargo: { springsteel: 5 }, levels: { autopilot: 1 }, quests: { done: [], active: 'table-four', count: 0 } })))
   // From the spawn the south-east doorway is straight to the right.
   await page.keyboard.down('d')
   try { await until(page, 'zone', 'space-couch', 20000) } finally { await page.keyboard.up('d') }
@@ -28,6 +30,24 @@ export async function rideTheCouchFlat(page) {
   await page.waitForTimeout(600)
   await page.keyboard.press('n')
   await until(page, 'couchMode', 'flight')
+  await page.waitForTimeout(600)
+  // The autopilot takes the job in hand first: to Serendipity, on Ione's shoulder.
+  await page.keyboard.press('n')
+  await until(page, 'couchPanel', 'bar', 90000)
+  const row = async (key, then) => { await page.waitForTimeout(100); await page.keyboard.press(key); if (then) await until(page, 'couchPanel', then, 10000) }
+  await row('1')
+  await until(page, 'couchJob', '', 10000)
+  assert.equal(await canvas.getAttribute('data-couch-credits'), '350', 'paid for the springsteel')
+  await row('2', 'shop0')
+  await row('2')
+  await until(page, 'couchCredits', '290', 10000)
+  await row('5', 'bar')
+  await row('3', 'tables')
+  await row('1', 'blackjack')
+  await row('2')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('2')
+  assert.match(await page.evaluate(() => localStorage.getItem('holodeck.space-couch.v1')), /"springs":1/, 'the couch keeps what it buys')
   await page.waitForTimeout(600)
   await page.keyboard.press('n')
   await until(page, 'couchMeeting', '*', 90000)
@@ -61,7 +81,7 @@ export async function rideTheCouchFlat(page) {
   await until(page, 'zone', 'hub')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()
-  console.log('PASS the Space Couch: walk in, sit, armrest, launch, meet someone, fly and come home')
+  console.log('PASS the Space Couch: walk in, sit, armrest, launch, hand in a job, buy an upgrade, play a hand, meet someone, fly and come home')
 }
 
 export async function rideTheCouchInXR(page) {

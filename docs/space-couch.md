@@ -16,21 +16,56 @@ Space Couch is the hub's south-east doorway. Walk in, or teleport to it.
 | Open the armrest | point at the right armrest, trigger | click it, or O |
 | Launch, and later go home | press the red button with a hand, or trigger | click it, or L |
 | Quick launch, with no ride up or down | the little screen in the armrest | click it, or K |
-| Skip the ride up or down; fly to the next stop | the small button behind it | click it, or N |
+| Skip the ride up or down; with an autopilot, fly to the next stop | the small button behind it | click it, or N |
 | Fly | left stick ahead, back and turn; right stick up, down and turn | W S, A D, Space and Q |
-| Answer someone | point at an answer, trigger | click it, or 1 2 3, then Enter |
+| Mine or scan whatever is near | hold the trigger | hold F |
+| Answer someone, buy, play | point at a row, trigger | click it, or its number; Enter to fly on |
 | Stand up | push a stick, or the small button | W A S D, or Escape |
 
-Eight encounters wait near gold lights. What some of them give you stays on the
-couch until you land. Nothing is saved or sent anywhere: this is each visitor's
-own ride, and no game save is touched.
+Seven encounters wait near gold lights. What some of them give you stays on the
+couch until you land.
+
+## What there is to do
+
+Owner direction, the same evening: random encounters with pirates, the Space
+Bastards (the police) and refugees, with moral choices; secret aliens to scan;
+minerals for couch upgrades; a casino you can use; quests from the Serendipity
+space bar; and upgrades to steer itself, go faster and get better gear and TVs.
+
+- **Serendipity** is the pink light, on the shoulder of Ione, one of the
+  planet-sized blue people of the game. The bar and the casino are one place.
+  Barkeep Vox has jobs, buys minerals and sells upgrades; Ione has two jobs of
+  their own, and the last one is about who gets to keep a casino on them.
+- **Visitors** come alongside after half a minute or more of quiet flying. What
+  you choose is remembered, brings different visitors later, and can send you
+  to the camp by Pluto. Flying away for three seconds ends it at no cost.
+- **Minerals** twinkle: springsteel in the belt, velvetite near warm worlds,
+  lumenite near cold ones, and some lint. They grow back once you land.
+- **Shy creatures** are the game's own species, each hidden once. Vox gives
+  hints, and the best remote puts them on the map. Please keep where they are
+  out of anything players read.
+- **Upgrades**: autopilot (then the armrest's map can be pointed at too), three
+  sets of springs, a longer remote, static cling, a cargo ottoman, bubble wrap,
+  the other cushion, a bigger TV and then one on an arm for playing out here,
+  and a disco bubble.
+- **The casino** takes the couch's own credits only, never money. Blackjack
+  pays three to two and the dealer stands on every 17; one die doubles on 4, 5
+  or 6, an even chance.
+
+Credits, minerals, upgrades, jobs done and creatures found are kept in this
+browser (`holodeck.space-couch.v1`) and sent nowhere. The Space Couch game's
+own saves are never touched.
 
 ## How it is built
 
 - `packages/space-couch/` holds everything without a renderer: `room.ts` (the
   living room, couch and armrest), `voyage.ts` (the timing of the ride, and
   flight), `places.ts` (town, clouds, globe, solar system), `encounters.ts`,
-  `figures.ts`, and `sculpt.ts`, the small modeller they are made with. Shapes
+  `figures.ts`, `cast.ts` (Ione, the camp, ships, minerals, creatures), and
+  `sculpt.ts`, the small modeller they are made with. `cosmos.ts` is the one
+  state behind everything in the section above, and the cards it shows; its
+  parts are `ledger.ts` (what is owned), `wander.ts` (visits), `quests.ts`,
+  `finds.ts` (where things are) and `casino.ts`. Shapes
   are built when the page runs, with their light painted into them; there are
   no model or picture files.
 - `apps/client/src/spaceCouchRoom.ts` draws it and answers hands and keys,
@@ -43,14 +78,15 @@ own ride, and no game save is touched.
 - With reduced motion switched on in the system, the ride up and down becomes a
   few still views with fades between them.
 - The room stands 400 m east of the hub (`COUCH_SPACE`), so neither is drawn
-  from the other. It is built on the first visit, and the sky when someone
-  first sits down.
+  from the other. It is built on the first visit. The solar system is modelled
+  meanwhile in a worker (`spaceCouch.worker.ts`, `sky.ts`), or one shape a
+  frame where workers do not run.
 - The swap from town to globe happens inside the cloud.
 
 `docs/space-couch-authoring.md` describes the older synthetic spacecraft
 preview, `?preview=space-couch`, which this does not use.
 
-Tests: `test/space-couch-room.test.ts`, and both a page and an emulated Quest 2 ride
+Tests: `test/space-couch-room.test.ts`, `test/space-couch-cosmos.test.ts`, and both a page and an emulated Quest 2 ride
 in `apps/client/tests/space-couch-room.mjs`. Not yet tried on a real headset.
 
 The TV plays the real Space Couch, on your own account (`docs/game-surfaces.md`):

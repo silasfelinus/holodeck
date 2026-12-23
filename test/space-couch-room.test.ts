@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HUB, HUB_CLICK_REACH, hubLayout, portalAt } from '../apps/client/src/launchHubLayout.ts'
 import { COUCH_SPACE, couchEntry, couchExit, couchLocal, couchPoint, spaceZone } from '../apps/client/src/spaceLayout.ts'
-import { ANSWERS, cardHit } from '../apps/client/src/spaceCouchScreens.ts'
+import { rowAt, rowBoxes } from '../apps/client/src/spaceCouchScreens.ts'
 import { COUCH, CONSOLE, ENTRY_Z, EXIT_Z, LID, RIDER, ROOM, STAND, TV, buttonMesh, couchMesh, floorMesh, housingMesh, lidMesh, roofMesh, roomMesh, roomSolids } from '../packages/space-couch/room.ts'
 import { FIRST_FLIGHT, WORLDS, cloudMesh, groundMesh, skyMesh, solarMesh, starsMesh, veilMesh } from '../packages/space-couch/places.ts'
 import { CLEARANCE, FLYING, STILL, TIMES, ascentAt, autopilot, descentAt, flyStep, heightAt, steerFrom, stillAt, temperature } from '../packages/space-couch/voyage.ts'
@@ -109,7 +109,7 @@ test('NEXT STOP finds everyone out there, and each answer has a reply', () => {
   }
   assert.equal(trip.met.length, ENCOUNTERS.length)
   assert.equal(new Set(trip.keepsakes).size, trip.keepsakes.length)
-  assert.ok(trip.keepsakes.length >= 4, 'some of them come along')
+  assert.ok(trip.keepsakes.length >= 3, 'some of them come along')
   for (const e of ENCOUNTERS) {
     assert.equal(e.choices.length, 3)
     for (const c of e.choices) assert.ok(c.label.length <= 26 && c.reply.length <= 200, e.id + ': ' + c.label)
@@ -139,14 +139,15 @@ test('the armrest stays open once it is open', () => {
 })
 
 test('a card is pressed where its answers are drawn', () => {
-  const found = new Set<number | 'done' | null>()
-  for (let v = 0; v < 1; v += 0.01) found.add(cardHit(0.5, v, false))
-  assert.deepEqual([...found].filter(x => typeof x === 'number'), [0, 1, 2])
-  assert.equal(ANSWERS.length, 3)
-  assert.equal(cardHit(0.5, 0.1, false), null, 'the words are not a button')
-  const after = new Set<number | 'done' | null>()
-  for (let v = 0; v < 1; v += 0.01) after.add(cardHit(0.5, v, true))
-  assert.deepEqual([...after].filter(Boolean), ['done'])
+  for (const list of [false, true]) for (let count = 1; count <= (list ? 5 : 6); count++) {
+    const boxes = rowBoxes(count, list)
+    assert.equal(boxes.length, count)
+    boxes.forEach(([l, t, r, b], i) => { assert.equal(rowAt((l + r) / 2, (t + b) / 2, count, list), i); assert.ok(l > 0.02 && r < 0.98 && t > 0.36 && b < 0.99) })
+    const found = new Set<number | null>()
+    for (let u = 0; u < 1; u += 0.01) for (let v = 0; v < 1; v += 0.01) found.add(rowAt(u, v, count, list))
+    assert.equal(found.size, count + 1, 'each row can be reached, and only once')
+    assert.equal(rowAt(0.5, 0.1, count, list), null, 'the words are not a button')
+  }
 })
 
 test('it all fits a Quest 2: few pieces, and shapes that are whole', () => {

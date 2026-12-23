@@ -202,6 +202,11 @@ export async function start(onFirstFrame: () => void) {
     // The real Space Couch, on the TV.
     tv: () => games.add({ name: 'space-couch-tv', game: 'space-couch', width: TV.size[0], paint: paintCouchTv }),
     pace: () => immersive ? couchPace() : comfort.value === 'gentle' ? 0.6 : 1,
+    // Credits, minerals and upgrades stay on this device, like the comfort settings.
+    notebook: {
+      read: () => { try { return localStorage.getItem('holodeck.space-couch.v1') } catch { return null } },
+      write: note => { try { localStorage.setItem('holodeck.space-couch.v1', note) } catch { /* a private window keeps it for the visit */ } },
+    },
   })
   let couchHaptic: (strength: number, ms: number) => void = () => {}
   floors.push(spaceCouch.floor)
