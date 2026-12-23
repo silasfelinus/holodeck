@@ -35,7 +35,7 @@ export type BoardView = {
   play: PlayView | null
 }
 /** Playing along: what the board says about it. `gear` is how the real instrument reaches the game, when it does. */
-export type PlayView = { level: string; speed: number; best: number | null; running: boolean; gear: string | null; sound: boolean; canAsk: boolean; status: string }
+export type PlayView = { level: string; speed: number; best: number | null; running: boolean; gear: string | null; /** Whether the game sounds it too; null where that is no question. */ sound: boolean | null; canAsk: boolean; status: string }
 
 const NAMES: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
 export const ROWS: readonly { field: PoseField; label: string }[] = [
@@ -95,9 +95,9 @@ export function boardLayout(view: BoardView): Board {
     buttons.push({ id: 'play-level', label: 'Level: ' + p.level, x: 30, y: 96, w: 322, h: 62, disabled: p.running }, { id: 'play-speed', label: 'Speed: ' + Math.round(p.speed * 100) + '%', x: 368, y: 96, w: 322, h: 62, disabled: p.running })
     if (p.gear) {
       say(p.gear, 190, 24, 'accent', 34)
-      buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
+      if (p.sound !== null) buttons.push({ id: 'play-sound', label: 'Game sound: ' + (p.sound ? 'on' : 'off'), x: 440, y: 172, w: 250, h: 58, active: p.sound })
     } else if (p.canAsk) {
-      say('Is the real one plugged in here?', 200, 24, 'accent', 34)
+      say(view.station === 'uke' ? 'Play your real ukulele to it?' : 'Is the real one plugged in here?', 200, 24, 'accent', 34)
       buttons.push({ id: 'play-gear', label: 'Listen to it', x: 440, y: 172, w: 250, h: 58 })
     }
     say(p.status, 262, 26)
@@ -105,11 +105,11 @@ export function boardLayout(view: BoardView): Board {
     return { buttons, texts }
   }
   texts.push({ text: NAMES[view.station], x: 30, y: 42, size: 38, color: 'bright' })
+  buttons.push({ id: 'play', label: 'Play along', x: 30, y: H - 248, w: 660, h: 66, go: true })
   if (view.station === 'uke') {
     buttons.push({ id: 'capo:-', label: '−', x: 300, y: 18, w: 80, h: 56, disabled: view.rig.capo <= 0 }, { id: 'capo:+', label: '+', x: 610, y: 18, w: 80, h: 56, disabled: view.rig.capo >= 7 })
     texts.push({ text: view.rig.capo ? 'Capo on fret ' + view.rig.capo : 'No capo', x: 495, y: 46, size: 26, color: 'bright', align: 'center' })
   } else {
-    buttons.push({ id: 'play', label: 'Play along', x: 30, y: H - 248, w: 660, h: 66, go: true })
     buttons.push({ id: 'line-up', label: view.lined ? 'Line up again' : 'Line up with the real one', x: 30, y: H - 168, w: 420, h: 66 })
     buttons.push({ id: 'return', label: 'Back to my spot', x: 466, y: H - 168, w: 224, h: 66, disabled: !view.canReturn })
   }

@@ -34,7 +34,7 @@ import { BAND_STAGE, bandStagePoint } from './spaceLayout.ts'
 import { BandRig } from './bandRig.ts'
 import type { RigPlay, RigTip } from './bandRig.ts'
 import { RigAccount } from './bandRigStore.ts'
-import { RIG_SPOT } from './bandRigLayout.ts'
+import { RIG_SPOT, RIG_STATIONS } from './bandRigLayout.ts'
 import type { DrumPart, PadHit, RigStation } from '../../../packages/band/rig.ts'
 import { BandPlayAlong } from './bandPlayAlong.ts'
 import type { HitBy } from './bandPlayAlong.ts'
@@ -196,8 +196,8 @@ export class BandRoom {
       canReturn: station => this.player.canReturn(station),
       comeBack: station => this.player.comeBack(station),
       saved: saved => this.rigAccount.save(saved),
-      play: station => station === 'uke' ? null : this.along.view(station),
-      playAct: (station, action) => { if (station !== 'uke') this.along.act(station, action) },
+      play: station => this.along.view(station),
+      playAct: (station, action) => this.along.act(station, action),
     })
     this.along = new BandPlayAlong(scene, this.rig, {
       song: () => this.song,
@@ -205,12 +205,15 @@ export class BandRoom {
       end: () => this.stopTrainer(''),
       now: () => this.audio.now(),
       latency: () => this.audio.latency(),
-      askGear: () => void this.gear.ports.open(),
+      askGear: station => void this.gear.ask(station),
       gear: station => {
-        const way = this.gear.way(station), its = station === 'drums' ? 'Your kit' : 'Your keyboard'
+        const way = this.gear.way(station), canAsk = this.gear.canAsk(station)
+        if (station === 'uke') return { canAsk, way: !way ? null : way === 'here' ? 'Listening through this microphone. Headphones keep the band out of it.' : 'Your ukulele is heard through the computer.',
+          hint: canAsk ? 'Press Listen to it, and this device\'s microphone hears your real one. Or strum this one.' : 'Strum this one, or plug the real one into a computer and open ' + location.host + '/gear.html there.' }
+        const its = station === 'drums' ? 'Your kit' : 'Your keyboard'
         const far = this.gear.pageOpen ? 'The instruments page is open, but it does not see this one yet.' : 'To play it on the real one, plug it into a computer by USB and open ' + location.host + '/gear.html there.'
-        return { way: way ? its + ' is connected' + (way === 'computer' ? ' through the computer.' : ' right here.') : null, canAsk: !way && this.gear.ports.state === 'closed',
-          hint: this.gear.signedIn || this.gear.ports.has.drums || this.gear.ports.has.keys ? far : 'Play it with your hands. To play it on the real one, sign in to Kind Robots first.' }
+        return { way: way ? its + ' is connected' + (way === 'computer' ? ' through the computer.' : ' right here.') : null, canAsk,
+          hint: this.gear.signedIn || this.gear.ports.names.length ? far : 'Play it with your hands. To play it on the real one, sign in to Kind Robots first.' }
       },
     })
 
@@ -908,8 +911,9 @@ export class BandRoom {
   private playRig(play: RigPlay, velocity: number, source: string) {
     if (play.kind === 'drum') this.pad(play.part, play.zone, velocity)
     else if (play.kind === 'key') { this.startKey(source, 'keys', play.midi, velocity); this.along.hit('keys', play.midi, this.audio.now(), 'hand') }
-    else this.strum('down', velocity)
+    else this.swipe('down', velocity)
   }
+  private swipe(direction: 'down' | 'up', velocity: number) { this.strum(direction, velocity); this.along.hit('uke', 'strum', this.audio.now(), 'hand') }
   private pad(part: DrumPart, zone: PadHit['zone'], velocity: number, by: HitBy = 'hand') {
     this.hitDrum(padVoice(part, zone), velocity)
     this.along.hit('drums', part, this.audio.now(), by)
@@ -918,6 +922,7 @@ export class BandRoom {
   private gearPlayed(event: GearEvent) {
     if (!this.inside) return
     const at = this.audio.now() - Math.max(0, performance.now() - event.at) / 1000, lining = this.rig.liningUp
+    if (event.type === 'strum') { if (!this.rig.busy) this.along.hit('uke', 'strum', at, 'ear', event.notes); return }
     if (event.from === 'drums') {
       const pad = KIT_NOTES[event.note]
       if (event.type !== 'on' || !pad) return
@@ -938,7 +943,7 @@ export class BandRoom {
     this.along.hit('keys', event.note, at, 'gear')
   }
   /** The band starts again for the drums or keyboard part, two bars counted in: time to pick up the sticks. */
-  private beginAlong(station: 'drums' | 'keys', speed: number) {
+  private beginAlong(station: RigStation, speed: number) {
     if (!this.part(station)) return null
     if (this.training) this.stopTrainer('')
     this.putDown()
@@ -950,8 +955,8 @@ export class BandRoom {
     const t = this.transport()
     this.runStart = stepsPerBar(t) * 2
     this.canvas.dataset.bandTrainer = station
-    this.say('Playing along on the ' + (station === 'drums' ? 'drums' : 'keyboard') + '.')
-    return { origin: stepTime(this.origin, this.runStart, t), transport: t }
+    this.say('Playing along on the ' + INSTRUMENT_LABELS[station].toLowerCase() + '.')
+    return { origin: stepTime(this.origin, this.runStart, t), transport: t, bar: 2 }
   }
   /** The right controller's A while standing on the stage: the kick, which no hand can reach. */
   kick() { if (this.inside && !this.lead && !this.rig.busy) this.pad('kick', 'head', 0.9) }
@@ -1154,6 +1159,7 @@ export class BandRoom {
     this.training = false
     this.run = null
     this.along.stop()
+    this.ukeChords.setEnabled(true)
     this.highway.show(false)
     this.canvas.dataset.bandTrainer = 'off'
     this.playing = false
@@ -1267,7 +1273,7 @@ export class BandRoom {
       } else if (!touching && held) this.stopKey(source)
       // Ukulele: a swipe through the strum zone strums the chord in that direction.
       if (here.strings !== before.strings && Math.abs(vy) > 0.5) {
-        this.strum(vy < 0 ? 'down' : 'up', Math.min(1, 0.3 + Math.abs(vy) / 4))
+        this.swipe(vy < 0 ? 'down' : 'up', Math.min(1, 0.3 + Math.abs(vy) / 4))
         this.haptic(tip.side, 0.3)
       }
     }
@@ -1278,7 +1284,7 @@ export class BandRoom {
     if (inside !== this.inside) {
       this.inside = inside
       // Real instruments are listened to only on the stage.
-      if (!inside) this.gear.disconnect()
+      if (!inside) { this.gear.disconnect(); this.gear.ear.close() }
       else if (this.account) this.gear.connect(this.account.origin, this.account.bearer)
       if (!inside) { if (this.training) this.stopTrainer(''); this.along.leave(); this.putDown(); this.closeMic(); for (const source of [...this.held.keys()]) this.stopKey(source) }
       this.audio.setZoneLevel(inside ? 1 : nearby ? 0.35 : 0.08)
@@ -1291,9 +1297,13 @@ export class BandRoom {
       this.micLight.setEnabled(true)
       this.micLight.scaling.setAll(0.6 + level * 1.6)
     }
+    // The score stands where the instrument's sign is.
+    for (const station of RIG_STATIONS) this.signs.get(station)!.mesh.setEnabled(this.along.showing !== station)
     if (!this.playing) return
     if (this.run) this.trainerFrame(this.audio.now())
     this.along.update()
+    // The chord picker would hide the strums coming in.
+    this.ukeChords.setEnabled(this.along.playing !== 'uke')
     if (!this.playing) return
     if (this.recording) {
       const position = this.position()

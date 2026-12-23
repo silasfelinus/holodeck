@@ -2,14 +2,16 @@
 // with playing for reals"): coloured discs fall onto the pads themselves and
 // close on their rims on the beat, a bar falls for the kick, and over the
 // keyboard bars as long as their notes slide down to the very keys to press.
-// It follows the layout, so over a lined-up kit it marks the real one. Three
-// draws of thin instances and one small score panel.
+// It follows the layout, so over a lined-up kit it marks the real one. A
+// ukulele is held where the player likes, so its strums run to a line beside
+// it, under the shape to hold. A few draws of thin instances and a panel or two.
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, Vector3, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import { DRUM_PARTS, KEY_DEPTH, WHITE_KEYS, axes, keyMiddles, outerRadius } from '../../../packages/band/rig.ts'
-import type { DrumPart, Pose, Vec3 } from '../../../packages/band/rig.ts'
+import type { DrumPart, Pose, RigStation, Vec3 } from '../../../packages/band/rig.ts'
+import { NOTE_NAMES, UKE_STRINGS, pitchClass, ukeShape } from '../../../packages/band/theory.ts'
 import { rigNoteTime, rigResult } from '../../../packages/band/rig-trainer.ts'
-import type { RigRun, RigTarget } from '../../../packages/band/rig-trainer.ts'
+import type { RigNote, RigRun, RigTarget } from '../../../packages/band/rig-trainer.ts'
 import { stepSeconds } from '../../../packages/band/clock.ts'
 import { multiplier } from '../../../packages/hero/scoring.ts'
 import type { Judgement } from '../../../packages/hero/scoring.ts'
@@ -31,7 +33,10 @@ const KEY_TILT = 0.38
 const MAX = 96
 const BURST_SECONDS = 0.32
 /** The score panel, from each station's spot. */
-const PANEL = { drums: [0.06, 1.72, 2.1] as Vec3, keys: [0.62, 1.62, 1.35] as Vec3 }
+const PANEL = { drums: [0.06, 1.72, 2.1] as Vec3, keys: [0.62, 1.62, 1.35] as Vec3, uke: [0.86, 2.02, 1.6] as Vec3 }
+/** The ukulele's chords, and the lane its strums run along, from its spot. */
+const SHAPES = { at: [0.86, 1.58, 1.6] as Vec3, width: 640, height: 270 }, LANE = { x: 0.46, y: 1.26, z: 1.58, length: 0.92 }
+const STRUM_COLOR = { down: rgb('#4fb0ff'), up: rgb('#4fe08a') }
 const PANEL_PX = { width: 640, height: 256 }, PANEL_SIZE = { width: 1.0, height: 0.4 }
 
 class Pool {
@@ -80,7 +85,23 @@ function discData() {
   return data
 }
 
+/** An arrow pointing down, one unit tall. */
+function arrowData() {
+  const at: [number, number][] = [[-0.12, 0.5], [0.12, 0.5], [0.12, -0.02], [-0.12, -0.02], [-0.36, -0.02], [0.36, -0.02], [0, -0.5]]
+  const data = new VertexData()
+  data.positions = at.flatMap(([x, y]) => [x, y, 0])
+  data.normals = at.flatMap(() => [0, 0, -1])
+  data.indices = [0, 1, 2, 0, 2, 3, 4, 5, 6]
+  return data
+}
+
 export class BandFall {
+  private readonly arrows: Pool
+  private readonly lane: Pool
+  private readonly pools: readonly Pool[]
+  private readonly shapes: Mesh
+  private readonly shapesTexture: DynamicTexture
+  private shapesDrawn = ''
   private readonly discs: Pool
   private readonly bars: Pool
   private readonly keyBars: Pool
@@ -107,39 +128,58 @@ export class BandFall {
     disc.material = light
     disc.parent = bars.parent = rig.station('drums')
     keyBars.parent = rig.partNode('keys')
+    const arrow = new Mesh('band-fall-strums', scene)
+    arrowData().applyToMesh(arrow)
+    arrow.material = light
+    arrow.parent = rig.station('uke')
+    this.arrows = new Pool(arrow)
     this.discs = new Pool(disc); this.bars = new Pool(bars); this.keyBars = new Pool(keyBars)
+    const lane = box('band-fall-lane')
+    lane.parent = rig.station('uke')
+    this.lane = new Pool(lane)
+    this.pools = [this.discs, this.bars, this.keyBars, this.arrows, this.lane]
     this.texture = new DynamicTexture('band-fall-panel', PANEL_PX, scene, true)
-    this.panel = MeshBuilder.CreatePlane('band-fall-panel', PANEL_SIZE, scene)
-    const glass = new StandardMaterial('band-fall-panel', scene)
-    glass.emissiveTexture = this.texture
-    glass.opacityTexture = this.texture
-    glass.diffuseColor = Color3.Black()
-    glass.disableLighting = true
-    this.panel.material = glass
-    this.panel.isPickable = false
-    this.panel.checkCollisions = false
-    this.panel.setEnabled(false)
-    this.owned.push(light, glass, this.texture, this.panel, disc, bars, keyBars)
+    this.shapesTexture = new DynamicTexture('band-fall-shapes', { width: SHAPES.width, height: SHAPES.height }, scene, true)
+    const glass = (name: string, texture: DynamicTexture, size: { width: number; height: number }) => {
+      const mesh = MeshBuilder.CreatePlane(name, size, scene), material = new StandardMaterial(name, scene)
+      material.emissiveTexture = texture
+      material.opacityTexture = texture
+      material.diffuseColor = Color3.Black()
+      material.disableLighting = true
+      mesh.material = material
+      mesh.isPickable = false
+      mesh.checkCollisions = false
+      mesh.setEnabled(false)
+      this.owned.push(texture, mesh, material)
+      return mesh
+    }
+    this.panel = glass('band-fall-panel', this.texture, PANEL_SIZE)
+    this.shapes = glass('band-fall-shapes', this.shapesTexture, { width: 1, height: SHAPES.height / SHAPES.width })
+    this.shapes.parent = rig.station('uke')
+    this.shapes.position.copyFromFloats(...SHAPES.at)
+    this.owned.push(light, disc, bars, keyBars, arrow, lane)
   }
 
-  start(station: 'drums' | 'keys') {
+  start(station: RigStation) {
     this.bursts = []
-    this.drawn = ''
+    this.drawn = this.shapesDrawn = ''
+    this.shapes.setEnabled(station === 'uke')
     this.panel.parent = this.rig.station(station)
     this.panel.position.copyFromFloats(...PANEL[station])
     this.panel.setEnabled(true)
   }
-  clear() { for (const pool of [this.discs, this.bars, this.keyBars]) { pool.count = 0; pool.show() } }
-  hide() { this.clear(); this.panel.setEnabled(false) }
+  clear() { for (const pool of this.pools) { pool.count = 0; pool.show() } }
+  hide() { this.clear(); this.panel.setEnabled(false); this.shapes.setEnabled(false) }
   burst(target: RigTarget, judgement: Judgement, at: number) { this.bursts.push({ target, judgement, at }); if (this.bursts.length > 16) this.bursts.shift() }
 
   /** Everything where it is at audio time `now`, as the player hears it. */
   update(run: RigRun, now: number) {
-    for (const pool of [this.discs, this.bars, this.keyBars]) pool.count = 0
+    for (const pool of this.pools) pool.count = 0
     this.bursts = this.bursts.filter(b => now - b.at < BURST_SECONDS)
     if (run.chart.station === 'drums') this.drums(run, now)
+    else if (run.chart.station === 'uke') this.strums(run, now)
     else this.keys(run, now)
-    for (const pool of [this.discs, this.bars, this.keyBars]) pool.show()
+    for (const pool of this.pools) pool.show()
   }
 
   private disc(p: Pose, part: DrumPart, up: number, scale: number, color: Rgb, alpha: number) {
@@ -229,6 +269,65 @@ export class BandFall {
     for (const b of this.bursts) { const t = (now - b.at) / BURST_SECONDS; press(b.target as number, BURST[b.judgement], 1 - t, t * 0.8) }
   }
 
+  /** Strums come in from the right and are played at the bright line. */
+  private strums(run: RigRun, now: number) {
+    const place = (ahead: number, tall: number, wide: number) => {
+      this.at.set(LANE.x + ahead / LEAD * LANE.length, LANE.y, LANE.z)
+      this.size.set(wide, tall, 1)
+      this.turn.copyFromFloats(0, 0, 0, 1)
+      Matrix.ComposeToRef(this.size, this.turn, this.at, this.matrix)
+    }
+    let here: RigNote | undefined, next: RigNote | undefined
+    for (let i = run.from; i < run.chart.notes.length; i++) {
+      const note = run.chart.notes[i]!, ahead = rigNoteTime(run, note) - now
+      if (ahead > -0.2 && !here) here = note
+      if (here && note.chord!.name !== here.chord!.name) { next = note; break }
+    }
+    for (let i = run.from; i < run.chart.notes.length; i++) {
+      const note = run.chart.notes[i]!, ahead = rigNoteTime(run, note) - now
+      if (ahead > LEAD) break
+      if (run.judged[i] || ahead < -0.16) continue
+      const alpha = Math.min(1, (LEAD - ahead) / 0.25) * (ahead < 0 ? 0.5 : 1)
+      place(ahead, note.up ? -0.15 : 0.19, note.up ? 0.12 : 0.15)
+      this.arrows.add(this.matrix, note.up ? STRUM_COLOR.up : STRUM_COLOR.down, alpha)
+      // The chord changes under this strum.
+      const before = run.chart.notes[i - 1]
+      if (before && before.chord!.name !== note.chord!.name) { this.at.set(LANE.x + (ahead / LEAD) * LANE.length - 0.05, LANE.y, LANE.z); this.size.set(0.004, 0.22, 0.002); Matrix.ComposeToRef(this.size, this.turn, this.at, this.matrix); this.lane.add(this.matrix, [1, 1, 1], 0.55 * alpha) }
+    }
+    this.at.set(LANE.x, LANE.y, LANE.z); this.size.set(0.012, 0.26, 0.004)
+    Matrix.ComposeToRef(this.size, this.turn.copyFromFloats(0, 0, 0, 1), this.at, this.matrix)
+    this.lane.add(this.matrix, [1, 1, 1], 0.9)
+    for (const b of this.bursts) { const t = (now - b.at) / BURST_SECONDS; place(0, 0.2 * (1 + t), 0.16 * (1 + t)); this.arrows.add(this.matrix, BURST[b.judgement], 1 - t) }
+    if (here) this.drawShapes(here, next)
+  }
+  private drawShapes(here: RigNote, next: RigNote | undefined) {
+    const capo = this.rig.rig.capo, key = [here.chord!.name, next?.chord!.name, capo].join()
+    if (key === this.shapesDrawn) return
+    this.shapesDrawn = key
+    const ctx = this.shapesTexture.getContext() as CanvasRenderingContext2D, { width: W, height: H } = SHAPES
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(9,14,32,0.9)'
+    ctx.beginPath(); ctx.roundRect(4, 4, W - 8, H - 8, 28); ctx.fill()
+    ctx.textBaseline = 'middle'
+    for (const [i, note] of [here, next].entries()) {
+      if (!note?.chord) continue
+      // The fingers make the shape that sounds this chord above the capo.
+      const { name, notes } = note.chord, shape = ukeShape({ notes: notes.map(n => n - capo) }), root = NOTE_NAMES[pitchClass(notes[0]!)]
+      const held = NOTE_NAMES[pitchClass(notes[0]! - capo)] + name.slice(root.length), x = i ? 392 : 40, k = i ? 0.8 : 1, bright = i ? '#8fa0c8' : '#ffffff'
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#8fa0c8'; ctx.font = '24px sans-serif'; ctx.fillText(i ? 'Next' : 'Now', x, 38)
+      ctx.fillStyle = bright; ctx.font = 'bold ' + Math.round(64 * k) + 'px sans-serif'; ctx.fillText(held, x, 98, 120)
+      if (capo) { ctx.fillStyle = '#8fa0c8'; ctx.font = '20px sans-serif'; ctx.fillText('sounds ' + name, x, 148, 130); if (!i) ctx.fillText('capo ' + capo, x, 176, 130) }
+      const left = x + 138, top = 46, gap = 34 * k, fret = 38 * k
+      ctx.strokeStyle = i ? '#55648f' : '#c9d4f2'; ctx.lineWidth = 3
+      for (let s = 0; s < UKE_STRINGS.length; s++) { ctx.beginPath(); ctx.moveTo(left + s * gap, top); ctx.lineTo(left + s * gap, top + fret * 5); ctx.stroke() }
+      for (let f = 0; f <= 5; f++) { ctx.lineWidth = f ? 2 : 8; ctx.beginPath(); ctx.moveTo(left - 2, top + f * fret); ctx.lineTo(left + 3 * gap + 2, top + f * fret); ctx.stroke() }
+      ctx.fillStyle = i ? '#b98d2c' : '#ffd43b'
+      shape.frets.forEach((f, s) => { if (f) { ctx.beginPath(); ctx.arc(left + s * gap, top + (f - 0.5) * fret, 13 * k, 0, Math.PI * 2); ctx.fill() } })
+    }
+    this.shapesTexture.update(true)
+  }
+
   /** The score panel; `count` is the beats left before the first note, and `best` marks the end. */
   draw(run: RigRun, title: string, count: number, best: number | null) {
     const key = JSON.stringify([title, count, run.score, run.combo, run.last?.judgement, run.last?.at, best])
@@ -254,7 +353,8 @@ export class BandFall {
         write('×' + times, W - 28, 112, 'bold 84px sans-serif', times > 1 ? '#ffd43b' : '#56648c', 'right')
         write(run.combo > 1 ? run.combo + ' in a row' : '', 28, 206, 'bold 36px sans-serif', '#7fd1ff', 'left')
         const last = run.last?.judgement
-        if (last) write(last === 'perfect' ? 'Perfect' : last === 'good' ? 'Good' : 'Miss', W - 28, 206, 'bold 40px sans-serif', last === 'perfect' ? '#7df0b0' : last === 'good' ? '#ffd43b' : '#ff7a7f', 'right')
+        if (run.last?.heard) write('Sounds like ' + run.last.heard, W - 28, 206, 'bold 34px sans-serif', '#ffd43b', 'right')
+        else if (last) write(last === 'perfect' ? 'Perfect' : last === 'good' ? 'Good' : 'Miss', W - 28, 206, 'bold 40px sans-serif', last === 'perfect' ? '#7df0b0' : last === 'good' ? '#ffd43b' : '#ff7a7f', 'right')
       }
     }
     this.texture.update(true)

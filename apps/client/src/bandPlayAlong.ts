@@ -1,32 +1,32 @@
-// Playing along on the drums or the keyboard: the song's own part to play
+// Playing along on the drums, the keyboard or the ukulele: the song's own part to play
 // (packages/band/rig-trainer.ts), started from the instrument's board or from
 // the instrument itself, scored by when each hit was struck. A hit may come
 // from a controller, a finger, or the real pad or key it lies over
 // (gearInput.ts). bandRoom.ts keeps the band in time and makes the sound.
-import { Lateness, drumChart, keysChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../../../packages/band/rig-trainer.ts'
-import type { RigChart, RigRun, RigTarget } from '../../../packages/band/rig-trainer.ts'
+import { Lateness, drumChart, keysChart, ukeChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../../../packages/band/rig-trainer.ts'
+import type { RigRun, RigTarget } from '../../../packages/band/rig-trainer.ts'
 import type { TrainerLevel } from '../../../packages/band/trainer.ts'
 import { STEPS_PER_BEAT, stepSeconds } from '../../../packages/band/clock.ts'
 import type { Transport } from '../../../packages/band/clock.ts'
 import type { Song } from '../../../packages/band/song.ts'
+import type { RigStation } from '../../../packages/band/rig.ts'
 import type { Scene } from '@babylonjs/core'
 import { BandFall } from './bandFall.ts'
 import type { BandRig } from './bandRig.ts'
 import type { PlayView } from './bandRigLayout.ts'
 
-export type PlayStation = 'drums' | 'keys'
 /** Whose hands: what comes over a wire is late by a different amount from a controller's touch. */
-export type HitBy = 'hand' | 'gear'
+export type HitBy = 'hand' | 'gear' | 'ear'
 export type PlayHooks = {
   song(): Song
-  /** Starts the band at this share of its tempo; answers when the part's first step sounds. Null when this instrument is not in the song. */
-  begin(station: PlayStation, speed: number): { origin: number; transport: Transport } | null
+  /** Starts the band at this share of its tempo; answers when the part's first step sounds, and which bar of the song that is. Null when this instrument is not in the song. */
+  begin(station: RigStation, speed: number): { origin: number; transport: Transport; bar: number } | null
   end(): void
   now(): number
   /** Seconds before what is scheduled is heard. */
   latency(): number
-  gear(station: PlayStation): { way: string | null; canAsk: boolean; hint: string }
-  askGear(): void
+  gear(station: RigStation): { way: string | null; canAsk: boolean; hint: string }
+  askGear(station: RigStation): void
 }
 type Saved = { level: TrainerLevel; speed: number; sound: boolean; best: Record<string, number>; late: Partial<Record<HitBy, number>> }
 
@@ -35,8 +35,12 @@ const LEVELS: readonly TrainerLevel[] = ['easy', 'medium', 'hard']
 const SPEEDS = [0.5, 0.75, 1] as const
 /** Two hits this close together, in milliseconds, on the crash or the top key start it from the real thing. */
 const TWICE = 650
-const STARTER: Record<PlayStation, RigTarget> = { drums: 'crash', keys: 108 }
-const NAME: Record<PlayStation, string> = { drums: 'Drums', keys: 'Keyboard' }
+const STARTER: Record<RigStation, RigTarget | null> = { drums: 'crash', keys: 108, uke: null }
+const NAME: Record<RigStation, string> = { drums: 'Drums', keys: 'Keyboard', uke: 'Ukulele' }
+const START: Record<RigStation, string> = { drums: 'Press Start, or hit your real crash twice.', keys: 'Press Start, or play your real top key twice.', uke: 'Press Start: two bars are counted in while you pick it up.' }
+const HOW: Record<RigStation, string> = { drums: 'The long bar is the kick.', keys: 'Hold it for as long as its bar.', uke: 'Any strum in time counts; the right chord makes it perfect.' }
+/** Seconds a hit may still be on its way: a strum is listened to before it is known. */
+const GRACE: Record<HitBy, number> = { hand: 0.02, gear: 0.1, ear: 0.42 }
 const title = (level: string) => level[0]!.toUpperCase() + level.slice(1)
 
 function load(): Saved {
@@ -45,7 +49,7 @@ function load(): Saved {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (!raw || typeof raw !== 'object') return fresh
     const best = Object.fromEntries(Object.entries(raw.best ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])))
-    const late = Object.fromEntries((['hand', 'gear'] as const).flatMap(by => Number.isFinite(raw.late?.[by]) ? [[by, raw.late[by]]] : []))
+    const late = Object.fromEntries((['hand', 'gear', 'ear'] as const).flatMap(by => Number.isFinite(raw.late?.[by]) ? [[by, raw.late[by]]] : []))
     return { level: LEVELS.includes(raw.level) ? raw.level : fresh.level, speed: SPEEDS.includes(raw.speed) ? raw.speed : fresh.speed, sound: raw.sound === true, best, late }
   } catch { return fresh }
 }
@@ -53,48 +57,49 @@ function load(): Saved {
 export class BandPlayAlong {
   private saved = load()
   private run: RigRun | null = null
-  private station: PlayStation | null = null
+  private station: RigStation | null = null
   private shown = false
   private late: Record<HitBy, Lateness> | null = null
   private by: HitBy = 'hand'
-  private status: Record<PlayStation, string> = { drums: '', keys: '' }
-  private lastStarter = { station: null as PlayStation | null, at: 0 }
+  private status: Record<RigStation, string> = { drums: '', keys: '', uke: '' }
+  private lastStarter = { station: null as RigStation | null, at: 0 }
   private readonly fall: BandFall
 
   constructor(scene: Scene, private readonly rig: BandRig, private readonly hooks: PlayHooks) { this.fall = new BandFall(scene, rig) }
 
   /** The instrument being played along on right now: the band leaves its part to the player. */
-  get playing(): PlayStation | null { return this.run ? this.station : null }
+  get playing(): RigStation | null { return this.run ? this.station : null }
+  /** The instrument whose score is in view, during a run and after it. */
+  get showing(): RigStation | null { return this.shown ? this.station : null }
   /** Whether a real instrument is to be heard from the game as well as from itself. */
   get sound() { return this.saved.sound }
-  private bestKey(station: PlayStation) { return station + ':' + this.saved.level + ':' + this.saved.speed }
+  private bestKey(station: RigStation) { return station + ':' + this.saved.level + ':' + this.saved.speed }
 
-  view(station: PlayStation): PlayView {
+  view(station: RigStation): PlayView {
     const { way, canAsk, hint } = this.hooks.gear(station), running = this.playing === station
-    const how = way ? (station === 'drums' ? 'Press Start, or hit your real crash twice.' : 'Press Start, or play your real top key twice.') : hint
-    return { level: title(this.saved.level), speed: this.saved.speed, best: this.saved.best[this.bestKey(station)] ?? null, running, gear: way, canAsk, sound: this.saved.sound,
-      status: running ? 'Play each one as it lands. ' + (station === 'drums' ? 'The long bar is the kick.' : 'Hold it for as long as its bar.') : [this.status[station], how].filter(Boolean).join(' ') }
+    return { level: title(this.saved.level), speed: this.saved.speed, best: this.saved.best[this.bestKey(station)] ?? null, running, gear: way, canAsk, sound: station === 'uke' ? null : this.saved.sound,
+      status: running ? 'Play each one as it lands. ' + HOW[station] : [this.status[station], way ? START[station] : hint].filter(Boolean).join(' ') }
   }
-  act(station: PlayStation, action: string) {
+  act(station: RigStation, action: string) {
     if (action === 'play-level') this.saved.level = LEVELS[(LEVELS.indexOf(this.saved.level) + 1) % LEVELS.length]!
     else if (action === 'play-speed') this.saved.speed = SPEEDS[(SPEEDS.indexOf(this.saved.speed as 1) + 1) % SPEEDS.length]!
     else if (action === 'play-sound') this.saved.sound = !this.saved.sound
-    else if (action === 'play-gear') { this.hooks.askGear(); return }
+    else if (action === 'play-gear') { this.hooks.askGear(station); return }
     else if (action === 'play-start') { this.start(station); return }
     else if (action === 'play-stop' || action === 'play-close') { if (this.playing === station) this.hooks.end(); this.fall.hide(); this.shown = false; return }
     this.save()
   }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.saved)) } catch { /* storage is optional */ } }
 
-  private start(station: PlayStation) {
-    const song = this.hooks.song(), drums = song.instruments.find(i => i.kind === 'drums')
+  private start(station: RigStation) {
+    const song = this.hooks.song(), part = song.instruments.find(i => i.kind === station)
     const begun = this.hooks.begin(station, this.saved.speed)
-    if (!begun) { this.status[station] = NAME[station] + (station === 'drums' ? ' are' : ' is') + ' not in this song: add ' + (station === 'drums' ? 'them' : 'it') + ' on the big screen\'s Band tab.'; return }
-    const chart: RigChart = station === 'keys' ? keysChart(song, this.saved.level) : drumChart(drums as Parameters<typeof drumChart>[0], begun.transport, this.saved.level)
+    if (!begun || !part) { this.status[station] = NAME[station] + (station === 'drums' ? ' are' : ' is') + ' not in this song: add ' + (station === 'drums' ? 'them' : 'it') + ' on the big screen\'s Band tab.'; return }
+    const { level } = this.saved, chart = part.kind === 'drums' ? drumChart(part, begun.transport, level) : part.kind === 'uke' ? ukeChart(song, part, level, begun.bar) : keysChart(song, level, begun.bar)
     this.station = station
     this.run = startRigRun(chart, begun.origin, begun.transport)
     const heard = this.hooks.latency()
-    this.late = { hand: new Lateness(this.saved.late.hand ?? heard), gear: new Lateness(this.saved.late.gear ?? heard) }
+    this.late = { hand: new Lateness(this.saved.late.hand ?? heard), gear: new Lateness(this.saved.late.gear ?? heard), ear: new Lateness(this.saved.late.ear ?? heard) }
     this.by = 'hand'
     this.status[station] = ''
     this.fall.start(station)
@@ -104,8 +109,8 @@ export class BandPlayAlong {
   stop() { if (!this.run) return; this.keepLateness(); this.run = null; this.fall.hide(); this.shown = false; this.rig.draw() }
   private keepLateness() { if (this.late) { this.saved.late = { ...this.saved.late, [this.by]: this.late[this.by].seconds }; this.save() } }
 
-  /** A hit on a pad or a key at audio time `at`. */
-  hit(station: PlayStation, target: RigTarget, at: number, by: HitBy) {
+  /** A hit on a pad, a key or the strings at audio time `at`; `notes` is what was heard in a real strum. */
+  hit(station: RigStation, target: RigTarget, at: number, by: HitBy, notes?: readonly number[]) {
     if (this.playing !== station) {
       if (this.run || !this.rig.playing(station) || by !== 'gear' || target !== STARTER[station]) return
       const ms = performance.now(), twice = this.lastStarter.station === station && ms - this.lastStarter.at < TWICE
@@ -117,7 +122,7 @@ export class BandPlayAlong {
     this.by = by
     const struck = this.late![by].hear(run, target, at)
     if (struck < run.origin - 0.2) return
-    this.run = rigHit(run, target, struck)
+    this.run = rigHit(run, target, struck, notes)
     if (this.run.last !== run.last && this.run.last) this.fall.burst(target, this.run.last.judgement, this.hooks.now() - this.hooks.latency())
   }
 
@@ -126,7 +131,7 @@ export class BandPlayAlong {
     if (!this.run) return
     const station = this.station!, now = this.hooks.now(), heard = now - this.hooks.latency()
     // A note is missed only once a hit on it could no longer be on its way.
-    this.run = rigTick(this.run, now - Math.max(0, this.late![this.by].seconds) - (this.by === 'gear' ? 0.1 : 0.02))
+    this.run = rigTick(this.run, now - Math.max(0, this.late![this.by].seconds) - GRACE[this.by])
     const beats = (rigNoteTime(this.run, { step: 0, target: 0, length: 0, hand: 'right' }) - heard) / (stepSeconds(this.run.transport) * STEPS_PER_BEAT)
     this.fall.update(this.run, heard)
     this.fall.draw(this.run, NAME[station] + ' · ' + title(this.saved.level) + ' · ' + Math.round(this.saved.speed * 100) + '%', Math.max(0, Math.ceil(beats)), null)

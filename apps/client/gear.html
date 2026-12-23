@@ -23,15 +23,16 @@
       form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-top: .7rem; }
       label { display: grid; gap: .2rem; color: #b3bdd6; font-size: .9rem; }
       [hidden] { display: none !important; }
-      #kit { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
-      #kit span { border: 1px solid #33416b; border-radius: 999px; padding: .25rem .8rem; color: #b3bdd6; }
-      #kit span.hit { background: #ffd166; color: #14181f; border-color: #ffd166; }
+      select { font: inherit; border-radius: 8px; border: 1px solid #5a6da6; padding: .5rem .7rem; background: #1d2848; color: inherit; max-width: 100%; }
+      .lights { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+      .lights span { border: 1px solid #33416b; border-radius: 999px; padding: .25rem .8rem; color: #b3bdd6; }
+      .lights span.hit { background: #ffd166; color: #14181f; border-color: #ffd166; }
     </style>
   </head>
   <body>
     <main>
       <h1>Your instruments</h1>
-      <p>Open this page on the computer your drums or keyboard are plugged into, and leave it open while you play the Band Stage in your headset.</p>
+      <p>Open this page on the computer your drums, keyboard or ukulele are plugged into, and leave it open while you play the Band Stage in your headset.</p>
       <section class="step" id="sign">
         <h2>Signed in</h2>
         <p id="sign-text" role="status">Checking…</p>
@@ -42,16 +43,23 @@
         </form>
       </section>
       <section class="step" id="plugged">
-        <h2>Instruments</h2>
+        <h2>Drums and keyboard</h2>
         <p id="plugged-text" role="status">Checking…</p>
-        <p id="ask-row" hidden><button id="ask" type="button">Listen to my instruments</button></p>
-        <div id="kit" aria-live="off"></div>
+        <p id="ask-row" hidden><button id="ask" type="button">Listen to my drums and keyboard</button></p>
+        <div class="lights" id="kit" aria-live="off"></div>
+      </section>
+      <section class="step" id="uke">
+        <h2>Ukulele</h2>
+        <p id="uke-text" role="status">Checking…</p>
+        <p id="uke-row" hidden><button id="uke-ask" type="button">Listen to my ukulele</button></p>
+        <p id="uke-input-row" hidden><label>Heard through <select id="uke-input"></select></label></p>
+        <div class="lights" id="strums" aria-live="off"></div>
       </section>
       <section class="step" id="stage">
         <h2>Headset</h2>
         <p id="stage-text" role="status">Checking…</p>
       </section>
-      <p>Only which pad or key you play, when and how hard, goes to your own headset. No sound is recorded or sent.</p>
+      <p>Only which pad, key or chord you play, when and how hard, goes to your own headset. No sound is recorded or sent.</p>
     </main>
     <script type="module" src="/src/gear.ts"></script>
   </body>

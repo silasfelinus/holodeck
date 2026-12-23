@@ -1,15 +1,17 @@
 // The real drum kit and keyboard as they play the Band Stage (owner direction
 // 2026-12-23: "allowing for training in sync with playing for reals"). Both
-// speak MIDI over USB. This reads their messages, says which pad or key each
+// speak MIDI over USB; the ukulele is heard (listen.ts). This reads their messages, says which pad or key each
 // one is, and carries them between a page on the computer they are plugged
 // into and the headset, with the moment each was struck. Notes only: no sound
 // is ever recorded or sent. Pure, unit tested.
 import type { DrumPart } from './rig.ts'
 
-export type GearKind = 'drums' | 'keys'
+export type GearKind = 'drums' | 'keys' | 'uke'
 /** One thing a real instrument did. `at` is milliseconds on the clock of whoever read it. */
 export type GearEvent = { from: GearKind; at: number } & (
   { type: 'on'; note: number; velocity: number } | { type: 'off'; note: number }
+  /** A strum of the ukulele, and how strongly each of the twelve notes rings in it (listen.ts). */
+  | { type: 'strum'; velocity: number; notes: number[] }
 )
 
 /**
@@ -69,8 +71,10 @@ function row(value: unknown, keys: readonly string[]): Record<string, unknown> {
 }
 function parseEvent(value: unknown): GearEvent {
   const type = (value as { type?: unknown } | null)?.type
-  const e = row(value, type === 'on' ? ['from', 'at', 'type', 'note', 'velocity'] : ['from', 'at', 'type', 'note'])
-  if ((e.from !== 'drums' && e.from !== 'keys') || !finite(e.at)) throw Error('Invalid gear message')
+  const e = row(value, type === 'strum' ? ['from', 'at', 'type', 'velocity', 'notes'] : type === 'on' ? ['from', 'at', 'type', 'note', 'velocity'] : ['from', 'at', 'type', 'note'])
+  if (!finite(e.at)) throw Error('Invalid gear message')
+  if (type === 'strum' && e.from === 'uke' && share(e.velocity) && Array.isArray(e.notes) && e.notes.length === 12 && e.notes.every(share)) return { from: e.from, at: e.at, type, velocity: e.velocity, notes: [...e.notes] }
+  if (e.from !== 'drums' && e.from !== 'keys') throw Error('Invalid gear message')
   if (type === 'on' && note(e.note) && share(e.velocity)) return { from: e.from, at: e.at, type, note: e.note, velocity: e.velocity }
   if (type === 'off' && note(e.note)) return { from: e.from, at: e.at, type, note: e.note }
   throw Error('Invalid gear message')
@@ -83,9 +87,9 @@ export function parseGearSend(value: unknown): GearSend {
     return { type, events: m.events.map(parseEvent) }
   }
   if (type === 'has') {
-    const has = row(row(value, ['type', 'has']).has, ['drums', 'keys'])
-    if (typeof has.drums !== 'boolean' || typeof has.keys !== 'boolean') throw Error('Invalid gear message')
-    return { type, has: { drums: has.drums, keys: has.keys } }
+    const has = row(row(value, ['type', 'has']).has, ['drums', 'keys', 'uke'])
+    if (typeof has.drums !== 'boolean' || typeof has.keys !== 'boolean' || typeof has.uke !== 'boolean') throw Error('Invalid gear message')
+    return { type, has: { drums: has.drums, keys: has.keys, uke: has.uke } }
   }
   const m = row(value, ['type', 'sent', 'here'])
   if (type !== 'pong' || !finite(m.sent) || !finite(m.here)) throw Error('Invalid gear message')

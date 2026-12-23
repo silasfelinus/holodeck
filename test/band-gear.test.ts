@@ -5,9 +5,10 @@ import type { GearEvent } from '../packages/band/gear.ts'
 import { GearRelay } from '../packages/band/gear-relay.ts'
 import type { RelayMember } from '../packages/band/gear-relay.ts'
 import { DRUM_PARTS } from '../packages/band/rig.ts'
-import { Lateness, drumChart, keysChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../packages/band/rig-trainer.ts'
+import { Lateness, drumChart, keysChart, ukeChart, rigFinished, rigHit, rigNoteTime, rigResult, rigTick, startRigRun } from '../packages/band/rig-trainer.ts'
 import { defaultSong } from '../packages/band/song.ts'
 import type { DrumsPart } from '../packages/band/song.ts'
+import { chordAtBar, pitchClass } from '../packages/band/theory.ts'
 import { DRUM_PATTERN_IDS, patternSteps } from '../packages/band/kits.ts'
 
 test('a TD-17 and an MX88 are known by name, and their messages by what was played', () => {
@@ -34,9 +35,9 @@ test('the relay carries one account\'s playing to its own headset only, checked,
   const kit = member(1, 'gear'), stage = member(1, 'stage'), other = member(2, 'stage')
   relay.join(kit)
   assert.deepEqual(kit.heard, [{ type: 'there', there: false }])
-  relay.receive(kit, JSON.stringify({ type: 'has', has: { drums: true, keys: false } }))
+  relay.receive(kit, JSON.stringify({ type: 'has', has: { drums: true, keys: false, uke: false } }))
   relay.join(other); relay.join(stage)
-  assert.deepEqual(stage.heard, [{ type: 'there', there: true }, { type: 'has', has: { drums: true, keys: false } }], 'a headset that comes later still hears what is plugged in')
+  assert.deepEqual(stage.heard, [{ type: 'there', there: true }, { type: 'has', has: { drums: true, keys: false, uke: false } }], 'a headset that comes later still hears what is plugged in')
   assert.deepEqual(kit.heard.at(-1), { type: 'there', there: true })
   const events: GearEvent[] = [{ from: 'drums', at: 12.5, type: 'on', note: 38, velocity: 0.5 }]
   relay.receive(kit, JSON.stringify({ type: 'gear', events }))
@@ -53,7 +54,7 @@ test('the relay carries one account\'s playing to its own headset only, checked,
   assert.deepEqual(stage.heard.at(-1), { type: 'there', there: false })
   for (let i = 0; i < 4; i++) assert.equal(relay.join(member(3, 'gear')), true)
   assert.equal(relay.join(member(3, 'gear')), false)
-  for (const bad of [null, { type: 'gear', events: [] }, { type: 'gear', events: [{ from: 'drums', at: 1, type: 'on', note: 200, velocity: 1 }] }, { type: 'gear', events: [{ from: 'sax', at: 1, type: 'off', note: 2 }] }, { type: 'has', has: { drums: 1, keys: true } }, { type: 'pong', sent: 1 }]) assert.throws(() => parseGearSend(bad))
+  for (const bad of [null, { type: 'gear', events: [] }, { type: 'gear', events: [{ from: 'drums', at: 1, type: 'on', note: 200, velocity: 1 }] }, { type: 'gear', events: [{ from: 'sax', at: 1, type: 'off', note: 2 }] }, { type: 'has', has: { drums: 1, keys: true, uke: false } }, { type: 'pong', sent: 1 }]) assert.throws(() => parseGearSend(bad))
   assert.throws(() => parseStageSend({ type: 'ping' }))
 })
 
@@ -115,6 +116,24 @@ test('hits score by the shared rules: extra taps on a drum are free, a wrong key
   assert.equal(first.combo, 1)
   assert.equal(rigHit(first, 61, 10.02).combo, 0)
   assert.ok(rigFinished(rigTick(keys, 1000)) && rigResult(rigTick(keys, 1000)).stars === 0)
+})
+
+test('the ukulele part follows the band\'s chords, and only the right chord is perfect', () => {
+  const song = defaultSong()
+  const [easy, medium, hard] = (['easy', 'medium', 'hard'] as const).map(level => ukeChart(song, { strum: 'island' }, level, 2)) as [ReturnType<typeof ukeChart>, ReturnType<typeof ukeChart>, ReturnType<typeof ukeChart>]
+  assert.ok(easy.notes.length < medium.notes.length && medium.notes.length < hard.notes.length && hard.notes.some(n => n.up))
+  // Two bars of counting in, so the part begins on the song's third bar.
+  for (const n of hard.notes) assert.equal(n.chord!.name, chordAtBar(song.key, song.progression, 2 + Math.floor(n.step / 16)).name)
+  assert.ok(ukeChart({ ...song, transport: three }, { strum: 'pick' }, 'hard').notes.every(n => n.step % 12 < 12))
+  const ringing = (notes: number[]) => Array.from({ length: 12 }, (_, i) => notes.map(pitchClass).includes(i) ? 0.9 : 0.1)
+  const run = startRigRun(easy, 0, four), first = easy.notes[0]!
+  assert.equal(rigHit(run, 'strum', 0, ringing(first.chord!.notes)).last!.judgement, 'perfect')
+  const wrong = rigHit(run, 'strum', 0, ringing([first.chord!.notes[0]! + 1, first.chord!.notes[0]! + 5, first.chord!.notes[0]! + 8]))
+  assert.equal(wrong.last!.judgement, 'good')
+  assert.ok(wrong.last!.heard)
+  const event = { from: 'uke', at: 1, type: 'strum', velocity: 1, notes: ringing([0, 4, 7]) } as const
+  assert.deepEqual(parseGearSend({ type: 'gear', events: [event] }), { type: 'gear', events: [event] })
+  assert.throws(() => parseGearSend({ type: 'gear', events: [{ ...event, notes: [1] }] }))
 })
 
 test('a player whose hits all arrive late is learned from the hits, and then scores', () => {

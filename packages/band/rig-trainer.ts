@@ -9,17 +9,19 @@ import type { Transport } from './clock.ts'
 import { DRUM_VOICES } from './kits.ts'
 import type { DrumVoice } from './kits.ts'
 import type { DrumPart } from './rig.ts'
-import type { DrumsPart, Song } from './song.ts'
-import { chordAtBar, pentatonic, pitchClass } from './theory.ts'
+import type { DrumsPart, Song, UkePart } from './song.ts'
+import { UKE_PATTERNS } from './auto.ts'
+import { chordIn, isChord } from './listen.ts'
+import { NOTE_NAMES, chordAtBar, pentatonic, pitchClass } from './theory.ts'
 import { makeChart } from './trainer.ts'
 import type { TrainerLevel } from './trainer.ts'
 import { WINDOWS, accuracyOf, applyJudgement, emptyTally, judgementFor } from '../hero/scoring.ts'
 import type { Judgement, Tally } from '../hero/scoring.ts'
 
-/** A pad, or a key as its MIDI note. */
-export type RigTarget = DrumPart | number
-export type RigNote = { step: number; target: RigTarget; /** Steps. */ length: number; hand: 'left' | 'right' | 'foot' }
-export type RigChart = { station: 'drums' | 'keys'; level: TrainerLevel; bars: number; stepsInBar: number; notes: RigNote[] }
+/** A pad, a key as its MIDI note, or the ukulele's strings. */
+export type RigTarget = DrumPart | number | 'strum'
+export type RigNote = { step: number; target: RigTarget; /** Steps. */ length: number; hand: 'left' | 'right' | 'foot'; /** A strum's chord, and whether it goes up. */ chord?: { name: string; notes: number[] }; up?: boolean }
+export type RigChart = { station: 'drums' | 'keys' | 'uke'; level: TrainerLevel; bars: number; stepsInBar: number; notes: RigNote[] }
 
 const PAD_OF: Record<DrumVoice, DrumPart> = {
   kick: 'kick', snare: 'snare', clap: 'snare', hat: 'hat', 'open-hat': 'hat', 'high-tom': 'tom-1', 'mid-tom': 'tom-2', 'low-tom': 'tom-3', crash: 'crash', ride: 'ride',
@@ -63,16 +65,31 @@ export function drumChart(part: Pick<DrumsPart, 'steps'>, transport: Transport, 
   return { station: 'drums', level, bars: RIG_BARS, stepsInBar, notes }
 }
 
-/** The keyboard part: a tune in the song's key around middle C for the right hand, and on Hard the chord's root and fifth for the left. */
-export function keysChart(song: Pick<Song, 'key' | 'progression' | 'transport'>, level: TrainerLevel): RigChart {
-  const tune = makeChart(song.key, song.progression, song.transport, level, 5), lanes = pentatonic(song.key, 60)
+/** The keyboard part: a tune in the song's key around middle C for the right hand, and on Hard the chord's root and fifth for the left. `from` is the bar of the song it begins on. */
+export function keysChart(song: Pick<Song, 'key' | 'progression' | 'transport'>, level: TrainerLevel, from = 0): RigChart {
+  const tune = makeChart(song.key, song.progression, song.transport, level, 5, from), lanes = pentatonic(song.key, 60)
   const notes: RigNote[] = tune.notes.map(n => ({ step: n.step, target: lanes[n.lane]!, length: n.length, hand: 'right' as const }))
   if (level === 'hard') for (let bar = 0; bar < tune.bars; bar++) {
-    const root = 36 + pitchClass(chordAtBar(song.key, song.progression, bar).root), half = Math.floor(song.transport.beatsPerBar / 2) * STEPS_PER_BEAT
+    const root = 36 + pitchClass(chordAtBar(song.key, song.progression, bar + from).root), half = Math.floor(song.transport.beatsPerBar / 2) * STEPS_PER_BEAT
     notes.push({ step: bar * tune.stepsInBar, target: root, length: half - 1, hand: 'left' }, { step: bar * tune.stepsInBar + half, target: root + 7, length: half - 1, hand: 'left' })
   }
   notes.sort((a, b) => a.step - b.step)
   return { station: 'keys', level, bars: tune.bars, stepsInBar: tune.stepsInBar, notes }
+}
+
+/** The ukulele's part: the song's chords, strummed twice a bar on Easy, on every beat on Medium, and in the part's own pattern on Hard. */
+export function ukeChart(song: Pick<Song, 'key' | 'progression' | 'transport'>, part: Pick<UkePart, 'strum'>, level: TrainerLevel, from = 0): RigChart {
+  const stepsInBar = song.transport.beatsPerBar * STEPS_PER_BEAT, notes: RigNote[] = []
+  // A plucked pattern is no strum: it plays the plain one.
+  const pattern = UKE_PATTERNS[part.strum === 'pick' ? 'down' : part.strum]
+  for (let bar = 0; bar < RIG_BARS; bar++) {
+    const { name, notes: tones } = chordAtBar(song.key, song.progression, bar + from), chord = { name, notes: tones }
+    for (let eighth = 0; eighth * 2 < stepsInBar; eighth++) {
+      const slot = level === 'hard' ? pattern[eighth] : eighth % 2 ? '-' : level === 'medium' || eighth % 4 === 0 ? 'D' : '-'
+      if (slot && slot !== '-') notes.push({ step: bar * stepsInBar + eighth * 2, target: 'strum', length: 2, hand: 'right', chord, up: slot === 'U' })
+    }
+  }
+  return { station: 'uke', level, bars: RIG_BARS, stepsInBar, notes }
 }
 
 export type RigRun = Tally & {
@@ -83,18 +100,18 @@ export type RigRun = Tally & {
   judged: (Judgement | null)[]
   /** Everything before this note is judged. */
   from: number
-  last: { judgement: Judgement; target: RigTarget; at: number } | null
+  last: { judgement: Judgement; target: RigTarget; at: number; /** The chord heard in place of the right one. */ heard?: string } | null
 }
 export const startRigRun = (chart: RigChart, origin: number, transport: Transport): RigRun =>
   ({ chart, origin, transport, judged: chart.notes.map(() => null), from: 0, ...emptyTally(), last: null })
 export const rigNoteTime = (run: RigRun, note: RigNote) => stepTime(run.origin, note.step, run.transport)
 
-function judge(run: RigRun, index: number, judgement: Judgement, at: number): RigRun {
+function judge(run: RigRun, index: number, judgement: Judgement, at: number, heard?: string): RigRun {
   const judged = run.judged.slice()
   judged[index] = judgement
   let from = run.from
   while (from < judged.length && judged[from]) from++
-  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at } }
+  return { ...run, ...applyJudgement(run, judgement), judged, from, last: { judgement, target: run.chart.notes[index]!.target, at, ...(heard ? { heard } : {}) } }
 }
 /** The waiting note a hit on `target` at `at` is nearest to, and how late it was. */
 function nearest(run: RigRun, target: RigTarget, at: number): { index: number; late: number } | undefined {
@@ -111,12 +128,19 @@ function nearest(run: RigRun, target: RigTarget, at: number): { index: number; l
 }
 /**
  * A hit on a pad or a key. An extra tap on a drum costs nothing, because real
- * drummers put taps between the notes; a wrong key breaks the combo.
+ * drummers put taps between the notes, and one between strums is a strum in
+ * the pattern's gap; a wrong key breaks the combo. `notes` is what a strum was
+ * heard to hold: in time but on another chord, it is no better than good.
  */
-export function rigHit(run: RigRun, target: RigTarget, at: number): RigRun {
+export function rigHit(run: RigRun, target: RigTarget, at: number, notes?: readonly number[]): RigRun {
   const found = nearest(run, target, at)
-  if (found) return judge(run, found.index, judgementFor(found.late)!, at)
-  return run.chart.station === 'drums' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
+  if (found) {
+    const chord = run.chart.notes[found.index]!.chord
+    if (!notes || !chord || isChord(notes, chord.notes)) return judge(run, found.index, judgementFor(found.late)!, at)
+    const other = chordIn(notes)
+    return judge(run, found.index, 'good', at, NOTE_NAMES[other.root] + (other.minor ? 'm' : ''))
+  }
+  return run.chart.station !== 'keys' ? run : { ...run, combo: 0, last: { judgement: 'miss', target, at } }
 }
 export function rigTick(run: RigRun, now: number): RigRun {
   let next = run

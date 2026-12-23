@@ -88,9 +88,9 @@ is drawn.
 
 ## Playing the real ones, and playing along
 
-- **Play along** on the drums' or the keyboard's board (`bandPlayAlong.ts`,
+- **Play along** on an instrument's board (`bandPlayAlong.ts`,
   `bandFall.ts`): the song's own drum pattern, or a tune in its key, falls onto
-  the pads and keys themselves while the rest of the band plays. Three levels,
+  the pads and keys themselves, or its chords come in as strums, while the rest of the band plays. Three levels,
   three speeds, two bars counted in, and the points, timing windows and combos
   of every Kind Band game (`packages/band/rig-trainer.ts`). Controllers, fingers
   on the keys and the real instruments all score. An extra tap on a drum is
@@ -104,6 +104,13 @@ is drawn.
   makes no sound from the game unless *Game sound* is on, because the
   instrument has its own. With the Play along board open, hitting the real
   crash twice, or the top key twice, starts it.
+- **The real ukulele** has a jack, which carries sound and not notes, so it is
+  listened to (`packages/band/listen.ts`, `ukeEar.ts`): through the headset's
+  own microphone, or through a computer's audio input on `/gear.html`. Each
+  strum is found and the notes in it told apart about a quarter of a second
+  later. A strum in time counts, and the right chord makes it perfect; the
+  board shows the shape to hold above the capo. Headphones keep the band out of
+  the microphone.
 - A hit is scored by when it was struck: the headset measures the other
   computer's clock, and learns how late this player's hits run from the hits.
 - Room service socket: `/band/live`. The first message signs in,

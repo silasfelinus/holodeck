@@ -65,8 +65,9 @@ function chordLanes(key: MusicKey, id: ProgressionId, bar: number): number[] {
  * A chart for this song: at least eight bars, a whole number of passes
  * through the progression. Easy is two long notes a bar, medium a note a beat,
  * hard eighths with offbeats. Steps never overlap within the chart.
+ * `from` is the bar of the song it begins on.
  */
-export function makeChart(key: MusicKey, id: ProgressionId, transport: Transport, level: TrainerLevel, seed = 7): Chart {
+export function makeChart(key: MusicKey, id: ProgressionId, transport: Transport, level: TrainerLevel, seed = 7, from = 0): Chart {
   const length = progression(id).degrees.length
   const bars = Math.max(1, Math.ceil(8 / length)) * length
   const stepsInBar = transport.beatsPerBar * STEPS_PER_BEAT
@@ -74,7 +75,7 @@ export function makeChart(key: MusicKey, id: ProgressionId, transport: Transport
   const notes: ChartNote[] = []
   let last = 0
   for (let bar = 0; bar < bars; bar++) {
-    const lanes = chordLanes(key, id, bar)
+    const lanes = chordLanes(key, id, bar + from)
     const pick = () => {
       // Step to a neighbouring chord tone most of the time: easier to follow.
       const near = lanes.filter(l => Math.abs(l - last) <= 2)

@@ -3,16 +3,16 @@
 // the computer can hear them, and by the instruments page (gear.ts) that
 // passes them on. Listens only: nothing is ever sent to an instrument.
 import { kindOfPort, readMidi } from '../../../packages/band/gear.ts'
-import type { GearEvent, GearHas } from '../../../packages/band/gear.ts'
+import type { GearEvent, GearKind } from '../../../packages/band/gear.ts'
 
 export type PortState = 'unavailable' | 'closed' | 'asking' | 'refused' | 'open'
 
 export class GearPorts {
   state: PortState = typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator && window.isSecureContext ? 'closed' : 'unavailable'
-  names: { name: string; kind: 'drums' | 'keys' }[] = []
+  names: { name: string; kind: GearKind }[] = []
   private access: MIDIAccess | null = null
   constructor(private readonly played: (events: GearEvent[]) => void, private readonly changed: () => void) {}
-  get has(): GearHas { return { drums: this.names.some(n => n.kind === 'drums'), keys: this.names.some(n => n.kind === 'keys') } }
+  has(kind: GearKind) { return this.names.some(n => n.kind === kind) }
 
   /** Opens without a question if this browser has said yes before. */
   async reopen() {

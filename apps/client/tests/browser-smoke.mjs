@@ -351,6 +351,11 @@ try {
   for (let i = 0; i < 100 && !struck.some(m => m.type === 'gear'); i++) await gear.waitForTimeout(20)
   assert.equal(struck.find(m => m.type === 'gear')?.events[0].note, 38)
   assert.equal(struck.find(m => m.type === 'has')?.has.drums, true)
+  // Its ear for the ukulele opens on the browser's pretend microphone.
+  await gear.locator('#uke-ask').click()
+  await gear.locator('#uke.good').waitFor()
+  for (let i = 0; i < 100 && !struck.some(m => m.has?.uke); i++) await gear.waitForTimeout(20)
+  assert.ok(struck.some(m => m.has?.uke))
   assert.deepEqual(gearErrors, [])
   headset.close()
   await gearContext.close()
