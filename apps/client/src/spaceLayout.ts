@@ -145,11 +145,31 @@ export function cityPoint(local: Vec3): Vec3 {
   return [CITY_SPACE.origin[0] + local[0], CITY_SPACE.origin[1] + local[1], CITY_SPACE.origin[2] + local[2]]
 }
 
+/**
+ * WizBattle's arena, under Cube World: a space of its own far to the south, past
+ * `north`. The gate in Cube World's studio leads there; its own console leads back.
+ */
+export const WIZ_SPACE = { origin: [0, 0, -600] as Vec3, north: -300 }
+
+/** That gate: on the studio's right-hand side, turned to whoever comes in. Its own metres are x to the right of somebody facing it, z into it. */
+const GATE_AT = cubeStagePoint([4.35, 0, 2]), GATE_TURN = 0.95
+export const WIZ_GATE = { at: GATE_AT, yaw: round(CUBE_STAGE.yaw + GATE_TURN) }
+export function wizGatePoint(local: Vec3): Vec3 {
+  const s = Math.sin(WIZ_GATE.yaw), c = Math.cos(WIZ_GATE.yaw)
+  return [round(GATE_AT[0] + c * local[0] + s * local[2]), round(GATE_AT[1] + local[1]), round(GATE_AT[2] - s * local[0] + c * local[2])]
+}
+export function wizGateLocal(at: Vec3): Vec3 {
+  const s = Math.sin(WIZ_GATE.yaw), c = Math.cos(WIZ_GATE.yaw), x = at[0] - GATE_AT[0], z = at[2] - GATE_AT[2]
+  return [c * x - s * z, at[1] - GATE_AT[1], s * x + c * z]
+}
+/** Back out of it: a step in front, looking into the studio. */
+export const WIZ_RETURN = { position: wizGatePoint([-0.4, 1.65, -1.9]), target: wizGatePoint([-1.6, 1.65, -8]) }
+
 /** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'wizbattle'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -163,6 +183,7 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (x < GALLERY_SPACE.origin[0] + GALLERY_SPACE.east) return 'infinite-gallery'
   if (x > CITY_SPACE.west) return 'superfamous'
   if (z > COUCH_SPACE.from && z < COUCH_SPACE.to) return 'space-couch'
+  if (z < WIZ_SPACE.north) return 'wizbattle'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'
   if (z < BAND_WING.maxZ && within(BAND_WING, x, z)) return 'band-stage'
