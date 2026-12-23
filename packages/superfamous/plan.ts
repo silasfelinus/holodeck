@@ -38,7 +38,15 @@ export type CityPlan = {
   parts: Part[]; solids: Solid[]
   signs: ShopSign[]; blades: Blade[]; fronts: Front[]; screens: Screen[]; tickers: Ticker[]; lamps: Lamp[]
   orbs: Vec3[]
+  shrines: Shrine[]; gates: Gate[]
+  /** Where the critics sit, and the orb they keep people from. */
+  critics: Vec3[]
 }
+export type Power = 'fire' | 'stone' | 'air' | 'ice'
+/** Where a power waits: `at` is the middle of what floats there. */
+export type Shrine = { power: Power; at: Vec3 }
+/** Something in the way until the right power removes it: paper burns, flames are frozen out. `at` is the middle of its foot. */
+export type Gate = { id: string; kind: 'paper' | 'flames'; at: Vec3; size: Vec3; solid: Solid }
 
 /** The city stands in its own part of the Holodeck, far to the east of the hub. */
 export const CITY = { half: 109, ceiling: 118, edge: 150, avenue: 20, street: 10 }
@@ -85,7 +93,7 @@ const TRIM: Record<Trade, string> = { cat: '#ff5fa2', hero: '#ffd23f', villain: 
 const GOLD = '#e8b858', STONE = '#efe2cc', DARK = '#2a2140', STEEL = '#8d8aa8'
 
 class Builder {
-  readonly plan: CityPlan = { parts: [], solids: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [] }
+  readonly plan: CityPlan = { parts: [], solids: [], signs: [], blades: [], fronts: [], screens: [], tickers: [], lamps: [], orbs: [], shrines: [], gates: [], critics: [] }
   private readonly random = dice(20261222)
   private nextShop: Record<Trade, number> = { cat: 0, hero: 0, villain: 0, fame: 0 }
   private readonly shops = Object.fromEntries((['cat', 'hero', 'villain', 'fame'] as const).map(t => [t, SHOPS.map((s, i) => [s, i] as const).filter(([s]) => s.trade === t).map(([, i]) => i)])) as Record<Trade, number[]>
@@ -94,12 +102,23 @@ class Builder {
   pick<T>(list: readonly T[]): T { return list[Math.floor(this.random() * list.length)]! }
   part(shape: Shape, at: Vec3, size: Vec3, color: string, look: Look = 'plain', more: Partial<Part> = {}) {
     this.plan.parts.push({ shape, at, size, color, look, seed: Math.floor(this.random() * 997), ...more })
+    // A building's own rim is part of its roof: feet stand on it, not in it.
+    if (shape === 'box' && Math.min(size[0], size[2]) > 6 && size[1] < 1.3 && at[1] > 3 && !more.tip && !more.roll) this.solid(at, size)
   }
   solid(at: Vec3, size: Vec3) {
     this.plan.solids.push({ min: [at[0] - size[0] / 2, at[1], at[2] - size[2] / 2], max: [at[0] + size[0] / 2, at[1] + size[1], at[2] + size[2] / 2] })
   }
   /** A box that is both seen and bumped into. */
   wall(at: Vec3, size: Vec3, color: string, look: Look = 'plain') { this.part('box', at, size, color, look); this.solid(at, size) }
+  gate(id: string, kind: Gate['kind'], at: Vec3, size: Vec3) {
+    const solid: Solid = { min: [at[0] - size[0] / 2, at[1], at[2] - size[2] / 2], max: [at[0] + size[0] / 2, at[1] + size[1], at[2] + size[2] / 2] }
+    this.plan.gates.push({ id, kind, at, size, solid })
+    if (kind === 'flames') this.lamp([at[0], at[1] + size[1] / 2, at[2]], '#ff7a2b', 30)
+  }
+  shrine(power: Power, at: Vec3, color: string) {
+    this.plan.shrines.push({ power, at }); this.lamp([at[0], at[1] + 0.4, at[2]], color, 16)
+    this.part('tube', [at[0], at[1] - 1.35, at[2]], [1.7, 0.16, 1.7], '#efe2cc'); this.part('tube', [at[0], at[1] - 1.19, at[2]], [1.3, 0.1, 1.3], color, 'glow')
+  }
   lamp(at: Vec3, color: string, power: number) { this.plan.lamps.push({ at, color, power }) }
 
   shop(trade: Trade) { const list = this.shops[trade]; return list[this.nextShop[trade]++ % list.length]! }
@@ -135,7 +154,7 @@ class Builder {
   mounted(x: number, z: number, half: number, yaw: Face, y: number, width: number, shift = 0, giant = false) {
     const [ox, oz] = out(yaw), [tx, tz] = [oz, -ox], height = width * 9 / 16
     const px = x + ox * half + tx * shift, pz = z + oz * half + tz * shift
-    this.part('box', [px + ox * 0.2, y - 0.25, pz + oz * 0.2], ox ? [0.4, height + 0.5, width + 0.5] : [width + 0.5, height + 0.5, 0.4], '#16102a')
+    this.part('box', [px + ox * 0.2, y - 0.25, pz + oz * 0.2], ox ? [0.4, height + 0.5, width + 0.5] : [width + 0.5, height + 0.5, 0.4], '#33265c')
     this.screen([px + ox * 0.55, y + height / 2, pz + oz * 0.55], yaw, width, giant)
   }
   ticker(at: Vec3, yaw: number, width: number, height = 1.2) { this.plan.tickers.push({ at, yaw, width, height, offset: this.plan.tickers.length * 0.17 }) }
@@ -154,7 +173,7 @@ class Builder {
     const [ox, oz] = out(yaw), [tx, tz] = [oz, -ox], height = width * 9 / 16
     for (const s of [-0.36, 0.36]) this.part('box', [x + tx * s * width, y, z + tz * s * width], [0.35, 2.4, 0.35], STEEL)
     const size: Vec3 = ox ? [0.5, height + 0.5, width + 0.5] : [width + 0.5, height + 0.5, 0.5]
-    this.wall([x, y + 2.2, z], size, '#16102a')
+    this.wall([x, y + 2.2, z], size, '#43347a', 'shutter')
     for (const turn of [0, SOUTH]) { const [nx, nz] = out(yaw + turn); this.screen([x + nx * 0.36, y + 2.45 + height / 2, z + nz * 0.36], yaw + turn, width) }
   }
   roofThings(x: number, y: number, z: number, w: number, d: number, trade: Trade) {
@@ -243,11 +262,12 @@ function nineLivesTower(b: Builder) {
   for (const s of [-1, 1]) {
     b.part('cone', [x + rx * s * 5, y + 11.2, z + rz * s * 5], [5.4, 6.4, 3.6], fur, 'plain', { top: 0, yaw, roll: -s * 0.24 })
     b.part('cone', [x + rx * s * 5 + fx * 0.9, y + 11.4, z + rz * s * 5 + fz * 0.9], [3.3, 4.6, 2.2], '#ff9fb8', 'plain', { top: 0, yaw, roll: -s * 0.24 })
-    b.part('ball', [x + rx * s * 3.3 + fx * 6.1, y + 6.4, z + rz * s * 3.3 + fz * 6.1], [3.4, 3.8, 1.6], '#8dffb0', 'glow', { yaw })
-    b.part('ball', [x + rx * s * 3.3 + fx * 6.8, y + 6.6, z + rz * s * 3.3 + fz * 6.8], [0.9, 3.3, 0.9], '#1a1030', 'plain', { yaw })
+    b.part('ball', [x + rx * s * 3.4 + fx * 6.5, y + 5.9, z + rz * s * 3.4 + fz * 6.5], [4.6, 4.4, 2.6], '#8dffb0', 'glow', { yaw })
+    b.part('ball', [x + rx * s * 3.4 + fx * 7.6, y + 6.4, z + rz * s * 3.4 + fz * 7.6], [1, 3.5, 0.9], '#1a1030', 'plain', { yaw })
     for (const k of [-0.16, 0.06, 0.28]) b.part('tube', [x + rx * s * 8 + fx * 5.6, y + 1.5 + k * 6, z + rz * s * 8 + fz * 5.6], [0.16, 6.5, 0.16], '#ffffff', 'glow', { yaw, roll: s * (Math.PI / 2 - k) })
   }
   b.part('ball', [x + fx * 7.4, y + 4.6, z + fz * 7.4], [1.7, 1.2, 1.1], '#ff5f8a', 'plain', { yaw })
+  b.lamp([x + fx * 17, y + 3, z + fz * 17], '#ffe0b0', 260)
   // The mask every cat here wears.
   b.part('ball', [x + fx * 1.2, y + 5.3, z + fz * 1.2], [16.2, 5.6, 13.6], '#5a2ad0', 'plain', { yaw })
   b.mounted(x, z, w / 2 - 0.3, SOUTH, 10, 20, 0, true)
@@ -339,7 +359,7 @@ function cafe(b: Builder) {
     b.part('cone', [tx, 2.35, tz], [3, 0.7, 3], b.pick(['#ff5fa2', '#5c8dff', '#7d5fff']), 'plain', { top: 0.03 })
     b.lamp([tx, 2.2, tz], '#ffd9a0', 2)
   }
-  for (const [px, pz] of [[11.6, -11.6], [33.6, -11.6], [11.6, -34.4]] as const) { b.part('tube', [px, 0, pz], [1.5, 0.7, 1.5], '#ff9a5a', 'plain', { top: 1.15 }); b.tree(px, 0.6, pz, 1.1); b.solid([px, 0, pz], [1.1, 0.9, 1.1]) }
+  for (const [px, pz] of [[11.6, -11.6], [33.6, -11.6], [11.6, -34.4]] as const) { b.part('tube', [px, 0, pz], [1.5, 0.7, 1.5], '#ff9a5a', 'plain', { top: 1.15 }); if (px === 11.6 && pz === -11.6) b.part('ball', [px, 0.45, pz], [1.5, 0.75, 1.5], '#ff86b8'); else b.tree(px, 0.6, pz, 1.1); b.solid([px, 0, pz], [1.1, 0.9, 1.1]) }
 }
 
 /** The Hole in One: a doughnut on a roof that is asking to be flown through. */
@@ -349,7 +369,7 @@ function doughnut(b: Builder, x: number, z: number) {
   b.wall([x, 8.7, z], [3, 2.2, 3], '#c77b4a')
   const y = 16.4
   b.part('ring', [x, y, z], [11.4, 4, 0], '#d9924e', 'plain', { tip: Math.PI / 2 })
-  b.part('ring', [x, y, z + 0.32], [11.3, 3.8, 0], '#ff7ab8', 'plain', { tip: Math.PI / 2 })
+  for (const s of [-1, 1]) b.part('ring', [x, y, z + s * 0.32], [11.3, 3.8, 0], '#ff7ab8', 'plain', { tip: Math.PI / 2 })
   for (let i = 0; i < 26; i++) { const a = i * 2.399, r = 5.7 + Math.sin(i * 5.1) * 1.1; b.part('box', [x + Math.cos(a) * r, y + Math.sin(a) * r, z + 2.15], [0.24, 0.8, 0.24], b.pick(['#ffd23f', '#5fe0e6', '#ffffff', '#7dff6a']), 'glow', { roll: i }) }
   // The ring is solid all the way round, and its middle is not.
   for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; b.solid([x + Math.cos(a) * 5.7, y - 1.5 + Math.sin(a) * 5.7, z], [3, 3, 3.2]) }
@@ -370,6 +390,7 @@ function doomTower(b: Builder, x: number, z: number) {
     b.solid([x + sx * 6.4, 34.5, z + sz * 6.4], [wx, 13, wz])
   }
   b.solid([x, 34.5, z], [12, 11, 12])
+  b.gate('crater', 'flames', [x, 47.6, z], [9.8, 1.8, 9.8])
   b.lamp([x, 48, z], '#ff7a2b', 60)
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.part('cone', [x + sx * 8.6, 34.5, z + sz * 8.6], [2, 7, 2], '#7a4bd0', 'plain', { top: 0 })
   for (const yaw of [NORTH, EAST, SOUTH, WEST] as const) {
@@ -398,6 +419,9 @@ function coveredArcade(b: Builder, col: number, row: number) {
   b.solid([x, 6.6, z], [long, 1.9, 6.4])
   for (const s of [-1, 1]) { b.wall([x + s * (long / 2 + 0.3), 5.7, z], [0.6, 2.6, 8], '#ff5fa2'); b.ears(x + s * (long / 2 + 0.3), 8.3, z, 7, '#ff5fa2', EAST) }
   b.lamp([x, 4.8, z], '#ffb0c8', 40)
+  // Shut for a grand re-opening that needs somebody with a light.
+  for (const s of [-1, 1]) b.gate(s < 0 ? 'arcade-west' : 'arcade-east', 'paper', [x + s * (long / 2 + 0.3), 0, z], [0.4, 5.7, 6.4])
+  b.shrine('stone', [x + 4, 1.35, z], '#d9b27a')
 }
 
 /** Cape Park: grass, blossom, a pond and a hero who never gets tired of posing. */
@@ -470,6 +494,7 @@ function shieldHouse(b: Builder, x: number, z: number) {
   b.part('ball', [x, 27, z - 7], [5.4, 9.5, 1.4], '#ffd23f'); b.part('ball', [x, 28, z - 7.4], [3.7, 7.2, 1.3], '#ff5a52')
   for (const yaw of [NORTH, EAST, SOUTH, WEST] as const) { const [ox, oz] = out(yaw); for (const s of [-1, 1]) b.front(x + Math.abs(oz) * s * 5, z + Math.abs(ox) * s * 5, 10, yaw, 10, 'hero') }
   b.mounted(x, z, 9.8, EAST, 12, 14); b.mounted(x, z, 9.8, WEST, 12, 14)
+  for (const s of [-1, 1]) b.gate(s < 0 ? 'shield-south' : 'shield-north', 'flames', [x, 24, z + s * 4.2], [5.6, 17.6, 0.5])
 }
 
 /** Block letters for the hillside, as strokes [x, y, width, height, lean] in a box one wide and one high. */
@@ -518,7 +543,11 @@ function streetThings(b: Builder) {
   }
   for (let t = -100; t <= 100; t += 14) {
     if (Math.abs(t) < 13) continue
-    for (const s of [-1, 1]) { lamp(s * 9.2, t, t % 28 ? '#ffd9a0' : '#ff9fd0'); lamp(t, s * 9.2, t % 28 ? '#ffd9a0' : '#9fe8ff') }
+    for (const s of [-1, 1]) {
+      // None on the cafe's own corner: it would stand in front of the big screens.
+      if (!(s === 1 && t === -16)) lamp(s * 9.2, t, t % 28 ? '#ffd9a0' : '#ff9fd0')
+      if (!(s === -1 && t === 24)) lamp(t, s * 9.2, t % 28 ? '#ffd9a0' : '#9fe8ff')
+    }
   }
   // Vending machines and post boxes stand against the walls, in twos and threes.
   for (let i = 0; i < 26; i++) {
@@ -548,12 +577,37 @@ function hills(b: Builder) {
   b.part('ball', [0, -44, 196], [190, 98, 92], '#86608c')
 }
 
+/** The Critics' Circle: a lane with two hard seats at the end of it, and a roof so that nobody drops in. */
+function criticsCircle(b: Builder, col: number, row: number) {
+  const [x0, x1] = BLOCKS[col]!, [z0, z1] = BLOCKS[row]!, x = (x0 + x1) / 2, z = (z0 + z1) / 2, long = x1 - x0 - 3
+  for (const s of [-1, 1]) {
+    b.wall([x, 0, z + s * 7], [long, 7, 8.6], s > 0 ? '#343056' : '#5a3aa8')
+    b.part('box', [x, 7, z + s * 7], [long + 0.6, 0.6, 9], '#7dff6a', 'glow')
+    b.wall([x + s * 3, 7.6, z + s * 7], [long - 7, 9 + s * 3, 7.4], s > 0 ? '#7a4bd0' : '#3f8f5a', 'deco')
+    b.front(x - 5.2, z + s * 7, 4.3, s > 0 ? NORTH : SOUTH, 10, 'villain'); b.front(x + 5.2, z + s * 7, 4.3, s > 0 ? NORTH : SOUTH, 10, 'villain')
+  }
+  b.wall([x, 6.2, z], [long, 0.8, 5.6], '#2b2338')
+  b.wall([x + long / 2 - 0.6, 0, z], [1.2, 6.2, 5.6], '#c02a4a')
+  // The box they sit in, red velvet, over the prize.
+  const bx = x + long / 2 - 2
+  b.wall([bx, 2.7, z], [1.7, 0.9, 5.2], '#e8303f'); b.part('box', [bx - 0.9, 3.55, z], [0.2, 0.16, 5.3], '#ffd23f', 'glow')
+  for (const s of [-1, 1]) {
+    b.part('ball', [bx, 3.3, z + s * 1.3], [0.95, 1.2, 0.95], s > 0 ? '#1a1030' : '#3a2c58'); b.part('ball', [bx - 0.05, 4.3, z + s * 1.3], [0.66, 0.74, 0.66], s > 0 ? '#ffcf9f' : '#b9794f')
+    b.part('tube', [bx, 4.92, z + s * 1.3], [0.9, 0.14, 0.9], s > 0 ? '#e8303f' : '#5fe0e6'); b.part('box', [bx - 0.36, 4.62, z + s * 1.3], [0.08, 0.13, 0.6], '#120626')
+    b.plan.critics.push([bx - 1.15, 4.1, z + s * 1.3])
+  }
+  b.part('box', [x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4], '#120626'); b.solid([x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4])
+  b.ticker([x - long / 2 - 0.3, 5.85, z], WEST, 5.3, 1)
+  for (let i = 0; i < 3; i++) b.lamp([x - 7 + i * 7, 4.6, z], '#ff9fd0', 9)
+  return [bx - 0.2, 1.5, z] as Vec3
+}
+
 /** Where the twelve glowing balls are. Not for reading before playing. */
-function orbs(b: Builder, at: { doom: Vec3; dough: Vec3; ego: Vec3; clock: Vec3; shield: Vec3; park: Vec3; arcade: Vec3 }) {
+function orbs(b: Builder, at: { doom: Vec3; dough: Vec3; ego: Vec3; clock: Vec3; shield: Vec3; park: Vec3; arcade: Vec3; critics: Vec3 }) {
   b.plan.orbs.push(
     [at.doom[0], 46.6, at.doom[2]], [at.dough[0], 16.4, at.dough[2]], [at.ego[0] - 12, 2.6, at.ego[2]], [at.clock[0] - 2, 32, at.clock[2] + 2],
-    [at.shield[0], 30, at.shield[2] + 3], [at.park[0] - 5.5, 1.5, at.park[2] + 6], [at.arcade[0] - 3, 3.4, at.arcade[2]],
-    [-23, 32.4, -23], [HILL_SIGN.at[0] + HILL_SIGN.pitch * 3, HILL_SIGN.at[1] + 6.5, HILL_SIGN.at[2]], [-23, 71.5, 23], [-41, 7.6, -41 + 2],
+    [at.shield[0], 30, at.shield[2] + 3], [at.park[0] - 5.5, 1.5, at.park[2] + 6], [at.arcade[0] - 7, 1.6, at.arcade[2]],
+    [-23, 32.4, -23], [HILL_SIGN.at[0] + HILL_SIGN.pitch * 3, HILL_SIGN.at[1] + 6.5, HILL_SIGN.at[2]], at.critics, [-41, 7.6, -41 + 2],
     [33.7, 7, -28.5],
   )
 }
@@ -571,7 +625,10 @@ export function cityPlan(): CityPlan {
   }
   doomTower(b, at.doom[0], at.doom[2]); doughnut(b, at.dough[0], at.dough[2]); theatre(b, at.ego[0], at.ego[2]); clockHouse(b, at.clock[0], at.clock[2])
   shieldHouse(b, at.shield[0], at.shield[2]); park(b, 1, 4); coveredArcade(b, 1, 2)
-  const taken = new Set(['2,3', '3,3', '2,2', '3,2', '4,4', '1,1', '4,2', '0,3', '3,5', '1,4', '1,2'])
+  const critics = criticsCircle(b, 5, 4)
+  // Fire is in the middle of the crossing, for whoever takes the first few steps. The rest are further, higher or hotter.
+  b.shrine('fire', [0, 1.35, 0], '#ff7a2b'); b.shrine('air', [at.dough[0], 10.1, at.dough[2] - 6.4], '#9ff3ff'); b.shrine('ice', [-23, 71.8, 23], '#7ab8ff')
+  const taken = new Set(['2,3', '3,3', '2,2', '3,2', '4,4', '1,1', '4,2', '0,3', '3,5', '1,4', '1,2', '5,4'])
   for (let col = 0; col < 6; col++) for (let row = 0; row < 6; row++) {
     if (taken.has(col + ',' + row)) continue
     // Heroes to the north-west, villains to the north-east, cats to the south-west, fame to the south-east.
@@ -580,6 +637,6 @@ export function cityPlan(): CityPlan {
     b.block(col, row, b.rnd() < 0.2 ? 'cat' : trade, outer ? 22 : 34)
   }
   monorail(b); streetThings(b); hillSign(b); hills(b)
-  orbs(b, at)
+  orbs(b, { ...at, critics })
   return known = b.plan
 }

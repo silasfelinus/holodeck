@@ -4,13 +4,17 @@ import { CITY } from './plan.ts'
 import type { Solid, Vec3 } from './plan.ts'
 
 const CELL = 12
-export type Hit = { at: number; point: Vec3; normal: Vec3 }
+export type Hit = { at: number; point: Vec3; normal: Vec3; solid?: Solid }
 
 export class Solids {
   private readonly cells = new Map<number, Solid[]>()
   constructor(solids: readonly Solid[]) {
-    for (const solid of solids) this.each(solid.min[0], solid.min[2], solid.max[0], solid.max[2], key => { const list = this.cells.get(key); if (list) list.push(solid); else this.cells.set(key, [solid]) })
+    for (const solid of solids) this.add(solid)
   }
+  /** Something new in the way: a raised stone. Its footprint stays as it is; its height may change. */
+  add(solid: Solid) { this.each(solid.min[0], solid.min[2], solid.max[0], solid.max[2], key => { const list = this.cells.get(key); if (list) list.push(solid); else this.cells.set(key, [solid]) }) }
+  /** Something gone: a burnt poster, a stone sunk back. */
+  remove(solid: Solid) { this.each(solid.min[0], solid.min[2], solid.max[0], solid.max[2], key => { const list = this.cells.get(key), i = list?.indexOf(solid) ?? -1; if (i >= 0) list!.splice(i, 1) }) }
   private each(x0: number, z0: number, x1: number, z1: number, visit: (key: number) => void) {
     for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let k = Math.floor(z0 / CELL); k <= Math.floor(z1 / CELL); k++) visit(i * 4096 + k)
   }
@@ -66,7 +70,7 @@ export class Solids {
   trace(from: Vec3, to: Vec3, radius = 0): Hit | null {
     let best: Hit | null = null
     const way: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
-    const take = (at: number, normal: Vec3) => { if (at >= 0 && at <= 1 && (!best || at < best.at)) best = { at, normal, point: [from[0] + way[0] * at, from[1] + way[1] * at, from[2] + way[2] * at] } }
+    const take = (at: number, normal: Vec3, solid?: Solid) => { if (at >= 0 && at <= 1 && (!best || at < best.at)) best = { at, normal, ...(solid ? { solid } : {}), point: [from[0] + way[0] * at, from[1] + way[1] * at, from[2] + way[2] * at] } }
     if (way[1] < 0) take((radius - from[1]) / way[1], [0, 1, 0])
     for (const s of this.near(Math.min(from[0], to[0]) - radius, Math.min(from[2], to[2]) - radius, Math.max(from[0], to[0]) + radius, Math.max(from[2], to[2]) + radius)) {
       let enter = -Infinity, leave = Infinity, axis = 0
@@ -77,7 +81,7 @@ export class Solids {
         if (Math.min(a, b) > enter) { enter = Math.min(a, b); axis = i }
         leave = Math.min(leave, Math.max(a, b))
       }
-      if (enter <= leave && leave >= 0) { const normal: Vec3 = [0, 0, 0]; normal[axis] = way[axis]! > 0 ? -1 : 1; take(Math.max(0, enter), normal) }
+      if (enter <= leave && leave >= 0) { const normal: Vec3 = [0, 0, 0]; normal[axis] = way[axis]! > 0 ? -1 : 1; take(Math.max(0, enter), normal, s) }
     }
     return best
   }

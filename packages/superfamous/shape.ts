@@ -16,7 +16,9 @@ const clamp = (v: number, a = 0, b = 1) => v < a ? a : v > b ? b : v
 const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
 
 /** Dusk: a violet sky, the last gold sun low in the west, and the screens' colours running down the walls. */
-const SKY: Vec3 = [0.66, 0.56, 0.9], FLOOR: Vec3 = [0.5, 0.34, 0.5], SUN: Vec3 = [1.05, 0.56, 0.26], TO_SUN: Vec3 = [-0.86, 0.26, 0.44]
+const SKY: Vec3 = [0.8, 0.74, 1], FLOOR: Vec3 = [0.62, 0.46, 0.62], SUN: Vec3 = [0.92, 0.6, 0.36], TO_SUN: Vec3 = [-0.86, 0.26, 0.44]
+/** This is a comic book: colours are pushed a little past what the light would leave of them. */
+const VIVID = 1.32
 type Source = { at: Vec3; tone: Vec3; reach: number; face?: [number, number] }
 export class Dusk {
   private readonly cells = new Map<number, Source[]>()
@@ -28,18 +30,18 @@ export class Dusk {
         if (list) list.push(source); else this.cells.set(key, [source])
       }
     }
-    for (const { at, color, power } of plan.lamps as Lamp[]) { const [r, g, b] = hex(color), p = power * 0.19; put({ at, tone: [r * p, g * p, b * p], reach: 4 + Math.sqrt(power) * 2.4 }) }
+    for (const { at, color, power } of plan.lamps as Lamp[]) { const [r, g, b] = hex(color), p = power * 0.3; put({ at, tone: [r * p, g * p, b * p], reach: 4 + Math.sqrt(power) * 2.4 }) }
     const tones: Vec3[] = [[1, 0.35, 0.72], [0.36, 0.72, 1], [1, 0.74, 0.3], [0.66, 0.4, 1], [0.34, 1, 0.7]]
     plan.screens.forEach((screen, i) => {
-      const area = screen.width * screen.height, t = tones[i * 2 % tones.length]!, p = area * 0.17
+      const area = screen.width * screen.height, t = tones[i * 2 % tones.length]!, p = area * 0.22
       put({ at: screen.at, tone: [t[0] * p, t[1] * p, t[2] * p], reach: 8 + Math.sqrt(area) * 1.9, face: [Math.sin(screen.yaw), Math.cos(screen.yaw)] })
     })
   }
   /** Light arriving at a point that faces this way. */
   at(x: number, y: number, z: number, nx: number, ny: number, nz: number): Vec3 {
-    const up = ny * 0.5 + 0.5, open = 0.5 + 0.5 * smooth(-4, 34, y), high = smooth(4, 42, y)
+    const up = ny * 0.5 + 0.5, open = 0.6 + 0.4 * smooth(-4, 34, y), high = smooth(4, 42, y)
     const sun = Math.max(0, nx * TO_SUN[0] + ny * TO_SUN[1] + nz * TO_SUN[2]) * high
-    const light: Vec3 = [0, 1, 2].map(c => (FLOOR[c]! * (1 - up) + SKY[c]! * up) * open * 0.62 + SUN[c]! * sun) as Vec3
+    const light: Vec3 = [0, 1, 2].map(c => (FLOOR[c]! * (1 - up) + SKY[c]! * up) * open * 0.86 + SUN[c]! * sun) as Vec3
     for (const s of this.cells.get(Math.floor(x / 16) * 4096 + Math.floor(z / 16)) ?? []) {
       const dx = s.at[0] - x, dy = s.at[1] - y, dz = s.at[2] - z, d2 = dx * dx + dy * dy + dz * dz
       if (d2 > s.reach * s.reach) continue
@@ -75,7 +77,7 @@ class Pile {
     const { positions, colors, faces } = this.cast
     positions.push(p[0], p[1], p[2])
     if (look === 'glow') colors.push(paint[0], paint[1], paint[2], 1)
-    else { const l = this.dusk.at(p[0], p[1], p[2], n[0], n[1], n[2]); colors.push(clamp(paint[0] * l[0]), clamp(paint[1] * l[1]), clamp(paint[2] * l[2]), 1) }
+    else { const l = this.dusk.at(p[0], p[1], p[2], n[0], n[1], n[2]); const lit = paint.map((v, i) => v * l[i]!) as Vec3, grey = lit[0] * 0.3 + lit[1] * 0.55 + lit[2] * 0.15; colors.push(...lit.map(v => clamp(grey + (v - grey) * VIVID)), 1) }
     faces.push(u, v, LOOKS.indexOf(look), seed)
     return positions.length / 3 - 1
   }
@@ -124,8 +126,8 @@ class Pile {
         for (let i = 0; i <= around; i++) { const [x, z] = ring(i / around, r); this.point(put(x, y, z), normal, paint, plain, 0, 0, seed) }
         for (let i = 0; i < around; i++) this.cast.indices.push(base, base + 1 + (turnBack ? i + 1 : i), base + 1 + (turnBack ? i : i + 1))
       }
-      if (top > 0.02 && wide > 0.25) lid(h / 2, top, [0, 1, 0], true)
-      if ((at[1] > 1.6 || part.tip || part.roll) && wide > 0.4) lid(-h / 2, 1, [0, -1, 0], false)
+      if (top > 0.02 && wide > 0.25) lid(h / 2, top, [0, 1, 0], false)
+      if ((at[1] > 1.6 || part.tip || part.roll) && wide > 0.4) lid(-h / 2, 1, [0, -1, 0], true)
     } else if (shape === 'ball') {
       const big = Math.max(w, h, d), around = big < 1.2 ? 7 : big < 4 ? 9 : big < 30 ? 18 : 22, up = Math.max(4, Math.round(around * 0.55))
       this.sheet(around, up, (a, b) => {

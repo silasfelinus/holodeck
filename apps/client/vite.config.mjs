@@ -155,6 +155,22 @@ export default defineConfig({
           })
         },
       },
+      // The Superfamous city's billboards: the cast's own scenes, as delivered with the board game.
+      '^/kr-cast/[a-z0-9-]+\\.webp$': {
+        target: KR_ORIGIN,
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace(/^\/kr-cast\/([a-z0-9-]+)\.webp$/, '/comet-city-academy/identities/$1/outcomes/hero.webp'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
       '^/kr-mesh(/[0-9]+/(model|runtime))?$': {
         target: KR_ORIGIN,
         changeOrigin: true,

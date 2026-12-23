@@ -8,7 +8,7 @@ import type { AbstractMesh, InstancedMesh, Node, PickingInfo, Ray, Scene, Shader
 import { OUCH } from '../../../packages/superfamous/brands.ts'
 import { AIRSHIP, CAFE, CITY, RAIL, cityPlan, dice } from '../../../packages/superfamous/plan.ts'
 import type { CityPlan, Panel, Part, Vec3 } from '../../../packages/superfamous/plan.ts'
-import { castCity, castGround, castThing, hex } from '../../../packages/superfamous/shape.ts'
+import { castCity, castGround, castThing } from '../../../packages/superfamous/shape.ts'
 import type { Cast } from '../../../packages/superfamous/shape.ts'
 import { Solids } from '../../../packages/superfamous/solids.ts'
 import { FLY, fistWish, glide, reachOf, reachesOut, stickWish, tunnel } from '../../../packages/superfamous/flight.ts'
@@ -327,11 +327,10 @@ export class SuperfamousCity {
     here[0] = to[0]; here[1] = to[1]; here[2] = to[2]
   }
   /** The flat page: turns the camera's own small step into flight. */
-  desktop(position: Vector3, before: Vector3, look: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number) {
+  desktop(position: Vector3, before: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number) {
     const dt = Math.min(0.1, Math.max(0.001, seconds)), want: Vec3 = [(position.x - before.x) / dt, (position.y - before.y) / dt, (position.z - before.z) / dt], push = Math.hypot(...want)
     const speed = Math.min(1, push / 4) * (keys.fast ? FLY.boost : FLY.cruise), wish: Vec3 = push > 0.05 ? [want[0] / push * speed, want[1] / push * speed, want[2] / push * speed] : [0, 0, 0]
     wish[1] += (Number(keys.up) - Number(keys.down)) * FLY.rise * (keys.fast ? 2 : 1)
-    void look
     const here = this.local(before)
     this.go(here, wish, 1.65, dt, false)
     position.set(...cityPoint(here))
@@ -359,7 +358,7 @@ export class SuperfamousCity {
     if (this.answers(info?.pickedMesh)) return true
     if (!ray) return false
     const way = ray.direction.normalizeToNew()
-    this.throwFire(this.local(ray.origin.add(way.scale(0.6)).add(new Vector3(0, -0.12, 0))), [way.x, way.y, way.z], 1)
+    this.throwFire(this.local(ray.origin.add(way.scale(1.4)).add(new Vector3(0, -0.45, 0))), [way.x, way.y, way.z], 1)
     return true
   }
   private answers(mesh: AbstractMesh | null | undefined) {
@@ -498,9 +497,11 @@ export class SuperfamousCity {
       const ball = this.field.balls[i], on = !!ball
       if (mesh.isEnabled(false) !== on) mesh.setEnabled(on)
       if (!ball) return
+      // Not in the thrower's own face.
+      if (t - ball.born < 0.04) { mesh.position.set(...ball.at); mesh.scaling.setAll(0.2 * ball.size); return }
       mesh.position.set(...ball.at); mesh.scaling.setAll(0.34 * ball.size)
       this.spark([...ball.at], [(Math.random() - 0.5) * 1.5, Math.random(), (Math.random() - 0.5) * 1.5], [1, 0.3 + Math.random() * 0.4, 0.1], 0.6 * ball.size, 0.36)
-      this.spark([...ball.at], [0, 0, 0], [1, 0.55, 0.18], 1.3 * ball.size, 0.02)
+      this.spark([...ball.at], [0, 0, 0], [1, 0.5, 0.16], 0.9 * ball.size, 0.02)
     })
     m.orbs.forEach((orb, i) => {
       if (!orb.isEnabled(false)) return
@@ -565,7 +566,7 @@ export class SuperfamousCity {
     const c = this.boardTexture.getContext() as Ctx, w = 768
     c.fillStyle = '#23104a'; c.fillRect(0, 0, w, 540); c.strokeStyle = '#ffd23f'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, 528)
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.font = '900 62px Impact, "Arial Narrow Bold", sans-serif'; c.fillText('HOW TO BE SUPER', w / 2, 56, 700)
-    const lines: [string, string][] = [['FLY', 'Reach out a fist and squeeze. Two fists: faster.'], ['HOVER', 'Let go. You will not fall.'], ['FIRE', 'Hold the trigger, then throw or let go.'], ['STICK', 'Flies where you look. A goes up.'], ['ON A SCREEN', 'WASD, Space, C, Shift. Click for fire.']]
+    const lines: [string, string][] = [['FLY', 'Reach out a fist and squeeze. Two fists: faster.'], ['HOVER', 'Let go. You will not fall.'], ['FIRE', 'Hold the trigger, then throw or let go.'], ['STICK', 'Flies where you look. A goes up.'], ['KEYS', 'WASD, Space, C, Shift. Click for fire.']]
     lines.forEach(([name, text], i) => { c.textAlign = 'left'; c.fillStyle = '#ff7ac0'; c.font = '900 32px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(name, 40, 124 + i * 50, 170); c.fillStyle = '#ffffff'; c.font = '600 27px "Trebuchet MS", Arial, sans-serif'; c.fillText(text, 200, 124 + i * 50, 530) })
     c.fillStyle = '#3a1f70'; c.fillRect(28, 372, w - 56, 92)
     for (let i = 0; i < this.hunt.total; i++) { c.beginPath(); c.arc(78 + i * 55.6, 418, 21, 0, Math.PI * 2); c.fillStyle = i < count ? '#ffe27a' : '#120626'; c.fill(); c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.stroke() }
@@ -610,4 +611,3 @@ export function taxiAt(i: number, seconds: number): { at: Vec3; yaw: number } {
   const y = 0.25 + Math.sin(seconds * 1.6 + i) * 0.07
   return along ? { at: [t * way, y, across], yaw: way * Math.PI / 2 } : { at: [across, y, t * way], yaw: way > 0 ? 0 : Math.PI }
 }
-void hex

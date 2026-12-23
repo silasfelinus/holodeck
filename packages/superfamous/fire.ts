@@ -3,13 +3,13 @@
 // arcade's older gesture (packages/cube-world/fireballGesture.ts) wants a squeeze
 // and a push toward one wall; here a squeeze flies and targets are all round.
 import { AIRSHIP, CITY, dice } from './plan.ts'
-import type { Vec3 } from './plan.ts'
+import type { Solid, Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
 
 export const FIRE = { speed: 34, throwSpeed: 1.1, warm: 0.45, cool: 0.16, life: 3.2, most: 10, radius: 0.22, fall: 3.5 }
 export type Ball = { id: number; at: Vec3; way: Vec3; born: number; size: number }
 export type Drone = { id: number; at: Vec3; downUntil: number; ring: number; height: number; pace: number; phase: number }
-export type FireEvent = { kind: 'wall' | 'drone' | 'fizzle'; at: Vec3; normal: Vec3; size: number; drone?: number }
+export type FireEvent = { kind: 'wall' | 'drone' | 'fizzle'; at: Vec3; normal: Vec3; size: number; drone?: number; solid?: Solid }
 
 type Track = { at: number; hand: Vec3 }
 /** One hand's fire. Feed it every frame; it says when something is thrown. */
@@ -76,7 +76,7 @@ export class FireField {
       let first = wall?.at ?? 2, struck: Drone | undefined
       for (const drone of this.drones) if (now >= drone.downUntil) { const t = passes(ball.at, to, drone.at, 0.85 + FIRE.radius * ball.size); if (t !== null && t < first) { first = t; struck = drone } }
       if (struck) { struck.downUntil = now + 9; this.hits++; events.push({ kind: 'drone', at: [...struck.at], normal: [0, 1, 0], size: ball.size, drone: struck.id }); this.balls.splice(i, 1); continue }
-      if (wall) { events.push({ kind: 'wall', at: wall.point, normal: wall.normal, size: ball.size }); this.balls.splice(i, 1); continue }
+      if (wall) { events.push({ kind: 'wall', at: wall.point, normal: wall.normal, size: ball.size, ...(wall.solid ? { solid: wall.solid } : {}) }); this.balls.splice(i, 1); continue }
       ball.at = to
       if (now - ball.born > FIRE.life) { events.push({ kind: 'fizzle', at: to, normal: [0, 1, 0], size: ball.size }); this.balls.splice(i, 1) }
     }

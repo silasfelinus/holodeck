@@ -305,9 +305,11 @@ export function paintDusk(c: Ctx) {
   for (const [e, color] of [[low, '#d98a86'], [0, '#ffb27a'], [0.05, '#ff9a80'], [0.13, '#e8709a'], [0.26, '#a653b4'], [0.45, '#5f3fae'], [0.7, '#34267c'], [1, '#1b1450']] as const) g.addColorStop(at(e), color)
   c.fillStyle = g; c.fillRect(0, 0, w, h)
   // The sun has just gone, in the west-north-west.
-  const sx = w * 0.79, glow = c.createRadialGradient(sx, Y(0.02), 10, sx, Y(0.02), w * 0.3)
-  glow.addColorStop(0, '#fff0b8ee'); glow.addColorStop(0.2, '#ffc070a0'); glow.addColorStop(1, '#ff906000')
-  c.fillStyle = glow; c.fillRect(0, 0, w, h)
+  for (const sx of [w * 0.79, w * -0.21]) {
+    const glow = c.createRadialGradient(sx, Y(0.02), 10, sx, Y(0.02), w * 0.3)
+    glow.addColorStop(0, '#fff0b8ee'); glow.addColorStop(0.2, '#ffc070a0'); glow.addColorStop(1, '#ff906000')
+    c.fillStyle = glow; c.fillRect(0, 0, w, h)
+  }
   for (let i = 0; i < 420; i++) { const e = 0.3 + roll() ** 0.7 * 0.7; c.globalAlpha = (e - 0.25) * (0.3 + roll() * 0.7); fillOval(c, roll() < 0.8 ? '#ffffff' : '#ffd8a0', roll() * w, Y(e), 0.6 + roll() * 1.3) }
   c.globalAlpha = 1
   // Long clouds, lit from below, drawn twice so that they meet behind you.

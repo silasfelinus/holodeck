@@ -2,6 +2,8 @@
 // already on it, so a frame is unlit paint, windows worked out from where a point
 // is on its wall, and distance. No live lamps, no shadows, one texture at most.
 import { Constants, ShaderMaterial } from '@babylonjs/core'
+import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration.js'
+import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex.js'
 import type { Scene } from '@babylonjs/core'
 
 /** Far things sink into the evening. */
@@ -13,7 +15,7 @@ const WALL_VERTEX = /* glsl */ `
 precision highp float;
 attribute vec3 position; attribute vec4 color; attribute vec4 face;
 uniform mat4 viewProjection;
-#include<instancesDecl>
+#include<instancesDeclaration>
 varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep;
 void main() {
 #include<instancesVertex>
@@ -29,7 +31,8 @@ ${HAZE_GLSL}
 float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
 void main() {
   vec3 c = vPaint;
-  float look = floor(vLook + 0.5);
+  // Both are the same over a whole wall, but arrive a hair off from point to point.
+  float look = floor(vLook + 0.5), seed = floor(vSeed + 0.5);
   if (look > 0.5 && look < 3.5) {
     // 1 homes, 2 glass, 3 deco: how big a window is, and where it sits in its bay.
     vec2 size = look < 1.5 ? vec2(2.5, 3.1) : look < 2.5 ? vec2(1.6, 3.4) : vec2(2.0, 3.7);
@@ -40,7 +43,7 @@ void main() {
     vec2 part = high - low;
     float far = clamp(max(w.x, w.y) * 2.0 - 0.5, 0.0, 1.0);
     float glass = mix(edge.x * edge.y, part.x * part.y, far);
-    float a = roll(id + vSeed), b = roll(id.yx + vSeed * 1.7);
+    float a = roll(id + seed), b = roll(id.yx + seed * 1.7);
     float on = mix(step(0.5, a), 0.5, far);
     vec3 lamp = b < 0.62 ? vec3(1.0, 0.8, 0.47) : b < 0.8 ? vec3(1.0, 0.55, 0.78) : vec3(0.55, 0.88, 1.0);
     lamp *= mix(0.72 + 0.5 * f.y * step(0.3, a), 0.85, far);
@@ -55,7 +58,7 @@ void main() {
     vec2 g = vOn / size; g.x += 0.5 * mod(floor(g.y), 2.0);
     vec2 f = fract(g), w = fwidth(g);
     float fade = 1.0 - clamp(max(w.x, w.y) * 2.0, 0.0, 1.0);
-    c *= 1.0 - fade * 0.26 * max(1.0 - smoothstep(0.03, 0.09 + w.x, f.x), 1.0 - smoothstep(0.05, 0.16 + w.y, f.y)) + fade * 0.1 * (roll(floor(g) + vSeed) - 0.5);
+    c *= 1.0 - fade * 0.26 * max(1.0 - smoothstep(0.03, 0.09 + w.x, f.x), 1.0 - smoothstep(0.05, 0.16 + w.y, f.y)) + fade * 0.1 * (roll(floor(g) + seed) - 0.5);
   }
   gl_FragColor = vec4(look > 3.5 && look < 4.5 ? mix(c, distant(c, vDeep), 0.45) : distant(c, vDeep), 1.0);
 }`
