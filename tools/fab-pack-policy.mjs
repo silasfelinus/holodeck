@@ -30,9 +30,14 @@ export function classifyPackLicense(row) {
   return 'eligible-private-candidate'
 }
 
+// Epic's own textures inside a model: fine privately, checked before any release.
+export function engineContentNote(entry) {
+  return entry.engineContent ? { engineContent: entry.engineContent, publicRelease: 'needs-licence-check' } : {}
+}
+
 // A trusted, local ledger records acquired edition and pack-level policy once.
 // Its entries are not claims made by marketplace listings or download names.
-export function planPackCandidates(inventory, ledger, source, selected) {
+export function planPackCandidates(inventory, ledger, source, selected, options = {}) {
   check(Buffer.isBuffer(inventory), 'Expected exact inventory bytes')
   check(ledger?.schemaVersion === 1 && Array.isArray(ledger.packs) &&
     ledger.packs.length <= 10000, 'Invalid entitlement ledger')
@@ -59,7 +64,7 @@ export function planPackCandidates(inventory, ledger, source, selected) {
     packs: [{ pack: row.mount, conversion: 'allowed', privateBrowserDelivery: 'allowed',
       evidence: row.license + ': ' + row.entitlement.kind + ': ' + row.entitlement.reference }],
   }
-  const plan = planStaticMeshExports(inventory, review, selected)
+  const plan = planStaticMeshExports(inventory, review, selected, options)
   return { status, plan, registryPilot: row.registryPilot === true, generativeAI: 'not-authorized',
     entitlement: { license: row.license, kind: row.entitlement.kind,
       reference: row.entitlement.reference, mount: row.mount } }
@@ -78,6 +83,6 @@ export function preparePackPilot(inventory, ledger, source, objectPath) {
     filename: entry.proposedFilename, approvalReference: 'Pack-level local registry pilot policy',
     approvalMode: 'pack-ledger-private-candidate',
     entitlement: decision.entitlement, dependencyAudit: 'registry-closure-only',
-    engineReferences: entry.engineReferences, generativeAI: 'not-authorized',
+    engineReferences: entry.engineReferences, ...engineContentNote(entry), generativeAI: 'not-authorized',
   }
 }

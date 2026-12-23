@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { planPackCandidates } from './fab-pack-policy.mjs'
+import { engineContentNote, planPackCandidates } from './fab-pack-policy.mjs'
 import { candidateManifest, stageProject } from './unreal-inventory.mjs'
 import { inspectFile } from './inspect-glb.mjs'
 import { cacheIdentity, findCompletedBatch, packageFingerprint } from './unreal-batch-resume.mjs'
@@ -12,34 +12,72 @@ import { cacheIdentity, findCompletedBatch, packageFingerprint } from './unreal-
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 function check(ok, message) { if (!ok) throw Error(message) }
 
-export function prepareBatch(inventory, ledger, source, { offset = 0, limit = 25 } = {}) {
+// What one pass over a pack converts. "engine-textures" revisits a pack finished
+// before Epic's built-in textures were allowed and converts only those models.
+export const KINDS = ['static', 'characters', 'engine-textures']
+export const MAX_CLIPS = 32
+const everyday = [/idle/i, /walk/i, /run/i, /sit/i, /sleep|lie|lay/i, /eat|drink/i, /jump/i]
+const clipOrder = path => { const i = everyday.findIndex(word => word.test(path.split('.').pop())); return i < 0 ? everyday.length : i }
+
+// Clips belong to a body when both refer to the same skeleton.
+export function clipsBySkeleton(report) {
+  const skeletons = new Set(report.assets.filter(row => row.className === 'Skeleton').map(row => row.packageName))
+  const of = row => (row.dependencies ?? []).filter(path => skeletons.has(path))
+  const clips = report.assets.filter(row => row.className === 'AnimSequence')
+    .map(row => ({ objectPath: row.packageName + '.' + row.assetName, skeletons: of(row) }))
+  const meshes = new Map(report.assets.filter(row => row.className === 'SkeletalMesh').map(row => {
+    const own = new Set(of(row))
+    return [row.packageName + '.' + row.assetName, clips.filter(clip => clip.skeletons.some(path => own.has(path)))
+      .map(clip => clip.objectPath).sort((a, b) => clipOrder(a) - clipOrder(b) || (a < b ? -1 : 1))]
+  }))
+  return { meshes, clips: clips.length }
+}
+
+export function prepareBatch(inventory, ledger, source, { offset = 0, limit = 25, kind = 'static' } = {}) {
   check(Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) &&
     limit >= 1 && limit <= 25, 'Expected nonnegative offset and limit 1–25')
-  const candidates = candidateManifest(JSON.parse(inventory.toString('utf8'))).candidates
-    .filter(row => row.className === 'StaticMesh')
+  check(KINDS.includes(kind), 'Unknown conversion kind')
+  const characters = kind === 'characters'
+  const report = JSON.parse(inventory.toString('utf8'))
+  const candidates = candidateManifest(report).candidates
+    .filter(row => row.className === (characters ? 'SkeletalMesh' : 'StaticMesh'))
     .map(row => row.objectPath).sort()
   const selected = candidates.slice(offset, offset + limit)
-  check(selected.length > 0, 'No static mesh candidates in this window')
-  const decision = planPackCandidates(inventory, ledger, source, selected)
-  check(decision.status === 'eligible-private-candidate', 'Pack export held: ' + decision.status)
-  check(decision.registryPilot, 'Pack-level registry pilot policy not enabled')
-  const requests = [], held = []
+  check(selected.length > 0, characters ? 'No animals or characters in this window' : 'No static mesh candidates in this window')
+  const decide = paths => {
+    const decision = planPackCandidates(inventory, ledger, source, paths, { characters })
+    check(decision.status === 'eligible-private-candidate', 'Pack export held: ' + decision.status)
+    check(decision.registryPilot, 'Pack-level registry pilot policy not enabled')
+    return decision
+  }
+  const decision = decide(selected), requests = [], held = []
+  const clips = characters ? clipsBySkeleton(report).meshes : null
   for (const entry of decision.plan.entries) {
     if (entry.status !== 'eligible-for-export-review') {
       held.push({ objectPath: entry.objectPath, reasons: entry.reasons })
       continue
     }
-    requests.push({
+    if (kind === 'engine-textures' && !entry.engineContent) continue
+    const request = {
       schemaVersion: 1, inventorySha256: decision.plan.inventorySha256,
       objectPath: entry.objectPath, filename: entry.proposedFilename,
       approvalReference: 'Pack-level local registry pilot policy',
       approvalMode: 'pack-ledger-private-candidate', entitlement: decision.entitlement,
       dependencyAudit: 'registry-closure-only', engineReferences: entry.engineReferences,
-      generativeAI: 'not-authorized',
-    })
+      ...engineContentNote(entry), generativeAI: 'not-authorized',
+    }
+    if (characters) {
+      // A clip with an unapproved dependency is left out; the animal still converts.
+      const all = clips.get(entry.objectPath)
+      const allowed = all.length ? decide(all.slice(0, 100)).plan.entries
+        .filter(clip => clip.status === 'eligible-for-export-review').map(clip => clip.objectPath) : []
+      request.clips = allowed.slice(0, MAX_CLIPS)
+      request.clipsLeftOut = all.length - request.clips.length
+    }
+    requests.push(request)
   }
   return { schemaVersion: 1, inventorySha256: decision.plan.inventorySha256,
-    offset, limit, totalCandidates: candidates.length,
+    ...(kind === 'static' ? {} : { kind }), offset, limit, totalCandidates: candidates.length,
     nextOffset: offset + selected.length < candidates.length ? offset + selected.length : null,
     requests, held }
 }
@@ -65,6 +103,7 @@ export function collectBatch(folder, batch, { engineSucceeded = false } = {}) {
       check(receipt.status === 'exported' && Array.isArray(receipt.warnings) &&
         receipt.warnings.every(w => typeof w === 'string'), 'Invalid export receipt')
       const metrics = inspectFile(ordinaryFile(join(folder, request.filename)), { sourceBundle: true })
+      check(!request.clips || metrics.skins > 0, 'Animated model has no skeleton')
       return { request, status: 'exported-pending-validation', metrics, warnings: receipt.warnings,
         catalogApproved: false }
     } catch (error) {

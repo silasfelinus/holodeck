@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { accountVault } from './vault-accounting.mjs'
 import { classifyPackLicense } from './fab-pack-policy.mjs'
 import { runPackWindows } from './unreal-pack-windows.mjs'
-import { prepareBatch } from './unreal-export-batch.mjs'
+import { clipsBySkeleton, prepareBatch } from './unreal-export-batch.mjs'
 import { publishLibrary } from './unreal-library.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -148,13 +148,13 @@ export function queueVaultPack(inventory, workspace, id, now = Date.now) {
 
 // Engine-free look at a whole pack: how many static meshes the current policy
 // would export and why the rest are held. Costs seconds, not an Unreal session.
-export function planPack(inventoryPath, ledger, source) {
+export function planPack(inventoryPath, ledger, source, kind = 'static') {
   const bytes = readFileSync(inventoryPath)
   const reasons = new Map()
   let exportable = 0, held = 0, offset = 0
   while (offset !== null) {
     let plan
-    try { plan = prepareBatch(bytes, ledger, source, { offset, limit: 25 }) }
+    try { plan = prepareBatch(bytes, ledger, source, { offset, limit: 25, kind }) }
     catch (error) { reasons.set(error.message, (reasons.get(error.message) ?? 0) + 1); break }
     exportable += plan.requests.length; held += plan.held.length
     for (const row of plan.held) for (const reason of row.reasons) reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
@@ -162,7 +162,9 @@ export function planPack(inventoryPath, ledger, source) {
   }
   const heldReasons = [...reasons].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20)
     .map(([reason, objects]) => ({ reason: reason.slice(0, 300), objects }))
-  return { exportable, held, heldReasons }
+  if (kind !== 'characters') return { exportable, held, heldReasons }
+  const { meshes, clips } = clipsBySkeleton(JSON.parse(bytes.toString('utf8')))
+  return { exportable, held, heldReasons: meshes.size ? heldReasons : [], animals: meshes.size, clipsFound: clips }
 }
 
 // The inventory tool leaves a full package copy beside its report. Only the
@@ -267,7 +269,7 @@ export function runVault(vaultInventory, workspace, editor, ledgerPath, privateR
 }
 
 function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, privateRoot,
-  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false, waitForGpu = false } = {},
+  { maxPacks = 50, maxHours = 8, now = Date.now, queuedOnly = false, waitForGpu = false, only = null } = {},
   { inventory = defaultInventory, windows = runPackWindows, gpuBusy = defaultGpuBusy, plan = planPack,
     pause = pauseSync, progress = () => {} } = {}) {
   vaultInventory = resolveInventory(vaultInventory, workspace)
@@ -283,7 +285,14 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
     ' (if this is an administrator window, use an ordinary one; network sign-ins are per window type)')
   const report = JSON.parse(readFileSync(vaultInventory, 'utf8'))
   const accounting = accountVault(report)
-  const selected = queuedOnly ? new Set(listVaultPacks(vaultInventory, work).filter(pack => pack.queued).map(pack => pack.id)) : null
+  let selected = queuedOnly ? new Set(listVaultPacks(vaultInventory, work).filter(pack => pack.queued).map(pack => pack.id)) : null
+  if (only !== null) {
+    const words = String(only).toLowerCase().split(/\s+/).filter(Boolean)
+    const named = accounting.packs.filter(pack => words.length && words.every(word => pack.pack.toLowerCase().includes(word)))
+    check(named.length, 'No pack name contains "' + only + '"')
+    check(named.length <= 10, named.length + ' pack names contain "' + only + '"; use a longer name')
+    selected = new Set(named.map(pack => pack.id))
+  }
   const roots = new Map(report.roots.map(r => [r.id, r.path]))
   const ledgerBytes = readFileSync(ledgerPath)
   const ledger = JSON.parse(ledgerBytes)
@@ -311,10 +320,80 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
     return busy
   }
 
-  for (const pack of accounting.packs) {
-    if (selected && !selected.has(pack.id)) continue
-    const record = state.packs[pack.id] ?? { pack: pack.pack, root: pack.root, status: 'pending', attempts: 0, nextOffset: 0 }
-    state.packs[pack.id] = record
+  // Whether this run may start more Unreal work. Sets the stop reason once.
+  const mayWork = () => {
+    if (stop) return false
+    if (worked >= maxPacks) { stop = 'pack-limit'; return false }
+    if (now() >= deadline) { stop = 'time-limit'; return false }
+    const busy = gpuBlocked()
+    if (busy) { stop = 'gpu-busy: ' + busy; return false }
+    return true
+  }
+  // Convert until the pack ends or the run must stop. "job" is the pack's own
+  // record, or the record of one extra pass over it.
+  const convert = (pack, record, job, source, options) => {
+    try {
+      for (;;) {
+        const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
+          { offset: job.nextOffset, limit: 25, maxWindows: 8, reclaim: true, ...options })
+        const delivered = result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
+        record.delivered = (record.delivered ?? 0) + delivered
+        if (job !== record) job.delivered = (job.delivered ?? 0) + delivered
+        const clips = result.windows.reduce((n, w) => n + (w.clips ?? 0), 0)
+        if (clips) job.clips = (job.clips ?? 0) + clips
+        const skipped = result.windows.flatMap(w => w.skipped ?? [])
+        if (skipped.length) record.skipped = [...(record.skipped ?? []), ...skipped]
+        // A stopped group may already have committed earlier windows. Persist
+        // their cursor and evidence before reporting the failure.
+        job.nextOffset = result.nextOffset
+        save()
+        if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
+        if (result.status === 'end-of-pack') break
+        if (now() >= deadline) { stop = 'time-limit'; break }
+        const again = gpuBlocked()
+        if (again) { stop = 'gpu-busy: ' + again; break }
+      }
+      job.status = job.nextOffset === null ? 'done' : 'pending'
+    } catch (error) { failed(job, error) }
+  }
+  const failed = (job, error) => {
+    job.reason = String(error.message).slice(0, 500)
+    if (/scratch budget exceeded|Not enough space/i.test(job.reason)) { job.attempts--; job.status = 'pending'; stop = 'scratch-budget: ' + job.reason; return }
+    if (!reachable()) { job.attempts--; job.status = 'pending'; stop = 'private-root-unreachable'; return }
+    job.status = job.attempts >= MAX_ATTEMPTS ? 'gave-up' : 'failed'
+  }
+  // After a pack's unmoving models are settled: its animals and characters, and
+  // models an earlier run held only because they use Epic's built-in textures.
+  const extraPasses = (pack, record) => {
+    if (pack.state !== 'needs-unreal' || pack.root !== 'fab' || !record.inventory || !existsSync(record.inventory)) return
+    if (!['done', 'blocked-dependencies', 'gave-up'].includes(record.status)) return
+    const source = join(roots.get('fab'), pack.pack)
+    if (classifyPackLicense(ledgerRows.get(key(source))) !== 'eligible-private-candidate') return
+    const kinds = record.status === 'done' && !record.engineContentPolicy && record.held > 0 ? ['characters', 'engine-textures'] : ['characters']
+    for (const kind of kinds) {
+      const passes = record.passes ??= {}
+      const pass = passes[kind] ??= { status: 'pending', attempts: 0, nextOffset: 0, delivered: 0 }
+      if (['done', 'gave-up'].includes(pass.status)) continue
+      Object.assign(pass, plan(record.inventory, ledger, source, kind))
+      if (kind === 'characters' && pass.animals && record.exportable === 0 && !record.held)
+        record.reason = 'animated only: ' + pass.animals + ' animals or characters, ' + pass.clipsFound + ' clips'
+      if (pass.exportable === 0) { pass.status = pass.held ? 'held' : 'nothing-to-convert'; continue }
+      if (pass.status !== 'failed') pass.status = 'pending'
+      if (!mayWork()) continue
+      worked++
+      progress('Converting ' + pack.pack + (kind === 'characters' ? ': ' + pass.exportable + ' animals or characters'
+        : ': ' + pass.exportable + ' models that use built-in textures'))
+      pass.status = 'running'; pass.attempts++; pass.reason = null; save()
+      convert(pack, record, pass, source, { kind, ...(kind === 'characters' ? { limit: 5 } : {}) })
+      progress(pack.pack + ': ' + pass.status + ', ' + pass.delivered + ' delivered' +
+        (pass.clips ? ' with ' + pass.clips + ' clips' : '') + (pass.status === 'done' || !pass.reason ? '' : ' (' + pass.reason.slice(0, 200) + ')'))
+      if (pass.status === 'done' && kind === 'characters' && pass.delivered && record.status === 'blocked-dependencies' &&
+          record.exportable === 0 && !record.held) { record.status = 'done'; record.reason = null; record.engineContentPolicy = true }
+      save()
+    }
+  }
+
+  const staticPass = (pack, record) => {
     record.accountingState = pack.state
     if (record.status === 'done' && !record.delivered) record.status = 'pending'
     // Forgive attempts lost to an unreachable delivery folder in earlier runs.
@@ -326,17 +405,17 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         record.reason === 'Incomplete window; retain receipts and retry this offset') {
       record.status = 'pending'; record.attempts = 0; record.partialRetry = true
     }
-    if (record.status === 'done' || record.status === 'gave-up') continue
+    if (record.status === 'done' || record.status === 'gave-up') return
     // Only canonical Fab packs that need Unreal are converted here. Duplicates and
     // version variants stay accounted for; portable packs go through asset intake.
-    if (pack.state !== 'needs-unreal') { record.status = 'not-unreal'; record.reason = pack.state; continue }
+    if (pack.state !== 'needs-unreal') { record.status = 'not-unreal'; record.reason = pack.state; return }
     if (pack.root !== 'fab') {
       record.status = 'held'; record.reason = 'CinemAI project mount: needs a per-mount source before ledger-gated export'
-      continue
+      return
     }
     const source = join(roots.get('fab'), pack.pack)
     const license = classifyPackLicense(ledgerRows.get(key(source)))
-    if (license !== 'eligible-private-candidate') { record.status = 'held'; record.reason = license; continue }
+    if (license !== 'eligible-private-candidate') { record.status = 'held'; record.reason = license; return }
     // A pack already inventoried is re-planned without the engine, so a policy
     // change unblocks it on the next run and a still-blocked pack costs nothing.
     if (record.inventory && existsSync(record.inventory)) {
@@ -345,18 +424,17 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
       if (record.exportable === 0) {
         record.status = 'blocked-dependencies'
         record.reason = record.heldReasons[0]?.reason ?? 'no static mesh candidates'
-        continue
+        return
       }
-      if (record.status === 'blocked-dependencies') { record.status = 'pending'; record.nextOffset = 0 }
+      if (record.status === 'blocked-dependencies') { record.status = 'pending'; record.nextOffset = 0; record.engineContentPolicy = true }
     }
-    if (stop) continue
-    if (worked >= maxPacks) { stop = 'pack-limit'; continue }
-    if (now() >= deadline) { stop = 'time-limit'; continue }
-    const busy = gpuBlocked()
-    if (busy) { stop = 'gpu-busy: ' + busy; continue }
+    if (!mayWork()) return
     worked++
     progress('Converting ' + pack.pack + (record.exportable ? ' (' + record.exportable + ' models)' : ''))
-    record.status = 'running'; record.attempts++; record.reason = null; save()
+    record.status = 'running'; record.attempts++; record.reason = null
+    // From the start of the pack, so its built-in-texture models are included.
+    if (record.nextOffset === 0 && !record.delivered) record.engineContentPolicy = true
+    save()
     try {
       if (!record.inventory || !existsSync(record.inventory)) {
         record.inventory = keepInventoryOnly(work, pack.id, inventory(source, work, editor))
@@ -365,35 +443,22 @@ function runVaultUnlocked(vaultInventory, workspace, editor, ledgerPath, private
         if (record.exportable === 0) {
           record.status = 'blocked-dependencies'
           record.reason = record.heldReasons[0]?.reason ?? 'no static mesh candidates'
-          save(); continue
+          save(); return
         }
       }
-      for (;;) {
-        const result = windows(source, work, editor, record.inventory, ledgerPath, privateRoot,
-          { offset: record.nextOffset, limit: 25, maxWindows: 8, reclaim: true })
-        record.delivered = (record.delivered ?? 0) + result.windows.reduce((n, w) => n + (w.delivered ?? 0), 0)
-        const skipped = result.windows.flatMap(w => w.skipped ?? [])
-        if (skipped.length) record.skipped = [...(record.skipped ?? []), ...skipped]
-        // A stopped group may already have committed earlier windows. Persist
-        // their cursor and evidence before reporting the failure.
-        record.nextOffset = result.nextOffset
-        save()
-        if (result.status === 'stopped') throw Error(result.windows.at(-1)?.reason ?? 'pack window stopped')
-        if (result.status === 'end-of-pack') break
-        if (now() >= deadline) { stop = 'time-limit'; break }
-        const again = gpuBlocked()
-        if (again) { stop = 'gpu-busy: ' + again; break }
-      }
-      record.status = record.nextOffset === null ? 'done' : 'pending'
-      progress(pack.pack + ': ' + record.status + ', ' + record.delivered + ' models delivered' +
-        (record.skipped?.length ? ', ' + record.skipped.length + ' skipped' : ''))
-    } catch (error) {
-      record.reason = String(error.message).slice(0, 500)
-      if (/scratch budget exceeded|Not enough space/i.test(record.reason)) { record.attempts--; record.status = 'pending'; stop = 'scratch-budget: ' + record.reason; save(); continue }
-      if (!reachable()) { record.attempts--; record.status = 'pending'; stop = 'private-root-unreachable'; save(); continue }
-      record.status = record.attempts >= MAX_ATTEMPTS ? 'gave-up' : 'failed'
-    }
+    } catch (error) { failed(record, error); save(); return }
+    convert(pack, record, record, source, {})
+    if (['done', 'pending'].includes(record.status)) progress(pack.pack + ': ' + record.status + ', ' + (record.delivered ?? 0) + ' models delivered' +
+      (record.skipped?.length ? ', ' + record.skipped.length + ' skipped' : ''))
     save()
+  }
+
+  for (const pack of accounting.packs) {
+    if (selected && !selected.has(pack.id)) continue
+    const record = state.packs[pack.id] ?? { pack: pack.pack, root: pack.root, status: 'pending', attempts: 0, nextOffset: 0 }
+    state.packs[pack.id] = record
+    staticPass(pack, record)
+    extraPasses(pack, record)
   }
   save()
   const counts = {}
@@ -423,7 +488,11 @@ export async function watchVault(args, options = {},
       const work = realpathSync(resolve(args[1]))
       const state = readState(work)
       const queued = readdirSync(queueFolder(work)).filter(name => /^[a-f0-9]{16}\.json$/.test(name))
-      const pending = queued.some(name => !['done', 'gave-up', 'not-unreal'].includes(state.packs[name.slice(0, -5)]?.status))
+      const pending = queued.some(name => {
+        const record = state.packs[name.slice(0, -5)]
+        return !['done', 'gave-up', 'not-unreal'].includes(record?.status) ||
+          ['pending', 'running', 'failed'].includes(record.passes?.characters?.status)
+      })
       result = pending ? run(...args, { maxPacks, maxHours, queuedOnly: true }) : { status: 'idle', worked: 0 }
     } catch (error) {
       // SMB unavailable, GPU busy and other transient prerequisites wait rather
@@ -478,6 +547,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         ? { maxPacks: Number(args[6]), maxHours: Number(args[7]) } : {}, { signal: controller.signal })
       process.exit(0)
     }
+    // "pack NAME ..." converts only packs whose name contains NAME.
+    let only = null
+    if (args[0] === 'pack') { check(args.length >= 2 && args[1].trim(), 'Expected a pack name'); only = args[1]; args.splice(0, 2) }
     const queuedOnly = args[0] === 'queued'
     if (queuedOnly) args.shift()
     if (args[0] === 'report' && args.length === 2) {
@@ -485,7 +557,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       const counts = {}, reasons = new Map()
       for (const record of packs) {
         counts[record.status] = (counts[record.status] ?? 0) + 1
-        for (const row of record.heldReasons ?? []) {
+        for (const row of [...record.heldReasons ?? [], ...record.passes?.characters?.heldReasons ?? []]) {
           const entry = reasons.get(row.reason) ?? { objects: 0, packs: 0 }
           entry.objects += row.objects; entry.packs++; reasons.set(row.reason, entry)
         }
@@ -493,7 +565,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify(counts, null, 2))
       console.table(packs.filter(r => r.inventory).map(r => ({ status: r.status, pack: r.pack.slice(0, 50),
         exportable: r.exportable ?? '', held: r.held ?? '', delivered: r.delivered ?? 0, skipped: r.skipped?.length ?? 0,
-        reason: r.status === 'failed' || r.status === 'gave-up' ? String(r.reason ?? '').slice(0, 160) : '' })))
+        animals: r.passes?.characters?.exportable || '', 'animals in': r.passes?.characters?.delivered || '', clips: r.passes?.characters?.clips || '',
+        reason: r.status === 'failed' || r.status === 'gave-up' || /^animated only/.test(r.reason ?? '') ? String(r.reason ?? '').slice(0, 160) : '' })))
+      const waiting = packs.flatMap(r => Object.entries(r.passes ?? {}).filter(([, p]) => !['done', 'nothing-to-convert'].includes(p.status))
+        .map(([kind, p]) => ({ pack: r.pack.slice(0, 40), pass: kind, status: p.status, models: p.exportable, held: p.held,
+          reason: String(p.reason ?? p.heldReasons?.[0]?.reason ?? '').slice(0, 120) })))
+      if (waiting.length) console.table(waiting)
       const skipped = packs.flatMap(r => (r.skipped ?? []).map(s => ({ pack: r.pack.slice(0, 40),
         model: s.objectPath.split('.').pop().slice(0, 50), error: s.error.slice(0, 100) })))
       if (skipped.length) console.table(skipped.slice(0, 60))
@@ -502,9 +579,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(0)
     }
     check(args.length === 5 || args.length === 7,
-      'Usage: node tools/unreal-vault.mjs [queued|watch] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | unimported WORKSPACE [SEARCH] | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE  (VAULT_INVENTORY may be "latest")')
+      'Usage: node tools/unreal-vault.mjs [queued|watch|pack NAME] VAULT_INVENTORY WORKSPACE EDITOR LEDGER PRIVATE_ROOT [MAX_PACKS MAX_HOURS] | list VAULT_INVENTORY WORKSPACE | unimported WORKSPACE [SEARCH] | queue VAULT_INVENTORY WORKSPACE PACK_ID | report WORKSPACE  (VAULT_INVENTORY may be "latest")')
     const result = runVault(...args.slice(0, 5), args.length === 7
-      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly, waitForGpu: !queuedOnly } : { queuedOnly, waitForGpu: !queuedOnly },
+      ? { maxPacks: Number(args[5]), maxHours: Number(args[6]), queuedOnly, only, waitForGpu: !queuedOnly } : { queuedOnly, only, waitForGpu: !queuedOnly },
     { progress: line => console.error(new Date().toLocaleTimeString() + '  ' + line) })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) { console.error('Vault run rejected:', error.message); process.exitCode = 1 }

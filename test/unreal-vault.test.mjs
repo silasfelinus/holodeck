@@ -34,7 +34,7 @@ function fakes(calls) {
         : { status: 'end-of-pack', nextOffset: null, held: 0, windows: [{ delivered: 12 }] }
     },
     gpuBusy: () => null,
-    plan: (inv, ledger, source) => source.endsWith('Engine-e5') && !calls.unblocked
+    plan: (inv, ledger, source, kind) => kind ? { exportable: 0, held: 0, heldReasons: [], animals: 0, clipsFound: 0 } : source.endsWith('Engine-e5') && !calls.unblocked
       ? { exportable: 0, held: 46, heldReasons: [{ reason: 'External or unsupported package: /Engine/X', objects: 46 }] }
       : { exportable: 5, held: 0, heldReasons: [] },
   }
@@ -352,4 +352,40 @@ test('skipped models are recorded on a finished pack', t => {
   assert.equal(pack.status, 'done')
   assert.equal(pack.delivered, 4)
   assert.deepEqual(pack.skipped, skipped)
+})
+
+test('an animated-only pack converts its animals; a finished pack is revisited once for built-in textures', t => {
+  const { work, priv, inventory, ledger } = fixture(t)
+  const passes = [], base = fakes({ inventory: [], windows: [] })
+  const steps = { ...base,
+    plan: (inv, rows, source, kind) => {
+      const animals = source.endsWith('Good-a1')
+      if (kind === 'characters') return { exportable: animals ? 2 : 0, held: 0, heldReasons: [], animals: animals ? 2 : 0, clipsFound: animals ? 9 : 0 }
+      if (kind === 'engine-textures') return { exportable: 3, held: 0, heldReasons: [] }
+      return animals ? { exportable: 0, held: 0, heldReasons: [{ reason: 'No static mesh candidates in this window', objects: 1 }] }
+        : { exportable: 5, held: 3, heldReasons: [] }
+    },
+    windows: (source, w, editor, inv, l, p, options) => {
+      passes.push([source.split(/[\\/]/).pop(), options.kind ?? 'static', options.limit])
+      return { status: 'end-of-pack', nextOffset: null, windows: [{ delivered: 2, ...(options.kind === 'characters' ? { clips: 9 } : {}) }] }
+    } }
+  const read = path => { const packs = JSON.parse(readFileSync(path, 'utf8')); return { packs, by: name => Object.values(packs.packs).find(r => r.pack === name) } }
+  let result = runVault(inventory, work, 'editor', ledger, priv, { only: 'good' }, steps)
+  assert.deepEqual(passes, [['Good-a1', 'characters', 5]])
+  const animal = read(result.statePath).by('Good-a1')
+  assert.equal(animal.status, 'done')
+  assert.equal(animal.delivered, 2)
+  assert.equal(animal.passes.characters.clips, 9)
+  assert.throws(() => runVault(inventory, work, 'editor', ledger, priv, { only: 'zebra' }, steps), /No pack name contains/)
+
+  result = runVault(inventory, work, 'editor', ledger, priv, {}, steps)
+  // New packs already include built-in-texture models, so no second visit.
+  assert.deepEqual(passes.slice(1), [['Bad-b2', 'static', 25], ['Engine-e5', 'static', 25]])
+  // A pack finished before that was allowed gets exactly one.
+  const { packs } = read(result.statePath)
+  delete Object.values(packs.packs).find(r => r.pack === 'Engine-e5').engineContentPolicy
+  writeFileSync(result.statePath, JSON.stringify(packs))
+  for (let i = 0; i < 2; i++) runVault(inventory, work, 'editor', ledger, priv, {}, steps)
+  assert.deepEqual(passes.slice(3), [['Engine-e5', 'engine-textures', 25]])
+  assert.equal(read(result.statePath).by('Engine-e5').delivered, 4)
 })
