@@ -203,12 +203,14 @@ export function nextSpeedStep(done: readonly Pick<SpeedMeasure, 'id' | 'verdict'
 
 /** Every video asked for was playing, near enough at its own 30 frames a second; a browser that does not count video frames says 0. */
 export function videosHeld(m: Pick<SpeedMeasure, 'videosWanted' | 'videosLive' | 'videoFps'>) { return m.videosLive >= m.videosWanted && (m.videoFps === 0 || m.videoFps >= 24) }
+/** Next to nothing lost beside a step it is compared with: the share of its frames that smooth asks of the display. */
+const beside = (m: Pick<SpeedMeasure, 'fps' | 'verdict'>, base: Pick<SpeedMeasure, 'fps'>) => m.verdict === 'smooth' || (m.verdict === 'uneven' && m.fps >= base.fps * 0.95)
 export type SpeedSummary = {
   /** The most screens that stayed smooth; null when not even the smallest did. */
   best: SpeedStep | null
   /** The most videos that all kept playing at once while the frames stayed smooth; null when none were tried. */
   videos: number | null
-  /** Pieces of scenery that still fit beside the default 36 screens; null when that was not tried. */
+  /** Pieces of scenery that still fit beside the default 36 screens, or cost them next to nothing where those are a little uneven already; null when that was not tried. */
   pieces: number | null
   /** Places that did not stay smooth. */
   heavy: string[]
@@ -219,12 +221,12 @@ export function speedSummary(result: SpeedResult): SpeedSummary {
   const of = (part: SpeedPart) => result.steps.filter(m => STEP.get(m.id)?.part === part), smooth = (m: SpeedMeasure) => m.verdict === 'smooth'
   const held = of('screens').filter(smooth).at(-1), best = held ? STEP.get(held.id)! : null
   const tried = result.video ? of('screens').filter(m => m.videosWanted) : [], videos = tried.length ? Math.max(0, ...tried.filter(m => smooth(m) && videosHeld(m)).map(m => m.videosWanted)) : null
-  const scenery = of('scenery'), base = result.steps.find(m => m.id === 'screens-36'), pieces = scenery.length ? STEP.get(scenery.filter(smooth).at(-1)?.id ?? '')?.pieces ?? 0 : null
+  const scenery = of('scenery'), base = result.steps.find(m => m.id === 'screens-36'), pieces = scenery.length ? STEP.get(scenery.filter(m => base && beside(m, base)).at(-1)?.id ?? '')?.pieces ?? 0 : null
   const heavy = of('places').filter(m => !smooth(m)).map(m => STEP.get(m.id)!.label)
   const lines = [
     best ? total(best.counts) + ' screens stay smooth at ' + result.target + ' frames a second' + (videos === null ? '. This browser could not make test videos, so none were playing.' : videos ? ', and up to ' + videos + (videos === 1 ? ' video plays' : ' videos play') + ' properly at once.' : ', but the videos did not keep up.')
       : of('screens').length ? 'Not even 16 screens stayed smooth at ' + result.target + ' frames a second.' : 'Nothing was measured.',
-    ...(pieces === null ? (base && !smooth(base) ? ['No room for more scenery beside 36 screens.'] : []) : [pieces ? 'Beside 36 screens there is room for at least ' + pieces + ' more pieces of scenery (' + (pieces * PIECE_TRIANGLES).toLocaleString('en-US') + ' triangles).' : 'No room for more scenery beside 36 screens.']),
+    ...(pieces === null ? (base && !smooth(base) ? ['No room for more scenery beside 36 screens.'] : []) : [pieces ? 'Beside 36 screens ' + (base && smooth(base) ? 'there is room for at least ' + pieces + ' more pieces of scenery' : pieces + ' more pieces of scenery cost next to nothing') + ' (' + (pieces * PIECE_TRIANGLES).toLocaleString('en-US') + ' triangles).' : 'No room for more scenery beside 36 screens.']),
     ...(!best ? [] : heavy.length ? ['Heavier than the rest: ' + heavy.join(', ') + '.'] : of('places').length ? ['Every place it tried stayed smooth.'] : []),
     ...(result.end === 'interrupted' ? ['The page closed before the test was over: the step after the last one here may be more than it can take.'] : result.end !== 'finished' ? ['The test was stopped before its end.'] : []),
   ]
@@ -232,7 +234,9 @@ export function speedSummary(result: SpeedResult): SpeedSummary {
 }
 /** Settings this result speaks for, or null when the ones in use already do. The five sizes only, and only what was seen to hold. */
 export function suggestedSettings(result: SpeedResult): PerformanceSettings | null {
-  const smooth = (id: string) => { const m = result.steps.find(x => x.id === id); return m?.verdict === 'smooth' && videosHeld(m) }, now = result.performance
+  // Where even the smallest wall is a little uneven, fewer videos are no cure for it: a bigger one that does as well holds too.
+  const least = result.steps.find(m => m.id === 'screens-16'), now = result.performance
+  const smooth = (id: string) => { const m = result.steps.find(x => x.id === id); return !!m && videosHeld(m) && (m.verdict === 'smooth' || (!!least && beside(m, least))) }
   // Without videos it says nothing about how many to allow.
   if (!result.video) return null
   if (!result.steps.some(m => m.id === 'screens-36' || (m.id === 'screens-16' && m.verdict !== 'smooth'))) return null

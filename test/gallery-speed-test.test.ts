@@ -134,6 +134,16 @@ test('suggested settings follow the videos that kept playing', () => {
   for (const s of [steps(), steps('screens-16'), steps('screens-16', 'screens-36', 'screens-64')]) { const p = suggestedSettings(result(s))!; assert.deepEqual(parseGalleryConfig({ ...defaultGalleryConfig(), performance: p }).performance, p) }
 })
 
+test('a wall that is a little uneven from the start is judged by what each addition costs', () => {
+  // The owner's Quest 2, 2026-12-23: the same few frames went missing whatever was shown.
+  const run = result([['screens-16', 'uneven', 68.6], ['screens-36', 'uneven', 69.5], ['screens-64', 'slow', 54], ['scenery-10', 'uneven', 67.1], ['scenery-20', 'uneven', 67.4], ['scenery-40', 'uneven', 66.5], ['scenery-80', 'slow', 60.9]]
+    .map(([id, verdict, fps]) => measure(id as string, verdict as SpeedVerdict, { fps: fps as number, videoFps: 28.7 })), { performance: { ...quest, maxVideos: 1, pictures: 'medium', videoRate: 24, edges: 'soft' } })
+  assert.equal(speedSummary(run).pieces, 40)
+  assert.match(speedSummary(run).lines.join('\n'), /Not even 16 screens stayed smooth[\s\S]*40 more pieces of scenery cost next to nothing/)
+  assert.equal(suggestedSettings(run)?.maxVideos, 4, 'four videos did as well as one')
+  assert.equal(suggestedSettings(run)?.pictures, 'medium', 'nothing else is touched')
+})
+
 test('the gallery eases off when it falls behind, comes back slowly, and does not see-saw', () => {
   const k = new SmoothKeeper(), look = (fps: number, seconds: number) => { let changes = 0; for (let i = 0; i < seconds; i++) if (k.look(fps, 72, 1)) changes++; return changes }
   assert.equal(look(72, 30), 0)

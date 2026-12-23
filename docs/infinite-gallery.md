@@ -372,7 +372,9 @@ the draw calls and triangles are for both eyes together. The result is written d
 ends because the browser gave up is still there afterwards, marked as cut short. In a
 joined room it is also kept with the account (GET/POST `/media/gallery-speed-tests`, the newest 12, counts
 and times only), so a test made in the headset can be read at the desk: **Performance**, **Results**,
-**Copy this result**. **Use its settings** takes on what this device was seen to hold.
+**Copy this result**. **Use its settings** takes on what this device was seen to hold. Where even 16 screens
+are a little uneven, a bigger wall or more scenery still counts as held when it keeps 95% of the smaller one's frames:
+fewer videos would not have helped.
 
 ### Settings
 
@@ -488,6 +490,8 @@ The same day, build 03feaa1, at 72 frames a second, with 24 video frames a secon
 | Museum, 36 | 65.7 | 8.9% | 6.0 ms |
 | Wall with everything round it, 36 | 68.5 | 15.3% | 3.6 ms |
 | 36 screens and 10, 20, 40, 80 pieces of scenery | 67, 67, 67, 61 | | |
+
+Up to 40 pieces of scenery cost it next to nothing, and 4 videos did as well as 1.
 
 The page's work was down to under a third of a frame, and still about 3 frames a second went missing in every step, whatever
 was shown. Two things in the page fit that. Both were seen in an emulated Quest 2; that they are what the headset

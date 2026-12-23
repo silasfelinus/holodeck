@@ -91,7 +91,7 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
         quality.reset(startTier(immersive || coarse), bestTier(immersive || coarse))
         dome.setTier(quality.tier)
         publish()
-      } else if (resolved.visible && !document.hidden && quality.update(fps, immersive ? HEADSET_FPS : SCREEN_FPS, deltaMs)) {
+      } else if (resolved.visible && !covered && !document.hidden && quality.update(fps, immersive ? HEADSET_FPS : SCREEN_FPS, deltaMs)) {
         dome.setTier(quality.tier)
         publish()
       }
