@@ -31,8 +31,8 @@ Shared sessions and teleport destinations are Phase 6.
 
 ## The screen engine
 
-`packages/gallery-core/screens.ts` holds the configuration (schema version 5;
-versions 1 to 4 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
+`packages/gallery-core/screens.ts` holds the configuration (schema version 6;
+versions 1 to 5 are upgraded as they are read), strictly parsed: no unknown fields, paths, URLs or grants.
 
 - **Fleet:** four tiers. Default (owner direction): 1 giant, 3 midsize, 12 small
   and 20 auxiliary, 36 in all. Runtime counts up to 2 / 8 / 64 / 160 per tier and
@@ -124,7 +124,7 @@ fleet too big for the rooms has every picture smaller by the same amount.
 **Around it.** The sky shows through the halls' roofs. Coming from the Dark room the museum
 opens under Cloud Kingdom; any surroundings can be chosen, and the Dark room there is the visitor's own sky.
 
-**Cost.** A three-floor hall is about 9,000 triangles, a room a few hundred, all unlit with
+**Cost.** A three-floor hall is about 11,000 triangles, a room up to 2,500, all unlit with
 the shade in the vertex colours: up to six meshes a place, one more for every door and one for
 every frame. At most five places are kept built. Two extra textures: 1024 x 1024 each for the signs and the murals.
 
@@ -183,14 +183,14 @@ board and the desktop panel, and is saved with a setup.
 `packages/gallery-core/environments.ts`. The owner's six, after his mood pictures, chosen
 under **Around you** in every layout:
 
-- **Cosmic Void**: nebulae, a ringed planet, drifting golden lights.
-- **Oceanic Dream**: jellyfish, fish, coral spires, light from the surface.
+- **Cosmic Void**: nebulae, a ringed planet, a comet, drifting golden lights.
+- **Oceanic Dream**: jellyfish, a whale, fish, coral spires, light from the surface.
 - **Psychedelia**: scalloped rings opening round a low sun, rings of beads down the line
-  to it, targets hanging in the air, round-headed pillars on a plain with a river of light.
-- **Cloud Kingdom**: floating islands, castles, waterfalls, birds.
-- **Bioluminescence**: a misted forest at night, mushrooms as tall as houses, spores and fireflies.
+  to it, targets hanging in the air, round-headed pillars and lotuses on a plain with a river of light.
+- **Cloud Kingdom**: floating islands, castles, waterfalls, birds, three balloons.
+- **Bioluminescence**: a misted forest at night, mushrooms as tall as houses, giant ferns, spores and fireflies.
 - **The Void**: nothing but a floor and a ceiling far off, each holding one pool of violet and
-  blue light, with obelisks and dust between them.
+  blue light, with obelisks, dust and one great hoop between them.
 
 **Dark room** is not The Void: it keeps Phase 1's plain look under the visitor's own sky, and
 the Dreamscape does not offer it. The ground of Psychedelia, Bioluminescence and The Void
@@ -200,7 +200,7 @@ lies 34 m down, so the visitor floats at the height of the mushroom caps. Each i
   (8 MB) when it is chosen, never per frame;
 - a lighting profile: a tint for the page's own light, and sky, ground and sun
   worked into the props' colours, so no live lights are added;
-- 9 to 16 procedural props, one draw call each, 2,000 to 19,000 triangles,
+- 10 to 17 procedural props, 2,000 to 22,000 triangles, one draw call for each that moves and one for all the rest,
   always farther out than flight can reach;
 - **Moving scenery**, which can be switched off and stays off when the device
   asks for less motion. Only props move; the panorama never does. Nothing flashes: no light
@@ -209,6 +209,41 @@ lies 34 m down, so the visitor floats at the height of the mushroom caps. Each i
   are hard on the eyes even when they are still.
 
 While one shows, the visitor's own sky is hidden and stops drawing.
+
+## Asset kits
+
+Owner roadmap Phase 3: "reusable modular asset kits rather than ... a unique model for every screen". The
+owner's list proposed 62 pieces in ten families. Every piece here is a function that adds triangles to a
+mesh (`packages/gallery-core/kit.ts`, `frames.ts`, `stage.ts`, `museumBuild.ts`, `environments.ts`), with its light
+worked into the vertex colours. There are no model files, so there is nothing to download, license or commit, and a
+whole set (all the frames, all the furniture, all the lanterns) is one mesh and one draw call.
+
+| Family | Proposed | Here |
+| --- | --- | --- |
+| Screen frames | 8 | 8: slim, white mount, gilded, timber, deep box, line of light, studio brackets, beads |
+| Floating mounts | 4 | 4: thrusters, coral, cloud, leaves |
+| Walls and partitions | 6 | 6: museum wall with skirting, coloured wall, mural wall, partition, glass balustrade, the Wall's lit kerb |
+| Floors, platforms, balconies | 6 | 7: the Wall's deck, hall tiles, room boards, rug, balcony, clear glass, the Dreamscape's dark glass |
+| Stairs, ramps, bridges | 6 | 4: the stair flight, its landing, the winding ramp, the bridge onto it |
+| Pillars and accents | 6 | 6: hall pier, lattice column, pylon, truss tower, obelisk, round-headed pillar |
+| Seating and furniture | 4 | 5: bench, curved sofa, pouf, ring seat, control desk |
+| Lights | 4 | 5: strip, ring pendant, spotlight, bollard, paper lantern |
+| Teleport markers | 3 | 3: petal ring, inlaid ring, floating light |
+| Decorations | 15 | 15 and more: potted tree, three kinds of sculpture, murals, and what is in the six environments above |
+
+Left out: two more kinds of stairs or bridges, because no layout has a place for them yet.
+
+- **Frames.** *To suit the place* gives each surroundings its own, and the museum a mixed hang, the same picture always
+  in the same frame. **Frames** in the desktop panel puts one style on every screen, saved with the setup (`frames`).
+  On the Wall a frame keeps to its own half of the gap, however narrow. The lit border of the chosen screen is the frame's shape.
+- **The Wall of Wonders** stands on a deck with sofas and trees behind the viewing spot and, from 9 m, desks before
+  it; pylons end it under an open sky, a lighting rig in the Dark room. All of it goes with the floor, so Cosmic Void and The Void stay
+  empty. Seats and trees stop someone who walks into them.
+- **The Dreamscape** has mounts under its bigger screens and lanterns beyond the farthest one.
+- **Seats, lights and trees round the screens** in the panel's Performance part belongs to the device
+  (`performance.furnishing`): *all, with reflections and glow* (desktop), *all, without* (Quest 2), or *none*. The
+  screens' reflections in the deck are the same screens drawn once more upside down, in the same draw calls. The museum
+  is not changed by it.
 
 ## Media and privacy
 
@@ -298,8 +333,9 @@ panel. It takes under two and a half minutes and needs nobody to touch or type a
 
 1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
    64 and 8, 100 and 16, 200 and 16.
-2. **Every place** at 36 screens and 4 videos: the other five environments, then the
-   Floating Dreamscape and the Infinite Museum.
+2. **Every place** at 36 screens and 4 videos: the other five environments, the
+   Floating Dreamscape, the Infinite Museum, then the Wall in the Dark room with all its furniture, reflections and glow,
+   whatever the device usually shows.
 3. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
    triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
 
@@ -334,6 +370,7 @@ start with full pictures and videos drawn 30 times a second; Quest 2 with 4 live
 - *Corners of the view in VR*: fixed foveation, only while in the gallery; left as the headset has it unless chosen.
 - *Frames a second in VR*: *72, steadier* asks the headset for 72 while its wearer is in the gallery and gives its own
   rate back at the way out; it starts on for Quest 2, whose browser runs at 90. The speed test judges against whichever is on.
+- *Seats, lights and trees round the screens*: see [Asset kits](#asset-kits).
 - *Ease off by itself*: after three seconds under 88% of the display's rate the gallery
   copies videos to their screens half as often, then halves how many play, then leaves one and stills the scenery. It
   gives each back after 15 smooth seconds, and waits longer each time that turns out too soon. Off during the speed test.
@@ -364,6 +401,24 @@ twice.
 | Wall, 36, The Void | 112 → 15 | 77,300 → 4,400 | 41 MB |
 | Dreamscape, 36, all six | 82-87 → 19-23 | 88,000-103,500 → 6,600-22,100 | 41 MB |
 | Museum hall, 36, all six | 99-103 → 29-31 | 102,800-117,400 → 17,100-31,000 | 52 MB |
+
+The asset kits (Phase 3), counted the same way in WebKit from the same spots with 36 screens, before and after. *All* is
+the desktop's furnishing:
+
+| What is shown | Draw calls | Triangles |
+| --- | --- | --- |
+| Wall, Dark room, all | 13 → 13 | 6,500 → 12,300 |
+| Wall, Dark room, without reflections and glow (Quest 2) | 13 → 12 | 6,500 → 12,100 |
+| Wall, Oceanic Dream, all | 21 → 21 | 12,500 → 15,300 |
+| Wall, Cloud Kingdom, all | 20 → 21 | 14,000 → 17,800 |
+| Wall, Psychedelia, all | 24 → 24 | 23,500 → 28,000 |
+| Wall, Bioluminescence, all | 21 → 19 | 15,900 → 26,200 |
+| Dreamscape, Cosmic Void, all | 21 → 21 | 11,600 → 19,200 |
+| Dreamscape, Cloud Kingdom from above, all | 28 → 21 | 15,800 → 28,600 |
+| Museum hall | 31 → 26 | 24,100 → 25,700 |
+| Museum room | 18 → 17 | 13,700 → 15,600 |
+
+What this does to the frame rate of a real Quest 2 has not been measured.
 
 A live video adds one draw call. The hub's own first view went from 125 to 89 draw calls with the first fix:
 

@@ -1175,7 +1175,7 @@ export class SpaceCouchRoom {
   }
 }
 /** The hall's side of the doorway. */
-const HALL_DOOR = couchPoint([0, 0, 0]).map((v, i) => i ? v : v - COUCH_SPACE.away) as Vec3
+const HALL_DOOR = couchPoint([0, 0, 0]).map((v, i) => i === 2 ? v - COUCH_SPACE.away : v) as Vec3
 const WITH_ZERO = [...BODIES, ZERO_BODY]
 const CLEAR = { space: new Color4(0.004, 0.006, 0.02, 1) }
 const toCouchFrom = (from: Vec3, at: Vec3) => Math.atan2(from[0] - at[0], from[2] - at[2])

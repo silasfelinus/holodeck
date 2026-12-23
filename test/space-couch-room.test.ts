@@ -27,9 +27,9 @@ test('the hall doorway steps into the living room and back out, stride and headi
   assert.equal(spaceZone(back), 'hub')
   assert.equal(portalAt(back, portals), undefined, 'leaving does not walk straight back in')
   // The way out is as far to the side as the way in was: the doorway is one doorway.
-  near(couchLocal([back[0] + COUCH_SPACE.away, back[1], back[2]])[0], 0.3)
+  near(couchLocal([back[0], back[1], back[2] + COUCH_SPACE.away])[0], 0.3)
   for (const local of [[-3, 1, 2], [2.2, 0, 7]] as const) near(distance(couchLocal(couchPoint([...local])), local), 0)
-  assert.ok(COUCH_SPACE.from > HUB.center[0] + 200, 'far enough that neither place is ever drawn from the other')
+  assert.ok(COUCH_SPACE.from > HUB.center[2] + 200, 'far enough that neither place is ever drawn from the other')
   assert.ok(HUB_CLICK_REACH > 0)
 })
 

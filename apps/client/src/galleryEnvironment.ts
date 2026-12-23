@@ -17,6 +17,20 @@ const PANORAMA = { width: 2048, height: 1024 }
 /** Props move slowly enough that thirty updates a second look smooth. */
 const STEP_MS = 33
 
+/** Solid props that never move are drawn together: one draw call for all of them. */
+function joined(props: EnvironmentProp[]): EnvironmentProp[] {
+  const still = props.filter(p => p.material === 'lit' && !p.motion)
+  if (still.length < 2) return props
+  const mesh: EnvironmentProp['mesh'] = { positions: [], normals: [], colors: [], uvs: [], indices: [] }
+  for (const { mesh: m, position } of still) {
+    const base = mesh.positions.length / 3
+    for (let i = 0; i < m.positions.length; i++) mesh.positions.push(m.positions[i]! + position[i % 3]!)
+    for (const key of ['normals', 'colors', 'uvs'] as const) for (const v of m[key]) mesh[key].push(v)
+    for (const i of m.indices) mesh.indices.push(base + i)
+  }
+  return [...props.filter(p => !still.includes(p)), { name: 'still', mesh, material: 'lit', position: [0, 0, 0] }]
+}
+
 export class GalleryEnvironmentView {
   readonly #scene: Scene
   readonly #canvas: HTMLCanvasElement
@@ -77,7 +91,7 @@ export class GalleryEnvironmentView {
     })
     this.#dome = dome; this.#panorama = panorama
     const looks = new Map<PropMaterial, StandardMaterial>()
-    for (const prop of environmentProps(next)) {
+    for (const prop of joined(environmentProps(next))) {
       const mesh = new Mesh('gallery-prop-' + prop.name, scene)
       const data = new VertexData()
       data.positions = prop.mesh.positions; data.normals = prop.mesh.normals; data.colors = prop.mesh.colors; data.uvs = prop.mesh.uvs; data.indices = prop.mesh.indices

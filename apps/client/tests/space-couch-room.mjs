@@ -83,6 +83,11 @@ export async function rideTheCouchFlat(page) {
   await page.keyboard.press('n')
   await until(page, 'couchMode', 'room')
   assert.equal(await canvas.getAttribute('data-couch-seated'), 'true', 'home, still on the couch')
+  // Every trip leaves something between the cushions.
+  await until(page, 'couchRummage', 'true', 10000)
+  await page.waitForTimeout(600)
+  await page.keyboard.press('r')
+  await until(page, 'couchRummage', 'false', 10000)
   // And the quick way: straight up and straight back. The armrest is still open.
   assert.equal(await canvas.getAttribute('data-couch-lid'), 'open')
   await page.waitForTimeout(600)
@@ -98,7 +103,7 @@ export async function rideTheCouchFlat(page) {
   await until(page, 'zone', 'hub')
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()
-  console.log('PASS the Space Couch: walk in, sit, armrest, launch, hand in a job, buy an upgrade, play a hand, step into a mission, meet someone, fly and come home')
+  console.log('PASS the Space Couch: walk in, sit, armrest, launch, hand in a job, buy an upgrade, play a hand, step into a mission, meet someone, fly, come home and reach between the cushions')
 }
 
 export async function rideTheCouchInXR(page) {
