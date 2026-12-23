@@ -29,6 +29,7 @@ import { FAME, Loadout, SLOTS, SLOT_OF, ACT_ORDER, inSlot } from '../../../packa
 import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, roomFor } from '../../../packages/superfamous/wild.ts'
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
+import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
 import { WasteRift } from './wasteRift'
@@ -40,6 +41,7 @@ import { DUSK, GROUND, PLACES_SHEET, TICKER_SIZE, paintDusk, paintGround, paintP
 import { AD_CELLS, AD_COUNT, BIG_ADS, DISPLAY, FINALE_CELL, FRONTS, PAPERS, SHEET, SHOUT_CELL, billCell, bladeCell, civicCell, drawShout, frontCell, paintAds, paintFronts, paintPapers, paintSigns, signCell } from './streetArt'
 import type { Cell, Ctx } from './streetArt'
 import { cityMovers } from './cityMovers'
+import { OUTSKIRTS_SHEET, outskirtCell, paintOutskirts, wheelParts, wispParts } from './outskirtsArt'
 import { drawnTiles, plainTiles } from './streetTiles'
 import { flameMaterial, glowMaterial, groundMaterial, paperMaterial, screenMaterial, setGrown, skyMaterial, smogMaterial, wallMaterial } from './cityShaders'
 import { CityAudio } from './cityAudio'
@@ -92,9 +94,11 @@ export class SuperfamousCity {
   readonly plan: CityPlan = cityPlan()
   /** Three places to fight in, apart from the plan the Blender set is made of. */
   readonly places = places()
+  /** The farm and the wood, where nobody fights. */
+  readonly outskirts = outskirts()
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown
-  readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids)])
+  readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.outskirts.flatMap(place => place.solids)])
   /** Where they are, once its fight has begun, and since when they have been away from it. */
   private visited: Place | null = null
   private strayed = -1
@@ -194,7 +198,7 @@ export class SuperfamousCity {
   private sparks: Spark[] = []
   private sparkMesh?: { mesh: Mesh; positions: Float32Array; colors: Float32Array }
   private elements?: { shrines: Map<Power, TransformNode>; gates: Map<string, Mesh>; flames: ShaderMaterial; blocks: AbstractMesh[]; tomatoes: AbstractMesh[] }
-  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[]; lines: AbstractMesh[]; hoops: AbstractMesh[]; spots: AbstractMesh[]; gauge: AbstractMesh; fill: AbstractMesh; iris: AbstractMesh; heart: AbstractMesh }
+  private moving?: { train: AbstractMesh[]; taxis: AbstractMesh[]; ship: TransformNode; drones: AbstractMesh[]; balls: AbstractMesh[]; orbs: AbstractMesh[]; beams: TransformNode[]; lines: AbstractMesh[]; hoops: AbstractMesh[]; spots: AbstractMesh[]; gauge: AbstractMesh; fill: AbstractMesh; iris: AbstractMesh; heart: AbstractMesh; wheel: AbstractMesh; wisps: AbstractMesh[] }
   private readonly board: Mesh
   private readonly boardTexture: DynamicTexture
   private readonly arch: Mesh
@@ -361,6 +365,10 @@ export class SuperfamousCity {
     yield
     this.still.push(...yield* this.town.build())
     yield
+    for (const place of this.outskirts) for (const [parts, seenFrom] of [[place.parts, 200], [place.small, 60]] as const) for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${seenFrom}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom }; this.still.push(mesh); yield }
+    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET, OUTSKIRTS_SHEET)
+    hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET, OUTSKIRTS_SHEET, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
+    yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
     const tickers = this.quads('city-tickers', plan.tickers.map(panel => { const long = panel.width / panel.height * TICKER_SIZE.height; return { panel, cell: [panel.offset * TICKER_SIZE.width, 0, long, TICKER_SIZE.height] as Cell } }), TICKER_SIZE.width, TICKER_SIZE.height)
     tickers.material = this.ticker = this.paper('ticker', strip, 1.1)
@@ -447,6 +455,8 @@ export class SuperfamousCity {
     // What the city keeps an eye on people with, and what two towers share.
     const iris = this.thing('iris', looks.iris, 1)[0]!, heart = this.thing('heart', looks.heart, 1)[0]!
     iris.position.set(...EYE.at); heart.position.set(...HEART.at)
+    const wheel = this.thing('pump-wheel', wheelParts(), 1)[0]!, wisps = WISPS.map(({ at, radius, color }, i) => { const mesh = this.thing('wisps-' + i, wispParts(radius, color), 1)[0]!; mesh.position.set(...at); mesh.metadata = { seenFrom: 60 }; return mesh })
+    wheel.position.set(...WHEEL.at); wheel.metadata = { seenFrom: 120 }
     const balls = this.thing('fireball', [p('ball', [0, -0.5, 0], [1, 1, 1], '#fff2b8', 'glow')], 14)
     const orbs = this.thing('orb', [p('ball', [0, -0.34, 0], [0.68, 0.68, 0.68], '#fff3b0', 'glow'), p('ring', [0, -0.03, 0], [1.05, 0.06, 0], '#ff7ac0', 'glow', { tip: 0.5 }), p('ring', [0, -0.03, 0], [1.05, 0.06, 0], '#5fe0e6', 'glow', { tip: -0.7, yaw: 1.2 })], this.plan.orbs.length)
     this.plan.orbs.forEach(([x, y, z], i) => { orbs[i]!.position.set(x, y, z); orbs[i]!.setEnabled(!this.hunt.found.has(i)) })
@@ -469,7 +479,7 @@ export class SuperfamousCity {
     // On the left wrist: how famous you are, and when it is full, a star.
     const gauge = this.thing('gauge', [p('box', [0, 0, 0], [0.034, 0.012, 0.13], '#120626'), p('box', [0, -0.002, 0], [0.042, 0.01, 0.138], '#ffd23f')], 1)[0]!, fill = this.thing('fill', [p('box', [0, 0.008, 0.5], [0.024, 0.01, 1], '#ff4f9a', 'glow')], 1)[0]!
     for (const mesh of [...lines, ...hoops, ...spots, gauge, fill]) mesh.setEnabled(false)
-    this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hoops, spots, gauge, fill, iris, heart }
+    this.moving = { train, taxis, ship, drones, balls, orbs, beams, lines, hoops, spots, gauge, fill, iris, heart, wheel, wisps }
   }
   /** What is hidden, under its own column of light; the gates; and what stone and critics throw about. */
   private makeElements() {
@@ -1415,6 +1425,8 @@ export class SuperfamousCity {
     const watched = this.lastEyes ?? [0, 2, 0], ex = watched[0] - EYE.at[0], ey = watched[1] - EYE.at[1], ez = watched[2] - EYE.at[2]
     m.iris.rotation.set(Math.max(-0.5, Math.min(1.05, -Math.atan2(ey, Math.hypot(ex, ez)))), Math.atan2(ex, ez) + Math.sin(t * 7) * 0.006, 0)
     const beat = t % 1.15, thump = Math.exp(-(((beat - 0.12) / 0.07) ** 2)) + 0.6 * Math.exp(-(((beat - 0.38) / 0.08) ** 2))
+    m.wheel.rotation.z = t * 0.7 + Math.sin(t * 0.7) * 0.3
+    m.wisps.forEach((mesh, i) => { mesh.rotation.y = t * (i % 2 ? -0.09 : 0.07); mesh.position.y = WISPS[i]!.at[1] + Math.sin(t * 0.5 + i * 2) * 0.5 })
     m.heart.scaling.set(1 + thump * 0.07, 1 - thump * 0.03, 1 + thump * 0.09)
     const ship = airshipAt(t)
     m.ship.position.set(...ship.at); m.ship.rotation.y = ship.yaw
