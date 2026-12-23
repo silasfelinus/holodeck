@@ -35,13 +35,15 @@ export class CityDeck {
       const flat = Math.hypot(look.x, look.z) || 1, x = look.x / flat, z = look.z / flat
       this.offset.set(x * DECK.far, -0.16, z * DECK.far)
       this.mesh.rotationQuaternion = Quaternion.RotationYawPitchRoll(Math.atan2(x, z), 0.1, 0)
-      this.mesh.setEnabled(true)
+      this.mesh.setEnabled(true); this.tell(true)
     }
     this.follow(eyes); this.page = page; this.draw(page)
   }
   /** It keeps its place beside whoever opened it, so a fall does not leave it behind. */
   follow(eyes: Vector3) { this.mesh.position.set(eyes.x + this.offset.x, eyes.y + this.offset.y, eyes.z + this.offset.z) }
-  hide() { this.mesh.setEnabled(false); this.page = null }
+  hide() { this.mesh.setEnabled(false); this.page = null; this.tell(false) }
+  /** The page moves what floats over the picture out of an open deck's way (style.css). */
+  private tell(open: boolean) { const canvas = this.mesh.getScene().getEngine().getRenderingCanvas(); if (canvas) canvas.dataset.cityDeck = open ? 'open' : '' }
   aim(ray: Ray): PickingInfo | null {
     if (!this.open) return null
     this.mesh.computeWorldMatrix(true)
