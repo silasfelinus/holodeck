@@ -1,5 +1,5 @@
-// WizBattle, in the page and in an emulated headset: up Splice Avenue to Cube World's door, past the doorman, one fall,
-// one mutation, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
+// WizBattle, in the page and in an emulated headset: up Splice Avenue to Cube World's door, past the doorman, out of one round,
+// one mutation, into the next, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
 import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
@@ -48,7 +48,9 @@ export async function playWizBattle(page, shots) {
   await picture('mutations')
   const second = (await told(page)).wizbattle.offer[1]
   await page.keyboard.press('2')
-  await says(page, { box: false, taken: [second], falls: 1 })
+  await says(page, { taken: [second], offer: [], falls: 1 })
+  // The others fight it out, everybody but the winner grows something, and all eight go in again.
+  await until(page, 'the next round', second => { const { box, round, left, taken, health, phase } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return !box && round === 2 && left === 8 && health > 0 && taken[0] === second && phase !== 'won' }, second, 240000)
   await page.keyboard.press('g')
   await says(page, { mode: 'result', box: true, phase: 'over' })
   await picture('result')
@@ -57,7 +59,7 @@ export async function playWizBattle(page, shots) {
   assert.equal((await told(page)).wizbattle, null)
   // Cube World was entered from the street, and still leads back out to it.
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
-  console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, a fall, the second of three mutations, the result and out')
+  console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, out of a round, the second of three mutations, the next round, the result and out')
 }
 
 /** Last in a session: a match turns the wearer's world to face where they were put. */

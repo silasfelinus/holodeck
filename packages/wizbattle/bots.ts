@@ -111,8 +111,10 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     else {
       if (!brain.goal || tick >= brain.goalUntil || Math.hypot(...[0, 2].map(i => arena.apart(me.at, brain.goal!)[i]!)) < 2.5) {
         const jar = me.health < build.health * 0.55 ? arena.jars.find((_, i) => tick >= state.jars[i]!) : undefined
-        brain.goal = jar ?? somewhere(match, d)
-        brain.goalUntil = tick + 9 * HZ
+        // When few are left the lights are on them, for everybody to see: that is where to go looking.
+        const lit = match.lit ? state.fighters.filter(o => o.alive && o !== me) : []
+        brain.goal = jar ?? (lit.length ? [...lit[Math.floor(roll(d) * lit.length)]!.at] : somewhere(match, d))
+        brain.goalUntil = tick + (lit.length ? 3 : 9) * HZ
       }
       to = brain.goal
     }
