@@ -2,7 +2,8 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
-import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
+import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -13,7 +14,7 @@ import { HUB, HUB_SPAWN } from '../src/launchHubLayout.ts'
 import { CUBE_STAGE, CUBE_WING, MEDIA_WING, cubeStagePoint, galleryPoint } from '../src/spaceLayout.ts'
 import { BOARD, BOARD_BUTTONS } from '../src/galleryBoardLayout.ts'
 import { STOREY } from '../../../packages/gallery-core/museum.ts'
-import { DREAM_BOARD, DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
+import { DREAM_EYE } from '../../../packages/gallery-core/dreamscape.ts'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -490,6 +491,14 @@ try {
   assert.equal(await page.locator('#flat-music').isVisible(), false)
   assert.equal(await page.locator('#flat-settings').isVisible(), false)
   assert.equal(await page.locator('#world').isVisible(), true)
+  // Stowing the tablet changes the CSS viewport without a window resize.
+  // Picking must use a render buffer with the same aspect as the canvas.
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#world')
+    return canvas.clientHeight > 0 &&
+      Math.abs(canvas.width * canvas.clientHeight - canvas.height * canvas.clientWidth) <=
+        2 * Math.max(canvas.clientWidth, canvas.clientHeight)
+  })
   // Click the actual in-world dressing mirror from the arrival pose. The
   // Babylon UniversalCamera default vertical field of view is 0.8 radians.
   const bounds = await canvas.boundingBox()
@@ -535,25 +544,29 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
-  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  // From the ground and straight up the avenue: higher up is a ring of signs, and a click on one of those goes there.
+  const view = await canvas.boundingBox()
+  await canvas.click({ position: { x: view.width / 2, y: view.height / 2 + 30 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await canvas.focus()
   await page.keyboard.down('Space')
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
   } finally { await page.keyboard.up('Space') }
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
-  await canvas.click({ position: { x: 400, y: 200 } })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await page.keyboard.press('r')
   await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await packTheCouch(page)
+  await walkTheTown(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
@@ -637,6 +650,11 @@ try {
   // The dock's open drawers sit over the lower canvas on the smoke's small viewport: fold them while in the gallery.
   const drawers = await page.evaluate(() => [...document.querySelectorAll('details[data-drawer]')].map(d => { const was = d.open; d.open = false; return was }))
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  // Hide tablet puts the gallery's board away with the page's panels, and brings it back.
+  await toggle.click()
+  assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
+  await toggle.click()
+  assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
@@ -2303,7 +2321,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) await rideTheCouchInXR(xrPage)
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await rideTheCouchInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2522,10 +2540,22 @@ try {
   assert.equal(await quest3World.getAttribute('data-gallery-tablet-page'), 'screen')
   await quest3Becomes('xrTool', 'tablet')
   await quest3Becomes('galleryOutlined', 'giant-0')
+  // The board hides like the help card: a click of the left thumbstick puts it away, another brings it up in front of the visitor.
+  // It may already have put itself away on a slow runner, so click until it has been seen to go and to come.
+  const boards = []
+  while (boards.length < 4 && !(boards.includes('away') && boards.at(-1) !== 'away')) boards.push(await quest3Page.evaluate(async () => {
+    const left = window.__holodeckTestDevice.controllers.left, session = window.__holodeckTestSession
+    const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+    left.updateButtonValue('thumbstick', 1); await frames(3)
+    left.updateButtonValue('thumbstick', 0); await frames(3)
+    return document.querySelector('#world').dataset.galleryBoardAt
+  }))
+  assert.ok(boards.includes('away') && boards.at(-1) !== 'away', 'the left thumbstick hides the board and brings it back: ' + boards.join(' | '))
+  const [boardX, boardY, boardZ, boardTilt, boardYaw] = boards.at(-1).split(',').map(Number)
   const flightButton = BOARD_BUTTONS['floating-dreamscape'].find(b => b.action === 'flight')
   const across = ((flightButton.x + flightButton.width / 2) / BOARD.width - 0.5) * BOARD.metres[0], along = (0.5 - (flightButton.y + flightButton.height / 2) / BOARD.height) * BOARD.metres[1]
-  const [boardX, boardY, boardZ] = DREAM_BOARD.position
-  const onFlight = galleryPoint([boardX + across, boardY + along * Math.cos(DREAM_BOARD.tilt), boardZ + along * Math.sin(DREAM_BOARD.tilt)])
+  const back = along * Math.sin(boardTilt)
+  const onFlight = [boardX + across * Math.cos(boardYaw) + back * Math.sin(boardYaw), boardY + along * Math.cos(boardTilt), boardZ - across * Math.sin(boardYaw) + back * Math.cos(boardYaw)]
   await quest3Point(onFlight)
   await quest3Becomes('galleryMovement', 'fly')
   await quest3Point(onFlight)

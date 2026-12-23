@@ -597,7 +597,7 @@ every library. The tool refuses otherwise.
   trigger (index) and grip (other fingers). A help card appears in front of
   you for 20 seconds on entering VR, with the controls, the room, whether each
   controller is ready to teleport, and the build; click the left thumbstick
-  to show or hide it. The page footer shows the same build (the Holodeck
+  to show or hide it (in the Infinite Gallery that click works its board instead). The page footer shows the same build (the Holodeck
   commit), in amber when the server was started before the last pull.
 - On Quest 2 and Quest 3 controllers, left **X** plays or pauses and left
   **Y** skips ahead (next photo, next track, or 15 s in a film) for private

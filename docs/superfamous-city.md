@@ -6,8 +6,48 @@ x > 300 in the Holodeck's metres (`CITY_SPACE` in `spaceLayout.ts`). Nothing in
 it is shared with a room: each visitor has a city of their own.
 
 **Getting in.** Walk into the pink SUPERFAMOUS gate in the launch hub, ahead of
-the start and to the right, or press **Superfamous city** in the page's dock. The
-arch behind you at the cafe leads back to the hub.
+the start and to the right, or press **Superfamous city** in the page's dock.
+Everybody arrives in the middle of the crossing. The arch at the cafe, on the
+corner behind and to the right, leads back to the hub.
+
+## The town
+
+Owner direction 2026-12-22: "connect each game in our play section to their
+eventual location in the city ... This will become the new hub, so we want a
+design where the places can be found in a 360 degree field." Every game of Kind
+Robots' Play section, the studios beside it and every room of the Holodeck has an
+address (`packages/superfamous/town.ts`), on four streets:
+
+| Street | What is there |
+| --- | --- |
+| Encore Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
+| Studio Row, east | Kind Band, Superfamous on the cafe's table, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery |
+| The Deep End, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone |
+| The Frontier, west | Zuzu Showdown, Kind Tarot, Zuzu Ghost Trail, Crystal Street, Monstrique, Zuzu Pinball, Deepheart, Zuzu Shifting Lands, Memory Dungeon, Emperor of Dust, Zuzu Gamebook |
+
+- **The ring.** Signs hang round the middle, each in the direction its place
+  really lies, near ones lowest, with how far it is. Point at one and press to be
+  put down at that door; or walk, or fly.
+- **The deck.** X on the left controller, P on the page: its Places tab lists
+  every address by street, and the middle.
+- **A shop front** has the game's own picture and title from Kind Robots. Within
+  a few metres its screen is the real game, played like every other game surface
+  (`apps/client/src/gameSurface.ts`). All fronts share
+  one screen, which waits at the nearest, so a street of games costs one.
+- **Rooms** (Media Room, Kind Band, Cube World, Infinite Gallery) have an open
+  doorway. Walk in, and the room's own doorway leads back out to the street.
+- **Slime City** is down an open manhole in the alley between The Ruler Is Hooked
+  and Cthulhuquarium: step into it. Its ladder, by the wall of tanks, leads up.
+- **The Space Couch's house** is at the top of Encore Avenue. Its living room is
+  the couch's own room, seen through the open door; the city stands round it while
+  somebody is in there, and falls away below as the couch lifts off through the
+  roof (`townHouse.ts`).
+
+To add a place: one entry in `PLACES`, on a shop front of the plan that nobody has
+yet, a game in `packages/scene-protocol/games.ts` if it plays one, and something
+for the top of its board in `townFronts.ts`. `test/superfamous-town.test.ts`
+checks the rest: that it stands on a real front, can be walked to, has a sign that
+hides no other, and that no game is left without an address.
 
 ## Powers
 
