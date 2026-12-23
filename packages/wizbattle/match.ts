@@ -1,5 +1,6 @@
-// One match of WizBattle, start to finish: who is where, what is in the air, who
-// went down and what grew out of it. Sixty fixed steps a second, no clock, no
+// One match of WizBattle, start to finish: rounds until somebody has won enough of
+// them. A round goes on until one is left standing. Whoever wins it grows nothing;
+// everybody else must take one of three mutations before the next one starts. Sixty fixed steps a second, no clock, no
 // screen and no dice but its own, so a page, a test or the room service can run
 // the same match from the same seed and inputs and get the same end. Everything
 // that matters is in `state`, which is plain data: it can be saved, sent and
@@ -13,10 +14,10 @@ import type { Build, ComboId, WeaponId } from './mutations.ts'
 import { between, dice, roll } from './random.ts'
 import type { Dice } from './random.ts'
 
-export const WIZ_VERSION = 1
+export const WIZ_VERSION = 2
 export const HZ = 60
 export const DT = 1 / HZ
-/** Eliminations that win a match; 0 goes on until somebody leaves. */
+/** Rounds that win a match; 0 goes on until somebody leaves. */
 export const TARGETS = [5, 10, 20, 0] as const
 export type Target = typeof TARGETS[number]
 export const SKILLS = ['easy', 'normal', 'hard'] as const
@@ -27,7 +28,10 @@ export const LIMITS = { shots: 200, each: 34, puddles: 16, turrets: 12 } as cons
 
 export const BODY = { radius: 0.42, height: 1.75, eyes: 1.6 } as const
 export const PACE = { run: 8.6, ground: 80, air: 28, jump: 7.4, second: 6.8, gravity: 20, spring: 13.6, dash: 25, dashFor: 0.16, dashEvery: 2.2 } as const
-export const DEATH = { least: 1.6, choose: 10, safe: 1.4 } as const
+/** Seconds between one left standing and the next round at the earliest, of standing ready before it, and of grace after that. */
+export const ROUND = { rest: 2.4, ready: 1.6, safe: 0.6 } as const
+/** Nobody waits a round out: after this many seconds the drains back up, and it hurts more every second. */
+export const FLOOD = { after: 50, hurts: 2, more: 1.2 } as const
 const MINE = { every: 1.5, arm: 0.7, reach: 1.7, fuse: 0.28, blast: 2.6, damage: 60 } as const
 const TURRET = { every: 7, health: 45, lasts: 18, reach: 18, rate: 2.6, damage: 7, notices: 0.45 } as const
 const BUD = { rate: 1.5, damage: 6, reach: 16 } as const
@@ -39,7 +43,7 @@ export type Input = {
   aim: Vec3; muzzle: Vec3
   fire: boolean; jump: boolean; dash: boolean; deploy: boolean
   weapon: WeaponId | null
-  /** Which of the three offered mutations, once they are down. */
+  /** Which of the three offered mutations, once they are out. */
   pick: number | null
   /** Metres that somebody in a headset really walked. */
   nudge: [number, number]
@@ -56,8 +60,9 @@ export type Fighter = {
   dashAt: number; dashUntil: number; dashWay: [number, number]
   mineAt: number; turretAt: number; budAt: number[]; guardAt: number
   burnUntil: number; burnBy: number; burnRate: number; chillUntil: number; safeUntil: number
-  fellAt: number; backAt: number; chooseBy: number
-  score: number; falls: number; streak: number; best: number
+  fellAt: number
+  /** Rounds won; then everybody they ever splattered, how many of those this round, and their best round. */
+  score: number; splats: number; falls: number; streak: number; best: number
   held: { jump: boolean; dash: boolean }
 }
 export type ShotKind = WeaponId | 'spore' | 'bud' | 'bit'
@@ -72,7 +77,7 @@ export type Mine = { id: number; owner: number; at: Vec3; armsAt: number; goesAt
 export type Turret = { id: number; owner: number; at: Vec3; yaw: number; health: number; until: number; shotAt: number; prey: number; sawAt: number }
 export type Puddle = { id: number; owner: number; at: Vec3; size: number; until: number }
 
-export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'finale' | 'turret' | 'bud'
+export type Cause = 'shot' | 'blast' | 'mine' | 'fire' | 'chain' | 'finale' | 'turret' | 'bud' | 'flood'
 /** What happened in a step, for eyes and ears. The rules never read these. */
 export type WizEvent =
   | { type: 'shot'; by: number; kind: ShotKind; at: Vec3; way: Vec3; fire: boolean }
@@ -91,12 +96,17 @@ export type WizEvent =
   | { type: 'mine'; by: number; at: Vec3 } | { type: 'armed'; at: Vec3 } | { type: 'turret'; by: number; at: Vec3 } | { type: 'wilt'; at: Vec3 }
   | { type: 'jump'; who: number; at: Vec3; again: boolean } | { type: 'spring'; who: number; at: Vec3 } | { type: 'dash'; who: number; at: Vec3; way: [number, number] } | { type: 'drain'; who: number; from: Vec3; to: Vec3 }
   | { type: 'jar'; who: number; at: Vec3 }
+  | { type: 'round'; n: number; winner: number } | { type: 'flood' }
   | { type: 'go' } | { type: 'over'; winner: number | null }
 
-export type MatchSetup = { seed: number; arena: string; target: Target; fighters: readonly { name: string; kind: 'human' | 'bot'; skill?: Skill; coat?: number }[]; countdown?: number }
+export type MatchSetup = { seed: number; arena: string; target: Target; fighters: readonly { name: string; kind: 'human' | 'bot'; skill?: Skill; coat?: number }[]; countdown?: number
+  /** Seconds anybody has to choose before the first is taken for them; without it the next round waits for them. */
+  patience?: number }
 export type MatchState = {
   version: number; seed: number; arena: string; target: Target
-  phase: 'count' | 'live' | 'over'; tick: number; startsAt: number; winner: number | null
+  /** `won` is between rounds: one is left, and the others choose. */
+  phase: 'count' | 'live' | 'won' | 'over'; tick: number; startsAt: number; winner: number | null
+  round: number; restUntil: number; patience: number
   dice: Dice; nextId: number
   fighters: Fighter[]; shots: Shot[]; mines: Mine[]; turrets: Turret[]; puddles: Puddle[]
   jars: number[]; brains: Record<number, Brain>
@@ -149,7 +159,7 @@ export class Match {
     this.arena = arenaOf(from.arena)
     this.state = {
       version: WIZ_VERSION, seed: from.seed, arena: from.arena, target: from.target,
-      phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, dice: dice(from.seed), nextId: 1,
+      phase: 'count', tick: 0, startsAt: secs(from.countdown ?? 3), winner: null, round: 1, restUntil: 0, patience: from.patience ?? 0, dice: dice(from.seed), nextId: 1,
       fighters: [], shots: [], mines: [], turrets: [], puddles: [], jars: this.arena.jars.map(() => 0), brains: {},
     }
     for (const f of from.fighters) this.join(f.name, f.kind, f.skill, f.coat)
@@ -157,7 +167,7 @@ export class Match {
   /** A copy that shares nothing with this one. */
   save(): MatchState { return JSON.parse(JSON.stringify(this.state)) as MatchState }
 
-  /** Somebody comes in, also halfway: with nothing, like everybody else began. */
+  /** Somebody comes in with nothing, like everybody else began. Halfway through a round they wait for the next. */
   join(name: string, kind: 'human' | 'bot', skill: Skill = 'normal', coat?: number): Fighter {
     const { state } = this
     if (state.fighters.filter(f => f.here).length >= MOST_FIGHTERS) throw Error('This match is full')
@@ -166,11 +176,11 @@ export class Match {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
       hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], mineAt: 0, turretAt: 0, budAt: [0, 0, 0], guardAt: 0,
-      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, backAt: 0, chooseBy: 0, score: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
+      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
     }
     state.fighters.push(fighter)
     if (kind === 'bot') state.brains[id] = newBrain(state.seed, id)
-    this.bringBack(fighter)
+    if (state.phase === 'count') this.bringBack(fighter)
     return fighter
   }
   /** Somebody goes: their score stands, and nothing of theirs is left in the arena. */
@@ -185,6 +195,7 @@ export class Match {
     state.turrets = state.turrets.filter(t => t.owner !== id)
     state.puddles = state.puddles.filter(p => p.owner !== id)
     if (state.phase !== 'over' && state.fighters.filter(o => o.here).length < 2) this.finish()
+    this.judge(this.between)
   }
   /** A bot carries on for somebody whose line dropped, or hands them their body back. */
   handOver(id: number, kind: 'human' | 'bot') {
@@ -199,6 +210,7 @@ export class Match {
     if (state.phase === 'over') return
     const [first, second] = this.standings()
     state.phase = 'over'
+    for (const f of state.fighters) f.offer = []
     state.winner = first && first.score > 0 && first.score !== second?.score ? first.id : null
     this.between.push({ type: 'over', winner: state.winner })
   }
@@ -210,7 +222,7 @@ export class Match {
     this.builds.set(f.id, { key: f.taken.length, build })
     return build
   }
-  standings(): Fighter[] { return [...this.state.fighters].sort((a, b) => b.score - a.score || a.falls - b.falls || a.id - b.id) }
+  standings(): Fighter[] { return [...this.state.fighters].sort((a, b) => b.score - a.score || b.splats - a.splats || a.falls - b.falls || a.id - b.id) }
   get seconds() { return this.state.tick * DT }
 
   /** One sixtieth of a second. People's inputs come in by id; bots make their own. */
@@ -228,27 +240,58 @@ export class Match {
       if (!f.alive) { this.choosing(f, input); continue }
       f.yaw = input.yaw; f.pitch = input.pitch; f.aim = input.aim
       if (input.weapon && this.build(f).weapons.includes(input.weapon) && input.weapon !== f.weapon) { f.weapon = input.weapon; f.shotAt = Math.max(f.shotAt, state.tick + secs(0.18)) }
-      this.move(f, input, live)
+      this.move(f, input, state.phase !== 'count')
       if (live) { this.shoot(f, input); if (input.deploy) this.deploy(f) }
       this.mend(f)
     }
     for (const shot of [...state.shots]) this.fly(shot)
     state.shots = state.shots.filter(s => s.until > state.tick)
     this.runMines(); this.runTurrets(); this.runBuds(); this.runFires()
-    if (state.phase === 'live' && state.target) {
-      const winner = state.fighters.find(f => f.score >= state.target)
-      if (winner) { state.phase = 'over'; state.winner = winner.id; this.events.push({ type: 'over', winner: winner.id }) }
-    }
+    if (state.phase === 'live') this.flood()
+    if (state.phase === 'won' && state.tick >= state.restUntil && !state.fighters.some(f => f.here && f.offer.length)) this.nextRound()
     return this.events
   }
 
+  /** The last two of a round, and everybody once the drains back up, stand in a spotlight that shows over the walls. */
+  get lit() { const { state } = this; return state.phase === 'live' && (this.fought > FLOOD.after || (state.fighters.filter(f => f.here).length > 2 && state.fighters.filter(f => f.alive).length === 2)) }
+  /** How long this round has been fought, in seconds. */
+  get fought() { return Math.max(0, this.state.tick - this.state.startsAt) * DT }
+  private flood() {
+    const ticks = this.state.tick - this.state.startsAt - secs(FLOOD.after), over = ticks * DT
+    if (ticks < 0) return
+    if (!ticks) this.events.push({ type: 'flood' })
+    for (const f of this.state.fighters) if (f.alive) this.hurt(f, (FLOOD.hurts + FLOOD.more * over) * DT, f.id, 'flood', plus(f.at, [0, 0.3, 0]))
+  }
+  /** One left standing has the round; it is over there and then, so nobody ever goes down with the last of the others. */
+  private judge(told: WizEvent[]) {
+    const { state } = this, up = state.fighters.filter(f => f.alive)
+    if (state.phase !== 'live' || up.length > 1) return
+    const last = up[0]
+    if (!last) { this.nextRound(); return }
+    last.score++
+    told.push({ type: 'round', n: state.round, winner: last.id })
+    if (state.target && last.score >= state.target) {
+      state.phase = 'over'; state.winner = last.id
+      for (const f of state.fighters) f.offer = []
+      told.push({ type: 'over', winner: last.id })
+      return
+    }
+    state.phase = 'won'; state.restUntil = state.tick + secs(ROUND.rest)
+  }
+  private nextRound() {
+    const { state } = this
+    state.round++; state.phase = 'count'; state.startsAt = state.tick + secs(ROUND.ready)
+    state.shots = []; state.mines = []; state.turrets = []; state.puddles = []; state.jars = state.jars.map(() => 0)
+    for (const f of state.fighters) { f.alive = false; f.streak = 0 }
+    for (const f of state.fighters) if (f.here) this.bringBack(f)
+  }
+
   private choosing(f: Fighter, input: Input) {
-    const { tick } = this.state
+    const { tick, patience } = this.state
     if (f.offer.length && tick - f.fellAt > 12) {
-      const choice = input.pick !== null && input.pick < f.offer.length ? input.pick : tick >= f.chooseBy ? 0 : null
+      const choice = input.pick !== null && input.pick < f.offer.length ? input.pick : patience && tick >= f.fellAt + secs(patience) ? 0 : null
       if (choice !== null) this.grow(f, f.offer[choice]!)
     }
-    if (!f.offer.length && tick >= f.backAt) this.bringBack(f)
   }
   private grow(f: Fighter, id: string) {
     const had = this.build(f).combos
@@ -277,7 +320,7 @@ export class Match {
     f.alive = true; f.health = build.health; f.plates = build.plates
     f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.guardAt = state.tick
     f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0
-    f.safeUntil = state.tick + secs(DEATH.safe)
+    f.safeUntil = Math.max(state.tick, state.startsAt) + secs(ROUND.safe)
     this.events.push({ type: 'back', who: f.id, at: [...best] })
   }
 
@@ -558,25 +601,27 @@ export class Match {
       o.hurtBy = by
     }
     o.hurtAt = state.tick
-    const soaked = Math.min(o.plates, amount)
-    if (soaked > 0) { o.plates -= soaked; if (cause !== 'fire') this.events.push({ type: 'plates', who: o.id, at: [...at] }) }
+    const soaked = Math.min(o.plates, amount), slow = cause === 'fire' || cause === 'flood'
+    if (soaked > 0) { o.plates -= soaked; if (!slow) this.events.push({ type: 'plates', who: o.id, at: [...at] }) }
     o.health -= amount - soaked
-    if (cause !== 'fire' || state.tick % 20 === 0) this.events.push({ type: 'hit', who: o.id, by, at: [...at], amount: cause === 'fire' ? amount * 20 : amount, cause })
+    if (!slow || state.tick % 20 === 0) this.events.push({ type: 'hit', who: o.id, by, at: [...at], amount: slow ? amount * 20 : amount, cause })
     if (o.health <= 0) this.fall(o, cause)
     return amount
   }
   private fall(o: Fighter, cause: Cause) {
     const { state } = this, build = this.build(o), by = o.hurtBy !== o.id ? this.fighter(o.hurtBy) : undefined
-    o.alive = false; o.health = 0; o.falls++; o.streak = 0
-    o.fellAt = state.tick; o.backAt = state.tick + secs(DEATH.least); o.chooseBy = state.tick + secs(DEATH.choose)
+    o.alive = false; o.health = 0; o.falls++
+    o.fellAt = state.tick
     if (by?.here) {
-      by.score++; by.streak++; by.best = Math.max(by.best, by.streak)
+      by.splats++; by.streak++; by.best = Math.max(by.best, by.streak)
       o.nemesis = by.id
       if (this.build(by).combos.includes('flea-circus')) by.dashAt = state.tick
     }
     this.events.push({ type: 'fall', who: o.id, by: by?.here ? by.id : null, cause, at: plus(o.at, [0, 0.9, 0]) })
     o.offer = offerFor(o.taken, state.dice)
     this.events.push({ type: 'offer', who: o.id, offer: [...o.offer] })
+    // Judged before they go off: the last of the others cannot take the winner along.
+    this.judge(this.events)
     if (build.volatile) this.explode(plus(o.at, [0, 0.9, 0]), (2.6 + build.volatile) * (build.combos.includes('kaiju-finale') ? 1.8 : 1), 30 + 25 * build.volatile, o.id, 'finale', [o.id], 1, 0)
   }
 

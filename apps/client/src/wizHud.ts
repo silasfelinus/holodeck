@@ -41,7 +41,7 @@ export function paintCards(c: Ctx, offer: readonly string[], taken: readonly str
     c.fillStyle = family.color; c.beginPath(); c.rect(x + 14, 26, w - 28, 116); c.fill(); drips(c, x + 14, 142, w - 34, family.color)
     c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillStyle = INK; fit(c, m.name.toUpperCase(), 54, w - 60); c.fillText(m.name.toUpperCase(), x + w / 2, 80)
     c.fillStyle = INK; c.font = `800 25px ${PLAIN}`; c.textAlign = 'left'; c.fillText(SIGN[m.family] + ' ' + family.name, x + 34, 196)
-    c.textAlign = 'right'; c.fillText(m.weapon ? 'swap any time' : rank > 1 ? 'rank ' + rank + ' of ' + m.most : 'new', x + w - 34, 196)
+    c.textAlign = 'right'; c.fillText(m.weapon ? 'swappable' : rank > 1 ? 'rank ' + rank + ' of ' + m.most : 'new', x + w - 34, 196)
     c.textAlign = 'left'; c.font = `700 32px ${PLAIN}`; wrap(c, m.line, x + 34, 240, w - 68, 37, 3)
     // What it would set off with what they have.
     const combo = COMBOS.find(k => (k.needs as readonly string[]).includes(id) && !ranks.has(id) && k.needs.every(n => n === id || ranks.has(n)))
@@ -52,8 +52,8 @@ export function paintCards(c: Ctx, offer: readonly string[], taken: readonly str
 
 export type Setup = { target: Target; bots: number; skill: Skill; coat: number }
 export type Button = { id: string; x: number; y: number; w: number; h: number }
-export type Row = { name: string; coat: number; score: number; falls: number; best: number; taken: readonly string[]; you: boolean }
-export const DEFAULT_SETUP: Setup = { target: 10, bots: 4, skill: 'normal', coat: 0 }
+export type Row = { name: string; coat: number; score: number; splats: number; best: number; taken: readonly string[]; you: boolean }
+export const DEFAULT_SETUP: Setup = { target: 5, bots: 4, skill: 'normal', coat: 0 }
 export function parseSetup(raw: unknown): Setup {
   const row = raw && typeof raw === 'object' ? raw as Partial<Setup> : {}
   return {
@@ -91,7 +91,7 @@ function button(c: Ctx, b: Button, label: string, on: boolean, hot: boolean, fil
 export function paintSetup(c: Ctx, setup: Setup, pointed: string | null, keys: boolean) {
   frame(c, 'WIZBATTLE', 'Death is just your next mutation.')
   c.textAlign = 'left'; c.fillStyle = PAPER; c.font = `800 36px ${PLAIN}`
-  for (const [label, y] of [['First to', 278], ['Opponents', 388], ['They are', 498], ['You are', 608]] as const) c.fillText(label, 66, y)
+  for (const [label, y] of [['Rounds to win', 278], ['Opponents', 388], ['They are', 498], ['You are', 608]] as const) c.fillText(label, 66, y)
   for (const b of consoleButtons('setup')) {
     const [kind, value] = b.id.split('-')
     if (kind === 'coat') { const coat = coatOf(Number(value)); slab(c, b.x, b.y, b.w, b.h, coat.skin, pointed === b.id ? 10 : 6, 4); c.fillStyle = coat.trunks; c.fillRect(b.x + 12, b.y + b.h * 0.62, b.w - 26, 18); if (chosen(b.id, setup)) { c.lineWidth = 7; c.strokeStyle = '#ffffff'; c.strokeRect(b.x + 8, b.y + 8, b.w - 18, b.h - 18) } continue }
@@ -103,14 +103,14 @@ export function paintSetup(c: Ctx, setup: Setup, pointed: string | null, keys: b
 }
 export function paintResult(c: Ctx, won: boolean, winner: string | null, rows: readonly Row[], seconds: number, pointed: string | null, keys: boolean) {
   frame(c, won ? 'YOU WON' : winner ? 'YOU LOST' : 'CALLED OFF', winner ? won ? 'The sponsors would like a word.' : winner + ' would like to thank the drain.' : 'Nobody was ahead. Nobody was hurt. Lies, both.')
-  c.font = `800 25px ${PLAIN}`; c.fillStyle = '#cdbfe0'; c.textAlign = 'left'; c.fillText('Contestant', 130, 204); c.textAlign = 'center'; c.fillText('Got', 560, 204); c.fillText('Went', 660, 204); c.fillText('Streak', 770, 204); c.textAlign = 'left'; c.fillText('Turned into', 850, 204)
+  c.font = `800 25px ${PLAIN}`; c.fillStyle = '#cdbfe0'; c.textAlign = 'left'; c.fillText('Contestant', 130, 204); c.textAlign = 'center'; c.fillText('Rounds', 556, 204); c.fillText('Splats', 664, 204); c.fillText('Best', 770, 204); c.textAlign = 'left'; c.fillText('Turned into', 850, 204)
   const high = Math.min(64, 480 / Math.max(1, rows.length))
   rows.forEach((row, i) => {
     const y = 252 + i * high, coat = coatOf(row.coat)
     if (row.you) { c.fillStyle = '#4a3560'; c.fillRect(48, y - high / 2 + 2, CONSOLE.width - 100, high - 4) }
     c.fillStyle = coat.skin; c.beginPath(); c.arc(88, y, high * 0.33, 0, 7); c.fill(); c.lineWidth = 5; c.strokeStyle = INK; c.stroke()
     c.fillStyle = '#ffffff'; c.textAlign = 'left'; fit(c, row.name, 34, 370, '800', PLAIN); c.fillText(row.name, 130, y)
-    c.textAlign = 'center'; c.font = `900 36px ${LOUD}`; c.fillStyle = LIME; c.fillText(String(row.score), 560, y); c.fillStyle = '#ffffff'; c.font = `800 32px ${PLAIN}`; c.fillText(String(row.falls), 660, y); c.fillText(String(row.best), 770, y)
+    c.textAlign = 'center'; c.font = `900 36px ${LOUD}`; c.fillStyle = LIME; c.fillText(String(row.score), 560, y); c.fillStyle = '#ffffff'; c.font = `800 32px ${PLAIN}`; c.fillText(String(row.splats), 660, y); c.fillText(String(row.best), 770, y)
     c.textAlign = 'left'; const top = [...ranksOf(row.taken)].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => mutationOf(id).name + (n > 1 ? ' ×' + n : '')).join(', ') || 'Nothing. Not once.'
     c.fillStyle = PAPER; fit(c, top, 26, 370, '600', PLAIN); c.fillText(top, 850, y)
   })
@@ -120,7 +120,7 @@ export function paintResult(c: Ctx, won: boolean, winner: string | null, rows: r
 
 export type Status = {
   health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; mines: number | null; turret: number | null; guard: boolean
-  target: Target; score: number; place: number; of: number; leader: { name: string; score: number; coat: number } | null; coat: number; seconds: number; feed: readonly { text: string; you: boolean }[]; taken: readonly string[]
+  round: number; left: number; watching: string | null; score: number; place: number; of: number; leader: { name: string; score: number; coat: number } | null; coat: number; seconds: number; feed: readonly { text: string; you: boolean }[]; taken: readonly string[]
 }
 /** Two strips on one sheet: scores and news on top, yourself below. */
 export function paintHud(c: Ctx, s: Status) {
@@ -128,10 +128,11 @@ export function paintHud(c: Ctx, s: Status) {
   c.clearRect(0, 0, HUD.width, HUD.height); c.textBaseline = 'middle'
   slab(c, 292, 12, 440, 78, '#241633e8', 7, 6)
   c.textAlign = 'center'; c.font = `900 46px ${LOUD}`; c.fillStyle = LIME; c.fillText(String(s.score), 372, 53)
-  c.fillStyle = '#ffffff'; c.font = `800 26px ${PLAIN}`; c.fillText(s.target ? 'first to ' + s.target : Math.floor(s.seconds / 60) + ':' + String(Math.floor(s.seconds % 60)).padStart(2, '0'), 512, 53)
+  c.fillStyle = '#ffffff'; c.font = `800 26px ${PLAIN}`; c.fillText('round ' + s.round, 512, 38); c.font = `700 23px ${PLAIN}`; c.fillStyle = s.left === 2 ? '#ffd23f' : '#cdbfe0'; c.fillText(s.left > 1 ? s.left + ' left' : 'one left', 512, 68)
   if (s.leader) { c.fillStyle = coatOf(s.leader.coat).skin; c.font = `900 46px ${LOUD}`; c.fillText(String(s.leader.score), 652, 53) }
   c.font = `700 25px ${PLAIN}`
-  s.feed.slice(-4).forEach((line, i) => { const w = c.measureText(line.text).width; c.fillStyle = line.you ? '#ff3fa0dd' : '#120a1caa'; c.fillRect(width / 2 - w / 2 - 12, 100 + i * 34, w + 24, 31); c.fillStyle = '#ffffff'; c.fillText(line.text, width / 2, 116 + i * 34) })
+  if (s.watching) { const text = 'Watching ' + s.watching + '. Click for somebody else.', w = c.measureText(text).width; c.fillStyle = LIME; c.fillRect(width / 2 - w / 2 - 12, 100, w + 24, 31); c.fillStyle = INK; c.fillText(text, width / 2, 116) }
+  s.feed.slice(s.watching ? -3 : -4).forEach((line, n) => { const i = n + (s.watching ? 1 : 0); const w = c.measureText(line.text).width; c.fillStyle = line.you ? '#ff3fa0dd' : '#120a1caa'; c.fillRect(width / 2 - w / 2 - 12, 100 + i * 34, w + 24, 31); c.fillStyle = '#ffffff'; c.fillText(line.text, width / 2, 116 + i * 34) })
   // Below: health in goo, plates over it, and what is ready.
   const y = 384, wide = 560, share = Math.max(0, Math.min(1, s.health / s.most))
   slab(c, 18, y - 60, 988, 176, '#241633e0', 9, 8)

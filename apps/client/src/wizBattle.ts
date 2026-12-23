@@ -1,6 +1,7 @@
 // WizBattle (projects/wizbattle in Conductor): Slime City's televised mutant
-// combat sport, under Cube World. Every fall grows one of three mutations, and
-// they pile up until the match is over. The rules, the maze, the bots and the
+// combat sport, under Cube World. Each round goes on until one is left; whoever
+// went out takes one of three mutations before the next, and they pile up until
+// the match is over. The rules, the maze, the bots and the
 // mutations are pure packages (packages/wizbattle); this file draws a match,
 // passes input in, and never decides anything about it, so that the room
 // service can run the same match for several people later. Nothing here is sent
@@ -37,7 +38,7 @@ export type WizHost = {
   gentle(): boolean
 }
 const NAMES = ['Chuck Bile', 'Lady Drip', 'Uncle Gristle', 'Mo Phlegm', 'The Intern', 'Gloria Vat', 'Slab Benson', 'Dot Matrix', 'Rancid Pete', 'Big Tina', 'Tax Season', 'Baby Fungus'] as const
-const SETUP_KEY = 'holodeck.wizbattle.v1'
+const SETUP_KEY = 'holodeck.wizbattle.v2'
 const LIME: Rgb = [0.72, 1, 0.16], PINK: Rgb = [1, 0.30, 0.66], EMBER: Rgb = [1, 0.50, 0.12], CYAN: Rgb = [0.35, 0.95, 1], GOLD: Rgb = [1, 0.82, 0.25], WHITE: Rgb = [1, 1, 1], RED: Rgb = [1, 0.22, 0.25]
 const BALLS: readonly Rgb[] = [[1, 0.31, 0.62], [1, 0.82, 0.22], [0.30, 0.90, 0.95], [0.62, 0.40, 1], [1, 0.48, 0.2], [0.68, 0.95, 0.2]]
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
@@ -140,7 +141,11 @@ export class WizBattle {
   private immersive = false
   private yaw = 0
   private pitch = 0
+  /** When they went out, until the picture has moved on from it. */
   private fallen = -1
+  /** Who is on the picture while they sit a round out. */
+  private watched = -1
+  private wonAt = -9
   private endedAt = -1
   private seconds = 0
   private hits = 0
@@ -256,6 +261,7 @@ export class WizBattle {
       if (event.button !== 0) return
       this.paused = false
       if (this.inBox) this.pulling = true
+      else if (this.watching) this.another()
       else this.mouse.fire = true
       if (!this.locked && !this.inBox) this.grab()
     })
@@ -286,11 +292,13 @@ export class WizBattle {
     if (this.paused && code === 'KeyX') { this.hold(false); this.host.leave(); return }
     if (this.paused && code !== 'Escape') this.hold(false)
     if (this.inBox) {
+      if (code === 'KeyG' && this.mode === 'fight') this.match.finish()
       if (digit && this.mode === 'fight') this.wants.pick = Number(digit[1]) - 1
       if (code === 'Enter') this.wants.press = this.mode === 'setup' ? 'start' : this.mode === 'result' ? 'again' : ''
       if (code === 'KeyX' && this.mode !== 'fight') this.wants.press = 'leave'
       return
     }
+    if (this.watching && code !== 'KeyG') { if (code === 'Space' || code === 'KeyR') this.another(); return }
     if (code === 'Space') this.once.jump = true
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.once.dash = true
     if (code === 'KeyE' || code === 'KeyQ') this.once.deploy = true
@@ -344,7 +352,7 @@ export class WizBattle {
     this.fresh()
     this.mode = 'fight'; this.me = this.match.state.fighters[0]!.id; this.fallen = this.endedAt = -1; this.paused = false
     this.intoArena()
-    this.say('GET READY', setup.target ? 'First to ' + setup.target : this.immersive ? 'Until you have had enough' : 'Until you have had enough: G ends it', '#c8ff3a', 1.6)
+    this.say('LAST ONE STANDING', setup.target ? 'First to win ' + setup.target + ' rounds' : this.immersive ? 'Until you have had enough' : 'Until you have had enough: G ends it', '#c8ff3a', 1.6)
     if (!this.immersive) this.grab()
   }
   /** For whoever turns the headset's world round when somebody is put somewhere else. */
@@ -357,6 +365,23 @@ export class WizBattle {
     this.veiled.close = 1; this.veiled.want = 0
     this.wants = { pick: null, press: null }; this.once = { jump: false, dash: false, deploy: false }
   }
+  /** On the page, whoever is out and has chosen follows the rest of the round from over somebody's shoulder. In a headset that would turn stomachs: they watch through the glass. */
+  private watch() {
+    this.inBox = false; this.pitch = -0.85; this.wheel = 0; this.followed = null
+    this.veiled.close = 1; this.veiled.want = 0
+    this.wants = { pick: null, press: null }
+  }
+  /** Whoever is on the picture; the next one along when they go down, or when somebody clicks. */
+  private get star(): Fighter | undefined {
+    const up = this.match.state.fighters.filter(f => f.alive), at = up.find(f => f.id === this.watched) ?? up[0]
+    if (at && at.id !== this.watched) { this.watched = at.id; this.followed = null }
+    return at
+  }
+  private another() { const up = this.match.state.fighters.filter(f => f.alive); this.watched = up[(up.findIndex(f => f.id === this.watched) + 1) % up.length]?.id ?? -1; this.followed = null; this.veiled.close = 0.6 }
+  /** On the page, out of the round and not at the buttons. */
+  private get watching() { return this.out && !this.inBox && this.fallen < 0 }
+  private followed: Vec3 | null = null
+  private get out() { const f = this.fighter; return this.mode === 'fight' && !!f && !f.alive }
   private intoBox() {
     this.inBox = true
     this.yaw = 0; this.pitch = -0.04; this.onTurn?.(0)
@@ -398,7 +423,8 @@ export class WizBattle {
     if (this.gone) { this.gone = false; return }
     this.run(seconds)
     if (this.mode === 'fight') {
-      if (this.fallen >= 0 && !this.inBox && this.seconds - this.fallen > 0.55) this.intoBox()
+      if (this.fallen >= 0 && this.seconds - this.fallen > 0.55 && this.endedAt < 0) { this.fallen = -1; this.intoBox() }
+      if (this.inBox && !this.immersive && this.out && !this.fighter!.offer.length && this.endedAt < 0 && this.match.state.phase === 'live') this.watch()
       if (this.endedAt >= 0 && this.seconds - this.endedAt > 2.1) { this.mode = 'result'; this.pace = 1; this.shouts.length = 0; this.shoutUntil = 0; this.intoBox() }
     }
     this.placeEyes(camera, tall)
@@ -431,11 +457,12 @@ export class WizBattle {
   }
   private run(seconds: number) {
     if (this.paused) return
-    const { match } = this, slow = this.endedAt >= 0 ? 0.3 : 1
+    // Slow for the last blow of a round; quick once nobody at the buttons has anything left to do in it.
+    const { match } = this, idle = this.out && this.fallen < 0 && !this.fighter!.offer.length && match.state.phase === 'live', slow = this.endedAt >= 0 ? 0.3 : this.seconds - this.wonAt < 0.6 ? 0.35 : idle ? 2.5 : 1
     this.pace += (slow - this.pace) * Math.min(1, seconds * 6)
     // The match on the other side of a finished one's glass stands still.
     if (match.state.phase === 'over' && this.mode !== 'fight') return
-    this.owed = Math.min(this.owed + seconds * this.pace, DT * 7)
+    this.owed = Math.min(this.owed + seconds * this.pace, DT * (idle ? 18 : 7))
     while (this.owed >= DT) {
       this.owed -= DT
       for (const f of match.state.fighters) { const was = this.before.get(f.id); if (was) { was.at[0] = f.at[0]; was.at[1] = f.at[1]; was.at[2] = f.at[2]; was.yaw = f.yaw } else this.before.set(f.id, { at: [...f.at], yaw: f.yaw }) }
@@ -508,9 +535,9 @@ export class WizBattle {
       case 'hit': {
         const f = this.match.fighter(e.who)!, tone = rgb(coatOf(f.coat).skin), figure = this.figures.get(e.who)
         if (figure) figure.hurt = 1
-        if (e.cause !== 'fire') { fx.spray('goo', e.at, Math.min(10, 3 + e.amount * 0.18), tone, 5, 0.075, 0.6); if (e.amount > 30) fx.word(e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], 0.55) }
+        if (e.cause !== 'fire' && e.cause !== 'flood') { fx.spray('goo', e.at, Math.min(10, 3 + e.amount * 0.18), tone, 5, 0.075, 0.6); if (e.amount > 30) fx.word(e.amount > 55 ? 'SPLORCH!' : 'GLOOP!', [e.at[0], e.at[1] + 0.6, e.at[2]], 0.55) }
         if (e.by === me && e.who !== me) { this.hits++; this.marked = { until: this.seconds + 0.12, fell: false }; audio.hit(true, e.amount) }
-        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
+        if (e.who === me) { this.veiled.close = Math.max(this.veiled.close, Math.min(0.5, 0.16 + e.amount * 0.008)); this.veiled.tone = e.cause === 'fire' ? EMBER : e.cause === 'flood' ? LIME : RED; if (e.cause !== 'fire') audio.hit(false, e.amount); if (this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.7) }
         break
       }
       case 'plates': fx.spray('streak', e.at, 5, [0.8, 0.85, 1], 7, 0.03, 0.25, null, { long: 0.05 }); break
@@ -529,7 +556,7 @@ export class WizBattle {
         const tone = this.toneOf(e.who, 'gel'), was = this.before.get(e.who)
         if (was) was.at = [...e.at]
         fx.ring([e.at[0], e.at[1] + 0.06, e.at[2]], tone, 2.6, 0.5); fx.spray('goo', [e.at[0], e.at[1] + 0.8, e.at[2]], 14, tone, 6, 0.09, 0.7); fx.flash([e.at[0], e.at[1] + 1, e.at[2]], tone, 7, 0.4)
-        if (e.who === me && this.mode === 'fight') { this.fallen = -1; if (this.inBox) this.intoArena() }
+        if (e.who === me && this.mode === 'fight') { this.fallen = -1; this.intoArena(); this.say('ROUND ' + this.match.state.round, this.match.state.fighters.filter(f => f.here).length + ' go in, one comes out', '#c8ff3a', 1.2) }
         break
       }
       case 'mine': audio.plant(e.at); break
@@ -542,6 +569,13 @@ export class WizBattle {
       case 'drain': { const was = this.before.get(e.who); if (was) { was.at[0] += e.to[0] - e.from[0]; was.at[2] += e.to[2] - e.from[2] } for (const at of [e.from, e.to]) { fx.ring([at[0], 1.4, at[2]], LIME, 2.6, 0.4, null); fx.spray('goo', [at[0], 1.2, at[2]], 8, LIME, 6, 0.08, 0.5) } audio.drain(e.who === me ? e.to : e.from); if (e.who === me) { this.headWas = null; this.veiled.close = Math.max(this.veiled.close, 0.35); this.veiled.tone = LIME } break }
       case 'jar': fx.ring([e.at[0], e.at[1] + 0.8, e.at[2]], PINK, 1.4, 0.4, null); fx.spray('goo', [e.at[0], e.at[1] + 0.8, e.at[2]], 8, PINK, 3, 0.06, 0.5); if (e.who === me) audio.jar(); break
       case 'go': if (this.mode === 'fight') { this.say('GO!', '', '#c8ff3a', 0.8); audio.go() } break
+      case 'round': if (this.mode === 'fight') {
+        this.wonAt = this.seconds
+        // The last round's words are the match's own.
+        if (this.match.state.phase === 'over') break
+        if (e.winner === me) { this.say('ROUND WON', 'You stay as you are. They do not.', '#c8ff3a', 1.8); audio.combo() } else this.say(this.name(e.winner).toUpperCase() + ' SURVIVES', this.fighter?.offer.length ? 'Pick one, and get back in there' : 'Everybody else grows', '#ff3fa0', 1.6)
+      } break
+      case 'flood': if (this.mode === 'fight') { this.say('THE DRAINS BACK UP', 'Finish it. It only gets worse.', '#b4f02c', 2); audio.go() } break
       case 'over': if (this.mode === 'fight') { this.endedAt = this.seconds; const won = e.winner === me; this.say(won ? 'YOU WIN!' : e.winner === null ? 'THAT IS THAT' : this.name(e.winner).toUpperCase() + ' WINS', won ? 'And they said you would never amount to a puddle' : 'Death was just your next mutation', won ? '#c8ff3a' : '#ff3fa0', 2.2); audio.over(won) } break
     }
   }
@@ -554,9 +588,11 @@ export class WizBattle {
     for (let i = 0; i < 5; i++) { const turn = i * 1.26 + f.falls, way: Vec3 = [Math.sin(turn), 0.15, Math.cos(turn)], hit = this.arena.trace(e.at, way, 4.5); if (hit.hit) fx.splat(hit.at, hit.normal, 0.8, tone) }
     this.audio.fall(e.at, e.by === me && e.who !== me, e.who === me)
     if (this.mode !== 'fight') return
-    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', finale: 'took along', turret: 'out-gardened', bud: 'set a friend on' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
-    if (e.by === me && e.who !== me) { this.marked = { until: this.seconds + 0.35, fell: true }; const { streak } = this.fighter!; if (streak >= 3) this.say(['TRIPLE SPLAT', 'RAMPANT', 'UNINSURABLE', 'A PUBLIC HAZARD'][Math.min(3, streak - 3)]!, streak + ' without falling', '#ffd23f', 1.3) }
-    if (e.who === me) { this.fallen = this.seconds; this.veiled = { close: 0.3, want: 1, tone } }
+    if (e.who === this.watched) this.watched = e.by ?? -1
+    this.news(e.by === null ? this.name(e.who) + (e.who === me ? ' did that to yourself' : ' did that alone') : `${this.name(e.by)} ${{ shot: 'splattered', blast: 'blew up', mine: 'out-mined', fire: 'cooked', chain: 'short-circuited', finale: 'took along', flood: 'left the drain to', turret: 'out-gardened', bud: 'set a friend on' }[e.cause]} ${e.who === me ? 'you' : this.name(e.who)}`, e.by === me || e.who === me)
+    if (e.by === me && e.who !== me) { this.marked = { until: this.seconds + 0.35, fell: true }; const { streak } = this.fighter!; if (streak >= 3) this.say(['TRIPLE SPLAT', 'RAMPANT', 'UNINSURABLE', 'A PUBLIC HAZARD'][Math.min(3, streak - 3)]!, streak + ' this round', '#ffd23f', 1.3) }
+    else if (this.fighter?.alive && this.match.lit && this.match.state.fighters.filter(o => o.alive).length === 2) this.say('TWO LEFT', 'The lights are on you both', '#ffd23f', 1.2)
+    if (e.who === me) { this.fallen = this.seconds; this.watched = e.by ?? -1; this.veiled = { close: 0.3, want: 1, tone } }
   }
   private news(text: string, you: boolean) { this.feed.push({ text, you, until: this.seconds + 5 }); if (this.feed.length > 4) this.feed.shift(); this.hudKey = '' }
 
@@ -581,6 +617,16 @@ export class WizBattle {
     const speed = fighter?.alive && !this.inBox ? Math.hypot(fighter.velocity[0], fighter.velocity[2]) : 0
     this.bob += speed * 0.022
     this.eyes.set(home.x + at[0], home.y + at[1] + BODY.eyes, home.z + at[2])
+    this.tilt = this.pitch
+    const star = this.watching ? this.star : undefined
+    if (star) {
+      // From over the walls and under the ceiling, looking down at them, whichever way the mouse has turned.
+      const goal = lerp3(this.before.get(star.id)?.at ?? star.at, star.at, Math.min(1, this.owed / DT))
+      this.followed = this.followed ? lerp3(this.followed, goal, 0.14) : goal
+      const [x, y, z] = this.followed, back = 3.2 + 4 * Math.cos(this.pitch) ** 2, up = Math.max(5.4, Math.min(8.4, y + 7.6 * Math.sin(-this.pitch)))
+      this.eyes.set(home.x + x - Math.sin(this.yaw) * back, home.y + up, home.z + z - Math.cos(this.yaw) * back)
+      this.tilt = -Math.atan2(up - y - 1, back)
+    }
     this.holdEyes(camera)
     // A maze wants more of the corners of the eyes than a room does, and speed more still.
     const want = this.inBox ? 0.8 : 1.06 + 0.1 * Math.min(1, Math.max(0, speed - PACE.run) / 8)
@@ -589,12 +635,13 @@ export class WizBattle {
   }
 
   private readonly eyes = Vector3.Zero()
+  private tilt = 0
   /** On the page: the camera, exactly where the match has it. */
   holdEyes(camera: Camera) {
     const eyes = camera as Camera & { rotationQuaternion?: Quaternion | null; rotation?: Vector3 }
     eyes.position.copyFrom(this.eyes)
     if (eyes.rotationQuaternion) eyes.rotationQuaternion = null
-    eyes.rotation?.set(-this.pitch, this.yaw, 0)
+    eyes.rotation?.set(-this.tilt, this.yaw, 0)
   }
 
   // --- Drawing -------------------------------------------------------------------------
@@ -651,6 +698,7 @@ export class WizBattle {
     const { tick } = match.state, burning = tick < f.burnUntil, safe = tick < f.safeUntil
     figure.paint(this.seconds, eye, Math.min(1, speed / 7), f.pitch, f.id * 2, [figure.hurt, tick < f.chillUntil ? 1 : 0, burning ? 1 : 0, safe ? 1 : 0], rgb(coatOf(f.coat).trunks), fx)
     if (burning && Math.random() < seconds * 26) fx.spray('flame', [at[0], at[1] + 0.4 + Math.random(), at[2]], 1, EMBER, 1, 0.2, 0.4, [0, 1, 0], { falls: -3 })
+    if (match.lit && this.mode === 'fight') { fx.draw('streak', [at[0], 8.7, at[2]], 1.15, GOLD, 0.5, [0, 0.02 - 8.7, 0]); fx.draw('ring', [at[0], at[1] + 0.05, at[2]], 1.15, GOLD, 0.8, [0, 1, 0], true, 0, 0.25) }
     // A crown for whoever is ahead, so that everybody knows whom to blame.
     if (f === top && f.score > 0 && this.mode === 'fight') { const y = at[1] + 2.15 * build.scale + 0.06 * Math.sin(this.seconds * 4); fx.draw('star', [at[0], y, at[2]], 0.2, GOLD, 1, null, false, this.seconds * 1.4) }
     if (build.guard && !build.buds) return
@@ -749,7 +797,7 @@ export class WizBattle {
   /** The three who somebody could become, their cards, and the console. */
   private drawBox(eye: Vector3) {
     const { cards, console, fighter, spot } = this, choosing = this.mode === 'fight' && this.inBox && !!fighter?.offer.length, page = this.mode === 'result' ? 'result' : 'setup'
-    cards.mesh.setEnabled(choosing); this.quit.mesh.setEnabled(choosing); console.mesh.setEnabled(this.inBox && this.mode !== 'fight')
+    cards.mesh.setEnabled(choosing); this.quit.mesh.setEnabled(this.mode === 'fight' && this.inBox); console.mesh.setEnabled(this.inBox && this.mode !== 'fight')
     this.choices.forEach((figure, i) => {
       const id = choosing ? fighter!.offer[i] : undefined
       figure.show(!!id)
@@ -769,24 +817,24 @@ export class WizBattle {
     else if (this.locked) way = wayOf(this.yaw, this.pitch)
     else { const tall = Math.tan((this.scene.activeCamera?.fov ?? 0.8) / 2), wide = tall * this.scene.getEngine().getAspectRatio(this.scene.activeCamera!), f = wayOf(this.yaw, this.pitch), s = Math.sin(this.yaw), c = Math.cos(this.yaw), u: Vec3 = [-s * f[1], Math.cos(this.pitch), -c * f[1]], x = this.mouse.x * wide, y = this.mouse.y * tall; way = [f[0] + c * x + u[0] * y, f[1] + u[1] * y, f[2] - s * x + u[2] * y] }
     let pointed: string | null = null
-    if (choosing) { const t = (cards.mesh.position.z - from[2]) / way[2], x = from[0] + way[0] * t, y = from[1] + way[1] * t; if (t > 0 && Math.abs(x) < cards.wide / 2 && y > BOX.floor + 0.62 && y < BOX.floor + 3.1) pointed = 'card-' + Math.min(2, Math.floor((x / cards.wide + 0.5) * 3)); else if (t > 0 && Math.abs(x) < 0.5 && y > BOX.floor + 0.15 && y < BOX.floor + 0.62) pointed = 'quit' }
+    if (this.mode === 'fight') { const t = (cards.mesh.position.z - from[2]) / way[2], x = from[0] + way[0] * t, y = from[1] + way[1] * t; if (choosing && t > 0 && Math.abs(x) < cards.wide / 2 && y > BOX.floor + 0.62 && y < BOX.floor + 3.1) pointed = 'card-' + Math.min(2, Math.floor((x / cards.wide + 0.5) * 3)); else if (t > 0 && Math.abs(x) < 0.5 && y > BOX.floor + 0.15 && y < BOX.floor + 0.62) pointed = 'quit' }
     else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height) }
     // Pressed is what is pointed at now, not what was a moment ago or by the other hand.
     if (this.pulling) { this.pulling = false; this.wants.press = pointed ?? '' }
     if (pointed !== this.pointed) { this.pointed = pointed; if (pointed && hand) this.host.haptic(hand.side, 0.15) }
-    if (choosing) { this.quit.paint(String(pointed === 'quit'), c => paintQuit(c, pointed === 'quit')); cards.paint(fighter!.offer.join() + fighter!.taken.length + this.pointed, c => paintCards(c, fighter!.offer, fighter!.taken, this.pointed?.startsWith('card-') ? Number(this.pointed.slice(5)) : null, this.immersive ? 'POINT AND PULL' : 'PRESS #')) }
+    if (this.mode === 'fight') { this.quit.paint(String(pointed === 'quit'), c => paintQuit(c, pointed === 'quit')); if (choosing) cards.paint(fighter!.offer.join() + fighter!.taken.length + this.pointed, c => paintCards(c, fighter!.offer, fighter!.taken, this.pointed?.startsWith('card-') ? Number(this.pointed.slice(5)) : null, this.immersive ? 'POINT AND PULL' : 'PRESS #')) }
     else if (page === 'setup') console.paint('setup' + JSON.stringify(this.setup) + this.pointed + this.immersive, c => paintSetup(c, this.setup, this.pointed, !this.immersive))
-    else { const { state } = this.match, rows = this.match.standings().map(f => ({ name: f.name, coat: f.coat, score: f.score, falls: f.falls, best: f.best, taken: f.taken, you: f.id === this.me })); console.paint('result' + state.seed + this.pointed + this.immersive, c => paintResult(c, state.winner === this.me, state.winner === null ? null : this.name(state.winner), rows, this.match.seconds, this.pointed, !this.immersive)) }
+    else { const { state } = this.match, rows = this.match.standings().map(f => ({ name: f.name, coat: f.coat, score: f.score, splats: f.splats, best: f.best, taken: f.taken, you: f.id === this.me })); console.paint('result' + state.seed + this.pointed + this.immersive, c => paintResult(c, state.winner === this.me, state.winner === null ? null : this.name(state.winner), rows, this.match.seconds, this.pointed, !this.immersive)) }
   }
   private readonly face = Vector3.Zero()
   private drawSigns(camera: Camera, seconds: number) {
     const { score, self, shout, fighter, match, immersive } = this, eye = camera.position, tall = Math.tan((camera.fov || 0.8) / 2), wide = tall * this.scene.getEngine().getAspectRatio(camera), on = this.mode === 'fight' && !!fighter
-    score.mesh.setEnabled(on && !this.inBox); self.mesh.setEnabled(on && !this.inBox)
+    score.mesh.setEnabled(on && !(this.inBox && !!fighter.offer.length)); self.mesh.setEnabled(on && !this.inBox && fighter.alive)
     if (on) {
       this.feed = this.feed.filter(n => n.until > this.seconds)
       const build = match.build(fighter), { tick } = match.state, ready = (at: number, every: number) => Math.round(Math.max(0, Math.min(1, 1 - (at - tick) / (every * HZ))) * 12) / 12, all = match.standings(), leader = all.find(f => f !== fighter) ?? null
       const status = { health: Math.ceil(fighter.health), most: build.health, plates: Math.ceil(fighter.plates), weapon: fighter.weapon, weapons: build.weapons, dash: ready(fighter.dashAt, PACE.dashEvery * build.dash), mines: build.mines ? ready(fighter.mineAt, 1.5) : null, turret: build.turrets ? ready(fighter.turretAt, 7) : null, guard: !!(build.guard && build.buds) && tick >= fighter.guardAt,
-        target: match.state.target, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }
+        round: match.state.round, left: match.state.fighters.filter(f => f.alive).length, watching: this.watching ? this.name(this.watched) : null, score: fighter.score, place: all.indexOf(fighter) + 1, of: all.length, leader: leader && { name: leader.name, score: leader.score, coat: leader.coat }, coat: fighter.coat, seconds: Math.floor(match.seconds), feed: this.feed, taken: fighter.taken }
       const key = JSON.stringify(status)
       if (key !== this.hudKey && this.seconds >= this.hudAt) { this.hudKey = key; this.hudAt = this.seconds + 0.08; score.paint(key, c => paintHud(c, status)) }
       if (immersive) {
@@ -819,7 +867,7 @@ export class WizBattle {
     if (!now && this.seconds - this.toldAt < 0.12) return
     this.toldAt = this.seconds
     const f = this.fighter, { state } = this.match
-    const told = this.inside ? JSON.stringify({ mode: this.mode, box: this.inBox, phase: state.phase, target: state.target, fighters: state.fighters.length, score: f?.score ?? null, falls: f?.falls ?? null, hits: this.hits, health: f ? Math.ceil(f.health) : null, taken: f?.taken ?? [], offer: f?.offer ?? [], at: f ? f.at.map(v => Math.round(v * 10) / 10) : null, pointed: this.pointed, paused: this.paused, setup: this.setup }) : ''
+    const told = this.inside ? JSON.stringify({ mode: this.mode, box: this.inBox, phase: state.phase, target: state.target, fighters: state.fighters.length, round: state.round, left: state.fighters.filter(o => o.alive).length, watching: this.watching, score: f?.score ?? null, falls: f?.falls ?? null, hits: this.hits, health: f ? Math.ceil(f.health) : null, taken: f?.taken ?? [], offer: f?.offer ?? [], at: f ? f.at.map(v => Math.round(v * 10) / 10) : null, pointed: this.pointed, paused: this.paused, setup: this.setup }) : ''
     if (told !== this.told) { this.told = told; if (told) this.canvas.dataset.wizbattle = told; else delete this.canvas.dataset.wizbattle }
   }
   dispose() {

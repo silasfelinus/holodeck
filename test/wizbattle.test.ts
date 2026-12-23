@@ -4,7 +4,7 @@ import { CUBE_STAGE, CUBE_WING, WIZ_RETURN, WIZ_SPACE, spaceZone, wizGateLocal, 
 import { ARENAS, Arena, WALL, arenaOf } from '../packages/wizbattle/arena.ts'
 import { COMBOS, GLOW_UP, MUTATIONS, OFFERED, buildOf, eligible, mutationOf, offerFor, ranksOf } from '../packages/wizbattle/mutations.ts'
 import { dice } from '../packages/wizbattle/random.ts'
-import { BODY, HZ, LIMITS, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
+import { BODY, FLOOD, HZ, LIMITS, ROUND, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
 import type { Input, MatchSetup, WizEvent } from '../packages/wizbattle/match.ts'
 
 const bots = (count: number, target: MatchSetup['target'] = 5, seed = 7): MatchSetup => ({ seed, arena: 'undergloop', target, countdown: 0, fighters: Array.from({ length: count }, (_, i) => ({ name: 'Bot ' + i, kind: 'bot' as const, skill: (['easy', 'normal', 'hard'] as const)[i % 3]! })) })
@@ -60,13 +60,24 @@ test('the same seed and inputs play the same match, also when taken up halfway',
   assert.notEqual(play(new Match(bots(5, 0, 8)), 1800), play(new Match(bots(5, 0)), 1800))
 })
 
-test('whole matches of bots end at 5, 10 and 20, and everything stays in the maze and under its limits', () => {
+test('whole matches of bots go round by round to 5, 10 and 20 won, and everything stays in the maze and under its limits', () => {
   for (const target of TARGETS) {
-    const match = new Match(bots(target === 10 ? 8 : 4, target, 20 + target)), { arena } = match
-    let falls = 0, over = 0
-    for (let i = 0; i < HZ * 60 * 15 && match.state.phase !== 'over'; i++) {
-      for (const e of match.step(none)) { if (e.type === 'fall') falls++; if (e.type === 'over') over++ }
-      if (!target && match.state.tick === HZ * 240) match.finish()
+    const match = new Match(bots(target === 10 ? 8 : 4, target, 20 + target)), { arena } = match, size = match.state.fighters.length
+    let falls = 0, over = 0, won = 0, grown = 0
+    for (let i = 0; i < HZ * 60 * 30 && match.state.phase !== 'over'; i++) {
+      for (const e of match.step(none)) {
+        if (e.type === 'fall') falls++
+        if (e.type === 'over') over++
+        if (e.type === 'grow') grown++
+        if (e.type !== 'round') continue
+        // One is left, exactly, and it is the one who has the round. Everybody else is out, and has one thing to choose or has chosen it.
+        won++
+        assert.deepEqual(match.state.fighters.filter(f => f.alive).map(f => f.id), [e.winner])
+        assert.equal(falls, won * (size - 1))
+        assert.deepEqual(match.fighter(e.winner)!.offer, [])
+        if (match.state.phase === 'won') for (const f of match.state.fighters) assert.equal(f.taken.length + (f.offer.length ? 1 : 0), f.falls, 'one for every round lost, none for a round won')
+      }
+      if (!target && match.state.tick >= HZ * 200 && match.state.phase === 'live') match.finish()
       assert.ok(match.state.shots.length <= LIMITS.shots && match.state.puddles.length <= LIMITS.puddles && match.state.turrets.length <= LIMITS.turrets)
       for (const f of match.state.fighters) if (f.alive) assert.ok(f.at.every(Number.isFinite) && f.at[1] >= 0 && !arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]), JSON.stringify(f.at))
     }
@@ -74,9 +85,8 @@ test('whole matches of bots end at 5, 10 and 20, and everything stays in the maz
     const [first] = match.standings()
     if (target) { assert.equal(first!.score, target); assert.equal(match.state.winner, first!.id); assert.equal(over, 1) }
     else { assert.deepEqual(match.step(none).map(e => e.type), ['over']); assert.deepEqual(match.step(none), []) }
-    // Every one who came back has grown exactly once for every fall.
-    for (const f of match.state.fighters) assert.equal(f.taken.length + (f.offer.length ? 1 : 0), f.falls)
-    assert.equal(match.state.fighters.reduce((sum, f) => sum + f.falls, 0), falls)
+    assert.equal(match.state.fighters.reduce((sum, f) => sum + f.score, 0), won)
+    assert.ok(grown >= (won - 1) * (size - 1) && grown <= falls)
   }
 })
 
@@ -86,27 +96,47 @@ test('whoever comes in looks down a lane and not at a wall', () => {
   arena.spawns.forEach(([x, y, z], i) => { const yaw = arena.views[i]!; assert.ok(arena.trace([x, y + 1.6, z], [Math.sin(yaw), 0, Math.cos(yaw)], 40).distance > 6, 'spawn ' + i) })
 })
 
-test('a fall offers three different mutations, one is kept, and nobody comes back without choosing', () => {
+test('whoever goes out must take one of three before the next round, and whoever wins the round gets nothing', () => {
   const { match, a, b } = duel()
   b.health = 5
   const seen = run(match, 40, () => new Map([[a.id, shootSouth()]]))
   assert.equal(seen.filter(e => e.type === 'fall').length, 1)
-  assert.equal(a.score, 1); assert.equal(b.falls, 1); assert.equal(b.alive, false)
-  assert.equal(new Set(b.offer).size, OFFERED)
-  run(match, HZ * 4, () => none)
-  assert.equal(b.alive, false, 'still choosing')
+  assert.deepEqual(seen.filter(e => e.type === 'round'), [{ type: 'round', n: 1, winner: a.id }])
+  assert.equal(a.score, 1); assert.equal(a.splats, 1); assert.equal(b.falls, 1); assert.equal(b.alive, false)
+  assert.equal(new Set(b.offer).size, OFFERED); assert.deepEqual(a.offer, [])
+  // There is no next round until they have chosen, however long that takes, and the winner cannot choose at all.
+  run(match, HZ * 60, () => new Map([[a.id, { ...still(), pick: 0 }]]))
+  assert.equal(match.state.phase, 'won'); assert.equal(b.alive, false); assert.deepEqual(a.taken, [])
   const wanted = b.offer[2]!
   run(match, 1, () => new Map([[b.id, { ...still(), pick: 2 }]]))
   assert.deepEqual(b.taken, [wanted])
   run(match, 2, () => new Map([[b.id, { ...still(), pick: 1 }]]))
   assert.deepEqual(b.taken, [wanted], 'one each time')
-  assert.equal(b.alive, true)
-  // Nobody at the buttons: the first is taken for them in the end.
-  b.health = 5; b.safeUntil = 0; b.at = [2, 0, 6]; a.at = [2, 0, 14]
-  run(match, 40, () => new Map([[a.id, shootSouth()]]))
+  assert.equal(match.state.round, 2); assert.ok(a.alive && b.alive); assert.equal(a.health, match.build(a).health)
+  run(match, HZ * (ROUND.ready + ROUND.safe) + 2, () => none)
+  assert.equal(match.state.phase, 'live')
+  // Among people somebody may walk away from the buttons: with patience set, the first is taken for them in the end.
+  match.state.patience = 10
+  b.health = 5; b.plates = 0; b.at = [2, 0, 6]; a.at = [2, 0, 14]
+  run(match, 60, () => new Map([[a.id, shootSouth()]]))
   const first = b.offer[0]
+  assert.ok(first)
   run(match, HZ * 11, () => none)
-  assert.deepEqual(b.taken, [wanted, first]); assert.equal(b.alive, true)
+  assert.deepEqual(b.taken, [wanted, first]); assert.equal(b.alive, true); assert.equal(match.state.round, 3)
+})
+
+test('a round always leaves exactly one, also when a blast would take everybody and when nobody comes out to fight', () => {
+  const { match, a, b } = duel([], ['volatile', 'volatile'])
+  a.health = 1; b.health = 5; b.at = [2, 0, 12]
+  const seen = run(match, 40, () => new Map([[a.id, shootSouth()]]))
+  assert.deepEqual(seen.filter(e => e.type === 'fall').map(e => e.type === 'fall' && e.who), [b.id])
+  assert.ok(seen.some(e => e.type === 'boom' && e.cause === 'finale') && a.alive && a.score === 1)
+  assert.equal(seen.filter(e => e.type === 'round').length, 1)
+  assert.equal(match.state.fighters.filter(f => f.alive).length, 1)
+  const hiding = duel()
+  hiding.a.at = [-22, 0, 16]; hiding.b.at = [22, 0, -16]
+  const waited = run(hiding.match, HZ * (FLOOD.after + 25), () => none)
+  assert.equal(waited.filter(e => e.type === 'flood').length, 1); assert.equal(waited.filter(e => e.type === 'round').length, 1)
 })
 
 test('offers only hold what can still grow, from three families, with one weapon at most', () => {
@@ -212,7 +242,7 @@ test('people can come and go, and a bot can keep a place warm', () => {
   match.leave(late.id)
   assert.equal(match.state.shots.some(s => s.owner === late.id), false)
   run(match, HZ, () => none)
-  assert.equal(match.state.phase, 'live')
+  assert.notEqual(match.state.phase, 'over')
   for (const f of match.state.fighters.slice(0, 2)) match.leave(f.id)
   assert.equal(match.state.phase, 'over')
   assert.throws(() => new Match({ ...bots(9), target: 5 }))
