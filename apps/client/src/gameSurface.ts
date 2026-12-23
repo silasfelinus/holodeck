@@ -117,6 +117,15 @@ export class GameSurface {
 
   get playing() { const view = this.games.client.view(); return view.game === this.options.game && view.phase === 'playing' && this.games.owner === this }
 
+  /** Turns the surface over to another game: a whole street of shop fronts shares one. What was being played there is put away. */
+  show(game: GameId, paint?: GameSurfaceOptions['paint']) {
+    if (this.options.game !== game) { this.blur(); this.games.release(this); this.resume = false; this.live = false }
+    this.options.game = game; this.options.paint = paint
+    this.repaint()
+  }
+  /** Draws the card again, for a picture that has come since. */
+  repaint() { if (this.shown !== 'live') this.shown = ''; this.draw(this.games.client.view()) }
+
   /** Per frame, from GameTables. */
   update(milliseconds: number) {
     const { client } = this.games, view = client.view(), mine = this.games.owner === this
@@ -308,6 +317,8 @@ export class GameTables {
     return surface
   }
   forget(surface: GameSurface) { this.surfaces.delete(surface); if (this.focused === surface) this.blur(); if (this.owner === surface) { this.client.stop(); this.owner = null } }
+  /** Whoever was playing at this one is done there. */
+  release(surface: GameSurface) { if (this.focused === surface) this.blur(); if (this.owner === surface) { this.client.stop(); this.owner = null } }
   take(surface: GameSurface) { if (this.owner !== surface) { this.owner?.blur(); if (this.owner) this.client.stop(); this.owner = surface } }
   /** Whether a mesh is one of the pictures: their presses are answered here and nowhere else. */
   owns(mesh: AbstractMesh | null | undefined) { for (const surface of this.surfaces) if (surface.active && surface.owns(mesh)) return true; return false }

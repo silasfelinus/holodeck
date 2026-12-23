@@ -143,6 +143,10 @@ export function cityPoint(local: Vec3): Vec3 {
   return [CITY_SPACE.origin[0] + local[0], CITY_SPACE.origin[1] + local[1], CITY_SPACE.origin[2] + local[2]]
 }
 
+/** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
+const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
+export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
+
 export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch'
 
 const within = (b: WingBounds, x: number, z: number) =>
