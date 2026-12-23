@@ -151,7 +151,7 @@ export class DustwaterRange {
       board(c, w, h, '#1c1218')
       const small = (text: string, y: number) => { c.fillStyle = '#d8c094'; c.font = `600 ${Math.round(h * 0.13)}px "Trebuchet MS", Arial, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, y, w * 0.86) }
       if (game.playing) {
-        centred(c, String(game.score).padStart(6, '0'), w / 2, h * 0.15, h * 0.42, w * 0.34, game.magic > 0 ? '#d08aff' : '#ffd45a'); centred(c, game.phase === 'bonus' ? `BONUS ${long}` : game.phase === 'thing' ? `RUN OUT ${long}` : `ROUND ${Math.max(1, game.round)} OF ${ROUNDS}`, w * 0.17, h * 0.17, h * 0.17, w * 0.22, '#f08a3a'); centred(c, `COMBO X${game.times}`, w * 0.83, h * 0.17, h * 0.17, w * 0.22, '#f08a3a')
+        centred(c, String(game.score).padStart(6, '0'), w / 2, h * 0.15, h * 0.42, w * 0.34, game.magic > 0 ? '#d08aff' : '#ffd45a'); centred(c, game.phase === 'bonus' ? `BONUS ${long}` : game.phase === 'thing' ? `TIME ${long}` : `ROUND ${Math.max(1, game.round)} OF ${ROUNDS}`, w * 0.17, h * 0.17, h * 0.17, w * 0.22, '#f08a3a'); centred(c, `COMBO X${game.times}`, w * 0.83, h * 0.17, h * 0.17, w * 0.22, '#f08a3a')
         for (let i = 0; i < CARD.hearts; i++) heart(c, w * 0.17 + (i - 1) * h * 0.24, h * 0.5, h * 0.09, i < game.hearts)
         for (let i = 0; i < ROUNDS; i++) star(c, w * 0.83 + (i - 2) * h * 0.2, h * 0.5, h * 0.09, i < game.stars)
         small(this.news, h * 0.78); return
