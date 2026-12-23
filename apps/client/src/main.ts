@@ -70,6 +70,7 @@ import { editMediaSearch, pulseToolkitFeedback, quickMediaPresses } from './tool
 import { loadBuild } from './buildStamp'
 import type { BuildInfo } from './buildStamp'
 import { attachXRHelp } from './xrHelpPanel'
+import { CARD_SECONDS } from './timedCard'
 import { DEFAULT_FIT, fitQuaternion, slideStep, teleportHand, walkStep, WALK_SPEEDS } from './xrFit'
 import { reachArms } from './rigReach'
 import type { XrFit } from './xrFit'
@@ -1087,6 +1088,7 @@ export async function start(onFirstFrame: () => void) {
     const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
     flatTablet.setAttribute('aria-expanded', String(!hidden))
     flatTablet.textContent = hidden ? 'Show tablet' : 'Hide tablet'
+    galleryRoom.tuckBoard(hidden)
   })
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
@@ -1678,7 +1680,10 @@ export async function start(onFirstFrame: () => void) {
     })
     const tablet = toolkit.attach(scene, xr)
     attachXRHelp(scene, xr, canvas, () => ({ build: build.note + (build.date ? ' · ' + build.date.slice(0, 16).replace('T', ' ') : ''),
-      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }))
+      stale: build.stale, room: current ? current.name ?? 'Private room' : null, walk: walking.walk }), {
+      here: () => zone === 'infinite-gallery', near: head => galleryRoom.boardNear(head), call: (head, ahead) => galleryRoom.callBoard(head, ahead),
+      hide: () => galleryRoom.putBoardAway(), stay: () => galleryRoom.keepBoard(CARD_SECONDS.arriving),
+    })
     const AHEAD = Vector3.Forward()
     const heading = Vector3.Zero()
     const walkRay = new Ray(Vector3.Zero(), Vector3.Forward(), 1)
