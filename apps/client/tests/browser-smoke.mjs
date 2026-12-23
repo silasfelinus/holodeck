@@ -2,6 +2,7 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
+import { hangTheArt } from './city-billboards.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -2601,6 +2602,7 @@ try {
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')
+  await hangTheArt(quest3Page, shots)
   assert.deepEqual(quest3Errors, [])
   await quest3Context.close()
   console.log('PASS emulated Quest 3 joins beside Quest 2, renders immersive with Touch Plus hands and exits cleanly')

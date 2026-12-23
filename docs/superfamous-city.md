@@ -50,6 +50,27 @@ for the top of its board in `townFronts.ts`. `test/superfamous-town.test.ts`
 checks the rest: that it stands on a real front, can be walked to, has a sign that
 hides no other, and that no game is left without an address.
 
+## Your art on the billboards
+
+Owner direction 2026-12-22: "Swap advertisements on billboards for random rotating art
+from folders, same as endless gallery. Customizable frequency of billboards."
+
+The deck's **Billboards** page (X on the left controller, P on the page) says how many
+of the billboards show art (none, a quarter, half, most, all), about how long each
+picture stays (10 seconds to 10 minutes, each screen a little different, so the city
+never flips at once) and which folders it comes from: up to eight of the city's own,
+or, until some are chosen, those of the Infinite Gallery's slideshows. **New art now**
+swaps every picture. The choices stay on the device.
+
+Pictures are the visitor's own media, through the private room they have joined, with
+the gallery's own rules: shuffled without repeats, never cropped, 4,000 pictures at most,
+and nothing that mature settings hide. Without a room, or with nothing to show, the
+ads are there. They are also there while a screen has been hit, shouted at or
+is celebrating. `billboards.ts` holds the choices and the shuffle (the gallery's
+`timeline.ts`), `cityBillboards.ts` loads and hangs the pictures (the gallery's
+`galleryMedia.ts` and `galleryScreenSheets.ts`): two more draw calls for all of them,
+and about 65 MB of graphics memory while art is up.
+
 ## Powers
 
 Owner direction 2026-12-22: "let's not bother unlocking them. But each one must
@@ -67,6 +88,11 @@ except true flight, and a hero carries one power in each slot:
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
 | Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
 | True flight (hidden) | Reach out a fist and squeeze; two go faster | Look and go, Space up, C down, Shift fast | |
+
+**Hover** is a switch on the deck's Powers page (H on the page), off to begin with and kept
+on the device (owner direction 2026-12-22: "Optional hover mode when flying"). With it on, letting
+go of the jetpack in the air leaves you there, hands free. The stick drifts, squeezing flies on, and A
+drops you (on the page C sinks). True flight always hangs still.
 
 **Attack**, on the right trigger (keys 6 and 7):
 
@@ -158,7 +184,7 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
   Blender set still fits it, and the rules of their fights),
   `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
-  and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `hunt.ts`, `set.ts` (reads the Blender
+  and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set) and `brands.ts` (invented shops and ads).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
   games, `rushHour.ts` the running street

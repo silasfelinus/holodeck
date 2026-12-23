@@ -6,20 +6,20 @@ import { HOUSE, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import { couchLocal } from '../src/spaceLayout.ts'
 
 const state = page => page.evaluate(() => { const { zone, superfamousAt, superfamousPlace, town, house, ladder, slimeCity, couchSet, cameraX, cameraZ, xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return { zone, superfamousAt, superfamousPlace, town, house, ladder, slimeCity, couchSet, cameraX, cameraZ, xr: [xrPoseX, xrPoseY, xrPoseZ].map(Number) } })
-async function until(page, what, test, arg, timeout = 60000) {
+export async function until(page, what, test, arg, timeout = 60000) {
   try { await page.waitForFunction(test, arg, { timeout }) } catch (error) { console.error('The town: waiting for ' + what, await state(page)); throw error }
 }
 const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.querySelector('#world').dataset.zone === zone, zone)
 const near = (page, x, z, far = 1.2) => until(page, `${x}, ${z}`, ([x, z, far]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < far }, [x, z, far])
 
 /** Clicks what is so many metres right of, above and ahead of the page's eyes, which look `pitch` radians up. */
-async function click(page, [right, up, ahead], pitch = 0) {
+export async function click(page, [right, up, ahead], pitch = 0) {
   const canvas = page.locator('#world'), { width, height } = await canvas.boundingBox(), focal = height / (2 * Math.tan(0.4))
   const y = up * Math.cos(pitch) - ahead * Math.sin(pitch), z = ahead * Math.cos(pitch) + up * Math.sin(pitch)
   await canvas.click({ position: { x: width / 2 + right / z * focal, y: height / 2 - y / z * focal } })
 }
 /** A tile of the open deck, by its place on the picture: the panel hangs 1.35 m off and a little low, tipped back. */
-const tile = (page, x, y) => { const up = (384 - y) / 1024 * 1.5; return click(page, [(x / 1024 - 0.5) * 1.5, -0.16 + up * Math.cos(0.1), 1.35 + up * Math.sin(0.1)]) }
+export const tile = (page, x, y, pitch = 0) => { const up = (384 - y) / 1024 * 1.5; return click(page, [(x / 1024 - 0.5) * 1.5, -0.16 + up * Math.cos(0.1), 1.35 + up * Math.sin(0.1)], pitch) }
 const hold = async (page, key, then) => { await page.keyboard.down(key); try { await then() } finally { await page.keyboard.up(key) } }
 
 export async function walkTheTown(page, shots) {

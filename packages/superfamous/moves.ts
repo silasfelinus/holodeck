@@ -44,6 +44,8 @@ export type Push = {
   /** Extra pull in metres a second, each second. */
   force: Vec3
   ropes: readonly Rope[]
+  /** Hang in the air, rising or sinking this much of full pace, instead of falling. */
+  hover?: { rise: number } | null
   look: Vec3
   jump: boolean
   drag: number; most: number
@@ -51,6 +53,8 @@ export type Push = {
 /** One hero's weight and momentum. Eyes in, eyes out. */
 /** A giant brushes past rails, wires and signs. */
 export const overheadOf = (size: number) => (s: Solid) => size > 2 && s.min[1] > 2 && s.max[1] - s.min[1] < 2.5
+/** Let go of the jetpack and stay there: how soon you hang still, in seconds, and how fast you drift, rise and sink. */
+export const HOVER = { settles: 0.35, drift: 5, lift: 5 }
 export class Body {
   speed: Vec3 = [0, 0, 0]
   grounded = true
@@ -88,6 +92,16 @@ export class Body {
       const top = solids.under(at[0], at[2], at[1] - tall)
       if (at[1] - tall - top > 0.4) { this.grounded = false; return at }
       return [at[0], top + tall, at[2]]
+    }
+    // Hanging still, or drifting where the stick says.
+    if (push.hover) {
+      const ease = 1 - Math.exp(-dt / HOVER.settles), pace = Math.hypot(push.walk[0], push.walk[2]), share = pace > HOVER.drift ? HOVER.drift / pace : 1
+      v[0] += (push.walk[0] * share - v[0]) * ease; v[1] += (push.hover.rise * HOVER.lift - v[1]) * ease; v[2] += (push.walk[2] * share - v[2]) * ease
+      const step: Vec3 = [v[0] * dt, v[1] * dt, v[2] * dt], at = solids.slide(eyes, step, tall)
+      for (let i = 0; i < 3; i++) if (Math.abs(at[i]! - eyes[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-3) v[i] = 0
+      const under = solids.under(at[0], at[2], at[1] - tall)
+      if (v[1] <= 0.05 && at[1] - tall <= under + 0.03) { this.landed = 0.01; this.grounded = true; v[1] = 0; at[1] = under + tall }
+      return at
     }
     // In the air: weight, what pushes, and a little say in where it goes.
     for (let i = 0; i < 3; i++) v[i]! += push.force[i]! * dt
