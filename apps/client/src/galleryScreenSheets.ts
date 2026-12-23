@@ -9,12 +9,15 @@
 import { Constants, Matrix, Mesh, MeshBuilder, Quaternion, RawTexture2DArray, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
 import type { Engine, Observer, Scene, ThinEngine, TransformNode, WebGLHardwareTexture } from '@babylonjs/core'
 import type { SurfacePose } from '../../../packages/gallery-core/screens.ts'
+import { frameJob } from './galleryPerformance'
 
 /** Layers kept free in each sheet for pictures that are fading in; a sheet of one screen needs only one. */
 const SPARE = 3
 const FADE_MS = 400
 /** Painting stops for this frame once it has taken this long; the rest follow in the next ones. */
 const PAINT_MS = 3
+/** So many pictures waiting let one more be hung in a headset's frame. */
+const BATCH = 24
 /** Smaller copies made of each picture, so that far screens do not shimmer. */
 const LEVELS = 5
 
@@ -159,8 +162,13 @@ export class ScreenSheets {
   /** Pictures still to be painted. */
   get waiting() { return this.#queue.size }
 
-  update(deltaMs: number) {
+  /**
+   * In a headset (`steady`) a frame hangs one new picture, or a few while a whole new wall is waiting: a browser hands the
+   * painting on, so the clock here cannot see what several cost.
+   */
+  update(deltaMs: number, steady = false) {
     const started = performance.now()
+    let most = steady ? 1 + Math.floor(this.#queue.size / BATCH) : Infinity
     for (const [id, { paint, fade }] of this.#queue) {
       const slot = this.#slots.get(id)!, spare = fade && slot.shown
       // Fading already, or nowhere to paint the next one yet: its turn comes.
@@ -168,8 +176,9 @@ export class ScreenSheets {
       this.#queue.delete(id)
       const layer = spare ? slot.sheet.free.shift()! : slot.layer
       this.#upload(slot.sheet, layer, paint)
+      frameJob('pictures')
       if (spare) { slot.next = layer; slot.mix = 0; slot.sheet.faded = true }
-      if (performance.now() - started > PAINT_MS) break
+      if (--most <= 0 || performance.now() - started > PAINT_MS) break
     }
     for (const sheet of this.#sheets) {
       for (const slot of sheet.slots) if (slot.next !== slot.layer) {

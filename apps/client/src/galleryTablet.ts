@@ -40,7 +40,7 @@ export type GalleryTabletRoom = {
   /** The speed test: one press on Home starts it, and Home shows how it goes and what came of it. */
   readonly speed: {
     readonly running: boolean
-    readonly view: { state: 'idle' | 'preparing' | 'running'; step: SpeedStep | null; at: number; of: number; fps: number; target: number; result: SpeedResult | null }
+    readonly view: { state: 'idle' | 'preparing' | 'running'; step: SpeedStep | null; at: number; of: number; before: number | null; target: number; result: SpeedResult | null }
     start(): Promise<void>; stop(): void; close(): void
   }
   useSettings(performance: PerformanceSettings): void
@@ -365,16 +365,16 @@ export class GalleryTablet {
   }
 
   #speedTest = ({ button, text }: Draw) => {
-    const { speed } = this.#room, { state, step, at, of, fps, target, result } = speed.view
+    const { speed } = this.#room, { state, step, at, of, before, target, result } = speed.view
     text('Speed test', 32, 44, TITLE_END - 32, 28, { bold: true })
     if (!result) {
       text('Stand or sit where you are. The gallery changes round you.', 32, 68, TITLE_END - 32, 18, { tone: 'quiet' })
-      if (state === 'preparing' || !step) text('Making test pictures and videos: a few seconds…', 32, y(0) + 60, 704, 28)
+      if (state === 'preparing' || !step) text('Making test pictures and videos: about ten seconds…', 32, y(0) + 60, 704, 28)
       else {
         text(step.label, 32, y(0) + 60, 704, 34, { bold: true })
-        text(at + ' of ' + of + (fps ? ' · ' + fps + ' of ' + target + ' frames a second' : ''), 32, y(0) + 106, 704, 26, { tone: 'quiet' })
+        text(at + ' of ' + of + (before === null ? '' : ' · the last one made ' + Math.round(before) + ' of ' + target + ' frames a second'), 32, y(0) + 106, 704, 26, { tone: 'quiet' })
       }
-      text('About two and a half minutes. It passes over anything far too slow,', 32, y(2) + 20, 704, 22, { tone: 'quiet' })
+      text('About three minutes. It passes over anything far too slow,', 32, y(2) + 20, 704, 22, { tone: 'quiet' })
       text('and your own wall comes back at the end.', 32, y(2) + 50, 704, 22, { tone: 'quiet' })
       button('speed-stop', 'Stop', full(y(5)), { active: true, size: 30 })
       return

@@ -17,7 +17,7 @@ import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
 import { BODY, WAY_IN } from '../../../packages/gallery-core/museum.ts'
 import type { Spot } from '../../../packages/gallery-core/museum.ts'
 import { museumSizes } from '../../../packages/gallery-core/museumHang.ts'
-import { planDecoders } from '../../../packages/gallery-core/budget.ts'
+import { planDecoders, videosDue } from '../../../packages/gallery-core/budget.ts'
 import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
 import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
 import type { ScreenShow } from '../../../packages/gallery-core/programs.ts'
@@ -26,7 +26,7 @@ import { GalleryDenied } from './galleryMedia'
 import type { GalleryMedia, GallerySource, VideoSlot } from './galleryMedia'
 import { ScreenSheets } from './galleryScreenSheets'
 import type { Paint } from './galleryScreenSheets'
-import { FrameMeter } from './galleryPerformance'
+import { FrameMeter, frameJob } from './galleryPerformance'
 import { GallerySpeedTest } from './gallerySpeedTest'
 import type { SpeedHost } from './gallerySpeedTest'
 import { SmoothKeeper, displayRate, frameTimes } from '../../../packages/gallery-core/speedTest.ts'
@@ -72,7 +72,9 @@ type View = {
 }
 type Decoder = {
   key: string; slot: VideoSlot; texture: DynamicTexture; material: StandardMaterial; width: number; height: number; tier: GalleryTier
-  item: string; serial: number; opening: boolean; drawnAt: number; ready: boolean
+  item: string; serial: number; opening: boolean; ready: boolean
+  /** When its picture was last copied, the place in the video that was, and how many times a second it may be. */
+  drawnAt: number; drawnTime: number; rate: number
   failures: number; retryAt: number
 }
 export type GalleryDiagnostics = {
@@ -310,6 +312,8 @@ export class GalleryRoom {
   /** The visitor's own wall, also while the speed test shows others. */
   get config(): GalleryConfig { return this.#test?.before ?? this.#config }
   get inside() { return this.#inside }
+  /** Seen from inside a headset, not on the page. */
+  get immersive() { return this.#immersive }
   get runner() { return this.#runner }
   get diagnostics() { return this.#diagnostics }
   get saved() { return { list: this.#saved.map(g => ({ id: g.id, name: g.name })), index: this.#savedIndex, state: this.#savedState, hidden: this.#savedHidden } }
@@ -468,8 +472,9 @@ export class GalleryRoom {
     return (this.#sheets.bytes + videos + signs + this.#environment.bytes) / 1048576
   }
   /** After every frame the page drew: when its work began. */
-  rendered(started: number) {
-    const interval = this.meter.end(started)
+  /** After every frame: when its work began, and the moment a headset means it for. */
+  rendered(started: number, stamp?: number) {
+    const interval = this.meter.end(started, stamp)
     if (this.#inside) this.speed.frame(interval)
   }
   /** Every second: ease off while the frame rate is behind, and come back. */
@@ -826,9 +831,9 @@ export class GalleryRoom {
     if (t - this.#tickedAt >= 250) { this.#tickedAt = t; this.#runner.tick(t); this.#refreshPools(t) }
     // What each screen should show changes a few times a second at most; the fades themselves run every frame.
     if (clock - this.#viewsAt >= 100) { this.#viewsAt = clock; for (const view of this.#views.values()) this.#updateView(view) }
-    this.#sheets.update(deltaMs)
+    this.#sheets.update(deltaMs, immersive)
     if (clock - this.#plannedAt > 500) { this.#plannedAt = clock; this.#planVideos(camera) }
-    for (const decoder of this.#decoders.values()) this.#drawDecoder(decoder)
+    this.#drawVideos()
     this.#keepSmooth(clock)
     if (this.#board.isEnabled() && clock - this.#boardAt >= 150) { this.#boardAt = clock; this.#drawBoard() }
     this.#canvas.dataset.galleryMovement = this.movement
@@ -988,7 +993,7 @@ export class GalleryRoom {
         material.diffuseColor = Color3.Black(); material.specularColor = Color3.Black(); material.emissiveColor = Color3.Black()
         material.emissiveTexture = texture
         decoder = { key, slot, texture, material, width, height, tier,
-          item: '', serial: -1, opening: false, drawnAt: 0, ready: false, failures: 0, retryAt: 0 }
+          item: '', serial: -1, opening: false, ready: false, drawnAt: 0, drawnTime: -1, rate: VIDEO_FPS[tier], failures: 0, retryAt: 0 }
         const d = decoder
         slot.video.addEventListener('ended', () => { if (this.#decoders.get(key) === d) { this.#runner.videoEnded(key, now()); this.#plannedAt = -Infinity } })
         slot.video.addEventListener('error', () => { if (this.#decoders.get(key) === d && d.item) this.#videoFailed(d) })
@@ -1035,12 +1040,22 @@ export class GalleryRoom {
     if (paused && d.ready && !video.paused) video.pause()
     else if (!paused && video.paused && !video.ended && video.readyState >= 2) void video.play().catch(() => {})
   }
+  /** The videos whose next frame is due, spread over the display's frames. One that is paused, or has nothing new, keeps the frame it has. */
+  #drawVideos() {
+    if (!this.#decoders.size) return
+    const playing: Decoder[] = []
+    for (const d of this.#decoders.values()) {
+      const video = d.slot.video
+      if (d.opening || video.readyState < 2 || video.videoWidth <= 0 || (d.ready && video.currentTime === d.drawnTime)) continue
+      d.rate = this.#keeper.videoRate(Math.min(this.#config.performance.videoRate, VIDEO_FPS[d.tier]))
+      playing.push(d)
+    }
+    for (const d of videosDue(playing, performance.now(), 1000 / this.#target())) this.#drawDecoder(d)
+  }
   #drawDecoder(d: Decoder) {
     const video = d.slot.video
-    if (d.opening || video.readyState < 2 || video.videoWidth <= 0) return
-    const t = performance.now()
-    if (t - d.drawnAt < 1000 / this.#keeper.videoRate(Math.min(this.#config.performance.videoRate, VIDEO_FPS[d.tier]))) return
-    d.drawnAt = t
+    d.drawnAt = performance.now(); d.drawnTime = video.currentTime
+    frameJob('videos')
     const ctx = d.texture.getContext() as unknown as CanvasRenderingContext2D
     const r = containRect(video.videoWidth, video.videoHeight, d.width, d.height)
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, d.width, d.height)
@@ -1332,7 +1347,7 @@ export class GalleryRoom {
     ctx.fillText(status, 24, 530, BOARD.width - 48)
     ctx.fillText(this.inMuseum ? 'Doors open as you walk up · pick a floating light to stand there, or any screen to change it' : this.dreaming ? 'Pick any screen to change what it plays, or a floating light to stand there' : 'Pick any screen to change what it plays · more on the tablet', 24, 570, BOARD.width - 48)
     ctx.fillText(this.#immersive ? 'Click the left thumbstick to hide this board or bring it back' : 'Hide tablet, above the picture, hides this board too', 24, 610, BOARD.width - 48)
-    this.#boardTexture.update()
+    this.#boardTexture.update(); frameJob('board')
     this.#canvas.dataset.galleryBoard = 'drawn'
   }
   activate(action: BoardAction) {

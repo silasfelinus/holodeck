@@ -1790,7 +1790,7 @@ export async function start(onFirstFrame: () => void) {
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
-    galleryRoom.rendered(frameStarted)
+    galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined)
     if (current) {
       const tracked = xrPose?.()
       const pose: PlayerPose = tracked ?? {
@@ -1895,6 +1895,7 @@ export async function start(onFirstFrame: () => void) {
     let floorPending: number | undefined
     // A headset only tells it inside a frame, and a press on the page comes between two: then the last one told stands.
     let tall = 0
+    xr.baseExperience.sessionManager.onXRFrameObservable.add(() => galleryRoom.meter.open(), -1, true)
     xr.baseExperience.sessionManager.onXRFrameObservable.add(() => { tall = xr.baseExperience.camera.realWorldHeight })
     eyeHeight = () => immersive && tall > 0 ? tall : 1.6
     const gloves = attachControllerHands(scene, xr, canvas)

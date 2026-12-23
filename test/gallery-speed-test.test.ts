@@ -4,13 +4,14 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  PIECE_TRIANGLES, SPEED_LIBRARY, SPEED_SIZES, SPEED_STEPS, SmoothKeeper, displayRate, frameTimes, nextSpeedStep, parseSpeedResult, speedConfig, speedReport, speedSummary, speedVerdict, suggestedSettings,
+  FRAME_JOBS, PIECE_TRIANGLES, SPEED_LIBRARY, SPEED_SIZES, SPEED_STEPS, SmoothKeeper, displayRate, frameTimes, lateAfter, lateFrames, nextSpeedStep, parseSpeedResult, speedConfig, speedReport, speedSummary, speedVerdict, suggestedSettings,
 } from '../packages/gallery-core/speedTest.ts'
 import type { SpeedMeasure, SpeedResult, SpeedVerdict } from '../packages/gallery-core/speedTest.ts'
 import { MAX_SPEED_RESULTS, SpeedResultStore } from '../packages/gallery-core/speedStore.ts'
 import { defaultGalleryConfig, galleryScreens, parseGalleryConfig, profileSettings } from '../packages/gallery-core/screens.ts'
 import { GalleryProgramRunner } from '../packages/gallery-core/programs.ts'
 import { wallOfWonders } from '../packages/gallery-core/wall.ts'
+import { videosDue } from '../packages/gallery-core/budget.ts'
 import { floatingDreamscape } from '../packages/gallery-core/dreamscape.ts'
 
 const quest = profileSettings('quest2')
@@ -39,6 +40,9 @@ test('the five sizes are the owner\'s, and every step is a wall the gallery can 
     assert.equal(shows.filter(k => k === 'image').length, screens.length - step.videos, step.id)
     assert.ok(config.groups.every(g => g.audio.muted))
   }
+  // The default wall taken apart: nothing changing, then only pictures, then more videos than usual.
+  const quiet = speedConfig(SPEED_STEPS.find(s => s.id === 'still-36')!, quest).groups.at(-1)!.program
+  assert.ok(quiet.kind === 'slideshow' && quiet.minSeconds > 60, 'no picture changes while it is measured')
   // Every environment and all three layouts are met, and the wall with all its furniture and lights, whatever the device usually shows.
   assert.equal(new Set(SPEED_STEPS.map(s => s.environment)).size, 7)
   assert.equal(speedConfig(SPEED_STEPS.find(s => s.id === 'place-studio')!, quest).performance.furnishing, 'full')
@@ -57,6 +61,38 @@ test('keeping up is judged against the display, and one slow frame in a hundred 
   assert.equal(displayRate(72, at(10)), 72, 'the headset says')
   assert.equal(displayRate(undefined, at(118)), 120)
   assert.equal(displayRate(undefined, at(12)), 60, 'a page that cannot idle at 60 is not let off')
+})
+
+test('a frame woken late and made up for is not a missed one', () => {
+  const beat = 1000 / 72
+  // The display kept its beat: the page was only woken 9 ms late for one frame and on time for the next.
+  assert.deepEqual(lateFrames([beat, beat + 9, beat - 9, beat, beat - 8, beat + 8, beat], 72), Array(7).fill(false))
+  assert.deepEqual(lateFrames([beat, 2 * beat, beat], 72), [false, true, false])
+  assert.deepEqual(lateFrames([beat, 2 * beat + 3, beat - 3, 2 * beat], 72), [false, true, false, true], 'a real one stays one, wavering or not')
+  assert.equal(frameTimes([...Array.from({ length: 200 }, (_, i) => i % 2 ? beat + 8 : beat - 8)], 72).late, 0)
+})
+
+test('late frames are laid at the door of what the page had just done', () => {
+  const beat = 1000 / 72, bit = (job: typeof FRAME_JOBS[number]) => 1 << FRAME_JOBS.indexOf(job)
+  const after = lateAfter([beat, 2 * beat, beat, 2 * beat, beat], [0, bit('tablet'), bit('videos'), bit('videos') | bit('pictures'), 0], 72)
+  assert.deepEqual(after, { nothing: [2, 0], tablet: [1, 1], videos: [2, 1], pictures: [1, 1] })
+  const ok = result([measure('screens-16', 'uneven', { after })])
+  assert.deepEqual(parseSpeedResult(JSON.parse(JSON.stringify(ok))), ok)
+  assert.match(speedReport(ok), /uneven .*nothing 0\/2.*tablet 1\/1/)
+  for (const wrong of [{ other: [1, 1] }, { tablet: [1, 2] }, { tablet: [1] }, { tablet: 1 }, null, 'x', [1]]) assert.throws(() => parseSpeedResult({ ...ok, steps: [{ ...ok.steps[0], after: wrong }] }), JSON.stringify(wrong))
+})
+
+test('videos that start together are spread over the display\'s frames', () => {
+  const beat = 1000 / 72, run = (count: number, rate: number, frames = 720) => {
+    const players = Array.from({ length: count }, () => ({ drawnAt: 0, rate, copies: 0 })), most: number[] = []
+    for (let i = 1; i <= frames; i++) { const now = 1e4 + i * beat, due = videosDue(players, now, beat); for (const p of due) { p.drawnAt = now; p.copies++ } most.push(due.length) }
+    return { most: Math.max(...most.slice(10)), rates: players.map(p => p.copies / (frames * beat / 1000)) }
+  }
+  assert.equal(run(8, 24).most, 3, 'not all eight in one frame and none in the next two')
+  assert.equal(run(4, 24).most, 2)
+  assert.equal(run(1, 24).most, 1)
+  for (const [count, rate] of [[1, 24], [4, 24], [8, 24], [4, 30], [6, 30]] as const) assert.ok(run(count, rate).rates.every(r => r > rate * 0.93 && r < rate * 1.25), count + ' at ' + rate + ': ' + run(count, rate).rates)
+  assert.deepEqual(videosDue([], 0, beat), [])
 })
 
 test('a size that had to be stopped ends the bigger ones, and the rest still runs', () => {
