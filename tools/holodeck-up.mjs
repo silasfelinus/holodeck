@@ -111,7 +111,8 @@ export function ecosystem({ node, name, ip, port, clientPort, rooms, media, key,
         // Unreal vault list on the tablet (admin-only): the converter's workspace.
         ...(vault ? { HOLODECK_VAULT_WORKSPACE: vault } : {}) } },
     { name: 'holodeck-client', script: join('node_modules', 'vite', 'bin', 'vite.js'), args: ['preview', '--host', ip, '--port', String(clientPort), '--strictPort', '--outDir', clientBuild],
-      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media') } },
+      cwd: join(repo, 'apps', 'client'), interpreter: node, windowsHide: true,
+      min_uptime: '10s', max_restarts: 5, restart_delay: 3000, env: { ...tls, ...clientEnv(name, port, publicHosts), HOLODECK_GUEST_MEDIA_DIR: join(media, 'guest-media') } },
     // Vault converter: drains the tablet's Import requests. Arguments go in a list,
     // so no shell or pm2 command line ever parses them.
     ...(vault && converter ? [{ name: 'holodeck-import', script: join(repo, 'tools', 'unreal-vault.mjs'), cwd: repo, interpreter: node, windowsHide: true,
@@ -158,6 +159,67 @@ export function findFfmpeg(given, lookup = () => run(process.platform === 'win32
   const first = found.ok ? found.out.split(/\r?\n/).map(line => line.trim()).find(line => isAbsolute(line)) : undefined
   if (!first) throw new Error('The virtual desktop needs FFmpeg and none is on PATH. Install it (for example  winget install Gyan.FFmpeg ) or pass  --ffmpeg C:\\path\\to\\ffmpeg.exe')
   return first
+}
+
+const HOLODECK_APPS = ['holodeck-room', 'holodeck-client']
+
+/** netstat is built into Windows and works when Get-NetTCPConnection is denied over SSH. */
+export function windowsPortOwners(out, ip, port) {
+  const local = new Set([ip + ':' + port, '0.0.0.0:' + port, '[::]:' + port])
+  return [...new Set(out.split(/\r?\n/).flatMap(line => {
+    const [proto, endpoint, , state, pid] = line.trim().split(/\s+/)
+    return proto === 'TCP' && local.has(endpoint) && state === 'LISTENING' &&
+      /^\d+$/.test(pid) && Number(pid) > 0 ? [Number(pid)] : []
+  }))]
+}
+
+function windowsPm2Snapshot({ pm2, netstat, ip, ports }) {
+  const registry = pm2(['jlist'])
+  const sockets = netstat()
+  let rows
+  try { rows = JSON.parse(registry.out) } catch {}
+  // PM2 listings contain app environments. Never expose the raw JSON or netstat.
+  if (!registry.ok || !Array.isArray(rows) || !sockets.ok)
+    throw new Error('Could not verify Windows PM2 registrations and port ownership')
+  return HOLODECK_APPS.map((name, index) => {
+    const apps = rows.filter(row => row.name === name)
+    if (apps.length > 1) throw new Error('More than one PM2 registration exists for ' + name + '; nothing was stopped')
+    const app = apps[0]
+    const port = ports[index]
+    return { name, port, app, pids: windowsPortOwners(sockets.out, ip, port) }
+  })
+}
+
+/** On Windows a late exit callback can race a restart of the same PM2 app ID. */
+export async function startWindowsPm2(options) {
+  const { pm2, file, prepare, converter, pause = () => new Promise(done => setTimeout(done, 400)) } = options
+  const before = windowsPm2Snapshot(options)
+  for (const { app, pids, port, name } of before) {
+    if (pids.some(pid => app?.pid !== pid || app.pm2_env?.status !== 'online'))
+      throw new Error(name + ' port ' + port + ' is held outside its online PM2 registration (PID ' +
+        pids.join(', ') + '); nothing was stopped. Reconcile the Holodeck listener before retrying.')
+  }
+  await prepare()
+  const names = before.filter(row => row.app).map(row => row.name)
+  if (names.length && !pm2(['delete', ...names]).ok)
+    throw new Error('PM2 could not remove the previous Holodeck registrations; no new process was started')
+  for (let retry = 0; ; retry++) {
+    if (windowsPm2Snapshot(options).every(row => !row.app && row.pids.length === 0)) break
+    if (retry === 15) throw new Error('Holodeck registrations or ports did not clear; no new process was started')
+    await pause()
+  }
+  if (!pm2(['start', file, '--only', HOLODECK_APPS.join(','), '--update-env']).ok)
+    throw new Error('PM2 could not start the new Holodeck room and client')
+  if (converter && !pm2(['startOrRestart', file, '--only', 'holodeck-import', '--update-env']).ok)
+    throw new Error('Holodeck room and client were started, but PM2 could not start the converter')
+}
+
+export function verifyWindowsPm2(options) {
+  for (const { app, pids, port, name } of windowsPm2Snapshot(options)) {
+    if (app?.pm2_env?.status !== 'online' || pids.length !== 1 || pids[0] !== app.pid)
+      throw new Error(name + ' is not managed by its online PM2 registration on port ' + port +
+        '; refusing to save or report startup success')
+  }
 }
 
 function tailscale(args) {
@@ -286,10 +348,20 @@ async function up(options) {
     throw new Error('Client build failed; the running client was not restarted:\n' + built.out.trim().split('\n').slice(-12).join('\n'))
   const expectedRelease = validateRelease(JSON.parse(await readFile(join(clientBuild, 'holodeck-release.json'), 'utf8')))
   const file = join(options.media, 'holodeck.config.cjs')
-  await writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
+  const prepare = () => writeFile(file, ecosystem({ node: process.execPath, name, ip, port: options.port, clientPort: options['client-port'],
     rooms: options.rooms, media: options.media, key, cert, publicHosts: hosts, desktopFfmpeg, steam: steamOn, steamDir, vault, converter, clientBuild }))
-  const started = run('pm2', ['startOrRestart', file, '--update-env'])
-  if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
+  const windowsPm2 = process.platform === 'win32' ? {
+    pm2: args => run('pm2', args, { maxBuffer: 8 * 1024 * 1024 }),
+    netstat: () => run('netstat', ['-ano', '-p', 'tcp'], { maxBuffer: 8 * 1024 * 1024 }),
+    ip, ports: [options.port, options['client-port']], file, prepare, converter,
+  } : null
+  if (windowsPm2) {
+    await startWindowsPm2(windowsPm2)
+  } else {
+    await prepare()
+    const started = run('pm2', ['startOrRestart', file, '--update-env'])
+    if (!started.ok) throw new Error('pm2 could not start Holodeck:\n' + started.out.trim().split('\n').slice(-8).join('\n'))
+  }
 
   const room = 'https://' + name + ':' + options.port, client = 'https://' + name + ':' + options['client-port']
   let healthy = false
@@ -316,8 +388,10 @@ async function up(options) {
     process.exitCode = 1
     return
   }
+  if (windowsPm2) verifyWindowsPm2(windowsPm2)
   const saved = run('pm2', ['save'])
   if (!saved.ok) { console.error('Holodeck is healthy, but PM2 save failed'); process.exitCode = 1; return }
+  if (windowsPm2) verifyWindowsPm2(windowsPm2)
   console.log('Client:       ' + client + '  (verified; ' + verified.note + ')')
   for (const host of hosts) console.log('Also:         https://' + host + '  (through your reverse proxy; see traefikRoute below)')
   if (hosts.length) console.log(traefikRoute(name, ip, options['client-port']))
