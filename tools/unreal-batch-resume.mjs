@@ -59,7 +59,7 @@ export function cacheIdentity(source, editor, batch) {
   // Exact executable + exporter helper bytes; not a digest of the entire
   // Unreal installation or its driver/runtime dependencies.
   const scripts = ['unreal-export-batch.mjs', 'unreal-export-batch.py',
-    'unreal-export-pilot.py', 'unreal-glb-repair.py', 'unreal-inventory.mjs', 'unreal-inventory.py',
+    'unreal-export-pilot.py', 'unreal-glb-repair.py', 'unreal-character-export.py', 'glb-merge-clips.py', 'unreal-inventory.mjs', 'unreal-inventory.py',
     'unreal-batch-resume.mjs', 'inspect-glb.mjs', 'fab-pack-policy.mjs',
     'unreal-export-plan.mjs'].map(name => ({
       name, ...fileDigest(fileURLToPath(new URL('./' + name, import.meta.url))),

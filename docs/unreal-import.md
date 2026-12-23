@@ -431,6 +431,32 @@ still stops and is retried. Unreal sometimes writes a material's index of
 refraction as `inf`; that value is replaced with the glTF default (1.5) and
 recorded as a warning on the model, so its shine may differ from Unreal.
 
+### Animals and characters
+
+A pack's animated bodies (skeletal meshes) are converted after its unmoving
+models. Each becomes one GLB with its skeleton and up to 32 animation clips
+that share that skeleton, everyday ones (idle, walk, run) first. Bones are
+matched by name; a clip that does not fit, or that only works on top of
+another, is left out and named in the model's delivery warnings. The report
+shows `animals` (found), `animals in` (delivered) and `clips`. A pack without
+unmoving models says "animated only" until its animals are in. To convert just
+one pack, put `pack NAME` before the inventory argument, for example
+`node tools/unreal-vault.mjs pack unicorn latest ...`. Cloth and fur
+simulation do not transfer.
+
+### Models that use Unreal's built-in textures
+
+Owner decision 2026-12-23: small textures and materials that ship inside
+Unreal (`/Engine/EngineMaterials`, `EngineResources` and similar) may be used
+in the private library. Section 2 of Epic's Unreal Engine EULA licenses private
+use of installed engine content; section 3 limits sharing content that ships
+with the engine. That reading is from a 2023 copy, because the current page
+refuses automated reading. Each such model carries
+`publicRelease: "needs-licence-check"` in its delivery receipt and must be
+checked against the current terms before any public release. Packs finished
+earlier get one extra visit for the models that were held for this reason.
+Engine meshes, plugins and files missing from a pack stay held.
+
 
 ## Pack ledger from one owner attestation (t-088)
 
