@@ -62,6 +62,8 @@ class Shelf {
   // What is playing: how often Plex had counted it as watched when it began.
   playing = new Map<string, { views: number; done: boolean }>()
   order = new Map<string, Promise<void>>()
+  // Changes made to the Watchlist from here.
+  changes = 0
   thumbs = new Map<string, string>()
   pictures = new Map<string, { data: Buffer; mime: string }>()
   constructor(client: PlexClient) { this.client = client }
@@ -142,7 +144,15 @@ export class PlexSync {
     if (seen.duration) title.duration = seen.duration
     return title
   }
-  #wishes(shelf: Shelf) { return this.#share(shelf, shelf.wishes, FRESH_MS, () => shelf.client.watchlist(), false) }
+  #wishes(shelf: Shelf) {
+    return this.#share(shelf, shelf.wishes, FRESH_MS, async () => {
+      // A list asked for before a change made here is the old one: ask again.
+      for (let tries = 0; ; tries++) {
+        const changes = shelf.changes, list = await shelf.client.watchlist()
+        if (changes === shelf.changes || tries >= 3) return list
+      }
+    }, false)
+  }
 
   async #open(bearer: string) {
     const { actorId, shelves } = await this.#catalog.videoShelves(bearer)
@@ -325,6 +335,7 @@ export class PlexSync {
       const held = shelf.wishes.value ?? wishes
       const added: PlexWish[] = listed && found ? ['show' in found ? { watchId, type: 'show', title: found.show.title, year: found.show.year, thumb: found.show.thumb }
         : { watchId, type: 'movie', title: found.title.title, year: found.title.year, thumb: found.title.thumb }] : []
+      shelf.changes++
       shelf.wishes.value = [...added, ...held.filter(row => row.watchId !== watchId)]
     }
     return { watchId, listed }
