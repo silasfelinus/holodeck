@@ -41,7 +41,7 @@ test('the default fleet is the owner\'s 36 screens, 16 of them offered video fir
 test('configurations are strict: no paths, unknown fields, out-of-range timing or oversize fleets', () => {
   const ok = defaultGalleryConfig()
   const bad: unknown[] = [
-    { ...ok, extra: 1 }, { ...ok, version: 6 }, { ...ok, version: 4 }, { ...ok, layout: 'museum' },
+    { ...ok, extra: 1 }, { ...ok, version: 7 }, { ...ok, version: 5 }, { ...ok, version: 4 }, { ...ok, frames: 'ornate' }, { ...ok, layout: 'museum' },
     { ...ok, floors: { 'wall-of-wonders': null } }, { ...ok, floors: { ...ok.floors, 'floating-dreamscape': 'off' } },
     { ...ok, tiers: { ...ok.tiers, midsize: { count: 9, aspect: '16:9' } } },
     { ...ok, tiers: { ...ok.tiers, auxiliary: { count: 160, aspect: '16:9' }, small: { count: 64, aspect: '16:9' } } },
@@ -57,7 +57,7 @@ test('configurations are strict: no paths, unknown fields, out-of-range timing o
     { ...ok, groups: [{ ...ok.groups[0], audio: { muted: false, volume: 2 } }] },
     { ...ok, overrides: [{ screen: 'small-1', scale: 3, offset: [0, 0, 0], aspect: null }] },
     { ...ok, performance: { profile: 'desktop', maxVideos: 6 } }, { ...ok, performance: { ...ok.performance, maxVideos: 9 } }, { ...ok, performance: { ...ok.performance, videoRate: 60 } },
-    { ...ok, performance: { ...ok.performance, pictures: 'huge' } }, { ...ok, performance: { ...ok.performance, edges: 0.5 } },
+    { ...ok, performance: { ...ok.performance, pictures: 'huge' } }, { ...ok, performance: { ...ok.performance, edges: 0.5 } }, { ...ok, performance: { ...ok.performance, furnishing: 'some' } },
   ]
   for (const value of bad) assert.throws(() => parseGalleryConfig(value), JSON.stringify(value).slice(0, 80))
   // Slideshow timing spans 3 seconds to 10 minutes.

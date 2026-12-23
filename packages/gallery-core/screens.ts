@@ -49,6 +49,15 @@ export const ENVIRONMENT_LABELS: Record<GalleryEnvironment, string> = {
 export const ARRANGEMENTS = ['sphere', 'ring', 'spiral', 'cluster'] as const
 export type Arrangement = typeof ARRANGEMENTS[number]
 export const ARRANGEMENT_LABELS: Record<Arrangement, string> = { sphere: 'Sphere', ring: 'Rings', spiral: 'Spiral', cluster: 'Floating clusters' }
+/** Frames round the screens (frames.ts): one style for all of them, or the one that suits each place. */
+export const FRAME_STYLES = ['slim', 'mount', 'gilded', 'timber', 'shadow-box', 'glow', 'studio', 'beaded'] as const
+export type FrameStyle = typeof FRAME_STYLES[number]
+export const FRAME_CHOICES = ['matched', ...FRAME_STYLES] as const
+export type FrameChoice = typeof FRAME_CHOICES[number]
+export const FRAME_LABELS: Record<FrameChoice, string> = {
+  matched: 'To suit the place', slim: 'Slim and dark', mount: 'White mount, thin black frame', gilded: 'Gilded', timber: 'Timber', 'shadow-box': 'Deep box with a lit edge',
+  glow: 'Line of light', studio: 'Studio brackets', beaded: 'Beads',
+}
 /** How finely the screens' pictures are drawn: a share of each tier's full width in pixels. */
 export const PICTURE_DETAIL = { full: 1, medium: 0.75, light: 0.5 } as const
 export type PictureDetail = keyof typeof PICTURE_DETAIL
@@ -60,6 +69,13 @@ export type EdgeDetail = keyof typeof EDGE_DETAIL
 /** How often a headset is asked to draw while its wearer is in the gallery; 'headset' leaves its own rate (90 on a Quest 2). */
 export const HEADSET_PACE = { steady: 72, headset: null } as const
 export type HeadsetPace = keyof typeof HEADSET_PACE
+/**
+ * How much furniture, light and decoration stands round the screens. full adds what costs the graphics chip most: the
+ * floor that mirrors the wall and the soft pools of light. none leaves the screens and their frames.
+ */
+export const FURNISHINGS = ['full', 'light', 'none'] as const
+export type Furnishing = typeof FURNISHINGS[number]
+export const FURNISHING_LABELS: Record<Furnishing, string> = { full: 'All, with reflections and glow', light: 'All, without reflections and glow', none: 'None' }
 /** What a device can carry (Phase 5). Starting points: the speed test says what this one really holds. */
 export type PerformanceSettings = {
   profile: PerformanceProfile
@@ -70,10 +86,11 @@ export type PerformanceSettings = {
   /** Ease off by itself (fewer and slower videos, still scenery) while the frame rate is behind, and come back afterwards. */
   smooth: boolean
   pace: HeadsetPace
+  furnishing: Furnishing
 }
 export const PERFORMANCE_PROFILES = {
-  quest2: { maxVideos: 4, label: 'Quest 2', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'steady' },
-  desktop: { maxVideos: 6, label: 'Desktop', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'headset' },
+  quest2: { maxVideos: 4, label: 'Quest 2', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'steady', furnishing: 'light' },
+  desktop: { maxVideos: 6, label: 'Desktop', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'headset', furnishing: 'full' },
 } as const satisfies Record<string, Omit<PerformanceSettings, 'profile'> & { label: string }>
 export function profileSettings(profile: PerformanceProfile): PerformanceSettings {
   const { label: _label, ...settings } = PERFORMANCE_PROFILES[profile]
@@ -110,8 +127,8 @@ export type DreamscapeSettings = { arrangement: Arrangement; distance: number; s
 export type MuseumSettings = { storeys: number; rooms: number; scale: number; plan: number }
 export type ScreenOverride = { screen: string; scale: number; offset: [number, number, number]; aspect: Aspect | null }
 export type GalleryConfig = {
-  /** 2 added the Floating Dreamscape and effects, 3 the floors, 4 the Infinite Museum, 5 the performance settings; older configurations are upgraded as they are read. */
-  version: 5
+  /** 2 added the Floating Dreamscape and effects, 3 the floors, 4 the Infinite Museum, 5 the performance settings, 6 the frames; older configurations are upgraded as they are read. */
+  version: 6
   layout: GalleryLayout
   environment: GalleryEnvironment
   tiers: Record<GalleryTier, { count: number; aspect: Aspect }>
@@ -122,6 +139,7 @@ export type GalleryConfig = {
   floors: Record<GalleryLayout, boolean | null>
   /** The environment's own moving things (jellyfish, birds, bubbles); never the visitor. */
   effects: boolean
+  frames: FrameChoice
   groups: GalleryGroup[]
   overrides: ScreenOverride[]
   audio: { focus: boolean }
@@ -244,6 +262,7 @@ function groups(value: unknown): GalleryGroup[] {
 const V1_KEYS = ['version', 'layout', 'environment', 'tiers', 'wall', 'groups', 'overrides', 'audio', 'performance']
 const V2_KEYS = [...V1_KEYS, 'dreamscape', 'effects']
 const V3_KEYS = [...V2_KEYS, 'floors']
+const V5_KEYS = [...V3_KEYS, 'museum']
 /** Until version 3 there were two layouts to keep a floor choice for. */
 const V3_FLOORS = ['wall-of-wonders', 'floating-dreamscape'] as const
 function upgradeFloors(row: Record<string, unknown>) { return { ...row, floors: { ...DEFAULT_FLOORS, ...exact(row.floors, V3_FLOORS, 'floors') } } }
@@ -252,22 +271,23 @@ function upgradePerformance(value: unknown): PerformanceSettings {
   const old = exact(value, ['profile', 'maxVideos'], 'performance')
   return { ...profileSettings(oneOf(old.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile')), maxVideos: integer(old.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') }
 }
-/** The first version 5 settings, and the speed tests that wrote them down, had no pace: the profile's. */
-function paced(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Object.hasOwn(value, 'pace')) return value
-  const profile = (value as { profile?: unknown }).profile
-  return { ...value, pace: PERFORMANCE_PROFILES[profile === 'quest2' ? 'quest2' : 'desktop'].pace }
+/** The first version 5 settings, and the speed tests that wrote them down, had no pace and later no furnishing: the profile's. */
+function completed(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value
+  const { pace, furnishing } = PERFORMANCE_PROFILES[(value as { profile?: unknown }).profile === 'quest2' ? 'quest2' : 'desktop']
+  return { ...(Object.hasOwn(value, 'pace') ? {} : { pace }), ...(Object.hasOwn(value, 'furnishing') ? {} : { furnishing }), ...value }
 }
 export function parseGalleryConfig(value: unknown): GalleryConfig {
-  // Walls saved before the Floating Dreamscape (version 1), before floors could be hidden (2), before the Infinite Museum (3) or before the performance settings (4) still open.
+  // Walls saved before the Floating Dreamscape (version 1), before floors could be hidden (2), before the Infinite Museum (3), before the performance settings (4) or before the frames (5) still open.
   const saved = (value as { version?: unknown } | null)?.version
-  const later = { version: 5, museum: { ...DEFAULT_MUSEUM } }
+  const later = { version: 6, museum: { ...DEFAULT_MUSEUM }, frames: 'matched' }
   const row: Record<string, unknown> = saved === 1 ? { ...exact(value, V1_KEYS, 'gallery config'), ...later, dreamscape: { ...DEFAULT_DREAMSCAPE }, effects: true, floors: { ...DEFAULT_FLOORS } }
     // Version 2 had no say over the floor, so each layout follows its default.
     : saved === 2 ? { ...exact(value, V2_KEYS, 'gallery config'), ...later, floors: { ...DEFAULT_FLOORS } }
     : saved === 3 ? upgradeFloors({ ...exact(value, V3_KEYS, 'gallery config'), ...later })
-    : exact(value, [...V3_KEYS, 'museum'], 'gallery config')
-  if (row.version !== 5 && row.version !== 4) throw Error('Unsupported gallery config version')
+    : saved === 4 || saved === 5 ? { ...exact(value, V5_KEYS, 'gallery config'), version: 6, frames: 'matched' }
+    : exact(value, [...V5_KEYS, 'frames'], 'gallery config')
+  if (row.version !== 6) throw Error('Unsupported gallery config version')
   if (typeof saved === 'number' && saved < 4 && row.layout === 'infinite-museum') throw Error('Invalid layout')
   const tierRow = exact(row.tiers, GALLERY_TIERS, 'tiers')
   const tiers = Object.fromEntries(GALLERY_TIERS.map(tier => {
@@ -312,15 +332,15 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     }
   })
   const audio = exact(row.audio, ['focus'], 'audio')
-  const perf = exact(saved === 5 ? paced(row.performance) : upgradePerformance(row.performance), ['profile', 'maxVideos', 'pictures', 'videoRate', 'edges', 'smooth', 'pace'], 'performance')
+  const perf = exact(typeof saved === 'number' && saved >= 5 ? completed(row.performance) : upgradePerformance(row.performance), ['profile', 'maxVideos', 'pictures', 'videoRate', 'edges', 'smooth', 'pace', 'furnishing'], 'performance')
   if (!(VIDEO_RATES as readonly unknown[]).includes(perf.videoRate)) throw Error('Invalid video rate')
   return {
-    version: 5, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
-    tiers, wall, dreamscape, museum, floors, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
+    version: 6, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
+    tiers, wall, dreamscape, museum, floors, effects: bool(row.effects, 'effects'), frames: oneOf(row.frames, FRAME_CHOICES, 'frames'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
     performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget'),
       pictures: oneOf(perf.pictures, Object.keys(PICTURE_DETAIL) as PictureDetail[], 'picture detail'), videoRate: perf.videoRate as PerformanceSettings['videoRate'],
       edges: oneOf(perf.edges, Object.keys(EDGE_DETAIL) as EdgeDetail[], 'edge detail'), smooth: bool(perf.smooth, 'smooth'),
-      pace: oneOf(perf.pace, Object.keys(HEADSET_PACE) as HeadsetPace[], 'headset pace') },
+      pace: oneOf(perf.pace, Object.keys(HEADSET_PACE) as HeadsetPace[], 'headset pace'), furnishing: oneOf(perf.furnishing, FURNISHINGS, 'furnishing') },
   }
 }
 
@@ -328,9 +348,9 @@ const quiet: GalleryAudio = { muted: true, volume: 0.8 }
 /** The owner's default fleet: 1 giant, 3 midsize, 12 small, 20 auxiliary, test patterns until folders are chosen. */
 export function defaultGalleryConfig(profile: PerformanceProfile = 'desktop'): GalleryConfig {
   return {
-    version: 5, layout: 'wall-of-wonders', environment: 'void',
+    version: 6, layout: 'wall-of-wonders', environment: 'void',
     tiers: Object.fromEntries(GALLERY_TIERS.map(t => [t, { count: TIER_SPEC[t].defaultCount, aspect: '16:9' }])) as GalleryConfig['tiers'],
-    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, museum: { ...DEFAULT_MUSEUM }, floors: { ...DEFAULT_FLOORS }, effects: true,
+    wall: { ...DEFAULT_WALL }, dreamscape: { ...DEFAULT_DREAMSCAPE }, museum: { ...DEFAULT_MUSEUM }, floors: { ...DEFAULT_FLOORS }, effects: true, frames: 'matched',
     groups: GALLERY_TIERS.map(tier => ({ id: tier, name: TIER_SPEC[tier].label + ' screens', members: ['tier:' + tier], program: { kind: 'pattern' }, audio: { ...quiet }, synchronized: false })),
     overrides: [], audio: { focus: true },
     performance: profileSettings(profile),

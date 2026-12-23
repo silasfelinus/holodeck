@@ -6,7 +6,7 @@
 // costs one decoder and one upload. Screens over the video budget keep a still and say why. Everything
 // shown comes through GalleryMedia's authorized catalog reads; nothing is
 // sent to the room or other visitors (private viewing only in Phase 1).
-import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
+import { Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
 import { EDGE_DETAIL, HEADSET_PACE, PICTURE_DETAIL, ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, PerformanceSettings, SurfacePose } from '../../../packages/gallery-core/screens.ts'
@@ -17,7 +17,6 @@ import type { Perch } from '../../../packages/gallery-core/dreamscape.ts'
 import { BODY, WAY_IN } from '../../../packages/gallery-core/museum.ts'
 import type { Spot } from '../../../packages/gallery-core/museum.ts'
 import { museumSizes } from '../../../packages/gallery-core/museumHang.ts'
-import { ENVIRONMENTS } from '../../../packages/gallery-core/environments.ts'
 import { planDecoders } from '../../../packages/gallery-core/budget.ts'
 import type { DecoderCandidate } from '../../../packages/gallery-core/budget.ts'
 import { GalleryProgramRunner } from '../../../packages/gallery-core/programs.ts'
@@ -35,6 +34,10 @@ import type { SpeedResult } from '../../../packages/gallery-core/speedTest.ts'
 import { BOARD, BOARD_BUTTONS, FLEET_PRESETS, boardActionAt, fleetPreset, nextSoundFocus } from './galleryBoardLayout'
 import type { BoardAction } from './galleryBoardLayout'
 import { GalleryEnvironmentView } from './galleryEnvironment'
+import { GalleryDressing } from './galleryDressing'
+import type { FrameSetting } from '../../../packages/gallery-core/frames.ts'
+import { dreamStage, wallReach, wallStage } from '../../../packages/gallery-core/stage.ts'
+import type { WallStage } from '../../../packages/gallery-core/stage.ts'
 import { MuseumView } from './galleryMuseum'
 import type { MuseumChange } from './galleryMuseum'
 import { GALLERY_ARRIVAL, GALLERY_SPACE, galleryPoint } from './spaceLayout'
@@ -61,6 +64,8 @@ type View = {
   width: number; height: number
   /** What the still shows now, and what is on its way. */
   drawn: string; wanted: string
+  /** When the floor's picture of its video was last renewed. */
+  mirroredAt: number
 }
 type Decoder = {
   key: string; slot: VideoSlot; texture: DynamicTexture; material: StandardMaterial; width: number; height: number; tier: GalleryTier
@@ -138,21 +143,21 @@ export class GalleryRoom {
   #lookedAt = 0
   #watchedVideo = { at: 0, frames: 0, rate: 0 }
   #runner: GalleryProgramRunner
-  #placed: { poses: readonly SurfacePose[]; unplaced: readonly string[]; note: string } = { poses: [], unplaced: [], note: '' }
+  #placed: { poses: readonly SurfacePose[]; unplaced: readonly string[]; note: string; radius?: number | null; farthest?: number } = { poses: [], unplaced: [], note: '' }
   #placedFor?: GalleryConfig
   #environment: GalleryEnvironmentView
   #perches: Perch[] = []
-  #perchMeshes: { ring: Mesh; pad: Mesh; orb: Mesh; target: Mesh }[] = []
+  #perchMeshes: { pad: Mesh; target: Mesh }[] = []
   #perch = 0
   #surfaces: Mesh[] = []
-  #frameMaterial?: StandardMaterial
-  #perchMaterial?: StandardMaterial
   #views = new Map<string, View>()
   #sheets: ScreenSheets
   #viewsAt = -Infinity
   #boardAt = -Infinity
   #built = false
-  #frames?: Mesh
+  /** Frames, furniture, lanterns and markers: everything that stands round the screens. */
+  #dressing: GalleryDressing
+  #staged = ''
   #museum?: MuseumView
   /** Museum: the visitor's feet, gallery-local. On the flat page this is where they stand; in a headset, where the head last was. */
   #at = { x: MUSEUM_ARRIVAL[0], z: MUSEUM_ARRIVAL[2], feet: 0 }
@@ -172,7 +177,6 @@ export class GalleryRoom {
   #boardDrawn = ''
   #pressed?: { action: BoardAction; until: number }
   #portal: AbstractMesh[] = []
-  #static: Mesh[] = []
   #materials: StandardMaterial[] = []
   #listeners = new Set<() => void>()
   #saved: { id: string; name: string; config: GalleryConfig }[] = []
@@ -185,8 +189,6 @@ export class GalleryRoom {
   #beforeLoad?: { config: GalleryConfig; setup: { id: string; name: string } | null }
   /** What a screen was doing before its picture was kept. */
   #beforeKeep = new Map<string, GalleryProgram | null>()
-  #outline?: Mesh
-  #outlineMaterial?: StandardMaterial
   #outlined: string | null = null
   #fps = 0
   #diagnostics: GalleryDiagnostics
@@ -198,6 +200,7 @@ export class GalleryRoom {
     this.root = new TransformNode('infinite-gallery', scene)
     this.root.position.copyFromFloats(...GALLERY_SPACE.origin)
     this.#sheets = new ScreenSheets(scene, this.root)
+    this.#dressing = new GalleryDressing(scene, this.root)
     this.#sheets.onLost = () => { for (const view of this.#views.values()) view.drawn = view.wanted = '' }
     this.speed = new GallerySpeedTest(scene, this.root, this.#speedHost())
     this.speed.onChange = () => { this.#boardAt = -Infinity; canvas.dataset.gallerySpeed = this.speed.view.state; this.#changed() }
@@ -214,7 +217,7 @@ export class GalleryRoom {
       this.#materials.push(m)
       return m
     }
-    // An open floor in the void with two faint rings; teleport and placement picks land on it.
+    // An open floor: teleport and placement picks land on it. What is seen of it is the stage's deck; the Dreamscape shows this one, as glass.
     this.floor = MeshBuilder.CreateDisc('walkable-floor-infinite-gallery', { radius: GALLERY_SPACE.floorRadius, tessellation: 64 }, scene)
     this.floor.rotation.x = Math.PI / 2
     this.floor.position.copyFromFloats(...GALLERY_SPACE.origin)
@@ -227,25 +230,19 @@ export class GalleryRoom {
     this.floor.material = this.#floorMaterial
     this.floor.checkCollisions = true
     this.#surfaces = [this.floor]
-    const rings = [6, 18].map(r => {
-      const ring = this.#hoop('gallery-ring', r, 0.05, 96)
-      ring.position.copyFromFloats(...galleryPoint([0, 0.02, 0]))
-      return ring
-    })
-    const merged = Mesh.MergeMeshes(rings, true, true, undefined, false, false)
-    if (merged) { merged.name = 'gallery-rings'; merged.material = surface('ring', '#46bfbd', 0.8); merged.isPickable = false; this.#static.push(merged) }
     // The way back: a glowing arch behind the arrival spot.
     const arch = this.#hoop('gallery-portal', 1.3, 0.12, 48)
     arch.rotation.x = Math.PI / 2
     arch.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
     arch.material = surface('portal', '#ffdca3', 0.9)
     // One face for each side, so its lettering reads properly from the gallery and from behind.
-    const faces = [Math.PI, 0].map(yaw => {
-      const face = MeshBuilder.CreateDisc('gallery-portal-membrane', { radius: 1.25, tessellation: 48 }, scene)
-      face.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
+    const membrane = Mesh.MergeMeshes([Math.PI, 0].map(yaw => {
+      const face = MeshBuilder.CreateDisc('gallery-portal-side', { radius: 1.25, tessellation: 48 }, scene)
       face.rotation.y = yaw
       return face
-    })
+    }), true, true)!
+    membrane.name = 'gallery-portal-membrane'
+    membrane.position.copyFromFloats(...galleryPoint([0, 1.5, -4.2]))
     const signTexture = new DynamicTexture('gallery-portal-sign', { width: 512, height: 512 }, scene, true)
     signTexture.drawText('Back to', null, 230, 'bold 72px sans-serif', '#ffdca3', '#16182e', true, false)
     // A disc's picture runs the other way up from a plane's.
@@ -253,8 +250,8 @@ export class GalleryRoom {
     const signMaterial = surface('portal-sign', '#000000')
     signMaterial.diffuseColor = Color3.Black(); signMaterial.disableLighting = true
     signMaterial.emissiveTexture = signTexture
-    for (const face of faces) face.material = signMaterial
-    this.#portal = [arch, ...faces]
+    membrane.material = signMaterial
+    this.#portal = [arch, membrane]
     // The lectern board at the viewing spot, tipped up toward a standing visitor.
     this.#board = MeshBuilder.CreatePlane('gallery-board', { width: BOARD.metres[0], height: BOARD.metres[1] }, scene)
     this.#board.position.copyFromFloats(...galleryPoint([0, 1.22, 1.6]))
@@ -265,7 +262,7 @@ export class GalleryRoom {
     boardMaterial.emissiveTexture = this.#boardTexture
     boardMaterial.backFaceCulling = false
     this.#board.material = boardMaterial
-    for (const mesh of [this.floor, ...this.#static, arch, ...faces, this.#board]) mesh.checkCollisions = mesh === this.floor
+    for (const mesh of [this.floor, arch, membrane, this.#board]) mesh.checkCollisions = mesh === this.floor
     this.#placeFurniture()
     this.#diagnostics = this.#emptyDiagnostics()
     // Screens are built on the first visit, so the hub's start-up never pays for them.
@@ -387,7 +384,7 @@ export class GalleryRoom {
     if (config.environment !== before.environment || config.layout !== before.layout) {
       if (this.#built) this.#dress()
       this.#travel.look()
-    }
+    } else if (this.#built && (config.frames !== before.frames || config.performance.furnishing !== before.performance.furnishing)) this.#frame()
     this.#showFloor()
     if (this.#inside) {
       // A new layout starts at its own arrival spot; a changed one keeps the visitor in the same ring of light.
@@ -508,7 +505,7 @@ export class GalleryRoom {
       // Picked, never drawn, until a video is live on it.
       mesh.visibility = 0
       mesh.freezeWorldMatrix()
-      this.#views.set(pose.id, { screen, pose, mesh, live: null, width, height, drawn: '', wanted: '' })
+      this.#views.set(pose.id, { screen, pose, mesh, live: null, width, height, drawn: '', wanted: '', mirroredAt: 0 })
     }
     this.#sheets.build([...this.#views].map(([id, v]) => ({ id, width: v.width, height: v.height })))
     this.#viewsAt = -Infinity
@@ -531,29 +528,25 @@ export class GalleryRoom {
     this.outline(outlined)
   }
 
-  /** A slim dark bezel just behind every picture that can be seen: one box, drawn once for each. */
+  get #frameSetting(): FrameSetting { const c = this.#config; return { choice: c.frames, layout: c.layout, environment: c.environment, spacing: c.wall.spacing } }
+  /** Frames round every picture that can be seen, and what carries the floating ones. */
   #frame() {
     const poses = [...this.#views.values()].filter(v => v.mesh.isEnabled(false)).map(v => v.pose)
-    if (!this.#frames) {
-      this.#frames = MeshBuilder.CreateBox('gallery-bezels', { size: 1 }, this.#scene)
-      this.#frames.parent = this.root; this.#frames.isPickable = false; this.#frames.checkCollisions = false
-      this.#frames.alwaysSelectAsActiveMesh = true
-      this.#frameMaterial ??= new StandardMaterial('gallery-bezel', this.#scene)
-      this.#frameMaterial.specularColor = new Color3(0.2, 0.2, 0.25)
-      this.#frames.material = this.#frameMaterial
-    }
-    const matrices = new Float32Array(Math.max(1, poses.length) * 16), size = new Vector3(), at = new Vector3(), turn = new Quaternion(), back = new Vector3(), matrix = new Matrix()
-    poses.forEach((pose, i) => {
-      size.copyFromFloats(pose.width + 0.1, pose.height + 0.1, 0.06)
-      Quaternion.RotationYawPitchRollToRef(pose.yaw, -pose.pitch, 0, turn)
-      back.copyFromFloats(0, 0, 0.05).rotateByQuaternionToRef(turn, at)
-      at.addInPlaceFromFloats(...pose.position)
-      Matrix.ComposeToRef(size, turn, at, matrix)
-      matrix.copyToArray(matrices, i * 16)
-    })
-    this.#frames.thinInstanceSetBuffer('matrix', matrices, 16, false)
-    this.#frames.setEnabled(poses.length > 0)
+    this.#dressing.frames(poses, this.#frameSetting, this.dreaming && this.#config.performance.furnishing !== 'none')
   }
+  /** The floor and furniture before the Wall, or the lanterns beyond the Dreamscape. Made again only when something about them changed. */
+  #furnish() {
+    if (!this.#built) return
+    const c = this.#config, { furnishing } = c.performance, wall = !this.dreaming && !this.inMuseum, floor = wall && floorShown(c), wanted = this.dreaming || floor
+    const key = wanted ? JSON.stringify([c.layout, c.environment, furnishing, this.dreaming ? [this.#placed.farthest, this.#perches.map(p => p.position)] : [c.wall, this.#placed.radius, wallReach(this.#wallStage())]]) : ''
+    if (key === this.#staged) return
+    this.#staged = key
+    const mirrored = floor && furnishing === 'full'
+    this.#dressing.stage(!wanted ? null : wall ? wallStage(this.#wallStage(), c.environment, furnishing) : dreamStage(this.#placed.farthest ?? 8, this.#perches, c.environment, furnishing), mirrored)
+    this.#sheets.mirror = mirrored ? 0.75 : 0
+    this.#canvas.dataset.galleryFurnishing = wanted ? furnishing : 'none'
+  }
+  #wallStage(): WallStage { const { distance, elevation } = this.#config.wall; return { poses: this.#placed.poses, radius: this.#placed.radius ?? null, distance, elevation } }
 
   /** The museum carried some screens to another room, or a door opened or closed: hang them there and hide what is out of sight. */
   #hang(change: MuseumChange) {
@@ -582,7 +575,7 @@ export class GalleryRoom {
   }
   #seeMuseum() { for (const [id, view] of this.#views) { view.mesh.setEnabled(this.#seen.has(id)); this.#hangStill(view) } }
   /** The screen's still is in its sheet unless it is out of sight or its video is playing. */
-  #hangStill(view: View) { this.#sheets.place(view.screen.id, view.pose, view.mesh.isEnabled(false) && !view.live) }
+  #hangStill(view: View) { const seen = view.mesh.isEnabled(false); this.#sheets.place(view.screen.id, view.pose, seen && !view.live, seen) }
   /** Show a decoder's picture on a screen's own surface, or its still again. */
   #setLive(view: View, material: StandardMaterial | null) {
     if (view.live === material) return
@@ -598,26 +591,8 @@ export class GalleryRoom {
     const id = view ? screen : null
     if (id === this.#outlined) return
     this.#outlined = id
-    this.#outline?.dispose()
-    this.#outline = undefined
     this.#canvas.dataset.galleryOutlined = id ?? 'none'
-    if (!view) return
-    const { pose } = view
-    // Between the picture and its bezel, showing all round.
-    const mesh = MeshBuilder.CreatePlane('gallery-outline', { width: pose.width + 0.22, height: pose.height + 0.22 }, this.#scene)
-    mesh.parent = this.root
-    mesh.position.copyFromFloats(...pose.position)
-    mesh.rotation.set(-pose.pitch, pose.yaw, 0)
-    mesh.locallyTranslate(new Vector3(0, 0, 0.012))
-    if (!this.#outlineMaterial) {
-      const m = new StandardMaterial('gallery-outline', this.#scene)
-      m.disableLighting = true; m.diffuseColor = Color3.Black(); m.specularColor = Color3.Black()
-      m.emissiveColor = Color3.FromHexString('#ffd23f'); m.backFaceCulling = false
-      this.#outlineMaterial = m; this.#materials.push(m)
-    }
-    mesh.material = this.#outlineMaterial
-    mesh.isPickable = false; mesh.checkCollisions = false
-    this.#outline = mesh
+    this.#dressing.outline(view?.pose ?? null, this.#frameSetting)
   }
 
   /** Work out where every screen hangs, without building any. */
@@ -637,11 +612,11 @@ export class GalleryRoom {
     } else if (this.dreaming) {
       const d = floatingDreamscape(this.#config, screens)
       const moved = d.distance > this.#config.dreamscape.distance + 0.05 ? ' (moved out from ' + this.#config.dreamscape.distance + ' m so all fit)' : ''
-      this.#placed = { poses: d.poses, unplaced: d.unplaced, note: ARRANGEMENT_LABELS[d.arrangement].toLowerCase() + ', ' + d.nearest.toFixed(1) + ' to ' + d.farthest.toFixed(1) + ' m away' + moved }
+      this.#placed = { poses: d.poses, unplaced: d.unplaced, note: ARRANGEMENT_LABELS[d.arrangement].toLowerCase() + ', ' + d.nearest.toFixed(1) + ' to ' + d.farthest.toFixed(1) + ' m away' + moved, farthest: d.farthest }
       if (this.#built) this.#buildPerches(d.perches)
     } else {
       const w = wallOfWonders(this.#config, screens)
-      this.#placed = { poses: w.poses, unplaced: w.unplaced, note: w.columns + ' columns, ' + Math.round(w.sweep) + '° sweep' }
+      this.#placed = { poses: w.poses, unplaced: w.unplaced, note: w.columns + ' columns, ' + Math.round(w.sweep) + '° sweep', radius: w.radius }
       if (this.#built) this.#buildPerches([])
     }
     return screens
@@ -664,16 +639,13 @@ export class GalleryRoom {
     return museum
   }
 
-  /** The environment, and the frame and ring colours that go with it. */
+  /** The environment, and everything that takes its colours. */
   #dress() {
     this.#environment.show(this.#config.environment)
     this.#environment.setEnabled(this.#inside)
-    const spec = this.#config.environment === 'void' ? undefined : ENVIRONMENTS[this.#config.environment]
-    if (this.#frameMaterial) {
-      const c = spec ? new Color3(...spec.frame) : Color3.FromHexString('#1b1d33')
-      this.#frameMaterial.diffuseColor = c; this.#frameMaterial.emissiveColor = c.scale(0.45)
-    }
-    if (this.#perchMaterial) this.#perchMaterial.emissiveColor = spec ? new Color3(...spec.accent) : Color3.FromHexString('#ffdca3')
+    this.#frame()
+    this.#furnish()
+    this.#showPerches()
   }
 
   /** The lectern and the arch home hang where the layout wants them. */
@@ -691,32 +663,21 @@ export class GalleryRoom {
    * what the thumbstick's teleport arc lands on.
    */
   #buildPerches(perches: Perch[], walked = false) {
-    for (const p of this.#perchMeshes) for (const mesh of [p.ring, p.pad, p.orb, p.target]) mesh.dispose()
+    for (const p of this.#perchMeshes) for (const mesh of [p.pad, p.target]) mesh.dispose()
     this.#perchMeshes = []
     this.#perches = perches
     this.#perch = Math.min(this.#perch, Math.max(0, perches.length - 1))
-    if (perches.length && !this.#perchMaterial) {
-      const m = new StandardMaterial('gallery-perch', this.#scene)
-      m.disableLighting = true; m.diffuseColor = Color3.Black(); m.specularColor = Color3.Black()
-      this.#perchMaterial = m; this.#materials.push(m)
-    }
     for (const perch of perches) {
       const [x, y, z] = perch.position
-      const ring = this.#hoop('gallery-perch-ring', PERCH_RADIUS, 0.035, 40)
-      ring.position.copyFromFloats(...galleryPoint([x, y, z]))
       const pad = MeshBuilder.CreateDisc('gallery-perch-pad', { radius: PERCH_RADIUS, tessellation: 24 }, this.#scene)
       pad.rotation.x = Math.PI / 2
       pad.position.copyFromFloats(...galleryPoint([x, y, z]))
-      const orb = MeshBuilder.CreateSphere('gallery-perch-orb', { diameter: 0.16, segments: 8 }, this.#scene)
-      orb.position.copyFromFloats(...galleryPoint([x, y + 1.15, z]))
       const target = MeshBuilder.CreateSphere('gallery-perch-target', { diameter: 1.1, segments: 4 }, this.#scene)
-      target.position.copyFrom(orb.position)
-      ring.material = orb.material = this.#perchMaterial!
-      // Picked but never drawn.
+      target.position.copyFromFloats(...galleryPoint([x, y + 1.15, z]))
+      // Picked but never drawn: what is seen of them is the dressing's.
       pad.visibility = target.visibility = 0
-      ring.isPickable = orb.isPickable = false
-      for (const mesh of [ring, pad, orb, target]) mesh.checkCollisions = false
-      this.#perchMeshes.push({ ring, pad, orb, target })
+      for (const mesh of [pad, target]) mesh.checkCollisions = false
+      this.#perchMeshes.push({ pad, target })
     }
     // The museum has floors of its own to walk on as well.
     if (walked) { this.#showPerches(); return }
@@ -727,17 +688,16 @@ export class GalleryRoom {
   /** The ring being stood in keeps its circle and hides its light, which would hang in the visitor's chest. */
   #showPerches() {
     this.#perchMeshes.forEach((p, i) => {
-      p.ring.setEnabled(this.#inside); p.pad.setEnabled(this.#inside)
-      const lit = this.#inside && i !== this.#perch
-      p.orb.setEnabled(lit); p.target.setEnabled(lit)
+      p.pad.setEnabled(this.#inside)
+      p.target.setEnabled(this.#inside && i !== this.#perch)
     })
+    this.#dressing.markers(this.#perches, this.#perch, this.inMuseum ? 'inlay' : 'petals', PERCH_RADIUS, this.#config.environment)
     this.#canvas.dataset.galleryPerch = this.#perches[this.#perch]?.id ?? 'none'
   }
 
   #setEnabled(on: boolean) {
     if (!this.#built) on = false
     this.root.setEnabled(on)
-    this.#frames?.setEnabled(on)
     for (const mesh of [...this.#portal, this.#board]) mesh.setEnabled(on)
     this.#showFloor()
     this.#environment.setEnabled(on)
@@ -752,20 +712,20 @@ export class GalleryRoom {
    * look at: nobody walks on it, and screens under it can still be picked.
    */
   #showFloor() {
+    this.#furnish()
     const shown = floorShown(this.#config), dream = this.dreaming
     if (this.inMuseum) {
       // The museum's floors are its own: hidden, they turn to clear glass that is walked on all the same.
       this.#museum?.showFloor(shown)
       this.floor.setEnabled(false)
-      for (const mesh of this.#static) mesh.setEnabled(false)
       this.#canvas.dataset.galleryFloor = shown ? 'on' : 'off'
       return
     }
     this.floor.setEnabled(!dream || (shown && this.#inside))
-    this.floor.visibility = shown ? 1 : 0
+    // The Wall's floor is drawn as the stage's deck.
+    this.floor.visibility = dream && shown ? 1 : 0
     this.floor.material = dream ? this.#glassMaterial : this.#floorMaterial
     this.floor.isPickable = this.floor.checkCollisions = !dream
-    for (const mesh of this.#static) mesh.setEnabled(shown && this.#inside && this.#built)
     this.#canvas.dataset.galleryFloor = shown ? 'on' : 'off'
   }
 
@@ -901,7 +861,7 @@ export class GalleryRoom {
     if (show.kind === 'video') {
       const decoder = this.#decoders.get(show.key)
       const live = this.#live.has(show.key) && decoder?.ready && decoder.item === show.item.libraryId + ':' + show.item.itemId
-      if (live) { this.#setLive(view, decoder!.material); return }
+      if (live) { this.#setLive(view, decoder!.material); this.#mirrorVideo(view, decoder!); return }
       this.#setLive(view, null)
       const waitKey = this.#live.has(show.key) ? 'video-starting' : 'video-budget'
       if (view.drawn !== waitKey) this.#card(view, waitKey === 'video-starting' ? 'Starting video…' : 'Video waits for a free player', waitKey === 'video-starting' ? '' : this.#keeper.level > 1 ? 'Easing off to stay smooth' : 'Budget ' + this.#videoBudget + ' live videos', waitKey)
@@ -917,6 +877,16 @@ export class GalleryRoom {
         show.status === 'denied' ? ['Not available', 'on this device'] : show.status === 'empty' ? ['Nothing to show', 'in these folders'] : ['Loading…', '']
       this.#card(view, text[0]!, text[1]!, key)
     } else if (show.kind === 'image') this.#loadImage(view, show.item, key)
+  }
+
+  /** A mirroring floor shows a playing video too: soft, so a new still every second will do. */
+  #mirrorVideo(view: View, decoder: Decoder) {
+    const t = performance.now()
+    if (!this.#sheets.mirror || t - view.mirroredAt < 1000) return
+    view.mirroredAt = t
+    const picture = (decoder.texture.getContext() as unknown as CanvasRenderingContext2D).canvas
+    this.#sheets.paint(view.screen.id, (ctx, W, H) => { ctx.drawImage(picture, 0, 0, W, H) })
+    view.drawn = 'video-mirrored'; view.wanted = ''
   }
 
   #loadImage(view: View, item: GalleryImage, key: string) {
@@ -1374,11 +1344,9 @@ export class GalleryRoom {
     this.#releaseAll()
     for (const view of this.#views.values()) view.mesh.dispose()
     this.#sheets.dispose()
-    this.#frames?.dispose()
-    this.#outline?.dispose()
-    for (const m of [this.floor, ...this.#static, ...this.#portal, this.#board]) m.dispose()
-    for (const p of this.#perchMeshes) for (const mesh of [p.ring, p.pad, p.orb, p.target]) mesh.dispose()
-    this.#frameMaterial?.dispose()
+    this.#dressing.dispose()
+    for (const m of [this.floor, ...this.#portal, this.#board]) m.dispose()
+    for (const p of this.#perchMeshes) for (const mesh of [p.pad, p.target]) mesh.dispose()
     this.#environment.dispose()
     this.#museum?.dispose()
     this.#boardTexture.dispose()
