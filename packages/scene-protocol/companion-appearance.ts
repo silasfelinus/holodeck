@@ -13,10 +13,10 @@ export type CompanionAccount = {
   version: 1; revision: number; appearance: PlayerAppearance
 }
 
-/** Kind Robots' defaults, from each sister's portrait brief. Serendipity's is what a signed-out visitor sees. */
+/** Kind Robots' defaults, from each sister's full-body design (Conductor's CHARACTER-FOUNDRY.md). Serendipity's is what a signed-out visitor sees. */
 export const COMPANION_DEFAULTS: Record<CompanionSlug, PlayerAppearance> = {
-  serendipity: { body: 'default', skin: '#b08560', hair: '#1d1a24', outfit: '#6b3fa0', gloves: '#2f8f8c' },
-  sabrina: { body: 'default', skin: '#b08560', hair: '#e8e4dc', outfit: '#6e1f2e', gloves: '#1b1418' },
+  serendipity: { body: 'default', skin: '#f8a860', hair: '#1d1a24', outfit: '#5f3577', gloves: '#3b9898' },
+  sabrina: { body: 'default', skin: '#edb48c', hair: '#b5451f', outfit: '#7b212d', gloves: '#781f2c' },
 }
 export const COMPANION_NAMES: Record<CompanionSlug, string> = { serendipity: 'Serendipity', sabrina: 'Sabrina Casanova' }
 

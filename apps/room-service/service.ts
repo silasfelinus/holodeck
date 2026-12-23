@@ -28,7 +28,7 @@ import { parseCompanionAccount, parseCompanionList, parseCompanionSave } from '.
 import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage, parseWalkStageInput, parseWalkState, parseWalkTotal } from '../../packages/scene-protocol/walkthrough.ts'
 import { parseCompanionChatCommand, parseCompanionChatStatus, parseCompanionTurn } from '../../packages/scene-protocol/companion-chat.ts'
 import type { PrivateMediaCatalog } from '../../packages/media-catalog/index.ts'
-import { handleMediaRequest, isPictureRequest } from './media.ts'
+import { handleMediaRequest, isPictureRequest, isSheetRequest } from './media.ts'
 import { handlePlexRequest, isPlexPicture } from './plex.ts'
 import type { PlexSync } from '../../packages/media-catalog/plex-sync.ts'
 import type { GalleryFolder } from '../../packages/gallery-core/catalog.ts'
@@ -93,6 +93,8 @@ type Options = {
   /** Places, Watchlist and shelves from each linked person's own Plex (t-137). */
   plex?: PlexSync
   photoPreviews?: PhotoPreviewCache
+  /** Who someone is, for media reads alone (kr-adapter/brief-identity.ts). */
+  mediaIdentity?: IdentityAdapter
   audioConverter?: AudioConverter
   // Full-length film conversion (HOLODECK_VIDEO_FFMPEG); private viewing only.
   videoStreamer?: StreamConverter
@@ -196,13 +198,13 @@ export function createRoomService(options: Options) {
   const roomQueues = new Map<string, Promise<unknown>>()
   let closing = false
   let requests = 0
-  let mediaRequests = 0, pictureRequests = 0
+  let mediaRequests = 0, pictureRequests = 0, sheetRequests = 0
   let previewRequests = 0, plexRequests = 0
   let warmingRequests = 0
   let playbackControls = 0
   const appearanceRequests = new Set<Peer>()
   let avatarAccountRequests = 0
-  const playback = options.media ? new PlaybackSessions(options.media, options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
+  const playback = options.media ? new PlaybackSessions(options.media, options.mediaIdentity ?? options.identity, Date.now, sharedPlaybackScope, options.audioConverter, options.videoStreamer, options.photoPreviews) : undefined
   const playlists = options.media ? new PlaylistStore(options.root) : undefined
   const musicPreferences = options.media ? new MusicPreferenceStore(options.root) : undefined
   const mediaFavorites = options.media ? new MediaFavoriteStore(options.root) : undefined
@@ -624,6 +626,8 @@ export function createRoomService(options: Options) {
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', options.media ? 'GET, HEAD, POST, OPTIONS' : 'POST, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', options.media ? 'Authorization, Content-Type, Range' : 'Authorization, Content-Type')
+      // Asked once in ten minutes, not before every picture and page.
+      res.setHeader('Access-Control-Max-Age', '600')
       res.writeHead(204); res.end(); return
     }
     // Account-only operations; no room ownership, peer ID or avatar revision
@@ -1130,15 +1134,15 @@ export function createRoomService(options: Options) {
       return
     }
     if (req.method === 'GET' && url.startsWith('/media/') && options.media && !closing) {
-      const picture = isPictureRequest(url)
-      if (picture ? pictureRequests >= 24 : mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
-      if (picture) pictureRequests++; else mediaRequests++
+      const picture = isPictureRequest(url), sheet = isSheetRequest(url)
+      if (sheet ? sheetRequests >= 12 : picture ? pictureRequests >= 24 : mediaRequests >= 4) { respond(res, 503, { error: 'busy' }); return }
+      if (sheet) sheetRequests++; else if (picture) pictureRequests++; else mediaRequests++
       try {
         await handleMediaRequest(options.media, req, res, bearerOf(req), options.photoPreviews)
       } catch (error) {
         if (!res.destroyed && !res.headersSent) respond(res, httpStatus(error), { error: publicCode(error) })
         else if (!res.destroyed) res.destroy()
-      } finally { if (picture) pictureRequests--; else mediaRequests-- }
+      } finally { if (sheet) sheetRequests--; else if (picture) pictureRequests--; else mediaRequests-- }
       return
     }
     // A ticket request during shutdown is transient, not a missing room.

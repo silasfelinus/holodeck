@@ -1,6 +1,8 @@
 import { serviceOrigin } from './roomConnection'
 
 type Grant = { path: string; expiresAt: number; mime: string }
+/** The room service said no, rather than nothing or "not now". */
+export const mediaRefused = (error: unknown) => [401, 403, 404].includes((error as { status?: number })?.status ?? 0)
 const pathPattern = /^\/media\/playback\/[0-9a-f]{32}$/
 export class MediaPlayback {
   private origin: string
@@ -15,7 +17,7 @@ export class MediaPlayback {
       credentials: 'include', cache: 'no-store', redirect: 'error',
       signal: AbortSignal.timeout(15000),
     })
-    if (!response.ok) throw new Error('Media session unavailable')
+    if (!response.ok) throw Object.assign(new Error('Media session unavailable'), { status: response.status })
     return await response.json()
   }
   async open(libraryId: string, itemId: string, compatible = false) {

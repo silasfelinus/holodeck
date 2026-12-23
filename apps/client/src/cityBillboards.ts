@@ -34,6 +34,8 @@ export class CityBillboards {
   onChange: () => void = () => {}
   /** Whether the folder list is open in place of the settings. */
   browsing = false
+  /** Someone is reading a comic here: what hangs stays, and no new picture is asked for meanwhile. */
+  resting = false
   private readonly node: TransformNode
   private readonly boards: Board[]
   private show: Billboards
@@ -100,7 +102,7 @@ export class CityBillboards {
   /** One frame inside the city. `covered` says which screens have something of their own to show just now. */
   update(seconds: number, covered: (i: number) => boolean) {
     this.clock += seconds; this.looked += seconds
-    this.ask()
+    if (this.resting) this.looked = 0; else this.ask()
     if (this.looked >= LOOK) {
       const images = this.show.step(this.looked)
       this.looked = 0

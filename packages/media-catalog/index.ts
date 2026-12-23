@@ -1330,13 +1330,33 @@ export class PrivateMediaCatalog {
     if (!row || !format) forbidden()
     return this.#reading(bearer, root, row, expectedActorId, async (handle, stamp) => {
       const source = { handle, size: row.item.bytes, version: stamp(), format: await comicFormat(handle, row.item.bytes) }
-      const version = createHmac('sha256', this.#key).update(source.version + ':page:' + page.n).digest('hex')
+      const version = this.#pageVersion(source.version, page.n)
       let found = await this.#comics.page(source, page.n, false)
       const selection = parseMediaRange(range, found.size)
       if (selection.end >= found.head.length && !found.data) found = await this.#comics.page(source, page.n, true)
       return { data: Buffer.from((found.data ?? found.head).subarray(selection.start, selection.end + 1)), mime: found.mime, size: found.size, version, ...selection, comic: true as const }
     })
   }
+
+  /**
+   * One whole page for someone reading a comic. The file is opened and its
+   * reader checked once for the page, not once for each piece of it; `show`
+   * says what to make of the page, and asks for its bytes only if it needs them.
+   */
+  async comicSheet<T>(bearer: string, libraryId: string, pageId: string, show: (version: string, read: () => Promise<{ data: Buffer; mime: string }>) => Promise<T>): Promise<T> {
+    const root = await this.#root(bearer, libraryId), page = opaqueId(pageId) ? this.#pages.get(pageId) : undefined
+    if (!page || page.library !== root.id) forbidden()
+    const row = (await this.#scan(root)).byId.get(page.item), format = this.#comic(root, row)
+    if (!row || !format) forbidden()
+    return this.#reading(bearer, root, row, undefined, async (handle, stamp) => {
+      const source = { handle, size: row.item.bytes, version: stamp(), format: await comicFormat(handle, row.item.bytes) }
+      return show(this.#pageVersion(source.version, page.n), async () => {
+        const found = await this.#comics.page(source, page.n, true)
+        return { data: found.data ?? forbidden(), mime: found.mime }
+      })
+    })
+  }
+  #pageVersion(comic: string, n: number | 'cover') { return createHmac('sha256', this.#key).update(comic + ':page:' + n).digest('hex') }
 
   /** The pages of one comic, first to last, each an ID that reads as a picture. */
   async comicPages(bearer: string, libraryId: string, itemId: string): Promise<{ pages: string[] }> {
