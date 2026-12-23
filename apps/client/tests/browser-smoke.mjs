@@ -25,6 +25,7 @@ import { chromium } from 'playwright'
 import { WebSocket, WebSocketServer } from 'ws'
 import { guestMediaHost } from '../guest-media-host.mjs'
 import { verifyArcade } from './arcade-preview.mjs'
+import { audiobookshelf } from './audiobookshelf-stand-in.mjs'
 
 // Prints each change of the room status line, so a dropped room connection
 // shows up in the log next to whichever step fails after it.
@@ -53,6 +54,7 @@ let browser
 let server
 let sockets
 let roomService
+let shelf
 try {
   execFileSync('openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
@@ -217,7 +219,18 @@ try {
   comicEnd.writeUInt32LE(0x06054b50, 0); comicEnd.writeUInt16LE(2, 8); comicEnd.writeUInt16LE(2, 10)
   comicEnd.writeUInt32LE(Buffer.concat(comicIndex).length, 12); comicEnd.writeUInt32LE(Buffer.concat(comicParts).length, 16)
   await writeFile(join(comicRoot, 'Kind Tales 001 (2020).cbz'), Buffer.concat([...comicParts, ...comicIndex, comicEnd]))
-  const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13),
+  // An audiobook of two files of a minute each, listed by a stand-in for Audiobookshelf where the viewer has an account.
+  const bookRoot = join(scratch, 'audiobooks', 'Ann Author', 'The Long Walk')
+  await mkdir(bookRoot, { recursive: true })
+  const reading = Buffer.alloc(44 + 8000 * 2 * 60)
+  wave.copy(reading, 0, 0, 44); reading.writeUInt32LE(reading.length - 8, 4); reading.writeUInt32LE(reading.length - 44, 40)
+  for (const name of ['01.wav', '02.wav']) await writeFile(join(bookRoot, name), reading)
+  const bookCover = join(scratch, 'book-cover.jpg')
+  execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=300x300', '-frames:v', '1', '-threads', '1', bookCover])
+  shelf = await audiobookshelf({ books: [{ path: 'Ann Author/The Long Walk', title: 'The Long Walk', author: 'Ann Author', narrator: 'Nel Voice', cover: await readFile(bookCover),
+    files: ['01.wav', '02.wav'].map(name => ({ name, size: reading.length, duration: 60 })), chapters: [{ title: 'Out', start: 0, end: 90 }, { title: 'Home', start: 90, end: 120 }] }] })
+  const listener = shelf.user('viewer')
+  const media = await PrivateMediaCatalog.create({ identity, idKey: Buffer.alloc(32, 13), audiobookshelf: { url: shelf.url, listeners: [{ userId: 2, key: listener.key }] },
     roots: [{ id: 'music', root: mediaRoot, label: 'Music', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['audio'] },
     { id: 'literotica', root: matureRoot, label: 'Mature audio', enabled: true, allowedUserIds: [1, 2],
@@ -227,7 +240,9 @@ try {
     { id: 'photos', root: photoRoot, label: 'Photos', enabled: true, allowedUserIds: [1, 2],
       classification: 'reviewed-general', kinds: ['image'] },
     { id: 'comics', root: comicRoot, label: 'Comics', enabled: true, allowedUserIds: [1, 2],
-      classification: 'reviewed-general', kinds: ['document'] }] })
+      classification: 'reviewed-general', kinds: ['document'] },
+    { id: 'audiobooks', root: join(scratch, 'audiobooks'), label: 'Audiobooks', enabled: true, allowedUserIds: [1, 2],
+      classification: 'reviewed-general', kinds: ['audio'] }] })
   const clip = (await media.browse('mock.jwt.owner', 'video')).items[0].id
   const track = (await media.browse('mock.jwt.owner', 'music')).items[0].id
   // Virtual PC desktop: a synthetic moving picture (VP8, which every Chromium
@@ -1105,9 +1120,9 @@ try {
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await xrPage.waitForFunction(() => !document.querySelector('#media-browser-open')?.disabled)
   await xrPage.locator('#media-browser-open').click()
-  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Favorites|Recent|Comics|Music|Photos|Video')
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('.media-browser__tab')].map(t => t.textContent).join('|') === 'Library|Favorites|Recent|Comics|Audiobooks|Music|Photos|Video')
   // It opens on the categories, each one a large picture tile; mature is off, so nothing mentions it.
-  assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Music', 'Photos', 'Video'])
+  assert.deepEqual(await xrPage.locator('.media-tile--category .media-tile__title').allTextContents(), ['Comics', 'Audiobooks', 'Music', 'Photos', 'Video'])
   await xrPage.locator('.media-browser__tab', { hasText: 'Video' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-tile--video .media-tile__title')?.textContent === 'motion')
   const mediaStar = xrPage.getByRole('button', { name: 'Add motion to favorites', exact: true })
@@ -1330,6 +1345,51 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === undefined)
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   console.log('PASS one item leaves Recent and the rest stay')
+  // An audiobook: one tile for the book, and one place in it, shared with Audiobookshelf both ways.
+  const book = shelf.state.books[0], placed = () => listener.progress.get(book.id)
+  const audio = () => xrPage.locator('#shared-media-video').evaluate(player => ({ at: player.currentTime, length: player.duration, paused: player.paused, rate: player.playbackRate }))
+  const nowDetail = () => xrPage.locator('#media-browser-now-detail').textContent()
+  const heard = (test, what) => xrPage.waitForFunction(test, undefined, { timeout: 20000 })
+    .catch(async () => assert.fail(what + ': ' + JSON.stringify([await audio(), await nowDetail(), await xrPage.locator('#media-browser-status').textContent().catch(() => ''), placed(), shelf.state.calls.slice(-5)])))
+  const sent = async (test, what) => { for (let i = 0; i < 100; i++) { if (placed() && test(placed())) return; await xrPage.waitForTimeout(100) } assert.fail(what + ': ' + JSON.stringify([placed(), await audio(), shelf.state.calls.slice(-5)])) }
+  // The phone was 65 seconds in, five into the second file.
+  shelf.state.listen(listener, book, { currentTime: 65, progress: 65 / 120 })
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Audiobooks' }).click()
+  await heard(() => document.querySelectorAll('#media-browser-grid .media-tile--book').length === 1 && /left$/.test(document.querySelector('.media-tile--book .media-tile__detail')?.textContent ?? ''), 'No book under way on the shelf')
+  assert.equal(await xrPage.locator('.media-tile--book .media-tile__title').textContent(), 'The Long Walk')
+  await heard(() => { const img = document.querySelector('.media-tile--book img'); return img?.complete && img.naturalWidth > 0 }, 'No cover on the book')
+  if (shots) await xrPage.screenshot({ path: join(shots, 'audiobooks.png') })
+  await xrPage.locator('.media-tile--book').click()
+  await heard(() => { const player = document.querySelector('#shared-media-video'); return !player.paused && player.currentTime >= 5 && player.currentTime < 25 }, 'The book did not go on from the phone’s place')
+  await heard(() => / \/ 2:00 · Out$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? ''), 'No chapter in the strip')
+  await xrPage.locator('#media-browser-speed').click()
+  assert.equal((await audio()).rate, 1.25)
+  assert.equal(await xrPage.locator('#media-browser-speed').textContent(), '1.25×')
+  // Back 30 seconds is in the first file; pausing sends the place to Audiobookshelf.
+  await xrPage.locator('#media-browser-prev').click()
+  await heard(() => { const player = document.querySelector('#shared-media-video'); return !player.paused && player.currentTime >= 35 && /^0:[3-5]\d \//.test(document.querySelector('#media-browser-now-detail').textContent) }, 'It did not go back 30 seconds')
+  assert.equal((await audio()).rate, 1.25, 'the speed goes on into the other file')
+  await xrPage.locator('#media-browser-toggle').click()
+  await sent(row => row.currentTime >= 35 && row.currentTime < 60, 'Pausing did not reach Audiobookshelf')
+  // The chapters are a list; choosing one goes there.
+  await xrPage.locator('#media-browser-chapters').click()
+  await heard(() => [...document.querySelectorAll('.media-track__title')].map(row => row.textContent).join('|') === 'Out|Home', 'No list of chapters')
+  await xrPage.locator('.media-track', { hasText: 'Home' }).click()
+  await heard(() => / · Home$/.test(document.querySelector('#media-browser-now-detail')?.textContent ?? '') && document.querySelector('#shared-media-video').currentTime >= 30, 'The chapter did not open')
+  await xrPage.locator('#media-browser-stop').click()
+  await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
+  await sent(row => row.currentTime >= 90 && row.currentTime < 120, 'Stopping did not reach Audiobookshelf')
+  await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
+  await xrPage.locator('#media-browser-grid .media-tile__title', { hasText: 'The Long Walk' }).waitFor()
+  // Finished on the phone: it leaves Recent.
+  shelf.state.listen(listener, book, { currentTime: 120, progress: 1 })
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
+  await heard(() => ![...document.querySelectorAll('#media-browser-grid .media-tile__title')].some(row => row.textContent === 'The Long Walk'), 'A finished book stays in Recent')
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
+  await xrPage.locator('#media-browser-close').click()
+  console.log('PASS an audiobook goes on from the place in Audiobookshelf, skips across its files, opens a chapter and sends its place back')
 
   // Virtual PC desktop: the admin starts it, sees decoded pictures on the screen
   // and drives the pointer and keyboard; the viewer sees it only while it is shared.
@@ -2394,6 +2454,7 @@ try {
 } finally {
   await browser?.close()
   await roomService?.close()
+  await shelf?.close()
   if (sockets) {
     for (const socket of sockets.clients) socket.terminate()
     await new Promise(resolve => sockets.close(resolve))

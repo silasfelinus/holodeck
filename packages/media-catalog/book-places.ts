@@ -10,10 +10,9 @@ import { MediaAccessError } from './delivery.ts'
 import { saveShelfPlace, shelfListener, shelfPlace } from './audiobookshelf.ts'
 import type { ShelfPlace } from './audiobookshelf.ts'
 import { placeAt } from './books.ts'
+import type { BookPlace } from './books.ts'
 import type { CatalogBook, PrivateMediaCatalog } from './index.ts'
 
-/** `part` and `seconds` into it; `fraction` of the whole book, for a progress bar. */
-export type BookPlace = { part: number; seconds: number; fraction: number; finished: boolean; at: number }
 export type PlaceChange = { part: number; seconds: number; length?: number }
 /** `unsent`: saved here and not yet in Audiobookshelf. */
 type Held = BookPlace & { unsent?: true }

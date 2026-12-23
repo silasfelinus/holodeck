@@ -8,6 +8,8 @@ export type BookMetadata = { title: string; author?: string; narrator?: string; 
   length?: number
   /** Which file of the book this is, from 0, and how many there are. */
   part: number; parts: number }
+/** `part` and `seconds` into it; `fraction` of the whole book, for a progress bar. */
+export type BookPlace = { part: number; seconds: number; fraction: number; finished: boolean; at: number }
 /** A chapter begins `at` seconds into one file of the book. */
 export type BookChapter = { title: string; part: number; at: number }
 /** What the catalog keeps about one file of a book and never sends with a tile. */

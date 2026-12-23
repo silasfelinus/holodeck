@@ -36,6 +36,8 @@ export const ALEXANDRIA_LIBRARIES = [
   { id: 'music', label: 'Music', folder: ['music'], kinds: ['audio'] },
   // Owner direction 2026-12-22: "we use kapowarr for comics, and the folder is /pc/comics".
   { id: 'comics', label: 'Comics', folder: ['comics'], kinds: ['document'], arr: 'kapowarr' },
+  // Owner direction 2026-12-23: audiobooks, "the folder is /pc/audiobooks" (tools/audiobookshelf-setup.mjs).
+  { id: 'audiobooks', label: 'Audiobooks', folder: ['audiobooks'], kinds: ['audio'] },
 ]
 
 // Owner direction 2026-12-18: mature audio stories in personal/silas/literotica
@@ -228,9 +230,9 @@ export async function diagnose(folder, { maxDepth = 24, maxEntries = 250000, max
   const started = Date.now()
   const counts = { folders: 0, video: 0, image: 0, audio: 0, other: 0, hidden: 0, links: 0, hardLinked: 0, tooLarge: 0 }
   const problems = []
-  const limits = { video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, audio: 512 * 1024 ** 2 }
+  const limits = { video: 32 * 1024 ** 3, image: 64 * 1024 ** 2, audio: 4 * 1024 ** 3 }
   const formats = { '.mp4': 'video', '.webm': 'video', '.mkv': 'video', '.mov': 'video', '.jpg': 'image', '.jpeg': 'image', '.png': 'image',
-    '.webp': 'image', '.avif': 'image', '.gif': 'image', '.mp3': 'audio', '.m4a': 'audio', '.aac': 'audio', '.flac': 'audio', '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio' }
+    '.webp': 'image', '.avif': 'image', '.gif': 'image', '.mp3': 'audio', '.m4a': 'audio', '.m4b': 'audio', '.aac': 'audio', '.flac': 'audio', '.ogg': 'audio', '.opus': 'audio', '.wav': 'audio' }
   const { lstat, opendir } = await import('node:fs/promises')
   const { extname } = await import('node:path')
   const root = await realpath(folder)
