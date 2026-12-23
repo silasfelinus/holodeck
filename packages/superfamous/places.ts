@@ -142,7 +142,7 @@ function zoo(): Place {
   for (const x of [-30, -20, -9, 9, 20, 30]) spots.push([x, 0, -129.5])
   spots.push([-7, 0, -141], [7, 0, -141], [-6, 0, -121], [6, 0, -121])
   for (const [x, z] of [[-7, -117], [7, -117], [-7, -140], [7, -140], [-20, -129.5], [20, -129.5]] as const) { b.part('box', [x, 0, z], [0.16, 2.6, 0.16], '#8a5a3a'); b.part('ball', [x, 2.5, z], [0.6, 0.6, 0.6], '#ffe0a0', 'glow'); b.lamp([x, 2.8, z], '#ffd9a0', 14) }
-  return { id: 'zoo', name: 'THE ZOO OF SECRET IDENTITIES', line: 'Please do not feed the alibis', parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, signs, min: [-half, z0], max: [half, z1], gate: [0, 0, -108.5], face: [0, 0, -1], spots }
+  return { id: 'zoo', name: 'THE BIOLOGICAL MENAGERIE', line: 'Some of these are staff', parts: b.plan.parts, solids: b.plan.solids, lamps: b.plan.lamps, signs, min: [-half, z0], max: [half, z1], gate: [0, 0, -108.5], face: [0, 0, -1], spots }
 }
 
 export function places(): Place[] { return [graves(), lab(), zoo()] }

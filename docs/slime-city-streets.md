@@ -1,0 +1,112 @@
+# The streets of Slime City
+
+The place bible for the hub city. Owner direction, 2026-12-23: "the city in
+Superfamous should be slime city, or at least one of the Burroughs. Slime city has
+a lot more personality for the level design, and still can focus on the glitz over
+substance, commercialism, etc, with even more poignant and interesting designs and
+locations. Think transmetropolitan meets tmnt meets Grr martins wild cards." And:
+"it was originally 'Slim City' on the signs, but they've all been defaced by now."
+And of Superfamous: "far above the grit and grime of slime city, if they can avoid it."
+
+Those three books and shows are a mood and nothing more: no name, character, place
+or design of theirs is used. How the city works (powers, games, getting about) is in
+[superfamous-city.md](superfamous-city.md); the card table under it is in
+[slime-city-room.md](slime-city-room.md).
+
+## The idea
+
+Some years ago the council had a brilliant one: a leaner city. They changed the name to
+Slim City, put it on two dozen signs, and cut everything extra: the sewers, every
+other streetlight, the park, joy without a permit. What nobody was paid to pump away
+came up. The tower built to celebrate it is still there, with the mascot on top.
+
+Then everybody who lives here corrected the signs. **Each added E was made by whoever
+holds that street, out of what they had to hand**, and no two are alike: claw marks,
+lipstick, a welded girder, a tentacle, an unpaid invoice. If a new civic sign goes up,
+it gets an E of its own (`EMark` in `packages/superfamous/civic.ts`; a test counts them).
+
+The rule for everything else: **somebody is selling it.** A shop, poster or screen has
+an offer, a lie and a reason to laugh. Gross is fine and gore is not; every joke is
+aimed at money, landlords and management, and none at anybody's body.
+
+## Whose street it is
+
+Six of the card game's seven districts meet round the seventh, the Pitworks, whose
+hole is under the crossing. Names, crews and districts are the game's own.
+
+| Turf | Crew | Where | What it looks like | Its shops, for instance |
+| --- | --- | --- | --- | --- |
+| Chimera Heights | Gene Riot Catgirls | North | Teal and violet labs with growths coming through the wall | Nine Lives Clinic, No Patent Pending, Clone & Groom |
+| The Foundry | Ironjaw Chrome Lizards | West | Rust, rivets, split pipes, union banners | Chrome Jaw Dental, Slag & Sandwich, Six Years Overtime |
+| The Undertow | Undertow Intelligence | South | Wet blue brick, portholes, things that listen | We Saw You Optical, The Sewer Sommelier, Eel Mail |
+| Redline Riot | Anarkiss | East | Hot reds, bulbs, bunting, a cannon | Fishnet & Fuse, The Short Fuse, The Trapdoor |
+| Needle Alley | Queen Pin and the Bloodfairies | North-east | Purple and pink, pins, amplifiers on every ledge | Safety Pin Hotel, Blood Type Records, Earplug Emporium |
+| Crown Market | The Meat Exchange | South-east | Gold leaf over old butchers' tile | Meat Exchange Loans, Halo Outlet, The Fine Print |
+
+`turf.ts` has their colours and what each builds with; `lots.ts` says which building
+stands where. The streets out of the crossing are **Splice Avenue** (north), **Fuse
+Street** (east), **The Long Drain** (south) and **Slag Causeway** (west).
+
+## What to look for
+
+| | Where | |
+| --- | --- | --- |
+| **Slim Tower** | North-west corner of the crossing | The council's celebration of itself. Slimmy, the mascot, is on the roof, melting, one eye on its way down his face |
+| **Gutter Glam** | North-east corner | A department store under a lipstick twenty metres high, half used |
+| **KSLM 66.6, The Ooze** | South-west corner | The news. The Eye on its roof does not blink, and follows whoever is in town |
+| **The Sewer Sommelier** | South-east corner | Reserve drainwater by the glass, on a terrace |
+| **The service lift** | On that terrace | White, gilded and none of it for you: the way up to Superfamous |
+| **The Jaws** | South-west | The Ironjaws' own smile in steel, wide enough to fly through |
+| **The Incinerator** | North-east | Where everything extra was sent. Still lit |
+| **Brinewater Market** | West | Butchers, inside the ribs of something that died there |
+| **The Lungs of the City** | North-west | The park, going by the sign. The trees breathe. The founder's statue has been improved |
+| **The Beautiful Catastrophe** | East | Anarkiss, under canvas, nightly, uninsured |
+| **The Shift Clock** | West | Ten to five, for six years |
+| **Splice Residences** | North | Two towers that share a heart |
+| **The Maw Line** | Overhead | The train is a worm. It has a mouth at both ends, since nobody has found out which is the front |
+| **Cabs** | Everywhere | Hermit crabs, with meters |
+| **Prime Cuts** | Three corners | The Meat Exchange's greeter |
+
+The cemetery (Famous Last Words), Accident Labs and the Biological Menagerie lie at
+the ends of three streets and are for fighting in. The animals in the Menagerie are
+never to be hurt.
+
+## Superfamous, above
+
+Over the smog, 88 metres up, it is a clean gold evening. Superfamous stands there on
+four legs that turn from rust to gilding where the smog stops, with its lights on
+underneath for the people it does not look at, and a pipe for what it has finished
+with. Its board game is laid on one terrace that visitors from below are let on to. The
+lift goes up; a hatch goes down. Whoever flies through the smog gets there too.
+
+Its people do not come down. If they ever do, that is a story, not scenery.
+
+## What is the game's and what was made up here
+
+From Slime City's cards and lore (`utils/slimeCity` in Kind Robots): the districts, the
+crews and their characters' trades, the Pitworks and its pit, KSLM and the news in the
+card texts, the ten billboard pictures, the green-lit look.
+
+Made up for these streets, and open to change by the owner: what "slim" meant (a budget,
+never a body), the council, Slimmy, the shops' names, the posters and ads, the street
+names, the monuments other than the Jaws' and the Eye's crews, the train and cabs, and how
+Superfamous hangs over it all.
+
+## How it is drawn
+
+Like the cards: flat paint, light in steps, pen strokes where it runs out, ink round
+every edge, and slime on whatever stands still.
+
+- `packages/superfamous/plan.ts` is every part, sign, screen and solid. `civic.ts`,
+  `brands.ts`, `turf.ts` and `lots.ts` are what is written and who by.
+- `streetShaders.ts` draws it, unlit: the light was worked out beforehand and comes
+  with each point. `streetArt.ts` paints signs, posters, windows and ads on canvases,
+  `cityArt.ts` the ground and sky, `cityMovers.ts` shapes what moves.
+- `tools/superfamous-city/` sculpts the monuments and works out the light in Blender;
+  `tools/slime-streets/` draws the twelve inked tiles that walls are made of. The
+  results are in Kind Robots under `public/holodeck/sets/slime-city-streets/` and are
+  fetched like any room's (`roomSet.ts`). Without them the city stands, plainer, from
+  its plan.
+- **To add a shop, poster, ad or sign**, add a line to its list; the sheet has room or
+  the test says so. **To move or add a building** is to change the plan: build and
+  deliver the Blender set again (its README), or the plain city is shown.

@@ -1620,7 +1620,7 @@ export async function start(onFirstFrame: () => void) {
       if (ladder.riding) { if (!immersive) stopWalking(); if (zone === 'superfamous') city.carriedOff() }
     } else ladder.update(camera.position, 0, null, 0, false)
     if (city.toManhole < 25) slimeRoom.prepare()
-    // The Space Couch's house on Encore Avenue: its living room is the room itself, and the city stands round that.
+    // The Space Couch's house on Splice Avenue: its living room is the room itself, and the city stands round that.
     const street = here && zone === 'superfamous' && !ladder.riding ? city.within(here) : null
     if (street && here && houseOpen && comesIn([street[0], street[1] - (immersive ? eyeHeight() : 1.65), street[2]])) {
       const local = houseLocal(street)

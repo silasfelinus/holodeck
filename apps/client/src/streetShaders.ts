@@ -102,13 +102,14 @@ void main() {
     c = mix(c, view, tile.g);
   } else c = mix(c, vec3(0.44, 0.62, 0.06) * (0.16 + 0.85 * value) * (0.5 + 0.6 * tile.r), tile.g * (1.0 - clean) * 0.75 * smoothstep(9.0, 0.5, vUp));
 
-  // What fourteen metres of any big wall have been through: soot, and slime from every ledge.
+  // What fourteen metres of any big wall have been through: soot, and slime from every ledge. Floors and roofs only have the soot.
   if (vRim.y > 3.0 && vRim.x > 3.0 && !goo && clean < 0.5) {
+    vec3 up = cross(dFdx(vAt), dFdy(vAt)); float upright = step(abs(up.y), 0.7 * length(up));
     vec3 grime = texture(tiles, vec3(vOn / 14.0 + seed * vec2(0.317, 0.0), 4.0)).rgb;
     c *= 1.0 - 0.42 * grime.r;
-    float slime = smoothstep(0.42, 0.55, grime.g) * step(0.45, roll(vec2(floor(vOn.x / 14.0 + seed * 0.317), seed)));
+    float slime = upright * smoothstep(0.42, 0.55, grime.g) * step(0.45, roll(vec2(floor(vOn.x / 14.0 + seed * 0.317), seed)));
     vec3 ooze = mix(vec3(0.36, 0.56, 0.04), vec3(0.72, 0.95, 0.12), smoothstep(0.6, 0.95, grime.g)) * (0.45 + 0.75 * value);
-    c = mix(c, INK, smoothstep(0.25, 0.42, grime.g) * step(0.45, roll(vec2(floor(vOn.x / 14.0 + seed * 0.317), seed))) * 0.8 * smoothstep(80.0, 30.0, vDeep));
+    c = mix(c, INK, upright * smoothstep(0.25, 0.42, grime.g) * step(0.45, roll(vec2(floor(vOn.x / 14.0 + seed * 0.317), seed))) * 0.8 * smoothstep(80.0, 30.0, vDeep));
     c = mix(c, ooze, slime);
   }
   c = mix(c, INK, ink * mix(0.95, 0.45, clean));

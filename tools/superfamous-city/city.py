@@ -1,12 +1,13 @@
-"""Builds the Superfamous city in Blender and works out its light with Cycles.
+"""Builds the streets of Slime City in Blender and works out their light with Cycles.
 
     node plan.mjs plan.json
-    python city.py plan.json FOLDER [--draft] [--look NAME:x,y,z:x,y,z ...]
+    python city.py plan.json FOLDER [--draft]
 
 The streets and buildings come from packages/superfamous, so what is seen here is
 what is bumped into there. sculpt.py models what plain parts cannot show. Light
-is baked on every point, from the screens, shop windows, lamps, dusk and what
-bounces between them, and kept with the paint. Nothing is textured but the street.
+is baked on every point, from the screens, shop windows, lamps, the slime, the glow
+of Superfamous high in the north and what bounces between them, and kept beside
+the paint: the headset turns it into steps and pen strokes (streetShaders.ts).
 """
 import json
 import sys
@@ -20,10 +21,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 import glb
 import sculpt
 
-GLOW = 4
+GLOW, GOO = 4, 9
+MOST = 6.0  # LIGHT_MOST in shape.ts: a byte of light is the root of its share of this.
+MIDDLE = 0.34  # What the middle point of the city gets, by the measure of shape.ts.
 STREET = 300.0  # metres across the street's light picture
-SKY, HORIZON, FLOOR = (0.20, 0.13, 0.52), (1.0, 0.42, 0.40), (0.24, 0.10, 0.22)
-SCREENS = ((1, 0.30, 0.62), (0.30, 0.62, 1), (1, 0.70, 0.28), (0.62, 0.36, 1), (0.30, 1, 0.66))
+SKY, HORIZON, FLOOR = (0.17, 0.08, 0.36), (0.46, 0.14, 0.42), (0.20, 0.24, 0.06)
+SCREENS = ((1, 0.16, 0.60), (0.72, 1, 0.10), (0.20, 0.75, 1), (1, 0.50, 0.12), (0.70, 0.25, 1))
 
 
 def swap(a):
@@ -53,7 +56,7 @@ class Studio:
         scene.cycles.device, scene.cycles.samples = "CPU", samples
         scene.cycles.max_bounces = scene.cycles.diffuse_bounces = 3
         scene.cycles.use_light_tree = True
-        world = scene.world = bpy.data.worlds.new("dusk")
+        world = scene.world = bpy.data.worlds.new("night")
         world.use_nodes = True
         nodes, links = world.node_tree.nodes, world.node_tree.links
         where, split, ramp = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeValToRGB")
@@ -63,8 +66,9 @@ class Studio:
         ramp.color_ramp.elements.new(0.54).color = (*HORIZON, 1)
         links.new(where.outputs["Generated"], split.inputs[0]); links.new(split.outputs[2], height.inputs[0]); links.new(height.outputs[0], ramp.inputs[0])
         links.new(ramp.outputs[0], nodes["Background"].inputs[0]); nodes["Background"].inputs[1].default_value = 1.15
-        sun = bpy.data.lights.new("last-sun", "SUN"); sun.energy, sun.color, sun.angle = 3.4, (1, 0.50, 0.22), 0.05
-        lamp = bpy.data.objects.new("last-sun", sun); lamp.rotation_euler = sculpt.aim((0.86, -0.44, -0.30)); scene.collection.objects.link(lamp)
+        # Gold, spilling over the edge of the good life.
+        sun = bpy.data.lights.new("superfamous", "SUN"); sun.energy, sun.color, sun.angle = 1.5, (1, 0.66, 0.24), 0.30
+        lamp = bpy.data.objects.new("superfamous", sun); lamp.rotation_euler = sculpt.aim((0.06, -0.78, -0.62)); scene.collection.objects.link(lamp)
         self.solid = self.material("paint", True)
 
     def material(self, name, painted):
@@ -109,8 +113,8 @@ class Studio:
             right, base = np.array([-np.cos(yaw), 0, np.sin(yaw)]), len(points)
             for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 points.append(np.array(p["at"]) + right * a * w + np.array([0, b * h, 0]))
-                paint.append(shown(SCREENS[i * 2 % 5]) if p["kind"] == "screen" else (1, 0.86, 0.72) if p["kind"] == "front" else (1, 0.8, 0.9))
-                power.append({"screen": 5.5, "front": 2.6, "sign": 1.4}[p["kind"]])
+                paint.append(shown(SCREENS[i * 2 % 5]) if p["kind"] == "screen" else (1, 0.86, 0.66) if p["kind"] == "front" else (0.85, 1, 0.8) if p["kind"] == "civic" else (1, 0.8, 0.9))
+                power.append({"screen": 5.5, "front": 2.6, "sign": 1.4, "civic": 0.7}[p["kind"]])
             faces.append([base, base + 1, base + 2, base + 3])
         return self.mesh("panels", swap(points), faces, paint, power)
 
@@ -155,15 +159,6 @@ class Studio:
         bpy.ops.object.bake(type="DIFFUSE", target=target)
 
 
-def finish(paint, light):
-    """Paint in this light, for a screen: a soft shoulder, and colours pushed the way a comic would."""
-    c = linear(paint) * light
-    c = np.where(c < 0.6, c, 0.6 + 0.4 * (1 - np.exp(-(c - 0.6) / 0.4)))
-    s = shown(c)
-    grey = s @ np.array([0.3, 0.55, 0.15])
-    return np.clip(grey[:, None] + (s - grey[:, None]) * 1.22, 0, 1)
-
-
 def heal(light, bodies):
     """A point that is inside something else is black, and would drag the wall around it down: it takes after its neighbours."""
     at, out = 0, light.copy()
@@ -193,10 +188,11 @@ def main():
     squares = {}
     for cast in plan["casts"]:
         shaped = lambda key, n: np.array(cast[key], "f8").reshape(-1, n)
-        squares[cast["name"]] = [dict(p=swap(shaped("positions", 3)), n=swap(shaped("normals", 3)), c=shaped("colors", 4)[:, :3], f=shaped("faces", 4), i=np.array(cast["indices"]).reshape(-1, 3))]
+        squares[cast["name"]] = [dict(p=swap(shaped("positions", 3)), n=swap(shaped("normals", 3)), c=shaped("colors", 4)[:, :3], f=shaped("faces", 4), r=shaped("rims", 2), i=np.array(cast["indices"]).reshape(-1, 3))]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     models = sculpt.models(plan["sculpts"])
     for key, body in models:
+        body["r"] = np.zeros((len(body["p"]), 2))
         squares.setdefault(key, []).append(body)
     said(len(models), "things modelled,", sum(len(b["i"]) for _, b in models), "triangles")
     studio = Studio(12 if draft else 72)
@@ -205,11 +201,11 @@ def main():
         base, faces = 0, []
         for b in bodies:
             faces.append(b["i"] + base); base += len(b["p"])
-        done[name] = {k: np.concatenate([b[k] for b in bodies]) for k in "pncf"} | {"i": np.concatenate(faces)}
+        done[name] = {k: np.concatenate([b[k] for b in bodies]) for k in "pncfr"} | {"i": np.concatenate(faces)}
         d = done[name]
-        studio.mesh(name, d["p"], d["i"], d["c"], np.where(np.round(d["f"][:, 2]) == GLOW, 2.2, 0))
+        studio.mesh(name, d["p"], d["i"], d["c"], np.select([np.round(d["f"][:, 2]) == GLOW, np.round(d["f"][:, 2]) == GOO], [2.2, 0.35], 0))
     r = STREET * 2
-    studio.mesh("under", [(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0)], [(0, 1, 2, 3)], [(0.27, 0.24, 0.36)] * 4, [0] * 4)
+    studio.mesh("under", [(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0)], [(0, 1, 2, 3)], [(0.30, 0.24, 0.38)] * 4, [0] * 4)
     studio.panels(plan["panels"])
     for lamp in plan["lamps"]:
         studio.lamp(lamp["at"], lamp["color"], lamp["power"])
@@ -218,17 +214,21 @@ def main():
     light = studio.probe(np.concatenate([done[n]["p"] for n in names]), np.concatenate([done[n]["n"] for n in names]))
     said("light on every point, middle", np.median(light, 0).round(3))
     light = heal(light, [done[n] for n in names])
-    level = 0.43 / np.median(light @ np.array([0.2126, 0.7152, 0.0722]))
+    level = MIDDLE / np.median(light @ np.array([0.2126, 0.7152, 0.0722]))
     meshes, at = [], 0
     for n in names:
         d = done[n]; here = light[at:at + len(d["p"])] * level; at += len(d["p"])
         glows = np.round(d["f"][:, 2]) == GLOW
-        meshes.append((n, dict(POSITION=swap(d["p"]).astype("f4"), COLOR_0=np.round(np.where(glows[:, None], d["c"], finish(d["c"], here)) * 255).astype("u1"), TEXCOORD_0=d["f"][:, :2].astype("f4"), TEXCOORD_1=d["f"][:, 2:].astype("f4")), d["i"].astype("u4")))
-    glb.write(folder / "city-squares.glb", meshes, plan["mark"])
-    street = studio.street(256 if draft else 1024) * level
+        kept = np.sqrt(np.clip(np.where(glows[:, None], MOST, here) / MOST, 0, 1))
+        byte = lambda a: np.round(np.clip(a, 0, 1) * 255).astype("u1")
+        meshes.append((n, dict(POSITION=swap(d["p"]).astype("f4"), COLOR_0=byte(d["c"]), COLOR_1=byte(kept), TEXCOORD_0=d["f"][:, :2].astype("f4"), TEXCOORD_1=d["f"][:, 2:].astype("f4"), TEXCOORD_2=d["r"].astype("f4")), d["i"].astype("u4")))
+    glb.write(folder / "streets-squares.glb", meshes, plan["mark"])
+    # The ground lies open to every lamp there is, and a night needs somewhere dark.
+    street = studio.street(256 if draft else 1024) * level * 0.6
     # Halves of the square root, so that the dark end keeps its steps and a bright spot has room.
     picture = np.clip(np.sqrt(np.clip(street, 0, None)) / 1.6, 0, 1)
-    glb.webp(folder / "city-street.webp", picture)
+    glb.webp(folder / "streets-light.webp", picture)
+    said("triangles by square", {n: len(done[n]["i"]) for n in names})
     said("street, middle", np.median(street, (0, 1)).round(3), "files", {p.name: p.stat().st_size for p in folder.iterdir()})
     if "--save" in sys.argv:
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[1]).with_suffix(".blend")))

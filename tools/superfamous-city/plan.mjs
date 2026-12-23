@@ -10,7 +10,7 @@ const plan = cityPlan()
 const round = list => list.map(v => Math.round(v * 1e4) / 1e4)
 writeFileSync(process.argv[2], JSON.stringify({
   mark: planMark(plan),
-  casts: [...rawCity(plan, 4)].map(cast => ({ ...cast, positions: round(cast.positions), normals: round(cast.normals), colors: round(cast.colors), faces: round(cast.faces) })),
+  casts: [...rawCity(plan, 6.5)].map(cast => ({ ...cast, positions: round(cast.positions), normals: round(cast.normals), colors: round(cast.colors), faces: round(cast.faces), rims: round(cast.rims), lights: undefined })),
   sculpts: plan.sculpts, lamps: plan.lamps,
-  panels: [...plan.screens.map(p => ({ ...p, kind: 'screen' })), ...plan.fronts.map(p => ({ ...p, kind: 'front' })), ...plan.signs.map(p => ({ ...p, kind: 'sign' }))],
+  panels: [...plan.screens.map(p => ({ ...p, kind: 'screen' })), ...plan.fronts.map(p => ({ ...p, kind: 'front' })), ...plan.signs.map(p => ({ ...p, kind: 'sign' })), ...plan.civic.map(p => ({ ...p, kind: 'civic' }))],
 }))

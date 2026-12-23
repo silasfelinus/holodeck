@@ -10,7 +10,7 @@ import type { CityPlan } from '../../../packages/superfamous/plan.ts'
 import type { Square } from '../../../packages/superfamous/set.ts'
 
 /** How long a visitor who is already there waits for it. */
-const PATIENCE = 5000
+const PATIENCE = 8000
 export class CitySet {
   squares: Square[] | null = null
   street: ImageBitmap | null = null

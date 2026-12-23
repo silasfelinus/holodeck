@@ -860,8 +860,8 @@ function orbs(b: Builder, at: { doom: Vec3; dough: Vec3; ego: Vec3; clock: Vec3;
     [33.7, 7, -28.5],
   )
 }
-/** The one on the hill, in the same sort of place as before the letters changed. */
-const HILL_BALL: Vec3 = [HILL_SIGN.at[0] + HILL_SIGN.pitch * 1.5 + 0.7, HILL_SIGN.at[1] + 5.9, HILL_SIGN.at[2]]
+/** The one on the hill, just where it was before the letters changed. */
+const HILL_BALL: Vec3 = [HILL_SIGN.at[0] + HILL_SIGN.pitch * 3, HILL_SIGN.at[1] + 6.5, HILL_SIGN.at[2]]
 
 /** The council's boards over the mouths of the alleys, a skip down each, and more paper. */
 function alleys(b: Builder) {

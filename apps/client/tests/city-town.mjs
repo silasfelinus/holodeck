@@ -1,5 +1,5 @@
 // The town in the city, in the page and in an emulated headset: to a shop front by
-// its sign, down the manhole to Slime City, and in and out of the Space Couch's house.
+// its sign, up to Superfamous, down the manhole to Slime City, and in and out of the Space Couch's house.
 import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { HOUSE, housePoint } from '../../../packages/superfamous/townHouse.ts'
@@ -24,7 +24,7 @@ const hold = async (page, key, then) => { await page.keyboard.down(key); try { a
 
 export async function walkTheTown(page, shots) {
   const canvas = page.locator('#world')
-  // From the dock, always the middle of the crossing, looking up Encore Avenue.
+  // From the dock, always the middle of the crossing, looking up Splice Avenue.
   await page.locator('#city-enter').click(); await isIn(page, 'hub')
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
   await canvas.focus()
@@ -34,7 +34,13 @@ export async function walkTheTown(page, shots) {
   await until(page, 'the plumber', () => document.querySelector('#world').dataset.superfamousPlace === 'save-the-plumber' && JSON.parse(document.querySelector('#world').dataset.town).front === 'save-the-plumber')
   await page.waitForTimeout(500)
   if (shots) await page.screenshot({ path: shots + '/holodeck-town-front.png' })
-  // The deck knows every place: The Deep End, then Slime City.
+  // Up through the smog to Superfamous, by its tile on Fuse Street's page of the deck.
+  await page.keyboard.press('p'); await page.waitForTimeout(400)
+  await tile(page, 389, 198); await page.waitForTimeout(400)
+  await tile(page, 838, 286)
+  await until(page, 'the terrace', () => { const { superfamousLift, superfamousAt } = document.querySelector('#world').dataset; return superfamousLift === 'up' && Number(superfamousAt?.split(',')[1]) > 100 })
+  if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: shots + '/holodeck-town-superfamous.png' }) }
+  // The deck knows every place: The Long Drain, then Slime City.
   await page.keyboard.press('p'); await page.waitForTimeout(400)
   await tile(page, 633, 198); await page.waitForTimeout(400)
   await tile(page, 512, 286)
@@ -62,7 +68,7 @@ export async function walkTheTown(page, shots) {
   // In again, and off to the middle by the dock: nobody is sent through the house's door on the way.
   await hold(page, 'w', () => isIn(page, 'space-couch'))
   await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
-  console.log('PASS the town: a sign to a shop front, the deck to an alley, down the ladder to Slime City, and in and out of the Space Couch\'s house')
+  console.log('PASS the town: a sign to a shop front, up to Superfamous, the deck to an alley, down the ladder to Slime City, and in and out of the Space Couch\'s house')
 }
 
 /** A headset walks into the house and out again: everything turns with it, and nothing jumps. */
