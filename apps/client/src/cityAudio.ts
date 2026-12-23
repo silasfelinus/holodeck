@@ -69,6 +69,15 @@ export class CityAudio {
     }
     this.burn.gain.gain.setTargetAtTime(hands ? 0.2 + hands * 0.12 : 0, c.currentTime, 0.05); this.burn.filter.frequency.setTargetAtTime(380 + hands * 240, c.currentTime, 0.08)
   }
+  /** A shout, and the windows that did not like it. */
+  shout(power: number, windows: number) {
+    this.hiss(0.9, 1400, 90, 0.5 + power * 0.4); this.note(110, 0, 0.8, 0.4 * power, 'sawtooth', 0.35)
+    for (let i = 0; i < Math.min(14, Math.ceil(windows / 6)); i++) this.note(2200 + Math.random() * 3600, 0.12 + i * 0.05 + Math.random() * 0.08, 0.2 + Math.random() * 0.25, 0.05, 'triangle', 0.8)
+  }
+  ping() { this.note(1760, 0, 0.3, 0.14, 'triangle', 1.5) }
+  zap(spell: 'fire' | 'stone' | 'ice') { this.hiss(0.5, spell === 'ice' ? 7000 : 2400, spell === 'stone' ? 60 : 400, 0.35); this.note({ fire: 260, stone: 90, ice: 880 }[spell], 0, 0.5, 0.2, 'triangle', spell === 'ice' ? 0.5 : 2) }
+  /** Time slowing down, or catching up. */
+  bend(slower: boolean) { this.note(slower ? 440 : 110, 0, 0.5, 0.22, 'sine', slower ? 0.25 : 4) }
   line() { this.hiss(0.22, 7000, 1200, 0.26); this.note(1400, 0, 0.16, 0.08, 'triangle', 0.35) }
   cast(size: number) { this.hiss(0.32, 2600, 300, 0.2 + 0.2 * size); this.note(190, 0, 0.25, 0.12, 'triangle', 0.4) }
   thump(size: number, metres: number) { const v = 0.55 * size / (1 + metres * 0.06); this.hiss(0.5, 900, 70, v); this.note(92, 0, 0.4, v * 0.8, 'sine', 0.4) }

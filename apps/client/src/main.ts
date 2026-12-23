@@ -781,8 +781,10 @@ export async function start(onFirstFrame: () => void) {
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
     if (event.repeat) return
-    if (/^Digit[1-7]$/.test(event.code)) city.choose(Number(event.code.slice(5)))
+    if (/^Digit[1-8]$/.test(event.code)) city.choose(Number(event.code.slice(5)))
     if (event.code === 'KeyP') city.toggleDeck()
+    const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
+    if (spell) city.spell(spell)
     if (event.code === 'KeyR') city.startRace()
   })
   window.addEventListener('keyup', event => { cityKeys.delete(event.code) })

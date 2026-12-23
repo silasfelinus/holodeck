@@ -6,11 +6,11 @@ import { DynamicTexture, Mesh, TransformNode, VertexData } from '@babylonjs/core
 import type { AbstractMesh, Scene } from '@babylonjs/core'
 import { dice } from '../../../packages/superfamous/plan.ts'
 import type { Panel, Part, Vec3 } from '../../../packages/superfamous/plan.ts'
-import { RUSH, Rush, THINGS } from '../../../packages/superfamous/rush.ts'
+import { Rush, THINGS } from '../../../packages/superfamous/rush.ts'
 import type { Thing } from '../../../packages/superfamous/rush.ts'
 import { BLADES, SHOPS } from '../../../packages/superfamous/brands.ts'
 import { paperMaterial } from './cityShaders'
-import { AD_CELLS, AD_COUNT, bladeCell, frontCell, signCell } from './cityArt'
+import { AD_CELLS, AD_COUNT, bladeCell, frontCell, paintTally, signCell } from './cityArt'
 import type { Cell, Ctx } from './cityArt'
 
 const LONG = 26, SHOWN = 8, PIECES = 11, EACH = 14
@@ -149,11 +149,7 @@ export class RushHour {
     const key = `${Math.floor(run.score / 5) * 5}|${run.lives}|${cry}`
     if (key === this.drawn) return
     this.drawn = key
-    const c = this.sign.texture.getContext() as Ctx
-    c.save(); c.scale(4 / 3, 4 / 3); c.fillStyle = '#120626'; c.fillRect(0, 0, 768, 192); c.strokeStyle = cry ? '#ff4f9a' : '#5fe0e6'; c.lineWidth = 12; c.strokeRect(6, 6, 756, 180)
-    c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#ffd23f'; c.font = '900 120px Impact, "Arial Narrow Bold", sans-serif'; c.fillText(cry || `${Math.floor(run.score / 5) * 5} m`, 40, 102, 470)
-    for (let i = 0; i < RUSH.lives; i++) { c.beginPath(); c.fillStyle = i < run.lives ? '#ff4f9a' : '#3a1f70'; const x = 560 + i * 74; c.arc(x, 104, 24, 0, Math.PI * 2); c.moveTo(x - 24, 98); c.lineTo(x - 21, 62); c.lineTo(x - 2, 82); c.moveTo(x + 24, 98); c.lineTo(x + 21, 62); c.lineTo(x + 2, 82); c.fill() }
-    c.restore()
+    paintTally(this.sign.texture.getContext() as Ctx, cry || `${Math.floor(run.score / 5) * 5} m`, run.lives, cry ? '#ff4f9a' : '#5fe0e6')
     this.sign.texture.update(true)
   }
   dispose() { this.sign.texture.dispose(); this.root.dispose(false, true) }

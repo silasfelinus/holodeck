@@ -16,17 +16,17 @@ precision highp float;
 attribute vec3 position; attribute vec4 color; attribute vec4 face;
 uniform mat4 viewProjection;
 #include<instancesDeclaration>
-varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep;
+varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep; varying vec3 vAt;
 void main() {
 #include<instancesVertex>
-  vPaint = color.rgb; vOn = face.xy; vLook = face.z; vSeed = face.w;
+  vAt = (finalWorld * vec4(position, 1.0)).xyz; vPaint = color.rgb; vOn = face.xy; vLook = face.z; vSeed = face.w;
   gl_Position = viewProjection * finalWorld * vec4(position, 1.0);
   vDeep = gl_Position.w;
 }`
 const WALL_FRAGMENT = /* glsl */ `
 precision highp float;
-varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep;
-uniform float warmth;
+varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep; varying vec3 vAt;
+uniform float warmth; uniform vec4 broken[6];
 ${HAZE_GLSL}
 float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
 void main() {
@@ -51,7 +51,17 @@ void main() {
     // Piers catch the light between bays; every floor has its line.
     if (look > 2.5) c *= 1.0 + 0.22 * (1.0 - far) * (1.0 - smoothstep(0.0, 0.1 + w.x, abs(f.x - 0.07)));
     c *= 1.0 - 0.28 * (1.0 - far) * (1.0 - smoothstep(0.0, 0.05 + w.y, f.y));
-    c = mix(c, mix(pane, lamp, on * warmth), glass);
+    vec3 view = mix(pane, lamp, on * warmth);
+    // Where a shout has been: a dark hole with teeth of glass round it.
+    if (broken[0].w > 0.0) {
+      float gone = 0.0;
+      for (int i = 0; i < 6; i++) if (distance(vAt, broken[i].xyz) < broken[i].w - 1.2 * a) gone = 1.0;
+      vec2 q = (f - low) / part - 0.5;
+      float way = atan(q.y, q.x), tooth = abs(fract(way * 2.2 + a * 3.0) - 0.5) * 2.0;
+      gone *= 1.0 - far;
+      view = mix(view, mix(vec3(0.07, 0.04, 0.16), vec3(0.8, 0.95, 1.0), step(0.24 + 0.2 * tooth, max(abs(q.x), abs(q.y)))), gone);
+    }
+    c = mix(c, view, glass);
   } else if (look > 4.5) {
     // 5 brick courses, 6 slats.
     vec2 size = look < 5.5 ? vec2(0.9, 0.42) : vec2(40.0, 0.34);
@@ -181,7 +191,7 @@ function made(scene: Scene, name: string, vertexSource: string, fragmentSource: 
   const material = new ShaderMaterial('city-' + name, scene, { vertexSource, fragmentSource }, { attributes, uniforms: ['world', 'viewProjection', ...uniforms], samplers, needAlphaBlending: blend })
   return material
 }
-export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'face'], ['warmth']); m.setFloat('warmth', 1); return m }
+export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'face'], ['warmth', 'broken']); m.setFloat('warmth', 1); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
 export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span', 'lit'], ['streets', 'light']); m.setFloat('span', span); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])

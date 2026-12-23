@@ -154,9 +154,10 @@ export class Course {
 
 /** The five best of each game on this device. */
 export const SCORES_KEY = 'holodeck.superfamous-scores.v1'
-export type Game = 'rush' | 'swing' | 'rings'
+export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass'
 export const GAMES: Record<Game, { name: string; unit: string; low: boolean }> = {
   rush: { name: 'RUSH HOUR', unit: 'm', low: false }, swing: { name: 'NO PAVEMENT', unit: 'm', low: false }, rings: { name: 'THE RUNWAY', unit: 's', low: true },
+  duel: { name: 'SPELL DUEL', unit: 'won', low: false }, returns: { name: 'RETURN TO SENDER', unit: 'returned', low: false }, pluck: { name: 'HOLD THAT THOUGHT', unit: 'plucked', low: false }, glass: { name: 'GLASS HOUSES', unit: 'windows', low: false },
 }
 export type Score = { score: number; who: string }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
@@ -164,7 +165,7 @@ const initials = (who: unknown) => typeof who === 'string' && /^[A-Z0-9]{3}$/.te
 export class Scores {
   /** Three letters, as arcades have it: whoever played last. */
   who = 'CAT'
-  private readonly book: Record<Game, Score[]> = { rush: [], swing: [], rings: [] }
+  private readonly book = Object.fromEntries(Object.keys(GAMES).map(game => [game, []])) as unknown as Record<Game, Score[]>
   private readonly store: Store | undefined
   constructor(store?: Store) {
     this.store = store

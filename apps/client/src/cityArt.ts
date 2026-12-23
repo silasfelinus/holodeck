@@ -151,6 +151,14 @@ export function drawShout(c: Ctx, w: number, h: number, text: string, a: string,
   c.restore()
 }
 
+/** A game's sign, 1024 by 256: what it says and how many of three cat's lives are left. */
+export function paintTally(c: Ctx, text: string, lives: number, edge: string) {
+  c.save(); c.scale(4 / 3, 4 / 3)
+  c.fillStyle = '#120626'; c.fillRect(0, 0, 768, 192); c.strokeStyle = edge; c.lineWidth = 12; c.strokeRect(6, 6, 756, 180)
+  c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = '#ffd23f'; c.font = `900 ${text.length > 12 ? 78 : 120}px ${DISPLAY}`; c.fillText(text, 40, 102, 480)
+  for (let i = 0; i < 3; i++) { c.beginPath(); c.fillStyle = i < lives ? '#ff4f9a' : '#3a1f70'; const x = 566 + i * 72; c.arc(x, 104, 24, 0, TAU); c.moveTo(x - 24, 98); c.lineTo(x - 21, 62); c.lineTo(x - 2, 82); c.moveTo(x + 24, 98); c.lineTo(x + 21, 62); c.lineTo(x + 2, 82); c.fill() }
+  c.restore()
+}
 /** The cafe table's card, while nobody is playing the board game on it. */
 export function paintTableCard(c: Ctx, card: { title: string; line: string; note: string }) {
   const w = 1280, h = 800
