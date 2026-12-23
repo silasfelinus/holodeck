@@ -234,4 +234,5 @@ def main():
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[1]).with_suffix(".blend")))
 
 
-main()
+if __name__ == "__main__":
+    main()

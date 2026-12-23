@@ -11,7 +11,7 @@ it is shared with a room: each visitor has a city of their own.
 The hall that was the start before it is through the arch by the Sewer Sommelier, on the
 corner behind and to the right, or **The old hall** in the page's dock and on the
 deck; its SLIME CITY gate leads back. `?start=hall` in the page's address
-starts there.
+starts there, and `?start=wasteland` in Zuzu's wasteland.
 
 ## The town
 
@@ -24,9 +24,9 @@ address (`packages/superfamous/town.ts`), on four streets:
 | Street | What is there |
 | --- | --- |
 | Splice Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
-| Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery |
+| Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery, and through the accident in the laboratory [Zuzu's wasteland](zuzu-wasteland.md) |
 | The Long Drain, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone |
-| Slag Causeway, west | Zuzu Showdown, Kind Tarot, Zuzu Ghost Trail, Crystal Street, Monstrique, Zuzu Pinball, Deepheart, Zuzu Shifting Lands, Memory Dungeon, Emperor of Dust, Zuzu Gamebook |
+| Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon |
 
 - **The ring.** Signs hang round the middle, each in the direction its place
   really lies, near ones lowest, with how far it is. Point at one and press to be
