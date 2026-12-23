@@ -5,7 +5,7 @@
 // A result says what one device did on one day. It holds counts and times
 // only: no folder, picture, name or account of the visitor.
 import { exact, GALLERY_ENVIRONMENTS, ENVIRONMENT_LABELS, GALLERY_TIERS, defaultGalleryConfig, parseGalleryConfig, screenIdOf } from './screens.ts'
-import type { GalleryConfig, GalleryEnvironment, GalleryLayout, GalleryTier, PerformanceSettings } from './screens.ts'
+import type { Furnishing, GalleryConfig, GalleryEnvironment, GalleryLayout, GalleryTier, PerformanceSettings } from './screens.ts'
 
 /** The owner's five configurations: screens, and videos playing at once. */
 export const SPEED_SIZES: { label: string; counts: Record<GalleryTier, number>; videos: number }[] = [
@@ -29,6 +29,8 @@ export type SpeedStep = {
   videos: number
   /** Extra pieces of scenery on top of the environment's own. */
   pieces: number
+  /** Set where the step tries one amount of seats, lights and trees rather than the device's own. */
+  furnishing?: Furnishing
 }
 const total = (counts: Record<GalleryTier, number>) => GALLERY_TIERS.reduce((sum, t) => sum + counts[t], 0)
 /** Every step in order: the five sizes on the wall, then each other place at the default size, then more and more scenery. */
@@ -39,6 +41,7 @@ export function speedSteps(): SpeedStep[] {
     ...GALLERY_ENVIRONMENTS.filter(e => e !== 'void' && e !== base.environment).map(environment => ({ ...base, id: 'place-' + environment, part: 'places' as const, label: ENVIRONMENT_LABELS[environment], environment, counts: usual.counts, videos: usual.videos })),
     { ...base, id: 'place-dreamscape', part: 'places', label: 'Floating Dreamscape', layout: 'floating-dreamscape', counts: usual.counts, videos: usual.videos },
     { ...base, id: 'place-museum', part: 'places', label: 'Infinite Museum', layout: 'infinite-museum', counts: usual.counts, videos: usual.videos },
+    { ...base, id: 'place-studio', part: 'places', label: 'Wall of Wonders with everything round it', environment: 'void', furnishing: 'full', counts: usual.counts, videos: usual.videos },
     ...PIECES.map(pieces => ({ ...base, id: 'scenery-' + pieces, part: 'scenery' as const, label: pieces + ' more pieces of scenery', counts: usual.counts, videos: usual.videos, pieces })),
   ]
 }
@@ -57,7 +60,7 @@ export function speedConfig(step: SpeedStep, performance: PerformanceSettings): 
       ...(step.videos ? [{ id: 'videos', name: 'Videos', members: ids.slice(0, step.videos), program: { kind: 'videos', folders: [folder(1)] }, audio, synchronized: false }] : []),
       { id: 'pictures', name: 'Pictures', members: GALLERY_TIERS.map(t => 'tier:' + t), program: { kind: 'slideshow', folders: [folder(2)], minSeconds: 4, maxSeconds: 8 }, audio, synchronized: false },
     ],
-    performance: { ...performance },
+    performance: { ...performance, ...(step.furnishing ? { furnishing: step.furnishing } : {}) },
   })
 }
 
@@ -211,7 +214,7 @@ export function speedReport(r: SpeedResult): string {
   const p = r.performance
   return [
     'Infinite Gallery speed test · ' + speedTitle(r) + ' · ' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · build ' + r.build,
-    r.target + ' fps display, ' + r.pixels.join(' x ') + (r.immersive ? ' an eye' : '') + ' · settings: ' + p.profile + ', ' + p.maxVideos + ' videos, pictures ' + p.pictures + ', video ' + p.videoRate + '/s, edges ' + p.edges + ', pace ' + p.pace + ' · test video ' + (r.video || 'not possible here') + ' · ' + r.end,
+    r.target + ' fps display, ' + r.pixels.join(' x ') + (r.immersive ? ' an eye' : '') + ' · settings: ' + p.profile + ', ' + p.maxVideos + ' videos, pictures ' + p.pictures + ', video ' + p.videoRate + '/s, edges ' + p.edges + ', pace ' + p.pace + ', furniture ' + p.furnishing + ' · test video ' + (r.video || 'not possible here') + ' · ' + r.end,
     ...speedSummary(r).lines, '',
     'step | fps | middle ms | slow ms | late % | script ms | gpu ms | draws | triangles | textures MB | videos | video fps | picture ms (slowest) | verdict',
     ...r.steps.map(m => [STEP.get(m.id)!.id.padEnd(22), pad(m.fps, 5), pad(m.middle, 5), pad(m.slow, 6), pad(m.late, 5), pad(m.script, 5), pad(m.gpu ?? '-', 5), pad(m.drawCalls, 4), pad(m.triangles, 7), pad(m.textureMB, 5), m.videosLive + '/' + m.videosWanted, pad(m.videoFps, 4), m.pictureMs + ' (' + m.pictureSlowMs + ')', m.verdict].join(' | ')),

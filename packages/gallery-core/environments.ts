@@ -223,6 +223,14 @@ function cosmic(): EnvironmentProp[] {
   const belt = empty()
   for (let i = 0; i < 44; i++) rock(belt, random, place(between(random, -150, 30), -22 + between(random, -5, 5) + 7 * Math.sin(i), between(random, 48, 66)), between(random, 0.35, 1.7), [0.5, 0.42, 0.48])
   props.push({ name: 'asteroids', mesh: belt, material: 'lit', position: [0, 0, 0], motion: { bob: { height: 0.4, period: 34 }, phase: 0.1 } })
+  // A comet falling past, its tail blown away from the visitor's side of the sky.
+  const comet = empty(), head: Vec3 = place(-24, 38, 82), drift = unit([-0.78, 0.5, 0.25])
+  for (let i = 0; i < 26; i++) {
+    const t = i / 25, at: Vec3 = [drift[0] * 38 * t ** 1.3, drift[1] * 38 * t ** 1.3 + 2.5 * t * t, drift[2] * 38 * t]
+    sprite(comet, at, 3 + 11 * t, mix([0.8, 0.95, 1], [0.42, 0.46, 1], t), 0.34 * (1 - t) ** 1.4, [-head[0] - at[0], DREAM_EYE - head[1] - at[1], -head[2] - at[2]])
+  }
+  sprite(comet, [0, 0, 0], 5.5, [0.85, 0.96, 1], 0.8, [-head[0], -head[1], -head[2]]); sprite(comet, [0, 0, 0], 2.2, [1, 1, 1], 1, [-head[0], -head[1], -head[2]])
+  props.push({ name: 'comet', mesh: comet, material: 'glow', position: head, motion: { bob: { height: 1.5, period: 70 }, phase: 0 } })
   return props
 }
 
@@ -298,6 +306,26 @@ function oceanic(): EnvironmentProp[] {
       sprite(lights, p, between(random, 0.5, 1.7), ([[1, 0.36, 0.5], [1, 0.55, 0.3], [0.7, 0.4, 1], [0.3, 0.95, 0.85]] as Rgb[])[Math.floor(random() * 4)]!, 0.6)
     }
   }
+  // A whale going by, far enough off to be a slow blue shape first.
+  const whale = empty(), W = 15, along = (t: number): Vec3 => [(t - 0.5) * W, Math.sin(t * Math.PI) * 0.7 + 1.6 * Math.max(0, t - 0.72) ** 1.5 * 6, 0]
+  const girth = (t: number) => 2.15 * Math.sin(Math.PI * Math.min(1, t * 1.02 + 0.04) ** 0.62) ** 0.85 + 0.12, around = 14, rows = 18, first = whale.positions.length / 3
+  for (let r = 0; r <= rows; r++) for (let s = 0; s <= around; s++) {
+    const t = r / rows, a = s / around * 2 * Math.PI, c = along(t), g = girth(t), n: Vec3 = [0, Math.sin(a), Math.cos(a)], belly = Math.max(0, -Math.sin(a) - 0.25)
+    vertex(whale, [c[0], c[1] + n[1] * g * 0.86, n[2] * g], n, mix([0.16, 0.34, 0.5], [0.72, 0.84, 0.9], Math.min(1, belly * 1.8) * (t < 0.62 ? 1 : Math.max(0, 1 - (t - 0.62) * 5))))
+  }
+  for (let r = 0; r < rows; r++) for (let s = 0; s < around; s++) { const a = first + r * (around + 1) + s, w = around + 1; whale.indices.push(a, a + 1, a + w, a + 1, a + w + 1, a + w) }
+  const fin = (points: Vec3[], color: Rgb) => { const b = whale.positions.length / 3; for (const p of points) vertex(whale, p, [0, 1, 0], color); for (let i = 1; i + 1 < points.length; i++) whale.indices.push(b, b + i, b + i + 1) }
+  const tail = along(1)
+  for (const z of [-1, 1]) {
+    fin([[tail[0] - 0.7, tail[1], 0], [tail[0] + 0.5, tail[1] + 0.35, z * 1.2], [tail[0] + 2.1, tail[1] + 0.75, z * 3.1], [tail[0] + 1.35, tail[1] + 0.45, z * 1.3], [tail[0] + 0.9, tail[1] + 0.2, 0]], [0.2, 0.4, 0.56])
+    fin([[-3.9, -0.7, z * 1.7], [-3, -1.6, z * 3.4], [-0.9, -2.5, z * 5], [-1.5, -1.5, z * 3.1], [-2.3, -0.8, z * 1.8]], [0.22, 0.42, 0.58])
+  }
+  fin([[2.4, along(0.66)[1] + 1.1, 0], [3.7, along(0.72)[1] + 1.9, 0], [3.5, along(0.72)[1] + 0.9, 0]], [0.18, 0.36, 0.52])
+  // It swims the way it circles: turned so that its nose leads.
+  const berth = place(72, 17, 74), swim = Math.atan2(berth[0], berth[2]), cw = Math.cos(swim), sw = Math.sin(swim)
+  for (const list of [whale.positions, whale.normals]) for (let v = 0; v < list.length; v += 3) { const x = -list[v]!, z = -list[v + 2]!; list[v] = x * cw + z * sw; list[v + 2] = -x * sw + z * cw }
+  for (let v = 0; v < whale.positions.length; v += 3) for (let k = 0; k < 3; k++) whale.positions[v + k]! += berth[k]!
+  props.push({ name: 'whale', mesh: whale, material: 'lit', position: [0, 0, 0], motion: { orbit: 420, bob: { height: 1.6, period: 44 }, phase: 0.4 } })
   props.push({ name: 'coral-spires', mesh: coral, material: 'lit', position: [0, 0, 0] })
   props.push({ name: 'coral-lights', mesh: lights, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.55, period: 8 }, phase: 0 } })
   return props
@@ -360,6 +388,26 @@ function clouds(): EnvironmentProp[] {
     for (let s = 0; s < 10; s++) for (const c of [0, 1]) { const a = start + s * 3 + c; water.indices.push(a, a + 1, a + 3, a + 1, a + 4, a + 3) }
     props.push({ name: 'waterfall-' + i, mesh: water, material: 'veil', position, motion })
   })
+  // Balloons on their way between the islands.
+  const cloths: [Rgb, Rgb][] = [[[0.93, 0.36, 0.3], [1, 0.88, 0.66]], [[0.2, 0.56, 0.66], [1, 0.95, 0.86]], [[0.95, 0.68, 0.24], [0.66, 0.24, 0.42]]]
+  const balloons = empty()
+  for (const [i, [yaw, elevation, distance, size]] of ([[18, 21, 54, 4.6], [-68, 17, 66, 4], [142, 24, 60, 4.8]] as const).entries()) {
+    const m = empty(), [a, b] = cloths[i]!, gores = 16
+    // Each gore keeps one colour: the shape is turned once for either, leaving the other's gores out.
+    const profile = [[0.24, -1.12], [0.52, -0.72], [0.85, -0.22], [1, 0.22], [0.9, 0.62], [0.58, 0.9], [0, 1.02]] as const
+    for (let g = 0; g < gores; g++) for (let r = 0; r + 1 < profile.length; r++) {
+      const [r0, y0] = profile[r]!, [r1, y1] = profile[r + 1]!, t0 = g / gores * 2 * Math.PI, t1 = (g + 1) / gores * 2 * Math.PI, c = r === 3 ? b : g % 2 ? a : b, base = m.positions.length / 3
+      for (const [t, q, y] of [[t0, r0, y0], [t1, r0, y0], [t1, r1, y1], [t0, r1, y1]] as const) vertex(m, [Math.cos(t) * q * size, y * size, Math.sin(t) * q * size], unit([Math.cos(t) * q, y * 0.9, Math.sin(t) * q]), c)
+      m.indices.push(base, base + 2, base + 1, base, base + 3, base + 2)
+    }
+    const wicker: Rgb = [0.4, 0.27, 0.17]
+    lathe(m, [[0.01 * size, -1.86 * size, wicker], [0.15 * size, -1.86 * size, wicker], [0.18 * size, -1.62 * size, [0.62, 0.43, 0.26]]], 8)
+    for (let k = 0; k < 4; k++) { const t = k * Math.PI / 2 + 0.4, base = m.positions.length / 3; for (const [q, y, w] of [[0.17, -1.62, 0.012], [0.24, -1.12, 0.012]] as const) for (const e of [-1, 1]) vertex(m, [Math.cos(t + e * 0.06) * q * size, y * size, Math.sin(t + e * 0.06) * q * size + w], [0, 0, 1], [0.35, 0.25, 0.2]); m.indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2) }
+    const at = place(yaw, elevation, distance), base = balloons.positions.length / 3
+    m.positions.forEach((v, n) => balloons.positions.push(v + at[n % 3]!))
+    balloons.normals.push(...m.normals); balloons.colors.push(...m.colors); balloons.uvs.push(...m.uvs); for (const n of m.indices) balloons.indices.push(base + n)
+  }
+  props.push({ name: 'balloons', mesh: balloons, material: 'lit', position: [0, 0, 0], motion: { bob: { height: 1.8, period: 47 }, phase: 0.2 } })
   for (let flock = 0; flock < 2; flock++) {
     const birds = empty(), start = flock * 150 - 20
     for (let i = 0; i < 9; i++) {
@@ -419,6 +467,21 @@ function psychedelic(): EnvironmentProp[] {
   }
   props.push({ name: 'pillars', mesh: pillars, material: 'lit', position: [0, 0, 0] })
   props.push({ name: 'pillar-pools', mesh: feet, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.7, period: 16 }, phase: 0 } })
+  // Lotuses opening along the river's banks, petals in every colour there is.
+  const lotuses = empty()
+  for (const [yaw, distance, size] of [[-13, 48, 5], [14, 54, 6], [-19, 72, 8], [21, 80, 9], [94, 52, 6], [-88, 56, 6.5], [178, 58, 7]] as const) {
+    const foot = onGround(yaw, distance), hue = random()
+    for (const [ring, count, lean, long] of [[0, 9, 0.35, 1], [1, 7, 0.85, 0.86], [2, 5, 1.25, 0.66]] as const) for (let k = 0; k < count; k++) {
+      const a = (k + ring * 0.5) / count * 2 * Math.PI, out: Vec3 = [Math.cos(a), 0, Math.sin(a)], side: Vec3 = [-out[2], 0, out[0]], base = lotuses.positions.length / 3
+      for (const [t, w] of [[0, 0.1], [0.45, 0.3], [1, 0.02]] as const) for (const e of [-1, 0, 1]) {
+        const far = Math.cos(lean * (0.5 + t * 0.5)) * t * long * size, up = Math.sin(lean * (0.5 + t * 0.6)) * t * long * size + (e ? 0.08 * size * t : 0)
+        vertex(lotuses, [foot[0] + out[0] * far + side[0] * w * e * size, foot[1] + 0.4 + up, foot[2] + out[2] * far + side[2] * w * e * size], unit([-out[0] * 0.5, 1, -out[2] * 0.5]), mix(trip(hue + ring * 0.22 + t * 0.3), [1, 0.95, 0.8], t * 0.35))
+      }
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) { const q = base + r * 3 + c; lotuses.indices.push(q, q + 1, q + 3, q + 1, q + 4, q + 3) }
+    }
+    ball(lotuses, size * 0.17, [foot[0], foot[1] + size * 0.2, foot[2]], () => [1, 0.86, 0.36], 5, 8)
+  }
+  props.push({ name: 'lotuses', mesh: lotuses, material: 'lit', position: [0, 0, 0] })
   // Balls banded like targets, always face on to the visitor.
   for (const [i, [yaw, elevation, distance, radius]] of ([[-52, 16, 54, 6.5], [58, 24, 60, 7.5], [112, 4, 50, 5], [-104, 20, 58, 7], [158, 26, 66, 8.5], [-150, 2, 48, 4.6], [36, -20, 52, 4], [-30, -24, 56, 4.4]] as const).entries()) {
     const m = empty(), position = place(yaw, elevation, distance), toward = unit([-position[0], DREAM_EYE - position[1], -position[2]]), right = unit(cross([0, 1, 0], toward)), up = cross(toward, right), hue = i * 0.37
@@ -475,6 +538,17 @@ function luminous(): EnvironmentProp[] {
     props.push({ name: 'mushrooms-' + i, mesh: m, material: 'lit', position: [0, 0, 0] })
   })
   props.push({ name: 'cap-lights', mesh: spots, material: 'glow', position: [0, 0, 0], motion: { twinkle: { low: 0.7, period: 14 }, phase: 0 } })
+  // Ferns uncurling round the feet of the groves, their edges alight.
+  const ferns = empty()
+  for (let i = 0; i < 16; i++) {
+    const foot = onGround(i * 137.5 % 360, between(random, 37, 46)), size = between(random, 7, 12), warm = i % 4 === 0
+    for (let f = 0; f < 6; f++) {
+      const a = f / 6 * 2 * Math.PI + random(), out: Vec3 = [Math.cos(a), 0, Math.sin(a)], side: Vec3 = [-out[2], 0, out[0]], base = ferns.positions.length / 3, steps = 6
+      for (let k = 0; k <= steps; k++) { const t = k / steps, w = size * 0.11 * Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.08)) * (k % 2 ? 1.25 : 0.8), y = size * (1.25 * t - 0.95 * t * t * t), r = size * 0.72 * t ** 1.4; for (const e of [-1, 0, 1]) vertex(ferns, [foot[0] + out[0] * r + side[0] * w * e, foot[1] + y - (e ? size * 0.03 : 0), foot[2] + out[2] * r + side[2] * w * e], [0, 1, 0], e ? warm ? [0.95, 0.5, 0.22] : [0.16, 0.85, 0.82] : warm ? [0.3, 0.1, 0.12] : [0.02, 0.2, 0.3]) }
+      for (let k = 0; k < steps; k++) for (const c of [0, 1]) { const q = base + k * 3 + c; ferns.indices.push(q, q + 1, q + 3, q + 1, q + 4, q + 3) }
+    }
+  }
+  props.push({ name: 'ferns', mesh: ferns, material: 'lit', position: [0, 0, 0] })
   // Trunks the mist has not swallowed yet, rising out of sight into the leaves.
   const trunks = empty()
   for (const [yaw, distance, width] of [[-9, 68, 2.7], [18, 70, 3], [78, 62, 3.2], [-86, 64, 3.6], [136, 66, 3], [-146, 62, 3.3], [-27, 72, 2.4]] as const) {
@@ -513,6 +587,11 @@ function nothing(): EnvironmentProp[] {
     lathe(pairs, way > 0 ? rows : rows.reverse(), 4, foot)
   }
   props.push({ name: 'obelisks', mesh: pairs, material: 'veil', position: [0, 0, 0] })
+  // One great thin hoop between the two pools, catching the light of both along its edge.
+  const hoop = empty(), centre = place(0, 3, 88), R = 21
+  for (let i = 0; i <= 72; i++) for (const [q, bright] of [[R - 0.5, 0], [R, 1], [R + 0.5, 0]] as const) { const a = i / 72 * 2 * Math.PI, k = 0.25 + 0.6 * Math.abs(Math.sin(a)) ** 1.5; vertex(hoop, [Math.cos(a) * q, Math.sin(a) * q, 0], [0, 0, -1], mix(mix(violet, blue, 0.5 - 0.5 * Math.sin(a)), [1, 1, 1], bright * 0.25), bright * k) }
+  for (let i = 0; i < 72; i++) for (const c of [0, 1]) { const q = i * 3 + c; hoop.indices.push(q, q + 1, q + 3, q + 1, q + 4, q + 3) }
+  props.push({ name: 'hoop', mesh: hoop, material: 'veil', position: centre, motion: { breathe: { amount: 0.02, period: 26 }, phase: 0.2 } })
   // Dust on its way from one pool to the other.
   for (let c = 0; c < 4; c++) {
     const dust = empty()
