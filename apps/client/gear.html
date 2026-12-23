@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Instruments · Holodeck Band Stage</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0a1022; color: #f4f7fb; }
+      body { margin: 0 auto; max-width: 44rem; padding: 2rem 1.25rem 4rem; line-height: 1.5; }
+      h1 { font-size: 1.7rem; margin: 0 0 .25rem; }
+      p { color: #b3bdd6; margin: .35rem 0 1rem; }
+      a { color: #7fb8ff; }
+      .step { background: #0d1630; border: 1px solid #33416b; border-radius: 12px; padding: 1rem 1.1rem; margin: 1rem 0; }
+      .step h2 { font-size: 1.1rem; margin: 0; display: flex; gap: .6rem; align-items: center; }
+      .step h2::before { content: ''; width: .8rem; height: .8rem; border-radius: 50%; background: #55617f; flex: none; }
+      .step.good h2::before { background: #2ecc71; }
+      .step.bad h2::before { background: #ff6b6b; }
+      .step p { margin: .4rem 0 0; }
+      button, input { font: inherit; border-radius: 8px; border: 1px solid #5a6da6; padding: .6rem .9rem; background: #1d2848; color: inherit; }
+      button { background: #1f7a48; font-weight: 600; cursor: pointer; }
+      button:focus-visible, input:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+      form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-top: .7rem; }
+      label { display: grid; gap: .2rem; color: #b3bdd6; font-size: .9rem; }
+      [hidden] { display: none !important; }
+      select { font: inherit; border-radius: 8px; border: 1px solid #5a6da6; padding: .5rem .7rem; background: #1d2848; color: inherit; max-width: 100%; }
+      .lights { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+      .lights span { border: 1px solid #33416b; border-radius: 999px; padding: .25rem .8rem; color: #b3bdd6; }
+      .lights span.hit { background: #ffd166; color: #14181f; border-color: #ffd166; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Your instruments</h1>
+      <p>Open this page on the computer your drums, keyboard or ukulele are plugged into, and leave it open while you play the Band Stage in your headset.</p>
+      <section class="step" id="sign">
+        <h2>Signed in</h2>
+        <p id="sign-text" role="status">Checking…</p>
+        <form id="login" hidden>
+          <label>Kind Robots username <input id="username" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
+          <label>Password <input id="password" type="password" autocomplete="current-password" /></label>
+          <button type="submit">Sign in</button>
+        </form>
+      </section>
+      <section class="step" id="plugged">
+        <h2>Drums and keyboard</h2>
+        <p id="plugged-text" role="status">Checking…</p>
+        <p id="ask-row" hidden><button id="ask" type="button">Listen to my drums and keyboard</button></p>
+        <div class="lights" id="kit" aria-live="off"></div>
+      </section>
+      <section class="step" id="uke">
+        <h2>Ukulele</h2>
+        <p id="uke-text" role="status">Checking…</p>
+        <p id="uke-row" hidden><button id="uke-ask" type="button">Listen to my ukulele</button></p>
+        <p id="uke-input-row" hidden><label>Heard through <select id="uke-input"></select></label></p>
+        <div class="lights" id="strums" aria-live="off"></div>
+      </section>
+      <section class="step" id="stage">
+        <h2>Headset</h2>
+        <p id="stage-text" role="status">Checking…</p>
+      </section>
+      <p>Only which pad, key or chord you play, when and how hard, goes to your own headset. No sound is recorded or sent.</p>
+    </main>
+    <script type="module" src="/src/gear.ts"></script>
+  </body>
+</html>
