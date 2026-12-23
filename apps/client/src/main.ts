@@ -785,6 +785,7 @@ export async function start(onFirstFrame: () => void) {
     const nth = CITY_KEYS.indexOf(event.code)
     if (nth >= 0) city.choose(nth + 1)
     if (event.code === 'KeyP') city.toggleDeck()
+    if (event.code === 'KeyB') city.bigPower()
     const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
     if (spell) city.spell(spell)
     if (event.code === 'KeyR') city.startRace()
@@ -1670,7 +1671,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'superfamous' || floorPending !== undefined) return
         const head = xr.baseExperience.camera, hands: CityHand[] = []
         let stick = { x: 0, y: 0 }
-        const buttons = { a: false, x: false }
+        const buttons = { a: false, x: false, y: false }
         for (const controller of xr.input.controllers) {
           const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
@@ -1681,6 +1682,7 @@ export async function start(onFirstFrame: () => void) {
             busy: tablet.holding(controller) || !!tablet.owns(cityRay) || !!gameHands[side] || !!city.aimsAt(cityRay) })
           if (side === walking.walk && pad?.mapping === 'xr-standard' && !steam.gameKeys && !gameHands[side]) stick = { x: pad.axes[2] ?? 0, y: pad.axes[3] ?? 0 }
           if (pad?.buttons[4]?.pressed) buttons[side === 'right' ? 'a' : 'x'] = true
+          if (side === 'left' && pad?.buttons[5]?.pressed) buttons.y = true
         }
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
@@ -1719,8 +1721,8 @@ export async function start(onFirstFrame: () => void) {
         const presses = quickMediaPresses(quickHeld, held)
         quickHeld = held
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible') return
-        // X opens the powers in the city.
-        for (const action of presses) if ((zone !== 'superfamous' || !held[0]) && mediaBrowser.quickAction(action))
+        // X and Y are the city's own while someone is in it.
+        for (const action of presses) if (zone !== 'superfamous' && mediaBrowser.quickAction(action))
           void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.

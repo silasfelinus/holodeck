@@ -4,16 +4,17 @@
 import type { Solid, Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
 
-export type Move = 'jet' | 'swing' | 'speed' | 'blink' | 'soar'
+export type Move = 'jet' | 'swing' | 'speed' | 'leap' | 'blink' | 'soar'
 export const MOVES: Record<Move, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
   jet: { name: 'JETPACK', color: '#ff9a3b', how: 'Squeeze to fire. Point your hands down to go up.', keys: 'Hold Space to fire, WASD to lean.', brief: ['Squeeze to fire, hands down to go up.', 'Hold Space, lean with WASD.'] },
   swing: { name: 'SWING', color: '#5fe0e6', how: 'Point at a building and squeeze. Let go to fly on.', keys: 'Hold F or the right button on a building. Let go to fly on.', brief: ['Squeeze at a building, let go to fly.', 'Hold F on a building.'] },
   speed: { name: 'SPEED', color: '#ffd23f', how: 'Push the stick and run. A jumps.', keys: 'W runs, Space jumps.', brief: ['Push the stick. A jumps.', 'W runs, Space jumps.'] },
+  leap: { name: 'FROG LEAP', color: '#7dff9a', how: 'Hold the grip and point where you want to land. Let go to leap. You stick to walls.', keys: 'Hold F and look where you want to land. Let go to leap.', brief: ['Hold to aim, let go to leap. You stick to walls.', 'Hold F to aim, let go to leap.'] },
   blink: { name: 'BLINK', color: '#b06cff', how: 'Hold the grip to aim, let go to be there.', keys: 'Hold F to aim, let go to be there.', brief: ['Hold to aim, let go to be there.', 'Hold F, let go to be there.'] },
   soar: { name: 'TRUE FLIGHT', color: '#d9b3ff', how: 'Reach out a fist and squeeze. Two go faster.', keys: 'Look and go. Space up, C down, Shift fast.', brief: ['Reach out a fist and squeeze.', 'Look and go. Shift is fast.'] },
 }
-/** `soar` is hidden: it waits on the highest head in town. */
-export const MOVE_ORDER = ['jet', 'swing', 'speed', 'blink', 'soar'] as const
+/** `soar` is hidden: it waits on the highest head in town. Blinking is not in the list: it comes with the beast. */
+export const MOVE_ORDER = ['jet', 'swing', 'speed', 'leap', 'soar'] as const
 
 export const WEIGHT = 9
 export const JET = { thrust: 9.5, drag: 0.3, most: 30 }
@@ -168,11 +169,11 @@ export class Course {
 
 /** The five best of each game on this device. */
 export const SCORES_KEY = 'holodeck.superfamous-scores.v1'
-export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd'
+export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd' | 'pads'
 export const GAMES: Record<Game, { name: string; unit: string; low: boolean }> = {
   rush: { name: 'RUSH HOUR', unit: 'm', low: false }, swing: { name: 'NO PAVEMENT', unit: 'm', low: false }, rings: { name: 'THE RUNWAY', unit: 's', low: true },
   duel: { name: 'SPELL DUEL', unit: 'won', low: false }, returns: { name: 'RETURN TO SENDER', unit: 'returned', low: false }, pluck: { name: 'HOLD THAT THOUGHT', unit: 'plucked', low: false }, glass: { name: 'GLASS HOUSES', unit: 'windows', low: false },
-  press: { name: 'BAD PRESS', unit: 'swatted', low: false }, prowl: { name: 'NINE LIVES', unit: 'scratched', low: false }, herd: { name: 'CHEESE HEIST', unit: 'caught', low: false },
+  press: { name: 'BAD PRESS', unit: 'swatted', low: false }, prowl: { name: 'NINE LIVES', unit: 'scratched', low: false }, herd: { name: 'CHEESE HEIST', unit: 'caught', low: false }, pads: { name: 'LILY PADS', unit: 'pads', low: false },
 }
 export type Score = { score: number; who: string }
 type Store = Pick<Storage, 'getItem' | 'setItem'>

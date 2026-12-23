@@ -16,13 +16,15 @@ import { CATS, CLAW, Clowder, Herd, Press, Prowl } from '../../../packages/super
 import type { Parcel } from '../../../packages/superfamous/bouts.ts'
 import { GRIP, Grip } from '../../../packages/superfamous/loose.ts'
 import type { Candidate, Loose } from '../../../packages/superfamous/loose.ts'
+import { PADS, Pads } from '../../../packages/superfamous/leap.ts'
+import { Fame, SLOT_OF } from '../../../packages/superfamous/slots.ts'
+import type { Act, Loadout } from '../../../packages/superfamous/slots.ts'
 import { Panes, SHOUT, Voice } from '../../../packages/superfamous/shout.ts'
 import { paintTally } from './cityArt'
 import type { Ctx } from './cityArt'
 import type { CityAudio } from './cityAudio'
 import { paperMaterial } from './cityShaders'
 
-export type Act = 'magic' | 'grip' | 'shout' | 'slow' | 'size' | 'claws' | 'cats'
 export const ACTS: Record<Act, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
   magic: { name: 'MAGIC', color: '#ff7a2b', how: 'Throw fire, lift stone, breathe ice, or draw a shape.', keys: 'Click. Z fire, X stone, V ice.', brief: ['Throw it, lift it, breathe it, draw it.', 'Click. Z, X and V change spell.'] },
   grip: { name: 'TELEKINESIS', color: '#b8ff6a', how: 'Hold the trigger on a taxi or a drone, then fling it.', keys: 'Hold the button on a taxi or a drone, then let go.', brief: ['Hold it on a taxi, then fling.', 'Hold it on a taxi, let go.'] },
@@ -32,12 +34,13 @@ export const ACTS: Record<Act, { name: string; color: string; how: string; keys:
   claws: { name: 'BEAST MODE', color: '#b06cff', how: 'Hold the trigger and slash. Your grip blinks.', keys: 'Click to slash. Hold F to blink.', brief: ['Hold it and slash. The grip blinks.', 'Click to slash, F blinks.'] },
   cats: { name: 'CALL THE CATS', color: '#ff9fd0', how: 'Hold the trigger, then throw the yarn.', keys: 'Click to throw the yarn.', brief: ['Hold it, then throw the yarn.', 'Click to throw the yarn.'] },
 }
-export const ACT_ORDER = ['magic', 'grip', 'slow', 'shout', 'size', 'claws', 'cats'] as const
-export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd'] as const
+export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd', 'pads'] as const
 export type BoutName = typeof BOUTS[number]
+/** What every hand does while a game goes on, whatever it carries. */
+const BOUT_ACT: Record<BoutName, Act | null> = { duel: 'magic', returns: 'grip', pluck: 'slow', glass: 'shout', press: 'size', prowl: 'claws', herd: 'cats', pads: null }
 export type Side = 'left' | 'right' | 'page'
 type Bout = { game: 'duel'; run: Duel; at: Vec3[] } | { game: 'returns'; run: Returns; at: Vec3[] } | { game: 'pluck'; run: Pluck; at: Vec3[] } | { game: 'glass'; run: null; at: Vec3[]; until: number; broken: number }
-  | { game: 'press'; run: Press; at: Vec3[] } | { game: 'prowl'; run: Prowl; at: Vec3[] } | { game: 'herd'; run: Herd; at: Vec3[] }
+  | { game: 'press'; run: Press; at: Vec3[] } | { game: 'prowl'; run: Prowl; at: Vec3[] } | { game: 'herd'; run: Herd; at: Vec3[] } | { game: 'pads'; run: Pads; at: Vec3[] }
 export type ActHost = {
   scene: Scene; root: TransformNode; plan: CityPlan; solids: Solids; field: FireField; audio: CityAudio
   thing(name: string, parts: readonly Part[], count: number): AbstractMesh[]
@@ -73,10 +76,16 @@ const CAST: Record<'duel' | 'returns' | 'pluck', Part[]> = {
     part('tube', [0, 1.06, 0], [1.05, 0.07, 1.05], '#120626'), part('ball', [0, 0.92, 0], [0.74, 0.62, 0.74], '#120626'), part('tube', [0.5, -0.3, -0.7], [0.3, 0.3, 0.3], '#8d8aa8'), part('tube', [0.5, -0.5, -0.9], [0.34, 1.1, 0.34], '#8d8aa8', 'plain', { tip: Math.PI / 2, top: 1.5 }), part('tube', [0, -1.3, 0], [1.5, 0.14, 1.5], '#ff3b5c', 'glow'),
   ],
 }
-const NAMES = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Blink, then slash.', herd: 'Rats! Throw them a cat.' }
+const NAMES = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Blink, then slash.', herd: 'Rats! Throw them a cat.', pads: 'Leap from pad to pad. They sink.' }
 
 export class CityActs {
-  act: Act = 'magic'
+  readonly fame = new Fame()
+  /** What this hand's trigger does now: the game's own act, the big power, or what is in its slot. */
+  on(side: Side): Act { return (this.bout && BOUT_ACT[this.bout.game]) ?? (this.fame.on ? this.loadout.picks.big : this.loadout.of(side)) }
+  /** The big power at work, if one is. */
+  get big(): Act | null { const act = this.on('right'); return SLOT_OF[act] === 'big' ? act : null }
+  /** Where somebody came down from a leap this frame. */
+  landed: Vec3 | null = null
   bout: Bout | null = null
   readonly slow = new Slow()
   readonly grip = new Grip()
@@ -99,15 +108,16 @@ export class CityActs {
   private swipes = 0
   private readonly rested: Record<Side, number> = { left: -9, right: -9, page: -9 }
   private strode = 0
+  private tall = 1.65
   private last: Vec3 | null = null
   private purred = -9
   private loud: { since: number; power: number } | null = null
-  private meshes?: { cast: Record<'duel' | 'returns' | 'pluck', AbstractMesh[]>; runes: Record<Spell, AbstractMesh[]>; parcels: AbstractMesh[]; shots: AbstractMesh[]; gnats: AbstractMesh[]; claws: AbstractMesh[]; aims: AbstractMesh[]; cats: AbstractMesh[][]; yarn: AbstractMesh[]; rats: AbstractMesh[]; cheese: AbstractMesh; sign: Mesh; texture: DynamicTexture; bolt: AbstractMesh[] }
+  private meshes?: { cast: Record<'duel' | 'returns' | 'pluck', AbstractMesh[]>; runes: Record<Spell, AbstractMesh[]>; parcels: AbstractMesh[]; shots: AbstractMesh[]; gnats: AbstractMesh[]; lily: AbstractMesh[]; claws: AbstractMesh[]; aims: AbstractMesh[]; cats: AbstractMesh[][]; yarn: AbstractMesh[]; rats: AbstractMesh[]; cheese: AbstractMesh; sign: Mesh; texture: DynamicTexture; bolt: AbstractMesh[] }
   private bolts: { spell: Spell; from: Vec3; to: Vec3; born: number; lasts: number }[] = []
   private drawn = ''
   private shaken = -9
   private work?: Generator<void>
-  constructor(private readonly host: ActHost, private readonly wall: () => ShaderMaterial) {}
+  constructor(private readonly host: ActHost, private readonly loadout: Loadout, private readonly wall: () => ShaderMaterial) {}
 
   // --- hands ---------------------------------------------------------------
   /** A drawing begins with the trigger and is read when it is let go. */
@@ -132,11 +142,12 @@ export class CityActs {
     const first = track[0]!, last = track[track.length - 1]!, took = last.at - first.at
     this.points[side] = way
     this.fists[side] = took > 0.01 ? Math.hypot(last.hand[0] - first.hand[0], last.hand[1] - first.hand[1], last.hand[2] - first.hand[2]) / took / this.size : 0
-    if (this.act === 'claws' && now - this.rested[side] > 0.3 && (side === 'page' ? held && !was : held && this.fists[side] > CLAW.swipe)) { this.rested[side] = now; this.slash(side, at, way, eyes) }
-    if (this.act === 'cats') this.throwYarn(side, held, was, at, way, now)
-    if (this.act === 'grip') this.reach(side, held, was, at, way, now, dt)
+    const act = this.on(side)
+    if (act === 'claws' && now - this.rested[side] > 0.3 && (side === 'page' ? held && !was : held && this.fists[side] > CLAW.swipe)) { this.rested[side] = now; this.slash(side, at, way, eyes) }
+    if (act === 'cats') this.throwYarn(side, held, was, at, way, now)
+    if (act === 'grip') this.reach(side, held, was, at, way, now, dt)
     else if (this.holds[side]) this.drop(side, way, now)
-    if (this.act !== 'shout') return
+    if (act !== 'shout') return
     if (held && !was) { this.loud = { since: now, power: 0 }; void this.ears.open() }
     if (held && this.loud) {
       const level = this.ears.level(), size = level === null ? Math.min(1, (now - this.loud.since) / 1.2) : level
@@ -262,7 +273,8 @@ export class CityActs {
   private ownerOf(parcel: Parcel) { return this.bout?.game === 'returns' && this.bout.run.parcels.includes(parcel) ? this.bout.run : null }
   /** What floats about and may be taken. */
   /** What a blink goes to by itself: those who aim at you, and otherwise the drones. */
-  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : this.act === 'claws' ? this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at) : [] }
+  pads(): Vec3[] { return this.bout?.game === 'pads' ? this.bout.run.pads.filter(p => !p.mine).map(p => p.at) : [] }
+  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : this.big === 'claws' ? this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at) : [] }
   private near(): Candidate[] {
     const { field } = this.host, list: Candidate[] = this.host.taxis().map((mesh, index) => ({ kind: 'taxi', index, at: [mesh.position.x, mesh.position.y + 0.7, mesh.position.z], size: 1.8 }))
     for (const drone of field.drones) if (this.now >= drone.downUntil) list.push({ kind: 'drone', index: drone.id, at: drone.at, size: 0.8 })
@@ -297,14 +309,14 @@ export class CityActs {
     this.stop()
     while (!this.meshes) this.prepare()
     const seed = Math.floor(Math.random() * 1e9)
-    if (game === 'glass') { this.act = 'shout'; this.bout = { game, run: null, at: [], until: this.now + 40, broken: 0 } }
-    else if (game === 'press') { this.act = 'size'; this.bout = { game, run: new Press(seed), at: [] } }
-    else if (game === 'prowl') { this.act = 'claws'; this.bout = { game, run: new Prowl(this.host.solids, seed), at: [] }; this.host.audio.growl() }
-    else if (game === 'herd') { this.act = 'cats'; this.clowder.cats.length = 0; this.bout = { game, run: new Herd([eyes[0], feet, eyes[2]], this.host.solids, seed), at: [] } }
+    if (game === 'glass') { this.bout = { game, run: null, at: [], until: this.now + 40, broken: 0 } }
+    else if (game === 'press') { this.bout = { game, run: new Press(seed), at: [] } }
+    else if (game === 'prowl') { this.bout = { game, run: new Prowl(this.host.solids, seed), at: [] }; this.host.audio.growl() }
+    else if (game === 'pads') this.bout = { game, run: new Pads(this.host.solids, seed), at: [] }
+    else if (game === 'herd') { this.clowder.cats.length = 0; this.bout = { game, run: new Herd([eyes[0], feet, eyes[2]], this.host.solids, seed), at: [] } }
     else {
       const places = this.places(eyes, look, game === 'pluck' ? 3 : 1, game === 'returns' ? 3.2 : 1.4, game === 'pluck' ? [13, 10, 8] : game === 'duel' ? [8.5, 7] : [13, 10.5, 8.5])
       if (!places.length) { this.host.say('No room for a villain here. Try a street.'); return }
-      this.act = game === 'duel' ? 'magic' : game === 'returns' ? 'grip' : 'slow'
       this.bout = game === 'duel' ? { game, run: new Duel(seed), at: places } : game === 'returns' ? { game, run: new Returns(places[0]!, seed), at: places } : { game, run: new Pluck(places.map(([x, y, z]) => [x, y - 0.4, z] as Vec3), seed), at: places }
     }
     this.host.audio.fanfare(); this.host.say(NAMES[game], 4)
@@ -322,18 +334,20 @@ export class CityActs {
     return found
   }
   stop() { this.bout = null; this.bolts.length = 0; for (const side of ['left', 'right', 'page'] as const) if (this.holds[side] && 'state' in this.holds[side]!) this.holds[side] = null; this.show() }
+  /** Every hand empty, whatever it was doing. */
+  rest() { const { bout } = this; this.quiet(); this.bout = bout }
   /** Someone has left the city, or put the act away. */
   quiet() { this.stop(); this.yarn.length = 0; this.ears.close(); this.loud = null; for (const side of ['left', 'right', 'page'] as const) { this.down[side] = false; this.palms[side] = null; const hold = this.holds[side]; if (hold && !('state' in hold)) hold.held = false; this.holds[side] = null } }
 
   /** How fast the city goes this frame. */
   pace(dt: number) {
-    const share = this.slow.step(dt, this.act === 'slow' && (this.down.left || this.down.right || this.down.page))
+    const share = this.slow.step(dt, (['left', 'right', 'page'] as const).some(side => this.down[side] && this.on(side) === 'slow'))
     if (this.slow.on !== this.slowed) { this.slowed = this.slow.on; this.host.audio.bend(this.slowed); if (!this.slowed && this.slow.left < 0.02) this.host.say('Out of time. It comes back.', 1.6) }
     return share
   }
   /** One frame. `now` is the city's own time, which may be slow; `real` is the visitor's. */
   update(now: number, seconds: number, real: number, eyes: Vec3, look: Vec3, ray: { from: Vec3; way: Vec3 } | null, tall: number) {
-    this.now = now
+    this.now = now; this.tall = tall
     if (!this.meshes) { this.prepare(); return }
     if (this.size > 1.8) this.loom(eyes, tall, seconds)
     this.last = [...eyes]
@@ -367,6 +381,14 @@ export class CityActs {
       if (ray && this.down.page && this.now - this.rested.page > 0.2) { this.rested.page = this.now; const g = bout.run.gnats.find(g => { const far = Math.hypot(...g.at) || 1; return (g.at[0] * ray.way[0] + g.at[1] * ray.way[1] + g.at[2] * ray.way[2]) / far > 0.985 }); if (g) hands.push({ at: g.at, speed: 9 }) }
       for (const at of bout.run.step(seconds, look, hands)) { host.audio.pop(); host.haptic('left', 0.6); host.haptic('right', 0.6); for (let i = 0; i < 14; i++) host.spark(at.map((v, k) => eyes[k]! + v * this.size) as Vec3, [(Math.random() - 0.5) * 3 * this.size, (Math.random() - 0.3) * 2 * this.size, (Math.random() - 0.5) * 3 * this.size], [1, 0.8, 0.4], 0.03 * this.size, 0.5) }
       if (bout.run.over) over(bout.run.score)
+      return
+    }
+    if (bout.game === 'pads') {
+      for (const event of bout.run.step(seconds, [eyes[0], eyes[1] - this.tall, eyes[2]], !!this.landed)) {
+        if (event.kind === 'landed') { host.audio.chime(Math.min(12, bout.run.score)); for (let i = 0; i < 18; i++) { const a = i * 0.35; host.spark([event.at[0] + Math.sin(a), event.at[1] + 0.2, event.at[2] + Math.cos(a)], [Math.sin(a) * 4, 2, Math.cos(a) * 4], [0.4, 1, 0.55], 0.12, 0.6, 1) } }
+        else if (event.kind === 'over') { over(event.score); return }
+        else { host.audio.splat(); host.say(event.kind === 'sunk' ? 'Glub.' : 'Missed!', 1.2); ouch() }
+      }
       return
     }
     if (bout.game === 'prowl') {
@@ -421,6 +443,7 @@ export class CityActs {
     const bolt = off((['fire', 'stone', 'ice'] as const).flatMap(spell => host.thing('bolt-' + spell, spell === 'stone' ? [part('box', [0, -0.4, 0], [0.8, 0.8, 0.8], '#d9b27a', 'plain', { yaw: 0.5, tip: 0.5 })] : spell === 'ice' ? [part('cone', [0, -0.7, 0], [0.4, 1.4, 0.4], '#9fd4ff', 'glow', { top: 0, tip: Math.PI / 2 })] : [part('ball', [0, -0.45, 0], [0.9, 0.9, 0.9], '#ffb03b', 'glow')], 2)))
     yield
     const gnats = off(host.thing('gnat', [part('ball', [0, -0.25, 0], [0.5, 0.42, 0.5], '#2a2140'), part('ball', [0, -0.16, -0.22], [0.26, 0.26, 0.2], '#ff3b5c', 'glow'), part('box', [0.16, 0.2, -0.1], [0.14, 0.1, 0.14], '#ffffff', 'glow'), ...[-1, 1].map(s => part('tube', [s * 0.34, 0.1, 0], [0.42, 0.03, 0.42], '#5fe0e6', 'glow'))], 9))
+    const lily = off(host.thing('lily', [part('tube', [0, 0, 0], [PADS.wide * 2, 0.1, PADS.wide * 2], '#3fae6a'), part('ring', [0, 0.02, 0], [PADS.wide * 2, 0.12, 0], '#7dff9a', 'glow'), part('wedge', [0, 0.08, 0.9], [0.5, 0.06, 1.3], '#1f6a4a'), ...[0, 1, 2, 3, 4].map(i => part('ball', [Math.sin(i * 1.257) * 0.2 - 0.8, 0.12, Math.cos(i * 1.257) * 0.2 - 0.5], [0.3, 0.22, 0.3], '#ff9fd0', 'glow')), part('ball', [-0.8, 0.24, -0.5], [0.2, 0.2, 0.2], '#ffd23f', 'glow')], PADS.most + 2))
     const claws = off(host.thing('claw', [...[-1, 0, 1].map(k => part('cone', [k * 0.036, -0.01, 0.07], [0.02, 0.17, 0.02], '#e6d4ff', 'glow', { tip: Math.PI / 2, top: 0 })), part('ball', [0, -0.06, -0.02], [0.13, 0.1, 0.15], '#4a2478'), ...[-1, 0, 1].map(k => part('ball', [k * 0.036, -0.03, 0.05], [0.04, 0.04, 0.05], '#7a45b8'))], 2))
     const aims = off(host.thing('aim', [part('tube', [0, 0, 0], [0.05, 1, 0.05], '#ff2b3d', 'glow')], 4))
     yield
@@ -440,7 +463,7 @@ export class CityActs {
     const material = paperMaterial(host.scene, 'tally')
     material.setTexture('picture', texture); material.setVector2('shift', { x: 0, y: 0 } as never)
     sign.material = material; sign.parent = host.root; sign.isPickable = false; sign.setEnabled(false)
-    this.meshes = { cast, runes, parcels, shots, gnats, claws, aims, cats, yarn, rats, cheese, sign, texture, bolt }
+    this.meshes = { cast, runes, parcels, shots, gnats, lily, claws, aims, cats, yarn, rats, cheese, sign, texture, bolt }
   }
   private show(eyes: Vec3 = [0, 0, 0], look: Vec3 = [0, 0, 1]) {
     const m = this.meshes, { bout, now } = this
@@ -484,12 +507,13 @@ export class CityActs {
     m.aims.forEach((mesh, i) => { const mark = marks[i]; set(mesh, !!mark); if (!mark) return; const [x, y, z] = mark.at, t = 1 - mark.fuse / mark.long; stretch(mesh, [x, y, z], [x + (eyes[0] - x) * t, y + (eyes[1] - 0.35 - y) * t, z + (eyes[2] - z) * t]); mesh.scaling.x = mesh.scaling.z = 0.5 + t })
     m.gnats.forEach((mesh, i) => { const g = bout?.game === 'press' ? bout.run.gnats[i] : undefined, on = !!g && g.at[1] > -5; set(mesh, on); if (on) { mesh.position.set(eyes[0] + g!.at[0] * this.size, eyes[1] + g!.at[1] * this.size, eyes[2] + g!.at[2] * this.size); mesh.scaling.setAll(0.2 * this.size); mesh.rotation.y = Math.atan2(g!.at[0], g!.at[2]) } })
     m.claws.forEach((mesh, i) => {
-      const side = (['right', 'left'] as const)[i]!, at = this.palms[side], on = this.act === 'claws' && !!at
+      const side = (['right', 'left'] as const)[i]!, at = this.palms[side], on = this.big === 'claws' && !!at
       set(mesh, on)
       if (!on) return
       const [x, y, z] = this.points[side]
       mesh.position.set(...at!); mesh.rotation.set(-Math.asin(Math.max(-1, Math.min(1, y))), Math.atan2(x, z), 0); mesh.scaling.set(1, 1, this.down[side] ? 1.15 : 0.7)
     })
+    m.lily.forEach((mesh, i) => { const pad = bout?.game === 'pads' ? bout.run.pads[i] : undefined; set(mesh, !!pad); if (pad) { const left = pad.fuse / pad.long, shake = pad.fuse < 1.2 ? Math.sin(now * 40) * 0.04 : 0; mesh.position.set(pad.at[0], pad.at[1] + 0.04 + shake, pad.at[2]); mesh.rotation.y = pad.id; mesh.scaling.setAll(0.55 + 0.45 * Math.min(1, left * 2)); if (!pad.mine) for (let k = 0; k < 2; k++) this.host.spark([pad.at[0], pad.at[1] + 0.6 + (now * 3 + k * 2) % 4, pad.at[2]], [0, 0, 0], [0.3, 0.9, 0.45], 0.16, 0.02) } })
     const kept = [0, 0, 0]
     for (const cat of this.clowder.cats) { const mesh = m.cats[cat.coat]![kept[cat.coat]!++]; if (!mesh) continue; set(mesh, true); const run = cat.mood === 'chase' || cat.mood === 'follow'; mesh.position.set(cat.at[0], cat.at[1] + (run ? Math.abs(Math.sin(now * 13 + cat.id)) * 0.18 : 0), cat.at[2]); mesh.rotation.set(cat.mood === 'leap' ? -0.7 : run ? Math.sin(now * 13 + cat.id) * 0.1 : 0, cat.yaw, 0); mesh.scaling.setAll(Math.min(1, (now - cat.born) * 4) * 1.15) }
     m.cats.forEach((list, i) => { for (let k = kept[i]!; k < list.length; k++) set(list[k]!, false) })

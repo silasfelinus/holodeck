@@ -12,48 +12,68 @@ arch behind you at the cafe leads back to the hub.
 ## Powers
 
 Owner direction 2026-12-22: "let's not bother unlocking them. But each one must
-be special and have a gimmick ... Maybe a few are special and hidden". So
-everything below is there from the first step, except true flight, and nearly
-everything has a game.
+be special and have a gimmick ... Maybe a few are special and hidden", then "we
+could have a set of mobility power choices", with frog leaping among them, and
+four slots ("Yes, those four"). So everything below is there from the first step,
+except true flight, and a hero carries one power in each slot:
 
-The **grip moves you**, by whichever way of moving is chosen:
+**Mobility**, on either grip (on the page, keys 1 to 5):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Jetpack | Squeeze to fire; the push is away from where the hand points | Hold Space, lean with WASD | **The Runway**: 15 rings against the clock |
 | Swing | Point at a building, squeeze, let go to fly on | F or the right button, let go to fly on | **No Pavement**: metres until you touch the street |
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
-| Blink | Hold to aim, let go to be there; it finds a drone or a foe by itself | The same with F | Half of Nine Lives |
+| Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
 | True flight (hidden) | Reach out a fist and squeeze; two go faster | Look and go, Space up, C down, Shift fast | |
 
-The **trigger does things**, by whichever act is chosen:
+**Attack**, on the right trigger (keys 6 and 7):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Magic | Throw fire, lift stone from the street, breathe ice from a hand at your mouth. Or draw: a ring is three fires, a mountain a stone wall, a zigzag freezes all round | Click; Z fire, X stone, V ice | **Spell Duel**: answer each spell of The Understudy with the shape that beats it |
-| Telekinesis | Hold the trigger on a taxi or a drone, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
-| Slow time | Hold a trigger; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 | Super shout | Hold the trigger and yell | The same | **Glass Houses**: windows in 40 seconds |
-| Change size | Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
-| Beast mode | Hold the trigger and slash; choosing it chooses Blink too | Click | **Nine Lives**: be beside them and slash before they have aimed |
-| Call the cats | Hold the trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
 
-**X on the left controller** (P on the page) opens the deck: every power, the ten
-games with their best scores, the tablet, and for a signed-in Kind Robots admin
-**All powers**, which switches the hidden one on without marking it found. X also
-calls off a game. In the city a grip never brings the tablet; the tile on the deck
-does. On the page 1 to 5 choose how to move, 6 to 0, minus and equals what a click
-does, and R starts Rush Hour. The five best scores of each game are kept on the
-device with three letters each, arcade style.
+**Utility**, on the left trigger (keys 8 and 9):
+
+| | In the headset | On the page | Its game |
+| --- | --- | --- | --- |
+| Telekinesis | Hold it on a taxi or a drone, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
+| Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
+
+**Big power**, with Y on the left controller (keys 0, minus and equals choose, B
+uses it), for 35 seconds, and then both triggers do it:
+
+| | In the headset | On the page | Its game |
+| --- | --- | --- | --- |
+| Change size | Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
+| Beast mode | Hold a trigger and slash; the grip blinks, and finds a drone or a foe by itself | Click to slash, F to blink | **Nine Lives**: be beside them and slash before they have aimed |
+| Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
+
+A big power is charged by **fame**: drones popped, ads hit, rings, long swings,
+leaps, glowing balls and finished games, and slowly by itself. The bar on the left
+wrist shows it. It has to be full to start. A game lends the powers it needs and
+leaves the charge alone.
+
+Which power is in which slot, and which hand uses a slot, are the two tables in
+`packages/superfamous/slots.ts`: a slot is added or split there.
+
+**X on the left controller** (P on the page) opens the deck: every slot, the
+eleven games with their best scores, the tablet, and for a signed-in Kind Robots
+admin **All powers**, which switches the hidden one on without marking it found and
+keeps the big power charged. X also calls off a game. In the city a grip never
+brings the tablet; the tile on the deck does, and X and Y no longer play or skip
+media. R on the page starts Rush Hour. The five best scores of each game are kept
+on the device with three letters each, arcade style.
 
 **The microphone** is opened only while the trigger is held with Super shout
-chosen, and closed when it is let go. Only loudness is read; nothing is recorded or
+in hand, and closed when it is let go. Only loudness is read; nothing is recorded or
 sent. Without a microphone, holding the trigger longer makes a louder shout.
 
 **Size** does not touch the headset: the city's own root is scaled about the
 visitor's feet, so a giant sees a small city with their own eyes. For somebody tiny
 it is moved back under them every 80 m, so that nobody walks out of the space.
-Other powers bring them back to their own size, and nobody grows where there is no
+When the charge runs out they are their own size again, and nobody grows where there is no
 room.
 
 **Rush Hour** makes up a street as fast as it is run. Lean or push the stick to
@@ -74,7 +94,7 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   ring course and the scores), `rush.ts` (Rush Hour), `flight.ts`, `fire.ts`,
   `powers.ts` (spells and what is hidden), `runes.ts` (drawn shapes), `bouts.ts`,
   `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
-  and cats), `hunt.ts`, `set.ts` (reads the Blender
+  and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `hunt.ts`, `set.ts` (reads the Blender
   set) and `brands.ts` (invented shops and ads).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
   games, `rushHour.ts` the running street
@@ -97,8 +117,8 @@ air, and checks that every ball can be reached and that none is in sight from th
 cafe. `test/superfamous-moves.test.ts` flies the jetpack, swings the length of the
 avenue without touching the street or entering a wall, checks that every ring
 hangs free, and has a simple runner finish 1,500 m of six different Rush Hours
-that a visitor standing still cannot. `test/superfamous-acts.test.ts` and
-`test/superfamous-wild.test.ts` play the rules of the other games. The browser smoke takes off, throws one
+that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
+`test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games. The browser smoke takes off, throws one
 fireball, and starts and leaves Rush Hour. About 110,000 triangles in all, unlit,
 with one texture at most per surface. **Not yet tried on a physical headset**:
 frame rate on a Quest 2, how the gestures feel, and comfort at speed.
