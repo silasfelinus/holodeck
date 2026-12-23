@@ -590,7 +590,10 @@ export class BandRig {
     this.every = every
     this.touches = []
     this.trail = []
-    this.status[station] = station === 'keys' ? 'Touch the white key itself, about 5 cm in from its front edge. ' + HOW.replace('on the middle of it ', 'there ') : HOW
+    // Connected, the real one says itself when and where it is struck.
+    const tap = !!this.hooks.play(station)?.gear
+    this.status[station] = station === 'keys' ? 'Touch the white key itself, about 5 cm in from its front edge. ' + (tap ? 'It is connected, so pressing it is enough.' : HOW.replace('on the middle of it ', 'there '))
+      : tap ? 'Your kit is connected, so just tap the middle of each pad with a fingertip or the front of a controller, in any order.' : HOW
   }
   /** One touch of the real thing: the next in order, or the named part when the real pad said which it was. */
   touched(stage: Vec3, named?: string): boolean {
