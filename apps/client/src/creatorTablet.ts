@@ -1,3 +1,5 @@
+import { GUESTBOOK_MENU } from './guestbookTablet'
+import type { GuestbookTablet } from './guestbookTablet'
 import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { PIN_KEYS, PIN_MIN, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
@@ -51,6 +53,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipment = new EquipmentPaletteChoice()
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
+  let guestbook: GuestbookTablet | undefined
+  let inCity = () => false
   let updateGloves: (palette: EquipmentPalette) => void = () => {}
   let media: MediaTabletControls | undefined
   let library: LibraryTabletControls | undefined
@@ -464,6 +468,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
       context.fillStyle = '#102438'
       context.fillRect(0, 0, 768, 512)
+      if (state.page === 'guestbook') {
+        button('← Menu', 32, 18, 188, 54)
+        context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
+        context.fillText('GUESTBOOK', 240, 54, 490)
+        guestbook?.draw(context, button)
+        texture.update()
+        return
+      }
       // The gallery's pages have the whole face to themselves, with one way out to the rest of the tablet.
       if (state.page === 'gallery-tablet') {
         lastReturn = canReturn()
@@ -588,7 +600,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           press('3D and 360° ▸', MENU.stereo)
           press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
         } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
-        if (meshAuthorized) press('3D models for the room ▸', MENU.models)
+        if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
+        if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
       } else if (state.page === 'fit') {
         button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
         button('Tablet', 212, 158, 170, 46, fitTarget === 'tablet')
@@ -1043,6 +1056,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         const uv = hit.getTextureCoordinates()
         const x = uv ? uv.x * 768 : -1
         const y = uv ? (1 - uv.y) * 512 : -1
+        if (state.page === 'guestbook') {
+          if (x >= 32 && x < 220 && y >= 18 && y < 72) { guestbook?.close(); state.page = 'library-player' }
+          else guestbook?.press(x, y)
+          sync()
+          return true
+        }
         if (state.page === 'desktop-keys') {
           // The keyboard covers the whole tablet face, header included.
           const key = desktopKeyAt(softLayer, x, y)
@@ -1099,6 +1118,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           return true
         }
         if (state.page === 'library-player') {
+          const [left, top, width, height] = GUESTBOOK_MENU
+          if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
+            state.page = 'guestbook'; guestbook.open(inCity()); sync(); return true
+          }
           const fraction = scrubFraction(x, y, TABLET_TIMELINE)
           if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return true }
         }
@@ -1157,7 +1180,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           }
         } else if (isLibraryTabletAction(action)) {
           library?.tabletActivate(action)
-        } else if (action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+        } else if (action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
         else if (isLookId(action)) look = action
         else if (action === 'equipment-style') equipment.cycle()
         else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1205,6 +1228,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectStation(apply: (style: StationStyle) => void) { applyStation = apply; sync(); return station },
     reset() { state.stow(); state.page = 'library-player'; sync() },
     connectReturn(available: () => boolean, exit: () => void) { canReturn = available; returnToHolodeck = exit; sync() },
+    connectGuestbook(controls: GuestbookTablet, city: () => boolean) {
+      guestbook = controls; inCity = city
+      controls.connect(() => { if (state.page === 'guestbook' && state.equipped === 'tablet') updateXR() })
+    },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,

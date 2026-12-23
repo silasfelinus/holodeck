@@ -41,7 +41,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
