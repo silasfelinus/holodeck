@@ -8,6 +8,7 @@ SET=../../../kind_robots/public/holodeck/sets/slime-city
 python tiles.py $SET                    # inked brick, slabs, plate, metal, wood, flesh, plaster, meat
 python posters.py ART $SET              # posters, sign and skyline; ART holds the game's own public pictures
 python room.py $SET                     # the room and its light; --draft for a quick look, --blend to keep the scene
+npx prettier --write $SET/slime-room.json   # Kind Robots formats its files; do it before the digests are taken
 python manifest.py $SET                 # the list Holodeck checks
 ```
 

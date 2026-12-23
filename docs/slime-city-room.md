@@ -37,7 +37,7 @@ Another room can use `fetchRoomSet` in the same way.
 
 ## Cost
 
-About 15 draw calls and 150,000 triangles in the whole room, no live lamps, no shadows and no
+About 15 draw calls and 160,000 triangles in the whole room, no live lamps, no shadows and no
 mirrors. From the hall it is one: nothing behind the curtain is drawn while it hangs, and
 once a visitor is well inside, the hall and the other rooms are left out in turn
 (`DrawList.hide`). `test/slime-city.test.ts` covers the plan.
