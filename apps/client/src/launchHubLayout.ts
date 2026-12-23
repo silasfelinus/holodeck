@@ -12,7 +12,7 @@ export const HUB_DESTINATIONS = [
   { id: 'cube-world', label: 'Cube World', detail: 'Target practice · walk in', accent: '#ff7a59', mode: 'flat' },
   { id: 'band-stage', label: 'Band Stage', detail: 'Play in a band · walk in', accent: '#4f9dff', mode: 'flat' },
   { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
-  { id: 'space-couch', label: 'Space Couch', detail: 'Flight deck · not built yet', accent: '#ff5fa2', mode: 'preview' },
+  { id: 'space-couch', label: 'Space Couch', detail: 'Living room · walk in', accent: '#ff5fa2', mode: 'portal' },
   { id: 'tarot', label: 'Tarot Room', detail: 'Reading room · not built yet', accent: '#9b6bff', mode: 'preview' },
   { id: 'hub-styles', label: 'Hub Styles', detail: 'Room styles · not built yet', accent: '#5fd35f', mode: 'preview' },
   { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
@@ -21,12 +21,12 @@ export const HUB_DESTINATIONS = [
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery: the Infinite Gallery, a portal that moves the visitor to its own space. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery: the Infinite Gallery, a portal that moves the visitor to its own space; portal: a built room that stands in a place of its own, which its doorway steps into. */
 export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
 export const HUB_PREVIEW_ROUTES: Partial<Record<HubDestinationId, string>> = {
-  arcade: 'arcade', 'space-couch': 'space-couch', tarot: 'tarot', 'hub-styles': 'nexus',
+  arcade: 'arcade', tarot: 'tarot', 'hub-styles': 'nexus',
 }
 
 export const HUB = {
