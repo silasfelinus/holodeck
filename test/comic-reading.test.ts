@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { comicTitle, RecentMedia, resumePage } from '../apps/client/src/mediaLibrary.ts'
-import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, pageSide, PageStick, rolled, rollRadius } from '../apps/client/src/comicLayout.ts'
+import { COMIC, FOOT, FOOT_BUTTONS, GRAB, carriedPose, comicHold, comicPose, foldFor, footAction, goesOver, pageMetres, pagePixels, pageSide, PageStick, rolled, rollRadius, TURN, turnFold } from '../apps/client/src/comicLayout.ts'
 
 test('comic file names become a series, an issue and a year', () => {
   for (const [file, title, detail] of [
@@ -95,4 +95,14 @@ test('a carried comic stays in the hand, faces the reader and never sinks into t
   assert.ok(carriedPose([0, .1, 1.5], [0, 0], head, 0, 0).position[1] - COMIC.tall / 2 - COMIC.gap - COMIC.foot > 0)
   const close = carriedPose([0, 1.6, .1], [0, 0], head, 0, 0).position
   assert.ok(Math.hypot(close[0], close[2]) >= GRAB.near - 1e-9)
+})
+
+test('a page turned without a hand on it goes over by itself, in a moment', () => {
+  const width = 1.2, folds = Array.from({ length: 41 }, (_, i) => turnFold(width, TURN.seconds * i / 40))
+  assert.equal(folds[0], width, 'it starts flat')
+  assert.ok(folds.every((fold, i) => !i || fold < folds[i - 1]), 'it only goes one way')
+  assert.equal(folds[40], -width * TURN.past, 'it ends past the spine, where it has faded')
+  assert.equal(turnFold(width, 9), folds[40]); assert.equal(turnFold(width, -1), width)
+  assert.ok(folds[10] > width * .85, 'it is picked up slowly')
+  assert.ok(TURN.seconds >= .4 && TURN.seconds <= .8, 'long enough to see, short enough to read on')
 })
