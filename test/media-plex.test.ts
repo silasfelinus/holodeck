@@ -177,6 +177,24 @@ test('the Watchlist: shown, added to and taken from, with what is not here yet m
   } finally { await done() }
 })
 
+test('a Watchlist read under way while it changes never brings the old one back', async () => {
+  const { sync, plex, clock, page, done } = await house()
+  try {
+    await sync.shelf('silas', 'watchlist', page)
+    // The next read starts, and Plex answers it with the list as it is before the change, only slowly.
+    clock.now += 10 * 60_000
+    const late = plex.hold('/library/sections/watchlist/all')
+    await sync.setListed('silas', watch(11), true)
+    late.release()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const names = async () => (await sync.shelf('silas', 'watchlist', page)).tiles.map(tile => tile.type === 'item' ? tile.title : tile.name)
+    assert.deepEqual(await names(), ['Kind Film', 'The Robot', 'Not Out Yet'])
+    clock.now += 10 * 60_000
+    await names(); await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(await names(), ['Kind Film', 'The Robot', 'Not Out Yet'], 'and Plex\'s own list says the same')
+  } finally { await done() }
+})
+
 test('only the person who linked it, and never a mature library', async () => {
   const { sync, plex, catalog, page, done } = await house()
   try {
