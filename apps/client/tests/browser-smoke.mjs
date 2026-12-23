@@ -2,7 +2,8 @@ import { PhotoPreviewCache, localPhotoConverter } from '../../../packages/media-
 import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
-import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
+import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -535,25 +536,29 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
-  // Superfamous (t-053): from the dock to its cafe, up on the jetpack, one fireball, into Rush Hour and out of it, and back.
+  // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  // From the ground and straight up the avenue: higher up is a ring of signs, and a click on one of those goes there.
+  const view = await canvas.boundingBox()
+  await canvas.click({ position: { x: view.width / 2, y: view.height / 2 + 30 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await canvas.focus()
   await page.keyboard.down('Space')
   try {
     await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousAt?.split(',')[1]) > 3, undefined, { timeout: 30000 })
   } finally { await page.keyboard.up('Space') }
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
-  await canvas.click({ position: { x: 400, y: 200 } })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
   await page.keyboard.press('r')
   await page.waitForFunction(() => Number(document.querySelector('#world')?.dataset.superfamousMetres) > 3, undefined, { timeout: 30000 })
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await packTheCouch(page)
+  await walkTheTown(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
@@ -2308,7 +2313,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) await rideTheCouchInXR(xrPage)
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await rideTheCouchInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
