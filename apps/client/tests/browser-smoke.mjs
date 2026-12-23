@@ -1476,6 +1476,7 @@ try {
   assert.equal(await xrPage.locator('#media-browser-now-detail').textContent(), 'Page 1 of 2')
   assert.equal(await xrPage.locator('#media-browser-prev').isDisabled(), true)
   if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
   const stage = await xrPage.locator('#world').boundingBox()
   await xrPage.locator('#world').click({ position: { x: stage.width / 2 + 40, y: stage.height / 2 } })
   await comicPage('2/2')
@@ -1485,6 +1486,18 @@ try {
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === undefined)
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
+  // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
+  // The mark shows as soon as the page is turned; the room service writes it down a moment later.
+  let comicPlaces, keepsRead = false
+  for (const until = Date.now() + 10_000; !keepsRead && Date.now() < until; await xrPage.waitForTimeout(100)) {
+    comicPlaces = await Promise.all(['1', '2'].map(async id => JSON.parse(await readFile(join(roomRoot, '.comic-places', id + '.json'), 'utf8').catch(() => 'null'))))
+    keepsRead = comicPlaces.some(file => Object.values(file?.places ?? {}).some(place => place.read))
+  }
+  assert.ok(keepsRead, 'the room service keeps it: ' + JSON.stringify(comicPlaces))
+  await xrPage.locator('#media-browser-close').click()
+  console.log('PASS a comic that was read to its end is marked, and its place is kept on the room service')
   console.log('PASS one item leaves Recent and the rest stay')
   // An audiobook: one tile for the book, and one place in it, shared with Audiobookshelf both ways.
   const book = shelf.state.books[0], placed = () => listener.progress.get(book.id)
@@ -2470,18 +2483,16 @@ try {
       const held = d.comicHold
       aim(to); await frames(3)
       controller.updateButtonValue('squeeze', 0); await frames(3)
-      return [held, d.comicHold, d.xrTool].join()
+      return [held, d.comicHold, d.xrTool, d.comicPage].join()
     }, [hand, point(from), point(to)])
   }
   const toolBefore = await quest3World.getAttribute('data-xr-tool')
   const comicStood = await quest3World.getAttribute('data-comic-at')
-  assert.equal(await quest3Grab('right', [0, 0], [0.8, 0.1]), 'carry,,' + toolBefore)
+  assert.equal(await quest3Grab('right', [0, 0], [0.8, 0.1]), 'carry,,' + toolBefore + ',2/2', 'carrying turns nothing')
   const comicStands = await quest3World.getAttribute('data-comic-at')
   assert.ok(Math.hypot(...comicStood.split(',').map((n, i) => n - comicStands.split(',')[i])) > 0.2, 'the comic went with the hand: ' + comicStood + ' to ' + comicStands)
-  assert.equal(await quest3World.getAttribute('data-comic-page'), '2/2', 'carrying turns nothing')
-  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore, 'the left hand takes the page, not the tablet')
-  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicPage === '1/2', undefined, { timeout: 20000 })
-    .catch(async () => assert.fail('The grabbed page did not turn: ' + await quest3Comic()))
+  await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'before', undefined, { timeout: 20000 })
+  assert.equal(await quest3Grab('left', [-0.9, 0.1], [0.3, 0.1]), 'previous,,' + toolBefore + ',1/2', 'the left hand takes the page, not the tablet, and the one before is there at once')
   assert.equal(await quest3World.getAttribute('data-comic-at'), comicStands, 'the next page opens where the comic was put')
   console.log('PASS a hand carries a comic by its middle and turns its page by the edge')
   // The Floating Dreamscape in the headset: standing still by default, other heights by the rings of light, flight only when chosen.
