@@ -13,10 +13,9 @@ async function until(page, key, want, timeout = 45000) {
   } catch (error) { console.error('Space Couch: waiting for ' + key + ' = ' + want, await state(page)); throw error }
 }
 
-export async function rideTheCouchFlat(page, walkTo) {
+export async function rideTheCouchFlat(page) {
   const canvas = world(page)
-  // From the spawn, up to the south-east doorway's line, then straight at it.
-  await walkTo('z', HUB_SPAWN.position[2] + 1.3, 'w', 's')
+  // From the spawn the south-east doorway is straight to the right.
   await page.keyboard.down('d')
   try { await until(page, 'zone', 'space-couch', 20000) } finally { await page.keyboard.up('d') }
   assert.equal(await canvas.getAttribute('data-hub-destination'), 'space-couch')

@@ -557,7 +557,7 @@ try {
     assert.fail('Could not walk to ' + axis + ' ' + target + ', at ' + await at())
   }
   await canvas.focus()
-  await rideTheCouchFlat(page, walkTo)
+  await rideTheCouchFlat(page)
   // Past the dressing mirror on the left, across in front of the core, then straight in. The mirror's frame is solid
   // up to 4.59 m from the spawn for someone 0.32 m round, and the core's pillar from 5.68, so aim between the two.
   await walkTo('z', HUB_SPAWN.position[2] + 5.13, 'w', 's')
