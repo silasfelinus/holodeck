@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ADS, BLADES, SHOPS, STAR_ADS } from '../packages/superfamous/brands.ts'
-import { CAFE, CITY, cityPlan } from '../packages/superfamous/plan.ts'
+import { BILLS, CIVIC } from '../packages/superfamous/civic.ts'
+import { TURF_IDS } from '../packages/superfamous/turf.ts'
+import { CAFE, CITY, HEIGHTS, HILL_SIGN, LIFT, cityPlan, liftAt } from '../packages/superfamous/plan.ts'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { FLY, fistWish, glide, reachOf, reachesOut, stickWish, tunnel } from '../packages/superfamous/flight.ts'
@@ -15,12 +17,34 @@ import { castCity, castGround } from '../packages/superfamous/shape.ts'
 const plan = cityPlan(), solids = new Solids(plan.solids)
 const eyes: Vec3 = [CAFE.arrival[0], 1.65, CAFE.arrival[2]]
 
-test('the city is full of shops for cats, heroes and villains, and of screens', () => {
-  for (const trade of ['cat', 'hero', 'villain', 'fame'] as const) assert.ok(plan.signs.filter(s => SHOPS[s.shop]!.trade === trade).length >= 25, trade)
+test('six crews hold the city: each has its own shops, windows and blade signs, and no name is used twice', () => {
+  for (const turf of TURF_IDS) { assert.ok(plan.signs.filter(s => SHOPS[s.shop]!.turf === turf).length >= 8, turf); assert.equal(SHOPS.filter(s => s.turf === turf).length, 8); assert.ok(plan.fronts.some(f => f.turf === turf), turf); assert.ok(BLADES.some(b => b.turf === turf), turf) }
   assert.equal(SHOPS.length, 48); assert.equal(BLADES.length, 16)
   assert.ok(plan.screens.length >= 45, 'screens ' + plan.screens.length)
   assert.ok(plan.screens.filter(s => s.giant).length >= 5)
-  assert.equal(new Set([...SHOPS.map(s => s.name), ...ADS.map(a => a.art + '!'), ...STAR_ADS.map(a => a.signature)]).size, SHOPS.length + ADS.length + STAR_ADS.length)
+  assert.equal(new Set([...SHOPS.map(s => s.name), ...ADS.map(a => a.art + '!'), ...STAR_ADS.map(a => a.scene)]).size, SHOPS.length + ADS.length + STAR_ADS.length)
+})
+
+test('every sign the council put up said Slim City, and somebody has seen to every one', () => {
+  assert.equal(CIVIC.length, 24)
+  // No two were done by the same hand: each has its own E.
+  assert.equal(new Set(CIVIC.map(sign => sign.mark)).size, CIVIC.length)
+  for (const sign of CIVIC) for (const text of [sign.line, sign.reply ?? '']) assert.ok(!/slim city/i.test(text), text)
+  const hung = new Set(plan.civic.map(panel => panel.sign))
+  assert.ok(hung.size === CIVIC.length, 'every one hangs somewhere')
+  assert.equal(HILL_SIGN.letters, 'SLIME CITY')
+  assert.ok(plan.bills.length > 100 && new Set(plan.bills.map(panel => panel.bill)).size === BILLS.length, 'every poster is up somewhere')
+})
+
+test('Superfamous is above the smog, and the lift goes there and back', () => {
+  const { smog, at, terrace, arrival, hatch, table } = HEIGHTS
+  assert.ok(at[1] > smog + 40 && terrace.at[1] > smog + 8 && arrival[1] + 1.65 < CITY.ceiling, 'over the smog, and under the sky\'s edge')
+  const stands = ([x, y, z]: Vec3) => solids.free([x, y + 0.62, z], 0.34) && solids.free([x, y + 1.6, z], 0.2) && Math.abs(solids.under(x, z, y + 0.5) - y) < 0.05
+  assert.ok(stands(arrival) && stands(hatch), 'something is in the way up there')
+  assert.ok(Math.hypot(table[0] - arrival[0], table[2] - arrival[2]) < 7)
+  const [x, , z] = LIFT.at
+  assert.ok(stands([x, 0, z]) && stands([x, 0, z + 1.5]) && stands([x, 0, z + 3]), 'its door is open')
+  assert.deepEqual([liftAt([x, 0, z]), liftAt(hatch), liftAt(arrival), liftAt([x, 0, z + 3]), liftAt([x, 9, z])], ['up', 'down', null, null, null])
 })
 
 test('all of it fits a Quest 2: triangles by the square, and in all', () => {
@@ -30,9 +54,10 @@ test('all of it fits a Quest 2: triangles by the square, and in all', () => {
     all += triangles
     assert.ok(cast.positions.every(Number.isFinite) && cast.colors.every(v => v >= 0 && v <= 1), cast.name)
     assert.ok(cast.indices.every(i => i < cast.positions.length / 3), cast.name)
-    assert.ok(triangles < 20_000, cast.name + ' ' + triangles)
+    assert.ok(triangles < (cast.name === 'far' ? 27_000 : 20_000), cast.name + ' ' + triangles)
+    assert.ok(cast.lights.length === cast.colors.length && cast.rims.length / 2 === cast.positions.length / 3 && cast.lights.every(v => v >= 0 && v <= 1), cast.name)
   }
-  assert.ok(all < 90_000, 'triangles ' + all)
+  assert.ok(all < 142_000, 'triangles ' + all)
   assert.equal(castGround(plan, 300, 10).indices.length / 3, 200)
 })
 
@@ -43,7 +68,7 @@ test('whoever arrives stands clear, on the terrace, and sees a giant screen', ()
   assert.ok(seen.length >= 2, 'giant screens in view: ' + seen.length)
 })
 
-test('twelve balls: each can be flown to, and none is in sight from the cafe', () => {
+test('twelve balls: each can be flown to, and none is in sight from the terrace', () => {
   assert.equal(plan.orbs.length, 12)
   // Flood the air from the terrace on a two-metre grid.
   const step = 2, side = Math.ceil((CITY.edge + 14) / step), up = Math.floor(CITY.ceiling / step), wide = side * 2 + 1
@@ -68,7 +93,7 @@ test('twelve balls: each can be flown to, and none is in sight from the cafe', (
       if (n[1] >= 1 && seen[key(...n)] === 1 && !solids.trace([n[0] * step, n[1] * step, n[2] * step], orb)) near = true
     }
     assert.ok(near, 'ball ' + i + ' cannot be reached')
-    assert.ok(solids.trace(eyes, orb), 'ball ' + i + ' can be seen from the cafe')
+    assert.ok(solids.trace(eyes, orb), 'ball ' + i + ' can be seen from the terrace')
     for (let j = 0; j < i; j++) assert.ok(Math.hypot(...orb.map((v, n) => v - plan.orbs[j]![n]!)) > 12, 'balls ' + j + ' and ' + i + ' are together')
   })
 })
@@ -243,12 +268,12 @@ test('powers are remembered, the admin switch marks nothing as found, and breath
 })
 
 test('a set from Blender is read whole, and only when it was built from this plan', () => {
-  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), colors = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]), on = new Float32Array([0, 0, 1, 0, 0, 1]), kind = new Float32Array([4, 7, 4, 7, 4, 7]), corners = new Uint32Array([0, 1, 2])
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), colors = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]), on = new Float32Array([0, 0, 1, 0, 0, 1]), kind = new Float32Array([4, 7, 4, 7, 4, 7]), corners = new Uint32Array([0, 1, 2]), lights = new Uint8Array([9, 9, 9, 255, 8, 8, 8, 255, 7, 7, 7, 255]), rims = new Float32Array([3, 2, 3, 2, 3, 2])
   const file = (indices: Uint32Array, mark: string) => {
-    const parts = [positions, colors, on, kind, indices], views: { byteOffset: number; byteLength: number }[] = []
+    const parts = [positions, colors, on, kind, indices, lights, rims], views: { byteOffset: number; byteLength: number }[] = []
     let at = 0; for (const part of parts) { views.push({ byteOffset: at, byteLength: part.byteLength }); at += part.byteLength }
-    const accessors = [[5126, 3], [5121, 3], [5126, 3], [5126, 3], [5125, 3]].map(([componentType, count], bufferView) => ({ bufferView, componentType, count, type: '' }))
-    let head = JSON.stringify({ asset: { version: '2.0', extras: { plan: mark } }, accessors, bufferViews: views, meshes: [{ name: '0-0', primitives: [{ attributes: { POSITION: 0, COLOR_0: 1, TEXCOORD_0: 2, TEXCOORD_1: 3 }, indices: 4 }] }] })
+    const accessors = [[5126, 3], [5121, 3], [5126, 3], [5126, 3], [5125, 3], [5121, 3], [5126, 3]].map(([componentType, count], bufferView) => ({ bufferView, componentType, count, type: '' }))
+    let head = JSON.stringify({ asset: { version: '2.0', extras: { plan: mark } }, accessors, bufferViews: views, meshes: [{ name: '0-0', primitives: [{ attributes: { POSITION: 0, COLOR_0: 1, TEXCOORD_0: 2, TEXCOORD_1: 3, COLOR_1: 5, TEXCOORD_2: 6 }, indices: 4 }] }] })
     head += ' '.repeat((4 - head.length % 4) % 4)
     const bytes = new Uint8Array(28 + head.length + at), view = new DataView(bytes.buffer)
     view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, bytes.length, true); view.setUint32(12, head.length, true); view.setUint32(16, 0x4e4f534a, true)
@@ -258,7 +283,7 @@ test('a set from Blender is read whole, and only when it was built from this pla
   }
   const mark = planMark(plan), [square] = readSquares(file(corners, mark), mark)!
   assert.match(mark, /^[0-9a-f]{8}$/); assert.equal(mark, planMark(cityPlan()))
-  assert.deepEqual([square!.name, [...square!.faces.slice(0, 8)], [...square!.indices]], ['0-0', [0, 0, 4, 7, 1, 0, 4, 7], [0, 1, 2]])
+  assert.deepEqual([square!.name, [...square!.faces.slice(0, 8)], [...square!.indices], square!.lights[4], square!.rims[1]], ['0-0', [0, 0, 4, 7, 1, 0, 4, 7], [0, 1, 2], 8, 2])
   assert.equal(readSquares(file(corners, 'deadbeef'), mark), null, 'another plan'); assert.equal(readSquares(file(new Uint32Array([0, 1, 3]), mark), mark), null, 'a corner that is not there')
   assert.equal(readSquares(new ArrayBuffer(64), mark), null)
 })

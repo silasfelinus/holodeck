@@ -21,13 +21,13 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
 
 /**
  * What is behind a door. `game`: the real Kind Robots game, played on the screen
- * at its front. `room`: a room of the Holodeck, walked into. `table`: the board
- * game on the cafe's own table. `manhole` and `house` are ways in of their own.
+ * at its front. `room`: a room of the Holodeck, walked into. `lift`: the way up to
+ * the terrace where the board game is laid. `manhole` and `house` are ways in of their own.
  */
 export type Door =
   | { kind: 'game'; game: string }
   | { kind: 'room'; room: 'media-room' | 'cube-world' | 'band-stage' | 'infinite-gallery' }
-  | { kind: 'table' } | { kind: 'manhole' } | { kind: 'house' }
+  | { kind: 'lift' } | { kind: 'manhole' } | { kind: 'house' }
 export type TownPlace = {
   id: string; name: string; line: string; avenue: Avenue; color: string; door: Door
   /** The middle of the wall it stands against at street level, and which way that wall faces (0 north, a quarter turn east). */
@@ -55,7 +55,7 @@ export const PLACES: readonly TownPlace[] = [
 
   // East, along the picture palace.
   { id: 'band-stage', name: 'Kind Band', line: 'The stage door is open', avenue: 'east', color: '#4f9dff', door: { kind: 'room', room: 'band-stage' }, at: [17.5, 11.9], yaw: S, width: 8.4, art: 'kind-band/kind-band-highlight' },
-  { id: 'superfamous', name: 'Superfamous', line: 'The board game, at the corner cafe', avenue: 'east', color: '#ffd23f', door: { kind: 'table' }, at: [17.6, -14.2], yaw: N, width: 4, art: channel('superfamous'), title: title('superfamous') },
+  { id: 'superfamous', name: 'Superfamous', line: 'The board game, up above the smog', avenue: 'east', color: '#ffd23f', door: { kind: 'lift' }, at: [17.6, -14.2], yaw: N, width: 4, art: channel('superfamous'), title: title('superfamous') },
   { id: 'video-studio', name: 'Video Studio', line: 'Make a picture move', avenue: 'east', color: '#ff3b4a', door: { kind: 'game', game: 'video-studio' }, at: [28.5, 11.9], yaw: S, width: 8.4, art: 'images/channels/projects/video-generator', title: 'title-art/projects-video-generator' },
   { id: 'art-studio', name: 'Art Studio', line: 'Every picture starts here', avenue: 'east', color: '#ff9fb0', door: { kind: 'game', game: 'art-studio' }, at: [53.4, 12.1], yaw: S, width: 8.4, art: 'images/dashboard-tabs/art/generate', title: 'title-art/projects-art' },
   { id: 'media-room', name: 'Media Room', line: 'Films, photos, music and 3D', avenue: 'east', color: '#46bfbd', door: { kind: 'room', room: 'media-room' }, at: [59, -12.5], yaw: N, width: 8.4 },
@@ -94,7 +94,7 @@ export function spotOf(place: TownPlace): Spot {
   const { door, at: [x, z], yaw } = place
   // A step short of the manhole, in the mouth of its alley.
   if (door.kind === 'manhole') return { feet: [x - 4.4, 0, z], look: [x, 0.4, z] }
-  if (door.kind === 'table') return { feet: [x - 2.6, 0, z - 4.3], look: [x, 1, z] }
+  if (door.kind === 'lift') return { feet: [x, 0, z + 3], look: [x, 1.7, z] }
   const off = PORCH.deep + (door.kind === 'house' ? 4.5 : PORCH.stand)
   return { feet: [x + Math.sin(yaw) * off, 0, z + Math.cos(yaw) * off], look: [x, 1.7, z] }
 }

@@ -26,7 +26,7 @@ test('every place has a front of its own, on a shop nobody else has', () => {
 })
 
 test('every game Holodeck can play has an address, and every address a game it can play', () => {
-  const own: Record<string, string> = { table: 'superfamous', manhole: 'slime-city', house: 'space-couch' }
+  const own: Record<string, string> = { lift: 'superfamous', manhole: 'slime-city', house: 'space-couch' }
   assert.deepEqual(PLACES.flatMap(({ door }) => door.kind === 'game' ? [door.game] : own[door.kind] ?? []).sort(), Object.keys(GAMES).sort())
 })
 

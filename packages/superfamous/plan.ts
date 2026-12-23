@@ -67,14 +67,10 @@ export type Sculpt = { kind: 'slimmy' | 'waver' | 'jaws' | 'statue' | 'eye' | 'l
 export const CITY = { half: 109, ceiling: 118, edge: 150, avenue: 20, street: 10 }
 /** The blocks' near and far edges, from the middle out. */
 export const BLOCKS: readonly [number, number][] = [[-106, -82], [-72, -46], [-36, -10], [10, 36], [46, 72], [82, 106]]
-/** The cafe terrace, on the corner across from the big screens. */
+/** The Sewer Sommelier's terrace, on the corner across from the big screens. */
 export const CAFE = {
   arrival: [15, 0, -18.5] as Vec3,
   look: [-12, 11, 14] as Vec3,
-  /** The table the board game is played on: the middle of its top. */
-  table: [17.6, 0.76, -14.2] as Vec3, tableSize: 1.5,
-  /** Which way the game's top edge points: away from the chair nearest whoever arrives. */
-  tableYaw: Math.PI * 0.32,
   board: { at: [13.1, 1.55, -14.4] as Vec3, yaw: Math.PI * 0.86, width: 1.5, height: 1.05 } as Panel,
   /** The way back to the hub, behind whoever arrives. */
   arch: { at: [19.6, 1.45, -22.6] as Vec3, yaw: -0.8, width: 2.2, height: 2.9 } as Panel,
@@ -92,6 +88,14 @@ export const HEIGHTS = {
   arrival: [-11.6, 104, 135.4] as Vec3, look: [-15, 105.6, 141] as Vec3,
   /** The way back down. */
   hatch: [-9.4, 104, 143.6] as Vec3,
+}
+/** The one clean thing on the crossing: the lift that brings Superfamous its deliveries. It opens to the north. */
+export const LIFT = { at: [17.6, 0, -14.2] as Vec3, size: 2.3, high: 3 }
+/** Whether somebody standing here has stepped into the lift, or onto the way back down. */
+export function liftAt([x, y, z]: Vec3): 'up' | 'down' | null {
+  const { at, size } = LIFT, { hatch } = HEIGHTS
+  if (Math.abs(x - at[0]) < size / 2 - 0.3 && Math.abs(z - at[2]) < size / 2 - 0.2 && y < 2) return 'up'
+  return Math.hypot(x - hatch[0], z - hatch[2]) < 0.75 && Math.abs(y - hatch[1]) < 1 ? 'down' : null
 }
 /** The airship's circle over the city. */
 export const AIRSHIP = { radius: 60, height: 84, seconds: 190, length: 26, width: 9 }
@@ -429,6 +433,23 @@ function kslm(b: Builder) {
   b.mounted(x, z, 10, NORTH, 10, 17, 0, true); b.mounted(x, z, 10, EAST, 10, 17, 0, true)
 }
 
+/** White, gilded, scrubbed twice a day, and none of it for you: a cabin on a thread that goes up through the smog. */
+function serviceLift(b: Builder) {
+  const { at: [x, , z], size: w, high: h } = LIFT, k = w / 2
+  b.part('box', [x, 0, z], [w + 0.5, 0.07, w + 0.5], GILT); b.part('box', [x, 0.07, z], [w - 0.2, 0.02, w - 0.2], '#c0203a')
+  b.wall([x, 0.07, z - k + 0.08], [w, h, 0.16], CLEAN)
+  for (const s of [-1, 1]) { b.wall([x + s * (k - 0.08), 0.07, z - 0.08], [0.16, h, w - 0.16], CLEAN); b.part('box', [x + s * (k + 0.01), 0.5, z], [0.04, 0.08, w - 0.3], GILT); b.part('box', [x + s * (k + 0.01), 2.4, z], [0.04, 0.08, w - 0.3], GILT); b.part('tube', [x + s * (k - 0.06), 0, z + k + 0.02], [0.2, h + 0.1, 0.2], GILT) }
+  b.part('box', [x, 2.6, z + k - 0.05], [w - 0.3, 0.5, 0.12], CLEAN); b.part('box', [x, 2.5, z + k], [w - 0.3, 0.08, 0.14], '#ffe9a8', 'glow')
+  // Light from above, on the inside, and a panel with one button.
+  b.part('box', [x, h - 0.06, z], [w - 0.4, 0.06, w - 0.4], '#fff6da', 'glow'); b.part('box', [x, 1.05, z - k + 0.18], [0.3, 0.5, 0.05], GILT); b.part('ball', [x, 1.24, z - k + 0.22], [0.12, 0.12, 0.06], '#ffd23f', 'glow')
+  b.part('box', [x, h + 0.07, z], [w + 0.4, 0.22, w + 0.4], GILT); b.part('cone', [x, h + 0.29, z], [w, 1.1, w], CLEAN, 'plain', { top: 0.12 }); b.part('ball', [x, h + 1.3, z], [0.5, 0.5, 0.5], '#ffe9a8', 'glow')
+  b.solid([x, h, z], [w + 0.4, 0.5, w + 0.4])
+  b.part('tube', [x, h + 1.6, z], [0.12, HEIGHTS.smog - h, 0.12], '#ffe9a8', 'glow')
+  // A rope, so that people know what they are.
+  for (const s of [-1, 1]) { b.part('tube', [x + s * 1.5, 0, z + k + 0.9], [0.1, 0.95, 0.1], GILT); b.part('ball', [x + s * 1.5, 0.92, z + k + 0.9], [0.17, 0.17, 0.17], GILT); b.part('tube', [x + s * 1.4, 0.72, z + k + 0.5], [0.07, 0.95, 0.07], '#c0203a', 'plain', { tip: Math.PI / 2 }) }
+  b.lamp([x, 2.5, z + 0.4], '#fff0c8', 5); b.lamp([x, 3.2, z + 2.4], '#ffe2a0', 7)
+}
+
 /** The Sewer Sommelier's bar: tables in what passes for open air, and the last of the good drains. */
 function sommelier(b: Builder) {
   const x = 27.5, z = -27.5, wine = '#7a2a5a'
@@ -465,9 +486,7 @@ function sommelier(b: Builder) {
     b.part('box', [cx - Math.sin(yaw) * 0.21, 0.48, cz - Math.cos(yaw) * 0.21], [0.44, 0.5, 0.04], color, 'plain', { yaw })
     for (const s of [-1, 1]) for (const t of [-1, 1]) b.part('box', [cx + Math.cos(yaw) * s * 0.19 + Math.sin(yaw) * t * 0.19, 0, cz - Math.sin(yaw) * s * 0.19 + Math.cos(yaw) * t * 0.19], [0.04, 0.44, 0.04], INK, 'plain', { yaw })
   })
-  const [gx, , gz] = CAFE.table
-  table(gx, gz, CAFE.tableSize, wine)
-  for (let i = 0; i < 3; i++) { const a = Math.PI * (0.32 + i * 0.5); chair(gx + Math.sin(a) * 1.25, gz + Math.cos(a) * 1.25, a + Math.PI, ['#ff5fa2', '#c8f040', '#5fe0e6'][i]!) }
+  serviceLift(b)
   for (const [tx, tz, turn, shade] of [[24, -15.5, 0.3, wine], [30, -14, 1.1, '#5a8a2a'], [13.4, -25, 0.7, '#3f5a9a'], [14.6, -31, 2, '#8a3a4a']] as const) {
     table(tx, tz, 0.9, '#9a8a7a')
     for (const s of [0, 1]) chair(tx + Math.sin(turn + s * Math.PI) * 0.85, tz + Math.cos(turn + s * Math.PI) * 0.85, turn + (1 - s) * Math.PI, s ? '#c8f040' : '#ff8a5a')
@@ -522,6 +541,8 @@ function incinerator(b: Builder, x: number, z: number) {
   // Four needles, for the crew that moved in underneath.
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) { b.part('cone', [x + sx * 8.6, 34.5, z + sz * 8.6], [2, 13, 2], STEEL, 'plate', { top: 0 }); b.part('ring', [x + sx * 8.6, 36, z + sz * 8.6], [2.6, 0.4, 0], '#ff4fd0', 'glow') }
   for (const yaw of FOUR) { b.mounted(x, z, 9.5, yaw, 11, 15); b.drip(x, 34.4, z, 10.3, yaw, 7, 8, -6, '#ff4fd0') }
+  // The council had a good deal to say to these people in particular.
+  for (const [yaw, sign] of [[WEST, 14], [SOUTH, 13], [EAST, 22]] as const) { const [ox, oz] = out(yaw); b.part('box', [x + ox * 9.6, 8.35, z + oz * 9.6], ox ? [0.3, 1.8, 7] : [7, 1.8, 0.3], '#2f5a4a', 'plate'); b.civic([x + ox * 9.78, 9.25, z + oz * 9.78], yaw, 6.8, sign) }
   skirt(b, x, z, 10.5, 5.2, 10.5, () => 'needles')
 }
 
@@ -790,6 +811,10 @@ function heights(b: Builder) {
   const { at: [x, y, z], radius: r, terrace } = HEIGHTS, blue = '#8fd0ff'
   b.part('tube', [x, y, z], [r * 2, 5, r * 2], CLEAN, 'plain', { top: 1.04 }); b.part('tube', [x, y + 5, z], [r * 2.12, 1.6, r * 2.12], GILT, 'glow'); b.part('cone', [x, y - 13, z], [r * 1.86, 13, r * 1.86], '#e8d8b0', 'plain', { top: 1.06 })
   b.part('ring', [x, y - 1.4, z], [r * 2, 1.6, 0], '#ffe9a8', 'glow')
+  // What it shows the people under it: gilding, and lights that are never off.
+  for (const [k, w] of [[0.86, 1.1], [0.56, 0.8], [0.26, 0.8]] as const) b.part('ring', [x, y - 13.6, z], [r * 1.86 * k, w, 0], '#ffe9a8', 'glow')
+  for (let i = 0; i < 6; i++) b.part('box', [x, y - 13.7, z], [r * 1.7, 0.7, 1.3], GILT, 'plain', { yaw: i * Math.PI / 6 })
+  for (const [k, w] of [[0, 9], [1, 6], [2, 3]] as const) b.part('cone', [x, y - 17 - k * 3, z], [w, 3, w], k % 2 ? '#fff6da' : GILT, k % 2 ? 'glow' : 'plain', { top: 1.3 })
   for (const [dx, dz, w, h, color, look] of [[0, 4, 17, 92, CLEAN, 'glass'], [-19, 0, 13, 60, blue, 'glass'], [19, -2, 13, 68, '#ffd9ec', 'glass'], [-31, 9, 10, 40, CLEAN, 'glass'], [32, 8, 10, 44, blue, 'glass'], [-10, -17, 11, 38, '#ffeec0', 'glass'], [12, -18, 11, 32, CLEAN, 'glass'], [-25, -20, 8, 22, '#ffd9ec', 'glass'], [27, -21, 8, 24, '#ffeec0', 'glass']] as const) {
     b.part('tube', [x + dx, y + 6, z + dz], [w, h, w], color, look, { top: 0.8 }); b.part('cone', [x + dx, y + 6 + h, z + dz], [w * 0.8, w * 0.9, w * 0.8], GILT, 'plain', { top: 0.04 }); b.part('ball', [x + dx, y + 5.4 + h + w * 0.86, z + dz], [w * 0.2, w * 0.2, w * 0.2], '#fff6c0', 'glow')
   }
@@ -813,6 +838,9 @@ function heights(b: Builder) {
     for (let i = 0; i <= 8; i++) b.part('tube', [tx - width / 2 + i * width / 8, ty, tz + s * depth / 2], [0.09, 1, 0.09], CLEAN); for (let i = 1; i < 7; i++) b.part('tube', [tx + s * width / 2, ty, tz - depth / 2 + i * depth / 7], [0.09, 1, 0.09], CLEAN)
     b.part('tube', [tx + s * 7, ty, tz + 5.6], [1.1, 0.9, 1.1], CLEAN, 'plain', { top: 1.2 }); b.part('ball', [tx + s * 7, ty + 0.7, tz + 5.6], [1.5, 1.6, 1.5], '#7fdc8a')
   }
+  // Inlay, and a carpet nobody has been sick on.
+  for (let i = 0; i < 5; i++) b.part('box', [tx, ty, tz - 5.6 + i * 2.8], [width - 0.6, 0.015, 0.1], GILT)
+  b.part('box', [HEIGHTS.table[0], ty, HEIGHTS.table[2]], [7.4, 0.02, 6.4], GILT); b.part('box', [HEIGHTS.table[0], ty + 0.02, HEIGHTS.table[2]], [7, 0.015, 6], '#5a8fd8'); b.part('box', [HEIGHTS.table[0], ty + 0.035, HEIGHTS.table[2]], [6.2, 0.01, 5.2], '#dcebff')
   // The board game's table, laid for people who were expected.
   const [gx, , gz] = HEIGHTS.table
   b.part('tube', [gx, ty, gz], [0.9, 0.06, 0.9], GILT); b.part('tube', [gx, ty + 0.05, gz], [0.16, 0.66, 0.16], GILT); b.part('tube', [gx, ty + 0.7, gz], [1.7, 0.06, 1.7], CLEAN); b.solid([gx, ty, gz], [1.3, 0.74, 1.3])
@@ -833,23 +861,22 @@ function orbs(b: Builder, at: { doom: Vec3; dough: Vec3; ego: Vec3; clock: Vec3;
   )
 }
 /** The one on the hill, in the same sort of place as before the letters changed. */
-const HILL_BALL: Vec3 = [HILL_SIGN.at[0] + HILL_SIGN.pitch * 4.5, HILL_SIGN.at[1] + 10.9, HILL_SIGN.at[2]]
+const HILL_BALL: Vec3 = [HILL_SIGN.at[0] + HILL_SIGN.pitch * 1.5 + 0.7, HILL_SIGN.at[1] + 5.9, HILL_SIGN.at[2]]
 
 /** The council's boards over the mouths of the alleys, a skip down each, and more paper. */
 function alleys(b: Builder) {
   SKIPS.forEach(([x, z], i) => b.wall([x, 0, z], [1.3, 1.25, 0.9], ['#4f8a5a', '#5a6fb0', '#b8683a'][i % 3]!, 'plate'))
   const blocks = new Map<string, Lot[]>()
   for (const lot of LOTS) { const key = lot.block.join(','); blocks.set(key, [...blocks.get(key) ?? [], lot]) }
-  let next = 8
   for (const [key, lots] of blocks) {
     if (lots.length < 4) continue
     const [col, row] = key.split(',').map(Number) as [number, number], turf = turfAt(col, row)
     const west = lots.filter(l => l.faces.includes(-1)), south = lots.filter(l => l.faces.includes(2)), mx = Math.max(...west.map(l => l.at[0] + l.size[0] / 2)) + 1.3, mz = Math.max(...south.map(l => l.at[1] + l.size[1] / 2)) + 1.3
-    const [x0, x1] = BLOCKS[col]!, [z0, z1] = BLOCKS[row]!, own = CIVIC.findIndex((sign, i) => i >= next && (sign.turf === turf || !sign.turf))
+    const [x0, x1] = BLOCKS[col]!, [z0, z1] = BLOCKS[row]!, own = CIVIC.findIndex((sign, i) => i >= 8 && (sign.turf === turf || !sign.turf) && !b.plan.civic.some(c => c.sign === i))
     // On the side nearest the crossing, where people pass.
     const byX = Math.abs(x0 + x1) > Math.abs(z0 + z1), yaw: Face = byX ? (x0 + x1 > 0 ? WEST : EAST) : (z0 + z1 > 0 ? SOUTH : NORTH), [ox, oz] = out(yaw)
     const px = byX ? (ox > 0 ? x1 : x0) - ox * 2.3 : mx, pz = byX ? mz : (oz > 0 ? z1 : z0) - oz * 2.3
-    if (!b.plan.civic.some(c => c.sign === own) && own >= 0) {
+    if (own >= 0) {
       b.part('box', [px, 3.05, pz], ox ? [0.2, 1.3, 5] : [5, 1.3, 0.2], '#2f5a4a', 'plate'); b.civic([px + ox * 0.13, 3.7, pz + oz * 0.13], yaw, 4.8, own); b.lamp([px + ox * 1.4, 3.4, pz + oz * 1.4], '#e8ffd0', 5)
     }
     // Both walls of the alley, just inside.

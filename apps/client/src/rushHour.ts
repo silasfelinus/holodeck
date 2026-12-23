@@ -10,8 +10,9 @@ import { Rush, THINGS } from '../../../packages/superfamous/rush.ts'
 import type { Thing } from '../../../packages/superfamous/rush.ts'
 import { BLADES, SHOPS } from '../../../packages/superfamous/brands.ts'
 import { paperMaterial } from './cityShaders'
-import { AD_CELLS, AD_COUNT, bladeCell, frontCell, paintTally, signCell } from './cityArt'
-import type { Cell, Ctx } from './cityArt'
+import { paintTally } from './cityArt'
+import { AD_CELLS, AD_COUNT, bladeCell, frontCell, signCell } from './streetArt'
+import type { Cell, Ctx } from './streetArt'
 
 const LONG = 26, SHOWN = 8, PIECES = 11, EACH = 14
 type Make = (name: string, parts: readonly Part[], count: number) => AbstractMesh[]
@@ -39,7 +40,7 @@ export function streetPiece(seed: number): { parts: Part[]; signs: Shown[]; fron
 
       const shop = Math.floor(roll() * SHOPS.length), panes = Math.max(1, Math.round((wide - 1.4) / 2.9)), pane = (wide - 1.4) / panes
       signs.push({ panel: { at: [s * 7.7, 4.47, at], yaw: -s * Math.PI / 2, width: 5.1, height: 1.27 }, cell: signCell(shop) })
-      for (let k = 0; k < panes; k++) fronts.push({ panel: { at: [s * 8.16, 1.85, at + (k - (panes - 1) / 2) * pane], yaw: -s * Math.PI / 2, width: pane - 0.12, height: 2.6 }, cell: frontCell(SHOPS[shop]!.trade, Math.floor(roll() * 8)) })
+      for (let k = 0; k < panes; k++) fronts.push({ panel: { at: [s * 8.16, 1.85, at + (k - (panes - 1) / 2) * pane], yaw: -s * Math.PI / 2, width: pane - 0.12, height: 2.6 }, cell: frontCell(SHOPS[shop]!.turf, Math.floor(roll() * 5)) })
       if (roll() < 0.7) { const y = 6 + roll() * 5, tall = 5 + roll() * 3; parts.push(part('box', [s * 7.4, y - 0.15, at], [tall / 4 + 0.3, tall + 0.3, 0.3], light, 'glow')); signs.push({ panel: { at: [s * 7.4, y + tall / 2, at - 0.17], yaw: Math.PI, width: tall / 4, height: tall }, cell: bladeCell(Math.floor(roll() * BLADES.length)) }) }
       if (roll() < 0.4) for (const e of [-1, 1]) parts.push(part('cone', [x, 4.4 + high, at + e * wide * 0.28], [3, 2.6, 2], color, 'plain', { top: 0 }))
       else if (roll() < 0.5) parts.push(part('box', [s * 8.9, 5.6 + high * 0.35, at], [0.5, Math.min(7, high * 0.45), wide * 0.72], pick(NEON), 'glow'))

@@ -159,12 +159,12 @@ class Pile {
       }
     } else if (shape === 'drip') {
       // Slime over a ledge: `at` is the middle of the top edge, `size` its width, how far the longest tongue hangs, and how far it stands off the wall.
-      const tongues = Math.max(1, Math.round(w / 0.9)), cuts = tongues * 4, sag = (a: number) => {
+      const tongues = Math.max(1, Math.round(w / (h > 20 ? 1.8 : 0.95))), cuts = tongues * (h > 1.5 ? 4 : 3), sag = (a: number) => {
         const t = a * tongues, i = Math.min(tongues - 1, Math.floor(t)), f = t - i, long = 0.3 + 0.7 * lose(i * 7.3 + seed * 1.9), round = Math.sin(Math.PI * clamp(f * 1.25 - 0.1))
         return h * (0.12 + long * 0.88 * Math.max(0, round) ** 0.7)
       }
       const top = at[1]
-      this.sheet(cuts, 2, (a, b) => {
+      this.sheet(cuts, h > 1.5 ? 2 : 1, (a, b) => {
         const down = sag(a) * (1 - b), out = d * (b > 0.99 ? 0.5 : b > 0.4 ? 1 : 0.75), t = turn((0.5 - a) * w, 0, out)
         return { p: [cx + t[0], top - down, cz + t[2]], n: turn(0, b > 0.99 ? 0.7 : 0.1, b > 0.99 ? 0.7 : 1), u: a * w, v: h - down }
       }, paint, 'goo', seed)

@@ -1,130 +1,36 @@
-// The Superfamous city's few materials. Every surface arrives with its light
-// already on it, so a frame is unlit paint, windows worked out from where a point
-// is on its wall, and distance. No live lamps, no shadows, one texture at most.
+// The few materials of Slime City's streets. Every surface arrives with its light
+// already on it, so a frame is unlit paint, one sheet of inked tiles, and distance:
+// no live lamps and no shadows. How walls, ground and sky are drawn is in
+// streetShaders.ts; here are the flat things, the glowing things and what makes
+// materials of them all.
 import { Constants, ShaderMaterial } from '@babylonjs/core'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration.js'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex.js'
 import type { Scene } from '@babylonjs/core'
-
-/** Far things sink into the evening. */
-export const HAZE = [0.72, 0.44, 0.62] as const
-const HAZE_GLSL = /* glsl */ `
-vec3 distant(vec3 c, float d) { float f = 1.0 - exp(-max(d - 24.0, 0.0) * 0.0042); return mix(c, vec3(0.72, 0.44, 0.62), min(f, 0.78)); }`
-
-const WALL_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
-attribute vec3 position; attribute vec4 color; attribute vec4 face;
-uniform mat4 viewProjection;
-#include<instancesDeclaration>
-varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep; varying vec3 vAt;
-void main() {
-#include<instancesVertex>
-  vAt = (finalWorld * vec4(position, 1.0)).xyz; vPaint = color.rgb; vOn = face.xy; vLook = face.z; vSeed = face.w;
-  gl_Position = viewProjection * finalWorld * vec4(position, 1.0);
-  vDeep = gl_Position.w * grown;
-}`
-const WALL_FRAGMENT = /* glsl */ `
-precision highp float;
-varying vec3 vPaint; varying vec2 vOn; varying float vLook; varying float vSeed; varying float vDeep; varying vec3 vAt;
-uniform float warmth; uniform vec4 broken[6];
-${HAZE_GLSL}
-float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
-void main() {
-  vec3 c = vPaint;
-  // Both are the same over a whole wall, but arrive a hair off from point to point.
-  float look = floor(vLook + 0.5), seed = floor(vSeed + 0.5);
-  if (look > 0.5 && look < 3.5) {
-    // 1 homes, 2 glass, 3 deco: how big a window is, and where it sits in its bay.
-    vec2 size = look < 1.5 ? vec2(2.5, 3.1) : look < 2.5 ? vec2(1.6, 3.4) : vec2(2.0, 3.7);
-    vec2 low = look < 1.5 ? vec2(0.22, 0.3) : look < 2.5 ? vec2(0.05, 0.16) : vec2(0.27, 0.12);
-    vec2 high = look < 1.5 ? vec2(0.78, 0.8) : look < 2.5 ? vec2(0.95, 0.96) : vec2(0.73, 0.84);
-    vec2 g = vOn / size, id = floor(g), f = g - id, w = fwidth(g) * 0.75 + 0.001;
-    vec2 edge = smoothstep(low - w, low + w, f) * (1.0 - smoothstep(high - w, high + w, f));
-    vec2 part = high - low;
-    float far = clamp(max(w.x, w.y) * 2.0 - 0.5, 0.0, 1.0);
-    float glass = mix(edge.x * edge.y, part.x * part.y, far);
-    float a = roll(id + seed), b = roll(id.yx + seed * 1.7);
-    float on = mix(step(0.5, a), 0.5, far);
-    vec3 lamp = b < 0.62 ? vec3(1.0, 0.8, 0.47) : b < 0.8 ? vec3(1.0, 0.55, 0.78) : vec3(0.55, 0.88, 1.0);
-    lamp *= mix(0.72 + 0.5 * f.y * step(0.3, a), 0.85, far);
-    vec3 pane = mix(vec3(0.2, 0.14, 0.38), vec3(0.62, 0.4, 0.66), clamp(vOn.y * 0.018 + f.y * 0.2, 0.0, 1.0));
-    // Piers catch the light between bays; every floor has its line.
-    if (look > 2.5) c *= 1.0 + 0.22 * (1.0 - far) * (1.0 - smoothstep(0.0, 0.1 + w.x, abs(f.x - 0.07)));
-    c *= 1.0 - 0.28 * (1.0 - far) * (1.0 - smoothstep(0.0, 0.05 + w.y, f.y));
-    vec3 view = mix(pane, lamp, on * warmth);
-    // Where a shout has been: a dark hole with teeth of glass round it.
-    if (broken[0].w > 0.0) {
-      float gone = 0.0;
-      for (int i = 0; i < 6; i++) if (distance(vAt, broken[i].xyz) < broken[i].w - 1.2 * a) gone = 1.0;
-      vec2 q = (f - low) / part - 0.5;
-      float way = atan(q.y, q.x), tooth = abs(fract(way * 2.2 + a * 3.0) - 0.5) * 2.0;
-      gone *= 1.0 - far;
-      view = mix(view, mix(vec3(0.07, 0.04, 0.16), vec3(0.8, 0.95, 1.0), step(0.24 + 0.2 * tooth, max(abs(q.x), abs(q.y)))), gone);
-    }
-    c = mix(c, view, glass);
-  } else if (look > 4.5) {
-    // 5 brick courses, 6 slats.
-    vec2 size = look < 5.5 ? vec2(0.9, 0.42) : vec2(40.0, 0.34);
-    vec2 g = vOn / size; g.x += 0.5 * mod(floor(g.y), 2.0);
-    vec2 f = fract(g), w = fwidth(g);
-    float fade = 1.0 - clamp(max(w.x, w.y) * 2.0, 0.0, 1.0);
-    c *= 1.0 - fade * 0.26 * max(1.0 - smoothstep(0.03, 0.09 + w.x, f.x), 1.0 - smoothstep(0.05, 0.16 + w.y, f.y)) + fade * 0.1 * (roll(floor(g) + seed) - 0.5);
-  }
-  gl_FragColor = vec4(look > 3.5 && look < 4.5 ? mix(c, distant(c, vDeep), 0.45) : distant(c, vDeep), 1.0);
-}`
-
-const GROUND_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
-attribute vec3 position; attribute vec4 color;
-uniform mat4 world; uniform mat4 viewProjection; uniform float span;
-varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
-void main() {
-  vLight = color.rgb; vAt = position.xz; vUV = position.xz / span + 0.5;
-  gl_Position = viewProjection * world * vec4(position, 1.0);
-  vDeep = gl_Position.w * grown;
-}`
-const GROUND_FRAGMENT = /* glsl */ `
-precision highp float;
-varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
-uniform sampler2D streets; uniform sampler2D light;
-// Whether Blender's light picture is there, how many metres it spans, and what its numbers mean.
-uniform vec3 lit;
-${HAZE_GLSL}
-float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
-void main() {
-  vec3 c = texture2D(streets, vUV).rgb, on = vLight * 1.12;
-  if (lit.x > 0.5) {
-    vec2 at = vAt / lit.y + 0.5; vec3 baked = texture2D(light, at).rgb * lit.z; baked *= baked;
-    float inside = smoothstep(0.5, 0.42, max(abs(at.x - 0.5), abs(at.y - 0.5)));
-    on = mix(on, 1.0 - exp(-baked * 1.25), inside);
-  }
-  float near = 1.0 - smoothstep(3.0, 14.0, vDeep);
-  if (near > 0.0) c *= 1.0 + near * 0.16 * (roll(floor(vAt * 38.0)) - 0.5);
-  gl_FragColor = vec4(distant(c * on, vDeep), 1.0);
-}`
+import { GROUND_FRAGMENT, GROUND_VERTEX, HAZE_GLSL, SKY_FRAGMENT, SKY_VERTEX, SMOG_FRAGMENT, WALL_FRAGMENT, WALL_VERTEX } from './streetShaders'
 
 const PAPER_VERTEX = /* glsl */ `
 precision highp float; uniform float grown;
 attribute vec3 position; attribute vec2 uv;
 uniform mat4 world; uniform mat4 viewProjection; uniform vec2 shift;
-varying vec2 vUV; varying float vDeep;
-void main() { vUV = uv + shift; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
+varying vec2 vUV; varying float vDeep; varying float vUp;
+void main() { vUV = uv + shift; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
 const PAPER_FRAGMENT = /* glsl */ `
 precision highp float;
-varying vec2 vUV; varying float vDeep;
+varying vec2 vUV; varying float vDeep; varying float vUp;
 uniform sampler2D picture; uniform float bright;
 ${HAZE_GLSL}
-void main() { vec3 c = texture2D(picture, vUV).rgb * bright; gl_FragColor = vec4(mix(c, distant(c, vDeep), 0.6), 1.0); }`
+void main() { vec3 c = texture2D(picture, vUV).rgb * bright; gl_FragColor = vec4(mix(c, distant(c, vDeep, vUp), 0.6), 1.0); }`
 
 const SCREEN_VERTEX = /* glsl */ `
 precision highp float; uniform float grown;
 attribute vec3 position; attribute vec2 uv; attribute vec4 show;
 uniform mat4 world; uniform mat4 viewProjection;
-varying vec2 vUV; varying vec4 vShow; varying float vDeep;
-void main() { vUV = uv; vShow = show; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
+varying vec2 vUV; varying vec4 vShow; varying float vDeep; varying float vUp;
+void main() { vUV = uv; vShow = show; vUp = position.y; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
 const SCREEN_FRAGMENT = /* glsl */ `
 precision highp float;
-varying vec2 vUV; varying vec4 vShow; varying float vDeep;
+varying vec2 vUV; varying vec4 vShow; varying float vDeep; varying float vUp;
 uniform sampler2D first; uniform sampler2D second; uniform float now;
 ${HAZE_GLSL}
 // show: which sheet, when it last changed, when it was last hit, how high up the screen this is.
@@ -140,7 +46,7 @@ void main() {
   c *= 1.0 + seen * (0.32 - 1.9 * dot(f, f));
   c = c * (1.12 + 0.05 * sin(vShow.w * 9.0 - now * 1.3)) + fresh * vec3(0.7, 0.75, 0.9) * smoothstep(0.0, 0.5, vShow.w);
   c += hit * vec3(0.6, 0.22, 0.05);
-  gl_FragColor = vec4(mix(c, distant(c, vDeep), 0.4), 1.0);
+  gl_FragColor = vec4(mix(c, distant(c, vDeep, vUp), 0.4), 1.0);
 }`
 
 const GLOW_VERTEX = /* glsl */ `
@@ -155,25 +61,12 @@ precision highp float;
 varying vec4 vTone; varying vec2 vUV;
 void main() { float r = clamp(1.0 - length(vUV), 0.0, 1.0); gl_FragColor = vec4(vTone.rgb * vTone.a * r * r * (1.0 + 2.0 * r * r), 1.0); }`
 
-const SKY_VERTEX = /* glsl */ `
-precision highp float;
+const SMOG_VERTEX = /* glsl */ `
+precision highp float; uniform float grown;
 attribute vec3 position;
 uniform mat4 world; uniform mat4 viewProjection;
-varying vec3 vWay;
-void main() { vWay = position; gl_Position = viewProjection * world * vec4(position, 1.0); }`
-const SKY_FRAGMENT = /* glsl */ `
-precision highp float;
-varying vec3 vWay;
-uniform sampler2D dusk; uniform float low;
-void main() {
-  vec3 d = normalize(vWay);
-  float turn = atan(d.x, d.z) / 6.2831853, up = (d.y - low) / (1.0 - low);
-  // Two readings of the compass, so that the seam behind it is never smeared.
-  vec2 a = vec2(fract(turn), clamp(up, 0.002, 0.998)), b = vec2(fract(turn + 0.5) - 0.5, a.y);
-  vec2 ax = dFdx(a), ay = dFdy(a), bx = dFdx(b), by = dFdy(b);
-  bool seam = abs(ax.x) + abs(ay.x) > abs(bx.x) + abs(by.x) + 0.0001;
-  gl_FragColor = vec4(seam ? texture2D(dusk, b).rgb : texture2D(dusk, a).rgb, 1.0);
-}`
+varying vec2 vUV; varying float vDeep;
+void main() { vUV = position.xz; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w * grown; }`
 
 const EDGE_VERTEX = /* glsl */ `
 precision highp float;
@@ -194,8 +87,10 @@ function made(scene: Scene, name: string, vertexSource: string, fragmentSource: 
 }
 /** Haze is measured in the city's own metres, for giants too. */
 export function setGrown(scene: Scene, size: number) { for (const material of scene.materials) if (material instanceof ShaderMaterial && material.name.startsWith('city-')) material.setFloat('grown', size) }
-export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'face'], ['warmth', 'broken']); m.setFloat('warmth', 1); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
-export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span', 'lit'], ['streets', 'light']); m.setFloat('span', span); return m }
+export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WALL_VERTEX, WALL_FRAGMENT, ['position', 'color', 'lights', 'face', 'rim'], ['warmth', 'broken', 'eye', 'now'], ['tiles']); m.setFloat('warmth', 1); m.setFloat('now', 0); m.setArray4('broken', new Array<number>(24).fill(0)); return m }
+export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'lights'], ['span', 'lit', 'now'], ['streets', 'light', 'tiles']); m.setFloat('span', span); m.setFloat('now', 0); return m }
+/** The top of the smog, for eyes above it. */
+export const smogMaterial = (scene: Scene) => { const m = made(scene, 'smog', SMOG_VERTEX, SMOG_FRAGMENT, ['position'], ['now']); m.setFloat('now', 0); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])
 /** Tongues of fire climbing a panel: uv is metres across and share of its height; the third number is the panel's own height. */
@@ -222,5 +117,5 @@ export const glowMaterial = (scene: Scene, name: string) => {
   m.alphaMode = Constants.ALPHA_ONEONE; m.backFaceCulling = false; m.disableDepthWrite = true
   return m
 }
-export const skyMaterial = (scene: Scene, low: number) => { const m = made(scene, 'dusk', SKY_VERTEX, SKY_FRAGMENT, ['position'], ['low'], ['dusk']); m.setFloat('low', low); m.backFaceCulling = false; m.disableDepthWrite = true; return m }
+export const skyMaterial = (scene: Scene, low: number) => { const m = made(scene, 'dusk', SKY_VERTEX, SKY_FRAGMENT, ['position'], ['low', 'above'], ['dusk']); m.setFloat('low', low); m.setFloat('above', 0); m.backFaceCulling = false; m.disableDepthWrite = true; return m }
 export const edgeMaterial = (scene: Scene) => { const m = made(scene, 'edge', EDGE_VERTEX, EDGE_FRAGMENT, ['position'], ['close'], [], true); m.backFaceCulling = false; m.disableDepthWrite = true; m.depthFunction = Constants.ALWAYS; return m }

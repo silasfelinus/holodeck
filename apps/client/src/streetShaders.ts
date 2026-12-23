@@ -67,14 +67,16 @@ void main() {
   bool goo = abs(look - 9.0) < 0.5, windows = look > 0.5 && look < 3.5;
   if (goo) on.y += now * 0.05;
   vec3 tile = texture(tiles, vec3(on + (windows ? vec2(0.0) : vec2(seed * 0.37, seed * 0.61)), look)).rgb;
+  // Superfamous is scrubbed twice a day: hardly a speck, and white stays white.
   float clean = smoothstep(90.0, 100.0, vUp);
+  if (!windows) tile.r = mix(tile.r, 1.0, clean * 0.92);
 
   vec3 lit = unpack(vLight); float most = max(lit.r, max(lit.g, lit.b)), bright = 1.0 - exp(-most * 1.5);
   if (goo) bright = max(bright, 0.55);
   // Steps of light, their edges torn by the pen strokes.
   float stepped = floor(bright * 4.0 + 0.5 + (tile.b - 0.5) * 0.85) / 4.0, value = mix(bright, stepped, 0.55);
   vec3 hue = lit / (most + 1e-4); hue = mix(vec3(dot(hue, vec3(0.333))), hue, 0.9);
-  vec3 c = vPaint * mix(vec3(1.0), hue, goo ? 0.2 : 0.66) * (0.12 + 1.45 * value);
+  vec3 c = vPaint * mix(vec3(1.0), hue, goo ? 0.2 : mix(0.66, 0.28, clean)) * mix(0.12 + 1.45 * value, 0.52 + 0.46 * value, clean);
   float stroke = smoothstep(0.02, 0.10, smoothstep(0.60, 0.10, bright) * 0.86 - tile.b) * (1.0 - clean) * smoothstep(90.0, 30.0, vDeep);
   c = mix(c, INK * (0.5 + vPaint * 0.5), stroke * 0.85);
   // The drawing itself.
@@ -185,7 +187,7 @@ void main() {
   bool seam = abs(ax.x) + abs(ay.x) > abs(bx.x) + abs(by.x) + 0.0001;
   vec3 night = seam ? texture2D(dusk, b).rgb : texture2D(dusk, a).rgb;
   // Four flat bands, a very clean sun.
-  float h = d.y + 0.012 * sin(turn * 60.0);
+  float h = d.y + 0.012 * sin(turn * 62.831853);
   vec3 day = h < 0.02 ? vec3(1.0, 0.86, 0.66) : h < 0.12 ? vec3(1.0, 0.74, 0.62) : h < 0.30 ? vec3(0.96, 0.62, 0.70) : h < 0.58 ? vec3(0.55, 0.58, 0.90) : vec3(0.30, 0.42, 0.82);
   float sun = distance(d, normalize(vec3(-0.80, 0.17, 0.58)));
   day = mix(day, vec3(1.0, 0.95, 0.78), smoothstep(0.125, 0.12, sun) + 0.35 * smoothstep(0.24, 0.235, sun));
