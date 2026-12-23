@@ -5,11 +5,11 @@
 // controller trigger, or walked into: it opens its room, or shows a notice in
 // the doorway when the room is not here yet. Local only; nothing is sent to a room.
 import {
-  AbstractMesh, Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, TransformNode, Vector3,
+  AbstractMesh, Color3, DynamicTexture, Mesh, MeshBuilder, Ray, StandardMaterial, Vector3, VertexBuffer,
 } from '@babylonjs/core'
 import type { PickingInfo, Scene } from '@babylonjs/core'
 import { captionLines } from './cinemaLayout'
-import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubAccent, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
+import { HUB, HUB_DESTINATIONS, HUB_GATE, HUB_WALK_IN, hubLayout, hubOrbit, portalAt } from './launchHubLayout'
 import { spaceLayout } from './spaceLayout'
 import type { HubDestination, HubDestinationId, HubMaterial, HubPart, HubPortal } from './launchHubLayout'
 
@@ -106,8 +106,7 @@ export class LaunchHub {
   private readonly mediaSign: Mesh
   private readonly membranes = new Map<AbstractMesh, HubPortal>()
   private readonly portals: HubPortal[]
-  private readonly orbit: TransformNode
-  private readonly orbiters: Mesh[] = []
+  private readonly orbit: Mesh
   private readonly reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   private spin = 0
   /** Glowing trim and doorway accents, with their resting colour, for the music pulse (t-105). */
@@ -244,18 +243,26 @@ export class LaunchHub {
     title.isPickable = false
     this.meshes.push(title)
 
-    // One small marker per room circles the halo ring.
-    this.orbit = new TransformNode('hub-orbit', scene)
-    for (const marker of hubOrbit(0)) {
-      const sphere = MeshBuilder.CreateSphere('hub-orbit-' + marker.destination, { diameter: 0.22, segments: 8 }, scene)
+    // One small marker per room circles the halo ring: a single mesh, each marker in its room's own colour.
+    const markers = hubOrbit(0), markerHeight = markers[0]!.position[1]
+    const spheres = markers.map(marker => {
+      const sphere = MeshBuilder.CreateSphere('hub-orbit-marker', { diameter: 0.22, segments: 8 }, scene)
       sphere.position.set(marker.position[0] - HUB.center[0], 0, marker.position[2] - HUB.center[2])
-      sphere.parent = this.orbit
-      sphere.material = surface(hubAccent(marker.destination))
-      sphere.isPickable = false
-      this.orbiters.push(sphere)
-      this.meshes.push(sphere)
-    }
-    this.orbit.position.set(HUB.center[0], hubOrbit(0)[0]!.position[1], HUB.center[2])
+      const { r, g, b } = Color3.FromHexString(HUB_DESTINATIONS.find(d => d.id === marker.destination)!.accent)
+      sphere.setVerticesData(VertexBuffer.ColorKind, Array.from({ length: sphere.getTotalVertices() }, () => [r, g, b, 1]).flat())
+      return sphere
+    })
+    this.orbit = Mesh.MergeMeshes(spheres, true, true, undefined, false, false)!
+    this.orbit.name = 'hub-orbit'
+    this.orbit.position.set(HUB.center[0], markerHeight, HUB.center[2])
+    const orbitMaterial = new StandardMaterial('hub-orbit', scene)
+    orbitMaterial.disableLighting = true
+    orbitMaterial.diffuseColor = Color3.Black()
+    orbitMaterial.emissiveColor = Color3.White()
+    this.glowing.push({ material: orbitMaterial, base: Color3.White() })
+    this.orbit.material = orbitMaterial
+    this.orbit.isPickable = false
+    this.meshes.push(this.orbit)
     this.canvas = scene.getEngine().getRenderingCanvas()
     this.canvas?.setAttribute('data-hub-portals', String(this.membranes.size))
 

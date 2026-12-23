@@ -577,7 +577,18 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   await canvas.focus()
-  await walkTo('x', HUB.center[0] - 3.2, 'd', 'a')
+  // Clear of the planter beside the start, then of the dressing mirror. The long stretches are walked without letting go.
+  const stride = async (axis, sign, until, key) => {
+    await canvas.focus()
+    // A key that goes down while focus is still moving is let go again by the page.
+    await frames(3)
+    await page.keyboard.down(key)
+    try { await page.waitForFunction(([axis, sign, until]) => Number(document.querySelector('#world').getAttribute('data-camera-' + axis)) * sign > until * sign, [axis, sign, until], { timeout: 15000 }) } finally { await page.keyboard.up(key) }
+  }
+  await stride('z', 1, HUB_SPAWN.position[2] + 1.6, 'w')
+  await stride('x', -1, HUB.center[0] - 3.6, 'a')
+  await walkTo('x', HUB.center[0] - 4.4, 'd', 'a')
+  await stride('z', 1, HUB.center[2] - 1.4, 'w')
   await walkTo('z', HUB.center[2], 'w', 's')
   await page.keyboard.down('a')
   try {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_GATE, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubAccent, hubDestination, hubDoorNotice, hubGateReturn, hubLayout, hubOrbit, portalAt,
+  HUB, HUB_BUDGET, HUB_CLICK_REACH, HUB_DESTINATIONS, HUB_GATE, HUB_GATES, HUB_PREVIEW_ROUTES, HUB_SIDES, HUB_SPAWN, HUB_WALK_IN, hubDestination, hubDoorNotice, hubGateReturn, hubLayout, hubOrbit, portalAt,
 } from '../apps/client/src/launchHubLayout.ts'
 import { WARDROBE_MIRROR } from '../apps/client/src/hubWardrobeLayout.ts'
 
@@ -26,7 +26,7 @@ test('one doorway per room, each on its own side; only an open walk-in room behi
 
 test('portals sit in the walls and face the core', () => {
   const [cx, , cz] = HUB.center
-  assert.deepEqual(layout.portals.filter(p => p.freestanding).map(p => p.destination.id), ['infinite-gallery'])
+  assert.deepEqual(layout.portals.filter(p => p.freestanding).map(p => p.destination.id), [...HUB_GATES])
   for (const portal of layout.portals.filter(p => !p.freestanding)) {
     const dx = portal.membrane[0] - cx, dz = portal.membrane[2] - cz
     assert.ok(Math.abs(Math.hypot(dx, dz) - (HUB.apothem + HUB.wallThickness / 2)) < 0.01, portal.destination.id)
@@ -40,9 +40,9 @@ test('portals sit in the walls and face the core', () => {
 test('the hall stays inside the Quest 2 budget', () => {
   assert.ok(layout.parts.length <= HUB_BUDGET.parts, 'parts ' + layout.parts.length)
   const groups = new Set(layout.parts.map(p => p.material + p.collision))
-  // Merged groups + membranes + signs + title + orbit markers ≈ draw calls.
+  // Merged groups + membranes + signs + title + orbit markers (one mesh) ≈ draw calls.
   // Walk-in doorways have a sign and no membrane; the gallery gate's sign is part of its membrane.
-  const draws = groups.size + layout.portals.length * 2 - HUB_WALK_IN.size - layout.portals.filter(p => p.freestanding).length + 1 + hubOrbit(0).length + 1
+  const draws = groups.size + layout.portals.length * 2 - HUB_WALK_IN.size - layout.portals.filter(p => p.freestanding).length + 1 + 1 + 1
   assert.ok(draws <= 40, 'draw calls ' + draws)
   assert.ok(new Set(layout.parts.map(p => p.material)).size <= HUB_BUDGET.materials)
   for (const color of Object.values(layout.colors)) assert.match(color, /^#[0-9a-f]{6}$/)
@@ -137,8 +137,6 @@ test('the Infinite Gallery is entered from inside the hall, through its own gate
       assert.equal(blockedAt(x, z, gateParts), undefined, portal.destination.id)
     }
   }
-  assert.equal(hubAccent('infinite-gallery'), 'glow')
-  assert.equal(hubAccent('arcade'), 'accent-arcade')
 })
 
 test('a doorway never closes the page or the VR session: unbuilt rooms say so', () => {

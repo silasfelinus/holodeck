@@ -174,6 +174,9 @@ class Page implements GamePage {
   private readonly keys = new Set<string>()
   private readonly at = { x: 0, y: 0 }
   private world?: number
+  /** The page's own size, which a press is worked out from. */
+  private view: [number, number] = [GAME_PICTURE.width, GAME_PICTURE.height]
+  private fitting: Promise<void> = Promise.resolve()
   private dialogOpen = false
   private done = false
   private readonly start: string
@@ -199,10 +202,7 @@ class Page implements GamePage {
     await Promise.all([this.send('Page.enable'), this.send('Runtime.enable')])
     // Nothing but Kind Robots opens as a page here, whatever a link says.
     await this.send('Fetch.enable', { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] })
-    // The capture is of the window's own view, so it is the window that is made to fit: its frame takes some of the height.
-    const view = async () => (await this.send('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true })).result.value as [number, number]
-    const { windowId, bounds } = await this.pipe.send('Browser.getWindowForTarget', { targetId: this.target }), [wide, high] = await view()
-    await this.pipe.send('Browser.setWindowBounds', { windowId, bounds: { width: bounds.width + GAME_PICTURE.width - wide, height: bounds.height + GAME_PICTURE.height - high } })
+    await this.fit()
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await this.send('Runtime.addBinding', { name: OUT, executionContextName: WORLD })
     // The one Kind Robots sign-in: the account's own session, in the page's own
@@ -210,6 +210,21 @@ class Page implements GamePage {
     await this.send('Page.addScriptToEvaluateOnNewDocument', { worldName: WORLD, runImmediately: false,
       source: `if (location.origin === ${JSON.stringify(this.origin)}) { try { localStorage.setItem('token', ${JSON.stringify(bearer)}); localStorage.setItem('stayLoggedIn', 'true') } catch {} }` })
     await this.home()
+  }
+  /**
+   * The capture is of the window's own view, so it is the window that is made to fit: its frame takes some of the
+   * height, and takes a little more once the browser says that the page is being captured.
+   */
+  private fit() { return this.fitting = this.fitting.catch(() => { /* tried again now */ }).then(() => this.resize()) }
+  private async resize() {
+    const measure = async () => this.view = (await this.send('Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true })).result.value as [number, number]
+    let [wide, high] = await measure()
+    for (let tries = 0; tries < 6 && !this.done && (wide !== GAME_PICTURE.width || high !== GAME_PICTURE.height); tries++) {
+      const { windowId, bounds } = await this.pipe.send('Browser.getWindowForTarget', { targetId: this.target }), was = wide + ' ' + high
+      await this.pipe.send('Browser.setWindowBounds', { windowId, bounds: { width: bounds.width + GAME_PICTURE.width - wide, height: bounds.height + GAME_PICTURE.height - high } })
+      // A busy page is slow to notice: asking for the same again before it has would overshoot.
+      for (let look = 0; look < 30 && wide + ' ' + high === was; look++) { await new Promise(done => setTimeout(done, 60)); [wide, high] = await measure() }
+    }
   }
   private async home() { await this.send('Page.navigate', { url: this.start }) }
 
@@ -252,6 +267,7 @@ class Page implements GamePage {
       const contextId = this.world ??= (await this.send('Page.createIsolatedWorld', { frameId: this.target, worldName: WORLD })).executionContextId
       await this.send('Runtime.evaluate', { expression: captureScript(this.codecs), contextId, userGesture: true, awaitPromise: false })
       this.sink.playing()
+      for (const wait of [400, 1500, 4000, 9000]) setTimeout(() => { if (!this.done) void this.fit().catch(() => { /* the page is going */ }) }, wait).unref()
     } catch { if (!this.done) this.sink.ended() }
   }
   private captured(payload: string) {
@@ -273,7 +289,8 @@ class Page implements GamePage {
     // The page is stopped behind its question.
     if (this.dialogOpen) return
     if (command.type === 'move' || command.type === 'button') {
-      this.at.x = Math.min(GAME_PICTURE.width - 1, Math.round(command.x * GAME_PICTURE.width)); this.at.y = Math.min(GAME_PICTURE.height - 1, Math.round(command.y * GAME_PICTURE.height))
+      const [width, height] = this.view
+      this.at.x = Math.min(width - 1, Math.round(command.x * width)); this.at.y = Math.min(height - 1, Math.round(command.y * height))
     }
     const buttons = () => [...this.held].reduce((sum, button) => sum + BUTTONS[button], 0)
     if (command.type === 'move') this.quietly('Input.dispatchMouseEvent', { type: 'mouseMoved', ...this.at, button: [...this.held][0] ?? 'none', buttons: buttons() })

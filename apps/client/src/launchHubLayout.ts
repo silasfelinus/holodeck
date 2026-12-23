@@ -63,6 +63,8 @@ export const HUB_SIDES: Record<HubDestinationId, number> = {
   'media-room': 0, arcade: 1, 'cube-world': 2, 'space-couch': 3, 'band-stage': 4, tarot: 5, 'slime-city': 6, 'kind-robots-world': 7,
   'infinite-gallery': 7.5,
 }
+/** Destinations with a free-standing gate of the hall's glow in place of a doorway in a wall, each at a half side between two walls. */
+export const HUB_GATES: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['infinite-gallery'])
 /** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
 export const HUB_CLICK_REACH = 6
 /** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */
@@ -168,7 +170,7 @@ export function hubLayout(): HubLayout {
       sign: along(yaw, a - 0.02, 0, D + 0.18 + (H - D - 0.18) / 2), signSize: [2.6, 0.64],
     })
   }
-  portals.push(galleryGate(parts))
+  for (const destination of HUB_DESTINATIONS) if (HUB_GATES.has(destination.id)) portals.push(gate(destination, parts))
   // The central core: a low dais, a console pillar with the seed orb, and a halo ring.
   parts.push({ shape: 'cylinder', size: [HUB.daisRadius * 2, 0.08, HUB.daisRadius * 2], position: [HUB.center[0], 0.04, HUB.center[2]], material: 'trim', collision: false })
   parts.push({ shape: 'cylinder', size: [HUB.daisRadius * 2 - 0.5, 0.02, HUB.daisRadius * 2 - 0.5], position: [HUB.center[0], 0.09, HUB.center[2]], material: 'wall', collision: false })
@@ -181,8 +183,8 @@ export function hubLayout(): HubLayout {
   for (const side of [0, 2, 4, 6]) {
     const yaw = sideYaw(side)
     for (const tangent of [-2.7, 2.7]) {
-      // The Infinite Gallery's gate stands where this one would be.
-      if (side === 0 && tangent < 0) continue
+      // A free-standing gate stands where this one would be.
+      if ([...HUB_GATES].some(id => HUB_SIDES[id] === (side + Math.sign(tangent) / 2 + HUB.sides) % HUB.sides)) continue
       const radial = 6.65
       parts.push(
         { shape: 'cylinder', size: [1.05, 0.52, 0.82], position: along(yaw, radial, tangent, 0.26), material: 'soil', collision: true },
@@ -211,10 +213,9 @@ export function hubLayout(): HubLayout {
   }
 }
 
-/** The Infinite Gallery's gate: a frame, a lintel and a guide line in the hall's glow, and a solid back. */
-function galleryGate(parts: HubPart[]): HubPortal {
-  const destination = HUB_DESTINATIONS.find(d => d.id === 'infinite-gallery')!
-  const yaw = sideYaw(HUB_SIDES['infinite-gallery']) - 2 * Math.PI
+/** A free-standing gate: a frame, a lintel and a guide line in the hall's glow, and a solid back. */
+function gate(destination: HubDestination, parts: HubPart[]): HubPortal {
+  const side = HUB_SIDES[destination.id], yaw = sideYaw(side) - (side > HUB.sides / 2 ? 2 * Math.PI : 0)
   const rotation: Vec3 = [0, round(yaw), 0]
   const { radial, width, height, post, back } = HUB_GATE
   const half = width / 2 + post / 2 - 0.02
@@ -234,15 +235,10 @@ function galleryGate(parts: HubPart[]): HubPortal {
   }
 }
 
-/** Where someone coming back out of the gallery through its gate stands: in the hall, a step clear of it, facing the core. */
-export function hubGateReturn(): { position: Vec3; target: Vec3 } {
-  const yaw = sideYaw(HUB_SIDES['infinite-gallery'])
+/** Where someone coming back out of a gate stands: in the hall, a step clear of it, facing the core. */
+export function hubGateReturn(id: HubDestinationId = 'infinite-gallery'): { position: Vec3; target: Vec3 } {
+  const yaw = sideYaw(HUB_SIDES[id])
   return { position: along(yaw, HUB_GATE.radial - HUB_GATE.standOff, 0, 1.65), target: [HUB.center[0], 1.65, HUB.center[2]] }
-}
-
-/** The shared material of a destination's lit trim and marker; the gallery's is the hall's own glow, so it costs no extra draw call. */
-export function hubAccent(id: HubDestinationId): HubMaterial {
-  return id === 'infinite-gallery' ? 'glow' : `accent-${id}`
 }
 
 /** Orbiting markers on the halo ring, one per destination, at a given spin angle. */
