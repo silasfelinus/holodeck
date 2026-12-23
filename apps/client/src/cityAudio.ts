@@ -74,6 +74,8 @@ export class CityAudio {
     this.hiss(0.9, 1400, 90, 0.5 + power * 0.4); this.note(110, 0, 0.8, 0.4 * power, 'sawtooth', 0.35)
     for (let i = 0; i < Math.min(14, Math.ceil(windows / 6)); i++) this.note(2200 + Math.random() * 3600, 0.12 + i * 0.05 + Math.random() * 0.08, 0.2 + Math.random() * 0.25, 0.05, 'triangle', 0.8)
   }
+  boing() { this.note(150, 0, 0.35, 0.3, 'triangle', 3.2) }
+  stick() { this.hiss(0.12, 900, 300, 0.4); this.note(240, 0, 0.1, 0.2, 'triangle', 0.5) }
   puff() { this.hiss(0.4, 1800, 120, 0.5); this.note(330, 0, 0.3, 0.2, 'sine', 0.3) }
   growl() { this.note(70, 0, 0.9, 0.35, 'sawtooth', 0.7); this.note(76, 0.02, 0.9, 0.3, 'sawtooth', 0.65); this.hiss(0.8, 500, 120, 0.3) }
   slash() { this.hiss(0.18, 9000, 2200, 0.4) }
