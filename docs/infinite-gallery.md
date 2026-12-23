@@ -305,7 +305,7 @@ panel. It takes under two and a half minutes and needs nobody to touch or type a
 
 Each step settles for 2.5 seconds and is measured for 6. A step that falls under 40% of the
 display's rate for a second and a half ends at once, and bigger ones of its kind are left out;
-scenery is only tried where the 36 screens kept up. Taking the headset off starts the step again; after a
+scenery is tried unless the 36 screens had to be stopped. Taking the headset off starts the step again; after a
 minute and a half away the test ends. **Stop**, any button on the lectern or any change of a
 setting ends it. The visitor's own wall is never touched and is back afterwards; in the
 museum and the Dreamscape that is at their arrival spot.
@@ -332,6 +332,8 @@ start with full pictures and videos drawn 30 times a second; Quest 2 with 4 live
 - *Picture detail*: full, medium or light, a share of each screen's width in pixels.
 - *Videos drawn at most*: 30, 24 or 15 times a second.
 - *Corners of the view in VR*: fixed foveation, only while in the gallery; left as the headset has it unless chosen.
+- *Frames a second in VR*: *72, steadier* asks the headset for 72 while its wearer is in the gallery and gives its own
+  rate back at the way out; it starts on for Quest 2, whose browser runs at 90. The speed test judges against whichever is on.
 - *Ease off by itself*: after three seconds under 88% of the display's rate the gallery
   copies videos to their screens half as often, then halves how many play, then leaves one and stills the scenery. It
   gives each back after 15 smooth seconds, and waits longer each time that turns out too soon. Off during the speed test.
@@ -381,4 +383,26 @@ A live video adds one draw call. The hub's own first view went from 125 to 89 dr
 Screens draw at 1024 px wide for the giant, 640 midsize, 384 small, 256 auxiliary, and videos at 30 / 24 / 15 / 12
 frames a second by tier. Nothing is built until the first visit.
 
-Not measured yet: a physical Quest 2, or anyone's own media at speed.
+### On the owner's Quest 2
+
+2026-12-23, build 23f0886, at the headset's own 90 frames a second, test pictures and videos:
+
+| What was shown | Frames a second | Middle frame | The page's own work | Draw calls, both eyes |
+| --- | --- | --- | --- | --- |
+| 16 screens, 1 video | 81 | 11.6 ms | 6.0 ms | 44 |
+| 36 screens, 4 videos | 74 | 12.5 ms | 6.3 ms | 44 |
+| 64 screens, 8 videos | 55 | 16.2 ms | 8.8 ms | 52 |
+| 100 screens, 16 videos | 6 | 169 ms | 12.0 ms | 56 |
+| 36 screens in the other five environments | 69-75 | 12.6-14.0 ms | 6.5-7.6 ms | 40-49 |
+| Dreamscape, 36 | 74 | 13.0 ms | 6.7 ms | 46 |
+| Museum, 36 | 63 | 14.9 ms | 8.5 ms | 78 |
+
+From place to place a frame grew by about as much as the page's own work did, so that is what was cut next, for every room:
+
+- **What to draw** (`drawList.ts`): Babylon asked all 568 objects of the Holodeck, for each eye, whether they were ready and in
+  view, when 49 were drawn. It now gets one list a frame without what is switched off, invisible, or over 150 m away: 58.
+- **The gloves** (`controllerHands.ts`) were 42 of those. Each colour of a glove is one object now, worked out only when a
+  finger moves.
+
+In an emulated Quest 2 that took the page's work a frame from 3.7 ms to 2.5. What it does on the headset, how much scenery
+fits at 72, and anyone's own media at speed are not measured yet.

@@ -57,6 +57,9 @@ export const VIDEO_RATES = [30, 24, 15] as const
 /** How much the headset may blur the corners of the view to save work (fixed foveation); 'headset' leaves it as the headset has it. */
 export const EDGE_DETAIL = { headset: null, sharp: 0, soft: 0.5, softest: 1 } as const
 export type EdgeDetail = keyof typeof EDGE_DETAIL
+/** How often a headset is asked to draw while its wearer is in the gallery; 'headset' leaves its own rate (90 on a Quest 2). */
+export const HEADSET_PACE = { steady: 72, headset: null } as const
+export type HeadsetPace = keyof typeof HEADSET_PACE
 /** What a device can carry (Phase 5). Starting points: the speed test says what this one really holds. */
 export type PerformanceSettings = {
   profile: PerformanceProfile
@@ -66,10 +69,11 @@ export type PerformanceSettings = {
   edges: EdgeDetail
   /** Ease off by itself (fewer and slower videos, still scenery) while the frame rate is behind, and come back afterwards. */
   smooth: boolean
+  pace: HeadsetPace
 }
 export const PERFORMANCE_PROFILES = {
-  quest2: { maxVideos: 4, label: 'Quest 2', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true },
-  desktop: { maxVideos: 6, label: 'Desktop', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true },
+  quest2: { maxVideos: 4, label: 'Quest 2', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'steady' },
+  desktop: { maxVideos: 6, label: 'Desktop', pictures: 'full', videoRate: 30, edges: 'headset', smooth: true, pace: 'headset' },
 } as const satisfies Record<string, Omit<PerformanceSettings, 'profile'> & { label: string }>
 export function profileSettings(profile: PerformanceProfile): PerformanceSettings {
   const { label: _label, ...settings } = PERFORMANCE_PROFILES[profile]
@@ -248,6 +252,12 @@ function upgradePerformance(value: unknown): PerformanceSettings {
   const old = exact(value, ['profile', 'maxVideos'], 'performance')
   return { ...profileSettings(oneOf(old.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile')), maxVideos: integer(old.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget') }
 }
+/** The first version 5 settings, and the speed tests that wrote them down, had no pace: the profile's. */
+function paced(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Object.hasOwn(value, 'pace')) return value
+  const profile = (value as { profile?: unknown }).profile
+  return { ...value, pace: PERFORMANCE_PROFILES[profile === 'quest2' ? 'quest2' : 'desktop'].pace }
+}
 export function parseGalleryConfig(value: unknown): GalleryConfig {
   // Walls saved before the Floating Dreamscape (version 1), before floors could be hidden (2), before the Infinite Museum (3) or before the performance settings (4) still open.
   const saved = (value as { version?: unknown } | null)?.version
@@ -302,14 +312,15 @@ export function parseGalleryConfig(value: unknown): GalleryConfig {
     }
   })
   const audio = exact(row.audio, ['focus'], 'audio')
-  const perf = exact(saved === 5 ? row.performance : upgradePerformance(row.performance), ['profile', 'maxVideos', 'pictures', 'videoRate', 'edges', 'smooth'], 'performance')
+  const perf = exact(saved === 5 ? paced(row.performance) : upgradePerformance(row.performance), ['profile', 'maxVideos', 'pictures', 'videoRate', 'edges', 'smooth', 'pace'], 'performance')
   if (!(VIDEO_RATES as readonly unknown[]).includes(perf.videoRate)) throw Error('Invalid video rate')
   return {
     version: 5, layout: oneOf(row.layout, GALLERY_LAYOUTS, 'layout'), environment: oneOf(row.environment, GALLERY_ENVIRONMENTS, 'environment'),
     tiers, wall, dreamscape, museum, floors, effects: bool(row.effects, 'effects'), groups: parsedGroups, overrides, audio: { focus: bool(audio.focus, 'audio focus') },
     performance: { profile: oneOf(perf.profile, Object.keys(PERFORMANCE_PROFILES) as PerformanceProfile[], 'profile'), maxVideos: integer(perf.maxVideos, 0, MAX_GALLERY_VIDEOS, 'video budget'),
       pictures: oneOf(perf.pictures, Object.keys(PICTURE_DETAIL) as PictureDetail[], 'picture detail'), videoRate: perf.videoRate as PerformanceSettings['videoRate'],
-      edges: oneOf(perf.edges, Object.keys(EDGE_DETAIL) as EdgeDetail[], 'edge detail'), smooth: bool(perf.smooth, 'smooth') },
+      edges: oneOf(perf.edges, Object.keys(EDGE_DETAIL) as EdgeDetail[], 'edge detail'), smooth: bool(perf.smooth, 'smooth'),
+      pace: oneOf(perf.pace, Object.keys(HEADSET_PACE) as HeadsetPace[], 'headset pace') },
   }
 }
 
