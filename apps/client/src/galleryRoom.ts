@@ -8,7 +8,7 @@
 // sent to the room or other visitors (private viewing only in Phase 1).
 import { Color3, DynamicTexture, Matrix, Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, TransformNode, Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, PickingInfo, Scene } from '@babylonjs/core'
-import { EDGE_DETAIL, PICTURE_DETAIL, ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
+import { EDGE_DETAIL, HEADSET_PACE, PICTURE_DETAIL, ARRANGEMENTS, ARRANGEMENT_LABELS, DREAMSCAPE_LIMITS, ENVIRONMENT_LABELS, GALLERY_ENVIRONMENTS, GALLERY_LAYOUTS, LAYOUT_LABELS, MUSEUM_LIMITS, defaultGalleryConfig, floorShown, galleryScreens, parseGalleryConfig, setGroupAudio, TIER_SPEC, WALL_LIMITS, withFloor, withLayout } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryConfig, GalleryProgram, GalleryScreen, GalleryTier, PerformanceSettings, SurfacePose } from '../../../packages/gallery-core/screens.ts'
 import { wallOfWonders } from '../../../packages/gallery-core/wall.ts'
 import { followGroup, openedHere, ownGroup, sameSetup, withOwnProgram } from '../../../packages/gallery-core/editing.ts'
@@ -104,6 +104,8 @@ export type GalleryTravel = {
   display(): { device: SpeedResult['device']; immersive: boolean; rate?: number; pixels: [number, number]; build: string }
   /** How much the headset may blur the corners of the view; null leaves it as it was. */
   edges(amount: number | null): void
+  /** How often the headset should draw, times a second; null gives its own rate back. */
+  pace(rate: number | null): void
 }
 
 function now() { return Math.floor(performance.timeOrigin + performance.now()) }
@@ -380,7 +382,7 @@ export class GalleryRoom {
     if (rebuild && this.#built) this.#build()
     else for (const view of this.#views.values()) view.wanted = ''
     this.#plannedAt = this.#viewsAt = this.#boardAt = -Infinity
-    if (config.performance.edges !== before.performance.edges) this.#showEdges()
+    if (config.performance.edges !== before.performance.edges || config.performance.pace !== before.performance.pace) this.#showEdges()
     if (JSON.stringify(config.performance) !== JSON.stringify(before.performance)) this.#keeper.reset()
     if (config.environment !== before.environment || config.layout !== before.layout) {
       if (this.#built) this.#dress()
@@ -395,7 +397,10 @@ export class GalleryRoom {
   }
   /** Softer corners only while someone is in the gallery: the rest of the Holodeck keeps the headset's own. */
   edgesAgain() { this.#showEdges() }
-  #showEdges() { this.#travel.edges(this.#inside ? EDGE_DETAIL[this.#config.performance.edges] : null) }
+  #showEdges() {
+    this.#travel.edges(this.#inside ? EDGE_DETAIL[this.#config.performance.edges] : null)
+    this.#travel.pace(this.#inside ? HEADSET_PACE[this.#config.performance.pace] : null)
+  }
 
   // ----- speed test -----
   #speedHost(): SpeedHost {

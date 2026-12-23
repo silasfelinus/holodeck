@@ -94,6 +94,7 @@ import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
 import { HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, spaceZone } from './spaceLayout'
+import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
 import type { Snapshot, Pose, Vec3 } from '../../../packages/scene-protocol/index'
@@ -117,6 +118,7 @@ export async function start(onFirstFrame: () => void) {
     stencil: true,
   })
   const scene = new Scene(engine)
+  new DrawList(scene).attach()
   let build: BuildInfo = { sha: 'unknown', date: '', stale: false, note: 'build unknown' }
   const showBuild = () => {
     const stamp = document.getElementById('build-stamp')
@@ -688,7 +690,9 @@ export async function start(onFirstFrame: () => void) {
   // The Infinite Gallery (t-032): its own destination, reached through its gate in the hub hall, and from the dock and the tablet.
   /** The headset, once VR is ready; how soft the gallery wants the corners of the view, and how they were before it asked. */
   let headset: WebXRSessionManager | undefined
-  let galleryEdges: number | null = null, headsetEdges: number | undefined
+  let headsetEdges: number | undefined
+  /** The rate the headset had before the gallery asked for its own. */
+  let headsetPace: number | undefined
   const galleryMedia = new GalleryMedia(() => sharedMedia.catalogAccess(), maturity)
   const galleryRoom = new GalleryRoom(scene, canvas, galleryMedia, {
     leave: () => leaveGallery(),
@@ -707,10 +711,15 @@ export async function start(onFirstFrame: () => void) {
         pixels: layer ? [Math.round(layer.framebufferWidth / 2), layer.framebufferHeight] : [engine.getRenderWidth(), engine.getRenderHeight()], build: build.sha }
     },
     edges: amount => {
-      galleryEdges = amount
       if (!immersive || !headset?.isFixedFoveationSupported || (amount === null && headsetEdges === undefined)) return
       headsetEdges ??= headset.fixedFoveation ?? 0
       headset.fixedFoveation = amount ?? headsetEdges
+    },
+    pace: rate => {
+      const session = immersive ? headset?.session : undefined, ask = rate ?? headsetPace
+      if (!session?.updateTargetFrameRate || !ask || session.frameRate === ask || !session.supportedFrameRates?.includes(ask)) return
+      headsetPace = rate === null ? undefined : headsetPace ?? session.frameRate
+      session.updateTargetFrameRate(ask).catch(() => { /* the headset keeps its own */ })
     },
   })
   floors.push(galleryRoom.floor)
@@ -1945,9 +1954,9 @@ export async function start(onFirstFrame: () => void) {
     })
     xr.baseExperience.onStateChangedObservable.add((state) => {
       immersive = state === WebXRState.IN_XR
-      // Every session has corners of its own: ask again for the gallery's.
-      headsetEdges = undefined
-      if (immersive && galleryEdges !== null) galleryRoom.edgesAgain()
+      // Every session has corners and a rate of its own: ask again for the gallery's.
+      headsetEdges = headsetPace = undefined
+      if (immersive) galleryRoom.edgesAgain()
       voice.updateXRVoice(immersive, null)
       if (!immersive) tablet.setMicStatus(null)
       cubeArena.updateAvailability()

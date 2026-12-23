@@ -147,7 +147,7 @@ try {
   const identity = {
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
-      if (bearer === 'mock.jwt.viewer') return { id: 2, admin: false }
+      if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
@@ -341,6 +341,40 @@ try {
   await activeFilm.waitFor({ state: 'hidden' })
   await guest.close()
   console.log('PASS signed-out guest catalog, browse-only title, public art and Classic Shuffle')
+  // The instruments page with a pretend drum kit plugged in: a hit shows there and reaches the same account's headset.
+  const gearContext = await browser.newContext()
+  const gear = await gearContext.newPage()
+  const gearErrors = []
+  gear.on('pageerror', error => gearErrors.push(error.message))
+  await gear.addInitScript(service => {
+    localStorage.setItem('holodeck:room-endpoint', service)
+    localStorage.setItem('holodeck:kr-session', 'mockmock.session1.viewer01')
+    window.__kit = { name: 'TD-17', manufacturer: 'Roland', state: 'connected', onmidimessage: null }
+    navigator.requestMIDIAccess = async () => ({ inputs: new Map([['kit', window.__kit]]), onstatechange: null })
+  }, roomOrigin)
+  await gear.goto(origin + '/gear.html', { waitUntil: 'load' })
+  if (await gear.locator('#ask').isVisible()) await gear.locator('#ask').click()
+  await gear.locator('#plugged.good').waitFor()
+  await gear.locator('#sign.good').waitFor()
+  const headset = new WebSocket(roomOrigin.replace('https:', 'wss:') + '/band/live', { origin, ca: cert }), struck = []
+  headset.on('message', raw => struck.push(JSON.parse(raw.toString())))
+  await once(headset, 'open')
+  headset.send(JSON.stringify({ type: 'join', role: 'stage', bearer: 'mock.jwt.viewer' }))
+  await gear.locator('#stage.good').waitFor()
+  await gear.evaluate(() => window.__kit.onmidimessage({ data: new Uint8Array([0x99, 38, 100]), timeStamp: performance.now() }))
+  assert.equal(await gear.locator('#kit span').count(), 1)
+  for (let i = 0; i < 100 && !struck.some(m => m.type === 'gear'); i++) await gear.waitForTimeout(20)
+  assert.equal(struck.find(m => m.type === 'gear')?.events[0].note, 38)
+  assert.equal(struck.find(m => m.type === 'has')?.has.drums, true)
+  // Its ear for the ukulele opens on the browser's pretend microphone.
+  await gear.locator('#uke-ask').click()
+  await gear.locator('#uke.good').waitFor()
+  for (let i = 0; i < 100 && !struck.some(m => m.has?.uke); i++) await gear.waitForTimeout(20)
+  assert.ok(struck.some(m => m.has?.uke))
+  assert.deepEqual(gearErrors, [])
+  headset.close()
+  await gearContext.close()
+  console.log('PASS the instruments page hears a pretend kit and passes its hit to the account\'s headset')
   // Isolated authoring renderer, not a shared room or an XR acceptance claim.
   await verifyArcade(context, origin)
   const preview = await context.newPage()

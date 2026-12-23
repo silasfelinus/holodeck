@@ -13,7 +13,7 @@ import type { DrumPart, FloorMove, LinedUp, PadHit, Pose, PoseField, Rig, RigPar
 import { capo, cymbalPad, drumModule, fretAt, kickPad, keyboardCase, keyboardStand, meshPad, pedal, pianoKeys, tube, ukulele } from './bandRigShapes.ts'
 import type { Shape } from './bandRigShapes.ts'
 import { BOARD_PX, BOARD_SIZE, RIG_BOARD, RIG_SPOT, RIG_STATIONS, boardActionAt, boardLayout, toStation } from './bandRigLayout.ts'
-import type { Board, BoardView } from './bandRigLayout.ts'
+import type { Board, BoardView, PlayView } from './bandRigLayout.ts'
 import { loadRig, saveRig } from './bandRigStore.ts'
 import type { SavedRig } from './bandRigStore.ts'
 
@@ -21,7 +21,7 @@ type Side = 'left' | 'right'
 /** What something on the rig plays. */
 export type RigPlay = { kind: 'drum'; part: DrumPart; zone: PadHit['zone'] } | { kind: 'key'; midi: number } | { kind: 'strum' }
 /** A controller's tip or a tracked fingertip, in stage-local metres. */
-export type RigTip = { side: Side; at: Vec3; rotation?: Quaternion | null }
+export type RigTip = { side: Side; at: Vec3; rotation?: Quaternion | null; /** A hand closed round a stick. */ stick?: boolean }
 export type RigHooks = {
   haptic(side: Side, strength: number): void
   /** Turns and steps the player over the floor: `turn` radians about a station's spot, then the step, all stage-local. */
@@ -31,6 +31,9 @@ export type RigHooks = {
   comeBack(station: RigStation): void
   /** Called when the layout has changed and was saved here. */
   saved(rig: SavedRig): void
+  /** Playing along: what its board shows, its buttons, and that the board was opened or closed. */
+  play(station: RigStation): PlayView | null
+  playAct(station: RigStation, action: string): void
 }
 
 const START: Record<RigStation, string> = {
@@ -40,6 +43,10 @@ const START: Record<RigStation, string> = {
 }
 const HOW = 'Hold the front of either controller on the middle of it and pull the trigger. Your fingertip and a pinch work too.'
 const UNDO = 24
+/** Milliseconds of each tip's way that are kept, to see which one just struck. */
+const TRAIL = 400
+/** Touches nearer than this, in metres, are the same place touched again. */
+const SAME = 0.05
 /** Metres from a part at which a tip takes it, rather than the ray. */
 const REACH = 0.16
 const deg = (d: number) => d * Math.PI / 180
@@ -66,13 +73,14 @@ export class BandRig {
   private readonly marker: Mesh
   private readonly chosen: StandardMaterial
   private readonly struck: StandardMaterial
-  private mode: { station: RigStation; kind: 'adjust' | 'line-up' } | null = null
+  private mode: { station: RigStation; kind: 'adjust' | 'line-up' | 'play' } | null = null
   private part: RigPart | 'all' = 'all'
   private history: Rig[] = []
   private every = false
   private touches: { part: string; at: Vec3 }[] = []
   private held: { side: Side; part: RigPart; tip: Vec3; turn: Quaternion | null; pose: Pose } | null = null
   private readonly tips = new Map<Side, RigTip>()
+  private trail: { side: Side; at: Vec3; stick: boolean; when: number }[] = []
   private readonly status: Record<RigStation, string> = { ...START }
 
   constructor(private readonly scene: Scene, parent: TransformNode, private readonly canvas: HTMLCanvasElement, private readonly hooks: RigHooks) {
@@ -283,17 +291,17 @@ export class BandRig {
 
   private view(station: RigStation): BoardView {
     const mode = this.mode?.station === station ? this.mode.kind : 'home'
-    const order = this.order(), done = this.touches.length
+    const order = this.order(), done = this.touches.length, play = mode === 'play' ? this.hooks.play(station) : null
     return {
       station, rig: this.rig, mode, part: this.part, canUndo: this.history.length > 0, lined: station !== 'uke' && this.saved.lined[station], canReturn: this.hooks.canReturn(station),
-      touch: mode === 'line-up' ? { name: this.touchName(order[Math.min(done, order.length - 1)]!), done, of: order.length, every: this.every } : null, status: this.status[station],
+      touch: mode === 'line-up' ? { name: this.touchName(this.next() ?? order.at(-1)!), done, of: order.length, every: this.every } : null, status: this.status[station], play,
     }
   }
   /** Redraws the boards that changed. */
   draw() {
     for (const station of RIG_STATIONS) {
       const board = this.stations[station], view = this.view(station)
-      const key = JSON.stringify([view.mode, view.part, view.canUndo, view.lined, view.canReturn, view.touch, view.status, view.mode === 'adjust' ? view.rig : view.rig.capo])
+      const key = JSON.stringify([view.mode, view.part, view.canUndo, view.lined, view.canReturn, view.touch, view.status, view.play, view.mode === 'adjust' ? view.rig : view.rig.capo])
       if (key === board.drawn) continue
       board.drawn = key
       board.layout = boardLayout(view)
@@ -332,14 +340,14 @@ export class BandRig {
     if (this.mode?.kind === 'adjust') {
       if (this.part !== 'all') lit.add(this.part)
       else if (this.mode.station === 'drums') for (const p of DRUM_PARTS) lit.add(p)
-    } else if (this.mode?.kind === 'line-up' && this.mode.station === 'drums') { const next = this.order()[this.touches.length]; if (next) lit.add(next as RigPart) }
+    } else if (this.mode?.kind === 'line-up' && this.mode.station === 'drums') { const next = this.next(); if (next) lit.add(next as RigPart) }
     for (const [part, view] of Object.entries(this.parts) as [RigPart, PartView][]) {
       if (part === 'keys') continue
       const on = lit.has(part)
       if (on) { view.flash.material = this.chosen; view.flash.setEnabled(true); view.until = Infinity }
       else if (view.until === Infinity) { view.until = 0; view.flash.setEnabled(false) }
     }
-    if (this.mode?.kind === 'line-up' && this.mode.station === 'keys') this.lightKeys([this.touches.length ? 108 : 21])
+    if (this.mode?.kind === 'line-up' && this.mode.station === 'keys') this.lightKeys([this.next() === 'high' ? 108 : 21])
     else if (this.litKeys === 'touch') this.lightKeys([])
     this.litKeys = this.mode?.kind === 'line-up' && this.mode.station === 'keys' ? 'touch' : 'play'
   }
@@ -348,7 +356,10 @@ export class BandRig {
   private readonly goal = new Vector3()
 
   // ---- What the stage asks ----
-  get busy() { return this.mode !== null }
+  /** While the layout is being changed nothing plays. */
+  get busy() { return this.mode !== null && this.mode.kind !== 'play' }
+  /** Whether a station's board is open at playing along. */
+  playing(station: RigStation) { return this.mode?.kind === 'play' && this.mode.station === station }
   /** The station whose real instrument is being touched right now. */
   get liningUp(): RigStation | null { return this.mode?.kind === 'line-up' ? this.mode.station : null }
   ours(mesh: AbstractMesh | null | undefined) { return !!mesh && (this.owners.has(mesh) || RIG_STATIONS.some(s => this.stations[s].board === mesh)) }
@@ -412,7 +423,7 @@ export class BandRig {
     const part = mesh && this.owners.get(mesh)
     if (!part) return null
     const local = toStation(stationOf(part), stage)
-    if (this.mode) {
+    if (this.mode && this.busy) {
       if (this.mode.kind === 'adjust' && stationOf(part) === this.mode.station) this.take(part, source)
       return null
     }
@@ -428,7 +439,7 @@ export class BandRig {
   }
   /** While lining up, a trigger anywhere but the board measures; while adjusting, it takes the part the tip is in. */
   trigger(side: Side): boolean {
-    if (!this.mode) return false
+    if (!this.mode || !this.busy) return false
     const tip = this.tips.get(side)
     if (this.mode.kind === 'line-up') { if (tip) this.touched(tip.at); return true }
     if (!tip) return false
@@ -465,7 +476,9 @@ export class BandRig {
   /** Controller tips or fingertips, every frame: a held part follows, and the measuring dot shows. */
   follow(tips: readonly RigTip[]) {
     this.tips.clear()
-    for (const tip of tips) this.tips.set(tip.side, tip)
+    const when = performance.now()
+    for (const tip of tips) { this.tips.set(tip.side, tip); if (this.mode?.kind === 'line-up') this.trail.push({ side: tip.side, at: tip.at, stick: tip.stick === true, when }) }
+    while (this.trail.length && when - this.trail[0]!.when > TRAIL) this.trail.shift()
     if (this.held) this.carry(this.held)
     const aim = this.mode?.kind === 'line-up' ? this.tips.get('right') ?? this.tips.get('left') : undefined
     this.marker.setEnabled(!!aim)
@@ -526,11 +539,14 @@ export class BandRig {
 
   act(station: RigStation, action: string) {
     const [verb, a, b] = action.split(':')
+    if (this.mode?.kind === 'play' && (verb === 'adjust' || verb === 'line-up' || (verb === 'play' && station !== this.mode.station))) this.hooks.playAct(this.mode.station, 'play-close')
     if (verb === 'adjust') {
       this.mode = { station, kind: 'adjust' }
       this.part = station === 'drums' ? 'all' : station
       this.history = []
-    } else if (verb === 'done') this.mode = null
+    } else if (verb === 'play') this.mode = { station, kind: 'play' }
+    else if (verb?.startsWith('play-')) this.hooks.playAct(station, verb)
+    else if (verb === 'done') { if (this.mode?.kind === 'play') this.hooks.playAct(station, 'play-close'); this.mode = null }
     else if (verb === 'part') this.part = 'all'
     else if (verb === 'nudge') { this.change(nudge(this.rig, station, this.part, a as PoseField, b === '+' ? 1 : -1)); return }
     else if (verb === 'undo') {
@@ -547,21 +563,48 @@ export class BandRig {
   }
 
   // ---- Lining up ----
+  /**
+   * The real pad or key says it was just struck, so the tip that came down on
+   * it is on it: one tap measures it, with no trigger to find.
+   */
+  struckReal(part: string, when: number): boolean {
+    if (this.mode?.kind !== 'line-up') return false
+    let best: { at: Vec3; stick: boolean; fell: number } | undefined
+    for (const side of ['left', 'right'] as const) {
+      const way = this.trail.filter(t => t.side === side), near = way.filter(t => Math.abs(t.when - when) < 70)
+      if (!near.length) continue
+      const low = near.reduce((a, b) => b.at[1] < a.at[1] ? b : a)
+      const fell = Math.max(...way.filter(t => t.when <= low.when).map(t => t.at[1])) - low.at[1]
+      if (!best || fell > best.fell) best = { at: low.at, stick: low.stick, fell }
+    }
+    if (!best) return false
+    if (best.stick) { this.say(this.mode.station, 'Tap it with your fingertip, or the front of a controller. A stick\'s tip is not tracked.'); return false }
+    return this.touched(best.at, part)
+  }
+  /** What is still to touch, in order; a real pad may be struck in any. */
+  private next() { return this.order().find(id => !this.touches.some(t => t.part === id)) }
   private order(): readonly string[] { return this.mode?.station === 'keys' ? ['low', 'high'] : this.every ? TRACE_ORDER : LINE_UP_ORDER }
   private touchName(id: string) { return id === 'low' ? 'The lowest key' : id === 'high' ? 'The highest key' : RIG_LABELS[id as RigPart] }
   private startLineUp(station: RigStation, every: boolean) {
     this.mode = { station, kind: 'line-up' }
     this.every = every
     this.touches = []
-    this.status[station] = station === 'keys' ? 'Touch the white key itself, about 5 cm in from its front edge. ' + HOW.replace('on the middle of it ', 'there ') : HOW
+    this.trail = []
+    // Connected, the real one says itself when and where it is struck.
+    const tap = !!this.hooks.play(station)?.gear
+    this.status[station] = station === 'keys' ? 'Touch the white key itself, about 5 cm in from its front edge. ' + (tap ? 'It is connected, so pressing it is enough.' : HOW.replace('on the middle of it ', 'there '))
+      : tap ? 'Your kit is connected, so just tap the middle of each pad with a fingertip or the front of a controller, in any order.' : HOW
   }
   /** One touch of the real thing: the next in order, or the named part when the real pad said which it was. */
   touched(stage: Vec3, named?: string): boolean {
     if (this.mode?.kind !== 'line-up') return false
     const { station } = this.mode, order = this.order()
-    const id = named ?? order[this.touches.length]
+    const at = toStation(station, stage)
+    // A trigger pulled where the last touch was measures that one again.
+    const last = this.touches.at(-1), again = last && Math.hypot(...last.at.map((v, i) => v - at[i]!)) < SAME ? last.part : undefined
+    const id = named ?? again ?? this.next()
     if (!id || !order.includes(id)) return false
-    this.touches = [...this.touches.filter(t => t.part !== id), { part: id, at: toStation(station, stage) }]
+    this.touches = [...this.touches.filter(t => t.part !== id), { part: id, at }]
     for (const side of ['left', 'right'] as const) if (this.tips.has(side)) this.hooks.haptic(side, 0.5)
     if (this.touches.length < order.length) { this.draw(); return true }
     const done = this.finishLineUp(station)

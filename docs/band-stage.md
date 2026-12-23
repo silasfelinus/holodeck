@@ -76,6 +76,8 @@ is drawn.
   first time, seven pads are traced and each drawn pad takes its real place;
   after that three are enough. The keyboard takes two: the lowest and the
   highest key. The **player** is moved, not the stage, so the room stays put.
+  With the real one connected (below), just tap its pads or its two end keys
+  with a fingertip or a controller, in any order: the hit itself measures.
 - **Back to my spot** puts the player back over the real instrument after
   walking or teleporting off, until the headset is recentred.
 - Put the controllers down and the headset draws the player's own tracked
@@ -83,6 +85,38 @@ is drawn.
 - The layout is kept in this browser and, when signed in, on the Kind Robots
   account: `POST /band/rig` with `{ "action": "load" }` or `{ "action": "save",
   "saved" }`, one small file per account in `.band-rigs/`; the newest wins.
+
+## Playing the real ones, and playing along
+
+- **Play along** on an instrument's board (`bandPlayAlong.ts`,
+  `bandFall.ts`): the song's own drum pattern, or a tune in its key, falls onto
+  the pads and keys themselves, or its chords come in as strums, while the rest of the band plays. Three levels,
+  three speeds, two bars counted in, and the points, timing windows and combos
+  of every Kind Band game (`packages/band/rig-trainer.ts`). Controllers, fingers
+  on the keys and the real instruments all score. An extra tap on a drum is
+  free; a wrong key breaks the combo.
+- **The real instruments** (`packages/band/gear.ts`): a Roland TD-17's factory
+  notes and an 88-key keyboard, read with the browser's Web MIDI. Plugged into
+  the device that shows the stage, *Listen to it* on the board asks the browser
+  for them. Plugged into another computer, open `/gear.html` there and sign in
+  with the same account: it hears them and passes each note to that account's
+  headset. A real hit lights its pad, records into the looper and scores. It
+  makes no sound from the game unless *Game sound* is on, because the
+  instrument has its own. With the Play along board open, hitting the real
+  crash twice, or the top key twice, starts it.
+- **The real ukulele** has a jack, which carries sound and not notes, so it is
+  listened to (`packages/band/listen.ts`, `ukeEar.ts`): through the headset's
+  own microphone, or through a computer's audio input on `/gear.html`. Each
+  strum is found and the notes in it told apart about a quarter of a second
+  later. A strum in time counts, and the right chord makes it perfect; the
+  board shows the shape to hold above the capo. Headphones keep the band out of
+  the microphone.
+- A hit is scored by when it was struck: the headset measures the other
+  computer's clock, and learns how late this player's hits run from the hits.
+- Room service socket: `/band/live`. The first message signs in,
+  `{ "type": "join", "role": "gear" or "stage", "bearer" }`; after that notes
+  pass between one account's own pages only, checked and rate limited
+  (`packages/band/gear-relay.ts`). Nothing played is kept, and no sound is sent.
 
 ## The programming screen
 

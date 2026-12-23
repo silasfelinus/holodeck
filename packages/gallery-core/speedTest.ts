@@ -152,14 +152,14 @@ export function parseSpeedResult(value: unknown): SpeedResult {
 
 /**
  * Which step comes after these: a size that had to be stopped makes the
- * bigger ones pointless, and there is no room for more scenery where the
- * usual gallery already falls behind.
+ * bigger ones pointless. More scenery is tried unless the usual gallery had to be stopped: what a piece
+ * costs shows as well where the frames are a little late.
  */
 export function nextSpeedStep(done: readonly Pick<SpeedMeasure, 'id' | 'verdict'>[], steps: readonly SpeedStep[] = SPEED_STEPS): SpeedStep | undefined {
   const verdicts = new Map(done.map(m => [m.id, m.verdict]))
   const last = steps.reduce((at, s, i) => verdicts.has(s.id) ? i : at, -1)
   const ended = (part: SpeedPart) => steps.some(s => s.part === part && verdicts.get(s.id) === 'stopped')
-  const usual = verdicts.get('screens-36'), room = usual === 'smooth' || usual === 'uneven'
+  const usual = verdicts.get('screens-36'), room = !!usual && usual !== 'stopped'
   return steps.slice(last + 1).find(s => !(s.part === 'screens' && ended('screens')) && !(s.part === 'scenery' && (ended('scenery') || !room)))
 }
 
@@ -211,7 +211,7 @@ export function speedReport(r: SpeedResult): string {
   const p = r.performance
   return [
     'Infinite Gallery speed test · ' + speedTitle(r) + ' · ' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · build ' + r.build,
-    r.target + ' fps display, ' + r.pixels.join(' x ') + (r.immersive ? ' an eye' : '') + ' · settings: ' + p.profile + ', ' + p.maxVideos + ' videos, pictures ' + p.pictures + ', video ' + p.videoRate + '/s, edges ' + p.edges + ' · test video ' + (r.video || 'not possible here') + ' · ' + r.end,
+    r.target + ' fps display, ' + r.pixels.join(' x ') + (r.immersive ? ' an eye' : '') + ' · settings: ' + p.profile + ', ' + p.maxVideos + ' videos, pictures ' + p.pictures + ', video ' + p.videoRate + '/s, edges ' + p.edges + ', pace ' + p.pace + ' · test video ' + (r.video || 'not possible here') + ' · ' + r.end,
     ...speedSummary(r).lines, '',
     'step | fps | middle ms | slow ms | late % | script ms | gpu ms | draws | triangles | textures MB | videos | video fps | picture ms (slowest) | verdict',
     ...r.steps.map(m => [STEP.get(m.id)!.id.padEnd(22), pad(m.fps, 5), pad(m.middle, 5), pad(m.slow, 6), pad(m.late, 5), pad(m.script, 5), pad(m.gpu ?? '-', 5), pad(m.drawCalls, 4), pad(m.triangles, 7), pad(m.textureMB, 5), m.videosLive + '/' + m.videosWanted, pad(m.videoFps, 4), m.pictureMs + ' (' + m.pictureSlowMs + ')', m.verdict].join(' | ')),

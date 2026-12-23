@@ -1118,6 +1118,30 @@ test('band songs route keeps each account\'s songs apart with revisions (t-111)'
     assert.equal((await rig(1, { action: 'save', saved: { ...layout, rig: { ...layout.rig, capo: 99 } } })).status, 400)
     assert.deepEqual((await (await rig(1, { action: 'load' })).json()).saved, layout)
     assert.equal((await (await rig(2, { action: 'load' })).json()).saved, null, 'another account sees none')
+    // Real instruments play into the same account's headset, live.
+    const live = async (join: unknown, from = origin) => {
+      const ws = new WebSocket('ws://127.0.0.1:' + address.port + '/band/live', { origin: from }), heard: any[] = []
+      ws.on('error', () => {})
+      ws.on('message', raw => heard.push(JSON.parse(raw.toString())))
+      const closed = new Promise<number>(resolve => ws.on('close', resolve))
+      ws.on('open', () => ws.send(JSON.stringify(join)))
+      const until = async (type: string) => { for (let i = 0; i < 200; i++) { const found = heard.filter(m => m.type === type).at(-1); if (found) return found; await new Promise(r => setTimeout(r, 10)) } throw Error('No ' + type) }
+      return { ws, heard, closed, until }
+    }
+    const signIn = (actor: number, role: string) => ({ type: 'join', role, bearer: identity(actor) })
+    assert.equal(await (await live(signIn(9, 'gear'))).closed, 4403)
+    assert.equal(await (await live(signIn(1, 'gear'), 'https://foreign.test')).closed, 1006)
+    assert.equal(await (await live({ type: 'join', role: 'both', bearer: identity(1) })).closed, 1008)
+    const kit = await live(signIn(1, 'gear')), stage = await live(signIn(1, 'stage')), stranger = await live(signIn(2, 'stage'))
+    await kit.until('there'); await stage.until('there'); await stranger.until('there')
+    const played = { type: 'gear', events: [{ from: 'drums', at: 1, type: 'on', note: 38, velocity: 1 }] }
+    kit.ws.send(JSON.stringify(played))
+    assert.deepEqual(await stage.until('gear'), played)
+    assert.deepEqual(stranger.heard, [{ type: 'there', there: false }], 'nobody else hears it')
+    stage.ws.send(JSON.stringify(played))
+    assert.equal(await stage.closed, 1008)
+    kit.ws.close(); stranger.ws.close()
+    await kit.closed
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
