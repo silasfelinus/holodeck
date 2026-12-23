@@ -17,11 +17,12 @@ export const HUB_DESTINATIONS = [
   { id: 'hub-styles', label: 'Hub Styles', detail: 'Room styles · not built yet', accent: '#5fd35f', mode: 'preview' },
   { id: 'kind-robots-world', label: 'Kind Robots World', detail: 'Not built yet', accent: '#7a8597', mode: 'soon' },
   { id: 'infinite-gallery', label: 'Infinite Gallery', detail: 'Screens all around · step in', accent: '#ffdca3', mode: 'gallery' },
+  { id: 'superfamous', label: 'Superfamous', detail: 'Fly the city · step in', accent: '#ff3f9a', mode: 'city' },
 ] as const
 
 export type HubDestination = typeof HUB_DESTINATIONS[number]
 export type HubDestinationId = HubDestination['id']
-/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery: the Infinite Gallery, a portal that moves the visitor to its own space. */
+/** room: the private shared room; flat: a mode that opens on this page; preview: not built here, with a flat authoring preview page; soon: not built; gallery and city: the Infinite Gallery and the Superfamous city, portals that move the visitor to a space of their own. */
 export type HubMode = HubDestination['mode']
 
 /** Flat authoring previews, offered on desktop as a link in a new tab; the values are the client's own `?preview=` routes. A doorway never navigates to them. */
@@ -60,10 +61,10 @@ export const HUB_SIDES: Record<HubDestinationId, number> = {
   // Built rooms open onto the hall's straight sides (north, east and south), where their wings fit square.
   // The Band Stage (owner direction 2026-12-21) takes the last free wall, behind the spawn: turn round to see the band.
   'media-room': 0, arcade: 1, 'cube-world': 2, 'space-couch': 3, 'band-stage': 4, tarot: 5, 'hub-styles': 6, 'kind-robots-world': 7,
-  'infinite-gallery': 7.5,
+  'infinite-gallery': 7.5, superfamous: 0.5,
 }
 /** Destinations with a free-standing gate of the hall's glow in place of a doorway in a wall, each at a half side between two walls. */
-export const HUB_GATES: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['infinite-gallery'])
+export const HUB_GATES: ReadonlySet<HubDestinationId> = new Set<HubDestinationId>(['infinite-gallery', 'superfamous'])
 /** Desktop clicks open a doorway only from this close (metres); controller rays reach across the hall. */
 export const HUB_CLICK_REACH = 6
 /** Camera spawn: 6.5 m south of the core, facing it and the Media Room doorway beyond. */

@@ -1026,6 +1026,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       libraryUnder(controller: WebXRInputSource) {
         return state.page === 'library' && state.equipped === 'tablet' && shelf.surface.scroll.limit > 0 && (pulling === controller || screenPoint(controller)) ? shelf : undefined
       },
+      /** Whether this ray points at the tablet, so that a trigger is a press on it. */
+      owns(ray: Ray) { return !!holder && root.isEnabled() && !!scene.pickWithRay(ray, mesh => mesh === screen)?.hit },
       select(controller: WebXRInputSource, ray: Ray) {
         if (pulling === controller) {
           // The end of a pull may point anywhere, and still belongs to the tablet.

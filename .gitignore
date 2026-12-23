@@ -14,3 +14,4 @@ local-assets/
 *.obj
 *.gguf
 *.safetensors
+__pycache__/
