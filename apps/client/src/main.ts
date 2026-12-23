@@ -1819,7 +1819,10 @@ export async function start(onFirstFrame: () => void) {
     headset = xr.baseExperience.sessionManager
     // A move to another height waits for the next tracked frame, where the headset's own height can be read.
     let floorPending: number | undefined
-    eyeHeight = () => { const height = immersive ? xr.baseExperience.camera.realWorldHeight : 0; return height > 0 ? height : 1.6 }
+    // A headset only tells it inside a frame, and a press on the page comes between two: then the last one told stands.
+    let tall = 0
+    xr.baseExperience.sessionManager.onXRFrameObservable.add(() => { tall = xr.baseExperience.camera.realWorldHeight })
+    eyeHeight = () => immersive && tall > 0 ? tall : 1.6
     const gloves = attachControllerHands(scene, xr, canvas)
     xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
     toolkit.connectEquipmentGloves(gloves.setPalette)

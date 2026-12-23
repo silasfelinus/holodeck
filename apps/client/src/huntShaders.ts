@@ -2,7 +2,7 @@
 // for grown-ups looked in the seventies. Light comes in three steps, the
 // darkest is hatched by hand, and the line round everything is as thick at arm's length
 // as it is across a field. Nothing is lit live, so any amount of hay costs the same.
-import { ShaderMaterial, Vector3 } from '@babylonjs/core'
+import { ProceduralTexture, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 
 const NOISE = `
@@ -52,13 +52,16 @@ void main() {
   colour = mix(colour, vec3(1.0, 0.93, 0.62), vLit * (0.28 + 0.14 * sin(time * 7.0)));
   gl_FragColor = vec4(air(colour, vFar), 1.0);
 }`
-/** The slope the hay lies on: straw all over it, so that no hole between two handfuls is empty. */
+/** How much of the slope one picture covers: this far round to either side, and up from the floor. */
+const SLOPE = { round: 1.5, high: 3.6 }
+/** The slope the hay lies on: straw all over it, so that no hole between two handfuls is empty. Painted once, then only looked at. */
 const STRAW = `precision highp float;
-varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit; uniform vec3 sun; uniform float hatch; uniform float time;
-${NOISE}${AIR}
+varying vec2 vUV;
+${NOISE}
+const vec3 INK = vec3(0.110, 0.063, 0.149);
 void main() {
   // Handfuls pressed together, each drawn round and lit from above; then the straws in them.
-  vec2 p = vec2(atan(vP.x, vP.z) * 5.6, vP.y * 5.4), cell = floor(p), one = vec2(9.0), off = vec2(0.0); float next = 9.0;
+  vec2 p = vec2((vUV.x * 2.0 - 1.0) * ${SLOPE.round.toFixed(2)} * 5.6, vUV.y * ${SLOPE.high.toFixed(2)} * 5.4), cell = floor(p), one = vec2(9.0), off = vec2(0.0); float next = 9.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 g = cell + vec2(float(x), float(y)), d = (g + 0.5 + 0.38 * (vec2(hash(g), hash(g + 7.7)) * 2.0 - 1.0) - p) * vec2(0.86, 1.18); float far = dot(d, d);
     if (far < one.x) { next = one.x; one = vec2(far, hash(g + 3.3)); off = -d; } else next = min(next, far);
@@ -66,7 +69,7 @@ void main() {
   float edge = sqrt(next) - sqrt(one.x), tilt = (one.y - 0.5) * 2.4;
   vec2 q = vec2(p.x * cos(tilt) - p.y * sin(tilt), p.x * sin(tilt) + p.y * cos(tilt));
   float straw = noise(vec2(q.x * 26.0, q.y * 3.2)), dark = noise(vec2(q.x * 19.0 + 40.0, q.y * 2.6));
-  float light = off.y * 1.15 - off.x * 0.45 + 0.36 + (straw - 0.5) * 0.3 + (dot(normalize(vN), sun) - 0.25) * 0.35;
+  float light = off.y * 1.15 - off.x * 0.45 + 0.36 + (straw - 0.5) * 0.3;
   vec3 colour = mix(vec3(0.74, 0.45, 0.17), vec3(0.93, 0.65, 0.20), smoothstep(0.16, 0.20, light));
   colour = mix(colour, vec3(1.0, 0.82, 0.36), smoothstep(0.52, 0.56, light)) * (0.93 + 0.12 * one.y);
   colour = mix(colour, vec3(1.0, 0.92, 0.60), smoothstep(0.72, 0.76, straw) * 0.55);
@@ -74,16 +77,20 @@ void main() {
   // The line between two handfuls, broken wherever a straw sticks across it.
   float gap = (1.0 - smoothstep(0.02, 0.05, edge)) * smoothstep(0.42, 0.30, straw) + (1.0 - smoothstep(0.03, 0.16, edge)) * 0.32 * step(light, 0.45);
   colour = mix(colour, vec3(0.42, 0.22, 0.17), clamp(gap, 0.0, 1.0));
-  gl_FragColor = vec4(air(colour, vFar), 1.0);
+  gl_FragColor = vec4(colour, 1.0);
 }`
-/** Sunrise on a record sleeve: bands of colour, slow rays, two inked clouds and somebody else's planet. */
+const SLOPED = `precision highp float;
+varying vec3 vP; varying float vFar; uniform sampler2D picture;
+${AIR}
+void main() { gl_FragColor = vec4(air(texture2D(picture, vec2(atan(vP.x, vP.z) / ${(SLOPE.round * 2).toFixed(2)} + 0.5, vP.y / ${SLOPE.high.toFixed(2)})).rgb, vFar), 1.0); }`
+/** Sunrise on a record sleeve: bands of colour, rays, inked clouds and somebody else's planet. Painted once, all the way round. */
 const SKY = `precision highp float;
-varying vec3 vP; uniform float time;
-${NOISE}
+varying vec2 vUV;
+const float time = 0.0;
 const vec3 INK = vec3(0.110, 0.063, 0.149);
 float cloud(vec2 p) { float d = 1.0; for (int i = 0; i < 5; i++) { float k = float(i); d = min(d, length((p - vec2(k * 0.062 - 0.124, 0.018 * sin(k * 2.3))) * vec2(1.0, 1.25)) - 0.034 - 0.014 * sin(k * 1.7 + 1.0)); } return max(d, -(p.y + 0.022)); }
 void main() {
-  vec3 d = normalize(vP); float up = d.y, round = atan(d.x, d.z);
+  float round = (vUV.x * 2.0 - 1.0) * 3.14159, tall = (vUV.y * 0.6 - 0.1) * 3.14159; vec3 d = vec3(sin(round) * cos(tall), sin(tall), cos(round) * cos(tall)); float up = d.y;
   vec3 colour = vec3(1.0, 0.72, 0.42);
   colour = mix(colour, vec3(0.99, 0.55, 0.42), smoothstep(0.050, 0.056, up + 0.010 * sin(round * 5.0)));
   colour = mix(colour, vec3(0.90, 0.40, 0.50), smoothstep(0.150, 0.157, up + 0.018 * sin(round * 3.0 + 1.0)));
@@ -114,6 +121,10 @@ void main() {
   colour = mix(colour, INK, smoothstep(0.024, 0.020, belt) * there * min(1.0, front)); colour = mix(colour, vec3(1.0, 0.88, 0.62), smoothstep(0.016, 0.012, belt) * there * min(1.0, front));
   gl_FragColor = vec4(colour, 1.0);
 }`
+/** The painted sky, from a little under the horizon to straight up. The seam at the back is hidden by reading it without a mip there. */
+const SKY_SEEN = `precision highp float;
+varying vec3 vP; uniform sampler2D picture;
+void main() { vec3 d = normalize(vP); gl_FragColor = vec4(textureLod(picture, vec2(atan(d.x, d.z) / 6.28318 + 0.5, clamp((asin(clamp(d.y, -1.0, 1.0)) / 3.14159 + 0.1) / 0.6, 0.002, 0.998)), 0.0).rgb, 1.0); }`
 const PICTURE = {
   vertex: `precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 worldViewProjection; varying vec2 vUV; void main() { vUV = uv; gl_Position = worldViewProjection * vec4(position, 1.0); }`,
   fragment: `precision highp float; uniform sampler2D picture; uniform float shown; varying vec2 vUV; void main() { vec4 c = texture2D(picture, vUV); if (c.a * shown < 0.35) discard; gl_FragColor = vec4(c.rgb / max(c.a, 0.001), 1.0); }`,
@@ -132,24 +143,34 @@ export class HuntPaint {
   readonly sky: ShaderMaterial
   private readonly scene: Scene
   private readonly made: ShaderMaterial[] = []
+  private readonly pictures: ProceduralTexture[] = []
   constructor(scene: Scene) {
     this.scene = scene
     this.things = this.cel('things', true, 90, 0)
     this.near = this.cel('near', false, 55, 0)
     this.hay = this.cel('hay', true, 90, 0, CEL, 190); this.stack = this.cel('stack', false, 55, 0, CEL, 110)
     this.scenery = this.cel('scenery', false, 3.2, 1)
-    this.straw = this.cel('straw', false, 1, 0, STRAW)
-    this.sky = new ShaderMaterial('hunt-sky', scene, { vertexSource: `precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vP; void main() { vP = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`, fragmentSource: SKY }, { attributes: ['position'], uniforms: ['worldViewProjection', 'time'] })
-    this.sky.setFloat('time', 0); this.sky.backFaceCulling = false; this.made.push(this.sky)
+    this.straw = this.cel('straw', false, 1, 0, SLOPED)
+    this.sky = new ShaderMaterial('hunt-sky', scene, { vertexSource: `precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vP; void main() { vP = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`, fragmentSource: SKY_SEEN }, { attributes: ['position'], uniforms: ['worldViewProjection'], samplers: ['picture'] })
+    this.sky.backFaceCulling = false; this.made.push(this.sky)
   }
   private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL, straw = 0) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(copies), fragmentSource: fragment }, {
-      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])],
+      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED ? ['picture'] : [],
     })
     material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN)
     if (!copies) material.setVector4('paint', { x: 1, y: 1, z: 1, w: 0 } as never)
     this.made.push(material)
     return material
+  }
+  /** Paints the sky and the straw, for whoever goes out into the field. */
+  outdoors() { this.sky.setTexture('picture', this.once('sky-picture', 4096, 1024, SKY, false)); this.straw.setTexture('picture', this.once('straw-picture', 2048, 1536, STRAW, true)) }
+  /** A picture worked out by the headset itself, one time. */
+  private once(name: string, width: number, height: number, fragmentSource: string, mips: boolean) {
+    const picture = new ProceduralTexture('hunt-' + name, { width, height } as never, { fragmentSource }, this.scene, null, mips)
+    picture.refreshRate = 0; picture.wrapU = picture.wrapV = Texture.CLAMP_ADDRESSMODE; picture.anisotropicFilteringLevel = 4
+    this.pictures.push(picture)
+    return picture
   }
   /** Something painted on a canvas: the board, a bubble, a sign. Cut out where it is clear. */
   picture(name: string, texture: import('@babylonjs/core').BaseTexture) {
@@ -159,5 +180,5 @@ export class HuntPaint {
     return material
   }
   tick(time: number) { for (const material of this.made) material.setFloat('time', time) }
-  dispose() { for (const material of this.made) material.dispose() }
+  dispose() { for (const thing of [...this.made, ...this.pictures]) thing.dispose() }
 }

@@ -148,6 +148,7 @@ export class FindersKeepers {
   prepare() {
     if (this.built) return
     this.built = true
+    this.paint.outdoors()
     const { paint, scene } = this, still = (mesh: Mesh) => { mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; this.fixed.push(mesh) }
     this.root.computeWorldMatrix(true)
     const sky = MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, scene); sky.material = paint.sky; sky.parent = this.root; sky.isPickable = false; still(sky)
