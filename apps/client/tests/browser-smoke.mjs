@@ -520,7 +520,7 @@ try {
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
   // The Media Room's, Cube World's and the Band Stage's doorways stand open, so the hall has three membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -531,6 +531,23 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
+  // Superfamous (t-053): from the dock to its cafe, on foot straight ahead to the first power, one fireball, and back.
+  assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
+  assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
+  assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
+  await canvas.focus()
+  await page.keyboard.down('w')
+  try {
+    await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousPowers === 'fire', undefined, { timeout: 60000 })
+  } finally { await page.keyboard.up('w') }
+  if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous.png') })
+  await canvas.click({ position: { x: 400, y: 200 } })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousCasts === '1', undefined, { timeout: 10000 })
+  await page.locator('#city-enter').click()
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
   assert.equal(await canvas.getAttribute('data-infinite-gallery'), 'ready')

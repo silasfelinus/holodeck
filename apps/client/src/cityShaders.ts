@@ -178,6 +178,25 @@ export const wallMaterial = (scene: Scene) => { const m = made(scene, 'wall', WA
 export const groundMaterial = (scene: Scene, span: number) => { const m = made(scene, 'ground', GROUND_VERTEX, GROUND_FRAGMENT, ['position', 'color'], ['span'], ['streets']); m.setFloat('span', span); return m }
 export const paperMaterial = (scene: Scene, name: string, bright = 1) => { const m = made(scene, name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['shift', 'bright'], ['picture']); m.setFloat('bright', bright); return m }
 export const screenMaterial = (scene: Scene) => made(scene, 'screens', SCREEN_VERTEX, SCREEN_FRAGMENT, ['position', 'uv', 'show'], ['now'], ['first', 'second'])
+/** Tongues of fire climbing a panel: uv is metres across and share of its height; the third number is the panel's own height. */
+const FLAME_FRAGMENT = /* glsl */ `
+precision highp float;
+varying vec2 vUV; varying vec4 vTone; uniform float now;
+float lump(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec4 h = fract(sin(vec4(dot(i, vec2(12.9, 78.2)), dot(i + vec2(1.0, 0.0), vec2(12.9, 78.2)), dot(i + vec2(0.0, 1.0), vec2(12.9, 78.2)), dot(i + 1.0, vec2(12.9, 78.2)))) * 4375.8);
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+void main() {
+  float up = vUV.y, rise = up * vTone.a * 30.0;
+  float n = lump(vec2(vUV.x * 1.1, rise * 0.55 - now * 2.4)) * 0.62 + lump(vec2(vUV.x * 2.7 + 7.0, rise * 1.2 - now * 4.1)) * 0.38;
+  float body = smoothstep(0.24, 0.72, n + 0.5 * (1.0 - up) - 0.32 * up);
+  vec3 c = mix(vec3(0.75, 0.08, 0.02), mix(vec3(1.0, 0.42, 0.06), vec3(1.0, 0.86, 0.4), smoothstep(0.55, 1.0, body * (1.15 - up))), body);
+  gl_FragColor = vec4(c * body * 0.95, 1.0);
+}`
+export const flameMaterial = (scene: Scene) => {
+  const m = made(scene, 'flames', GLOW_VERTEX, FLAME_FRAGMENT, ['position', 'color', 'uv'], ['now'], [], true)
+  m.alphaMode = Constants.ALPHA_ONEONE; m.backFaceCulling = false; m.disableDepthWrite = true
+  return m
+}
 export const glowMaterial = (scene: Scene, name: string) => {
   const m = made(scene, name, GLOW_VERTEX, GLOW_FRAGMENT, ['position', 'color', 'uv'], [], [], true)
   m.alphaMode = Constants.ALPHA_ONEONE; m.backFaceCulling = false; m.disableDepthWrite = true

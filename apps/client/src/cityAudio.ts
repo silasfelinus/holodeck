@@ -55,6 +55,9 @@ export class CityAudio {
   }
   cast(size: number) { this.hiss(0.32, 2600, 300, 0.2 + 0.2 * size); this.note(190, 0, 0.25, 0.12, 'triangle', 0.4) }
   thump(size: number, metres: number) { const v = 0.55 * size / (1 + metres * 0.06); this.hiss(0.5, 900, 70, v); this.note(92, 0, 0.4, v * 0.8, 'sine', 0.4) }
+  breath() { this.hiss(1.1, 6200, 1800, 0.22) }
+  rumble() { this.hiss(0.9, 240, 60, 0.6); this.note(48, 0, 0.9, 0.3, 'triangle', 0.7) }
+  splat() { this.hiss(0.16, 1500, 200, 0.35); this.note(150, 0, 0.12, 0.16, 'triangle', 0.5) }
   pop() { this.hiss(0.18, 5000, 900, 0.3); for (const [i, f] of [880, 1175, 1568].entries()) this.note(f, i * 0.05, 0.22, 0.1, 'triangle') }
   chime(found: number) { const root = 523.25 * 2 ** (Math.min(found, 12) / 12); for (const [i, k] of [1, 1.25, 1.5, 2, 2.5].entries()) this.note(root * k, i * 0.075, 0.9, 0.16) }
   fanfare() { for (const [i, f] of [523, 659, 784, 1047, 784, 1047, 1319].entries()) this.note(f, i * 0.16, i === 6 ? 1.8 : 0.3, 0.16, 'triangle') }

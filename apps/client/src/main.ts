@@ -759,7 +759,7 @@ export async function start(onFirstFrame: () => void) {
   galleryEnter.addEventListener('click', () => { if (zone === 'infinite-gallery') leaveGallery(); else goGallery(); canvas.focus() })
   // The Superfamous city (t-053): its own space, through its gate in the hall or from the dock.
   let cityHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const city = new SuperfamousCity(scene, canvas, new CityPictures(), { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength) }, storage())
+  const city = new SuperfamousCity(scene, canvas, new CityPictures(), { leave: () => leaveCity(), haptic: (side, strength) => cityHaptic(side, strength), admin: () => !sorter.hidden }, storage())
   floors.push(city.floor)
   const CITY_GATE = hubGateReturn('superfamous')
   function goCity() { const spot = city.arrival(); standAt(spot.position, spot.target) }
@@ -768,7 +768,12 @@ export async function start(onFirstFrame: () => void) {
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero()
-  canvas.addEventListener('keydown', event => { cityKeys.add(event.code); if (zone === 'superfamous' && event.code === 'Space') event.preventDefault() })
+  canvas.addEventListener('keydown', event => {
+    cityKeys.add(event.code)
+    if (zone !== 'superfamous') return
+    if (event.code === 'Space') event.preventDefault()
+    if (/^Digit[1-4]$/.test(event.code) && !event.repeat) city.choose(Number(event.code.slice(5)))
+  })
   window.addEventListener('keyup', event => { cityKeys.delete(event.code) })
   window.addEventListener('blur', () => cityKeys.clear())
   camera.onAfterCheckInputsObservable.add(() => {
@@ -1136,6 +1141,11 @@ export async function start(onFirstFrame: () => void) {
     heading.textContent = active ? 'Cube World · Cubic Broadcasting Network' : current?.name ?? (sharedMode ? 'Private room' : 'Kind Robots launch hub')
   }, connection.sprintTransport())
   let xrAvailable = false
+  // Stone and ice work for as long as the page's button is held.
+  scene.onPointerObservable.add(info => {
+    if (info.type === PointerEventTypes.POINTERUP) city.release()
+    else if (!immersive && !cubeArena.active && zone === 'superfamous') { const hit = scene.pick(scene.pointerX, scene.pointerY), ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera); city.press(ray, hit) }
+  }, PointerEventTypes.POINTERDOWN | PointerEventTypes.POINTERUP)
   // The wheel scrolls the poster wall under the mouse.
   scene.onPointerObservable.add(info => {
     if (immersive || cubeArena.active) return
@@ -1458,8 +1468,8 @@ export async function start(onFirstFrame: () => void) {
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
     galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
-    // Its first pieces are made while someone is still on their way across the hall.
-    if (zone === 'hub' && here && Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) < 5) city.prepare()
+    // Its first pieces are made while someone takes the last steps to its gate.
+    if (zone === 'hub' && here && Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) < 2.2) city.prepare()
     city.update(zone === 'superfamous', here, scene.activeCamera?.getForwardRay(1).direction, scene.activeCamera, engine.getDeltaTime(), immersive)
     const cityLabel = zone === 'superfamous' ? 'Back to the hub' : 'Superfamous city'
     if (cityEnter.textContent !== cityLabel) cityEnter.textContent = cityLabel

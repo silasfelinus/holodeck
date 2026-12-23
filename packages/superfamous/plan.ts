@@ -58,7 +58,7 @@ export const CAFE = {
   look: [-12, 11, 14] as Vec3,
   /** The table the board game is played on: the middle of its top. */
   table: [17.6, 0.76, -14.2] as Vec3, tableSize: 1.5,
-  board: { at: [13.1, 1.55, -14.4] as Vec3, yaw: Math.PI * 1.16, width: 1.5, height: 1.05 } as Panel,
+  board: { at: [13.1, 1.55, -14.4] as Vec3, yaw: Math.PI * 0.86, width: 1.5, height: 1.05 } as Panel,
   /** The way back to the hub, behind whoever arrives. */
   arch: { at: [19.6, 1.45, -22.6] as Vec3, yaw: -0.8, width: 2.2, height: 2.9 } as Panel,
 }
@@ -598,7 +598,7 @@ function criticsCircle(b: Builder, col: number, row: number) {
   }
   b.part('box', [x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4], '#120626'); b.solid([x - long / 2 - 0.1, 5.1, z], [0.3, 1.5, 5.4])
   b.ticker([x - long / 2 - 0.3, 5.85, z], WEST, 5.3, 1)
-  for (let i = 0; i < 3; i++) b.lamp([x - 7 + i * 7, 4.6, z], '#ff9fd0', 9)
+  for (let i = 0; i < 4; i++) { b.lamp([x - 8 + i * 5, 4.6, z], i % 2 ? '#ff9fd0' : '#7dffb0', 34); b.part('box', [x - 8 + i * 5, 5.9, z], [0.5, 0.2, 5.2], i % 2 ? '#ff9fd0' : '#7dffb0', 'glow') }
   return [bx - 0.2, 1.5, z] as Vec3
 }
 

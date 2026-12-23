@@ -4,7 +4,7 @@
 // while the page runs, and each ad has a drawing for when one does not.
 import { ADS, BLADES, SHOPS, STAR_ADS, TICKER } from '../../../packages/superfamous/brands.ts'
 import type { Ad, AdArt, StarAd, Trade } from '../../../packages/superfamous/brands.ts'
-import { BLOCKS, CAFE, CITY, dice } from '../../../packages/superfamous/plan.ts'
+import { BLOCKS, CITY, dice } from '../../../packages/superfamous/plan.ts'
 
 export type Ctx = CanvasRenderingContext2D
 type Picture = CanvasImageSource & { width: number; height: number }
@@ -292,7 +292,6 @@ export function paintGround(c: Ctx) {
   for (let i = 0; i < 240; i++) fillOval(c, i % 3 ? '#ffc0dc' : '#8fd08a', X(-71 + roll() * 24), Y(47 + roll() * 24), 0.14 * px)
   for (let i = 0; i < 17; i++) for (let k = 0; k < 17; k++) if (i > 6 || k > 6) { const x = 10.6 + i * 1.5, z = -36 + k * 1.5; rect(x, z, x + 1.5, z + 1.5, (i + k) % 2 ? '#ffe6cc' : '#ff9fb8') }
   rect(38, -61, 46.6, -57, '#c0203a'); rect(36, -61.4, 46.6, -61, '#ffd86a'); rect(36, -57, 46.6, -56.6, '#ffd86a')
-  void CAFE
   c.fillStyle = '#6a5a70'; for (const [x, y, w, h] of [[0, 0, SHEET, 3], [0, SHEET - 3, SHEET, 3], [0, 0, 3, SHEET], [SHEET - 3, 0, 3, SHEET]] as const) c.fillRect(x, y, w, h)
 }
 
