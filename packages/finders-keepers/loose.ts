@@ -1,0 +1,159 @@
+// Things in the air. Nothing in a room moves until a hand has been at it; then it
+// flies, bounces and comes to rest here, and lies as still as before. A throw that
+// would nearly have gone into CHOMP goes into CHOMP, and nothing ends up where
+// nobody can get at it again. Fixed steps, so a throw is the same at any frame rate.
+import type { HuntItem, Vec3 } from './contract.ts'
+import { longOf, roundOf } from './place.ts'
+import type { Population, Thing } from './place.ts'
+import { clearHalf, fetches, reachable, ringPoint } from './space.ts'
+import { about, after, along, turned, unit } from './turn.ts'
+import type { Turn } from './turn.ts'
+
+export const FLIGHT = {
+  gravity: 9.8, step: 1 / 120, /** Metres round the middle of the mouth that count as in it. */ capture: 0.24,
+  /** A throw that would pass this near is helped the rest of the way. */ helped: 0.8,
+  /** How fast a hand has to let go for it to be a throw at all. */ throw: 0.9,
+  bounce: 0.38, most: 9, /** Metres past the floor's edge where things turn back. */ fence: 0.28,
+}
+export type Flying = { thing: Thing; item: HuntItem; at: Vec3; way: Vec3; turn: Turn; spin: Vec3; /** On its way to the mouth, or spat out of it. */ goes: 'in' | 'out' | null; age: number }
+export type FlightEvent =
+  | { kind: 'fed'; thing: Thing }
+  | { kind: 'hit'; thing: Thing; at: Vec3; hard: number; what: 'floor' | 'slope' | 'top' | 'fence' }
+  | { kind: 'settled'; thing: Thing; on: 'floor' | 'slope' | 'top' }
+  /** It had come down out of reach and is on its way back. */
+  | { kind: 'returned'; thing: Thing }
+
+const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const far = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+/** The push that takes something from here to there in this many seconds. */
+export const lob = (from: Vec3, to: Vec3, seconds: number): Vec3 => [(to[0] - from[0]) / seconds, (to[1] - from[1]) / seconds + FLIGHT.gravity * seconds / 2, (to[2] - from[2]) / seconds]
+
+export class Loose {
+  readonly flying: Flying[] = []
+  private readonly pop: Population
+  private readonly items: Map<string, HuntItem>
+  private spare = 0
+  constructor(pop: Population) { this.pop = pop; this.items = new Map(pop.room.items.map(item => [item.id, item])) }
+
+  /** Lets go of a thing. `help` is how near the mouth a throw has to pass to be helped in: more for a ray than for a hand. */
+  let(thing: Thing, at: Vec3, turn: Turn, push: Vec3, spin: Vec3 = [0, 0, 0], help = FLIGHT.helped): Flying {
+    const speed = Math.hypot(...push), k = speed > FLIGHT.most ? FLIGHT.most / speed : 1
+    let way: Vec3 = [push[0] * k, push[1] * k, push[2] * k], goes: Flying['goes'] = null
+    if (speed >= FLIGHT.throw) { const into = this.helped(at, way, help); if (into) { way = into; goes = 'in' } }
+    const one: Flying = { thing, item: this.items.get(thing.item)!, at: [...at], way, turn, spin, goes, age: 0 }
+    this.flying.push(one)
+    return one
+  }
+  /** Where a throw passes the mouth nearest, and, when that is near enough, the throw that would have been better. */
+  private helped(at: Vec3, way: Vec3, help: number): Vec3 | null {
+    const mouth = this.pop.mouth.at
+    let least = Infinity, when = 0
+    for (let t = 0.05; t < 1.6; t += 0.025) {
+      const p: Vec3 = [at[0] + way[0] * t, at[1] + way[1] * t - FLIGHT.gravity * t * t / 2, at[2] + way[2] * t]
+      if (p[1] < -0.2) break
+      const d = far(p, mouth)
+      if (d < least) { least = d; when = t }
+    }
+    // Thrown at it from across the floor counts as aimed, wherever it would have dropped.
+    const to = unit([mouth[0] - at[0], 0, mouth[2] - at[2]]), flat = Math.hypot(way[0], way[2]), aimed = flat > 1 && (way[0] * to[0] + way[2] * to[2]) / flat > 0.93
+    if (least > help && !aimed) return null
+    const away = Math.hypot(mouth[0] - at[0], mouth[2] - at[2])
+    return lob(at, mouth, Math.max(0.22, Math.min(0.85, aimed && least > help ? away / Math.max(2, flat) : when || away / 3)))
+  }
+  /** Out of CHOMP's mouth in a bow, to somewhere it can be picked up again. `where` is 0 to 1. */
+  spit(thing: Thing, where: number, seconds = 0.8): Flying {
+    const { mouth } = this.pop, to = this.landing(where, thing), from = add(mouth.at, [Math.sin(mouth.yaw) * 0.16, 0.05, Math.cos(mouth.yaw) * 0.16])
+    const one: Flying = { thing, item: this.items.get(thing.item)!, at: from, way: lob(from, to, seconds), turn: thing.turn, spin: [5 - where * 9, 3, where * 8 - 4], goes: 'out', age: 0 }
+    this.flying.push(one)
+    return one
+  }
+  /** Somewhere in reach, away from the mouth: on the floor for walkers, on the slope or a top for the others. */
+  landing(where: number, thing: Thing): Vec3 {
+    const { space, room, heaps, mouth } = this.pop, item = this.items.get(thing.item)!, high = this.lying(item, thing)
+    const chomp = space.stance === 'walk' ? room.chomp.bearing : room.chomp.still
+    if (space.stance !== 'walk' && heaps.size) {
+      const [heap] = heaps.values(), y = heap!.top * (0.45 + 0.3 * where), bearing = heap!.span[0] * 0.75 + (heap!.span[1] - heap!.span[0]) * 0.6 * where
+      const [x, , z] = heap!.point(bearing, y); return [x * 0.97, y + high, z * 0.97]
+    }
+    // Anywhere on the ring but in front of CHOMP itself.
+    const bearing = chomp + 40 + where * 280, [x, z] = ringPoint(space, bearing, 0.45), slope = [...heaps.values()].find(h => h.depth([x, 0.05, z]) > -0.02)
+    if (slope) { const b = ((bearing + 180) % 360 + 360) % 360 - 180, y = slope.top * 0.4, p = slope.point(b, y); return [p[0], y + high, p[2]] }
+    return far([x, mouth.at[1], z], mouth.at) < 0.3 ? [0, high, 0] : [x, high, z]
+  }
+  private lying(item: HuntItem, thing: Thing) { return item.rests === 'stands' ? longOf(item, thing) : roundOf(item, thing) }
+
+  step(seconds: number): FlightEvent[] {
+    const events: FlightEvent[] = []
+    this.spare = Math.min(0.1, this.spare + seconds)
+    while (this.spare >= FLIGHT.step) {
+      this.spare -= FLIGHT.step
+      for (let i = this.flying.length - 1; i >= 0; i--) if (this.move(this.flying[i]!, events)) this.flying.splice(i, 1)
+    }
+    return events
+  }
+  /** One small step. True when it is over. */
+  private move(one: Flying, events: FlightEvent[]): boolean {
+    const { thing, item } = one, dt = FLIGHT.step, { space, mouth, heaps, tops } = this.pop, size = this.lying(item, thing)
+    one.age += dt
+    one.way[1] -= FLIGHT.gravity * dt
+    const before = one.at, at = one.at = add(one.at, one.way, dt), rate = Math.hypot(...one.spin)
+    if (rate > 0.01) one.turn = after(about(unit(one.spin), rate * dt), one.turn)
+    if (one.goes !== 'out' && (one.goes === 'in' || one.age > 0.03) && far(at, mouth.at) < FLIGHT.capture + (one.goes === 'in' ? 0.08 : 0)) { events.push({ kind: 'fed', thing }); return true }
+    const hit = (normal: Vec3, what: 'floor' | 'slope' | 'top' | 'fence', back: number, drag: number) => {
+      const into = dot(one.way, normal)
+      if (into >= 0) return
+      if (into < -0.5) events.push({ kind: 'hit', thing, at: [...at], hard: Math.min(1, -into / 4), what })
+      const along_ = add(one.way, normal, -into)
+      one.way = add([along_[0] * drag, along_[1] * drag, along_[2] * drag], normal, -into > 0.6 ? -into * back : 0)
+      one.spin = [one.spin[0] * 0.6 + one.way[2] * 4, one.spin[1] * 0.6, one.spin[2] * 0.6 - one.way[0] * 4]
+      if (one.goes === 'in') one.goes = null
+    }
+    if (one.goes !== 'in') {
+      const edge = space.stance === 'walk' ? space.size / 2 + FLIGHT.fence : 1.75
+      for (const k of [0, 2] as const) if (Math.abs(at[k]) > edge) { const s = Math.sign(at[k]); at[k] = s * edge; hit(k ? [0, 0, -s] : [-s, 0, 0], 'fence', 0.4, 0.8) }
+    }
+    let on: 'floor' | 'slope' | 'top' | null = null
+    for (const heap of heaps.values()) {
+      const deep = heap.depth(at)
+      if (deep > -size * 0.6) {
+        const bearing = Math.atan2(at[0], at[2]) * 180 / Math.PI, out = heap.normal(Math.max(heap.span[0], Math.min(heap.span[1], bearing)), Math.max(0.02, at[1]))
+        one.at = add(at, out, Math.min(0.05, (deep + size * 0.6) * 0.5)); hit(out, 'slope', 0.12, 0.8)
+        on = 'slope'
+      }
+    }
+    for (const top of tops) {
+      const dx = at[0] - top.at[0], dz = at[2] - top.at[2], c = Math.cos(top.yaw), s = Math.sin(top.yaw), across = Math.abs(dx * c - dz * s), out = dx * s + dz * c
+      if (across > top.width / 2 + 0.06 || Math.abs(out) > top.deep / 2 + 0.04 || at[1] - size > top.at[1]) continue
+      if (before[1] - size >= top.at[1] - 0.06) { one.at[1] = top.at[1] + size; hit([0, 1, 0], 'top', FLIGHT.bounce, 0.8); on = 'top' }
+      // Against its side: back toward the clear floor.
+      else { one.at = add(one.at, [s, 0, c], 0.02); hit([s, 0, c], 'top', 0.3, 0.8) }
+    }
+    if (one.at[1] <= size) { one.at[1] = size; hit([0, 1, 0], 'floor', FLIGHT.bounce, 0.72); on = 'floor' }
+    if (one.age > 6 || (on && Math.hypot(...one.way) < (on === 'slope' ? 0.55 : 0.3))) return this.settle(one, on ?? 'floor', events)
+    return false
+  }
+  private settle(one: Flying, on: 'floor' | 'slope' | 'top', events: FlightEvent[]): boolean {
+    const { thing, item } = one
+    if (!item.cover && !this.within(one.at)) {
+      // Out of reach is out of the question.
+      one.way = lob(one.at, this.landing((one.age * 7.31) % 1, thing), 0.75); one.goes = 'out'; one.age = 0
+      events.push({ kind: 'returned', thing })
+      return false
+    }
+    thing.at = [...one.at]; thing.turn = this.rest(item, one.turn); thing.zone = on; thing.cell = -1; thing.layer = 0
+    events.push({ kind: 'settled', thing, on })
+    return true
+  }
+  private within(at: Vec3) {
+    const { space } = this.pop
+    // Somebody with a ray gets everything back from the floor; feet need it within an arm's length of where they can stand.
+    return reachable(space, at) || (fetches(space) && at[1] < 0.4 && Math.max(Math.abs(at[0]), Math.abs(at[2])) < Math.max(1.8, clearHalf(space) + 1))
+  }
+  /** Everything lands on its feet, or flat. */
+  private rest(item: HuntItem, turn: Turn): Turn {
+    const up = turned(turn, [0, 1, 0]), ahead = turned(turn, [0, 0, 1])
+    if (item.rests === 'stands') return about([0, 1, 0], Math.atan2(ahead[0], ahead[2]))
+    return Math.hypot(up[0], up[2]) > 0.05 ? along([up[0], 0, up[2]]) : along([1, 0, 0])
+  }
+}
