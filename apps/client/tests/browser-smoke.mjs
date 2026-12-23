@@ -3,7 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
-import { rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
+import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -563,6 +563,7 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await packTheCouch(page)
   await walkTheTown(page, shots)
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
