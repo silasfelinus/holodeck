@@ -6,7 +6,7 @@ import { Vector3 } from '@babylonjs/core'
 import type { AbstractMesh, AssetContainer, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
-import { modelExtension, modelScale, readModelBytes } from './modelFormat'
+import { clipLabel, modelExtension, modelScale, readModelBytes, startingClip } from './modelFormat'
 import type { ModelAccess, ModelSource } from './modelFormat'
 
 // The less common loaders are fetched only when a model of that kind is opened.
@@ -21,7 +21,10 @@ export class ModelViewer {
   private anchor: Vector3
   private container?: AssetContainer
   private epoch = 0
-  shown?: { source: ModelSource; triangles: number; meshes: number; scale: number; size: [number, number, number] }
+  private clip = 0
+  shown?: { source: ModelSource; triangles: number; meshes: number; scale: number; size: [number, number, number]
+    /** The animation now playing, for a model that has any. */
+    clip?: { name: string; index: number; count: number } }
 
   constructor(scene: Scene, anchor: Vector3) {
     this.scene = scene
@@ -46,7 +49,7 @@ export class ModelViewer {
       const roots = container.meshes.filter(mesh => !mesh.parent)
       if (!roots.length) { container.dispose(); return false }
       container.addAllToScene()
-      for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false }
+      for (const mesh of container.meshes) { mesh.isPickable = false; mesh.checkCollisions = false; if (mesh.skeleton) mesh.alwaysSelectAsActiveMesh = true }
       const { min, max } = this.bounds(roots)
       const scale = modelScale(max.subtract(min))
       if (scale === undefined) { container.dispose(); return false }
@@ -60,6 +63,7 @@ export class ModelViewer {
       this.container = container
       const size = max.subtract(min).scale(scale)
       this.shown = { source, triangles, meshes: container.meshes.length, scale, size: [size.x, size.y, size.z] }
+      this.play(startingClip(container.animationGroups.map(group => group.name)))
       return true
     } catch {
       if (epoch === this.epoch) this.close(false)
@@ -67,8 +71,25 @@ export class ModelViewer {
     }
   }
 
+  /** The next animation of an animal or character; false when it has none. */
+  nextClip() { return this.play(this.clip + 1) }
+
+  private play(index: number) {
+    const groups = this.container?.animationGroups ?? []
+    if (!groups.length || !this.shown) return false
+    for (const group of groups) group.stop()
+    this.clip = index % groups.length
+    const group = groups[this.clip]!
+    // From the resting pose, so a bone the last clip moved is not left behind.
+    for (const skeleton of this.container!.skeletons) skeleton.returnToRest()
+    group.start(true)
+    this.shown.clip = { name: clipLabel(group.name), index: this.clip, count: groups.length }
+    return true
+  }
+
   close(advance = true) {
     if (advance) this.epoch++
+    for (const group of this.container?.animationGroups ?? []) group.stop()
     this.container?.dispose()
     this.container = undefined
     this.shown = undefined

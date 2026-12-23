@@ -1,3 +1,4 @@
+import { WalkingCamera } from './walkingCamera'
 import { GuestbookTablet } from './guestbookTablet'
 import { GuestbookPanel } from './guestbookPanel'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
@@ -27,7 +28,6 @@ import {
   Matrix,
   Scene,
   StandardMaterial,
-  UniversalCamera,
   Vector3,
   WebXRFeatureName,
   WebXRSessionManager,
@@ -159,7 +159,7 @@ export async function start(onFirstFrame: () => void) {
   // Living sky (t-105). The clear colour above stays as the fallback behind it.
   const roomSky = createRoomSky(scene, canvas)
 
-  const camera = new UniversalCamera(
+  const camera = new WalkingCamera(
     'desktop',
     new Vector3(...HUB_SPAWN.position),
     scene,

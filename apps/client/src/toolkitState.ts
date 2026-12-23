@@ -45,11 +45,13 @@ export type TabletPage = 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 's
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
-export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string }
+export type LibraryModelDetail = { label: string; lines: string[]; tile?: SurfaceRow; drawing: boolean; shown: boolean; status: string
+  /** The animation playing now, when there is another to switch to. */
+  clip?: string }
 /** The audiobook that is open: its cover, where it is, and what to press. */
 export type LibraryBookDetail = NonNullable<ReturnType<BookPlayer['view']>> & { tile?: SurfaceRow }
 export type LibraryTabletState = {
@@ -63,7 +65,7 @@ export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabl
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |

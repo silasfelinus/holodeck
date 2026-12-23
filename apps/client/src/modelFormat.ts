@@ -25,6 +25,16 @@ export function modelScale(size: { x: number; y: number; z: number }) {
   return largest >= REAL_SCALE_MIN && largest <= REAL_SCALE_MAX ? 1 : FIT_SIZE / largest
 }
 
+/** The animation an animal starts with: at rest if it can be, otherwise the first. */
+export function startingClip(names: readonly string[]) {
+  const idle = names.findIndex(name => /idle/i.test(name))
+  return idle < 0 ? 0 : idle
+}
+/** "ANIM_Unicorn_Walk_Fwd" -> "Unicorn Walk Fwd", for a button. */
+export function clipLabel(name: string) {
+  return name.replace(/^(?:anim|as|a)_/i, '').replace(/[_\s]+/g, ' ').trim().slice(0, 40) || 'Animation'
+}
+
 export async function readModelBytes(access: ModelAccess, source: ModelSource, fetcher: typeof fetch = fetch) {
   if (!Number.isSafeInteger(source.bytes) || source.bytes <= 0 || source.bytes > MAX_MODEL_BYTES) return undefined
   const bytes = new Uint8Array(source.bytes)
