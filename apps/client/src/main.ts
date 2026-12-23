@@ -87,6 +87,9 @@ import { boundedCharacterStep } from './characterStepTarget'
 import { placeCatalogProp } from './catalogProp'
 import { LaunchHub } from './launchHub'
 import { CubeRoom } from './cubeRoom'
+import { WizBattle } from './wizBattle'
+import type { WizHand } from './wizBattle'
+import { WizGate } from './wizGate'
 import { BandRoom } from './bandRoom'
 import { GalleryRoom } from './galleryRoom'
 import { GameTables } from './gameSurface'
@@ -112,7 +115,7 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -518,7 +521,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wasteland' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -527,6 +530,10 @@ export async function start(onFirstFrame: () => void) {
     } else if (zone === 'cube-world') {
       // The Cubic Broadcasting Network studio's own violet.
       scene.clearColor = new Color4(0.04, 0.025, 0.12, 1)
+      ambient.intensity = 1
+    } else if (zone === 'wizbattle') {
+      // Under the street: the arena is lit by its own paint.
+      scene.clearColor = new Color4(0.05, 0.03, 0.08, 1)
       ambient.intensity = 1
     } else if (zone === 'band-stage') {
       // A deep stage blue.
@@ -895,6 +902,18 @@ export async function start(onFirstFrame: () => void) {
     standAt(spot.position, spot.target)
     if (immersive) faceTo(Math.atan2(spot.target[0] - spot.position[0], spot.target[2] - spot.position[2]))
   }
+  // WizBattle's arena, under Cube World: its own space, through the sewer mouth in the studio.
+  let wizEdges: number | undefined
+  let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
+  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle' })
+  wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
+  const wizGate = new WizGate(scene, () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) })
+  function leaveWiz() {
+    standAt(WIZ_RETURN.position, WIZ_RETURN.target)
+    if (immersive) faceTo(Math.atan2(WIZ_RETURN.target[0] - WIZ_RETURN.position[0], WIZ_RETURN.target[2] - WIZ_RETURN.position[2]))
+  }
+  // Down there the match says where the eyes are: whatever the camera's own keys and mouse did is put back.
+  camera.onAfterCheckInputsObservable.add(() => { if (zone === 'wizbattle' && !immersive && scene.activeCamera === camera && camera.position.z > WIZ_SPACE.south) { stopWalking(); wiz.holdEyes(camera) } })
   function leaveCity() { standAt(CITY_GATE.position, CITY_GATE.target) }
   const cityEnter = element<HTMLButtonElement>('city-enter')
   cityEnter.addEventListener('click', () => { if (zone === 'superfamous') leaveCity(); else goCity(); canvas.focus() })
@@ -1340,7 +1359,7 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1348,7 +1367,7 @@ export async function start(onFirstFrame: () => void) {
     }
     if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
     if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
-    if (zone === 'cube-world' && cubeRoom.pick(info.pickInfo)) return
+    if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
     // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
     if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
     if (zone === 'space-couch' && (immersive || spaceCouch.pick(info.pickInfo))) return
@@ -1677,9 +1696,18 @@ export async function start(onFirstFrame: () => void) {
     let nextZone = here ? spaceZone([here.x, here.y, here.z]) : zone
     // The doorway of a room entered from the city's street is that street's, not the hall's.
     if (nextZone === 'hub' && cityDoor && cityDoor.door.kind === 'room' && cityDoor.door.room === zone) { toStreet(cityDoor); if (here) nextZone = spaceZone([here.x, here.y, here.z]) }
-    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
+    // Down to WizBattle and back up is still the same visit to Cube World.
+    if (nextZone !== zone) { if (cityDoor && nextZone !== 'superfamous' && nextZone !== 'wizbattle' && !(cityDoor.door.kind === 'room' && cityDoor.door.room === nextZone)) cityDoor = null; zone = nextZone; canvas.dataset.zone = zone; applyEnvironment(); toolkit.galleryEntered(zone === 'infinite-gallery') }
     hub.update(here, true, engine.getDeltaTime())
     cubeRoom.update(zone === 'cube-world', engine.getDeltaTime())
+    // The arena is built while somebody is still in the studio.
+    if (zone === 'cube-world') wiz.prepare()
+    wizGate.update(zone === 'cube-world', here, engine.getDeltaTime())
+    // Every pixel of the arena is painted by sums, so in a headset the corners of the eye get fewer of them.
+    const spare = immersive && zone === 'wizbattle' && !!headset?.isFixedFoveationSupported
+    if (spare !== (wizEdges !== undefined) && headset) { if (spare) { wizEdges = headset.fixedFoveation ?? 0; headset.fixedFoveation = 1 } else { if (immersive) headset.fixedFoveation = wizEdges!; wizEdges = undefined } }
+    if (zone === 'wizbattle' && !immersive) wiz.desktop(Math.min(engine.getDeltaTime(), 100) / 1000)
+    wiz.update(zone === 'wizbattle', scene.activeCamera, engine.getDeltaTime(), immersive, eyeHeight())
     bandRoom.update(zone === 'band-stage', zone === 'hub')
     if (zone === 'space-couch' && city.isBuilt) spaceCouch.inCity(spaceCouch.byStreet)
     spaceCouch.update(zone === 'space-couch', here, engine.getDeltaTime())
@@ -1761,6 +1789,8 @@ export async function start(onFirstFrame: () => void) {
     connection.disconnect()
     cubeArena.dispose()
     cubeRoom.dispose()
+    wizGate.dispose()
+    wiz.dispose()
     bandRoom.dispose()
     spaceCouch.dispose()
     galleryRoom.dispose()
@@ -1920,6 +1950,28 @@ export async function start(onFirstFrame: () => void) {
         head.getDirectionToRef(AHEAD, heading)
         city.headset(head.position, heading, head.realWorldHeight || 1.65, hands, stick, buttons, WALK_SPEEDS[walking.speed], engine.getDeltaTime() / 1000, comfort.value === 'gentle')
       })
+      // WizBattle: either trigger shoots from its own hand, the walking stick runs, the other one turns, A jumps, a grip dashes, X plants.
+      const wizRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const wizFrame = manager.onXRFrameObservable.add(() => {
+        if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || zone !== 'wizbattle' || floorPending !== undefined) return
+        const head = xr.baseExperience.camera, hands: WizHand[] = [], pad = { walk: { x: 0, y: 0 }, turn: { x: 0, y: 0 }, jump: false, deploy: false, swap: false }
+        if (head.position.z < WIZ_SPACE.south) return
+        const runs = walking.walk === 'right' ? 'right' : 'left'
+        for (const controller of xr.input.controllers) {
+          const side = controller.inputSource.handedness, buttons = controller.inputSource.gamepad
+          if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(wizRay)
+          wizRay.length = 20
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, point: wizRay.direction.clone(), trigger: buttons?.buttons[0]?.pressed === true, squeeze: buttons?.buttons[1]?.pressed === true, busy: tablet.holding(controller) || !!tablet.owns(wizRay) })
+          if (buttons?.mapping !== 'xr-standard') continue
+          const stick = { x: buttons.axes[2] ?? 0, y: buttons.axes[3] ?? 0 }
+          if (side === runs) pad.walk = stick; else pad.turn = stick
+          if (side === 'right') pad.jump = buttons.buttons[4]?.pressed === true; else pad.deploy = buttons.buttons[4]?.pressed === true
+          if (buttons.buttons[3]?.pressed === true && side !== runs) pad.swap = true
+        }
+        head.getDirectionToRef(AHEAD, heading)
+        wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn))
+      })
       // The wasteland's guns: they lie where the controllers are, and fire as the trigger goes down.
       const wasteRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), hiddenPads = new Set<AbstractMesh>()
       const wasteFrame = manager.onXRFrameObservable.add(() => {
@@ -1937,7 +1989,7 @@ export async function start(onFirstFrame: () => void) {
         wasteland.holdHands(hands)
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (zone === 'superfamous' || ladder.riding) return
+        if (zone === 'superfamous' || zone === 'wizbattle' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
@@ -1968,7 +2020,7 @@ export async function start(onFirstFrame: () => void) {
         const pad = left?.gamepad?.mapping === 'xr-standard' ? left.gamepad : undefined
         // X is the city's own while someone is in it.
         const action = quick.step(pad?.buttons[4]?.pressed === true,
-          immersive && !cubeArena.active && session.visibilityState === 'visible' && zone !== 'superfamous', performance.now())
+          immersive && !cubeArena.active && session.visibilityState === 'visible' && zone !== 'superfamous' && zone !== 'wizbattle', performance.now())
         if (action && mediaBrowser.quickAction(action)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
@@ -2075,8 +2127,8 @@ export async function start(onFirstFrame: () => void) {
         // Held a moment longer, so the end of a scroll is not the start of a teleport.
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
-        // On the Space Couch the sticks fly it.
-        const free = !libraryStick && !spaceCouch.holdsSticks
+        // On the Space Couch the sticks fly it, and in WizBattle they run and turn.
+        const free = !libraryStick && !spaceCouch.holdsSticks && zone !== 'wizbattle'
         if (teleport && teleport.teleportationEnabled !== free) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = free
       })
       const wallTake = (event: XRInputSourceEvent) => {
@@ -2093,7 +2145,7 @@ export async function start(onFirstFrame: () => void) {
         const side = controller.inputSource.handedness
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return
         // In the city a closing hand moves its owner.
-        if (zone === 'superfamous') return
+        if (zone === 'superfamous' || zone === 'wizbattle') return
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -2127,7 +2179,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray)) return
+        if (tablet.select(controller, ray) || zone === 'wizbattle') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
@@ -2144,7 +2196,7 @@ export async function start(onFirstFrame: () => void) {
         }
         // Doorways answer from inside the hall only: a ray from another room never reaches through its walls.
         if (zone === 'hub' && hub.pickRay(ray)) return
-        if (zone === 'cube-world' && cubeRoom.pickRay(ray)) return
+        if (zone === 'cube-world' && (cubeRoom.pickRay(ray) || wizGate.pick(worldHit, ray.origin))) return
         if (zone === 'infinite-gallery' && galleryRoom.pickRay(ray)) return
         if (zone === 'space-couch' && spaceCouch.pickRay(ray)) return
         if (zone === 'superfamous') { city.pickRay(ray); return }
@@ -2170,7 +2222,7 @@ export async function start(onFirstFrame: () => void) {
         const side = event.inputSource.handedness
         if (side === 'left' || side === 'right') bandRoom.release(side)
       }
-      cityHaptic = (side, strength) => bandHaptic(side, strength)
+      cityHaptic = wizHaptic = (side, strength) => bandHaptic(side, strength)
       session.addEventListener('selectstart', bandPress)
       session.addEventListener('selectend', bandRelease)
       bandHaptic = (side, strength) => {
@@ -2256,6 +2308,7 @@ export async function start(onFirstFrame: () => void) {
         manager.onXRFrameObservable.remove(walkFrame)
         manager.onXRFrameObservable.remove(wasteFrame); wasteland.holdHands([])
         manager.onXRFrameObservable.remove(cityFrame)
+        manager.onXRFrameObservable.remove(wizFrame)
         cityHaptic = () => {}
         manager.onXRFrameObservable.remove(libraryFrame)
         session.removeEventListener('selectstart', wallTake)

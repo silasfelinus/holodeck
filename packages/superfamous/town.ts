@@ -54,7 +54,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'hopeful-hues', name: 'Hopeful Hues', line: 'Superkate\'s rainbow, three at a time', avenue: 'north', color: '#ffb04a', door: { kind: 'game', game: 'hopeful-hues' }, at: [-12.1, 53.6], yaw: E, width: 8.4, art: channel('hopeful-hues'), title: title('hopeful-hues') },
   { id: 'bhop-ring', name: 'Bhop Ring', line: 'Hop to the middle of the ring', avenue: 'north', color: '#5c8dff', door: { kind: 'game', game: 'bhop-ring' }, at: [12.1, 65.5], yaw: W, width: 7.7, art: 'bhop-ring/title' },
   { id: 'bespoke-abode', name: 'Bespoke Abode', line: 'Rooms made to measure', avenue: 'north', color: '#7dbfa8', door: { kind: 'game', game: 'bespoke-abode' }, at: [-12.1, 64.4], yaw: E, width: 8.4, art: channel('bespoke-abode'), title: title('bespoke-abode') },
-  { id: 'cube-world', name: 'Cube World', line: 'Target practice, walk in', avenue: 'north', color: '#ff7a59', door: { kind: 'room', room: 'cube-world' }, at: [12.9, 89], yaw: W, width: 8.4 },
+  { id: 'cube-world', name: 'Cube World', line: 'WizBattle, walk in', avenue: 'north', color: '#ff7a59', door: { kind: 'room', room: 'cube-world' }, at: [12.9, 89], yaw: W, width: 8.4 },
   { id: 'hybridizer', name: 'Hybridizer', line: 'Any two things, together at last', avenue: 'north', color: '#8dff4a', door: { kind: 'game', game: 'hybridizer' }, at: [-12.1, 88.4], yaw: E, width: 7.5, art: 'images/channels/projects/hybridizer', title: 'title-art/projects-hybridizer' },
 
   // East, along the picture palace.

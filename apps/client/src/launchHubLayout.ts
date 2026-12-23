@@ -9,7 +9,7 @@ type Vec3 = [number, number, number]
 
 export const HUB_DESTINATIONS = [
   { id: 'media-room', label: 'Media Room', detail: 'Films, photos, music and 3D', accent: '#46bfbd', mode: 'room' },
-  { id: 'cube-world', label: 'Cube World', detail: 'Target practice · walk in', accent: '#ff7a59', mode: 'flat' },
+  { id: 'cube-world', label: 'Cube World', detail: 'WizBattle · walk in', accent: '#ff7a59', mode: 'flat' },
   { id: 'band-stage', label: 'Band Stage', detail: 'Play in a band · walk in', accent: '#4f9dff', mode: 'flat' },
   { id: 'arcade', label: 'Arcade Hall', detail: 'Cabinet hall · not built yet', accent: '#ffd23f', mode: 'preview' },
   { id: 'space-couch', label: 'Space Couch', detail: 'Living room · walk in', accent: '#ff5fa2', mode: 'portal' },
