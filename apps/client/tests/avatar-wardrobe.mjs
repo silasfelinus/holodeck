@@ -7,9 +7,11 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
   const second = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   try {
     const a = await first.newPage(), b = await second.newPage()
-    await Promise.all([a.goto(origin), b.goto(origin)])
+    // One city at a time: two loading together left a slow runner too few frames to click in 30 s.
+    await a.goto(origin)
     const open = async (page, scope) => {
-      await page.getByRole('button', { name: 'My avatar', exact: true }).click()
+      await page.waitForFunction(() => document.querySelector('#wardrobe-open')?.disabled === false, undefined, { timeout: 60000 })
+      await page.getByRole('button', { name: 'My avatar', exact: true }).click({ timeout: 60000 })
       await page.getByRole('dialog', { name: 'Make it yours' }).waitFor()
       await page.getByText(scope, { exact: true }).waitFor()
       await page.waitForFunction(() => !document.querySelector('#wardrobe-outfit')?.disabled)
@@ -33,6 +35,7 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     await open(a, 'This browser only')
     assert.equal(await a.getByLabel('Outfit', { exact: true }).inputValue(), '#454b89')
     await close(a)
+    await b.goto(origin)
     await open(b, 'This browser only')
     assert.equal(await b.getByLabel('Outfit', { exact: true }).inputValue(), '#34795f')
     await close(b)
