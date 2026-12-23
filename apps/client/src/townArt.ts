@@ -1,0 +1,101 @@
+// What the town's three sheets show: every place's picture, its name in lights, and
+// its sign in the ring round the crossing. One pen for all of them, as everywhere in
+// the streets.
+import { AVENUES, PLACES } from '../../../packages/superfamous/town.ts'
+import type { Avenue, TownPlace } from '../../../packages/superfamous/town.ts'
+import { BODY, DISPLAY, INK } from './streetArt.ts'
+import type { Cell, Ctx, Picture } from './streetArt.ts'
+
+export { BODY, DISPLAY }
+export const DARK = INK
+/** One sheet each for the fronts' pictures, the names and the ring's signs: a cell is `w` by `h`, `across` of them to a row. */
+const SHEETS = {
+  scenes: { w: 256, h: 160, across: 8, extra: 0 },
+  names: { w: 512, h: 113, across: 4, extra: 4 },
+  ring: { w: 341, h: 196, across: 6, extra: 0 },
+} as const
+export type SheetName = keyof typeof SHEETS
+export const sizeOf = (name: SheetName) => { const { w, h, across, extra } = SHEETS[name]; return { width: w * across, height: h * Math.ceil((PLACES.length + extra) / across) } }
+export const cellOf = (name: SheetName, i: number): Cell => { const { w, h, across } = SHEETS[name]; return [i % across * w, Math.floor(i / across) * h, w, h] }
+
+export const AVENUE_ORDER = Object.keys(AVENUES) as Avenue[]
+
+/** Fills a cell with a picture, its middle kept. */
+export function cover(c: Ctx, image: Picture, [x, y, w, h]: Cell) {
+  const k = Math.max(w / image.width, h / image.height), sw = w / k, sh = h / k
+  c.drawImage(image, (image.width - sw) / 2, (image.height - sh) * 0.4, sw, sh, x, y, w, h)
+}
+/** Letters that are never wider than this. */
+export function fitted(c: Ctx, text: string, size: number, width: number, weight = '900', face = DISPLAY) {
+  c.font = `${weight} ${size}px ${face}`
+  const wide = c.measureText(text).width
+  if (wide > width) c.font = `${weight} ${Math.floor(size * width / wide)}px ${face}`
+}
+export function wash(c: Ctx, color: string, [x, y, w, h]: Cell) {
+  c.fillStyle = DARK; c.fillRect(x, y, w, h)
+  const g = c.createLinearGradient(x, y, x + w, y + h)
+  g.addColorStop(0, color + 'cc'); g.addColorStop(1, color + '22'); c.fillStyle = g; c.fillRect(x, y, w, h)
+  // Rays, as on a comic's cover.
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillStyle = '#ffffff14'
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; c.beginPath(); c.moveTo(x + w / 2, y + h * 0.55); c.arc(x + w / 2, y + h * 0.55, w, a, a + Math.PI / 12); c.fill() }
+  c.restore()
+}
+
+/** A look into a room that has no picture of its own: a corridor of its colour, with what it is for at the end. */
+function vista(c: Ctx, place: TownPlace, cell: Cell) {
+  wash(c, place.color, cell)
+  const [x, y, w, h] = cell, cx = x + w / 2, cy = y + h * 0.46
+  c.strokeStyle = place.color; c.lineWidth = Math.max(1, h / 90)
+  for (const k of [1, 0.72, 0.52, 0.38]) c.strokeRect(cx - h * 0.62 * k, cy - h * 0.56 * k, h * 1.24 * k, h * 1.1 * k)
+  const box = (dx: number, dy: number, size: number, color: string, wide = 1) => { c.fillStyle = color; c.fillRect(cx + dx * h - size * wide * h / 2, cy + dy * h - size * h / 2, size * wide * h, size * h) }
+  if (place.id === 'media-room') { box(0, -0.04, 0.24, '#fff6e8', 1.6); c.fillStyle = place.color; c.beginPath(); c.moveTo(cx - h * 0.045, cy - h * 0.11); c.lineTo(cx + h * 0.075, cy - h * 0.04); c.lineTo(cx - h * 0.045, cy + h * 0.03); c.fill() }
+  else if (place.id === 'cube-world') for (const [dx, dy, size, color] of [[-0.13, 0.1, 0.15, '#5fe0e6'], [0.12, 0.12, 0.13, '#ffd23f'], [0, -0.09, 0.14, '#ff7a59'], [0.17, -0.16, 0.08, '#fff6e8'], [-0.18, -0.2, 0.07, '#fff6e8']] as const) box(dx, dy, size, color)
+  else for (let i = 0; i < 9; i++) box((i % 3 - 1) * 0.14, (Math.floor(i / 3) - 1) * 0.13 - 0.04, 0.1, ['#ffdca3', '#5fe0e6', '#ff5fa2', '#b06cff'][i * 5 % 4]!, 1.2)
+}
+
+
+const inked = (c: Ctx, text: string, x: number, y: number, color: string, pen: number) => { c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = pen; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y) }
+/** Slime hanging into a cell from its top edge, no two alike. */
+function ooze(c: Ctx, [x, y, w]: Cell, from: number, wide: number, long: number, seed: number) {
+  const n = Math.max(2, Math.round(wide / 26))
+  c.beginPath(); c.moveTo(x + from * w, y - 4)
+  for (let i = 0; i < n; i++) { const a = x + from * w + i * wide / n, b = a + wide / n, m = (a + b) / 2, k = y + long * (0.35 + 0.65 * Math.abs(Math.sin(seed * 7.7 + i * 2.9))); c.lineTo(a + 2, y + 5); c.quadraticCurveTo(a + 3, k, m, k); c.quadraticCurveTo(b - 3, k, b - 2, y + 5) }
+  c.lineTo(x + from * w + wide, y - 4); c.closePath(); c.fillStyle = '#b4ec1e'; c.fill(); c.strokeStyle = INK; c.lineWidth = 3.5; c.stroke()
+}
+/** One place's cell of one sheet, with its picture once that has come. */
+export function paintTown(c: Ctx, name: SheetName, i: number, image: Picture | null, metres: number) {
+  const place = PLACES[i]!, cell = cellOf(name, i), [x, y, w, h] = cell
+  c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip()
+  c.textAlign = 'center'; c.textBaseline = 'middle'
+  if (name === 'names') {
+    c.fillStyle = DARK; c.fillRect(x, y, w, h); c.fillStyle = place.color + '26'; for (let k = 0; k < 12; k++) c.fillRect(x, y + k * 10, w, 4)
+    if (image) { const k = Math.min((w - 12) / image.width, (h - 8) / image.height); c.drawImage(image, x + (w - image.width * k) / 2, y + (h - image.height * k) / 2, image.width * k, image.height * k) }
+    else { fitted(c, place.name, 88, w - 44); c.fillStyle = place.color; c.fillText(place.name, x + w / 2 + 5, y + h / 2 + 9); inked(c, place.name, x + w / 2, y + h / 2 + 4, '#fff6e8', 9) }
+    c.strokeStyle = place.color; c.lineWidth = 5; c.strokeRect(x + 5, y + 5, w - 10, h - 10)
+    if (i % 3 === 1) ooze(c, cell, (i * 0.37) % 0.6, 90 + i % 4 * 30, 46, i)
+    c.restore(); return
+  }
+  if (image) cover(c, image, cell); else if (place.door.kind === 'room') vista(c, place, cell); else wash(c, place.color, cell)
+  if (name === 'scenes') {
+    if (!image && place.door.kind !== 'room') { fitted(c, place.name, 44, w - 24); inked(c, place.name, x + w / 2, y + h * 0.5, '#ffffff', 7) }
+    c.restore(); return
+  }
+  // A torn strip of the place's own colour carries its name.
+  c.fillStyle = DARK; c.beginPath(); c.moveTo(x, y + h * 0.63); c.lineTo(x + w, y + h * 0.57); c.lineTo(x + w, y + h); c.lineTo(x, y + h); c.fill()
+  c.fillStyle = place.color; c.beginPath(); c.moveTo(x, y + h * 0.6); c.lineTo(x + w, y + h * 0.54); c.lineTo(x + w, y + h * 0.59); c.lineTo(x, y + h * 0.65); c.fill()
+  fitted(c, place.name, 54, w - 24); inked(c, place.name, x + w / 2, y + h - 34, '#ffffff', 6)
+  const far = `${metres} m`
+  c.font = `900 25px ${BODY}`; const wide = c.measureText(far).width + 20
+  c.fillStyle = DARK; c.fillRect(x + w - wide - 4, y, wide + 4, 40); c.fillStyle = place.color; c.fillRect(x + w - wide, y, wide, 36); c.fillStyle = DARK; c.fillText(far, x + w - wide / 2, y + 19)
+  if (i % 4 === 2) ooze(c, cell, (i * 0.23) % 0.45, 70 + i % 3 * 26, 52, i)
+  c.strokeStyle = DARK; c.lineWidth = 5; c.strokeRect(x + 1, y + 1, w - 2, h - 2)
+  c.restore()
+}
+/** The four streets' own plates. */
+export function paintAvenues(c: Ctx) {
+  AVENUE_ORDER.forEach((avenue, i) => {
+    const [x, y, w, h] = cellOf('names', PLACES.length + i), { name: said, color } = AVENUES[avenue]
+    c.fillStyle = color; c.fillRect(x, y, w, h); c.strokeStyle = DARK; c.lineWidth = 6; c.strokeRect(x + 7, y + 7, w - 14, h - 14)
+    c.textAlign = 'center'; c.textBaseline = 'middle'; fitted(c, said, 84, w - 52); c.fillStyle = DARK; c.fillText(said, x + w / 2, y + h / 2 + 5)
+  })
+}

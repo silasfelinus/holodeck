@@ -13,10 +13,10 @@ import type { Vec3 } from './plan.ts'
 export type Avenue = 'north' | 'east' | 'south' | 'west'
 /** What each arm of the crossing is known for. */
 export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; color: string }>> = {
-  north: { name: 'Encore Avenue', line: 'Arcades, heroes and home', color: '#ff5fa2' },
-  east: { name: 'Studio Row', line: 'Films, music and pictures', color: '#ffd23f' },
-  south: { name: 'The Deep End', line: 'Boards, water and what lives under it', color: '#5fe0e6' },
-  west: { name: 'The Frontier', line: 'Zuzu\'s country, and the dark', color: '#ff9a3b' },
+  north: { name: 'Splice Avenue', line: 'Arcades, claws and home', color: '#ff5fa2' },
+  east: { name: 'Fuse Street', line: 'Films, music and other loud noises', color: '#ffd23f' },
+  south: { name: 'The Long Drain', line: 'Boards, water and what lives under it', color: '#5fe0e6' },
+  west: { name: 'Slag Causeway', line: 'Zuzu\'s country, and the night shift', color: '#ff9a3b' },
 }
 
 /**

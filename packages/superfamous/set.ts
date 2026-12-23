@@ -3,7 +3,7 @@
 
 import type { CityPlan } from './plan.ts'
 
-export type Square = { name: string; positions: Float32Array; colors: Uint8Array; faces: Float32Array; indices: Uint32Array }
+export type Square = { name: string; positions: Float32Array; colors: Uint8Array; lights: Uint8Array; faces: Float32Array; rims: Float32Array; indices: Uint32Array }
 /** What a street light picture's numbers mean: light is (value times this) squared. */
 export const STREET_LIGHT = { metres: 300, scale: 1.6 }
 
@@ -32,12 +32,12 @@ export function readSquares(file: ArrayBuffer, mark?: string): Square[] | null {
       return kind === 5121 ? new Uint8Array(file, at, count) : kind === 5125 ? new Uint32Array(file, at, count) : new Float32Array(file, at, count)
     }
     return book.meshes.map(({ name, primitives: [mesh] }) => {
-      const positions = read(mesh!.attributes.POSITION!, 5126, 3) as Float32Array, colors = read(mesh!.attributes.COLOR_0!, 5121, 4) as Uint8Array
-      const on = read(mesh!.attributes.TEXCOORD_0!, 5126, 2), kind = read(mesh!.attributes.TEXCOORD_1!, 5126, 2), indices = read(mesh!.indices, 5125, 1) as Uint32Array
+      const positions = read(mesh!.attributes.POSITION!, 5126, 3) as Float32Array, colors = read(mesh!.attributes.COLOR_0!, 5121, 4) as Uint8Array, lights = read(mesh!.attributes.COLOR_1!, 5121, 4) as Uint8Array
+      const on = read(mesh!.attributes.TEXCOORD_0!, 5126, 2), kind = read(mesh!.attributes.TEXCOORD_1!, 5126, 2), rims = read(mesh!.attributes.TEXCOORD_2!, 5126, 2) as Float32Array, indices = read(mesh!.indices, 5125, 1) as Uint32Array
       const points = positions.length / 3, faces = new Float32Array(points * 4)
       for (let i = 0; i < points; i++) { faces[i * 4] = on[i * 2]!; faces[i * 4 + 1] = on[i * 2 + 1]!; faces[i * 4 + 2] = kind[i * 2]!; faces[i * 4 + 3] = kind[i * 2 + 1]! }
       if (!indices.every(i => i < points)) throw Error('A corner that is not there')
-      return { name, positions, colors, faces, indices }
+      return { name, positions, colors, lights, faces, rims, indices }
     })
   } catch { return null }
 }
