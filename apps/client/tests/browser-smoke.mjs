@@ -1188,7 +1188,11 @@ try {
   await xrPage.getByRole('button', { name: 'Add motion to your Plex Watchlist', exact: true }).click()
   await xrPage.getByRole('button', { name: 'Remove motion from your Plex Watchlist', exact: true }).waitFor()
   assert.deepEqual(housePlex.state.wishes.map(row => row.title), ['motion', 'Not Out Yet'])
-  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names)
+  const gridTitles = names => xrPage.waitForFunction(names => [...document.querySelectorAll('#media-browser-grid .media-tile__title')].map(t => t.textContent).join('|') === names, names).catch(async error => {
+    // Say what was there instead: a timeout alone tells the next reader nothing.
+    console.error('Waiting for the tiles ' + names + ', the browser shows ' + await xrPage.locator('#media-browser-grid').innerText() + '; its Watchlist holds ' + JSON.stringify(housePlex.state.wishes.map(row => row.title)) + '; last asked ' + JSON.stringify(housePlex.state.calls.slice(-12)))
+    throw error
+  })
   await xrPage.locator('.media-browser__tab', { hasText: 'Plex' }).click()
   await gridTitles('Watchlist|Collections|Genres')
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-plex.png') })
