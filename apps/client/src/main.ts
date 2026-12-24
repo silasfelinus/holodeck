@@ -916,8 +916,8 @@ export async function start(onFirstFrame: () => void) {
   }
   // WizBattle's arena, under Cube World: its own space, through the sewer mouth in the studio.
   let wizEdges: number | undefined
-  let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
-  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle' })
+  let wizHaptic: (side: 'left' | 'right', strength: number) => void = () => {}, wizStow = () => {}
+  const wiz = new WizBattle(scene, canvas, { leave: () => leaveWiz(), haptic: (side, strength) => wizHaptic(side, strength), gentle: () => comfort.value === 'gentle', stow: () => wizStow() })
   wiz.onTurn = yaw => { if (immersive) faceTo(yaw) }
   const downToWiz = () => { const spot = wiz.arrival(); standAt(spot.position, spot.target, spot.floor) }
   const wizGate = new WizGate(scene, downToWiz)
@@ -1946,6 +1946,7 @@ export async function start(onFirstFrame: () => void) {
       } catch { /* the choice still applies the next time Holodeck opens */ }
     })
     const tablet = toolkit.attach(scene, xr)
+    wizStow = () => { if (immersive) tablet.putAway() }
     // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
     // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
     const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
@@ -2067,7 +2068,7 @@ export async function start(onFirstFrame: () => void) {
           if (sticks[side] && side !== runs) pad.swap = true
         }
         head.getDirectionToRef(AHEAD, heading)
-        wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn))
+        wiz.headset(head.position, heading, hands, pad, turn => faceTo(Math.atan2(heading.x, heading.z) + turn), Math.min(engine.getDeltaTime(), 100) / 1000)
       })
       // The wasteland's guns: they lie where the controllers are, and fire as the trigger goes down.
       const wasteRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20), hiddenPads = new Set<AbstractMesh>()
