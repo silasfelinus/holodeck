@@ -2,7 +2,7 @@
 // jetpack's hover. The room's two photos, one red and one blue, stand in for the art.
 import assert from 'node:assert/strict'
 import { tile, until } from './city-town.mjs'
-import { goTo, pressPower, tablet } from './page-tools.mjs'
+import { goTo, pressPower, tablet, tell } from './page-tools.mjs'
 
 const FOLDER = 'ab'.repeat(32), LEVEL = Math.atan2(0.95, 20)
 /** The share of the picture that is one of the two photos' own colours. */
@@ -64,7 +64,7 @@ export async function hangTheArt(page, shots) {
     await pressPower(page, move)
     await page.waitForFunction(move => document.querySelector('#world').dataset.superfamousMove === move, move)
   }
-  if (shots) await page.screenshot({ path: shots + '/holodeck-page-powers.png' })
+  await page.setViewportSize({ width: 1194, height: 834 }); await tell(page, 'city-ipad')
   await tablet(page, false)
   console.log('PASS the city\'s billboards show pictures from a folder chosen on the deck, and the jetpack hovers when asked')
 }
