@@ -62,16 +62,19 @@ export async function verifyAvatarWardrobe(browser, origin, joinRoom, ownerAvata
     assert.equal(await b.locator('#head-iris').inputValue(), 'green')
     assert.equal(await b.locator('#head-beard').inputValue(), 'goatee')
     // A sister's makeover is kept with the account and is there on the next device.
-    const slide = (id, value) => a.locator(id).evaluate((node, to) => { node.value = to; node.dispatchEvent(new Event('input', { bubbles: true })) }, value)
     await open(a, 'Kind Robots account')
     await a.locator('#wardrobe-subjects [data-subject=serendipity]').click()
     await a.waitForFunction(() => document.querySelector('#makeup')?.disabled === false)
     assert.equal(await a.locator('#wardrobe-pieces').isVisible(), false)
     assert.equal(await a.locator('#head-eyes').isVisible(), false)
-    await slide('#shape-hips', '6')
-    await a.locator('#head-hairstyle').selectOption('victoryrolls')
-    await a.locator('#makeup').selectOption('neon')
-    await a.locator('#extra-freckles').check()
+    // All in one go: each press would wait for a slow runner to draw the room again.
+    await a.evaluate(() => {
+      for (const [id, value] of [['shape-hips', '6'], ['head-hairstyle', 'victoryrolls'], ['makeup', 'neon'], ['extra-freckles', true]]) {
+        const node = document.getElementById(id)
+        if (value === true) node.checked = true; else node.value = value
+        for (const kind of ['input', 'change']) node.dispatchEvent(new Event(kind, { bubbles: true }))
+      }
+    })
     await a.getByRole('button', { name: "Save Serendipity's look", exact: true }).click()
     await a.getByText("Saved Serendipity's look to your account.", { exact: true }).waitFor()
     const { head, makeover } = sister().appearance
