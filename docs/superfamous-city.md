@@ -154,7 +154,7 @@ fourteen games with their best scores, the tablet, and for a signed-in Kind Robo
 admin **All powers**, which switches the hidden one on without marking it found and
 keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
 you choose another power. B or Y brings the
-tablet here as everywhere, and so does its tile on the deck; X no longer plays or
+tablet here as everywhere, in a game [both sticks clicked together](toolkit-comfort.md#in-a-game), and so does its tile on the deck; X no longer plays or
 skips media. R on the page starts Rush Hour. The five best scores of each game are kept
 on the device with three letters each, arcade style.
 

@@ -521,6 +521,8 @@ export class FindersKeepers {
     for (const [up, r] of [[0.05, 0.42], [0.6, 0.3], [-0.5, 0.36]] as const) { const to = new Vector3(x, y + up, z).subtractInPlace(origin), along = Vector3.Dot(to, ahead); if (along > 0 && to.subtract(ahead.scale(along)).length() < r) return true }
     return false
   }
+  /** The clock runs, or is only held. */
+  get inPlay() { return this.run?.phase === 'running' }
   private get playing() { return !!this.run && this.run.phase !== 'over' && !this.hold && (this.page === 'memo' || this.page === 'manifest') }
 
   private take(h: Hand, thing: Thing, by: Held['by'], at: Vector3, turn: Quaternion, coming = 0) {

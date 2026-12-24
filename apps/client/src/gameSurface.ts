@@ -323,6 +323,9 @@ export class GameTables {
   /** Whether a mesh is one of the pictures: their presses are answered here and nowhere else. */
   owns(mesh: AbstractMesh | null | undefined) { for (const surface of this.surfaces) if (surface.active && surface.owns(mesh)) return true; return false }
 
+  /** Somebody stands at a screen and its game is on. */
+  get inPlay() { return !!this.owner?.active && this.owner.playing }
+
   update(milliseconds: number, immersive: boolean) {
     if (immersive !== this.immersive) { this.immersive = immersive; this.blur() }
     if (this.focused && !this.focused.playing) this.blur()

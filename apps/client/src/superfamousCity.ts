@@ -558,6 +558,8 @@ export class SuperfamousCity {
   get isBuilt() { return this.built }
   /** In a run, where nothing of the city is near, or another size than its tables were made for. */
   get away() { return !!this.race || this.size !== 1 }
+  /** One of its games or fights, or Rush Hour. */
+  get inPlay() { return !!this.race || !!this.acts?.bout }
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }

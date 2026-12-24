@@ -24,9 +24,11 @@ test('companion receipts are strict: Serendipity first, each sister once, real n
   assert.throws(() => parseCompanionList([]))
 })
 
-test('signed out shows Serendipity in her default look and never Sabrina', () => {
-  assert.deepEqual(companionCast(null), [{ slug: 'serendipity', appearance: COMPANION_DEFAULTS.serendipity }])
-  assert.deepEqual(companionCast([card('serendipity', false)]).map(c => c.slug), ['serendipity'])
+test('both sisters stand in the hall for everyone, in the look Kind Robots lists or the default', () => {
+  const plain = [{ slug: 'serendipity', appearance: COMPANION_DEFAULTS.serendipity }, { slug: 'sabrina', appearance: COMPANION_DEFAULTS.sabrina }]
+  assert.deepEqual(companionCast(null), plain, 'signed out')
+  const family = companionCast([card('serendipity', false, 1, '#654321')])
+  assert.deepEqual(family.map(c => [c.slug, c.appearance.outfit]), [['serendipity', '#654321'], ['sabrina', COMPANION_DEFAULTS.sabrina.outfit]], 'without mature she is seen, in her default look')
   const both = companionCast([card('serendipity', true, 2, '#123456'), card('sabrina', true)])
   assert.deepEqual(both.map(c => c.slug), ['serendipity', 'sabrina'])
   assert.equal(both[0]!.appearance.outfit, '#123456', 'the saved look, not the default')
@@ -70,7 +72,7 @@ test('owner dresses a sister in the maker; the saved look is what the room shows
   assert.equal(wardrobe.current().subject, 'me')
 })
 
-test('family accounts see Serendipity but cannot dress her; sign-out drops the sisters', async () => {
+test('family accounts cannot dress the sisters; both still stand there, signed out too', async () => {
   const { roster, signOut } = harness([card('serendipity', false)])
   const wardrobe = new AvatarWardrobe(new AvatarDraft({ available: () => true, load: async () => ({ version: 1, revision: 0, appearance: look('#000000') }), save: async () => { throw Error() } }), () => undefined, roster)
   wardrobe.setMode('account')
@@ -79,10 +81,10 @@ test('family accounts see Serendipity but cannot dress her; sign-out drops the s
   wardrobe.setSubject('serendipity')
   assert.equal(wardrobe.current().subject, 'me')
   assert.equal(roster.transport('serendipity').available(), false)
-  assert.deepEqual(companionCast(roster.companions()).map(c => c.slug), ['serendipity'])
+  assert.deepEqual(companionCast(roster.companions()).map(c => c.slug), ['serendipity', 'sabrina'])
   signOut()
   assert.equal(roster.companions(), null)
-  assert.deepEqual(companionCast(roster.companions()).map(c => c.slug), ['serendipity'])
+  assert.deepEqual(companionCast(roster.companions()).map(c => c.slug), ['serendipity', 'sabrina'])
 })
 
 test('a sister Kind Robots stops listing leaves the maker at once', async () => {

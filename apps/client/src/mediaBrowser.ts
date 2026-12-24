@@ -32,6 +32,7 @@ import type { TileShape } from './libraryGrid'
 import { categoriesOf } from './libraryCategories'
 import type { CategoryShelf } from './libraryCategories'
 import type { ComicMetadata, GalleryArt, GalleryTile } from '../../../packages/media-catalog/gallery'
+import { readComicName } from '../../../packages/media-catalog/gallery'
 import { libraryCategory } from '../../../packages/media-catalog/category'
 import type { CategoryId } from '../../../packages/media-catalog/category'
 import { cleanMark, laterPlace, PlexLibrary, PLEX_SHELVES, progressOf } from './plexLibrary'
@@ -57,7 +58,7 @@ type RawTile = { type: 'folder'; id: string; name: string; count: number; art?: 
 /** One picture tile, the same object on every surface that shows it. */
 export type SurfaceRow = LibraryRow & { key: string; hue: number; open: () => void; art?: ArtRef
   /** The tablet and wall show a model's details first; the page opens it straight away. */
-  select?: () => void; remove?: () => void; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number
+  select?: () => void; remove?: () => void; removeLabel?: string; favorite?: { saved: boolean; busy: boolean; toggle: () => void }; progress?: number; resume?: boolean; category?: CategoryId; number?: number
   /** A comic read to its end. */
   read?: boolean
   /** Seen to the end, as Plex counts it. */
@@ -79,7 +80,7 @@ type PlexTile = { type: 'item'; library: string; tile: Extract<RawTile, { type: 
   | { type: 'wish'; id: string; name: string; year?: number; art?: ArtRef; mark: PlexMark }
 /** The chapters of the open book, over the shelf it was opened from. */
 type ChaptersView = { at: 'chapters'; back: View }
-type View = { at: 'home' } | { at: 'plex' } | PlexView | { at: 'recent' } | { at: 'reading' } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView | ChaptersView
+type View = { at: 'home' } | { at: 'plex' } | PlexView | { at: 'recent' } | { at: 'reading'; off?: boolean } | FavoritesView | { at: 'category'; id: CategoryId } | LibraryView | ChaptersView
 
 type FavoriteRow = { libraryId: string; tile: Extract<RawTile, { type: 'item' }> }
 const FAVORITE_TYPES: Readonly<Record<Kind, string>> = { image: 'Pictures', video: 'Videos', audio: 'Audio', model: '3D models', comic: 'Comics', book: 'Audiobooks' }
@@ -626,10 +627,10 @@ export class MediaBrowser {
       const chapters = this.chapterRows(view)
       return { key: 'chapters:' + this.book.current?.item, total: chapters.length, layout: 'tracks', shape: 'square', letters: [], at: index => chapters[index], want: () => {} }
     }
-    const rows = view.at === 'home' ? this.homeRows() : view.at === 'plex' ? this.plexShelves() : view.at === 'recent' ? this.recentTiles() : view.at === 'reading' ? this.readingTiles() : view.at === 'favorites' ? this.favoriteTiles(view)
+    const rows = view.at === 'home' ? this.homeRows() : view.at === 'plex' ? this.plexShelves() : view.at === 'recent' ? this.recentTiles() : view.at === 'reading' ? (view.off ? this.hiddenTiles() : this.readingTiles()) : view.at === 'favorites' ? this.favoriteTiles(view)
       : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
     const small = view.at === 'recent' || view.at === 'reading' || view.at === 'favorites'
-    return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : ''), total: rows.length, layout: small ? 'grid' : 'home',
+    return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : view.at === 'reading' && view.off ? ':off' : ''), total: rows.length, layout: small ? 'grid' : 'home',
       shape: view.at === 'reading' ? 'poster' : small ? 'square' : 'wide', scene: view.at === 'category' ? this.sceneOf(view.id) : undefined, letters: [], at: index => rows[index], want: () => {} }
   }
 
@@ -679,9 +680,9 @@ export class MediaBrowser {
       open: () => this.openPlex() })
     if (this.favoriteActor) rows.push({ key: 'favorites', label: 'Favorites', detail: 'Your saved media, sorted by type', kind: 'folder', hue: posterHue('favorites'),
       open: () => this.openFavorites() })
-    const reading = this.readingNow(), latest = reading[0]
-    if (latest) rows.push({ key: 'reading', label: 'Reading now', detail: reading.length === 1 ? comicTitle(latest.item.name, latest.item.comic).title : reading.length + ' comics you have started', kind: 'folder', hue: posterHue('reading'),
-      art: artRef(latest.libraryId, { source: 'card', id: latest.item.id }), open: () => { this.epoch++; this.show({ at: 'reading' }) } })
+    const reading = this.readingNow(), latest = reading[0] ?? this.takenOff()[0]
+    if (latest) rows.push({ key: 'reading', label: 'Reading now', detail: reading.length === 1 ? comicTitle(latest.item.name, latest.item.comic).title : !reading.length ? 'Series you took off' : reading.length + ' series you are reading', kind: 'folder', hue: posterHue('reading'),
+      art: artRef(latest.libraryId, { source: 'card', id: latest.item.id }), open: () => this.openReading() })
     const recent = this.recentTiles().length
     if (recent) rows.push({ key: 'recent', label: 'Recent', detail: recent === 1 ? 'the last thing you opened' : 'the last ' + recent + ' you opened', kind: 'folder', hue: posterHue('recent'),
       open: () => { this.epoch++; this.show({ at: 'recent' }); void this.refreshPlaces() } })
@@ -734,14 +735,32 @@ export class MediaBrowser {
   }
 
   private refreshReading(force = false) { if (this.libraries.some(row => row.kinds.includes('comic'))) void this.reading.refresh(this.maturity.enabled, performance.now(), force) }
-  private readingNow() { return this.reading.reading.filter(row => this.maturity.allows(row.libraryId) && this.libraries.some(library => library.id === row.libraryId)) }
-  /** Comics in the middle, the latest first, wherever they were started. */
+  private seen<T extends { libraryId: string }>(rows: T[]) { return rows.filter(row => this.maturity.allows(row.libraryId) && this.libraries.some(library => library.id === row.libraryId)) }
+  private readingNow() { return this.seen(this.reading.reading) }
+  private takenOff() { return this.seen(this.reading.hidden) }
+  /** One comic for each series being read, the latest first, wherever it was started: the one in hand, or the next issue. */
   private readingTiles(): SurfaceRow[] {
-    return this.readingNow().map(({ libraryId, item, place }) => {
+    const rows = this.readingNow().map(({ libraryId, item, place, next, fresh, volume, later }): SurfaceRow => {
       const title = comicTitle(item.name, item.comic)
-      return { key: 'reading:' + libraryId + ':' + item.id, label: title.title, detail: 'Page ' + (place.page + 1) + ' of ' + place.count, kind: 'comic', hue: posterHue(item.id),
-        art: artRef(libraryId, { source: 'card', id: item.id }), favorite: this.favoriteAction(libraryId, item.id), ...this.comicMarks(item.id), open: () => void this.openComic(libraryId, item, []) }
+      for (const issue of [item, ...later]) if (issue.comic) this.comics.set(issue.id, issue.comic)
+      return { key: 'reading:' + libraryId + ':' + item.id, label: title.title, detail: place ? 'Page ' + (place.page + 1) + ' of ' + place.count : fresh ? 'New issue' : next ? 'Next issue' : title.detail, kind: 'comic', hue: posterHue(item.id),
+        art: artRef(libraryId, { source: 'card', id: item.id }), ...this.comicMarks(item.id), open: () => void this.openComic(libraryId, item, later),
+        ...(volume && { remove: () => void this.shelveSeries(volume, false), removeLabel: 'Take ' + seriesName(item) + ' off Reading now' }) }
     })
+    const off = this.takenOff()
+    if (off.length) rows.push({ key: 'reading-off', label: 'Taken off', detail: off.length === 1 ? seriesName(off[0]!.item) : off.length + ' series you can put back', kind: 'folder', hue: posterHue('reading-off'),
+      open: () => { this.epoch++; this.show({ at: 'reading', off: true }) } })
+    return rows
+  }
+  private openReading() { this.epoch++; this.search.value = ''; this.show({ at: 'reading' }) }
+  private hiddenTiles(): SurfaceRow[] {
+    return this.takenOff().map(({ volume, libraryId, item }) => ({ key: 'reading-off:' + volume, label: seriesName(item), detail: 'Put back', kind: 'comic', hue: posterHue(item.id),
+      art: artRef(libraryId, { source: 'card', id: item.id }), open: () => void this.shelveSeries(volume, true) }))
+  }
+  private async shelveSeries(volume: string, shown: boolean) {
+    if (!await this.reading.show(volume, shown)) { this.say('That did not go through. Try again in a moment.'); return }
+    if (shown && this.view?.at === 'reading' && !this.takenOff().length) this.show({ at: 'reading' })
+    this.refreshReading(true)
   }
   /** A bar for how far a comic was read, or a mark once it is finished. */
   private comicMarks(id: string, entry?: RecentEntry): Pick<SurfaceRow, 'progress' | 'resume' | 'read'> {
@@ -946,7 +965,7 @@ export class MediaBrowser {
       if (this.favoriteState === 'ready' && !view.kind && !this.favorites.size) return 'No visible favorites yet. Tap a star on any media item to save it.'
       return undefined
     }
-    if (view.at === 'reading') return this.readingNow().length ? undefined : 'No comic is open at a page right now. Pick one to start.'
+    if (view.at === 'reading') return (view.off ? this.takenOff().length : this.readingNow().length || this.takenOff().length) ? undefined : view.off ? 'Nothing is taken off.' : 'No comic is open at a page right now. Pick one to start.'
     if (view.at === 'chapters') return undefined
     if (view.at === 'recent') return this.recentTiles().length ? undefined : 'Nothing played yet. Pick a film or a photo album to begin.'
     if (view.at === 'plex' || view.at === 'plex-shelf') {
@@ -969,7 +988,7 @@ export class MediaBrowser {
     if (view.at === 'home') return 'Choose what to open'
     if (view.at === 'favorites') return this.favoriteMessage || (this.favoriteState === 'error' ? 'Favorites could not load' : view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites · sorted by type')
     if (this.favoriteMessage) return this.favoriteMessage
-    if (view.at === 'reading') return 'Comics you are reading'
+    if (view.at === 'reading') return view.off ? 'Pick a series to put it back on Reading now' : 'The series you are reading'
     if (view.at === 'chapters') return (this.book.current?.chapters.length ?? 0) + ' chapters · choose where to listen from'
     if (view.at === 'recent') return this.recentTiles().length + ' recently opened'
     if (view.at === 'plex') return this.plex.trouble ? 'Plex is not answering right now; this is what it last said' : 'From your own Plex'
@@ -987,6 +1006,7 @@ export class MediaBrowser {
     if (view.at === 'chapters') return () => { this.bookPage = true; this.show(view.back) }
     const home = () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) }
     if (view.at === 'favorites' && view.kind) return () => this.openFavorites()
+    if (view.at === 'reading' && view.off) return () => this.openReading()
     if (view.at === 'plex-shelf') return () => view.group ? this.openPlexShelf(view.shelf) : this.openPlex()
     if (view.at !== 'library') return home
     if (view.query) return () => this.openLibrary(view.library)
@@ -1056,7 +1076,7 @@ export class MediaBrowser {
     if (!view || view.at === 'home') return { title: 'Library', path: '' }
     if (view.at === 'chapters') return { title: this.book.current?.about.title ?? 'Chapters', path: 'Chapters' }
     if (view.at === 'recent') return { title: 'Recent', path: '' }
-    if (view.at === 'reading') return { title: 'Reading now', path: '' }
+    if (view.at === 'reading') return view.off ? { title: 'Taken off', path: 'Reading now' } : { title: 'Reading now', path: '' }
     if (view.at === 'plex') return { title: 'Plex', path: '' }
     if (view.at === 'plex-shelf') return { title: view.group?.name ?? PLEX_SHELVES[view.shelf], path: 'Plex' + (view.group ? ' / ' + PLEX_SHELVES[view.shelf] : '') }
     if (view.at === 'favorites') return { title: 'Favorites', path: view.kind ? FAVORITE_TYPES[view.kind] : 'All favorites' }
@@ -1089,7 +1109,7 @@ export class MediaBrowser {
     return [{ id: 'home', label: 'Library', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'home' }) } },
       ...(this.plex.linked ? [{ id: 'plex', label: 'Plex', open: () => this.openPlex() }] : []),
       ...(this.favoriteActor ? [{ id: 'favorites', label: 'Favorites', open: () => this.openFavorites() }] : []),
-      ...(this.readingNow().length ? [{ id: 'reading', label: 'Reading', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'reading' }) } }] : []),
+      ...(this.readingNow().length || this.takenOff().length ? [{ id: 'reading', label: 'Reading', open: () => this.openReading() }] : []),
       { id: 'recent', label: 'Recent', open: () => { this.epoch++; this.search.value = ''; this.show({ at: 'recent' }); void this.refreshPlaces() } },
       ...this.categories.map(shelf => ({ id: shelf.id as string, label: shelf.label, open: () => this.openCategory(shelf.id) }))]
   }
@@ -1140,10 +1160,10 @@ export class MediaBrowser {
 
   private renderRail() {
     const active = this.stopNow()
-    const drawn = JSON.stringify([active, this.catalog.length > 0, !!this.favoriteActor, this.plex.linked, this.categories.map(shelf => [shelf.id, shelf.label])])
+    const stops = this.catalog.length ? this.stops() : [], drawn = JSON.stringify([active, stops.map(stop => [stop.id, stop.label])])
     if (this.rail.dataset.drawn === drawn) return
     this.rail.dataset.drawn = drawn
-    this.rail.replaceChildren(...(this.catalog.length ? this.stops() : []).map(stop => {
+    this.rail.replaceChildren(...stops.map(stop => {
       const button = node('button', 'media-browser__tab' + (stop.id === active ? ' is-active' : ''), stop.label)
       button.type = 'button'
       button.setAttribute('aria-pressed', String(stop.id === active))
@@ -1161,7 +1181,7 @@ export class MediaBrowser {
       if (view.kind) steps.push({ name: FAVORITE_TYPES[view.kind] })
     }
     if (view?.at === 'recent') steps.push({ name: 'Recently opened' })
-    if (view?.at === 'reading') steps.push({ name: 'Reading now' })
+    if (view?.at === 'reading') { steps.push({ name: 'Reading now', open: view.off ? () => this.openReading() : undefined }); if (view.off) steps.push({ name: 'Taken off' }) }
     if (view?.at === 'plex' || view?.at === 'plex-shelf') steps.push({ name: 'Plex', open: view.at === 'plex' ? undefined : () => this.openPlex() })
     if (view?.at === 'plex-shelf') {
       steps.push({ name: PLEX_SHELVES[view.shelf], open: view.group ? () => this.openPlexShelf(view.shelf) : undefined })
@@ -1508,6 +1528,7 @@ export class MediaBrowser {
   }
 }
 
+const seriesName = (item: { name: string; comic?: ComicMetadata }) => item.comic?.series ?? readComicName(item.name).series
 const KIND_WORD = { comic: 'comic', image: 'photo', video: 'film', audio: 'track' } as const
 const isKind = (kind: unknown): kind is Kind => kind === 'book' || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'model' || kind === 'comic'
 
