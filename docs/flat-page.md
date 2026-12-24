@@ -14,7 +14,8 @@ locations"; and "We should have access to the real in vr tablet outside", next t
 - **The picture**, with nothing on it.
 - **Beside it, the tablet**, and under the tablet whichever panel is open. On a narrow or upright screen they stand
   below the picture. `sidePanels.ts` opens one panel at a time; a panel's heading closes it.
-- **The dock:** walking and turning, **Tap to go**, a way out of the hunt and the gallery, **Start again**, Cube World,
+- **The dock:** walking and turning, in the city two buttons for powers without a keyboard (`powerButtons.ts`: hold to
+  fly, swing, jump or leap, whichever was chosen on the tablet, and the big power), **Tap to go**, a way out of the hunt and the gallery, **Start again**, Cube World,
   and the status line.
 
 Arranging a room is no longer offered here (same day: "I never use those options"). `#flat-arrange` stays in the
