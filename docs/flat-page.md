@@ -25,7 +25,7 @@ document, hidden, because the browser smoke moves shared objects with it.
 It is the headset's tablet, not a copy. `creatorTablet.ts` draws one 768 x 512 canvas, `#tablet-face`, which stands on
 the page; in a headset the tablet in the hand shows that same canvas as its texture. `pressAt` answers a press from a
 controller's ray, a finger or a mouse, so a new page or button needs building once. `TABLET_TABS` in `toolkitState.ts`
-is the only list of tabs: Powers, Places, Menu, Library, Gallery, Looks, Comfort. The library scrolls by pulling it or with the
+is the only list of tabs: Powers, Places, Menu, Library, Gallery, Looks, Settings. The library scrolls by pulling it or with the
 wheel. The face is sent to the graphics card only while a headset is on.
 
 **Hide tablet** puts away the tablet and nothing else, and is remembered on the device. With the tablet away, a click on
@@ -35,7 +35,8 @@ a screen in the gallery opens Gallery fine tuning instead, and the gallery's lec
 
 `flatCamera.ts` and, in `main.ts`, `goPlace` and `tapGround`:
 
-- Drag with one finger or the mouse to look; two fingers up or down, W A S D or the dock's arrows walk.
+- Drag with one finger or the mouse to look; two fingers up or down, W A S D or the dock's arrows walk. The arrow keys
+  look round, and a gamepad does all of it: every control, place by place, is in [controls.md](controls.md).
 - A tap on the ground goes to that spot, up to 40 m, never through a wall. Doors, signs and buttons keep their own
   answer to a tap. **Tap to go: off** leaves every tap to those.
 - **Places** lists every room and every place in the city, by street (`placesList.ts`, from the city's own list, so a

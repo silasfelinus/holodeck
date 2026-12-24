@@ -44,6 +44,8 @@ import { PowerPictures } from './powerPictures'
 import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
+import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
+import type { ControlsNow } from './controlsMap'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -153,6 +155,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
   const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
+  // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
+  const controlsPages = new ControlsPages()
+  let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
+  const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false }), walk: fit.walk, tablet: state.hand })
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -469,6 +475,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
     }
+    if (state.page === 'controls') {
+      const now = controlsNow(), view = controlsPages.view(now)
+      drawnControls = controlsPages.signature(now)
+      drawControls(context as unknown as CanvasRenderingContext2D, view)
+      spots.push(...controlsSpots(view))
+      canvas.dataset.controlsMap = view.scheme + ' ' + view.place.id
+    }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
       lastDesktopState = desktopSignature()
@@ -580,8 +593,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
         (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
     } else if (state.page === 'comfort') {
-      button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
-      button('Fit and walking ▸', 392, 180, 344, 76)
+      button('Controls ▸', 32, 158, 704, 46, true)
+      button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
+      button('Fit and walking ▸', 392, 212, 344, 50)
       button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
       button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
       button('Hand: ' + state.hand, 32, 330, 344, 50)
@@ -769,6 +783,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       placesCheck = performance.now()
       if (drawnPlaces !== placesNow()) draw()
     }
+    if (state.page === 'controls' && performance.now() - controlsCheck > 250) {
+      controlsCheck = performance.now()
+      if (drawnControls !== controlsPages.signature(controlsNow())) draw()
+    }
     if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
     if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
     if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
@@ -819,6 +837,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   function turnList(by: 1 | -1) {
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
     if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
+    else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
     else if (state.page === 'vault' && (vault?.snapshot().pages ?? 0) > 1) vault!.activate(by > 0 ? 'vault-next' : 'vault-prev')
     else if (state.page === 'gallery-tablet' && listed) gallery!.controls.activate(listed.id)
@@ -910,6 +929,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (state.page === 'controls') {
+      const pressed = controlsPages.press(controlsNow(), x, y)
+      if (pressed) {
+        if (pressed === 'back') state.page = 'comfort'
+        sync()
+        felt()
+        return
+      }
+    }
     const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
     if (action === 'gallery-tablet') openTab(action)
     else if (action === 'asset-transform') {
@@ -967,6 +995,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
     } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
@@ -1599,6 +1628,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
+    /** Where they are and what they play with, for the maps of the controls. */
+    connectControls(now: NonNullable<typeof playing>) { playing = now; sync() },
+    showControls() { controlsPages.open(); state.page = 'controls'; sync() },
+    /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
+    byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
+      reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
