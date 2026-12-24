@@ -17,6 +17,12 @@ export function poseAt(round: Round, now: number): Pose {
   const a = roundAt(round, now), b = roundAt(round, now + 0.35), c = roundAt(round, now + 0.7), yaw = Math.atan2(b[0] - a[0], b[2] - a[2]), next = Math.atan2(c[0] - b[0], c[2] - b[2]), turn = Math.atan2(Math.sin(next - yaw), Math.cos(next - yaw))
   return { at: a, yaw, pitch: -Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2])), roll: Math.max(-0.7, Math.min(0.7, -turn * 5)) }
 }
+/** The same, but part of the way round a loop, 0 to 1: up, over on its back and down to where it was. */
+export function loopAt(pose: Pose, turn: number, size: number): Pose {
+  if (!turn) return pose
+  const a = turn * TAU, r = 1.9 * size, ahead = Math.sin(a) * r
+  return { at: [pose.at[0] + Math.sin(pose.yaw) * ahead, pose.at[1] + (1 - Math.cos(a)) * r, pose.at[2] + Math.cos(pose.yaw) * ahead], yaw: pose.yaw, pitch: pose.pitch - a, roll: pose.roll * (1 - Math.sin(turn * Math.PI)) }
+}
 export const MANTAS: readonly Round[] = [
   { at: [2, 13.5, 8], wide: [24, 27], rise: 2.2, seconds: 96, phase: 0.1, size: 1.35 },
   { at: [-4, 18, 22], wide: [30, 26], rise: 2.6, seconds: -118, phase: 0.42, size: 1.7 },
@@ -33,6 +39,23 @@ export const SCHOOLS: readonly School[] = [
   { at: [4, 11.6, 25], wide: [19, 14], rise: 2.6, seconds: -62, phase: 0.35, size: 0.34, many: 150, spread: [2.4, 1.8, 7], tone: [1, 0.72, 0.5] },
   { at: [-9, 7.6, -9], wide: [15.5, 13.5], rise: 1.3, seconds: 58, phase: 0.62, size: 0.17, many: 110, spread: [1.1, 0.9, 3.4], tone: [0.86, 0.6, 1] },
 ]
+/** The figures a school can swim (resonance-worlds t-010); the ribbon carries the tune. With no music they swim their rounds in a long line. */
+export const FIGURES = ['ribbon', 'ring', 'ball', 'spiral', 'star', 'eight'] as const
+/** Which figure a note is: always the same one, and another for the notes a fifth away, which follow it most often. */
+export const figureOf = (note: number) => (note * 7 % 12) % FIGURES.length
+/** How large a school's figures are. */
+export const figureSize = (s: School) => s.spread[2] * 0.62
+/** Where each of them performs, seen from the steps: between two pillars in the west, framed by the arch over the open water, and over the shell. */
+export const STAGES: readonly Vec3[] = [[-8.4, 5.7, 17], [0.3, 7.8, 32], [0, 5.9, 3.4]]
+/** Where in its figure a fish is: across, up and toward the hall; the ribbon rises and falls with the tune besides. `u` and `v` are its own, 0 to 1. The shader does the same sum. */
+export function figureAt(figure: number, u: number, v: number, now: number): Vec3 {
+  if (figure === 0) return [(u * 2 - 1) * 1.45, 0, Math.sin(u * 7 + now * 0.5) * 0.14]
+  if (figure === 1) { const a = u * TAU + now * 0.42; return [Math.cos(a), Math.sin(a), 0] }
+  if (figure === 2) { const y = 1 - 2 * v, r = Math.sqrt(Math.max(0, 1 - y * y)), a = u * TAU + now * 0.9; return [r * Math.cos(a) * 0.72, y * 0.72, r * Math.sin(a) * 0.72] }
+  if (figure === 3) { const h = u * 2 - 1, a = h * 5 + Math.floor(v * 2) * Math.PI + now * 0.9; return [Math.cos(a) * 0.45, h, Math.sin(a) * 0.45] }
+  if (figure === 4) { const a = u * TAU + now * 0.3, r = 0.68 + 0.36 * Math.sin(a * 5); return [Math.cos(a) * r, Math.sin(a) * r, 0] }
+  const a = u * TAU + now * 0.45; return [Math.sin(a) * 1.3, Math.sin(a * 2) * 0.55, Math.cos(a) * 0.25]
+}
 /** Jellyfish hang where they are, more or less, and climb with every beat of the bell. The first are as large as rooms. */
 export type Drifter = { at: Vec3; size: number; seconds: number; phase: number; tone: Vec3; note: number }
 const TONES: readonly Vec3[] = [[0.42, 0.78, 1], [0.78, 0.52, 1], [1, 0.56, 0.78], [0.4, 1, 0.86]]

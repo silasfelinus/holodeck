@@ -37,7 +37,7 @@ One entry in `EFFECT_WORLDS`:
 
 ```ts
 { id: 'abyssal', label: 'The Abyssal Symphony', zones: ['abyssal'], own: { music: true, intensity: 0.75 },
-  controls: ['bass', 'particles', 'creatures', 'movement', 'palette'] }
+  controls: ['bass', 'particles', 'creatures', 'movement', 'palette', 'djs'] }
 ```
 
 `controls` lists what does something there now, and only that is shown. Visual intensity, Reacts to sound and
