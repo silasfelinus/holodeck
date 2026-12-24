@@ -27,6 +27,7 @@
               <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
               <button type="button" data-panel="manifestation-panel">Saved layouts</button>
               <button type="button" data-panel="flat-settings">Settings</button>
+              <button type="button" data-controls>Controls</button>
               <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
               <button id="leave-room" type="button" disabled>Leave room</button>
               <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
@@ -70,14 +71,16 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
         <button id="wiz-invite" class="wiz-invite" type="button" hidden></button>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
-          <canvas id="tablet-face" width="768" height="512" role="img" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Comfort"></canvas>
+          <canvas id="tablet-face" width="768" height="512" tabindex="0" role="application" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Settings. Arrow keys move the highlight, Enter presses, T goes back to the picture"></canvas>
+          <div id="tablet-mark" class="tablet-mark" aria-hidden="true" hidden></div>
         </section>
         <details id="places-panel" class="places"><summary>Places</summary>
-          <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D and the arrow keys walk.</p>
+          <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D walk, the arrow keys look, and a gamepad does both. Settings, Controls has a map of it all.</p>
           <input id="places-find" type="search" maxlength="40" placeholder="Find a place" aria-label="Find a place" />
           <div id="places-list"></div>
         </details>
@@ -243,6 +246,7 @@
         </details>
         <details id="flat-settings"><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
+          <button type="button" data-controls>Controls ▸</button>
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
           <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>

@@ -1,0 +1,92 @@
+// The page played with a gamepad and with the keyboard alone (Conductor holodeck/t-159), and the
+// maps of the controls on the tablet. The gamepad is a stand-in that the page's own reader asks.
+import assert from 'node:assert/strict'
+import { until } from './city-town.mjs'
+import { goTo, tablet } from './page-tools.mjs'
+import { PAD_BUTTONS } from '../src/controls.ts'
+
+const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
+const at = async page => ({ x: Number(await world(page, 'cameraX')), z: Number(await world(page, 'cameraZ')) })
+const frames = (page, count = 2) => page.evaluate(count => new Promise(resolve => { const tick = () => count-- > 0 ? requestAnimationFrame(tick) : resolve(); tick() }), count)
+const press = async (page, button) => { for (const down of [true, false]) { await page.evaluate(([i, down]) => { window.__pad.buttons[i] = { pressed: down, touched: down, value: Number(down) } }, [PAD_BUTTONS[button], down]); await frames(page) } }
+const push = (page, ...axes) => page.evaluate(axes => { window.__pad.axes = axes }, axes)
+
+export async function playByGamepad(page) {
+  const canvas = page.locator('#world')
+  await page.evaluate(() => {
+    window.__pad = { index: 0, id: 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) }
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [window.__pad, null, null, null] })
+  })
+  assert.equal(await page.locator('#aim-ring').isVisible(), false)
+  // Ahead, then turned right round and ahead again: that is back.
+  const start = await at(page)
+  await push(page, 0, -1, 0, 0)
+  try { await until(page, 'a walk by the left stick', z => Number(document.querySelector('#world').dataset.cameraZ) > z + 0.6, start.z) } finally { await push(page, 0, 0, 0, 0) }
+  assert.equal(await world(page, 'playedBy'), 'pad xbox')
+  assert.equal(await page.locator('#aim-ring').isVisible(), true, 'a ring says what the buttons press')
+  await frames(page, 6)
+  const there = await at(page)
+  await push(page, 0, 0, 1, 0); await page.waitForTimeout(1250); await push(page, 0, 0, 0, 0)
+  await push(page, 0, -1, 0, 0)
+  try { await until(page, 'the right stick turned them', ({ x, z }) => { const d = document.querySelector('#world').dataset; return Math.hypot(Number(d.cameraX) - x, Number(d.cameraZ) - z) > 0.5 }, there) } finally { await push(page, 0, 0, 0, 0) }
+  const to = await at(page), way = Math.abs(Math.atan2(to.x - there.x, to.z - there.z))
+  assert.ok(way > 0.35, 'it is another way than before: ' + way)
+  // View is the map of the place and the thing in hand; the cross and A work the tablet, and B gives the picture back.
+  await press(page, 'view')
+  assert.equal(await world(page, 'xrTabletPage'), 'controls'); assert.equal(await world(page, 'controlsMap'), 'pad walk')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tablet-face')
+  const focus = () => page.locator('#tablet-face').getAttribute('data-on')
+  assert.equal(await page.locator('#tablet-mark').isVisible(), true); assert.equal(await focus(), 'scheme-motion')
+  // A press that lasts, as it does where frames are slow, goes on by itself: so up or down until it is there.
+  const column = ['scheme-motion', 'scheme-touch', 'scheme-keys', 'scheme-mouse', 'scheme-pad']
+  for (let i = 0; i < 12 && await focus() !== 'scheme-keys'; i++) await press(page, column.indexOf(await focus()) < 2 ? 'down' : 'up')
+  assert.equal(await focus(), 'scheme-keys')
+  await press(page, 'a'); assert.equal(await world(page, 'controlsMap'), 'keys walk')
+  const before = await at(page)
+  await push(page, 0, -1, 0, 0); await frames(page, 4); await push(page, 0, 0, 0, 0)
+  assert.deepEqual(await at(page), before, 'the stick is the tablet\'s now')
+  await press(page, 'rb'); assert.equal(await world(page, 'xrTabletPage'), 'powers')
+  await press(page, 'b')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'world'); assert.equal(await page.locator('#tablet-mark').isVisible(), false)
+  await page.locator('#reset').click()
+  await until(page, 'the start again', z => Math.abs(Number(document.querySelector('#world').dataset.cameraZ) - z) < 0.1, start.z)
+  // The keyboard alone: an arrow looks and walks nobody, T is the tablet, and the arrows then move its highlight.
+  await canvas.focus()
+  const stood = await at(page)
+  await page.keyboard.down('ArrowRight'); await page.waitForTimeout(250); await page.keyboard.up('ArrowRight'); await frames(page)
+  assert.deepEqual(await at(page), stood); assert.equal(await world(page, 'playedBy'), 'keys xbox')
+  await page.keyboard.press('t'); await frames(page); assert.equal(await page.locator('#tablet-mark').isVisible(), true)
+  await page.keyboard.press('/'); await frames(page); assert.equal(await world(page, 'controlsMap'), 'keys walk')
+  await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => document.activeElement.id), 'world')
+  // Its way in from the page's own menu, and a mouse again: no ring, and the mouse's map.
+  await page.mouse.move(300, 300); await page.mouse.move(340, 320); await frames(page)
+  assert.equal(await page.locator('#aim-ring').isVisible(), false)
+  await page.locator('#more-menu > summary').click(); await page.locator('#more-menu [data-controls]').click()
+  assert.equal(await world(page, 'controlsMap'), 'mouse walk')
+  await page.locator('#reset').click()
+  await tablet(page, false)
+  console.log('PASS a gamepad and the keyboard alone: walking, looking, the tablet and its maps of the controls')
+}
+/** In the city: up on the jetpack with A, a fireball with RT at the middle, and the next power along. */
+export async function flyByGamepad(page) {
+  // From the ground, and looking down a little: higher up is a ring of signs, and a press on one of those goes there.
+  await goTo(page, 'city'); await frames(page)
+  const casts = Number(await world(page, 'superfamousCasts'))
+  await push(page, 0, 0, 0, 0.6); await page.waitForTimeout(250); await push(page, 0, 0, 0, 0); await frames(page)
+  await press(page, 'rt')
+  await until(page, 'a fireball by RT', casts => Number(document.querySelector('#world').dataset.superfamousCasts) > casts, casts, 20000)
+  const low = Number((await world(page, 'superfamousAt')).split(',')[1])
+  const hold = (button, down) => page.evaluate(([i, down]) => { window.__pad.buttons[i] = { pressed: down, touched: down, value: Number(down) } }, [PAD_BUTTONS[button], down])
+  await hold('a', true)
+  try { await until(page, 'up by A', low => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > low + 2, low, 30000) } finally { await hold('a', false) }
+  // Fire and the jetpack are where they all start; the keys choose them by number, and again at the end.
+  await page.locator('#world').focus(); await page.keyboard.press('6'); await page.keyboard.press('1')
+  const act = await world(page, 'superfamousAct'), move = await world(page, 'superfamousMove')
+  await press(page, 'right'); assert.notEqual(await world(page, 'superfamousAct'), act, 'the next power')
+  await press(page, 'left'); assert.notEqual(await world(page, 'superfamousMove'), move, 'the next way to move')
+  await page.keyboard.press('6'); await page.keyboard.press('1')
+  assert.equal(await world(page, 'superfamousAct'), act); assert.equal(await world(page, 'superfamousMove'), move)
+  await page.evaluate(() => { window.__pad = null }); await page.mouse.move(300, 300); await page.mouse.move(340, 320)
+  await goTo(page, 'city'); await frames(page)
+  console.log('PASS a gamepad flies, throws and changes powers in the city')
+}

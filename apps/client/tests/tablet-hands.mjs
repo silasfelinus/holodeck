@@ -86,6 +86,9 @@ export async function workTheTabletInXR(page) {
   await hands('finger', x, y, -4)
   assert.equal(await world(page, 'xrTabletPage'), 'places', 'a finger presses as it lifts')
   await hands('finger', x, y, 30); await pageOpen('comfort')
+  // The map of the controls, by the same finger: it opens on what is in the hands.
+  for (const front of [30, 30, -4, 30]) await hands('finger', 384, 181, front)
+  await pageOpen('controls'); assert.equal(await world(page, 'controlsMap'), 'motion walk')
   await hands('stick', 'right', 1, 0); await pageOpen('powers')
   assert.ok(apart(still, await pose()) < 0.02, 'a hand at the tablet moves nobody')
 
