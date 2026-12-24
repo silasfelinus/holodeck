@@ -14,7 +14,8 @@ import type { MediaCommand, MediaEvent } from '../../../packages/scene-protocol/
 import { parsePresenceFrame } from '../../../packages/scene-protocol/presence'
 import { parseDesktopShare } from '../../../packages/scene-protocol/desktop'
 import type { DesktopShareNotice } from '../../../packages/scene-protocol/desktop'
-import type { TableCard } from '../../../packages/wizbattle/wire'
+import type { TableCard as WizCard } from '../../../packages/wizbattle/wire'
+import type { TableCard as HuntCard } from '../../../packages/finders-keepers/wire'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 import type { SkySpec } from '../../../packages/scene-protocol/sky'
@@ -88,15 +89,16 @@ export class RoomConnection {
     ws.send(JSON.stringify({ type: 'desktop-watch' }))
     return true
   }
-  /** The WizBattle matches open in this room (null when the room is gone), once asked for. */
-  onWizOpen: (tables: TableCard[] | null) => void = () => {}
-  private wizTold?: WebSocket
-  watchWizBattle() {
+  /** What is open in this room to play together (null when the room is gone), once asked for. */
+  onWizOpen: (tables: WizCard[] | null) => void = () => {}
+  onHuntOpen: (tables: HuntCard[] | null) => void = () => {}
+  private gamesTold?: WebSocket
+  watchGames() {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
-    if (this.wizTold === ws) return true
-    this.wizTold = ws
-    ws.send(JSON.stringify({ type: 'wiz-watch' }))
+    if (this.gamesTold === ws) return true
+    this.gamesTold = ws
+    for (const type of ['wiz-watch', 'hunt-watch']) ws.send(JSON.stringify({ type }))
     return true
   }
   constructor(private readonly update: (snapshot: Snapshot | null) => void,
@@ -111,7 +113,7 @@ export class RoomConnection {
     private readonly voiceError: (code: string) => void = () => {},
     private readonly walkState: (active: boolean) => void = () => {}) {}
 
-  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections' | 'mesh-catalog' | 'guestbook', body: object, signal?: AbortSignal): Promise<unknown> {
+  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections' | 'mesh-catalog' | 'guestbook' | 'toy-scores', body: object, signal?: AbortSignal): Promise<unknown> {
     const credentials = this.credentials
     const socket = this.socket
     const generation = this.generation
@@ -125,10 +127,12 @@ export class RoomConnection {
     if (!response.ok) throw new Error('Room read refused')
     const data = await response.json()
     if (signal?.aborted || generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
-      this.revision !== revision || (path !== 'guestbook' && data?.roomRevision !== revision)) throw new Error('Room changed')
+      this.revision !== revision || (path !== 'guestbook' && path !== 'toy-scores' && data?.roomRevision !== revision)) throw new Error('Room changed')
     return data
   }
 
+  /** The room's own boards for the items of the Assets tab. */
+  async toyScores(body: object): Promise<unknown> { return this.roomReadRequest('toy-scores', body) }
   async guestbook(body: object): Promise<unknown> {
     return this.roomReadRequest('guestbook', body)
   }
@@ -682,9 +686,9 @@ export class RoomConnection {
             this.onDesktopShare(notice)
             return
           }
-          if (data.type === 'wiz-open') {
-            if (!this.revision || data.roomId !== credentials.room || !Array.isArray(data.tables)) throw new Error('Cross-room match notice')
-            this.onWizOpen(data.tables)
+          if (data.type === 'wiz-open' || data.type === 'hunt-open') {
+            if (!this.revision || data.roomId !== credentials.room || !Array.isArray(data.tables)) throw new Error('Cross-room game notice')
+            if (data.type === 'wiz-open') this.onWizOpen(data.tables); else this.onHuntOpen(data.tables)
             return
           }
           if (data.type === 'presence') {

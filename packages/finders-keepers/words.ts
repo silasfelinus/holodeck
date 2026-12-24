@@ -9,7 +9,7 @@ import type { Dice, Seed } from './seed.ts'
 
 export const DEPARTMENT = {
   name: 'Department of Misplaced Things', motto: 'Restoring order to the multiverse since approximately Thursday.',
-  bureau: 'Assignment Bureau', manifest: 'Recovery Manifest', window: 'Dimensional Stability Window', class: 'Anomaly Classification', report: 'Incident Report', headquarters: 'Department Headquarters', space: 'Authorised Pacing Area',
+  bureau: 'Assignment Bureau', manifest: 'Recovery Manifest', window: 'Dimensional Stability Window', class: 'Anomaly Classification', report: 'Incident Report', headquarters: 'Department Headquarters', space: 'Authorised Pacing Area', records: 'Employee Performance Records', crew: 'Buddy System',
 } as const
 export const CHOMP = {
   name: 'CHOMP', full: 'Completely Harmless Object Migration Portal',
@@ -24,6 +24,10 @@ export const CHOMP = {
   struck: ['I am FULL of things that are not what I ordered. We are done.'],
   done: ['Oh. Oh dear. That was all of them. I do not feel', 'All of it. Every last one. I may have to sit down. I cannot sit down.'],
   found: ['Do not shake it. It knows.', 'Ooh. What have you got?', 'Is that for me?', 'Read the label. There is always a label.'],
+  /** For two: what one hands in from the other's list, and what is taken out of a hand. */
+  lent: ['That was on the other list. I will allow it.', 'Wrong list, right stomach.', 'Your colleague was looking for that. Do not tell them. Tell them.'],
+  joined: ['Two of you! I will need a bigger jaw.', 'Oh good, a witness.', 'A colleague! Please queue. Do not queue.'],
+  left: ['They have gone. I did not eat them. Please write that down.', 'And then there was one. And me. I count as several.'],
   returned: ['A small gust of policy brought that back.', 'Out of bounds. In triplicate.'],
 } as const
 

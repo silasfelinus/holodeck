@@ -28,14 +28,15 @@ import type { Fight } from '../../../packages/superfamous/fight.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { paperMaterial } from './cityShaders'
 
-export const ACTS: Record<Act, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
-  magic: { name: 'MAGIC', color: '#ff7a2b', how: 'Throw fire, lift stone, breathe ice, or draw a shape.', keys: 'Click. Z fire, X stone, V ice.', brief: ['Throw it, lift it, breathe it, draw it.', 'Click. Z, X and V change spell.'] },
-  grip: { name: 'TELEKINESIS', color: '#b8ff6a', how: 'Hold the trigger on a taxi, a drone or a foe, then fling it.', keys: 'Hold the button on a taxi or a drone, then let go.', brief: ['Hold it on a taxi, then fling.', 'Hold it on a taxi, let go.'] },
-  slow: { name: 'SLOW TIME', color: '#7ab8ff', how: 'Hold a trigger. You stay quick.', keys: 'Hold the button.', brief: ['Hold it. You stay quick.', 'Hold it. You stay quick.'] },
-  shout: { name: 'SUPER SHOUT', color: '#ff4f9a', how: 'Hold the trigger and yell.', keys: 'Hold the button and yell.', brief: ['Hold it and yell.', 'Hold it and yell.'] },
-  size: { name: 'CHANGE SIZE', color: '#ffd23f', how: 'Hold both triggers and pull your hands apart, or push them together.', keys: 'Hold the button to grow, with Shift to shrink.', brief: ['Hold both, pull your hands apart or together.', 'Hold it to grow, with Shift to shrink.'] },
-  claws: { name: 'BEAST MODE', color: '#b06cff', how: 'Hold the trigger and slash. Your grip blinks.', keys: 'Click to slash. Hold F to blink.', brief: ['Hold it and slash. The grip blinks.', 'Click to slash, F blinks.'] },
-  cats: { name: 'CALL THE CATS', color: '#ff9fd0', how: 'Hold the trigger, then throw the yarn.', keys: 'Click to throw the yarn.', brief: ['Hold it, then throw the yarn.', 'Click to throw the yarn.'] },
+/** `word` is what the meter on the wrist calls a big power, in the space it has. */
+export const ACTS: Record<Act, { name: string; word: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
+  magic: { name: 'MAGIC', word: 'MAGIC', color: '#ff7a2b', how: 'Throw fire, lift stone, breathe ice, or draw a shape.', keys: 'Click. Z fire, X stone, V ice.', brief: ['Throw it, lift it, breathe it, draw it.', 'Click. Z, X and V change spell.'] },
+  grip: { name: 'TELEKINESIS', word: 'GRAB', color: '#b8ff6a', how: 'Hold the trigger on a taxi, a drone or a foe, then fling it.', keys: 'Hold the button on a taxi or a drone, then let go.', brief: ['Hold it on a taxi, then fling.', 'Hold it on a taxi, let go.'] },
+  slow: { name: 'SLOW TIME', word: 'SLOW', color: '#7ab8ff', how: 'Hold a trigger. You stay quick.', keys: 'Hold the button.', brief: ['Hold it. You stay quick.', 'Hold it. You stay quick.'] },
+  shout: { name: 'SUPER SHOUT', word: 'SHOUT', color: '#ff4f9a', how: 'Hold the trigger and yell.', keys: 'Hold the button and yell.', brief: ['Hold it and yell.', 'Hold it and yell.'] },
+  size: { name: 'CHANGE SIZE', word: 'GROW', color: '#ffd23f', how: 'Hold both triggers: hands apart for more, together for tiny.', keys: 'Hold the button to grow more, with Shift to shrink.', brief: ['Up you go. Hold both, hands apart or together.', 'Up you go. Hold it for more, Shift for less.'] },
+  claws: { name: 'BEAST MODE', word: 'BEAST', color: '#b06cff', how: 'Hold the trigger and slash. Your grip blinks.', keys: 'Click to slash. Hold F to blink.', brief: ['Hold it and slash. The grip blinks.', 'Click to slash, F blinks.'] },
+  cats: { name: 'CALL THE CATS', word: 'CATS', color: '#ff9fd0', how: 'Hold the trigger, then throw the yarn.', keys: 'Click to throw the yarn.', brief: ['Hold it, then throw the yarn.', 'Click to throw the yarn.'] },
 }
 export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd', 'pads', 'graves', 'lab', 'zoo'] as const
 export type BoutName = typeof BOUTS[number]
@@ -115,9 +116,7 @@ export class CityActs {
   private readonly points: Record<Side, Vec3> = { left: [0, 0, 1], right: [0, 0, 1], page: [0, 0, 1] }
   private swipes = 0
   private readonly rested: Record<Side, number> = { left: -9, right: -9, page: -9 }
-  private strode = 0
   private tall = 1.65
-  private last: Vec3 | null = null
   private purred = -9
   private loud: { since: number; power: number } | null = null
   private meshes?: { cast: Record<'duel' | 'returns' | 'pluck', AbstractMesh[]>; runes: Record<Spell, AbstractMesh[]>; parcels: AbstractMesh[]; shots: AbstractMesh[]; gnats: AbstractMesh[]; lily: AbstractMesh[]; claws: AbstractMesh[]; aims: AbstractMesh[]; cats: AbstractMesh[][]; yarn: AbstractMesh[]; rats: AbstractMesh[]; cheese: AbstractMesh; sign: Mesh; texture: DynamicTexture; bolt: AbstractMesh[] }
@@ -196,8 +195,8 @@ export class CityActs {
     else { this.grip.things.push({ kind: what.kind, index: what.index, at: [...what.at], way: [way[0] * 20, 7, way[2] * 20], held: false, gone: null, spin: 0 }); host.audio.thump(1.6, 3) }
     for (let i = 0; i < 16; i++) host.spark(what.at, [(Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8], [1, 0.8, 0.35], 0.24, 0.8, 1)
   }
-  /** Fists the size of vans and feet to match. */
-  private loom(eyes: Vec3, tall: number, dt: number) {
+  /** Fists the size of vans. */
+  private loom() {
     const { host, now, size } = this
     for (const side of ['left', 'right', 'page'] as const) {
       const at = this.palms[side]
@@ -207,15 +206,13 @@ export class CityActs {
       if (!host.solids.free(at, 0.16 * size)) { const broken = this.windows().smash(at, 0.75 * size, now); host.crash(at, [0, 0, 0]); hit = true; if (broken > 5) host.say(`${broken} windows. Sorry.`, 1.4) }
       if (hit) { this.rested[side] = now; host.audio.thump(1.8, 2); if (side !== 'page') host.haptic(side, 1) }
     }
-    const before = this.last ?? eyes, gone = Math.hypot(eyes[0] - before[0], eyes[2] - before[2])
-    this.strode += gone / size
-    if (this.strode < 0.8) return
-    this.strode = 0
-    host.audio.thump(1.2, 4); host.haptic('left', 0.3); host.haptic('right', 0.3)
-    const feet: Vec3 = [eyes[0], eyes[1] - tall, eyes[2]]
-    for (let i = 0; i < 16; i++) { const a = i * 0.39; host.spark([feet[0] + Math.sin(a) * 0.3 * size, feet[1] + 0.2, feet[2] + Math.cos(a) * 0.3 * size], [Math.sin(a) * size, size * 0.3, Math.cos(a) * size], [0.8, 0.65, 0.5], 0.08 * size, 0.6, 2) }
-    for (const near of this.near()) if (near.kind !== 'drone' && Math.hypot(near.at[0] - feet[0], near.at[2] - feet[2]) < 0.4 * size + (near.kind === 'taxi' ? 1.4 : 0.5)) this.wreck(near, [(near.at[0] - feet[0]) / size, 0, (near.at[2] - feet[2]) / size])
-    void dt
+  }
+  /** One of a giant's feet comes down here. */
+  stomp(feet: Vec3) {
+    const { host, size } = this
+    host.audio.stomp(size); host.haptic('left', 0.35); host.haptic('right', 0.35)
+    for (let i = 0; i < 18; i++) { const a = i * 0.349; host.spark([feet[0] + Math.sin(a) * 0.14 * size, feet[1] + 0.12, feet[2] + Math.cos(a) * 0.2 * size], [Math.sin(a) * size * 1.3, size * 0.2, Math.cos(a) * size * 1.3], [0.55, 0.45, 0.38], 0.05 * size, 0.7, 2) }
+    for (const near of this.near()) if (near.kind !== 'drone' && Math.hypot(near.at[0] - feet[0], near.at[2] - feet[2]) < 0.3 * size + (near.kind === 'taxi' ? 1.4 : 0.5)) this.wreck(near, [(near.at[0] - feet[0]) / size, 0, (near.at[2] - feet[2]) / size])
   }
   private throwYarn(side: Side, held: boolean, was: boolean, at: Vec3, way: Vec3, now: number) {
     if (held) this.host.spark([at[0] + way[0] * 0.14, at[1] + way[1] * 0.14, at[2] + way[2] * 0.14], [0, 0, 0], [0.8, 0.3, 0.55], 0.06, 0.05)
@@ -366,8 +363,7 @@ export class CityActs {
   update(now: number, seconds: number, real: number, eyes: Vec3, look: Vec3, ray: { from: Vec3; way: Vec3 } | null, tall: number) {
     this.now = now; this.tall = tall
     if (!this.meshes) { this.prepare(); return }
-    if (this.size > 1.8) this.loom(eyes, tall, seconds)
-    this.last = [...eyes]
+    if (this.size > 1.8) this.loom()
     this.runCats(seconds, eyes)
     const { host, bout } = this
     for (const event of this.grip.step(now, seconds, host.solids, this.near())) {

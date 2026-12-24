@@ -27,7 +27,9 @@ export const MOST_FIGHTERS = 8
 export const LIMITS = { shots: 200, each: 34, puddles: 16, turrets: 12, holes: 6, cubes: 12, traps: 16 } as const
 
 export const BODY = { radius: 0.42, height: 1.75, eyes: 1.6 } as const
-export const PACE = { run: 8.6, ground: 80, air: 28, jump: 7.4, second: 6.8, gravity: 20, spring: 13.6, dash: 25, dashFor: 0.16, dashEvery: 2.2 } as const
+export const PACE = { run: 8.6, ground: 80, air: 28, jump: 7.4, second: 6.8, gravity: 20, spring: 13.6, dash: 25, dashFor: 0.16, dashEvery: 2.2,
+  /** Metres of real steps in a headset that count at once, and how many more a second: a lunge does, and legs that nobody has do not. */
+  lunge: 0.9, walk: 3 } as const
 /** Seconds between one left standing and the next round at the earliest, of standing ready before it, and of grace after that. */
 export const ROUND = { rest: 2.4, ready: 1.6, safe: 0.6 } as const
 /** Nobody waits a round out: after this many seconds the drains back up, and it hurts more every second. */
@@ -92,6 +94,8 @@ export type Fighter = {
   /** Rounds won; then everybody they ever splattered, how many of those this round, and their best round. */
   score: number; splats: number; falls: number; streak: number; best: number
   held: { jump: boolean; dash: boolean }
+  /** Real steps that have not been walked off yet, in metres. */
+  walked: number
 }
 export type ShotKind = WeaponId | 'spore' | 'bud' | 'bit' | 'meteor'
 export type Shot = {
@@ -242,7 +246,7 @@ export class Match {
       id, name: String(name).slice(0, 24), kind, skill, coat: coat ?? state.fighters.length, here: true, taken: [], offer: [], weapon: 'gel',
       at: [0, 0, 0], velocity: [0, 0, 0], yaw: 0, pitch: 0, aim: [0, 0, 1], grounded: true, jumps: 0, alive: false, health: 0, plates: 0,
       hurtAt: -9999, hurtBy: -1, nemesis: -1, shotAt: 0, shots: 0, heldFor: 0, dashAt: 0, dashUntil: 0, dashWay: [0, 1], size: 1, swollen: 0, molts: 0, shrunkUntil: 0, cold: 0, frozenUntil: -9999, popAt: 0, weatherAt: 0, holeAt: 0, flopAt: 0, troddenAt: 0, mineAt: 0, turretAt: 0, cubeAt: 0, trapAt: 0, plantAt: 0, budAt: [0, 0, 0], guardAt: 0,
-      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false },
+      burnUntil: 0, burnBy: -1, burnRate: 0, chillUntil: 0, safeUntil: 0, fellAt: 0, score: 0, splats: 0, falls: 0, streak: 0, best: 0, held: { jump: false, dash: false }, walked: 0,
     }
     if (level) {
       const grown = state.fighters.filter(f => f.here).map(f => f.taken.length).sort((a, b) => a - b), many = grown[Math.floor((grown.length - 1) / 2)] ?? 0
@@ -469,7 +473,7 @@ export class Match {
     f.swollen = 0; f.molts = 0; f.shrunkUntil = 0; f.cold = 0; f.frozenUntil = -9999; f.size = build.scale; f.popAt = f.weatherAt = f.holeAt = f.flopAt = f.troddenAt = 0
     f.alive = true; f.health = build.health; f.plates = build.plates
     f.burnUntil = f.chillUntil = 0; f.dashAt = f.dashUntil = f.shotAt = f.mineAt = f.turretAt = f.cubeAt = f.trapAt = f.plantAt = f.guardAt = state.tick
-    f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0
+    f.hurtBy = -1; f.hurtAt = -9999; f.heldFor = 0; f.walked = 0
     f.safeUntil = Math.max(state.tick, state.startsAt) + secs(ROUND.safe)
     this.events.push({ type: 'back', who: f.id, at: [...best] })
   }
@@ -501,7 +505,10 @@ export class Match {
       if (!f.grounded && f.jumps === 0) f.jumps = 1
       if (f.grounded || f.jumps < build.jumps) { v[1] = (f.grounded ? PACE.jump : PACE.second) * (1 + 0.09 * (build.jumps - 1)); f.jumps++; f.grounded = false }
     }
-    for (const [dx, dz] of [[v[0] * DT, v[2] * DT], input.nudge] as const) {
+    // However somebody plays, nobody gets about faster than legs do: real steps are on top of the stick, and there is an end to them.
+    const far = Math.hypot(...input.nudge), part = far ? Math.min(1, Math.max(0, PACE.lunge - f.walked) / far) : 0
+    f.walked = Math.max(0, f.walked + far * part - PACE.walk * DT)
+    for (const [dx, dz] of [[v[0] * DT, v[2] * DT], [input.nudge[0] * part, input.nudge[1] * part]] as const) {
       if (dx && !arena.blocked(f.at[0] + dx, f.at[2], BODY.radius, f.at[1])) f.at[0] += dx; else if (dx) v[0] = 0
       if (dz && !arena.blocked(f.at[0], f.at[2] + dz, BODY.radius, f.at[1])) f.at[2] += dz; else if (dz) v[2] = 0
     }
