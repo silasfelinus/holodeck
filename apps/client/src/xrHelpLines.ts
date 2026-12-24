@@ -6,9 +6,12 @@ export type HelpStatus = {
   walk?: 'left' | 'right' | 'off'
   /** The controllers are down and the headset follows the hands. */
   bare?: boolean
+  /** A game is on, and both sticks are the tablet. */
+  game?: boolean
   controllers: { left: boolean; right: boolean }; teleport: { left: boolean; right: boolean }
 }
 type Line = { text: string; tone: 'title' | 'body' | 'warn' | 'dim' }
+export const TABLET_HINT = 'Tablet: click both sticks together'
 export function helpLines(status: HelpStatus): Line[] {
   const mark = (ok: boolean) => ok ? 'yes' : 'no'
   const walk = status.walk === 'left' || status.walk === 'right' ? status.walk : null
@@ -32,7 +35,9 @@ export function helpLines(status: HelpStatus): Line[] {
   ]
   const lines: Line[] = [
     { text: 'HOLODECK CONTROLS', tone: 'title' },
-    { text: 'B or Y: open or close the tablet in that hand · hold it: talk', tone: 'body' },
+    ...(status.game
+      ? [{ text: 'In a game, both sticks clicked together: open or close the tablet', tone: 'body' as const }, { text: 'B or Y held: talk · a tap opens nothing until the game is over', tone: 'body' as const }]
+      : [{ text: 'B or Y: open or close the tablet in that hand · hold it: talk', tone: 'body' as const }, { text: 'In a game: click both sticks together for the tablet', tone: 'body' as const }]),
     { text: 'Grip: take the tablet across, turn a comic by its edge or carry it', tone: 'body' },
     { text: 'Trigger: press buttons (Library, Media, Looks > Station)', tone: 'body' },
     { text: (walk ? (walk === 'left' ? 'Left' : 'Right') + ' stick: walk · ' : '') + stick + ' forward: aim, let go to teleport', tone: 'body' },
