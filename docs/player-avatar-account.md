@@ -58,9 +58,11 @@ tabs (flat dialog) and a "Who" button (VR tablet), each sister with her own
 presets. Everyone sees both sisters in the hall, signed in or not; that list
 decides only who can be dressed and who the talk card offers, so Sabrina is an
 assistant only where mature content is allowed. They stand there as their own
-models ([sisters-set](../tools/sisters-set/README.md)), which keep their own
-outfits: saved looks show in the dressing mirror, and on the procedural figure
-that stands in when a model cannot be had. Synthetic tests cover receipts, visibility, owner-only saves,
+models ([sisters-set](../tools/sisters-set/README.md)). A saved look dyes their
+hair and outfit (`sisterDye.ts`): for Serendipity `gloves` is the trim, for
+Sabrina her boots, and her gold trim stays. Skin, starter costume pieces and
+head features do not change the models, only the procedural figure that stands
+in when a model cannot be had. Synthetic tests cover receipts, visibility, owner-only saves,
 sign-out and tablet hit regions; real headset rendering is unverified.
 
 ## Your body on the costume rig, and the reflecting dressing mirror

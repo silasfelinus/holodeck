@@ -10,7 +10,7 @@ import type { Snapshot } from '../../../packages/scene-protocol/index'
 import { SkyDome } from './skyDome'
 import {
   HUB_SKY, SILENT_DRIVE, SKY_LABELS, SKY_TIERS, SkyFade, SkyQuality, bestTier, loadSkySettings, resolveSky, roomSkyFrom,
-  saveSkySettings, skyFrame, startTier,
+  glideSkyHue, saveSkySettings, skyFrame, startTier,
 } from './skyModel'
 import type { ResolvedSky, SkyDrive, SkySettings } from './skyModel'
 
@@ -29,6 +29,7 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
   let resolved = resolveSky(room, settings, motion?.matches ?? false)
   let drive: SkyDrive = SILENT_DRIVE
   let glow = 1
+  let hue: number | null = null
   let headset = false
   let covered = false
   const dome = new SkyDome(scene)
@@ -100,8 +101,9 @@ export function createRoomSky(scene: Scene, canvas: HTMLCanvasElement) {
       const ease = 1 - Math.exp(-Math.min(Math.max(deltaMs, 0), 250) / 600)
       for (let i = 0; i < 3; i++) tint[i] = tint[i]! + (fade.to.tint[i]! - tint[i]!) * ease
       const clock = Date.now() / 1000
-      dome.draw({ preset: fade.from.preset, frame: skyFrame(fade.from, clock, drive) },
-        { preset: fade.to.preset, frame: skyFrame(fade.to, clock, drive) }, fade.fading ? fade.blend : 0, tint, glow)
+      const from = skyFrame(fade.from, clock, drive), to = skyFrame(fade.to, clock, drive), blend = fade.fading ? fade.blend : 0
+      hue = glideSkyHue(hue, from.hue, to.hue, blend, deltaMs)
+      dome.draw({ preset: fade.from.preset, frame: from }, { preset: fade.to.preset, frame: to }, blend, tint, hue, glow)
       if (dome.ready && canvas.dataset.skyReady !== 'true') canvas.dataset.skyReady = 'true'
       else if (!dome.ready && canvas.dataset.skyReady === 'true') canvas.dataset.skyReady = 'false'
     },

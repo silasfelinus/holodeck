@@ -60,7 +60,7 @@ export class Mirror {
   constructor({ me, arena, target, patience }: Started) {
     this.me = me
     const state: MatchState = { version: WIZ_VERSION, seed: 0, arena, target, phase: 'count', tick: 0, startsAt: 1e9, winner: null, round: 1, restUntil: 0, patience, trail: null, dice: { state: 1 }, nextId: 1,
-      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], jars: [], brains: {} }
+      fighters: [], shots: [], mines: [], turrets: [], puddles: [], holes: [], cubes: [], traps: [], jars: [], brains: {} }
     this.match = new Match(state)
     state.jars = this.match.arena.jars.map(() => 0)
   }
@@ -165,7 +165,7 @@ export class Mirror {
     // One that left between the two: back along its way to where it was by now.
     if (b) for (const [id, row] of b.sight.shots) { const s = row as unknown as Shot; if (!a.sight.shots.has(id) && s.born <= at && !s.bounced) shots.push(ahead(s, (at - b.t) / HZ)) }
     state.shots = shots
-    for (const list of ['mines', 'turrets', 'puddles', 'holes'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
+    for (const list of ['mines', 'turrets', 'puddles', 'holes', 'cubes', 'traps'] as const) (state[list] as unknown[]) = [...a.sight[list].values()]
   }
   /** The visitor's own steps. */
   private act(seconds: number, ask: () => Input, events: WizEvent[]) {

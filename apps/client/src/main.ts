@@ -90,7 +90,7 @@ import type { XrFit } from './xrFit'
 import { createLocalLooks } from './localLooks'
 import { createRoomSky } from './roomSky'
 import { createSkyPanel } from './skyPanel'
-import { createSkyPulse } from './skyPulse'
+import { createRoomResonance } from './roomResonance'
 import type { PresenceFrame, PlayerPose } from '../../../packages/scene-protocol/presence'
 import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance'
 import { boundedCharacterStep } from './characterStepTarget'
@@ -1113,13 +1113,13 @@ export async function start(onFirstFrame: () => void) {
       if (posterWall.reach === 'away') posterWall.putAway()
       else if (eyes) posterWall.call(eyes.globalPosition, eyes.getDirection(Vector3.Forward()), eyes.globalPosition.y - eyeHeight())
     } })
-  // Music pulse (t-105): follows the music player and the shared media element, on this client only.
-  const skyPulse = createSkyPulse({ scene, canvas, sky: roomSky, ambient,
+  // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
+  const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient,
     music: document.querySelector<HTMLMediaElement>('#music-audio'),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
-  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => skyPulse.status())
+  const skyPanel = createSkyPanel(roomSky, spec => connection.requestSky(spec), () => resonance.status())
   toolkit.connectSky(skyPanel)
   // Virtual PC desktop (t-096): private to the signed-in admin unless they show it to the room.
   const desktop = new DesktopClient()
@@ -1932,7 +1932,7 @@ export async function start(onFirstFrame: () => void) {
     powerButtons.update()
     if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
     updateToys(here, engine.getDeltaTime() / 1000)
-    skyPulse.update(engine.getDeltaTime())
+    resonance.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
     galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined)
@@ -2004,7 +2004,7 @@ export async function start(onFirstFrame: () => void) {
     posterWall.dispose()
     jukebox.dispose()
     toys.dispose()
-    skyPulse.dispose()
+    resonance.dispose()
     roomSky.dispose()
     engine.dispose()
   }, { once: true })
