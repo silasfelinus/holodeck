@@ -22,8 +22,31 @@ export type Shape = {
   sides?: number
   /** Without a pen line round it, for small marks that lie on something else. */
   bare?: boolean
+  /** On a shape in the copy's own colour: which of its two pictures lies on it (`HuntItem.skin`). */
+  skin?: SkinPart
 }
+export type SkinPart = 'coat' | 'face'
 export type SoundTag = 'rustle' | 'clink' | 'thud' | 'squeak' | 'squawk' | 'bell' | 'alarm' | 'whinny' | 'quack' | 'boing' | 'squelch' | 'snuffle' | 'crackle'
+
+/**
+ * Something copies of one kind differ in besides their colour: what is painted on
+ * them, what they have on, how they look at you. `says`: where it goes in the name,
+ * 'before' the noun ('spotted duck') or 'after' it ('duck in a crown').
+ */
+export type Trait = { id: string; says: 'before' | 'after'; options: readonly TraitOption[] }
+export type TraitOption = {
+  id: string
+  /** In a name; the first option of a trait is the plain one, which nobody mentions. */
+  name: string
+  /** Something it has on, drawn along with it. */
+  model?: readonly Shape[]
+  /** Its cell of the location's sheet of pictures. */
+  cell?: number
+  /** How often it comes up beside the others, which count 1. */
+  share?: number
+  /** The option it is most easily taken for. */
+  like?: string
+}
 
 /** One kind of thing that can lie about in a location. */
 export type HuntItem = {
@@ -47,6 +70,19 @@ export type HuntItem = {
   refusal?: string
   /** Lies over other things to hide them. It is cleared away, and feeding it to CHOMP is no mistake. */
   cover?: boolean
+  /** Fills the heaps by the hundred, over and under what is asked for. Unlike cover, each is a mistake to feed. */
+  pile?: boolean
+  /** Thrown out over the edge it is gone for good, and out of the way. Unless it was asked for: then it comes back. */
+  floats?: boolean
+  /** Not a thing, strictly speaking: it looks about, and says so. */
+  alive?: boolean
+  traits?: readonly Trait[]
+  /** Where on the model its two pictures are laid: the middle and the size of what each goes round. */
+  skin?: Readonly<Record<SkinPart, { at: Vec3; size: Vec3 }>>
+  /** The same with fewer corners and no pen line, for copies that lie under others. */
+  coarse?: readonly Shape[]
+  /** Printed on it instead of `label`, a different one on each. */
+  labels?: readonly string[]
 }
 
 /**
@@ -60,7 +96,7 @@ export type SpawnZone = {
   still: readonly [number, number] | null
 } & (
   /** A slope of loose stuff in layers, from the floor to as high as arms go. */
-  | { kind: 'heap'; layers: number; cell: number }
+  | { kind: 'heap'; layers: number; cell: number; /** Metres between two layers, and how deep in the slope the lowest lies. */ step?: number; under?: number; /** How far out of the slope whatever is thrown on it stays, for what lies there already. */ cushion?: number }
   /** A flat top at a share of the player's eye height: a shelf, a table, a bale. */
   | { kind: 'top'; height: number; deep: number }
   | { kind: 'floor' }
@@ -81,7 +117,19 @@ export const PROFILES: Readonly<Record<Classification, Profile>> = {
 }
 
 /** Which things of a location answer the assignment: every word given has to fit. */
-export type Want = { item?: string; tag?: string; tint?: string }
+export type Want = { item?: string; tag?: string; tint?: string; traits?: Readonly<Record<string, string>> }
+/** 'tint' or the ID of a trait. */
+export type Attribute = string
+/** Several sorts of one kind at once, drawn from the seed: 'two in top hats, three blue spotted ones'. */
+export type Asks = {
+  lines: readonly [number, number]
+  /** What a line can name, one of these for each. */
+  by: readonly (readonly Attribute[])[]
+  /** Holds for every line. */
+  all?: Want
+  /** The first line, whatever the seed. */
+  first?: Want
+}
 /**
  * What the player does. `feed`: finds objects and gives them to CHOMP. `join`: draws a
  * line between two marks, as between two stars, with nothing to pick up. Both are
@@ -111,6 +159,19 @@ export type Challenge = {
   strayCount: readonly [number, number]
   /** Teaches each step as it goes. */
   lessons?: boolean
+  /** For a kind with traits: more than one sort to find, different every time. `want` then only says which kind. */
+  asks?: Asks
+  /** The share of the pile that differs from something asked for in one thing only. */
+  near?: number
+  /** Degrees either way that a front may be turned from the player. */
+  facing?: number
+  /** What the pile is limited to, by attribute. */
+  only?: Readonly<Record<Attribute, readonly string[]>>
+  /** One thing that does not belong here: its class is about how much else there is, not how many to find. */
+  odd?: boolean
+  /** Its own memo, before the location's. */
+  briefing?: readonly string[]
+  order?: string
 }
 
 export type HuntRoom = {
@@ -132,6 +193,14 @@ export type RoomWords = {
   cover: readonly string[]
   hungry: readonly string[]
   notices: readonly string[]
+  /** What the board calls things that were only in the way, and how it sums up a great many of them. */
+  cleared: string; heaps: string
+  /** For several sorts of thing at once; 'objects' without it. */
+  many?: string
+  /** In place of CHOMP's own. */
+  streak?: readonly string[]; expired?: string
+  /** What CHOMP says to something that was nearly right, by the attribute that was wrong. */
+  nearly?: Readonly<Record<Attribute, readonly string[]>>
 }
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum'
@@ -159,23 +228,38 @@ export function checkRoom(room: HuntRoom): string[] {
   for (const item of room.items) {
     if (!(item.long > 0 && item.round > 0)) say(item.id + ' has no size')
     if (Array.isArray(item.model) && item.model.some(s => s.color === 'tint') && !item.tints?.length) say(item.id + ' has no colours to be')
+    if (Array.isArray(item.model) && item.model.some(s => s.skin && (s.color !== 'tint' || !item.skin))) say(item.id + ' has a picture with nowhere to go')
   }
   for (const zone of room.zones) for (const span of [zone.bearing, zone.still]) if (span && !(span[0] < span[1] && span[0] >= -180 && span[1] <= 360)) say(zone.id + ' has no width')
   if (!room.zones.some(z => z.still)) say('has nothing for somebody who stays put')
   for (const c of room.challenges) {
     const profile = PROFILES[c.classification], strays = (c.strays ?? []).filter(id => !items.has(id))
     if (strays.length) say(`${c.id} wants strays that are not there: ${strays}`)
-    if (!inside(c.targets, profile.targets)) say(c.id + ' has too many or too few to find for ' + c.classification)
+    if (!c.odd && !inside(c.targets, profile.targets)) say(c.id + ' has too many or too few to find for ' + c.classification)
     if (!inside(c.distractors, profile.distractors)) say(c.id + ' has too much or too little about for ' + c.classification)
     if (c.strayCount[1] > c.distractors[0]) say(c.id + ' has more strays than distractors')
     if (profile.window === null ? c.window !== null : c.window === null || c.window < profile.window[0] || c.window > profile.window[1]) say(c.id + ' has the wrong time for ' + c.classification)
+    const kind = items.get(c.want.item ?? '')
+    if (c.asks) for (const id of new Set([...c.asks.by.flat(), ...Object.keys(c.asks.all?.traits ?? {}), ...Object.keys(c.asks.first?.traits ?? {})])) if (id !== 'tint' && !kind?.traits?.some(t => t.id === id)) say(`${c.id} asks by ${id}, which nothing has`)
+    for (const [id, values] of Object.entries(c.only ?? {})) { const known = id === 'tint' ? kind?.tints?.map(t => t.name) : kind?.traits?.find(t => t.id === id)?.options.map(o => o.id); if (values.some(v => !known?.includes(v))) say(`${c.id} is limited to a ${id} that is not there`) }
     if (c.act === 'feed' && !room.items.some(item => wanted(item, c.want))) say(c.id + ' asks for something nobody has')
     if (c.act === 'feed' && room.items.some(item => item.cover && wanted(item, c.want))) say(c.id + ' asks for its own cover')
   }
   return wrong
 }
-/** Whether a kind of thing, in this colour, is what is asked for. */
-export function wanted(item: HuntItem, want: Want, tint?: string): boolean {
-  return (!want.item || want.item === item.id) && (!want.tag || item.tags.includes(want.tag)) && (!want.tint || (tint ? tint === want.tint : !!item.tints?.some(t => t.name === want.tint)))
-    && !!(want.item || want.tag || want.tint)
+/** Whether a kind of thing is what is asked for; with a colour and traits, whether that copy of it is. */
+export function wanted(item: HuntItem, want: Want, tint?: string, traits?: readonly number[]): boolean {
+  if (!(want.item || want.tag || want.tint || want.traits)) return false
+  if ((want.item && want.item !== item.id) || (want.tag && !item.tags.includes(want.tag))) return false
+  if (want.tint && !(tint ? tint === want.tint : item.tints?.some(t => t.name === want.tint))) return false
+  return Object.entries(want.traits ?? {}).every(([id, value]) => {
+    const at = item.traits?.findIndex(t => t.id === id) ?? -1, options = item.traits?.[at]?.options
+    return !!options && (traits ? options[traits[at]!]?.id === value : options.some(o => o.id === value))
+  })
+}
+const plural = (name: string, n: number) => n === 1 ? name : /(s|sh|ch|x)$/.test(name) ? name + 'es' : name + 's'
+/** A thing in words, as far as somebody asks: 'furious spotted blue duck in a top hat'. */
+export function describe(item: HuntItem, want: Want, n = 1): string {
+  const said = (item.traits ?? []).flatMap(t => { const i = t.options.findIndex(o => o.id === want.traits?.[t.id]); return i > 0 ? [{ says: t.says, name: t.options[i]!.name }] : [] }), part = (says: Trait['says']) => said.filter(x => x.says === says).map(x => x.name)
+  return [...part('before'), ...(want.tint ? [want.tint] : []), plural(item.name.toLowerCase(), n), ...part('after')].join(' ')
 }

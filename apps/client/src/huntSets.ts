@@ -1,0 +1,163 @@
+// What stands and moves round the player's floor in each location of Finders Keepers.
+// huntRoom.ts asks a set for its ground, its flats and what dresses a heap, and tells it
+// once a frame who is looking where; everything in here may be missed without missing the game.
+import { Matrix, Mesh, MeshBuilder, Quaternion, Vector3 } from '@babylonjs/core'
+import type { BaseTexture, Scene, ShaderMaterial, TransformNode } from '@babylonjs/core'
+import type { HuntItem, HuntRoom, Shape, Vec3 } from '../../../packages/finders-keepers/contract.ts'
+import type { Heap } from '../../../packages/finders-keepers/heap.ts'
+import { build, empty } from '../../../packages/finders-keepers/shape.ts'
+import type { Geometry } from '../../../packages/finders-keepers/shape.ts'
+import { BATH, BIG_ONE, BUBBLE, DROP, FAR_DUCK, NEAR_DUCK, NOTICES, PERISCOPE, RIPPLE, TAP_AT, bath, slab, sticks, tub, wander, water } from './huntBath'
+import { MILL, cowBody, cowHead, farm, flat, millSails, saucer, saucerBeam } from './huntFarm'
+import type { HuntPaint } from './huntShaders'
+
+export type Stage = {
+  scene: Scene; root: TransformNode; paint: HuntPaint; room: HuntRoom
+  mesh(name: string, shapes: readonly Shape[], material: ShaderMaterial, ink?: boolean): Mesh
+  solid(name: string, g: Geometry, material: ShaderMaterial): Mesh
+  /** The sheet of pictures for kinds that have one. */
+  skins(): BaseTexture
+}
+/** One frame, as a set sees it. Positions are the location's own. */
+export type Moment = { dt: number; time: number; eyes: Vector3; ahead: Vector3; running: boolean; gentle: boolean; /** Somebody left: the ear hears where. */ sound(what: 'drip' | 'plink', at: Vec3): void }
+/** Any point of a heap's slope, a little past its ends too. */
+export type SlopePoint = (bearing: number, y: number) => Vec3
+
+export abstract class HuntSet {
+  protected readonly stage: Stage
+  private readonly made: Mesh[] = []
+  /** The bearings its notices hang at. */
+  abstract readonly notices: readonly number[]
+  /** What a heap's slope is made of, and its colour where the paint takes one. */
+  abstract readonly slope: ShaderMaterial
+  constructor(stage: Stage) {
+    this.stage = stage
+    const sky = MeshBuilder.CreateSphere('hunt-sky', { diameter: 240, segments: 12 }, stage.scene); sky.material = stage.paint.sky; sky.parent = stage.root; sky.isPickable = false; this.still(sky)
+  }
+  protected still(mesh: Mesh) { mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return this.keep(mesh) }
+  protected keep(mesh: Mesh) { this.made.push(mesh); return mesh }
+  /** Handfuls of the heap that nobody can reach: over the top, along the foot and round the ends. */
+  abstract dress(heap: Heap, point: SlopePoint, high: number): Mesh[]
+  abstract flat(id: string, width: number, deep: number, high: number): Shape[]
+  abstract update(now: Moment): void
+  /** Something was found that has somewhere to go. */
+  freed(_item: HuntItem) {}
+  dispose() { for (const mesh of this.made) mesh.dispose() }
+}
+
+class Farm extends HuntSet {
+  readonly notices = [-32, 24, 58, 150, 205]
+  readonly slope: ShaderMaterial
+  private readonly sails: Mesh; private readonly cow: Mesh; private readonly head: Mesh; private readonly saucer: Mesh; private readonly beam: Mesh
+  constructor(stage: Stage) {
+    super(stage)
+    const { paint } = stage
+    paint.outdoors(); this.slope = paint.straw
+    this.still(stage.mesh('field', farm(1.5), paint.scenery))
+    this.sails = this.keep(stage.mesh('sails', millSails, paint.scenery)); this.sails.position.set(...MILL.hub); this.sails.rotation.y = MILL.yaw * Math.PI / 180
+    this.cow = this.keep(stage.mesh('cow', cowBody, paint.scenery)); this.head = stage.mesh('cow-head', cowHead, paint.scenery); this.head.parent = this.cow; this.head.position.set(0, 1.5, 0.72)
+    this.cow.position.set(4.6, 0, -8.4)
+    this.saucer = this.keep(stage.mesh('saucer', saucer, paint.scenery)); this.beam = stage.mesh('beam', saucerBeam, paint.scenery); this.beam.parent = this.saucer; this.beam.setEnabled(false)
+  }
+  dress(heap: Heap, point: SlopePoint, high: number) {
+    const hay = this.stage.room.items.find(item => item.cover)!, lumps: Shape[] = []
+    const put = (b: number, y: number, size: number, i: number) => { const p = point(b, y); lumps.push({ form: 'ball', at: [p[0] * 1.03, y, p[2] * 1.03], size: [size, size * 0.62, size * 0.9], color: hay.tints![i % hay.tints!.length]!.color, sides: 7, turn: [i * 37 % 40, i * 71 % 360, i * 53 % 50 - 25] }); for (let k = 0; k < 3; k++) lumps.push({ form: 'tube', at: [p[0] * 0.97, y + size * 0.1 * (k - 1), p[2] * 0.97], size: [0.012, size * 1.1, 0.006], color: k % 2 ? '#c98524' : '#ffe9a0', sides: 3, bare: true, turn: [50 + (i * 29 + k * 50) % 80, i * 47 + k * 120, 0] }) }
+    let i = 0
+    for (let y = heap.top + 0.14; y < high * 0.98; y += 0.2) for (let b = heap.span[0] * 0.92; b <= heap.span[1] * 0.92; b += 13) { const out = Math.abs(b) / heap.span[1]; if (y < high * (1 - 0.42 * Math.max(0, out - 0.45)) - 0.06) put(b + (i * 5 % 9) - 4, y + (i * 7 % 5) * 0.02, 0.36 + (i * 3 % 5) * 0.03, i); i++ }
+    for (let b = heap.span[0] - 3; b <= heap.span[1] + 3; b += 8) put(b, 0.03, 0.19 + (i * 3 % 4) * 0.02, i++)
+    return [this.stage.mesh('stack', lumps, this.stage.paint.stack)]
+  }
+  flat(id: string, width: number, deep: number, high: number) { return flat(id, width, deep, high) }
+  /** Everything that goes on whether or not anybody is looking. In the cow's case, only if nobody is. */
+  update({ dt, time: t, eyes, ahead, running }: Moment) {
+    const cow = this.cow.position, to = cow.subtract(eyes), far = Math.hypot(to.x, to.z), seen = (to.x * ahead.x + to.z * ahead.z) / (far || 1) > 0.45
+    this.sails.rotation.z = t * 0.35
+    if (!seen && running && far > 3.7) { cow.x -= to.x / far * dt * 0.34; cow.z -= to.z / far * dt * 0.34 }
+    this.cow.rotation.y = Math.atan2(-to.x, -to.z) + 0.42; this.head.rotation.set(0.05 + Math.sin(t * 0.7) * 0.03, -0.42, Math.sin(t * 2.6) * 0.035)
+    const a = t * 0.06 + 2, visit = Math.sin(t * 0.09) > 0.55; this.saucer.position.set(Math.sin(a) * 26, 11 + Math.sin(t * 1.3) * 0.5, Math.cos(a) * 26); this.saucer.rotation.set(Math.sin(t * 1.1) * 0.08, t * 0.8, Math.cos(t * 0.9) * 0.08); if (this.beam.isEnabled(false) !== visit) this.beam.setEnabled(visit)
+  }
+}
+
+const BUBBLES = 14, TINTS: readonly Vec3[] = [[0.98, 0.86, 0.93], [0.82, 0.95, 0.97], [1, 0.95, 0.8]]
+class Bath extends HuntSet {
+  readonly notices = NOTICES
+  readonly slope: ShaderMaterial
+  private readonly big: Mesh; private readonly scope: Mesh; private readonly drop: Mesh; private readonly ripple: Mesh; private readonly bubbles: Mesh
+  private readonly places = new Float32Array(16 * BUBBLES)
+  /** Seconds since the last drop let go. */
+  private fell = -4
+  private guest: Mesh | null = null
+  private readonly duck: HuntItem
+  constructor(stage: Stage) {
+    super(stage)
+    const { paint } = stage
+    paint.indoors(); this.slope = paint.foam; this.duck = stage.room.items.find(item => item.skin)!
+    this.still(stage.solid('tub', tub(), paint.scenery)); this.still(stage.solid('water', water(), paint.water)); this.still(stage.mesh('bath', [...bath(), ...sticks()], paint.scenery))
+    // Hundreds more that nobody has to find: near ones drawn with a line, the rest without.
+    const floating = paint.skinned('floating', this.duck, stage.skins(), 0.022), at = (n: number, from: number, to: number, seed: number) => Array.from({ length: n }, (_, i) => { const b = i * 137.508 + wander(i + seed) * 30, far = from + (to - from) * ((i + 0.5) / n) ** 0.7; return { at: [Math.sin(b * Math.PI / 180) * far, BATH.water + 0.045, Math.cos(b * Math.PI / 180) * far] as Vec3, yaw: wander(i + seed + 0.3) * 6.28 } })
+    this.still(this.flock('floating', NEAR_DUCK, floating, at(64, 2.75, 8, 100))); this.still(this.flock('adrift', FAR_DUCK, floating, at(150, 8, 27, 400), 1.5))
+    this.big = this.keep(stage.mesh('big-one', BIG_ONE, paint.scenery)); this.big.scaling.setAll(96); this.big.position.set(17, 4.6, 24)
+    this.scope = this.keep(stage.mesh('periscope', PERISCOPE, paint.near)); this.scope.position.set(3.4, BATH.water, 3.1)
+    this.drop = this.keep(stage.mesh('drop', DROP, paint.scenery)); this.ripple = this.keep(stage.mesh('ripple', RIPPLE, paint.scenery)); this.ripple.setEnabled(false); this.ripple.position.set(TAP_AT.drop[0], BATH.water + 0.03, TAP_AT.drop[2])
+    this.bubbles = this.keep(stage.mesh('bubbles', BUBBLE, paint.things)); const tints = new Float32Array(4 * BUBBLES); for (let i = 0; i < BUBBLES; i++) tints.set([...TINTS[i % 3]!, 0], i * 4)
+    this.bubbles.thinInstanceSetBuffer('matrix', this.places, 16, false); this.bubbles.thinInstanceSetBuffer('paint', tints, 4, true); this.bubbles.alwaysSelectAsActiveMesh = true
+  }
+  /** Ducks that are scenery, as different from each other as any. */
+  private flock(name: string, shapes: readonly Shape[], material: ShaderMaterial, where: readonly { at: Vec3; yaw: number; lean?: number }[], size = 1): Mesh {
+    const mesh = this.stage.solid(name, build(shapes, empty()), material), n = where.length, places = new Float32Array(16 * n), paint = new Float32Array(4 * n), skin = new Float32Array(2 * n), m = new Matrix(), q = new Quaternion(), tints = this.duck.tints!, [coats, faces] = this.duck.traits!
+    where.forEach(({ at, yaw, lean = 0 }, i) => {
+      const k = size * (0.94 + wander(i + 7) * 0.16); Quaternion.RotationYawPitchRollToRef(yaw, lean, (wander(i + 3) - 0.5) * 0.2, q); Matrix.ComposeToRef(new Vector3(k, k, k), q, new Vector3(...at), m); m.copyToArray(places, i * 16)
+      // Mostly yellow, out here. This dimension did have a license.
+      const hex = tints[wander(i + 11) < 0.55 ? 0 : Math.floor(wander(i + 12) * tints.length)]!.color; paint.set([1, 3, 5].map(j => parseInt(hex.slice(j, j + 2), 16) / 255), i * 4)
+      skin.set([coats!.options[wander(i + 13) < 0.6 ? 0 : Math.floor(wander(i + 14) * coats!.options.length)]!.cell!, faces!.options[Math.floor(wander(i + 15) * faces!.options.length)]!.cell!], i * 2)
+    })
+    mesh.thinInstanceSetBuffer('matrix', places, 16, true); mesh.thinInstanceSetBuffer('paint', paint, 4, true); mesh.thinInstanceSetBuffer('skin', skin, 2, true); mesh.alwaysSelectAsActiveMesh = true
+    return mesh
+  }
+  dress(heap: Heap, point: SlopePoint, high: number) {
+    const lumps: Shape[] = [], ducks: { at: Vec3; yaw: number; lean: number }[] = [], mid = (heap.span[0] + heap.span[1]) / 2, half = (heap.span[1] - heap.span[0]) / 2, seed = Math.round(mid)
+    const under = (b: number) => high * (1 - 0.42 * Math.max(0, Math.abs(b - mid) / half - 0.45))
+    let i = 0
+    // Suds along the foot and over the top, and ducks up there out of anybody's reach.
+    for (let b = heap.span[0] - 4; b <= heap.span[1] + 4; b += 7, i++) { const p = point(b, 0.02), s = 0.16 + wander(i + seed) * 0.13; lumps.push({ form: 'ball', at: [p[0], 0.02, p[2]], size: [s * 1.3, s * 0.8, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 8, turn: [0, i * 67, 0] }) }
+    for (let y = heap.top + 0.16, row = 0; y < high; y += 0.15, row++) for (let b = heap.span[0] * 1 + 4; b <= heap.span[1] - 4; b += 8.5, i++) {
+      const at = b + (row % 2) * 4 + wander(i + seed) * 2.5, up = y + wander(i + 2) * 0.05
+      if (up > under(at) + 0.02) continue
+      const p = point(at, up), crest = up > under(at) - 0.16
+      if (crest || wander(i + seed + 5) < 0.3) { const s = crest ? 0.34 + wander(i) * 0.16 : 0.2; lumps.push({ form: 'ball', at: [p[0] * 1.02, up, p[2] * 1.02], size: [s * 1.15, s * 0.8, s], color: i % 4 ? '#fff7f0' : '#fbe3e8', sides: 9, turn: [0, i * 67, 0] }) }
+      if (wander(i + seed + 8) < 0.62) ducks.push({ at: [p[0] * 0.97, up + (crest ? 0.15 : 0.05), p[2] * 0.97], yaw: Math.atan2(-p[0], -p[2]) + (wander(i + 4) - 0.5) * 2, lean: 0.24 })
+    }
+    const { stage } = this
+    return [stage.mesh('suds', lumps, stage.paint.near), this.flock('watching', NEAR_DUCK, stage.paint.skinned('watching', this.duck, stage.skins()), ducks)]
+  }
+  flat(_id: string, width: number, deep: number, high: number) { return slab(width, deep, high) }
+  freed(item: HuntItem) {
+    if (this.guest || !item.alive || !Array.isArray(item.model)) return
+    // Its new pond is this one. It has been told nobody will ask again.
+    this.guest = this.keep(this.stage.mesh('guest', item.model, this.stage.paint.near)); this.guest.scaling.setAll(1.6)
+  }
+  update({ dt, time: t, eyes, ahead, running, gentle, sound }: Moment) {
+    // The big one drifts closer when nobody watches it, and never quite arrives.
+    const big = this.big.position, to = big.subtract(eyes), far = Math.hypot(to.x, to.z), seen = (to.x * ahead.x + to.z * ahead.z) / (far || 1) > 0.3
+    if (!seen && running && far > 13) { big.x -= to.x / far * dt * 0.55; big.z -= to.z / far * dt * 0.55 }
+    if (!seen) this.big.rotation.y = Math.atan2(-to.x, -to.z)
+    big.y = 4.5 + Math.sin(t * 0.5) * 0.12 * (gentle ? 0.3 : 1); this.big.rotation.z = Math.sin(t * 0.43) * 0.02
+    // Somebody down there is taking notes.
+    const dive = Math.max(0, Math.sin(t * 0.17) - 0.55) * 3.4, scope = this.scope.position; scope.y = BATH.water - dive; this.scope.rotation.y = Math.atan2(eyes.x - scope.x, eyes.z - scope.z) + Math.sin(t * 0.6) * 0.5
+    if (dive > 1.3) { const a = Math.floor(t / 37) * 2.4 + 0.8; scope.x = Math.sin(a) * 4.4; scope.z = Math.cos(a) * 4.4 }
+    // One drop, hanging on; then not.
+    const [x, y, z] = TAP_AT.drop, before = this.fell; this.fell += dt
+    const fall = Math.max(0, this.fell), high = y - 4.9 * fall * fall, long = Math.sqrt((y - BATH.water) / 4.9)
+    if (before < 0 && this.fell >= 0) sound('drip', [x, y, z])
+    if (before < long && this.fell >= long) sound('plink', [x, 0, z])
+    if (this.fell > long + 2.6) this.fell = -4 - (Math.floor(t) % 5)
+    const grown = this.fell < 0 ? Math.min(1, Math.max(0.01, 1 + this.fell / 4)) : 1; this.drop.setEnabled(this.fell < long); this.drop.position.set(x, Math.max(BATH.water, high), z); this.drop.scaling.setAll(1.5 * grown)
+    const wide = (this.fell - long) * 4.5; this.ripple.setEnabled(wide > 0); if (wide > 0) this.ripple.scaling.set(wide, 1, wide)
+    for (let i = 0; i < BUBBLES; i++) { const k = (t * 0.045 * (1 + (i % 3) * 0.3) + i / BUBBLES) % 1, a = i * 2.4 + Math.floor(t * 0.045 * (1 + (i % 3) * 0.3) + i / BUBBLES) * 1.7, r = 2.7 + (i % 5) * 1.1, s = (0.07 + (i % 4) * 0.045) * Math.min(1, k * 12) * (k > 0.985 ? 1.25 : 1); Matrix.ComposeToRef(new Vector3(s, s, s), Quaternion.Identity(), new Vector3(Math.sin(a) * r + Math.sin(t * 0.8 + i) * 0.12, BATH.water + k * 5.5, Math.cos(a) * r + Math.cos(t * 0.7 + i) * 0.12), M); M.copyToArray(this.places, i * 16) }
+    this.bubbles.thinInstanceBufferUpdated('matrix')
+    if (this.guest) { const a = t * 0.16; this.guest.position.set(Math.sin(a) * 3.5, BATH.water + 0.09 + Math.sin(t * 1.6) * 0.012, Math.cos(a) * 3.5); this.guest.rotation.set(0, a + Math.PI / 2, Math.sin(t * 1.3) * 0.05) }
+  }
+}
+const M = new Matrix()
+
+export const setFor = (stage: Stage): HuntSet => stage.room.scenery === 'bath' ? new Bath(stage) : new Farm(stage)

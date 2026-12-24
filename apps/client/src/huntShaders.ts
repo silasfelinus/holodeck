@@ -3,7 +3,8 @@
 // darkest is hatched by hand, and the line round everything is as thick at arm's length
 // as it is across a field. Nothing is lit live, so any amount of hay costs the same.
 import { ProceduralTexture, ShaderMaterial, Texture, Vector3 } from '@babylonjs/core'
-import type { Scene } from '@babylonjs/core'
+import type { BaseTexture, Scene } from '@babylonjs/core'
+import type { HuntItem } from '../../../packages/finders-keepers/contract.ts'
 
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -13,10 +14,11 @@ const AIR = `
 const vec3 INK = vec3(0.110, 0.063, 0.149);
 vec3 air(vec3 colour, float far) { return mix(colour, vec3(1.0, 0.70, 0.47), 0.72 * (1.0 - exp(-max(0.0, far - 9.0) * 0.022))); }`
 
-/** `paint` is each copy's own: its tint, and how much it is lit up. */
-const vertex = (copies: boolean) => `precision highp float;
+/** `paint` is each copy's own: its tint, and how much it is lit up. `skin`: which cells of the sheet are its coat and its face. */
+const vertex = (copies: boolean, skinned = false) => `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color;
 ${copies ? 'attribute vec4 paint;' : 'uniform vec4 paint;'}
+${skinned ? 'attribute vec2 skin; varying vec2 vSkin; varying vec2 vPart; uniform float bob;' : ''}
 #include<instancesDeclaration>
 uniform mat4 viewProjection; uniform float time; uniform float sway; uniform float inked;
 varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
@@ -25,25 +27,35 @@ void main() {
   vec4 at = finalWorld * vec4(position, 1.0);
   vec3 n = normalize(mat3(finalWorld) * normal);
   at.x += sway * sin(time * 1.3 + at.x * 0.7 + at.z) * max(0.0, at.y) * 0.02;
+  ${skinned ? 'at.y += bob * (sin(time * 1.1 + finalWorld[3].x * 0.9 + finalWorld[3].z * 0.7) + 0.4 * position.z * 9.0 * sin(time * 1.7 + finalWorld[3].x * 1.7));' : ''}
   vec4 clip = viewProjection * at;
   float line = 1.0 - step(0.25, color.a);
   at.xyz += n * line * inked * clamp(clip.w * 0.0021, 0.0006, 0.09) * (1.0 + 1.8 * paint.a);
   gl_Position = viewProjection * at;
   vP = position; vN = n; vFar = clip.w; vLit = paint.a;
+  ${skinned ? 'vSkin = skin; vPart = color.b > 0.5 || color.a < 0.25 || color.a > 0.75 ? vec2(0.0) : color.rg;' : ''}
   // Of the four kinds of vertex the line is 0, the copy's own colour a half and everything else 1.
   vPaint = vec4(mix(color.rgb, paint.rgb, step(0.25, color.a) * (1.0 - step(0.75, color.a))), line);
 }`
-const CEL = `precision highp float;
+const cel = (skinned = false) => `precision highp float;
+${skinned ? `varying vec2 vSkin; varying vec2 vPart; uniform sampler2D skins; uniform vec3 coatAt; uniform vec3 coatSize; uniform vec3 faceAt; uniform vec3 faceSize;
+// One cell of the sheet, four a side; the same place on it as skinAt() in huntSkins.ts.
+vec4 cell(float which, vec2 uv) { vec2 k = clamp(uv, 0.012, 0.988); return texture2D(skins, (vec2(mod(which, 4.0), 3.0 - floor(which / 4.0)) + k) * 0.25); }` : ''}
 uniform float hatch; uniform vec3 sun; uniform float time; uniform float straw;
 varying vec3 vP; varying vec3 vN; varying vec4 vPaint; varying float vFar; varying float vLit;
 ${NOISE}${AIR}
 void main() {
   if (vPaint.a > 0.5) { gl_FragColor = vec4(air(mix(INK, vec3(1.0, 0.95, 0.55), vLit), vFar * 0.7), 1.0); return; }
+  vec3 own = vPaint.rgb;
+  ${skinned ? `vec4 on = vec4(0.0);
+  if (vPart.x > 0.5) { vec3 d = (vP - coatAt) / coatSize * 2.0; on = cell(vSkin.x, 0.5 + 0.48 * d.zy); }
+  else if (vPart.y > 0.5) { vec3 d = (vP - faceAt) / faceSize * 2.0; on = cell(vSkin.y, vec2(0.5 - 0.49 * d.x, 0.5 + 0.49 * d.y)) * step(0.02, d.z); }
+  own = own * (1.0 - on.a) + on.rgb;` : ''}
   float light = dot(normalize(vN), sun) * 0.5 + 0.5, strands = 0.5;
   if (straw > 0.0) { strands = noise(vec2((vP.x * 0.8 - vP.y * 0.9 + vP.z * 0.7) * straw, (vP.x * 0.9 + vP.y * 0.5 - vP.z * 0.7) * straw * 0.13)); light += (strands - 0.5) * 0.42; }
   float most = smoothstep(0.60, 0.63, light), some = smoothstep(0.30, 0.33, light);
-  vec3 dark = vPaint.rgb * vec3(0.50, 0.38, 0.62), mid = vPaint.rgb * vec3(0.84, 0.76, 0.86);
-  vec3 colour = mix(mix(dark, mid, some), vPaint.rgb * vec3(1.05, 1.02, 0.96), most);
+  vec3 dark = own * vec3(0.50, 0.38, 0.62), mid = own * vec3(0.84, 0.76, 0.86);
+  vec3 colour = mix(mix(dark, mid, some), own * vec3(1.05, 1.02, 0.96), most);
   if (straw > 0.0) colour = mix(mix(colour, colour * vec3(1.12, 1.14, 1.25), smoothstep(0.62, 0.68, strands)), colour * vec3(0.80, 0.68, 0.60), smoothstep(0.30, 0.24, strands));
   // Pen strokes where the light runs out, drawn on the thing itself so that both eyes agree.
   float across = (vP.x + vP.y * 1.3 + vP.z * 0.8) * hatch, wide = max(0.02, fwidth(across));
@@ -52,6 +64,7 @@ void main() {
   colour = mix(colour, vec3(1.0, 0.93, 0.62), vLit * (0.28 + 0.14 * sin(time * 7.0)));
   gl_FragColor = vec4(air(colour, vFar), 1.0);
 }`
+const CEL = cel()
 /** How much of the slope one picture covers: this far round to either side, and up from the floor. */
 const SLOPE = { round: 1.5, high: 3.6 }
 /** The slope the hay lies on: straw all over it, so that no hole between two handfuls is empty. Painted once, then only looked at. */
@@ -83,6 +96,93 @@ const SLOPED = `precision highp float;
 varying vec3 vP; varying float vFar; uniform sampler2D picture;
 ${AIR}
 void main() { gl_FragColor = vec4(air(texture2D(picture, vec2(atan(vP.x, vP.z) / ${(SLOPE.round * 2).toFixed(2)} + 0.5, vP.y / ${SLOPE.high.toFixed(2)})).rgb, vFar), 1.0); }`
+/** Bath foam: bubbles of every size with a pen line round the near ones. It repeats, eight times round. */
+const FOAM = `precision highp float;
+varying vec2 vUV;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main() {
+  vec3 colour = vec3(0.86, 0.72, 0.80);
+  // Small ones first, then larger ones over them.
+  for (int layer = 0; layer < 4; layer++) {
+    float n = layer == 0 ? 22.0 : layer == 1 ? 15.0 : layer == 2 ? 10.0 : 7.0; vec2 p = vUV * n, c = floor(p);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 g = c + vec2(float(x), float(y)), id = mod(g, n) + float(layer) * 31.7; float r = 0.30 + 0.34 * hash(id + 5.1);
+      if (layer > 1 && hash(id + 9.4) > 0.72) continue;
+      vec2 d = (p - (g + 0.5 + 0.34 * (vec2(hash(id), hash(id + 7.7)) * 2.0 - 1.0))) / r; float far = length(d), soft = 0.9 / (r * 1024.0 / n);
+      if (far > 1.06) continue;
+      float light = dot(d, normalize(vec2(-0.5, 0.86))), rim = smoothstep(0.62, 0.95, far);
+      vec3 one = mix(vec3(0.80, 0.66, 0.80), vec3(0.97, 0.86, 0.87), smoothstep(-0.52, -0.46, light)); one = mix(one, vec3(1.0, 0.975, 0.945), smoothstep(-0.05, 0.02, light));
+      one = mix(one, vec3(0.74, 0.90, 0.92), rim * 0.55 * step(light, 0.1));
+      one = mix(one, vec3(1.0), smoothstep(0.20, 0.17, length((d - vec2(-0.36, 0.46)) * vec2(1.0, 1.35))));
+      one = mix(one, vec3(0.30, 0.18, 0.36), smoothstep(0.93 - soft, 0.95, far) * (layer > 1 ? 0.9 : 0.35));
+      colour = mix(colour, one, smoothstep(1.06, 1.06 - soft * 2.0, far));
+    }
+  }
+  gl_FragColor = vec4(colour, 1.0);
+}`
+/** Eight pictures round, read from behind for what lies behind, so that nothing meets itself. */
+const FOAMED = `precision highp float;
+varying vec3 vP; varying float vFar; uniform sampler2D picture;
+${AIR}
+void main() { float round = vP.z < 0.0 ? atan(-vP.x, -vP.z) + 3.14159265 : atan(vP.x, vP.z); gl_FragColor = vec4(air(texture2D(picture, vec2(round * 1.27323954, vP.y * 0.92)).rgb, vFar), 1.0); }`
+/** The bath water. Flat paint, and white lines that wander over it. */
+const WATER = `precision highp float;
+varying vec3 vP; varying float vFar; uniform float time;
+${NOISE}${AIR}
+void main() {
+  vec2 p = vP.xz; float far = length(p), near = smoothstep(30.0, 5.0, far);
+  vec2 q = p * 0.55 + vec2(sin(time * 0.21) * 0.5, time * 0.05); q += 0.55 * vec2(noise(q * 1.7 + time * 0.13), noise(q.yx * 1.6 - time * 0.11));
+  float swell = noise(q * 0.8), lines = abs(fract(noise(q * 1.25) * 3.0) - 0.5), wide = fwidth(lines) + 0.012;
+  vec3 colour = mix(vec3(0.13, 0.47, 0.53), vec3(0.20, 0.62, 0.64), smoothstep(0.44, 0.47, swell)); colour = mix(colour, vec3(0.38, 0.77, 0.74), smoothstep(0.66, 0.69, swell));
+  colour = mix(colour, vec3(0.92, 0.99, 0.95), (1.0 - smoothstep(0.03, 0.03 + wide, lines)) * near * 0.85);
+  // Rafts of foam, with a pen line at the edge.
+  float foam = noise(p * 0.19 + vec2(3.7, time * 0.012)) * 0.72 + noise(p * 1.4 + 11.0) * 0.28 + 0.24 * smoothstep(3.4, 2.0, far), edge = fwidth(foam) * 1.4 + 0.004;
+  colour = mix(colour, INK, smoothstep(0.640 - edge, 0.640, foam) * 0.85); colour = mix(colour, mix(vec3(0.97, 0.84, 0.87), vec3(1.0, 0.97, 0.94), smoothstep(0.70, 0.72, foam)), smoothstep(0.652, 0.652 + edge, foam));
+  gl_FragColor = vec4(air(colour, vFar * 0.8), 1.0);
+}`
+/** A bathroom somebody chose in 1974, from the middle of the bath: tiles, wallpaper, a round window and steam. Painted once, all the way round. */
+const BATHROOM = `precision highp float;
+varying vec2 vUV;
+const vec3 INK = vec3(0.110, 0.063, 0.149);
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main() {
+  float round = (vUV.x * 2.0 - 1.0) * 3.14159265, tall = (vUV.y * 0.6 - 0.1) * 3.14159265; vec3 d = vec3(sin(round) * cos(tall), sin(tall), cos(round) * cos(tall));
+  const vec3 ROOM = vec3(1.25, 1.12, 1.65);
+  vec3 t = ROOM / max(abs(d), vec3(1e-4)); if (d.y < 0.0) t.y = 1e4;
+  float hit = min(t.x, min(t.y, t.z)); vec3 p = d * hit; bool side = hit == t.x, top = hit == t.y; vec2 w = side ? vec2(p.z * sign(d.x), p.y) : vec2(-p.x * sign(d.z), p.y);
+  float px = hit * 0.0022; vec3 colour;
+  if (top) {
+    colour = vec3(0.98, 0.80, 0.56); vec2 q = p.xz - vec2(0.12, 0.35); float r = length(q);
+    colour = mix(colour, vec3(1.0, 0.90, 0.66), smoothstep(0.62, 0.60, r)); colour = mix(colour, INK, smoothstep(0.250, 0.246, r)); colour = mix(colour, vec3(1.0, 0.98, 0.86), smoothstep(0.236, 0.232, r));
+  } else if (w.y < 0.60) {
+    // Square tiles, every other one with a flower on it that was fashionable for a year.
+    vec2 g = w / 0.15, id = floor(g), f = fract(g) - 0.5; float odd = mod(id.x + id.y, 2.0), kind = hash(id);
+    colour = odd > 0.5 ? vec3(0.96, 0.87, 0.68) : vec3(0.93, 0.80, 0.58); colour *= 0.97 + 0.05 * kind;
+    if (odd > 0.5) {
+      float a = atan(f.y, f.x), r = length(f), petal = 0.27 + 0.10 * cos(a * 8.0), e = px / 0.15 * 1.5; vec3 tone = kind > 0.55 ? vec3(0.90, 0.45, 0.20) : vec3(0.55, 0.58, 0.24);
+      colour = mix(colour, vec3(0.42, 0.22, 0.16), smoothstep(petal + 0.035 + e, petal + 0.035, r)); colour = mix(colour, tone, smoothstep(petal + e, petal, r)); colour = mix(colour, vec3(0.98, 0.80, 0.36), smoothstep(0.12 + e, 0.12, r)); colour = mix(colour, vec3(0.42, 0.22, 0.16), smoothstep(0.05 + e, 0.05, r));
+    }
+    vec2 b = 0.5 - abs(f); colour = mix(vec3(0.60, 0.38, 0.30), colour, smoothstep(0.012, 0.012 + px / 0.15 * 1.6, min(b.x, b.y)));
+  } else {
+    // Wallpaper: rings in rings, in all four of the colours that were allowed.
+    vec2 g = w / vec2(0.34, 0.34); g.y += 0.5 * mod(floor(g.x), 2.0); vec2 f = fract(g) - 0.5; float r = max(abs(f.x), abs(f.y)) * 0.45 + length(f) * 0.55, e = px / 0.34 * 1.5;
+    colour = vec3(0.47, 0.23, 0.17); colour = mix(colour, vec3(0.90, 0.45, 0.20), smoothstep(0.44 + e, 0.44, r)); colour = mix(colour, vec3(0.98, 0.76, 0.34), smoothstep(0.33 + e, 0.33, r)); colour = mix(colour, vec3(0.55, 0.58, 0.24), smoothstep(0.22 + e, 0.22, r)); colour = mix(colour, vec3(0.97, 0.88, 0.66), smoothstep(0.11 + e, 0.11, r));
+  }
+  if (!top) {
+    float strip = abs(w.y - 0.61); colour = mix(colour, INK, smoothstep(0.034, 0.031, strip)); colour = mix(colour, vec3(0.62, 0.66, 0.30), smoothstep(0.024, 0.021, strip));
+    if (!side && d.z > 0.0) {
+      // The window, and what kind of morning it is out there.
+      vec2 q = w - vec2(0.60, 0.72); float r = length(q); vec3 out_ = mix(vec3(1.0, 0.78, 0.40), vec3(0.98, 0.50, 0.42), smoothstep(-0.02, 0.0, q.y + 0.02 * sin(q.x * 22.0))); out_ = mix(out_, vec3(0.62, 0.34, 0.60), smoothstep(0.11, 0.13, q.y + 0.02 * sin(q.x * 15.0 + 1.0)));
+      float ray = smoothstep(-0.05, 0.05, sin(atan(q.y + 0.10, q.x) * 18.0)); out_ = mix(out_, out_ * 1.12 + 0.05, ray); out_ = mix(out_, vec3(1.0, 0.94, 0.62), smoothstep(0.105, 0.100, length(q + vec2(0.0, 0.10))));
+      colour = mix(colour, INK, smoothstep(0.355, 0.350, r)); colour = mix(colour, vec3(0.62, 0.66, 0.30), smoothstep(0.340, 0.335, r)); colour = mix(colour, INK, smoothstep(0.285, 0.280, r)); colour = mix(colour, out_, smoothstep(0.270, 0.265, r));
+      colour = mix(colour, INK, smoothstep(0.013, 0.010, min(abs(q.x), abs(q.y))) * step(r, 0.28));
+    }
+    float corner = side ? ROOM.z - abs(p.z) : ROOM.x - abs(p.x); colour = mix(colour, colour * vec3(0.74, 0.62, 0.74), smoothstep(0.26, 0.25, corner)); colour = mix(colour, INK, smoothstep(0.010, 0.007, corner));
+  }
+  // Steam, in layers, thickest where the bath is.
+  float up = d.y; for (int i = 0; i < 3; i++) { float k = float(i); colour = mix(colour, vec3(1.0, 0.83, 0.66), 0.30 * smoothstep(0.012, 0.0, up - 0.30 + 0.085 * k - 0.030 * sin(round * (3.0 + k * 2.0) + k * 2.1) - 0.012 * sin(round * 11.0 + k))); }
+  gl_FragColor = vec4(colour, 1.0);
+}`
 /** Sunrise on a record sleeve: bands of colour, rays, inked clouds and somebody else's planet. Painted once, all the way round. */
 const SKY = `precision highp float;
 varying vec2 vUV;
@@ -140,6 +240,9 @@ export class HuntPaint {
   readonly stack: ShaderMaterial
   readonly scenery: ShaderMaterial
   readonly straw: ShaderMaterial
+  /** The slopes and the water of the bath. */
+  readonly foam: ShaderMaterial
+  readonly water: ShaderMaterial
   readonly sky: ShaderMaterial
   private readonly scene: Scene
   private readonly made: ShaderMaterial[] = []
@@ -151,29 +254,49 @@ export class HuntPaint {
     this.hay = this.cel('hay', true, 90, 0, CEL, 190); this.stack = this.cel('stack', false, 55, 0, CEL, 110)
     this.scenery = this.cel('scenery', false, 3.2, 1)
     this.straw = this.cel('straw', false, 1, 0, SLOPED)
+    this.foam = this.cel('foam', false, 1, 0, FOAMED); this.water = this.cel('water', false, 1, 0, WATER)
     this.sky = new ShaderMaterial('hunt-sky', scene, { vertexSource: `precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vP; void main() { vP = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`, fragmentSource: SKY_SEEN }, { attributes: ['position'], uniforms: ['worldViewProjection'], samplers: ['picture'] })
     this.sky.backFaceCulling = false; this.made.push(this.sky)
   }
   private cel(name: string, copies: boolean, hatch: number, sway: number, fragment = CEL, straw = 0) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(copies), fragmentSource: fragment }, {
-      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED ? ['picture'] : [],
+      attributes: ['position', 'normal', 'color', ...(copies ? ['paint'] : [])], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', ...(copies ? [] : ['paint'])], samplers: fragment === SLOPED || fragment === FOAMED ? ['picture'] : [],
     })
     material.setFloat('time', 0); material.setFloat('sway', sway); material.setFloat('inked', 1); material.setFloat('hatch', hatch); material.setFloat('straw', straw); material.setVector3('sun', SUN)
     if (!copies) material.setVector4('paint', { x: 1, y: 1, z: 1, w: 0 } as never)
     this.made.push(material)
     return material
   }
+  /** For copies of one kind that differ in what is painted on them: `sheet` holds the pictures, and the kind says where they go. `bob`: metres they go up and down on the water. */
+  skinned(name: string, item: HuntItem, sheet: BaseTexture, bob = 0) {
+    const before = this.skins.get(name)
+    if (before) return before
+    const { coat, face } = item.skin!, material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: vertex(true, true), fragmentSource: cel(true) }, {
+      attributes: ['position', 'normal', 'color', 'paint', 'skin'], uniforms: ['world', 'viewProjection', 'time', 'sway', 'inked', 'hatch', 'straw', 'sun', 'bob', 'coatAt', 'coatSize', 'faceAt', 'faceSize'], samplers: ['skins'],
+    })
+    for (const [key, value] of Object.entries({ time: 0, sway: 0, inked: 1, hatch: 90, straw: 0, bob })) material.setFloat(key, value)
+    material.setVector3('sun', SUN); material.setTexture('skins', sheet)
+    for (const [key, value] of Object.entries({ coatAt: coat.at, coatSize: coat.size, faceAt: face.at, faceSize: face.size })) material.setVector3(key, new Vector3(...value))
+    this.made.push(material); this.skins.set(name, material)
+    return material
+  }
+  private readonly skins = new Map<string, ShaderMaterial>()
+  private readonly painted = new Map<string, ProceduralTexture>()
+  /** The bathroom and the foam. */
+  indoors() { this.sky.setTexture('picture', this.once('bath-picture', 4096, 1024, BATHROOM, false)); this.foam.setTexture('picture', this.once('foam-picture', 1024, 1024, FOAM, true)) }
   /** Paints the sky and the straw, for whoever goes out into the field. */
   outdoors() { this.sky.setTexture('picture', this.once('sky-picture', 4096, 1024, SKY, false)); this.straw.setTexture('picture', this.once('straw-picture', 2048, 1536, STRAW, true)) }
   /** A picture worked out by the headset itself, one time. */
   private once(name: string, width: number, height: number, fragmentSource: string, mips: boolean) {
+    const before = this.painted.get(name)
+    if (before) return before
     const picture = new ProceduralTexture('hunt-' + name, { width, height } as never, { fragmentSource }, this.scene, null, mips)
-    picture.refreshRate = 0; picture.wrapU = picture.wrapV = Texture.CLAMP_ADDRESSMODE; picture.anisotropicFilteringLevel = 4
-    this.pictures.push(picture)
+    picture.refreshRate = 0; picture.wrapU = picture.wrapV = fragmentSource === FOAM ? Texture.WRAP_ADDRESSMODE : Texture.CLAMP_ADDRESSMODE; picture.anisotropicFilteringLevel = 4
+    this.pictures.push(picture); this.painted.set(name, picture)
     return picture
   }
   /** Something painted on a canvas: the board, a bubble, a sign. Cut out where it is clear. */
-  picture(name: string, texture: import('@babylonjs/core').BaseTexture) {
+  picture(name: string, texture: BaseTexture) {
     const material = new ShaderMaterial('hunt-' + name, this.scene, { vertexSource: PICTURE.vertex, fragmentSource: PICTURE.fragment }, { attributes: ['position', 'uv'], uniforms: ['worldViewProjection', 'shown'], samplers: ['picture'] })
     material.setTexture('picture', texture); material.setFloat('shown', 1); material.backFaceCulling = false
     this.made.push(material)
