@@ -1,6 +1,6 @@
 // Read-only inventory of the existing owner-selected project and installed editor.
-import { readFile, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve, parse } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export async function inspectWorldBuilder(projectArg, editorArg) {
@@ -32,9 +32,84 @@ export async function inspectWorldBuilder(projectArg, editorArg) {
   }
 }
 
+// Bounded, opt-in discovery: report candidates, never select or open a project.
+const skippedDirectories = new Set([
+  '.git', 'binaries', 'content', 'deriveddatacache', 'engine', 'intermediate',
+  'node_modules', 'plugins', 'saved', 'vault-inventories', 'vault-skipped',
+])
+
+export async function discoverWorldBuilder(roots, { maxDepth = 4, maxDirectories = 2000 } = {}) {
+  if (!Array.isArray(roots) || !roots.length) throw new Error('Provide explicit project search directories')
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 0 || maxDepth > 8 ||
+      !Number.isSafeInteger(maxDirectories) || maxDirectories < 1 || maxDirectories > 10000) {
+    throw new Error('Invalid discovery limits')
+  }
+  const pending = []
+  const visited = new Set()
+  const candidates = new Map()
+  const unavailable = []
+  let directoriesScanned = 0
+  let depthLimited = false
+  for (const arg of roots) {
+    const root = resolve(arg)
+    if (root === parse(root).root) throw new Error('Choose a project folder, not an entire drive')
+    try {
+      const canonical = await realpath(root)
+      if (canonical === parse(canonical).root) throw new Error('Search root resolves to an entire drive')
+      pending.push({ directory: canonical, depth: 0 })
+    } catch (error) {
+      if (!error.code) throw error
+      unavailable.push({ directory: root, reason: error.code })
+    }
+  }
+
+  while (pending.length && directoriesScanned < maxDirectories) {
+    const { directory, depth } = pending.shift()
+    if (visited.has(directory)) continue
+    visited.add(directory)
+    directoriesScanned += 1
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch (error) {
+      unavailable.push({ directory, reason: error.code ?? 'unreadable' })
+      continue
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    const projects = entries.filter(entry => entry.isFile() && extname(entry.name).toLowerCase() === '.uproject')
+    for (const entry of projects) {
+      const project = join(directory, entry.name)
+      const name = basename(entry.name, extname(entry.name))
+      candidates.set(project, {
+        project, name,
+        nameMatchesHolodeck: /holodeck/i.test(name) || /holodeck/i.test(basename(directory)),
+      })
+    }
+    // A project root is sufficient: do not descend into its asset tree.
+    if (projects.length) continue
+    const children = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.') &&
+      !skippedDirectories.has(entry.name.toLowerCase()))
+    if (depth === maxDepth) {
+      depthLimited ||= children.length > 0
+      continue
+    }
+    for (const entry of children) pending.push({ directory: join(directory, entry.name), depth: depth + 1 })
+  }
+  return {
+    candidates: [...candidates.values()].sort((a, b) =>
+      Number(b.nameMatchesHolodeck) - Number(a.nameMatchesHolodeck) || a.project.localeCompare(b.project)),
+    directoriesScanned,
+    limitReached: pending.length > 0 || depthLimited,
+    unavailable,
+    ownerProjectVerified: false,
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const report = await inspectWorldBuilder(process.argv[2], process.argv[3])
+    const report = process.argv[2] === '--discover'
+      ? await discoverWorldBuilder(process.argv.slice(3))
+      : await inspectWorldBuilder(process.argv[2], process.argv[3])
     console.log(JSON.stringify(report, null, 2))
   } catch (error) {
     console.error(error.message)

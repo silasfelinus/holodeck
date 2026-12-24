@@ -17,6 +17,7 @@ music worlds on it is the [Abyssal Symphony](abyssal-symphony.md).
 | Declaring and running effects | `packages/resonance/effects.ts` |
 | Effects any room can use | `packages/resonance/roomEffects.ts` |
 | Those effects at work in the rooms | `apps/client/src/roomResonance.ts` |
+| The sisters' dancing, one effect on the same rack ([how](sisters-dance.md)) | `packages/choreography`, `apps/client/src/sistersDance.ts` |
 | Presets and a person's own settings for each world | `packages/resonance/profiles.ts`, [effect profiles](effect-profiles.md) |
 
 ## What it hears

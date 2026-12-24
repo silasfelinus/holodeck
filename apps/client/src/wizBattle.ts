@@ -29,12 +29,12 @@ import type { Flesh } from './wizBodies'
 import { WizFx } from './wizFx'
 import type { Word } from './wizFx'
 import { CARDS, CONSOLE, HUD, POSTER_SHEET, QUIT, SHOUT, TAG, TIP, WRIST, buttonAt, consoleButtons, keptTable, paintCards, paintFit, paintHall, paintHud, paintLobby, paintPosters, paintQuit, paintResult, paintSetup, paintShout, paintTag, paintTip, paintWrist, parseSetup } from './wizHud'
-import type { Button, ConsolePage, Setup, Status } from './wizHud'
+import type { Button, ConsolePage, FriendsLine, Setup, Status } from './wizHud'
 import { WizLab, comboFound } from './wizLab'
 import { WizLink } from './wizLink'
 import { MAP, paintMap } from './wizMap'
 import type { Dot } from './wizMap'
-import { EDGES, OPTIONS_KEY, SPOTS, TURNS, actionOf, keyName, lensOf, parseOptions } from './wizOptions'
+import { EDGES, OPTIONS_KEY, SPOTS, TURNS, actionOf, keyName, lensOf, parseOptions, slimeStrength } from './wizOptions'
 import type { Action, WizOptions } from './wizOptions'
 import { WizPadReader, stepTo } from './wizPad'
 import { BALLS, CYAN, EMBER, GOLD, LIME, LOADS, PINK, RED, VIOLET, WHITE, drawPuddle, drawShot } from './wizShots'
@@ -70,6 +70,9 @@ export type WizHost = {
   gentle(): boolean
   /** Puts the Holodeck's tablet away: a round has begun. */
   stow?(): void
+  /** For whoever may ask friends to this room: what a match's lobby says about it. */
+  friends?(): FriendsLine | null
+  invite?(): void
 }
 const SETUP_KEY = 'holodeck.wizbattle.v2', TABLE_KEY = 'holodeck.wizbattle.table.v1'
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
@@ -182,7 +185,7 @@ export class WizBattle {
   private readonly sight = new Sight()
   private behind: Behind | null = null
   private kick = 0
-  private bob = 0
+  private readonly reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   // What people see and press.
   private readonly cards: Board; private readonly quit: Board; private readonly console: Board; private readonly score: Board; private readonly self: Board; private readonly shout: Board
   private pointed: string | null = null
@@ -521,10 +524,12 @@ export class WizBattle {
   }
   /** The button that keys or a controller are on, if it is still there. */
   private get chosen() { return this.focus && this.boxes().some(b => b.id === this.focus) ? this.focus : null }
+  /** What the console's page has more or less of: open matches in the hall, and at a table the way to ask friends over. */
+  private get rows() { return this.page === 'lobby' && this.mode === 'setup' ? this.host.friends?.() ? 1 : 0 : this.link.tables.length }
   /** Everything there is to press in the box, laid out as it is seen. */
   private boxes(): Button[] {
     if (this.testing?.open) return this.testing.boxes
-    if (this.mode !== 'fight') return consoleButtons(this.mode === 'result' ? 'result' : this.page, this.link.tables.length)
+    if (this.mode !== 'fight') return consoleButtons(this.mode === 'result' ? 'result' : this.page, this.rows)
     return [...(this.fighter?.offer ?? []).map((_, i) => ({ id: 'card-' + i, x: i * 500, y: 0, w: 480, h: 400 })), { id: 'quit', x: 500, y: 450, w: 480, h: 100 }]
   }
   /** In the headset: both hands, both sticks, and however far they really walked. */
@@ -703,7 +708,8 @@ export class WizBattle {
     if (!inside || !camera || !this.built) return
     const seconds = Math.min(deltaMs, 100) / 1000
     this.seconds += seconds; this.immersive = immersive; this.keepUp(deltaMs)
-    this.fx.plenty = this.host.gentle() || this.options.calm ? 0.4 : this.fewer ? 0.55 : 1
+    this.fx.plenty = this.softMotion ? 0.4 : this.fewer ? 0.55 : 1
+    this.fx.slimeAt(slimeStrength(this.options.slime, this.softMotion || this.immersive))
     this.online()
     if (this.toLab) this.mix()
     this.answer()
@@ -773,6 +779,7 @@ export class WizBattle {
     else if (press === 'open') link.say({ type: 'open', setup: this.table, coat, device: this.device })
     else if (kind === 'table') { const card = link.tables[Number(value)]; if (card) link.say({ type: 'join', table: card.id, coat, device: this.device }) }
     else if (press === 'out') this.stepOut()
+    else if (press === 'invite') this.host.invite?.()
     else if (press === 'start') { if (this.boss) link.say({ type: 'start' }) }
     else if (kind === 'coat') { setup.coat = Number(value); link.say({ type: 'coat', coat: setup.coat }); this.keep(SETUP_KEY, setup) }
     else if (this.boss && link.table) {
@@ -987,8 +994,8 @@ export class WizBattle {
         if (e.cause === 'pop' && e.size < 2) { fx.ring(e.at, GOLD, e.size, 0.16, null); fx.spray('star', e.at, 3, this.toneOf(e.by, 'gel'), 5, 0.1, 0.25); fx.flash(e.at, GOLD, 4, 0.12); audio.burst(e.at); break }
         if (e.cause === 'flop') {
           const tone = this.toneOf(e.by, 'gel')
-          fx.ring(floor, tone, e.size * 1.9, 0.38, [0, 1, 0], 0.85); fx.ring(floor, GOLD, e.size * 1.3, 0.3, [0, 1, 0], 0.5); fx.flash([floor[0], floor[1] + 0.4, floor[2]], tone, e.size * 3, 0.3); fx.spray('goo', [floor[0], floor[1] + 0.2, floor[2]], 14, tone, 6 + e.size, 0.12, 0.8, [0, 0.7, 0])
-          for (let i = 0; i < 7; i++) { const t = i * 0.9; fx.puff([floor[0] + Math.sin(t) * e.size * 0.5, floor[1] + 0.2, floor[2] + Math.cos(t) * e.size * 0.5], [0.62, 0.58, 0.7], 0.35 + e.size * 0.08, 0.5, [Math.sin(t) * 3, 0.6, Math.cos(t) * 3]) }
+          fx.ring(floor, tone, e.size * 1.3, 0.3, [0, 1, 0], 0.35); fx.spray('goo', [floor[0], floor[1] + 0.2, floor[2]], 14, tone, 6 + e.size, 0.12, 0.8, [0, 0.7, 0])
+          for (let i = 0; i < (fx.slime === 1 ? 3 : 0); i++) { const t = i * 0.9; fx.puff([floor[0] + Math.sin(t) * e.size * 0.5, floor[1] + 0.2, floor[2] + Math.cos(t) * e.size * 0.5], [0.62, 0.58, 0.7], 0.35 + e.size * 0.08, 0.5, [Math.sin(t) * 3, 0.6, Math.cos(t) * 3]) }
           fx.splat(floor, [0, 1, 0], e.size * 0.55, tone); if (e.size > 3.4) fx.word('STOMP!', [e.at[0], e.at[1] + 1.4, e.at[2]], 1); audio.tread(e.at)
           if (e.by === me && this.immersive) for (const side of ['left', 'right'] as const) this.host.haptic(side, 0.8)
           break
@@ -1147,12 +1154,12 @@ export class WizBattle {
       // Whoever sits is lifted to where standing eyes would be, and moves up and down from there as they really do.
       this.stature ||= tall
       const lift = this.options.seated ? Math.max(0, BODY.eyes - this.stature) : 0
-      eyes.position.y = home.y + at[1] + tall + lift + (this.options.calm ? 0 : Math.max(high, Math.min(0, 0.78 - this.stature - lift)))
+      eyes.position.y = home.y + at[1] + tall + lift + (this.softMotion ? 0 : Math.max(high, Math.min(0, 0.78 - this.stature - lift)))
       this.headWas = { x: eyes.position.x, z: eyes.position.z }
       return
     }
     const speed = fighter?.alive && !this.inBox ? Math.hypot(fighter.velocity[0], fighter.velocity[2]) : 0
-    if (!this.options.calm) this.bob += speed * 0.022
+
     // Thumbs need bigger buttons than a mouse does: the console fills a screen that is touched.
     if (this.inBox && this.mode !== 'fight') this.pitch = this.hold_ === 'touch' ? 0.024 : -0.04
     this.eyes.set(home.x + at[0], home.y + at[1] + BODY.eyes + high, home.z + at[2])
@@ -1174,7 +1181,7 @@ export class WizBattle {
     }
     this.holdEyes(camera)
     // A maze wants more of the corners of the eyes than a room does, and speed more still.
-    const aspect = this.scene.getEngine().getAspectRatio(camera), want = this.inBox ? 2 * Math.atan(this.mode === 'fight' ? Math.max(0.42279, 0.77 / aspect) : Math.max(this.hold_ === 'touch' ? 0.29 : 0.42279, 0.43 / aspect)) : lensOf(this.options.fov, aspect) + (this.options.calm || this.behind ? 0 : 0.1 * Math.min(1, Math.max(0, speed - PACE.run) / 8))
+    const aspect = this.scene.getEngine().getAspectRatio(camera), want = this.inBox ? 2 * Math.atan(this.mode === 'fight' ? Math.max(0.42279, 0.77 / aspect) : Math.max(this.hold_ === 'touch' ? 0.29 : 0.42279, 0.43 / aspect)) : lensOf(this.options.fov, aspect) + (this.softMotion || this.behind ? 0 : 0.1 * Math.min(1, Math.max(0, speed - PACE.run) / 8))
     this.lens ??= { camera, fov: camera.fov }
     camera.fov = this.inBox ? want : camera.fov + (want - camera.fov) * 0.2
   }
@@ -1435,9 +1442,11 @@ export class WizBattle {
     this.arena.springs.forEach(([x, y, z], i) => { for (let n = 0; n < 2; n++) { const t = (now * 0.9 + n / 2 + i * 0.3) % 1; fx.draw('ring', [x, y + 0.3 + t * 1.3, z], 0.62 * (1 - t * 0.4), CYAN, 0.7 * (1 - t), [0, 1, 0], true, 0, 0.55) } })
   }
   /** The arm that shoots, what it points at, and in a headset a line to it. */
+  private get softMotion() { return this.options.calm || this.host.gentle() || this.reducedMotion?.matches === true }
   private drawOwn(camera: Camera, eye: Vector3, seconds: number) {
     const { fighter, fx, arm, home } = this, up = !!fighter?.alive && !this.inBox && this.mode === 'fight' && !(this.testing?.open && !this.immersive), hand = this.immersive ? this.hands.find(h => h.side === this.shooting) : undefined
     this.kick = Math.max(0, this.kick - seconds * 9)
+    const kick = this.softMotion || this.immersive ? 0 : this.kick * 0.35
     const show = this.immersive ? !!hand && (up || this.inBox) : up && !this.behind
     arm.node.setEnabled(show); arm.figure.show(show)
     if (show) {
@@ -1445,13 +1454,12 @@ export class WizBattle {
       arm.figure.grow((this.testing ? taken.join() : taken.length) + weapon + coat, () => growOwnArm(taken, coat, weapon))
       if (hand) {
         arm.node.parent = null
-        arm.node.position.copyFrom(hand.at).addInPlace(hand.point.scale(-0.02 - this.kick * 0.05))
+        arm.node.position.copyFrom(hand.at).addInPlace(hand.point.scale(-0.02 - kick * 0.05))
         arm.node.rotationQuaternion = Quaternion.FromLookDirectionLH(hand.point, Vector3.Up()); arm.node.scaling.setAll(0.8 * Math.max(0.55, Math.min(1.6, fighter && !this.inBox ? fighter.size : 1)))
       } else {
-        const sway = Math.min(1, Math.hypot(fighter!.velocity[0], fighter!.velocity[2]) / PACE.run)
         arm.node.parent = camera; arm.node.rotationQuaternion = null
-        arm.node.position.set(0.27 + Math.sin(this.bob * 7) * 0.012 * sway, -0.235 - Math.abs(Math.cos(this.bob * 7)) * 0.014 * sway + this.kick * 0.012, 0.5 - this.kick * 0.07 * (this.options.calm ? 0.3 : 1))
-        arm.node.rotation.set(-0.07 - this.kick * 0.16, -0.17, 0); arm.node.scaling.setAll(0.7)
+        arm.node.position.set(0.27, -0.235, 0.5 - kick * 0.07)
+        arm.node.rotation.set(-0.07 - kick * 0.16, -0.17, 0); arm.node.scaling.setAll(0.7)
       }
       if (this.seconds >= arm.figure.glimpse) { arm.figure.glimpse = this.seconds + 0.12; const l = lightAt(this.arena, this.lamps, [eye.x - home.x, Math.min(8.5, eye.y - home.y), eye.z - home.z], null); arm.figure.light = [l[0] + 0.4, l[1] + 0.4, l[2] + 0.45] }
       const { tick } = this.match.state
@@ -1501,7 +1509,7 @@ export class WizBattle {
     const { from, way, hand } = this.pointing(eye)
     let pointed: string | null = null
     if (fight) { const t = (cards.mesh.position.z - from[2]) / way[2], x = from[0] + way[0] * t, y = from[1] + way[1] * t; if (choosing && t > 0 && Math.abs(x) < cards.wide / 2 && y > BOX.floor + 0.62 && y < BOX.floor + 3.1) pointed = 'card-' + Math.min(2, Math.floor((x / cards.wide + 0.5) * 3)); else if (t > 0 && Math.abs(x) < 0.5 + beside && y > BOX.floor + 0.15 && y < BOX.floor + 0.62) pointed = beside && x > 0 ? 'fit' : 'quit' }
-    else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height, link.tables.length) }
+    else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height, this.rows) }
     pointed = this.chosen ?? pointed
     // Pressed is what is pointed at now, not what was a moment ago or by the other hand.
     if (this.pulling) { this.pulling = false; this.wants.press = pointed ?? '' }
@@ -1513,7 +1521,7 @@ export class WizBattle {
       if (choosing) cards.paint(fighter!.offer.join() + fighter!.taken.length + this.pointed + key, c => paintCards(c, fighter!.offer, fighter!.taken, this.pointed?.startsWith('card-') ? Number(this.pointed.slice(5)) : null, key, this.hold === 'pad' ? ['X', 'Y', 'B'] : undefined)) }
     else if (page === 'fit') console.paint('fit' + JSON.stringify(this.options) + this.pointed, c => paintFit(c, this.options, this.pointed))
     else if (page === 'hall') console.paint(this.hold + 'hall' + JSON.stringify(link.tables) + link.state + link.refusal + this.pointed + this.immersive, c => paintHall(c, link.tables, link.state, link.refusal, this.pointed, plain, enter))
-    else if (page === 'lobby') { const { table } = link; if (table) console.paint(this.hold + this.options.view + 'lobby' + JSON.stringify(table) + link.refusal + this.pointed + this.immersive, c => paintLobby(c, table, link.refusal, this.options.view, this.pointed, plain, enter)) }
+    else if (page === 'lobby') { const { table } = link; const friends = this.host.friends?.() ?? null; if (table) console.paint(this.hold + this.options.view + 'lobby' + JSON.stringify([table, friends]) + link.refusal + this.pointed + this.immersive, c => paintLobby(c, table, link.refusal, this.options.view, this.pointed, plain, enter, friends)) }
     else if (page === 'setup') console.paint(this.hold + this.options.view + 'setup' + JSON.stringify(this.setup) + this.pointed + this.immersive, c => paintSetup(c, this.setup, this.options.view, this.pointed, plain, enter))
     else { const { state } = this.match, rows = this.match.standings().map(f => ({ name: f.name, coat: f.coat, score: f.score, splats: f.splats, best: f.best, taken: f.taken, you: f.id === this.me })), among = this.mirror ? this.boss ? 'host' : 'guest' : null; console.paint(this.hold + 'result' + state.seed + this.pointed + this.immersive + among + rows.map(r => r.score).join(), c => paintResult(c, state.winner === this.me, state.winner === null ? null : this.name(state.winner), rows, this.match.seconds, this.pointed, plain, among, enter)) }
   }

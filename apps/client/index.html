@@ -24,6 +24,7 @@
               <button type="button" data-panel="desktop-panel">PC desktop</button>
               <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
               <button id="cube-practice" type="button">Cube World practice</button>
+              <button id="friends-open" type="button" disabled>Invite friends</button>
               <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
               <button type="button" data-panel="manifestation-panel">Saved layouts</button>
               <button type="button" data-panel="flat-settings">Settings</button>
@@ -45,8 +46,10 @@
         </form>
         <form id="join-room" autocomplete="off">
           <select id="room-choice" hidden aria-label="Your rooms"></select>
-          <details id="join-other"><summary>Another way in</summary>
+          <details id="join-other"><summary>Invite code &amp; more</summary>
             <div class="join-other__form">
+              <input id="invite-code-text" form="invite-code" aria-label="Invite code from a friend" placeholder="Invite code" maxlength="20" autocapitalize="characters" spellcheck="false" required />
+              <button type="submit" form="invite-code">Join a friend</button>
               <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
               <input id="room-endpoint" type="url" required aria-label="Trusted room service" placeholder="Room service, https://room-host:8787" />
               <input id="room-id" required aria-label="Room ID" placeholder="Room ID" />
@@ -56,6 +59,7 @@
             </div>
           </details>
         </form>
+        <form id="invite-code" autocomplete="off" hidden></form>
         <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
       </section>
       <div class="work">
@@ -70,7 +74,7 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
-        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button></div>
+        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button></div>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
