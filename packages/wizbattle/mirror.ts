@@ -154,6 +154,7 @@ export class Mirror {
       // Through a drain, or set down somewhere else: there is nothing between the two.
       f.at = apart(from.at, to.at) > JUMP ? [...(k < 0.5 ? from.at : to.at)] : mix3(from.at, to.at, k)
       f.velocity = mix3(from.velocity, to.velocity, k); f.yaw = turn(from.yaw, to.yaw, k); f.pitch = mix(from.pitch, to.pitch, k); f.size = mix(from.size, to.size, k)
+      if (from.cartYaw !== null && to.cartYaw !== null) f.cartYaw = turn(from.cartYaw, to.cartYaw, k)
       return f
     })
     const shots: Shot[] = []
@@ -189,7 +190,7 @@ export class Mirror {
   }
   /** What is on show of the visitor is their own word for it, not the room service's older one. */
   private wear(f: Fighter, self: Fighter, at: Vec3) {
-    for (const key of ['size', 'velocity', 'yaw', 'pitch', 'aim', 'grounded', 'jumps', 'weapon', 'shotAt', 'shots', 'heldFor'] as const) (f as Record<string, unknown>)[key] = self[key]
+    for (const key of ['size', 'velocity', 'yaw', 'pitch', 'aim', 'grounded', 'jumps', 'weapon', 'shotAt', 'shots', 'heldFor', 'cartYaw', 'cartTurn'] as const) (f as Record<string, unknown>)[key] = self[key]
     f.at = [at[0] + this.slip[0], at[1] + this.slip[1], at[2] + this.slip[2]]
   }
   /** Puts the visitor's own body and shots on the picture. */

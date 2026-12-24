@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { COMBOS, MUTATIONS, buildOf, makes, partsOfCombo } from '../packages/wizbattle/mutations.ts'
+import { CART, COMBOS, MUTATIONS, buildOf, makes, partsOfCombo } from '../packages/wizbattle/mutations.ts'
 import type { Mutation } from '../packages/wizbattle/mutations.ts'
 import { PARTS, PART_IDS } from '../packages/wizbattle/parts.ts'
 import type { Group, Rule } from '../packages/wizbattle/parts.ts'
@@ -172,4 +172,38 @@ test('what comes home goes through somebody, turns round behind them, and goes t
   })
   assert.equal(at.length, 2)
   assert.ok(at[1]! - at[0]! > 5 && home, 'once each way, and home')
+})
+
+test('the pushcart: the gun is slow to come round, its owner never is, and behind it is the place to be', () => {
+  const facing = (yaw: number, more: Partial<Input> = {}): Input => ({ ...still(yaw), aim: [Math.sin(yaw), 0, Math.cos(yaw)], muzzle: [0, 1.3, 0], ...more })
+  const cart = (taken: string[] = [], theirs: string[] = []) => { const d = duel(['pushcart', ...taken], theirs); d.a.weapon = 'cart'; run(d.match, 1, () => new Map([[d.a.id, facing(0)]])); return d }
+  const off = (f: { cartYaw: number | null }, yaw: number) => Math.abs(Math.atan2(Math.sin(f.cartYaw! - yaw), Math.cos(f.cartYaw! - yaw)))
+  /** Seconds until it points the other way. */
+  const about = (taken: string[]) => { const { match, a } = cart(taken); let steps = 0; while (off(a, Math.PI) > 0.05 && steps < 999) { run(match, 1, () => new Map([[a.id, facing(Math.PI)]])); steps++; assert.equal(a.yaw, Math.PI, 'nobody\'s view waits for it') } return steps / HZ }
+  const slow = about([])
+  assert.ok(slow > 2 && slow < 4, slow + ' s to turn round')
+  assert.ok(about(['twitch-gland']) < slow * 0.8, 'the combination helps')
+
+  // Putting it away and getting it out again is no way of turning it.
+  const swap = cart(); swap.a.taken.push('needle-gland')
+  for (const weapon of ['needle', 'cart'] as const) run(swap.match, 2, () => new Map([[swap.a.id, facing(Math.PI, { weapon })]]))
+  assert.ok(off(swap.a, 0) < 0.2)
+
+  // What leaves it goes where it points, not where its owner looks by now.
+  const early = cart(); run(early.match, 60, () => new Map([[early.a.id, facing(Math.PI / 2, { fire: true })]]))
+  const shot = early.match.state.shots[0]!
+  assert.ok(off(early.a, Math.atan2(shot.velocity[0], shot.velocity[2])) < 0.3 && off(early.a, Math.PI / 2) > 0.3)
+
+  // It rolls ahead better than anywhere else, and not as fast as legs.
+  const pace = (yaw: number, taken = true) => { const { match, a } = taken ? cart() : duel(); a.at = [2, 0, 10]; let most = 0; if (taken) a.cartYaw = yaw; run(match, 45, () => new Map([[a.id, facing(yaw, { move: [0, -1] })]]), () => { most = Math.max(most, Math.hypot(a.velocity[0], a.velocity[2])) }); return most }
+  assert.ok(pace(Math.PI) > pace(0) * 1.3 && pace(0) > pace(Math.PI / 2) * 1.1 && pace(Math.PI) < pace(Math.PI, false) * 0.9)
+
+  // The shield is at the front, and nowhere else.
+  const hurt = (yaw: number) => { const d = duel([], ['pushcart']); d.b.weapon = 'cart'; run(d.match, 1, () => new Map([[d.b.id, facing(yaw)]])); const was = d.b.health; run(d.match, 20, t => new Map([[d.a.id, south({ fire: t < 1 })], [d.b.id, facing(yaw)]])); return was - d.b.health }
+  assert.ok(hurt(Math.PI) > 10 && Math.abs(hurt(0) / hurt(Math.PI) - CART.through) < 0.05)
+
+  // More powers than there are steps to fire them in are not lost: as many shots, each of them worse.
+  const fast = (taken: string[]) => { const d = cart(taken); d.a.cartYaw = Math.PI; const { health } = d.b, seen = run(d.match, HZ * 3, () => { d.b.at = [2, 0, 6]; d.b.velocity = [0, 0, 0]; return new Map([[d.a.id, facing(Math.PI, { fire: true })]]) }, () => assert.ok(d.match.state.shots.length <= LIMITS.each)); return { shots: count(seen, 'shot'), hurt: health - d.b.health } }
+  const one = fast([]), wild = fast(['twitch-gland', 'twitch-gland', 'twitch-gland', 'overtime'])
+  assert.ok(one.shots > 45 && wild.shots <= HZ * 1.5 + 1 && wild.hurt > one.hurt * 1.4, JSON.stringify([one, wild]))
 })

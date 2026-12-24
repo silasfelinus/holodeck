@@ -6,7 +6,7 @@ import type { Vec3 } from '../../../packages/wizbattle/arena.ts'
 import { buildOf, ranksOf } from '../../../packages/wizbattle/mutations.ts'
 import type { WeaponId } from '../../../packages/wizbattle/mutations.ts'
 import { rgb } from './wizArena'
-import { adorn, dress } from './wizGuns'
+import { adorn, dress, eye } from './wizGuns'
 import type { Rgb } from './wizArena'
 
 export type Flesh = { positions: number[]; normals: number[]; colors: number[]; limbs: number[]; indices: number[] }
@@ -66,11 +66,63 @@ export class Sculptor {
   }
 }
 
+/** Where a pushcart's barrels turn, over the middle of its axle. */
+export const DRUM = { high: 0.8, ahead: 0.02 } as const
+/**
+ * A gun too heavy to carry, on two wheels, and more cow than anybody asked for:
+ * the barrels come out of its mouth. Made to stand on the floor and point along
+ * +z, with the axle over the middle; what its owner has grown is bolted all over it.
+ */
+export function growCart(taken: readonly string[], coat: number): Flesh {
+  const s = new Sculptor(), { skin, trunks } = coatOf(coat), a = rgb(skin), b = rgb(trunks), hide = mix(WHITE, a, 0.12), { high } = DRUM
+  s.tube([-0.37, 0.3, 0], [0.37, 0.3, 0], 0.035, 0.035, STEEL)
+  // The barrel of the cow, its spots, and an udder that has seen better days.
+  s.ball([0, 0.62, -0.12], [0.27, 0.23, 0.34], hide, TRUNK, 0, 12)
+  for (const [x, y, z, r] of [[-0.21, 0.7, -0.14, 0.11], [0.2, 0.62, -0.26, 0.12], [0.1, 0.8, -0.1, 0.1], [-0.1, 0.78, -0.33, 0.09], [0.22, 0.6, 0.02, 0.08]] as const) s.ball([x, y, z], [r, r * 0.9, r], a, TRUNK, 0, 7)
+  s.ball([0, 0.4, -0.16], [0.13, 0.09, 0.13], PINK, LOOSE, 0.1, 8); for (const [x, z] of [[-0.05, -0.11], [0.05, -0.11], [-0.05, -0.21], [0.05, -0.21]] as const) s.tube([x, 0.36, z], [x * 1.3, 0.27, z], 0.022, 0.016, PINK, LOOSE, 0.2, PINK, 5)
+  // A leg to stand it on, two shafts to push, and a tail between them.
+  s.tube([0, 0.42, -0.36], [0, 0.03, -0.44], 0.03, 0.045, STEEL)
+  for (const x of [-0.23, 0.23]) { s.tube([x, 0.62, -0.28], [x * 1.05, 0.93, -0.62], 0.032, 0.028, INKY); s.ball([x * 1.05, 0.95, -0.64], [0.045, 0.045, 0.06], b, TRUNK, 0.15, 7) }
+  s.tube([0, 0.74, -0.43], [0.06, 0.5, -0.56], 0.022, 0.012, hide, LOOSE, 0, hide, 5); s.ball([0.07, 0.46, -0.57], [0.035, 0.06, 0.035], INKY, LOOSE, 0, 6)
+  // A shield to hide behind, dented already: from the front it is nearly all of what there is to hit.
+  for (const x of [-1, 1]) { s.block([x * 0.33, 0.68, 0.14], [0.17, 0.3, 0.035], STEEL, TRUNK, 0, 12, mix(STEEL, WHITE, 0.4)); for (const y of [0.48, 0.88]) s.ball([x * 0.42, y, 0.18], 0.022, GOLD, TRUNK, 0.2, 5) }
+  // The head, with its mouth wide open for what comes out of it.
+  s.ball([0, high + 0.02, 0.15], [0.2, 0.19, 0.17], hide, TRUNK, 0, 11); s.ball([0, high - 0.02, 0.28], [0.165, 0.135, 0.07], PINK, TRUNK, 0, 10); s.ball([0, high, 0.325], [0.115, 0.1, 0.04], INKY, TRUNK, 0, 9)
+  for (const x of [-1, 1]) {
+    eyeball(s, [x * 0.12, high + 0.15, 0.24], 0.058, x + 2)
+    s.tube([x * 0.12, high + 0.17, 0.08], [x * 0.31, high + 0.2, 0.08], 0.045, 0.035, WHITE); s.tube([x * 0.31, high + 0.2, 0.08], [x * 0.37, high + 0.33, 0.12], 0.035, 0.003, WHITE, TRUNK, 0, GOLD, 6)
+    s.tube([x * 0.18, high + 0.08, 0.08], [x * 0.33, high + 0.06, 0.02], 0.05, 0.015, a, LOOSE, 0, PINK, 6)
+  }
+  s.ball([0, 0.5, 0.2], [0.065, 0.07, 0.065], GOLD, LOOSE, 0.25, 9); s.ball([0, 0.435, 0.2], 0.022, INKY, LOOSE, 0, 6)
+  s.from([0, high - 0.06, -0.12], 1.75, () => dress(s, taken.filter(id => id !== 'pushcart'), 1, a, TRUNK, 18))
+  return s.flesh
+}
+/** Its wheels, round the axle they turn on; one spoke is not like the others, so that anybody can see them go. */
+export function growWheels(coat: number): Flesh {
+  const s = new Sculptor(), trunks = rgb(coatOf(coat).trunks)
+  for (const x of [-0.37, 0.37]) {
+    for (let i = 0; i < 12; i++) { const t = i * Math.PI / 6, u = t + Math.PI / 6; s.tube([x, Math.cos(t) * 0.265, Math.sin(t) * 0.265], [x, Math.cos(u) * 0.265, Math.sin(u) * 0.265], 0.035, 0.035, INKY, TRUNK, 0, INKY, 5) }
+    for (let i = 0; i < 3; i++) { const t = i * Math.PI / 3; s.tube([x, -Math.cos(t) * 0.25, -Math.sin(t) * 0.25], [x, Math.cos(t) * 0.25, Math.sin(t) * 0.25], 0.018, 0.018, i ? STEEL : GOLD, TRUNK, 0, STEEL, 5) }
+    s.ball([x * 1.08, 0, 0], [0.05, 0.08, 0.08], trunks, TRUNK, 0.2, 8)
+  }
+  return s.flesh
+}
+/** What spins in it: barrels round nothing, along +z. */
+export function growDrum(taken: readonly string[]): Flesh {
+  const s = new Sculptor(), ranks = ranksOf(taken), fat = 1 + 0.18 * (ranks.get('big-glob') ?? 0), goo = ranks.has('cinder-gland') ? EMBER : ranks.has('rubber-riot') ? PINK : ranks.has('cold-snot') ? ICE : LIME, many = 6 + 2 * Math.min(2, ranks.get('twitch-gland') ?? 0)
+  for (let i = 0; i < many; i++) { const t = i / many * Math.PI * 2, x = Math.cos(t) * 0.07 * fat, y = Math.sin(t) * 0.07 * fat; s.tube([x, y, 0.05], [x, y, 0.5], 0.027 * fat, 0.027 * fat, i ? STEEL : GOLD, TRUNK, 0, STEEL, 6); s.ball([x, y, 0.5], [0.018 * fat, 0.018 * fat, 0.012], goo, TRUNK, 0.9, 6) }
+  for (const z of [0.36, 0.45]) s.ball([0, 0, z], [0.105 * fat, 0.105 * fat, 0.02], INKY, TRUNK, 0, 10)
+  return s.flesh
+}
+const eyeball = (s: Sculptor, at: Vec3, r: number, seed: number) => eye(s, at, r, [Math.sign(at[0]) * 0.25, 0.1, 0.9], TRUNK, seed)
+
 /** The business end of an arm: along +z from the wrist, about half a metre of it. */
 export function growGun(s: Sculptor, weapon: WeaponId, skin: Rgb, taken: readonly string[], limb: Limb, most?: number) {
   const ranks = ranksOf(taken), fat = 1 + 0.3 * (ranks.get('big-glob') ?? 0), dark = mix(skin, INKY, 0.55), hot = ranks.has('cinder-gland'), goo = hot ? EMBER : ranks.has('rubber-riot') ? PINK : ranks.has('cold-snot') ? ICE : LIME
   const lip = (z: number, r: number, y = 0, x = 0) => { s.tube([x, y, z - 0.05], [x, y, z + 0.03], r, r * 1.22, dark, limb); s.ball([x, y, z + 0.02], [r * 0.82, r * 0.82, 0.035], goo, limb, 0.9, 7) }
   s.tube([0, 0, -0.22], [0, 0, 0.06], 0.095, 0.12 * fat, skin, limb)
+  // Whoever pushes a cart has nothing in the hand but the end of it, and a bell.
+  if (weapon === 'cart') { s.ball([0, 0, 0.08], [0.11, 0.1, 0.1], skin, limb); s.tube([-0.13, -0.03, 0.12], [0.13, -0.03, 0.12], 0.03, 0.03, INKY, limb); s.ball([0.1, 0.03, 0.13], [0.045, 0.035, 0.045], GOLD, limb, 0.25, 8); return }
   if (weapon === 'gel') { s.ball([0, 0.02, 0.12], [0.13 * fat, 0.125 * fat, 0.17], skin, limb); s.tube([0, 0, 0.16], [0, 0, 0.42], 0.085 * fat, 0.06 * fat, mix(skin, dark, 0.35), limb); lip(0.43, 0.066 * fat); s.ball([0, 0.115 * fat, 0.1], [0.055, 0.062, 0.085], goo, limb, 0.75) }
   if (weapon === 'scatter') { s.ball([0, 0, 0.14], [0.17 * fat, 0.13 * fat, 0.19], mix(skin, RED, 0.5), limb); for (const [x, y] of [[-0.08, -0.03], [0.08, -0.03], [0, 0.075]] as const) { s.tube([x * 0.6, y * 0.6, 0.18], [x, y, 0.4], 0.05, 0.055 * fat, dark, limb); lip(0.4, 0.056 * fat, y, x) } }
   if (weapon === 'glob') { s.ball([0, 0, 0.1], [0.17 * fat, 0.17 * fat, 0.18], skin, limb); s.tube([0, 0, 0.12], [0, 0.02, 0.42], 0.13 * fat, 0.155 * fat, dark, limb); lip(0.42, 0.14 * fat, 0.02) }
