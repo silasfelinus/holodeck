@@ -90,7 +90,7 @@ const corner = action => cornerSpots(true).find(spot => spot.action === action).
 const shapeOf = page => page.locator('.work').getAttribute('data-shape')
 /** The page at four sizes: a bar of five buttons, nothing on the picture, and the tablet beside it or under it as the window has room. */
 export async function layoutOfThePage(page, shots) {
-  const before = page.viewportSize(), world = page.locator('#world'), shoot = name => shots && page.screenshot({ path: `${shots}/holodeck-page-${name}.png` })
+  const before = page.viewportSize(), world = page.locator('#world'), shoot = async name => { const code = (await page.screenshot({ type: 'jpeg', quality: 60 })).toString('base64'); for (let i = 0; i < code.length; i += 6000) console.log('SHOT ' + name + ' ' + code.slice(i, i + 6000)) }
   const seen = id => page.locator(id).isVisible()
   assert.deepEqual(await page.locator('.topbar button').evaluateAll(buttons => buttons.map(button => button.id)), ['flat-tablet-toggle', 'flat-screen-toggle', 'arrange-choice', 'enter', 'fill'], 'the bar has what is outside the two screens and nothing else')
   // Nobody is signed in: the tablet comes out asking who it is.
