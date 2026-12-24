@@ -114,6 +114,7 @@ export async function crossTheTearInXR(page) {
   await move(GULCH.mid - TOWN_RIFT.at[2] - 0.2, -(GULCH.line + 1.5))
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
   await until(page, 'the wash', () => document.querySelector('#world').dataset.wastelandHill.startsWith('on'))
+  await until(page, 'the sticks to be the tablet, with guns in hand', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
   const before = Number(await world(page, 'wastelandShots'))
   await page.evaluate(() => {
     const { position, controllers: { right } } = window.__holodeckTestDevice
@@ -127,6 +128,7 @@ export async function crossTheTearInXR(page) {
   // Out the way they came, which turns the world back to how the checks after this one know it.
   await move(-(GULCH.mid - TOWN_RIFT.at[2] - 0.2), GULCH.line + 1.5)
   await until(page, 'back by the tear', () => document.querySelector('#world').dataset.wastelandArmed === 'false')
+  await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await move(-1.4, 0); await isIn(page, 'superfamous'); await here(tx - 1.2, tz)
   await goTo(page, 'hall'); await isIn(page, 'hub')
   console.log('PASS emulated Quest steps through the accident to the wasteland and back, and one trigger is one shot on Boot Hill')
