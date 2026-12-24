@@ -56,6 +56,7 @@ export class LibraryTablet {
   }
   press(x: number, y: number, now: number) { const state = this.#controls?.tabletSnapshot(); if (LIBRARY_VIEW.y <= y && !state?.model && !state?.book) { this.surface.press(x, y, now); this.#dirty = true } }
   move(x: number, y: number, now: number) { if (this.surface.move(x, y, now)) { this.#lit = -1; this.#dirty = true } }
+  wheel(distance: number) { this.surface.wheel(distance); this.#dirty = true }
   stick(tilt: number, seconds: number) { if (this.surface.stick(tilt, seconds)) this.#dirty = true }
 
   /** The trigger let go (or a plain click at x, y). What is left for the tablet itself to do, if anything. */

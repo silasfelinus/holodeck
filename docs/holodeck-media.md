@@ -594,8 +594,8 @@ every library. The tool refuses otherwise.
   never selected by default and only appears when the room service lists
   that provisioned library for your account. A source change does not
   start audio; press Shuffle to use it. These choices reset on leaving.
-- The browser is a page overlay on desktop. In VR, the creator tablet's
-  **Library** tab is the same browser with the whole tablet face for pictures:
+- The browser is a page overlay on desktop. The creator tablet's **Library** tab, in VR and
+  beside the picture on [the page](flat-page.md), is the same browser with the whole tablet face for pictures:
   categories first, then posters four across or albums and assets three
   across, scrolling the same three ways as the wall. Coming back up lands
   where you left. A film, photo (slideshow over its folder) or track opens on

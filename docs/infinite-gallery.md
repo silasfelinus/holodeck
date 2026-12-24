@@ -20,10 +20,9 @@ stepping through moves you there at once, without closing the page or ending VR.
 
 There are also shortcuts, and ways back:
 
-- **Flat page:** the **Infinite Gallery** button in the dock (it reads
-  **Back to the hub** while you are there).
-- **Headset:** the tablet's **Comfort** page, bottom row: **Infinite Gallery ▸**
-  or **Back to the hub**, with **Gallery controls ▸** beside it.
+- **Flat page:** **Places**, then Infinite Gallery; **← Leave the gallery** in the dock leads back.
+- **The tablet**, in the headset and on the page: the **Gallery** tab, then **Go to the gallery** or **Back to the
+  hub**. The **Comfort** page's bottom row does the same.
 - **In the gallery:** the glowing arch behind the arrival spot, or **Back to the
   hub** on the lectern board.
 
@@ -296,7 +295,8 @@ and never stored.
   `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
   the gallery. Four pages, by owner direction (2026-12-21, after a first version had
   fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
-  everything else, and **Gallery ▸** in the header there leads back.
+  everything else, and the **Gallery** tab there leads back. The page has the same tablet beside the
+  picture ([the page](flat-page.md)), and a click on a screen turns it to that screen.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
     next, sound, the speed test, saved setups and the way back to the hub; in the museum also which floor and
     room this is, the next room and the next floor.
@@ -322,7 +322,7 @@ and never stored.
   room is brought over by the same click. In the gallery that click is the board's;
   everywhere else it is the help card's. With hands instead of controllers there is no
   stick to call it with, so it stays up. On the flat page it goes and comes back with
-  the page's other panels, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
+  the tablet beside the picture, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
   the time for both cards.
 
 Not possible yet: choosing files that lie directly in a library's top level (a

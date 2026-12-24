@@ -11,12 +11,12 @@ export function createSidePanels() {
   const show = (panel: HTMLDetailsElement, open: boolean) => {
     if (open) for (const other of panels) if (other !== panel) other.open = false
     panel.open = open
-    side.scrollTop = 0
+    if (open) panel.scrollIntoView({ block: 'start' })
   }
   let newest = 0
   for (const panel of panels) panel.addEventListener('toggle', () => {
     buttonOf(panel)?.setAttribute('aria-expanded', String(panel.open))
-    // One the picture opened by itself, as a gallery screen does, comes on top of any other.
+    // One the picture opened by itself, as a gallery screen does, comes on top of any other, under the tablet.
     if (panel.open) panel.style.order = String(--newest)
   })
   for (const button of buttons) {

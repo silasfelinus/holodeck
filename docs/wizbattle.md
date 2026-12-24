@@ -12,7 +12,7 @@ and in a headset, in one arena.
 Slime City, up Splice Avenue to Cube World, in by the shop door (or through the
 old hall's east doorway). The sewer mouth stands on the studio's right-hand side.
 Walk into it, or click it or a doorman. *Leave* on the console, X on the page and
-the dock or the tablet all lead out; the studio's own door still leads back to
+its Places or the tablet all lead out; the studio's own door still leads back to
 wherever it was entered from.
 
 ## Playing

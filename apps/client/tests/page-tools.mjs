@@ -1,0 +1,86 @@
+// What the browser smoke does with the page round the picture: its side panels, its
+// list of places, and the tablet beside the picture, which is the headset's own.
+import assert from 'node:assert/strict'
+import { ACT_ORDER, SLOT_OF } from '../../../packages/superfamous/slots.ts'
+import { MOVE_ORDER } from '../../../packages/superfamous/moves.ts'
+import { powerLayout } from '../src/powersTablet.ts'
+import { GALLERY_EXIT } from '../src/galleryTabletView.ts'
+import { libraryBar } from '../src/libraryTabletLayout.ts'
+import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
+
+export const settle = (page, frames = 3) => page.evaluate(frames => new Promise(resolve => { const tick = () => --frames > 0 ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }), frames)
+/** Opens or closes one of the page's side panels, and waits for the picture beside it to have its new shape. */
+export async function show(page, id, open = true) {
+  // Moving a shared object is no longer offered on the page; its controls are still how these checks do it.
+  await page.locator(id).evaluate((panel, open) => { if (panel.id === 'flat-arrange') panel.hidden = !open; panel.open = open }, open)
+  await settle(page)
+}
+export const goTo = (page, id) => page.locator(`[data-go="${id}"]`).evaluate(tile => tile.click())
+/** These pages begin with the tablet put away, and so with a wide picture. A check that wants the tablet gets it out. */
+export const tabletAway = context => context.addInitScript(() => { try { if (!localStorage.getItem('holodeck-tablet')) localStorage.setItem('holodeck-tablet', 'away') } catch { /* a blank page has none */ } })
+export async function tablet(page, out) {
+  const button = page.locator('#flat-tablet-toggle')
+  if ((await button.getAttribute('aria-expanded') === 'true') !== out) await button.evaluate(button => button.click())
+  assert.equal(await page.locator('#tablet').isVisible(), out)
+  await settle(page)
+}
+/** Presses the tablet beside the picture where its own drawing has something. */
+export async function press(page, { x, y, width = 0, height = 0 }) {
+  const face = page.locator('#tablet-face'), box = await face.boundingBox()
+  await face.click({ position: { x: (x + width / 2) / 768 * box.width, y: (y + height / 2) / 512 * box.height } })
+}
+export const pageOf = page => page.locator('#world').getAttribute('data-xr-tablet-page')
+/** Through every tab, and out of the two pages that cover the tabs. */
+export async function everyTab(page) {
+  for (const [index, [id]] of TABLET_TABS.entries()) {
+    await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
+    assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
+    if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
+    if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
+  }
+  await press(page, { x: TAB_X(0), y: 85, width: TAB_WIDTH, height: 64 })
+  assert.equal(await pageOf(page), 'powers')
+}
+const POWERS = powerLayout([...MOVE_ORDER.map(id => ({ id, slot: 'mobility' })), ...ACT_ORDER.map(id => ({ id, slot: SLOT_OF[id] }))]).cards
+export const pressPower = (page, id) => press(page, POWERS.find(({ card }) => card.id === id).rect)
+
+const SIZES = [['ipad', 1194, 834, true], ['phone', 390, 844, false], ['computer', 1440, 900, true]]
+/** The page at three sizes: nothing on the picture, the tablet beside it (below it on a phone), and put away it takes nothing else along. */
+export async function layoutOfThePage(page, shots) {
+  const before = page.viewportSize(), world = page.locator('#world')
+  await tablet(page, true)
+  for (const [name, width, height, beside] of SIZES) {
+    await page.setViewportSize({ width, height })
+    await settle(page, 6)
+    const picture = await world.boundingBox(), face = await page.locator('#tablet').boundingBox()
+    if (beside) assert.ok(face.x >= picture.x + picture.width && picture.width > width / 2, name + ': the tablet stands beside the picture ' + JSON.stringify([picture, face]))
+    else assert.ok(face.y >= picture.y + picture.height && picture.width > width * 0.9 && picture.height > height * 0.25, name + ': the tablet stands under the picture ' + JSON.stringify([picture, face]))
+    assert.deepEqual(await page.evaluate(() => {
+      const box = document.querySelector('#world').getBoundingClientRect(), on = new Set()
+      for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) { const top = document.elementFromPoint(box.left + box.width * i / 12, box.top + box.height * j / 12); if (top?.id !== 'world') on.add(top?.id || top?.className) }
+      return { on: [...on], scrolls: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight + 1 }
+    }), { on: [], scrolls: false }, name + ': nothing lies on the picture, and the page does not scroll')
+    if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/holodeck-page-${name}.png` }) }
+    await show(page, '#places-panel')
+    if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: `${shots}/holodeck-page-${name}-places.png` }) }
+    await show(page, '#places-panel', false)
+    // Only the tablet goes, and the picture has its room.
+    await tablet(page, false)
+    for (const id of ['.tools', '#more-menu', '#connection', '#dock']) assert.equal(await page.locator(id).isVisible(), true, name + ': ' + id + ' stays when the tablet goes')
+    const wide = await world.boundingBox()
+    assert.ok(wide.width * wide.height > picture.width * picture.height * 1.2, name + ': the picture grows')
+    await tablet(page, true)
+  }
+  await everyTab(page)
+  // A tap on the floor ahead is a step there.
+  const { width, height } = await world.boundingBox(), gone = async () => Number(await world.getAttribute('data-taps-gone') ?? 0), at = await gone(), z = Number(await world.getAttribute('data-camera-z'))
+  await world.click({ position: { x: width / 2, y: height * 0.8 } })
+  assert.equal(await gone(), at + 1, 'a tap on the floor goes there')
+  await page.waitForFunction(z => Number(document.querySelector('#world').dataset.cameraZ) > z + 0.5, z)
+  await page.locator('#reset').click()
+  await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world').dataset.cameraZ) - z) < 0.08, z)
+  await tablet(page, false)
+  await page.setViewportSize(before)
+  await settle(page, 6)
+  console.log('PASS the page at iPad, phone and computer size: nothing on the picture, the headset\'s tablet beside it with every tab, and a tap to walk')
+}

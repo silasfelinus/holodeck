@@ -3,6 +3,7 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
+import { goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
@@ -305,12 +306,6 @@ try {
   assert.equal(created.snapshot.revision, 1)
   const savedLayout = buildNexusPortLayouts(ROOM)[0].manifestation
   await post('/rooms/' + ROOM + '/manifestation-publish', { baseRoomRevision: 1, manifestation: savedLayout })
-  /** Opens or closes one of the page's side panels, and waits for the picture beside it to have its new shape. */
-  const show = async (page, id, open = true) => {
-    await page.locator(id).evaluate((panel, open) => { panel.open = open }, open)
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
-  }
-  const goTo = (page, id) => page.locator(`[data-go="${id}"]`).evaluate(tile => tile.click())
   const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
     await page.evaluate(() => { document.querySelector('#join-other').open = true })
     await page.locator('#room-endpoint').fill(roomOrigin)
@@ -332,6 +327,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await tabletAway(context)
   // Use the same signed-out entry point a phone or desktop viewer sees.
   const guest = await context.newPage()
   await guest.setViewportSize({ width: 390, height: 844 })
@@ -498,13 +494,8 @@ try {
   await page.locator('#sky-enabled').evaluate(button => button.click())
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.sky === 'day')
   const canvas = page.locator('#world')
-  const toggle = page.locator('#flat-tablet-toggle')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
-  await toggle.click()
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
-  assert.equal(await page.locator('.tools').isVisible(), false)
-  assert.equal(await page.locator('#dock').isVisible(), false)
-  assert.equal(await page.locator('#world').isVisible(), true)
+  await layoutOfThePage(page, shots)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
   await page.waitForFunction(() => {
@@ -520,9 +511,6 @@ try {
   await canvas.click({ position: { x: bounds.width / 2 - 2.4 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
   await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
   await page.locator('#wardrobe-close').click()
-  await toggle.click()
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
-  await layoutOfThePage(page, shots)
   await show(page, '#flat-settings')
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')
@@ -670,19 +658,30 @@ try {
   assert.equal(await page.locator('#go-back').textContent(), '← Leave the gallery')
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.notDeepEqual(await canvas.screenshot(), initial, 'the gallery renders its own scene')
-  // Full view puts the gallery's board away with the page's panels, and brings it back.
-  await toggle.click()
+  // The gallery's board comes and goes with the tablet, which stands at the gallery's own page here. In a window this
+  // wide and low the picture beside the tablet still has the shape that shows the board.
   assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
-  await toggle.click()
+  await page.setViewportSize({ width: 1900, height: 560 })
+  await tablet(page, true)
   assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
+  assert.equal(await canvas.getAttribute('data-xr-tablet-page'), 'gallery-tablet')
   // The drawing viewport can change when the tablet is restored. Let the
   // renderer publish the board's screen-space target for that new viewport.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
+  // Clicking a screen turns the tablet to that screen, with its frame lit, as pointing at it does in a headset.
+  const [firstX, firstY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
+  await canvas.click({ position: { x: firstX, y: firstY } })
+  await page.waitForFunction(() => { const { galleryOutlined, galleryTabletScreen } = document.querySelector('#world').dataset; return galleryOutlined === 'giant-0' && galleryTabletScreen === 'giant-0' }, undefined, { timeout: 10000 })
+  await press(page, { x: 32, y: 18, width: 130, height: 54 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryTabletPage === 'home', undefined, { timeout: 10000 })
+  await tablet(page, false)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
   // A hundred screens from the desktop panel, then a few.
-  // Clicking a screen opens the panel on that screen, with its frame lit; it takes a program of its own and gives it back.
+  // With the tablet away, clicking a screen opens the panel on that screen; it takes a program of its own and gives it back.
   const [screenX, screenY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
   await canvas.click({ position: { x: screenX, y: screenY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryOutlined === 'giant-0', undefined, { timeout: 10000 })
@@ -986,6 +985,7 @@ try {
   assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
   const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await tabletAway(xrContext)
   await xrContext.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
@@ -2386,6 +2386,7 @@ try {
   // Quest 3 (owner note 2026-12-18): a second emulated headset with Touch Plus
   // controllers joins the same room alongside the Quest 2 client.
   const quest3Context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  await tabletAway(quest3Context)
   await quest3Context.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()

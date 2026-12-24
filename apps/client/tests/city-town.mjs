@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { HOUSE, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import { couchLocal } from '../src/spaceLayout.ts'
+import { goTo } from './page-tools.mjs'
 
 const state = page => page.evaluate(() => { const { zone, superfamousAt, superfamousPlace, town, house, ladder, slimeCity, couchSet, cameraX, cameraZ, xrPoseX, xrPoseY, xrPoseZ } = document.querySelector('#world').dataset; return { zone, superfamousAt, superfamousPlace, town, house, ladder, slimeCity, couchSet, cameraX, cameraZ, xr: [xrPoseX, xrPoseY, xrPoseZ].map(Number) } })
 export async function until(page, what, test, arg, timeout = 60000) {
@@ -36,8 +37,8 @@ export const stepInto = async (page, key, zone) => {
 export async function walkTheTown(page, shots) {
   const canvas = page.locator('#world')
   // From the dock, always the middle of the crossing, looking up Splice Avenue.
-  await page.locator('#city-enter').click(); await isIn(page, 'hub')
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
+  await goTo(page, 'hall'); await isIn(page, 'hub')
+  await goTo(page, 'city'); await isIn(page, 'superfamous'); await near(page, 0, 0)
   await canvas.focus()
   if (shots) { await until(page, 'its pictures', () => JSON.parse(document.querySelector('#world').dataset.town ?? '{}').hung >= 20, undefined, 9000).catch(() => {}); await page.waitForTimeout(3000); await page.screenshot({ path: shots + '/holodeck-town.png' }) }
   const sign = ringSigns().find(s => s.place.id === 'save-the-plumber')
@@ -62,7 +63,7 @@ export async function walkTheTown(page, shots) {
   assert.equal(JSON.parse(await canvas.getAttribute('data-slime-city')).inside, true)
   if (shots) await page.screenshot({ path: shots + '/holodeck-town-ladder.png' })
   // Back to the middle, and to the house at the end of the avenue. Its door opens on the room itself.
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
+  await goTo(page, 'city'); await isIn(page, 'superfamous'); await near(page, 0, 0)
   await canvas.focus()
   await page.keyboard.press('p'); await page.waitForTimeout(400)
   await click(page, [(146 / 1024 - 0.5) * 1.5, -0.16 + (384 - 198) / 1024 * 1.5 * Math.cos(0.1), 1.35 + (384 - 198) / 1024 * 1.5 * Math.sin(0.1)], Math.atan2(0.95, 20)); await page.waitForTimeout(400)
@@ -78,14 +79,14 @@ export async function walkTheTown(page, shots) {
   await near(page, x, z, 4)
   // In again, and off to the middle by the dock: nobody is sent through the house's door on the way.
   await hold(page, 'w', () => isIn(page, 'space-couch'))
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous'); await near(page, 0, 0)
+  await goTo(page, 'city'); await isIn(page, 'superfamous'); await near(page, 0, 0)
   console.log('PASS the town: a sign to a shop front, up to Superfamous, the deck to an alley, down the ladder to Slime City, and in and out of the Space Couch\'s house')
 }
 
 /** A headset walks into the house and out again: everything turns with it, and nothing jumps. */
 export async function visitTheHouseInXR(page) {
   const move = (x, z) => page.evaluate(([x, z]) => { const d = window.__holodeckTestDevice; d.position.x += x; d.position.z -= z }, [x, z])
-  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('#city-enter').click() })
+  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('[data-go="city"]').click() })
   await isIn(page, 'superfamous')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built')
   await near(page, 0, 0)
@@ -99,6 +100,6 @@ export async function visitTheHouseInXR(page) {
   assert.ok(Math.hypot(at[0], at[2] - HOUSE.enter - 0.4) < 0.3, 'just inside the room: ' + at)
   // The same step back leads out of the same door: the world was turned, not the wearer.
   await move(0, step - inside); await isIn(page, 'superfamous'); await near(page, x, step)
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
+  await goTo(page, 'hall'); await isIn(page, 'hub')
   console.log('PASS emulated Quest walks into the Space Couch\'s house in the city and out again')
 }

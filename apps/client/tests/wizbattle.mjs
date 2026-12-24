@@ -1,6 +1,7 @@
 // WizBattle, in the page and in an emulated headset: up Splice Avenue to Cube World's door, past the doorman, out of one round,
 // one mutation, into the next, and out again; then a headset steps into the gate, pulls the trigger on the console and runs.
 import assert from 'node:assert/strict'
+import { goTo } from './page-tools.mjs'
 import { ringSigns } from '../../../packages/superfamous/town.ts'
 import { WIZ_SPACE, wizGatePoint } from '../src/spaceLayout.ts'
 import { BOX, boxSpot } from '../src/wizArena.ts'
@@ -58,7 +59,7 @@ export async function playWizBattle(page, shots) {
   await isIn(page, 'cube-world')
   assert.equal((await told(page)).wizbattle, null)
   // Cube World was entered from the street, and still leads back out to it.
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, out of a round, the second of three mutations, the next round, the result and out')
 }
 
@@ -67,8 +68,8 @@ export async function fightInXR(page) {
   const frames = count => page.evaluate(count => new Promise(resolve => { const session = window.__holodeckTestSession, tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) }), count)
   const pose = async () => (await told(page)).xr
   const shift = async (x, z) => { await page.evaluate(([x, z]) => { const { position } = window.__holodeckTestDevice; position.x += x; position.z -= z }, [x, z]); await frames(4) }
-  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('#city-enter').click() }); await isIn(page, 'superfamous')
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub'); await frames(4)
+  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('[data-go="city"]').click() }); await isIn(page, 'superfamous')
+  await goTo(page, 'hall'); await isIn(page, 'hub'); await frames(4)
   // What came before may have turned the tracking space: a short step says by how much.
   const a = await pose(); await shift(0.5, 0); const b = await pose(), c = (b[0] - a[0]) / 0.5, s = (b[2] - a[2]) / 0.5
   assert.ok(Math.abs(Math.hypot(c, s) - 1) < 0.05, 'the step was seen: ' + JSON.stringify([a, b]))
@@ -93,8 +94,8 @@ export async function fightInXR(page) {
   finally { await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0, 0); right.updateButtonValue('trigger', 0) }) }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
   // The dock still takes anybody out, in the middle of whatever it is.
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   assert.equal((await told(page)).wizbattle, null)
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
+  await goTo(page, 'hall'); await isIn(page, 'hub')
   console.log('PASS emulated Quest walks into WizBattle, starts a match with the trigger, runs, shoots and leaves, without leaving VR')
 }

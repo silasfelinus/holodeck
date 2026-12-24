@@ -2,6 +2,7 @@
 // jetpack's hover. The room's two photos, one red and one blue, stand in for the art.
 import assert from 'node:assert/strict'
 import { tile, until } from './city-town.mjs'
+import { goTo, pressPower, tablet } from './page-tools.mjs'
 
 const FOLDER = 'ab'.repeat(32), LEVEL = Math.atan2(0.95, 20)
 /** The share of the picture that is one of the two photos' own colours. */
@@ -22,14 +23,12 @@ export async function hangTheArt(page, shots) {
   // The photos lie at the top of their library, where there is no folder to choose: this gives them one.
   await page.route('**/media/libraries/photos/folders?*', route => route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, body: JSON.stringify({ folders: [{ id: FOLDER, name: 'Paintings', parentId: null }], nextOffset: null }) }))
   await page.route('**/media/libraries/photos/items?*', route => { const url = new URL(route.request().url()); url.searchParams.delete('folderId'); url.searchParams.delete('recursive'); return route.continue({ url: url.toString() }) })
-  // The page's open drawers lie over the lower part of the picture, where the deck has its last row.
-  await page.evaluate(() => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = false })
   // The share of the crossing's view that is billboards is measured below, and a low wide picture has more of the
   // empty sides in it: a taller window gives the picture back the shape the measure was made for.
   const { width } = page.viewportSize()
   await page.setViewportSize({ width, height: 960 })
   await page.waitForFunction(() => { const canvas = document.querySelector('#world'); return canvas.clientHeight > 440 && Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < 0.02 }, undefined, { timeout: 10000 })
-  await page.locator('#city-enter').click()
+  await goTo(page, 'city')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built' && document.querySelector('#world').dataset.superfamousAt)
   const world = page.locator('#world')
   await world.focus()
@@ -59,14 +58,13 @@ export async function hangTheArt(page, shots) {
   assert.ok(still > 4 && Math.abs(still - rest) < 0.15, `hanging still: ${rest}, then ${still}`)
   await page.keyboard.press('h')
   await until(page, 'the street', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < 1.8)
-  // The tablet's first tab, as the page has it: while they are tested every power is on, and a press chooses.
-  await page.locator('#flat-powers > summary').click()
-  await page.locator('#flat-powers .power').first().waitFor()
-  assert.equal(await page.locator('#flat-powers .power:enabled').count(), 12, 'every power is there to choose')
+  // The tablet's first tab, on the tablet beside the picture: while they are tested every power is on, and a press chooses.
+  await tablet(page, true)
   for (const move of ['swing', 'jet']) {
-    await page.locator(`#flat-powers [data-power="${move}"]`).click()
-    await page.waitForFunction(move => document.querySelector('#world').dataset.superfamousMove === move && document.querySelector(`#flat-powers [data-power="${move}"]`).getAttribute('aria-pressed') === 'true', move)
+    await pressPower(page, move)
+    await page.waitForFunction(move => document.querySelector('#world').dataset.superfamousMove === move, move)
   }
-  await page.locator('#flat-powers > summary').click()
+  if (shots) await page.screenshot({ path: shots + '/holodeck-page-powers.png' })
+  await tablet(page, false)
   console.log('PASS the city\'s billboards show pictures from a folder chosen on the deck, and the jetpack hovers when asked')
 }

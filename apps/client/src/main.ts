@@ -785,7 +785,7 @@ export async function start(onFirstFrame: () => void) {
       for (const mesh of after) { teleportSurfaces?.addFloorMesh(mesh); if (!floors.includes(mesh as (typeof floors)[number])) floors.push(mesh as (typeof floors)[number]) }
     },
     look: () => { if (zone === 'infinite-gallery') applyEnvironment() },
-    screen: id => { if (immersive) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
+    screen: id => { if (immersive || tabletOut()) toolkit.showGalleryScreen(id); else galleryPanel.openScreen(id) },
     eyes: () => eyeHeight(),
     display: () => {
       const agent = navigator.userAgent, device = /Quest 2/.test(agent) ? 'quest2' : /Quest 3/.test(agent) ? 'quest3' : /OculusBrowser/.test(agent) ? 'headset' : 'desktop', layer = immersive ? headset?.session?.renderState?.baseLayer : undefined
@@ -1292,15 +1292,24 @@ export async function start(onFirstFrame: () => void) {
   wireAvatarWardrobe(wardrobe)
   toolkit.connectWardrobe(wardrobe)
   const dressingMirror = createHubWardrobeMirror(scene, wardrobe)
+  // The tablet beside the picture is the one the headset holds; this button puts away the tablet and nothing else.
   const flatTablet = element<HTMLButtonElement>('flat-tablet-toggle')
   const consoleRoot = flatTablet.closest<HTMLElement>('.console')!
+  function tabletOut() { return !consoleRoot.classList.contains('flat-tablet-hidden') }
+  function showTablet(shown: boolean) {
+    consoleRoot.classList.toggle('flat-tablet-hidden', !shown)
+    flatTablet.setAttribute('aria-expanded', String(shown))
+    flatTablet.textContent = shown ? 'Hide tablet' : 'Show tablet'
+    toolkit.showOnPage(shown)
+    galleryRoom.tuckBoard(!shown)
+  }
   flatTablet.disabled = false
   flatTablet.addEventListener('click', () => {
-    const hidden = consoleRoot.classList.toggle('flat-tablet-hidden')
-    flatTablet.setAttribute('aria-expanded', String(!hidden))
-    flatTablet.textContent = hidden ? 'Show controls' : 'Full view'
-    galleryRoom.tuckBoard(hidden)
+    const shown = !tabletOut()
+    try { storage()?.setItem('holodeck-tablet', shown ? 'out' : 'away') } catch { /* a private window keeps it for the visit */ }
+    showTablet(shown)
   })
+  showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)
@@ -1814,7 +1823,7 @@ export async function start(onFirstFrame: () => void) {
     boardGame.active = zone === 'superfamous' && !!here && !city.away && Vector3.DistanceSquared(here, boardGame.mesh.getAbsolutePosition()) < 9
     games.update(engine.getDeltaTime(), immersive)
     galleryRoom.update(zone === 'infinite-gallery', here, engine.getFps(), engine.getDeltaTime(), immersive)
-    galleryRoom.outline(immersive ? toolkit.galleryOpen() ? galleryTablet.screen : null : galleryPanel.screen())
+    galleryRoom.outline((toolkit.galleryOpen() ? galleryTablet.screen : null) ?? (immersive ? null : galleryPanel.screen()))
     // Its first pieces are made while someone takes the last steps to its gate.
     const toCity = zone === 'hub' && here ? Math.hypot(here.x - CITY_GATE.position[0], here.z - CITY_GATE.position[2]) : Infinity
     if (toCity < 7) citySet.start(city.plan)

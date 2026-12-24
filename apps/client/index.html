@@ -11,7 +11,7 @@
     <main class="console">
       <header class="topbar">
         <h1 id="room-title">Slime City</h1>
-        <nav class="tools" aria-label="Panels beside the picture">
+        <nav class="tools" aria-label="Holodeck">
           <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
           <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
           <button id="holodeck-return" type="button" hidden>← Back to Holodeck</button>
@@ -22,10 +22,9 @@
             <div class="more__list">
               <button type="button" data-panel="flat-shared-media">Watch together</button>
               <button type="button" data-panel="desktop-panel">PC desktop</button>
-              <button type="button" data-panel="gallery-panel">Infinite Gallery settings</button>
+              <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
               <button id="cube-practice" type="button">Cube World practice</button>
               <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
-              <button type="button" data-panel="flat-arrange">Arrange room</button>
               <button type="button" data-panel="manifestation-panel">Saved layouts</button>
               <button type="button" data-panel="flat-settings">Settings</button>
               <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
@@ -33,9 +32,9 @@
               <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
             </div>
           </details>
+          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="tablet">Hide tablet</button>
+          <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
         </nav>
-        <button id="flat-tablet-toggle" class="quiet" disabled type="button" aria-expanded="true" aria-controls="side dock">Full view</button>
-        <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
       </header>
       <section id="connection" class="connection" aria-label="Sign in and join a room" inert>
         <form id="kr-login">
@@ -72,13 +71,16 @@
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
       </section>
-      <aside id="side" class="side drawers" aria-label="Open panels" inert>
+      <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
+        <section id="tablet" class="tablet" aria-label="Holodeck tablet">
+          <canvas id="tablet-face" width="768" height="512" role="img" aria-label="The same tablet as in the headset: Powers, Menu, Library, Gallery, Looks and Comfort"></canvas>
+        </section>
         <details id="places-panel" class="places"><summary>Places</summary>
           <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D and the arrow keys walk.</p>
           <input id="places-find" type="search" maxlength="40" placeholder="Find a place" aria-label="Find a place" />
           <div id="places-list"></div>
         </details>
-        <details id="gallery-panel" class="gallery-panel"><summary>Infinite Gallery settings</summary></details>
+        <details id="gallery-panel" class="gallery-panel"><summary>Gallery fine tuning</summary></details>
         <details id="flat-chat" class="chat-panel"><summary>Chat &amp; voice</summary>
           <p class="hint">Live members only. No saved history.</p>
           <section id="voice-panel" aria-label="Private voice" data-joined="false" data-talking="false" data-connected="0">
@@ -204,7 +206,9 @@
             <p class="hint">Plays on this PC's own Steam, shown here through the desktop. Steam stays signed in on the PC; Holodeck never asks for it.</p>
           </div>
         </details>
-        <details id="flat-arrange" data-drawer><summary>Arrange room</summary>
+        <!-- Not offered on the page (owner direction 2026-12-23: "I never use those options"). Kept for the state of
+             shared objects and their walks, and so that the browser smoke can move one. -->
+        <details id="flat-arrange" hidden><summary>Arrange room</summary>
         <div class="object-tools" aria-label="Shared object placement">
           <select id="move-object" aria-label="Movable object" disabled><option value="">Choose movable object</option></select>
           <button type="button" data-shift="-1,0" aria-label="Move object west" disabled>←</button>
@@ -236,7 +240,7 @@
           <canvas id="manifestation-world" width="640" height="360" tabindex="0" hidden aria-label="Read-only 3D layout metadata; drag to orbit, scroll to zoom" style="max-width:100%;height:auto;touch-action:none"></canvas>
           <p class="hint">Preview only. Floor plan and arrival clearance are authored bounds, not measured mesh collisions. No player movement or room change.</p>
         </details>
-        <details id="flat-settings" data-drawer><summary>Settings</summary>
+        <details id="flat-settings"><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
           <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
