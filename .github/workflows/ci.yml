@@ -43,7 +43,9 @@ jobs:
     # was cut off at 30, three checks from the end and with nothing failing.
     # On 2026-12-24 a runner about 1.7 times slower than the one before it was
     # cut off at 40, one check from the end and with nothing failing.
-    timeout-minutes: 55
+    # Later that day, with six more places to try, two slow runners were cut
+    # off at 55, two checks from the end and with nothing failing.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
