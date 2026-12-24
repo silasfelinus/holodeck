@@ -166,6 +166,10 @@ import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
 import { rideInXR, sitInXR } from './spaceCouchXR'
 import { SlimeRoom } from './slimeRoom'
+import { actOf, holds, keysOf } from './controls'
+import type { PlaceId } from './controls'
+import { PadPlay } from './padPlay'
+import { TabletKeys } from './tabletKeys'
 import { DrawList } from './drawList'
 import type { SpaceZone } from './spaceLayout'
 import type { HubDestination } from './launchHubLayout'
@@ -219,10 +223,11 @@ export async function start(onFirstFrame: () => void) {
   camera.minZ = 0.05
   camera.checkCollisions = true
   camera.ellipsoid = new Vector3(0.32, 0.8, 0.32)
-  camera.keysUp.push(87)
-  camera.keysDown.push(83)
-  camera.keysLeft.push(65)
-  camera.keysRight.push(68)
+  // W A S D walk; the arrows look round, so that a keyboard is enough by itself (padPlay.ts).
+  camera.keysUp = [87]
+  camera.keysDown = [83]
+  camera.keysLeft = [65]
+  camera.keysRight = [68]
   camera.attachControl(canvas, true)
   const reserveWebButton = lookByTouch(camera, canvas, speed => { heldMove = speed })
   scene.activeCamera = camera
@@ -1072,8 +1077,8 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'alien-midwife' && camera.position.z > MIDWIFE_SPACE.south) { stopWalking(); ward.holdEyes(camera) } })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
-  const walkKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']
-  const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash']
+  const SPELLS = ['fire', 'stone', 'ice'] as const
+  let spellsOn = 0
   const cityWebHeld = cityWebInput(canvas, () =>
     zone === 'superfamous' && !immersive && !cubeArena.active &&
     scene.activeCamera === camera && camera.inputs.attachedToElement && !games.inPlay,
@@ -1086,16 +1091,24 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'abyssal' && event.code === 'Space') event.preventDefault()
     if (zone !== 'superfamous') return
     if (event.code === 'Space') event.preventDefault()
-    if (event.repeat) return
-    const nth = CITY_KEYS.indexOf(event.code)
-    if (nth >= 0) city.choose(nth + 1)
-    if (event.code === 'KeyP') city.toggleDeck()
-    if (event.code === 'KeyB') city.bigPower()
-    if (event.code === 'KeyH') city.toggleHover()
-    const spell = ({ KeyZ: 'fire', KeyX: 'stone', KeyV: 'ice' } as const)[event.code as 'KeyZ']
-    if (spell) city.spell(spell)
-    if (event.code === 'KeyR') city.startRace()
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+    // What each key is for is written once, in the table that the maps on the tablet are drawn from too (controls.ts).
+    const act = actOf('city', event.code)
+    if (act === 'pick') city.choose(keysOf('city', act).indexOf(event.code) + 1)
+    else if (act === 'deck') city.toggleDeck()
+    else if (act === 'big') city.bigPower()
+    else if (act === 'hover') city.toggleHover()
+    else if (act === 'fire') city.spell(SPELLS[keysOf('city', act).indexOf(event.code)]!)
+    else if (act === 'next-spell') city.spell(SPELLS[spellsOn = (spellsOn + 1) % SPELLS.length]!)
+    else if (act === 'race') city.startRace()
+    else if (act === 'next-move' || act === 'next-power') nextPower(act === 'next-move')
   })
+  /** The way to move, or the power, after the one that is chosen now. */
+  function nextPower(moves: boolean) {
+    const cards = city.powers(false).cards.filter(card => (card.slot === 'mobility') === moves && !card.hidden), at = cards.findIndex(card => moves || !canvas.dataset.superfamousAct ? card.picked : card.id === canvas.dataset.superfamousAct)
+    const next = cards[(at + 1) % cards.length]
+    if (next) city.choosePower(next.id)
+  }
   window.addEventListener('keyup', event => { cityKeys.delete(event.code); if (event.code === 'KeyC') wasteland.key('duck', false); if (event.code === 'KeyR') wasteland.key('load', false) })
   window.addEventListener('blur', () => { cityKeys.clear(); wasteland.key('duck', false); wasteland.key('load', false) })
   /** The Space Couch's house in the city: where its door is, how the city lies round the room, and whether the door is open. */
@@ -1106,13 +1119,13 @@ export async function start(onFirstFrame: () => void) {
   camera.onAfterCheckInputsObservable.add(() => {
     const cityLine = cityWebHeld()
     if (!ladder.riding && !immersive && scene.activeCamera === camera && !cubeArena.active && city.isInside && camera.position.x > CITY_SPACE.west) {
-      if (!heldMove && !walkKeys.some(key => cityKeys.has(key))) {
+      if (!heldMove && !play.walking && !holds(cityKeys, 'city', 'walk')) {
         camera.position.x = cityBefore.x
         camera.position.z = cityBefore.z
         camera.cameraDirection.set(0, 0, 0)
         camera.movement.resetPanVelocity()
       }
-      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight'), line: cityKeys.has('KeyF') || cityLine }, engine.getDeltaTime() / 1000)
+      city.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: holds(cityKeys, 'city', 'up'), down: holds(cityKeys, 'city', 'down'), fast: holds(cityKeys, 'city', 'fast'), line: holds(cityKeys, 'city', 'line') || cityLine }, engine.getDeltaTime() / 1000)
     }
     if (!immersive && scene.activeCamera === camera && !cubeArena.active && abyss.isInside && spaceZone([camera.position.x, camera.position.y, camera.position.z]) === 'abyssal')
       abyss.desktop(camera.position, cityBefore, camera.getDirection(AHEAD_ON_PAGE), { up: cityKeys.has('Space') || cityKeys.has('KeyE'), down: cityKeys.has('KeyC') || cityKeys.has('KeyQ'), fast: cityKeys.has('ShiftLeft') || cityKeys.has('ShiftRight') }, engine.getDeltaTime() / 1000, comfort.value === 'gentle')
@@ -1176,6 +1189,58 @@ export async function start(onFirstFrame: () => void) {
     return true
   }
   function wentByTap() { blink(canvas); canvas.dataset.tapsGone = String(Number(canvas.dataset.tapsGone ?? 0) + 1) }
+  // ----- keys and gamepads (Conductor holodeck/t-159) -----
+  /** Which of the maps in controls.ts holds where they are now. */
+  function stands(): PlaceId {
+    if (cubeArena.active) return 'cube'
+    if (games.hasKeys || (immersive && games.inPlay)) return 'screen'
+    if (zone === 'superfamous') return 'city'
+    if (zone === 'wizbattle') return 'wizbattle'
+    if (zone === 'space-couch' && spaceCouch.seated) return 'couch'
+    if (zone === 'finders-keepers') return 'hunt'
+    if (zone === 'alien-midwife') return 'ward'
+    if (zone === 'wasteland' && wasteland.armed) return 'guns'
+    if (zone === 'band-stage' && bandRoom.nightOn) return 'stage'
+    return 'walk'
+  }
+  /** Whether there is an item from the Assets tab in a hand; its map opens first then. */
+  let toyInHand = () => false
+  const toolkitKeys = new TabletKeys(toolkit.byKeys, element('tablet-mark'), () => canvas.focus({ preventScroll: true }))
+  /** The tablet beside the picture, out and holding the keys. */
+  function takeTablet() { if (!tabletOut()) element<HTMLButtonElement>('flat-tablet-toggle').click(); toolkitKeys.take() }
+  function showControls() { toolkit.showControls(); takeTablet() }
+  // A press on the tablet by mouse or finger leaves the keys with the picture.
+  toolkit.byKeys.face.addEventListener('mousedown', event => event.preventDefault())
+  const padWay = Vector3.Zero(), padEyes = {
+    turn: (yaw: number, tilt: number) => {
+      if (camera.rotationQuaternion) { camera.rotation.copyFrom(camera.rotationQuaternion.toEulerAngles()); camera.rotationQuaternion = null as unknown as Quaternion }
+      camera.rotation.y += yaw
+      camera.rotation.x = Math.max(-1.45, Math.min(1.45, camera.rotation.x + tilt))
+    },
+    // The same step that the camera's own keys take.
+    walk: (side: number, ahead: number) => {
+      const speed = camera._computeLocalCameraSpeed()
+      for (const [axis, much] of [[Vector3.RightReadOnly, side], [AHEAD_ON_PAGE, ahead]] as const) { camera.getDirectionToRef(axis as Vector3, padWay); camera.cameraDirection.addInPlace(padWay.scaleInPlace(much * speed)) }
+    },
+  }
+  const wardEyes = { turn: (yaw: number, tilt: number) => ward.look(yaw, tilt), walk: () => {} }
+  const play = new PadPlay(canvas, toolkit.byKeys.face, element('aim-ring'), {
+    place: () => toolkitKeys.on ? 'tablet' : stands(),
+    // The ward has eyes of its own, and holds the camera to them.
+    eyes: () => zone === 'alien-midwife' ? wardEyes : scene.activeCamera === camera && !cubeArena.active && !ladder.riding ? padEyes : null,
+    act: name => {
+      if (name === 'tablet') takeTablet()
+      else if (name === 'controls') showControls()
+      else if (name === 'leave') { if (games.hasKeys) games.blur(); else if (!goBack.hidden) goBack.click(); else return false }
+      else if (name === 'play' || name === 'next') return mediaBrowser.quickAction(name === 'play' ? 'toggle' : 'next')
+      else if (name === 'page-on' || name === 'page-back') { if (!mediaBrowser.comicView()) return false; mediaBrowser.comicActivate(name === 'page-on' ? 'next' : 'previous') }
+      else return false
+      return true
+    },
+    tablet: toolkitKeys,
+  })
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-controls]')) button.addEventListener('click', showControls)
+  toolkit.connectControls(() => ({ place: toyInHand() ? 'toys' : stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {
@@ -1641,6 +1706,7 @@ export async function start(onFirstFrame: () => void) {
   // The items of the tablet's Assets tab (toyBox.ts): on the page the pointer shoots while there is one in the hand.
   const toys = new ToyBox(scene, canvas, storage(), matchMedia('(prefers-reduced-motion: reduce)').matches), toyRooms = new MeshWorld(scene, mesh => floors.includes(mesh as (typeof floors)[number])), cityToys = boxWorld(city.solids, CITY_SPACE.origin)
   toolkit.connectToys(toys)
+  toyInHand = () => toys.holds('left') || toys.holds('right')
   /** From an armed press until the next one: that click is the item's, and nothing behind it answers. */
   let toyClick = false
   /** What an item can bounce off here, or null where a place has toys of its own. */
@@ -1692,7 +1758,7 @@ export async function start(onFirstFrame: () => void) {
     if (toyClick || immersive || cubeArena.active || zone !== 'superfamous' || (info.event as PointerEvent).button !== 0) return
     const hit = scene.pick(scene.pointerX, scene.pointerY)
     if (pressHunt(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))) return
-    if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo) === 'gone') wentByTap()
+    if (!games.owns(hit?.pickedMesh) && city.pick(hit, scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), tapToGo && !play.middle) === 'gone') wentByTap()
   }, PointerEventTypes.POINTERTAP)
   scene.onPointerObservable.add(info => {
     if (!immersive && !cubeArena.active && zone === 'finders-keepers' && (info.event as PointerEvent).button === 0) hunt.tap(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera))
@@ -2016,6 +2082,8 @@ export async function start(onFirstFrame: () => void) {
     const frameStarted = performance.now()
     galleryRoom.meter.begin()
     steam.tick()
+    play.step(engine.getDeltaTime() / 1000, immersive || document.hidden)
+    toolkitKeys.update(!immersive && (play.used === 'keys' || play.used === 'pad'))
     if (cubeArena.active) { voice.updateListener(null); cubeArena.render(engine.getDeltaTime()); return }
     if (resetPending) {
       resetPending = false
@@ -2140,7 +2208,7 @@ export async function start(onFirstFrame: () => void) {
     if (through) throughDoor(through.id)
     hunt.wear(immersive)
     hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
-    if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
+    if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), holds(cityKeys, 'hunt', 'turn-it'), engine.getDeltaTime() / 1000)
     if (zone === 'hub' && here && Math.hypot(here.x - WARD_GATE.position[0], here.z - WARD_GATE.position[2]) < 3.4) void ward.prepare()
     ward.update(zone === 'alien-midwife' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
     // A place in the city that somebody asked for while they were elsewhere: once they stand in it.

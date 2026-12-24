@@ -87,7 +87,7 @@ headset, and the feel of touching the screen with a glove, are not tested.
 
 Owner direction 2026-12-24, after a menu came up as he went to plant a mine: "Maybe we change
 tablet inside games to toggle to l and r 3 at same time?" While a game is on, clicking **both
-thumbsticks together** opens the tablet, in the hand chosen under Comfort, and puts it away. B and
+thumbsticks together** opens the tablet, in the hand chosen under Settings, and puts it away. B and
 Y, right above A and X, open nothing then: a tap puts away a tablet that is out, or else a line low in
 view says what opens it. Held, they are still the microphone.
 
@@ -144,7 +144,7 @@ remain separate acceptance work.
 Owner direction 2026-12-20: the hand and tablet meshes can be turned from
 inside VR, the result is saved by itself, and a thumbstick walks.
 
-**Comfort → Fit and walking ▸** on the tablet has **Hands** and **Tablet**
+**Settings → Fit and walking ▸** on the tablet (the tab was called Comfort until 2026-12-24) has **Hands** and **Tablet**
 targets, each with Tilt, Turn and Twist (pitch, yaw and roll) in −15°, −5°,
 +5° and +15° presses, and **Reset** for the chosen target. Every press is
 saved in this browser (`holodeck.xr-fit.v1`) and read back the next time
