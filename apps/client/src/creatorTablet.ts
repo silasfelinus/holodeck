@@ -37,6 +37,7 @@ import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, n
 import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
+import { frameJob } from './galleryPerformance'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -257,6 +258,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     screen.parent = root
     screen.position.z = -0.008
     const texture = new DynamicTexture('tablet-interface', { width: 768, height: 512 }, scene, false)
+    const shown = () => { texture.update(); frameJob('tablet') }
     const display = new StandardMaterial('tablet-display-material', scene)
     display.diffuseTexture = texture
     display.emissiveColor = Color3.White()
@@ -334,7 +336,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.font = '22px sans-serif'
       context.fillText(controls?.control ? 'Typing on the PC' : 'No control of the PC', 240, 43, 290)
       context.fillText('Shift, Ctrl and Alt apply to the next key · B or Y closes', 32, 496, 704)
-      texture.update()
+      shown()
     }
 
     type TabletButton = (label: string, x: number, y: number, width: number, height: number, active?: boolean, disabled?: boolean) => void
@@ -461,7 +463,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillStyle = '#d3ecfe'
           context.font = '24px sans-serif'
           context.fillText(pin.message || 'PIN stays on this device.', 572, 201, 164)
-          texture.update()
+          shown()
           return
         }
       }
@@ -473,7 +475,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
         context.fillText('GUESTBOOK', 240, 54, 490)
         guestbook?.draw(context, button)
-        texture.update()
+        shown()
         return
       }
       // The gallery's pages have the whole face to themselves, with one way out to the rest of the tablet.
@@ -488,7 +490,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           canvas.dataset.galleryTabletScreen = gallery?.controls.screen ?? 'none'
           drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
         }
-        texture.update()
+        shown()
         return
       }
       // So does the library: pictures from edge to edge.
@@ -498,7 +500,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         drawnWall = wall?.state() ?? 'none'
         const { surface } = shelf
         canvas.dataset.tabletLibrary = JSON.stringify({ key: surface.source.key, total: surface.source.total, scroll: Math.round(surface.scroll.at) })
-        texture.update()
+        shown()
         return
       }
       if (drawnGallery) button('Gallery ▸', GALLERY_HEADER.x, GALLERY_HEADER.y, GALLERY_HEADER.width, GALLERY_HEADER.height)
@@ -799,7 +801,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         context.font = '25px sans-serif'
         context.fillText('B or Y: open or close · Grip it with the other hand: pass', 32, 505, 704)
       }
-      texture.update()
+      shown()
     }
 
     function hide() {

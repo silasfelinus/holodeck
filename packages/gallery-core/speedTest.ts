@@ -4,7 +4,7 @@
 // client (gallerySpeedTest.ts) shows each step and passes in the frames it saw.
 // A result says what one device did on one day. It holds counts and times
 // only: no folder, picture, name or account of the visitor.
-import { exact, GALLERY_ENVIRONMENTS, ENVIRONMENT_LABELS, GALLERY_TIERS, defaultGalleryConfig, parseGalleryConfig, screenIdOf } from './screens.ts'
+import { exact, GALLERY_ENVIRONMENTS, SLIDESHOW_SECONDS, ENVIRONMENT_LABELS, GALLERY_TIERS, defaultGalleryConfig, parseGalleryConfig, screenIdOf } from './screens.ts'
 import type { Furnishing, GalleryConfig, GalleryEnvironment, GalleryLayout, GalleryTier, PerformanceSettings } from './screens.ts'
 
 /** The owner's five configurations: screens, and videos playing at once. */
@@ -20,7 +20,7 @@ export const SPEED_SIZES: { label: string; counts: Record<GalleryTier, number>; 
 export const PIECE_TRIANGLES = 5_000
 const PIECES = [10, 20, 40, 80] as const
 
-export const SPEED_PARTS = ['screens', 'places', 'scenery'] as const
+export const SPEED_PARTS = ['screens', 'causes', 'places', 'scenery'] as const
 export type SpeedPart = typeof SPEED_PARTS[number]
 export type SpeedStep = {
   id: string; part: SpeedPart; label: string
@@ -29,15 +29,21 @@ export type SpeedStep = {
   videos: number
   /** Extra pieces of scenery on top of the environment's own. */
   pieces: number
+  /** The pictures stay: nothing on the wall changes. */
+  still?: true
   /** Set where the step tries one amount of seats, lights and trees rather than the device's own. */
   furnishing?: Furnishing
 }
 const total = (counts: Record<GalleryTier, number>) => GALLERY_TIERS.reduce((sum, t) => sum + counts[t], 0)
-/** Every step in order: the five sizes on the wall, then each other place at the default size, then more and more scenery. */
+/** Every step in order: the five sizes on the wall, then the default size taken apart (nothing changing, pictures only, twice the videos), then each other place at the default size, then more and more scenery. */
 export function speedSteps(): SpeedStep[] {
   const base = { layout: 'wall-of-wonders', environment: 'cosmic-void', pieces: 0 } as const, usual = SPEED_SIZES[1]!
   return [
     ...SPEED_SIZES.map(s => ({ ...base, id: 'screens-' + total(s.counts), part: 'screens' as const, label: s.label + ': ' + total(s.counts) + ' screens, ' + s.videos + (s.videos === 1 ? ' video' : ' videos'), counts: s.counts, videos: s.videos })),
+    // One thing at a time beside screens-36: what the bare wall, its pictures and its videos each cost.
+    { ...base, id: 'still-36', part: 'causes', label: '36 screens, nothing changing', counts: usual.counts, videos: 0, still: true },
+    { ...base, id: 'pictures-36', part: 'causes', label: '36 screens, pictures only', counts: usual.counts, videos: 0 },
+    { ...base, id: 'videos-8', part: 'causes', label: '36 screens, 8 videos', counts: usual.counts, videos: 8 },
     ...GALLERY_ENVIRONMENTS.filter(e => e !== 'void' && e !== base.environment).map(environment => ({ ...base, id: 'place-' + environment, part: 'places' as const, label: ENVIRONMENT_LABELS[environment], environment, counts: usual.counts, videos: usual.videos })),
     { ...base, id: 'place-dreamscape', part: 'places', label: 'Floating Dreamscape', layout: 'floating-dreamscape', counts: usual.counts, videos: usual.videos },
     { ...base, id: 'place-museum', part: 'places', label: 'Infinite Museum', layout: 'infinite-museum', counts: usual.counts, videos: usual.videos },
@@ -58,15 +64,39 @@ export function speedConfig(step: SpeedStep, performance: PerformanceSettings): 
     ...config, layout: step.layout, environment: step.environment,
     groups: [
       ...(step.videos ? [{ id: 'videos', name: 'Videos', members: ids.slice(0, step.videos), program: { kind: 'videos', folders: [folder(1)] }, audio, synchronized: false }] : []),
-      { id: 'pictures', name: 'Pictures', members: GALLERY_TIERS.map(t => 'tier:' + t), program: { kind: 'slideshow', folders: [folder(2)], minSeconds: 4, maxSeconds: 8 }, audio, synchronized: false },
+      { id: 'pictures', name: 'Pictures', members: GALLERY_TIERS.map(t => 'tier:' + t), program: { kind: 'slideshow', folders: [folder(2)], ...(step.still ? { minSeconds: SLIDESHOW_SECONDS.max, maxSeconds: SLIDESHOW_SECONDS.max } : { minSeconds: 4, maxSeconds: 8 }) }, audio, synchronized: false },
     ],
     performance: { ...performance, ...(step.furnishing ? { furnishing: step.furnishing } : {}) },
   })
 }
 
 // ----- what counts as keeping up -----
-/** A frame this much longer than it should be was missed. */
+/** A frame this much longer than it should be was missed... */
 const LATE = 1.5
+/** ...unless it and a neighbour together still kept to their two. */
+const PAIR = 2.5
+/**
+ * Which frames came too late for the display. A headset wakes the page a little early or a little late for the same
+ * beat, so one long interval beside a short one is no missed frame, and does not count as one.
+ */
+export function lateFrames(intervals: readonly number[], target: number): boolean[] {
+  const beat = 1000 / target
+  return intervals.map((v, i) => v > LATE * beat && Math.min(intervals[i - 1] ?? Infinity, intervals[i + 1] ?? Infinity) + v > PAIR * beat)
+}
+/** Work the page does in some frames and not in others: a control redrawn, a new picture hung, a video's next frame copied. */
+export const FRAME_JOBS = ['tablet', 'board', 'pictures', 'videos'] as const
+export type FrameJob = typeof FRAME_JOBS[number]
+/** For each job, and for none at all: the frames that came right after it, and how many of those were late. */
+export type LateAfter = Partial<Record<FrameJob | 'nothing', [frames: number, late: number]>>
+/** `jobs[i]` holds what the page did just before interval i, a bit for each job in FRAME_JOBS' order. */
+export function lateAfter(intervals: readonly number[], jobs: readonly number[], target: number): LateAfter {
+  const out: LateAfter = {}
+  lateFrames(intervals, target).forEach((late, i) => {
+    const did = FRAME_JOBS.filter((_, bit) => (jobs[i] ?? 0) >> bit & 1)
+    for (const job of did.length ? did : ['nothing' as const]) { const seen = out[job] ??= [0, 0]; seen[0]++; if (late) seen[1]++ }
+  })
+  return out
+}
 /** Below this share of the target for this long, a step ends early: nobody should have to stand in it. */
 export const TOO_SLOW = { share: 0.4, seconds: 1.5 }
 export type SpeedVerdict = 'smooth' | 'uneven' | 'slow' | 'stopped'
@@ -82,10 +112,10 @@ export type FrameTimes = {
 }
 const round = (value: number, places = 1) => Math.round(value * 10 ** places) / 10 ** places
 export function frameTimes(intervals: readonly number[], target: number): FrameTimes {
-  const sorted = intervals.filter(v => Number.isFinite(v) && v > 0).sort((a, b) => a - b), n = sorted.length
+  const kept = intervals.filter(v => Number.isFinite(v) && v > 0), sorted = [...kept].sort((a, b) => a - b), n = sorted.length
   if (!n) return { frames: 0, fps: 0, middle: 0, slow: 0, late: 0 }
   const at = (share: number) => sorted[Math.min(n - 1, Math.floor(n * share))]!, sum = sorted.reduce((a, b) => a + b, 0)
-  return { frames: n, fps: round(1000 * n / sum), middle: round(at(0.5)), slow: round(at(0.95)), late: round(100 * sorted.filter(v => v > LATE * 1000 / target).length / n) }
+  return { frames: n, fps: round(1000 * n / sum), middle: round(at(0.5)), slow: round(at(0.95)), late: round(100 * lateFrames(kept, target).filter(Boolean).length / n) }
 }
 export function speedVerdict(t: FrameTimes, target: number): SpeedVerdict {
   if (t.fps >= target * 0.95 && t.late <= 3) return 'smooth'
@@ -109,6 +139,8 @@ export type SpeedMeasure = FrameTimes & {
   videosWanted: number; videosLive: number; videoFps: number
   /** Milliseconds from asking for a picture until it is decoded: the usual one and the slowest. */
   pictureMs: number; pictureSlowMs: number
+  /** What the page had just done when frames came late; results from before this was counted have none. */
+  after?: LateAfter
 }
 export type SpeedEnd = 'finished' | 'stopped' | 'left' | 'interrupted'
 export type SpeedResult = {
@@ -140,11 +172,14 @@ export function parseSpeedResult(value: unknown): SpeedResult {
   if (!['quest2', 'quest3', 'headset', 'desktop'].includes(row.device as string) || !['finished', 'stopped', 'left', 'interrupted'].includes(row.end as string)) throw Error('Invalid speed test')
   const known = new Set(SPEED_STEPS.map(s => s.id))
   const steps = row.steps.map(raw => {
-    const s = exact(raw, ['id', 'verdict', 'gpu', ...Object.keys(NUMBERS)], 'speed test step')
+    const { after, ...counted } = (raw ?? {}) as Record<string, unknown>, s = exact(counted, ['id', 'verdict', 'gpu', ...Object.keys(NUMBERS)], 'speed test step')
     if (typeof s.id !== 'string' || !known.delete(s.id) || typeof s.verdict !== 'string' || !VERDICTS.includes(s.verdict)) throw Error('Invalid speed test step')
     for (const [key, max] of Object.entries(NUMBERS)) bounded(s[key], max, key)
     if (s.gpu !== null) bounded(s.gpu, 1e5, 'gpu')
-    return s as unknown as SpeedMeasure
+    if (after === undefined) return s as unknown as SpeedMeasure
+    const jobs = exact(after, [...FRAME_JOBS, 'nothing'].filter(j => Object.hasOwn(after as object, j)), 'speed test step')
+    for (const pair of Object.values(jobs)) { if (!Array.isArray(pair) || pair.length !== 2) throw Error('Invalid speed test step'); bounded(pair[0], 1e5, 'frames'); bounded(pair[1], pair[0], 'late frames') }
+    return { ...s, after: jobs } as unknown as SpeedMeasure
   })
   return {
     version: 1, id: text(row.id, uuid, 'id'), at: text(row.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, 'time'), build: text(row.build, /^[A-Za-z0-9._-]{1,40}$/, 'build'),
@@ -168,12 +203,14 @@ export function nextSpeedStep(done: readonly Pick<SpeedMeasure, 'id' | 'verdict'
 
 /** Every video asked for was playing, near enough at its own 30 frames a second; a browser that does not count video frames says 0. */
 export function videosHeld(m: Pick<SpeedMeasure, 'videosWanted' | 'videosLive' | 'videoFps'>) { return m.videosLive >= m.videosWanted && (m.videoFps === 0 || m.videoFps >= 24) }
+/** Next to nothing lost beside a step it is compared with: the share of its frames that smooth asks of the display. */
+const beside = (m: Pick<SpeedMeasure, 'fps' | 'verdict'>, base: Pick<SpeedMeasure, 'fps'>) => m.verdict === 'smooth' || (m.verdict === 'uneven' && m.fps >= base.fps * 0.95)
 export type SpeedSummary = {
   /** The most screens that stayed smooth; null when not even the smallest did. */
   best: SpeedStep | null
   /** The most videos that all kept playing at once while the frames stayed smooth; null when none were tried. */
   videos: number | null
-  /** Pieces of scenery that still fit beside the default 36 screens; null when that was not tried. */
+  /** Pieces of scenery that still fit beside the default 36 screens, or cost them next to nothing where those are a little uneven already; null when that was not tried. */
   pieces: number | null
   /** Places that did not stay smooth. */
   heavy: string[]
@@ -184,12 +221,12 @@ export function speedSummary(result: SpeedResult): SpeedSummary {
   const of = (part: SpeedPart) => result.steps.filter(m => STEP.get(m.id)?.part === part), smooth = (m: SpeedMeasure) => m.verdict === 'smooth'
   const held = of('screens').filter(smooth).at(-1), best = held ? STEP.get(held.id)! : null
   const tried = result.video ? of('screens').filter(m => m.videosWanted) : [], videos = tried.length ? Math.max(0, ...tried.filter(m => smooth(m) && videosHeld(m)).map(m => m.videosWanted)) : null
-  const scenery = of('scenery'), base = result.steps.find(m => m.id === 'screens-36'), pieces = scenery.length ? STEP.get(scenery.filter(smooth).at(-1)?.id ?? '')?.pieces ?? 0 : null
+  const scenery = of('scenery'), base = result.steps.find(m => m.id === 'screens-36'), pieces = scenery.length ? STEP.get(scenery.filter(m => base && beside(m, base)).at(-1)?.id ?? '')?.pieces ?? 0 : null
   const heavy = of('places').filter(m => !smooth(m)).map(m => STEP.get(m.id)!.label)
   const lines = [
     best ? total(best.counts) + ' screens stay smooth at ' + result.target + ' frames a second' + (videos === null ? '. This browser could not make test videos, so none were playing.' : videos ? ', and up to ' + videos + (videos === 1 ? ' video plays' : ' videos play') + ' properly at once.' : ', but the videos did not keep up.')
       : of('screens').length ? 'Not even 16 screens stayed smooth at ' + result.target + ' frames a second.' : 'Nothing was measured.',
-    ...(pieces === null ? (base && !smooth(base) ? ['No room for more scenery beside 36 screens.'] : []) : [pieces ? 'Beside 36 screens there is room for at least ' + pieces + ' more pieces of scenery (' + (pieces * PIECE_TRIANGLES).toLocaleString('en-US') + ' triangles).' : 'No room for more scenery beside 36 screens.']),
+    ...(pieces === null ? (base && !smooth(base) ? ['No room for more scenery beside 36 screens.'] : []) : [pieces ? 'Beside 36 screens ' + (base && smooth(base) ? 'there is room for at least ' + pieces + ' more pieces of scenery' : pieces + ' more pieces of scenery cost next to nothing') + ' (' + (pieces * PIECE_TRIANGLES).toLocaleString('en-US') + ' triangles).' : 'No room for more scenery beside 36 screens.']),
     ...(!best ? [] : heavy.length ? ['Heavier than the rest: ' + heavy.join(', ') + '.'] : of('places').length ? ['Every place it tried stayed smooth.'] : []),
     ...(result.end === 'interrupted' ? ['The page closed before the test was over: the step after the last one here may be more than it can take.'] : result.end !== 'finished' ? ['The test was stopped before its end.'] : []),
   ]
@@ -197,7 +234,9 @@ export function speedSummary(result: SpeedResult): SpeedSummary {
 }
 /** Settings this result speaks for, or null when the ones in use already do. The five sizes only, and only what was seen to hold. */
 export function suggestedSettings(result: SpeedResult): PerformanceSettings | null {
-  const smooth = (id: string) => { const m = result.steps.find(x => x.id === id); return m?.verdict === 'smooth' && videosHeld(m) }, now = result.performance
+  // Where even the smallest wall is a little uneven, fewer videos are no cure for it: a bigger one that does as well holds too.
+  const least = result.steps.find(m => m.id === 'screens-16'), now = result.performance
+  const smooth = (id: string) => { const m = result.steps.find(x => x.id === id); return !!m && videosHeld(m) && (m.verdict === 'smooth' || (!!least && beside(m, least))) }
   // Without videos it says nothing about how many to allow.
   if (!result.video) return null
   if (!result.steps.some(m => m.id === 'screens-36' || (m.id === 'screens-16' && m.verdict !== 'smooth'))) return null
@@ -216,8 +255,8 @@ export function speedReport(r: SpeedResult): string {
     'Infinite Gallery speed test · ' + speedTitle(r) + ' · ' + r.at.slice(0, 16).replace('T', ' ') + ' UTC · build ' + r.build,
     r.target + ' fps display, ' + r.pixels.join(' x ') + (r.immersive ? ' an eye' : '') + ' · settings: ' + p.profile + ', ' + p.maxVideos + ' videos, pictures ' + p.pictures + ', video ' + p.videoRate + '/s, edges ' + p.edges + ', pace ' + p.pace + ', furniture ' + p.furnishing + ' · test video ' + (r.video || 'not possible here') + ' · ' + r.end,
     ...speedSummary(r).lines, '',
-    'step | fps | middle ms | slow ms | late % | script ms | gpu ms | draws | triangles | textures MB | videos | video fps | picture ms (slowest) | verdict',
-    ...r.steps.map(m => [STEP.get(m.id)!.id.padEnd(22), pad(m.fps, 5), pad(m.middle, 5), pad(m.slow, 6), pad(m.late, 5), pad(m.script, 5), pad(m.gpu ?? '-', 5), pad(m.drawCalls, 4), pad(m.triangles, 7), pad(m.textureMB, 5), m.videosLive + '/' + m.videosWanted, pad(m.videoFps, 4), m.pictureMs + ' (' + m.pictureSlowMs + ')', m.verdict].join(' | ')),
+    'step | fps | middle ms | slow ms | late % | script ms | gpu ms | draws | triangles | textures MB | videos | video fps | picture ms (slowest) | verdict | late frames right after',
+    ...r.steps.map(m => [STEP.get(m.id)!.id.padEnd(22), pad(m.fps, 5), pad(m.middle, 5), pad(m.slow, 6), pad(m.late, 5), pad(m.script, 5), pad(m.gpu ?? '-', 5), pad(m.drawCalls, 4), pad(m.triangles, 7), pad(m.textureMB, 5), m.videosLive + '/' + m.videosWanted, pad(m.videoFps, 4), m.pictureMs + ' (' + m.pictureSlowMs + ')', m.verdict.padEnd(7), Object.entries(m.after ?? {}).map(([job, [frames, late]]) => job + ' ' + late + '/' + frames).join(', ')].join(' | ')),
   ].join('\n')
 }
 

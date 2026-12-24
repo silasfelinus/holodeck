@@ -337,14 +337,16 @@ they come from the speed test, on the device in question.
 ### The speed test
 
 One press: **Speed test** on the gallery tablet's *Home* page, or **Run the speed test** in the desktop
-panel. It takes under two and a half minutes and needs nobody to touch or type anything:
+panel. It takes about three minutes and needs nobody to touch or type anything:
 
 1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
    64 and 8, 100 and 16, 200 and 16.
-2. **Every place** at 36 screens and 4 videos: the other five environments, the
+2. **The usual wall taken apart**, 36 screens each time: nothing changing at all, then pictures changing and no
+   video, then 8 videos. Beside the 36 screens and 4 videos above, that tells what each of them costs.
+3. **Every place** at 36 screens and 4 videos: the other five environments, the
    Floating Dreamscape, the Infinite Museum, then the Wall in the Dark room with all its furniture, reflections and glow,
    whatever the device usually shows.
-3. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
+4. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
    triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
 
 Each step settles for 2.5 seconds and is measured for 6. A step that falls under 40% of the
@@ -354,18 +356,25 @@ minute and a half away the test ends. **Stop**, any button on the lectern or any
 setting ends it. The visitor's own wall is never touched and is back afterwards; in the
 museum and the Dreamscape that is at their arrival spot.
 
-The test makes its own pictures and a three-second 1280 x 720 video in the browser, so every
+The test makes its own pictures and a nine-second 1280 x 720 video in the browser (longer than a step, so that it does not
+start over while it is measured), so every
 device meets the same ones, nobody's folders are opened, and the room service's limit
 of 8 playback grants a viewer does not come into it. Your own films can be heavier
 than that video.
 
 **Reading it.** The tablet and the panel say in a line or two what held. *Smooth* means at
-least 95% of the display's rate with at most 3% of frames late; *a little uneven* 85% and 12%. In VR
+least 95% of the display's rate with at most 3% of frames late; *a little uneven* 85% and 12%. A frame is late when it
+took more than one and a half beats of the display, unless a short one beside it made up for it: a headset wakes the page a
+little early or late without missing anything. The copied result also counts, for each kind of work the page does only now
+and then (the tablet or the board redrawn, a picture hung, a video's next frame copied), how many frames came right after it
+and how many of those were late. In VR
 the draw calls and triangles are for both eyes together. The result is written down after every step, so one that
 ends because the browser gave up is still there afterwards, marked as cut short. In a
 joined room it is also kept with the account (GET/POST `/media/gallery-speed-tests`, the newest 12, counts
 and times only), so a test made in the headset can be read at the desk: **Performance**, **Results**,
-**Copy this result**. **Use its settings** takes on what this device was seen to hold.
+**Copy this result**. **Use its settings** takes on what this device was seen to hold. Where even 16 screens
+are a little uneven, a bigger wall or more scenery still counts as held when it keeps 95% of the smaller one's frames:
+fewer videos would not have helped.
 
 ### Settings
 
@@ -467,5 +476,33 @@ From place to place a frame grew by about as much as the page's own work did, so
 - **The gloves** (`controllerHands.ts`) were 42 of those. Each colour of a glove is one object now, worked out only when a
   finger moves.
 
-In an emulated Quest 2 that took the page's work a frame from 3.7 ms to 2.5. What it does on the headset, how much scenery
-fits at 72, and anyone's own media at speed are not measured yet.
+In an emulated Quest 2 that took the page's work a frame from 3.7 ms to 2.5.
+
+The same day, build 03feaa1, at 72 frames a second, with 24 video frames a second and medium pictures:
+
+| What was shown | Frames a second | Late | The page's own work |
+| --- | --- | --- | --- |
+| 16 screens, 1 video | 68.6 | 4.1% | 3.6 ms |
+| 36 screens, 4 videos | 69.5 | 10.3% | 3.8 ms |
+| 64 screens, 8 videos | 54 | 33% | 6.3 ms |
+| 100 screens, 16 videos | 7 | 100% | 9.2 ms |
+| 36 screens in the other five environments and the Dreamscape | 68-69 | 8-12% | about 4 ms |
+| Museum, 36 | 65.7 | 8.9% | 6.0 ms |
+| Wall with everything round it, 36 | 68.5 | 15.3% | 3.6 ms |
+| 36 screens and 10, 20, 40, 80 pieces of scenery | 67, 67, 67, 61 | | |
+
+Up to 40 pieces of scenery cost it next to nothing, and 4 videos did as well as 1.
+
+The page's work was down to under a third of a frame, and still about 3 frames a second went missing in every step, whatever
+was shown. Two things in the page fit that. Both were seen in an emulated Quest 2; that they are what the headset
+stumbled over is inferred, and the next run there tells:
+
+- **The test measured its own tablet.** Its page showed the frame rate as it went, so each missed frame changed the number,
+  and each new number redrew the whole tablet: about twice a second. It now shows what the step before made, and nothing on it
+  changes while a step is measured.
+- **Videos that start together were copied together**: up to 8 in one frame, then none in the next two, at 24 of 72 a third
+  of all frames. That is the share that came late with 8 videos. Each frame now takes its part, at most 3 of 8, and a video
+  that is paused or has nothing new is left alone. This holds in the gallery at any time, not only in the test.
+
+In a headset at most one new picture is hung a frame. The late column above was counted before short frames were allowed to make
+up for long ones; the frame rates say that 3 to 5% were truly missed in the steps with up to 4 videos, so none of them was smooth.

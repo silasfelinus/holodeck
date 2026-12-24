@@ -33,7 +33,7 @@ class FakeRoom implements GalleryTabletRoom {
   get whereabouts() { return this.inMuseum ? 'Floor 1 · Entrance hall' : '' }
   floorAbove = 2
   speed: GalleryTabletRoom['speed'] = {
-    running: false, view: { state: 'idle', step: null, at: 0, of: 16, fps: 0, target: 72, result: null },
+    running: false, view: { state: 'idle', step: null, at: 0, of: 16, before: null, target: 72, result: null },
     start: async () => { this.calls.push('speed start') }, stop: () => { this.calls.push('speed stop') }, close: () => { this.calls.push('speed close'); this.speed = { ...this.speed, view: { ...this.speed.view, result: null } } },
   }
   useSettings(performance: GalleryConfig['performance']) { this.setConfig({ ...this.config, performance }) }
@@ -371,8 +371,8 @@ test('the speed test is one press on Home, which shows how it goes and what came
   assert.deepEqual(room.calls, ['speed start'])
   room.speed = { ...room.speed, running: true, view: { ...room.speed.view, state: 'preparing' } }
   assert.match(words(), /Making test pictures/)
-  room.speed = { ...room.speed, view: { ...room.speed.view, state: 'running', step: SPEED_STEPS[1]!, at: 2, fps: 71 } }
-  assert.match(words(), /Default: 36 screens, 4 videos[\s\S]*2 of 16 · 71 of 72 frames a second/)
+  room.speed = { ...room.speed, view: { ...room.speed.view, state: 'running', step: SPEED_STEPS[1]!, at: 2, before: 71.4 } }
+  assert.match(words(), /Default: 36 screens, 4 videos[\s\S]*2 of 16 · the last one made 71 of 72 frames a second/)
   assert.deepEqual(t.view().buttons.map(b => b.label), ['Stop'], 'nothing else to press by mistake')
   press('Stop')
   assert.deepEqual(room.calls, ['speed start', 'speed stop'])

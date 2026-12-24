@@ -17,6 +17,17 @@ export type DecoderPlan = { live: string[]; suspended: string[]; requested: numb
 /** A screen already playing keeps its decoder unless a newcomer matters this much more, so playback does not flicker between screens. */
 const HOLD = 1.5
 
+/**
+ * Which players' pictures to copy to their screens in this frame. Players that started together come due together:
+ * all of them copied at once is one frame far too long and then two with nothing to do, every time. So each frame takes
+ * its share of the work, the most overdue first.
+ */
+export function videosDue<T extends { drawnAt: number; rate: number }>(players: readonly T[], now: number, frameMs: number): T[] {
+  const share = Math.max(1, Math.ceil(players.reduce((sum, p) => sum + p.rate, 0) * frameMs / 1000 - 0.01))
+  return players.filter(p => now - p.drawnAt >= 1000 / p.rate - frameMs / 2)
+    .sort((a, b) => (now - b.drawnAt) * b.rate - (now - a.drawnAt) * a.rate).slice(0, share)
+}
+
 export function decoderKey(groupId: string, synchronized: boolean, screen: string) {
   return synchronized ? 'group:' + groupId : 'screen:' + screen
 }

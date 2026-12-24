@@ -324,11 +324,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   }
   let shownResult = ''
   function fillSpeed() {
-    const { state, step, at, of, fps, target } = room.speed.view, results = room.tests, going = room.speed.running
+    const { state, step, at, of, before, target } = room.speed.view, results = room.tests, going = room.speed.running
     speedStart.textContent = going ? 'Stop the speed test' : 'Run the speed test'
     speedStart.disabled = !going && !room.inside
-    speedStatus.textContent = state === 'preparing' ? 'Making test pictures and videos…' : step ? at + ' of ' + of + ': ' + step.label + (fps ? ' · ' + fps + ' of ' + target + ' frames a second' : '') + '. Leave this page in front.'
-      : room.inside ? 'About two and a half minutes: five sizes from 16 to 200 screens, every place, then more and more scenery. Your own wall comes back afterwards. In the headset it is on the gallery tablet’s Home page.' : 'Go to the Infinite Gallery first.'
+    speedStatus.textContent = state === 'preparing' ? 'Making test pictures and videos…' : step ? at + ' of ' + of + ': ' + step.label + (before === null ? '' : ' · the last one made ' + Math.round(before) + ' of ' + target + ' frames a second') + '. Leave this page in front.'
+      : room.inside ? 'About three minutes: five sizes from 16 to 200 screens, what pictures and videos each cost, every place, then more and more scenery. Your own wall comes back afterwards. In the headset it is on the gallery tablet’s Home page.' : 'Go to the Infinite Gallery first.'
     // A test still going would read as one cut short.
     speedKept.hidden = going || !results.length
     const key = JSON.stringify([results.map(r => r.id + r.steps.length + r.end), speedResults.value])
@@ -500,9 +500,11 @@ export function createGalleryPanel(root: HTMLElement, room: GalleryRoom, media: 
   room.subscribe(() => {
     watchChip()
     if (!(root as HTMLDetailsElement).open) return
-    if (performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics(); fillSpeed() }
-    else if (speedState !== room.speed.view.state) fillSpeed()
-    speedState = room.speed.view.state
+    // Nobody reads this page from inside a headset, and the speed test there would measure it being written.
+    const measured = room.speed.view.state === 'running' && room.immersive
+    if (!measured && performance.now() - shownDiag > 400) { shownDiag = performance.now(); drawDiagnostics(); fillSpeed() }
+    else if (speedState !== room.speed.view.state + room.speed.view.at) fillSpeed()
+    speedState = room.speed.view.state + room.speed.view.at
     // Refill only when the wall or the saved list changed, so a group being edited is not reset.
     const savedKey = JSON.stringify([room.saved, room.setup, room.canUndoLoad]) + room.inside + room.allPaused()
     if (filledConfig !== room.config) { filledConfig = room.config; filledSaved = savedKey; fill() }

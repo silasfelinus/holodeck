@@ -7,7 +7,7 @@
 // browser gives up under the biggest wall, what was measured is still there.
 import { Color3, MeshBuilder, StandardMaterial } from '@babylonjs/core'
 import type { Mesh, Scene, TransformNode } from '@babylonjs/core'
-import { SPEED_LIBRARY, SPEED_STEPS, TOO_SLOW, displayRate, frameTimes, nextSpeedStep, parseSpeedResult, speedConfig, speedVerdict } from '../../../packages/gallery-core/speedTest.ts'
+import { SPEED_LIBRARY, SPEED_STEPS, TOO_SLOW, displayRate, frameTimes, lateAfter, nextSpeedStep, parseSpeedResult, speedConfig, speedVerdict } from '../../../packages/gallery-core/speedTest.ts'
 import type { SpeedEnd, SpeedMeasure, SpeedResult, SpeedStep } from '../../../packages/gallery-core/speedTest.ts'
 import type { GalleryConfig } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
@@ -22,7 +22,8 @@ const SETTLE_MS = 2_500
 const MEASURE_MS = 6_000
 /** Away for this long and the test ends; back sooner, the step it was on starts again. */
 const GIVE_UP_MS = 90_000
-const CLIP = { width: 1280, height: 720, rate: 30, seconds: 3 }
+/** Longer than a step: a video that starts over has to find its place again, which a visitor's own does once in an hour. */
+const CLIP = { width: 1280, height: 720, rate: 30, seconds: 9 }
 const CLIP_TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=h264', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
 const PICTURES = 6
 
@@ -32,7 +33,7 @@ function drawClip(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContex
   sky.addColorStop(0, 'hsl(' + (200 + 30 * Math.sin(t)) + ' 60% 26%)'); sky.addColorStop(1, 'hsl(' + (290 + 30 * Math.cos(t)) + ' 55% 34%)')
   ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h)
   for (let i = 0; i < 9; i++) {
-    const a = t * 2 * Math.PI / CLIP.seconds + i * 0.7
+    const a = t * 2 * Math.PI / 3 + i * 0.7
     ctx.fillStyle = 'hsl(' + i * 40 + ' 60% 55% / .55)'
     ctx.beginPath(); ctx.arc(w * (0.5 + 0.38 * Math.cos(a + i)), h * (0.5 + 0.34 * Math.sin(a * (i % 2 ? 1 : -1))), h * (0.07 + 0.015 * i), 0, 2 * Math.PI); ctx.fill()
   }
@@ -191,7 +192,8 @@ export type SpeedHost = {
   decoders(): { live: number; frames: number }
   device(): { name: SpeedResult['device']; immersive: boolean; rate?: number; pixels: [number, number]; build: string }
 }
-export type SpeedView = { state: 'idle' | 'preparing' | 'running'; step: SpeedStep | null; at: number; of: number; fps: number; target: number; result: SpeedResult | null }
+/** `before` is what the step before this one made, in frames a second. Nothing here changes while a step is measured: whatever shows it would be redrawn, and be measured too. */
+export type SpeedView = { state: 'idle' | 'preparing' | 'running'; step: SpeedStep | null; at: number; of: number; before: number | null; target: number; result: SpeedResult | null }
 
 export class GallerySpeedTest {
   onChange: () => void = () => {}
@@ -209,6 +211,7 @@ export class GallerySpeedTest {
   #measuring = false
   #intervals: number[] = []
   #script: number[] = []
+  #jobs: number[] = []
   #gpu: number[] = []
   #recent: number[] = []
   #framesFrom = 0
@@ -235,8 +238,7 @@ export class GallerySpeedTest {
   get shown() { return this.#state === 'idle' ? this.#result : null }
   close() { this.#result = null; this.onChange() }
   get view(): SpeedView {
-    const recent = frameTimes(this.#recent, 60)
-    return { state: this.#state, step: this.#step, at: this.#step ? SPEED_STEPS.indexOf(this.#step) + 1 : 0, of: SPEED_STEPS.length, fps: Math.round(recent.fps), target: this.#result?.target ?? 0, result: this.shown }
+    return { state: this.#state, step: this.#step, at: this.#step ? SPEED_STEPS.indexOf(this.#step) + 1 : 0, of: SPEED_STEPS.length, before: this.#state === 'running' ? this.#result?.steps.at(-1)?.fps ?? null : null, target: this.#result?.target ?? 0, result: this.shown }
   }
 
   async start() {
@@ -288,7 +290,7 @@ export class GallerySpeedTest {
     this.#host.showTest(speedConfig({ ...step, videos }, this.#result!.performance), videos)
     this.#pieces.show(step.pieces)
     this.#since = performance.now(); this.#measuring = false
-    this.#intervals = []; this.#script = []; this.#gpu = []; this.#recent = []
+    this.#intervals = []; this.#jobs = []; this.#script = []; this.#gpu = []; this.#recent = []
   }
 
   /** After every frame: how long since the one before, or undefined after a pause. */
@@ -315,7 +317,7 @@ export class GallerySpeedTest {
     }
     if (elapsed < SETTLE_MS) return
     if (!this.#measuring) { this.#measuring = true; this.#framesFrom = this.#host.decoders().frames; this.#media!.pictureTimes = []; return }
-    this.#intervals.push(interval)
+    this.#intervals.push(interval); this.#jobs.push(meter.jobs)
     this.#script.push(meter.script.last)
     if (meter.gpu.last) this.#gpu.push(meter.gpu.last)
     if (elapsed >= SETTLE_MS + MEASURE_MS) this.#finish(undefined, elapsed)
@@ -329,6 +331,7 @@ export class GallerySpeedTest {
       drawCalls: meter.drawCalls, triangles: meter.triangles, textureMB: Math.round(this.#host.textureMB() * 10) / 10,
       videosWanted: step.videos, videosLive: live, videoFps: live ? Math.round(Math.max(0, frames - this.#framesFrom) / live / seconds * 10) / 10 : 0,
       pictureMs: middle(pictures), pictureSlowMs: pictures.length ? Math.round(Math.max(...pictures)) : 0,
+      ...(this.#jobs.length === this.#intervals.length ? { after: lateAfter(this.#intervals, this.#jobs, result.target) } : {}),
     }
     result.steps.push(measure)
     this.#keep(result)
