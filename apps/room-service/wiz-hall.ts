@@ -9,9 +9,9 @@ import { randomBytes } from 'node:crypto'
 import { NAMES } from '../../packages/wizbattle/names.ts'
 import { DT, Match, MOST_FIGHTERS, REWIND, still } from '../../packages/wizbattle/match.ts'
 import type { Input, WizEvent } from '../../packages/wizbattle/match.ts'
-import { frameOf, parseWizSend, sightOf } from '../../packages/wizbattle/wire.ts'
+import { fits, frameOf, parseWizSend, sightOf } from '../../packages/wizbattle/wire.ts'
 import type { LiveHall, LiveLine } from './live-games.ts'
-import type { Sight, TableCard, TableSetup, TableView, WizRefusal, WizSend, WizTell } from '../../packages/wizbattle/wire.ts'
+import type { Device, Sight, TableCard, TableSetup, TableView, WizRefusal, WizSend, WizTell } from '../../packages/wizbattle/wire.ts'
 
 /** One page's line; the transport is the same for every game (live-games.ts). */
 export type WizLine = LiveLine
@@ -29,7 +29,7 @@ const EVERY = 2, PATIENT = 15, MOST_QUEUED = 45
 const FLEETING = new Set<WizEvent['type']>(['shot', 'bounce', 'splat', 'hit', 'plates', 'guard', 'chain', 'jump', 'armed'])
 
 type Person = {
-  id: number; key: string; actorId: number; name: string; coat: number; line?: WizLine; awaySince: number
+  id: number; key: string; actorId: number; name: string; coat: number; device: Device; line?: WizLine; awaySince: number
   /** Their body in the match, once there is one. */
   fighter: number
   queue: Input[]; ack: number; dry: number; owed: number; pick: number | null
@@ -55,7 +55,7 @@ export class WizHall implements LiveHall {
   get busy() { return this.tables.length > 0 }
   cards(roomId: string): TableCard[] {
     return this.tables.filter(t => t.roomId === roomId).map(t => ({
-      id: t.id, host: t.people.find(p => p.id === t.host)?.name ?? '', people: t.people.filter(p => p.line).length, bots: t.setup.bots, target: t.setup.target, phase: t.phase, round: t.match?.state.round ?? 0, full: t.people.length >= MOST_FIGHTERS,
+      id: t.id, host: t.people.find(p => p.id === t.host)?.name ?? '', people: t.people.filter(p => p.line).length, bots: t.setup.bots, target: t.setup.target, phase: t.phase, round: t.match?.state.round ?? 0, full: t.people.length >= MOST_FIGHTERS, open: t.setup.open,
     }))
   }
 
@@ -133,7 +133,7 @@ export class WizHall implements LiveHall {
     if (!only) this.onChange(roomId, tables)
   }
   private tell(table: Table) {
-    const people = table.people.map(p => ({ id: p.id, name: p.name, coat: p.coat, here: !!p.line }))
+    const people = table.people.map(p => ({ id: p.id, name: p.name, coat: p.coat, here: !!p.line, device: p.device }))
     for (const p of table.people) {
       const seat = p.line && this.seats.get(p.line)
       if (seat) this.say(seat, { type: 'table', table: { id: table.id, host: table.host, you: p.id, setup: table.setup, phase: table.phase, people } })
@@ -163,13 +163,14 @@ export class WizHall implements LiveHall {
         const found = this.tables.find(t => t.id === message.table && t.roomId === seat.line.roomId)
         if (!found) { this.refuse(seat, 'gone'); return }
         if (found.people.length >= MOST_FIGHTERS || (found.match?.state.fighters.length ?? 0) >= 40) { this.refuse(seat, 'full'); return }
-        this.sit(seat, found, message.coat)
+        if (!fits(found.setup.open, message.device)) { this.refuse(seat, found.setup.open === 'headset' ? 'headset-only' : 'screen-only'); return }
+        this.sit(seat, found, message.coat, message.device)
         return
       }
       if (this.tables.filter(t => t.roomId === seat.line.roomId).length >= MOST_TABLES || this.tables.length >= MOST_TABLES * 2) { this.refuse(seat, 'busy'); return }
-      const opened: Table = { id: Array.from(randomBytes(8), b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join(''), roomId: seat.line.roomId, setup: message.setup, people: [], gone: [], host: 1, nextId: 1, phase: 'lobby', clock: 0, sight: null, sentAt: 0, events: [] }
+      const opened: Table = { id: Array.from(randomBytes(8), b => 'abcdefghijklmnopqrstuvwxyz234567'[b % 32]).join(''), roomId: seat.line.roomId, setup: fits(message.setup.open, message.device) ? message.setup : { ...message.setup, open: 'any' }, people: [], gone: [], host: 1, nextId: 1, phase: 'lobby', clock: 0, sight: null, sentAt: 0, events: [] }
       this.tables.push(opened)
-      this.sit(seat, opened, message.coat)
+      this.sit(seat, opened, message.coat, message.device)
       return
     }
     if (!table || !person) return
@@ -179,8 +180,14 @@ export class WizHall implements LiveHall {
       case 'coat': if (table.phase !== 'match') { person.coat = this.coatFor(table, message.coat, person); this.tell(table) } return
       case 'set':
         if (!host) { this.refuse(seat, 'host-only'); return }
-        if (table.phase !== 'match') { table.setup = message.setup; this.tell(table); this.advertise(table.roomId) }
+        if (table.phase === 'match') return
+        // Nobody shuts themselves out. Anybody else it is not for any more is told why.
+        if (!fits(message.setup.open, person.device)) { this.refuse(seat, message.setup.open === 'headset' ? 'headset-only' : 'screen-only'); return }
+        table.setup = message.setup
+        for (const p of [...table.people]) this.fitted(table, p)
+        this.tell(table); this.advertise(table.roomId)
         return
+      case 'device': if (person.device !== message.device) { person.device = message.device; if (this.fitted(table, person)) this.tell(table) } return
       case 'start':
         if (!host) { this.refuse(seat, 'host-only'); return }
         if (table.phase !== 'match') this.start(seat, table)
@@ -211,8 +218,17 @@ export class WizHall implements LiveHall {
       }
     }
   }
-  private sit(seat: Seat, table: Table, coat: number) {
-    const { line } = seat, person: Person = { id: table.nextId++, key: line.key, actorId: line.actorId, name: '', coat: 0, line, awaySince: 0, fighter: -1, queue: [], ack: 0, dry: PATIENT, owed: 0, pick: null, level: false }
+  /** Whether a match is still open to what somebody plays on. If not, they are out of it. */
+  private fitted(table: Table, person: Person) {
+    const { open } = table.setup
+    if (fits(open, person.device)) return true
+    const seat = person.line && this.seats.get(person.line)
+    this.remove(table, person)
+    if (seat) this.refuse(seat, open === 'headset' ? 'headset-only' : 'screen-only')
+    return false
+  }
+  private sit(seat: Seat, table: Table, coat: number, device: Device) {
+    const { line } = seat, person: Person = { id: table.nextId++, key: line.key, actorId: line.actorId, name: '', coat: 0, device, line, awaySince: 0, fighter: -1, queue: [], ack: 0, dry: PATIENT, owed: 0, pick: null, level: false }
     person.name = this.nameFor(table, line.name); person.coat = this.coatFor(table, coat)
     table.people.push(person)
     seat.table = table; seat.person = person

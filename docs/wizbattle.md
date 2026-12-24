@@ -22,17 +22,18 @@ coats. The choice is kept in this browser (`holodeck.wizbattle.v2`) and nothing
 else is: scores, saves and unlockables are a later milestone, and everybody
 starts every match equal.
 
-| | Page | Headset |
-| --- | --- | --- |
-| Move, look | WASD, mouse (or arrow keys, or drag) | walking stick, your head; other stick turns 45° |
-| Shoot | click or F | trigger, from whichever hand pulled it |
-| Jump, dash | Space, Shift | A, either grip |
-| Plant whatever you have grown | E, Q or right button | X, on the left controller |
-| Another weapon | wheel, R, 1 to 7 | click the turning stick |
-| Watch somebody else, once out | click, Space or R; the mouse turns the picture | through the glass |
-| Choose a mutation | 1, 2, 3 or click | point and pull |
-| End the match | G, or the board under the cards | the board under the cards |
-| The tablet | beside the picture | [both sticks clicked together](toolkit-comfort.md#in-a-game); Y and B open nothing in a match |
+| | Keys and mouse | Controller | Thumbs | Headset |
+| --- | --- | --- | --- | --- |
+| Move, look | WASD, mouse (or arrow keys, or drag) | left stick, right stick | left thumb anywhere on its side, right thumb anywhere on its own | walking stick, your head; the other stick turns |
+| Shoot | click or F | RT | *Shoot*, which also looks as the thumb slides | trigger, from whichever hand pulled it |
+| Jump, dash | Space, Shift | A; B or LT | their own buttons | A, either grip |
+| Plant turrets, cubes, traps and mines | E, Q or right button | X or RB | its own button, once there is something to plant | X |
+| Another weapon | wheel, R, 1 to 7 | Y or LB | its own button, once there is another | click the turning stick |
+| Watch somebody else, once out | click, Space or R; the mouse turns the picture | A | tap | through the glass |
+| Choose a mutation | 1, 2, 3, click, or arrows and Enter | X, Y, B, or the cross and A | tap | point and pull |
+| Pause, settings | Esc | Start | the button in the corner | *Comfort* on the console, and beside *End the match* between rounds |
+| End the match | G, or the pause menu | the pause menu | the pause menu | the board under the cards |
+| The tablet | with the page, when paused | with the page, when paused | with the page, when paused | [both sticks clicked together](toolkit-comfort.md#in-a-game); Y and B open nothing in a match, and one that is out is put away as a round begins |
 
 Drains wrap: down one is out of the one across, and shots go too.
 
@@ -146,6 +147,41 @@ People in WizBattle are not shown in the shared room meanwhile, nor the other wa
 round. A page is sent about 20 kB a second, and twice that with the wildest powers
 up. Four matches fit in a room, eight on the machine.
 
+## On each device
+
+**The whole picture.** Owner direction 2026-12-24: "absolutely no messenger button,
+website navigation, Holodeck tablet or unrelated interface overlay during active
+combat. Restore them when the battle ends or the player intentionally pauses."
+While a battle is on (choosing between rounds included), `<html
+data-wizbattle-view="battle">` lays the picture over the window and hides whatever
+else the page has, without naming any of it, so what the page grows later is hidden
+too. It asks for the whole display at the press that starts or resumes a match; Esc
+leaves that and pauses. An iPhone's browser gives no page the whole display: there
+it is the whole window. `wizStage.ts`.
+
+**Settings** are on the console, in the pause menu, and in a headset on the page of
+comfort. They stay in this browser (`holodeck.wizbattle.options.v1`, `wizOptions.ts`)
+and change nothing about the rules: field of view, speeds, keys, touch buttons (size,
+and dragged to wherever), aiming by turning the device, the map, less motion; in a
+headset turning by 30, 45 or 90 degrees or smoothly, edges that close while moving,
+playing sitting down, and the size of the wrist display.
+
+**Headset.** A grip closed behind the shoulder takes the next weapon from the back, and one
+closed down by the floor plants; anywhere else it is the dash. The buttons do all of it too.
+Health, the round, what is ready and the map are on the wrist that does
+not shoot. Look at it, and everything grown so far is listed under it. Words that used
+to hang in front of the face are over that wrist, with a tap in the hand, or on the
+glass between rounds.
+
+**The same for everybody.** Every device sends the same inputs to the same rules.
+Hands reach as far as arms do (`cleanInput`), and real steps in a room count as a
+lunge and then a walk (`PACE.lunge`, `PACE.walk`), never as running. The map shows only
+what anybody could have heard or seen from where they are: whoever shoots near by, the
+last two of a round, a grudge. Thumbs and sticks get a little help: the view slows over
+somebody in plain sight and follows a part of their pace, and does nothing while its
+owner does nothing (`wizAim.ts`). Whoever opens a match among people says whether it is
+for everybody, for headsets or for screens. Watching from above is only for whoever is out.
+
 ## How it is made
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
@@ -158,7 +194,8 @@ up. Four matches fit in a room, eight on the machine.
   nothing. `wizArena.ts` turns the grid paper into walls and works their light out
   once, `wizBodies.ts` grows a body from its list of mutations, `wizFx.ts` is
   everything that flies, `wizHud.ts` every word, `wizAudio.ts` every sound,
-  `wizShaders.ts` the ink. There is no image, model or sound file.
+  `wizShaders.ts` the ink, `wizMap.ts` the map. `wizStage.ts` is the page round it, `wizTouch.ts`
+  thumbs, `wizPad.ts` a controller. There is no image, model or sound file.
 - A new mutation is one entry in `MUTATIONS`, with what it does as numbers in
   `buildOf`, and something that shows in `growBody`. A new arena is one entry in
   `ARENAS`: its plan must be the same turned half round, or the tests say so.
@@ -178,7 +215,9 @@ fewer in a headset: over that, the big ones end sooner.
 
 Silas has played a match against bots in his headset, before the bigger powers, and
 it ran great. How the new sizes feel from inside one, and the frame rate with the
-wildest powers up, want another (t-015).
+wildest powers up, want another (t-015). So do the wrist display, smooth turning and the
+closing edges. Touch, tilt, the whole display and a controller have been tried by tests
+and not yet by a person with a phone, a tablet or a controller in their hands.
 
 Among people only programs and test browsers have played. How a match feels over
 a real network, and with two real headsets in it, wants an evening with friends.
