@@ -57,7 +57,7 @@ async function playByThumb(page, picture) {
   for (const id of [12, 13, 14]) await touch('pointerup', '.wiz-touch', [400, 200], id)
   await page.locator('.wiz-touch__pause').click()
   await says(page, { paused: true, view: 'paused' })
-  await page.locator('.wiz-pause').waitFor({ state: 'visible' }); await page.locator('#city-enter').waitFor({ state: 'visible' })
+  await page.locator('.wiz-pause').waitFor({ state: 'visible' }); await page.locator('.topbar').waitFor({ state: 'visible' })
   await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('input[name=wiz-fov]').waitFor({ state: 'visible' }); await picture('settings')
   await page.getByRole('button', { name: 'End the match', exact: true }).click()
   await says(page, { mode: 'result', view: 'between' })
@@ -128,7 +128,7 @@ export async function playWizBattle(page, shots) {
   await onlyTheBattle(page)
   await picture('fight')
   // Letting go stops it and brings the page back; one press and there is only the battle again.
-  await page.keyboard.press('Escape'); await says(page, { paused: true, view: 'paused' }); await page.locator('#city-enter').waitFor({ state: 'visible' })
+  await page.keyboard.press('Escape'); await says(page, { paused: true, view: 'paused' }); await page.locator('.topbar').waitFor({ state: 'visible' })
   await page.getByRole('button', { name: 'Back to the battle', exact: true }).click(); await says(page, { paused: false, view: 'battle' })
   // Standing still against seven of them ends one way, and that is where the game starts.
   await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 180000)
@@ -140,7 +140,7 @@ export async function playWizBattle(page, shots) {
   await until(page, 'the next round', second => { const { box, round, left, taken, health, phase } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return !box && round === 2 && left === 8 && health > 0 && taken[0] === second && phase !== 'won' }, second, 240000)
   await page.keyboard.press('g')
   await says(page, { mode: 'result', box: true, phase: 'over', view: 'between' })
-  await page.locator('#city-enter').waitFor({ state: 'visible' })
+  await page.locator('.topbar').waitFor({ state: 'visible' })
   await picture('result')
   await page.keyboard.press('x')
   await isIn(page, 'cube-world')
