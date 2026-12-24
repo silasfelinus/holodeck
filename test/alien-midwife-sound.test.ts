@@ -78,7 +78,7 @@ test('any scene, layer, event or take can be heard by itself', () => {
   const desk = new PaperDesk(), a = new Audition(null, { shelf, desk }), go = (t: number) => { for (const end = desk.now + t; desk.now < end; desk.now += 1 / 60) a.update(1 / 60) }
   for (const act of ACTS) { a.setting = { act, far: 0.6, awake: act === 'outbreak' ? 9 : 0, asleep: act === 'lullaby' ? 5 : 0, bustle: 0.5 }; const from = desk.heard.length; a.start(); go(7); a.stop(); assert.ok(desk.heard.length > from, act) }
   a.setting = { ...a.setting, act: 'examination', awake: 0 }; a.sound.orchestra.solo = 'breathing'; a.start(); go(4); const from = desk.heard.length; go(5); assert.deepEqual([...new Set(desk.heard.slice(from).filter(v => v.bus === 'score').map(v => v.why))], ['breathing'])
-  a.cue('baby-smash', 1, 4); a.mishap('piano'); assert.ok(a.take('bonk', 3, { halves: 2, much: 0.5 })); assert.equal(a.origin('bonk', 3).id, 'bonk.4'); assert.equal(a.sound.orchestra.missed, 0)
+  a.cue('baby-smash', 1, 4); a.mishap('piano'); assert.ok(a.take('bonk', 3, { halves: 2, much: 0.5 })); assert.equal(a.sound.shelf.versions('bonk')[3]!.id, 'bonk.4'); assert.equal(a.sound.orchestra.missed, 0)
 })
 
 test('they breathe in turns, her first, and the bodies do as the music says', () => {

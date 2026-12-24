@@ -1,7 +1,6 @@
 // The ward's sounds without the ward: any scene, any number of babies, any layer by itself,
 // any one event, any one take. For whoever has to decide whether a noise is the right noise.
-import type { Origin, Recipe } from '../organic-orchestra/recipe.ts'
-import { idOf, originOf } from '../organic-orchestra/recipe.ts'
+import type { Recipe } from '../organic-orchestra/recipe.ts'
 import type { Play } from '../organic-orchestra/orchestra.ts'
 import { CUES } from './foley.ts'
 import { MISHAPS } from './mishaps.ts'
@@ -35,8 +34,7 @@ export class Audition {
   cue(what: string, much = 1, who = 0) { if (what === 'note' || what === 'rib') this.quiet = 0; if (!this.playing) this.sound.orchestra.scene = SCENES[this.setting.act](this.ward); this.sound.hear({ what, at: [0.4, 1.1, 0.7], much, note: this.sound.orchestra.dice.pick([0, 4, 7, 12]), who }, this, this.ward) }
   mishap(id: string) { const g = MISHAPS.find(m => m.id === id); if (!g) return; const o = this.sound.orchestra; for (const [recipe, steps, much = 1, how = {}] of g.beats) o.play(recipe, { at: [2, 1.4, -1.2], bus: 'toon', off: g.tags[0] !== 'deep', ...how, much, after: steps * o.sixteenth, why: id }) }
   /** One take, made now if it must be, however it is wanted. */
-  take(recipe: string, take: number, how: Play & { halves?: number } = {}) { const { shelf, desk } = this.sound, t = shelf.make(idOf(recipe, take)), { halves = 0, ...rest } = how; void rest; const pan = Math.max(-0.85, Math.min(0.85, (how.at?.[0] ?? 0) * 0.5)); return desk.play({ take: t, at: desk.now + 0.01, rate: 2 ** (halves / 12), gain: (how.much ?? 1) * 0.9, bus: 'foley', pan, dull: how.off ? 2600 : how.inside ? 700 : 20000, wet: how.off ? 0.7 : 0.12, rank: 9, why: 'audition' }) }
+  take(recipe: string, take: number, how: Play & { halves?: number } = {}) { const { shelf, desk } = this.sound, v = shelf.versions(recipe)[take] ?? shelf.versions(recipe)[0]!, t = shelf.make(v.id), { halves = 0, ...rest } = how; void rest; const pan = Math.max(-0.85, Math.min(0.85, (how.at?.[0] ?? 0) * 0.5)); return desk.play({ take: t, at: desk.now + 0.01, rate: v.speed * 2 ** (halves / 12), gain: (how.much ?? 1) * 0.9, bus: 'foley', pan, dull: how.off ? 2600 : how.inside ? 700 : 20000, wet: how.off ? 0.7 : 0.12, rank: 9, why: 'audition' }) }
   recipe(id: string): Recipe | undefined { return this.sound.shelf.recipes.get(id) }
-  origin(id: string, take: number): Origin { return originOf(this.sound.shelf.recipes.get(id)!, take, this.sound.shelf.rate) }
   dispose() { this.sound.dispose() }
 }

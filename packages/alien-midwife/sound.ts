@@ -43,12 +43,14 @@ export const serveKitchen = (shelf: Shelf, kit: Kit, long: Float32Array, rate = 
 /** The recordings, by the name the files are kept under. */
 export const KIT = 'kitchen-orchestra'
 export type Larder = { shelf: Shelf; close: () => void; /** Whether the recordings came. */ ready: Promise<boolean> }
+/** How long to wait for the recordings before making do, in milliseconds. */
+const PATIENCE = 15_000
 /** Starts making sounds before anybody is in the room to hear one. What there are recordings of is fetched; the rest is made here, and all of it if they do not come. */
 export function larder(hire: () => Worker, options: ShelfOptions & { /** Where to look for the recordings. */ places?: readonly string[] } = {}): Larder {
-  const shelf = new Shelf(BOOKS, options); let stop = () => {}, closed = false
-  const make = () => { if (!closed) stop = stockUp(shelf, shelf.list(FIRST), hire) }
+  const shelf = new Shelf(BOOKS, options); let stop = () => {}, closed = false, made = false
+  const make = () => { if (closed || made) return; made = true; stop = stockUp(shelf, shelf.list(FIRST), hire) }
   const ready = !options.places?.length ? Promise.resolve(false) : fetchKit(options.places).then(async got => { if (!got) return false; serveKitchen(shelf, got.kit, await decodeKit(got.kit, got.sound, shelf.rate), shelf.rate); return true }).catch(() => false)
-  if (options.places?.length) void ready.then(make); else make()
+  if (options.places?.length) { const late = setTimeout(make, PATIENCE); void ready.then(() => { clearTimeout(late); make() }) } else make()
   return { shelf, close: () => { closed = true; stop() }, ready }
 }
 export type SoundOptions = ShelfOptions & { /** Sounds made elsewhere. Without one they are made here, in between. */ hire?: () => Worker; voices?: number; head?: boolean; to?: AudioNode; desk?: Desk; shelf?: Shelf }

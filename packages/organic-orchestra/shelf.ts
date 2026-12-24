@@ -23,12 +23,16 @@ export class Shelf {
   private recorded(id: string): { takes: readonly Take[]; speed: number; as: string } | null { const to = this.instead[id], as = to === undefined ? id : typeof to === 'string' ? to : to[0], takes = this.real.get(as); return takes ? { takes, as, speed: to === undefined || typeof to === 'string' ? 1 : to[1] } : null }
   /** How much faster what is picked for this ought to go. */
   speed(id: string) { return this.recorded(id)?.speed ?? 1 }
+  /** What there is to be heard under this name, and where each came from: the recordings if there are any, or all that could be made. */
+  versions(id: string): { id: string; speed: number; origin: Origin }[] { const real = this.recorded(id), r = this.recipes.get(id); return real ? real.takes.map(t => ({ id: t.id, speed: real.speed, origin: this.extra.get(t.id)! })) : r ? Array.from({ length: r.takes }, (_, t) => ({ id: idOf(id, t), speed: 1, origin: originOf(r, t, this.rate) })) : [] }
   put(take: Take, origin?: Origin) { this.made.set(take.id, take); if (origin) this.extra.set(take.id, origin) }
   get(id: string): Take | undefined { return this.made.get(id) }
   /** One made now, if it is not there yet. */
   make(id: string): Take { const there = this.made.get(id); if (there) return there; const dot = id.lastIndexOf('.'), r = this.recipes.get(id.slice(0, dot)); if (!r) throw new Error(`No recipe for ${id}`); const take = cook(r, Number(id.slice(dot + 1)) - 1, this.rate); this.made.set(id, take); return take }
   makeAll() { for (const id of this.list()) this.make(id) }
   get ready() { return this.made.size }
+  /** How many there will be once everything is made. */
+  get size() { return this.list().length + [...this.real.values()].reduce((n, t) => n + t.length, 0) }
   tagged(tag: string): readonly string[] { return this.byTag.get(tag) ?? [] }
   /** A take of this recipe: never the last one again while there are others, and near the note if one is wanted. */
   pick(id: string, note?: number): Take | null {
@@ -40,7 +44,7 @@ export class Shelf {
     const notes = have.map(t => t.note ?? 0), near = Math.min(...notes.map(n => Math.abs(n - note))), gap = (Math.max(...notes) - Math.min(...notes)) / Math.max(1, new Set(notes).size - 1), i = bag.draw(have.length, k => Math.abs(notes[k]! - note) <= Math.max(near + 0.01, Math.min(4.6, Math.max(2.01, gap * 1.05)))); return have[i] ?? null
   }
   /** Where every sound here came from. */
-  manifest(): Origin[] { return [...this.recipes.values()].flatMap(r => this.takesOf(r.id).map(t => originOf(r, t, this.rate))).concat([...this.extra.values()]) }
+  manifest(): Origin[] { return [...this.recipes.values()].filter(r => !this.recorded(r.id)).flatMap(r => this.takesOf(r.id).map(t => originOf(r, t, this.rate))).concat([...this.extra.values()]) }
 }
 /** For a worker's whole life: makes what it is asked for and hands each over. */
 export function serve(shelf: Shelf, wanted: readonly string[], give: (take: Take, buffer: ArrayBuffer) => void) { for (const id of wanted) { const take = shelf.make(id); give(take, take.samples.buffer as ArrayBuffer) } }
