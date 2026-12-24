@@ -59,6 +59,8 @@ export class MidwifeWard {
     this.larder ??= larder(() => new Worker(new URL('../../../packages/alien-midwife/sound.worker.ts', import.meta.url), { type: 'module' }), { ...this.fits, places: placesOf(KIT) })
     return this.coming = restock(() => new Worker(new URL('../../../packages/alien-midwife/stock.worker.ts', import.meta.url), { type: 'module', name: light ? 'light' : 'full' }))
   }
+  /** A gamepad's stick looks round: radians to the right, and down. */
+  look(yaw: number, tilt: number) { this.flat?.turn(yaw, tilt) }
   /** They are through the door. */
   enter() { void this.prepare(); this.flat?.home(); this.measured = 0; this.lift = 0 }
 

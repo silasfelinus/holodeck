@@ -54,6 +54,8 @@ import { PlacePictures } from './placePictures'
 import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
 import type { Messages } from './messages'
 import type { MessageFaces } from './messageFaces'
+import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
+import type { ControlsNow } from './controlsMap'
 import { drawToys, toyAt, toySpots } from './toyTablet'
 import type { ToyControls } from './toyTablet'
 import type { ItemId } from '../../../packages/toys/items.ts'
@@ -177,6 +179,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   let drawnMessages = '', messagesCheck = 0
   /** On its own page everything that changes; elsewhere only what its tab says. */
   const messagesNow = () => !messages?.admin ? '' : state.page === 'messages' ? [messages.revision, faces?.revision, Math.round(messages.recorder.loud * 4)].join('|') : messagesTabLabel(messages) + messages.unread
+  // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
+  const controlsPages = new ControlsPages()
+  let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
+  const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
   // Assets: the third tab, the items that do something first (owner direction 2026-12-24).
   let toys: ToyControls | undefined
   const itemPictures = new PowerPictures<ItemId>('/kr-item/')
@@ -515,6 +521,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       spots.push(...messagesSpots(messages))
       canvas.dataset.messages = JSON.stringify({ view: messages.view, threads: messages.threads?.length ?? null, open: messages.open?.id ?? null, lines: messages.open?.lines.length ?? 0, shot: messages.shot && [messages.shot.image.width, messages.shot.image.height], recorder: messages.recorder.state, seconds: messages.recorder.seconds, problem: messages.recorder.problem || messages.status })
     }
+    if (state.page === 'controls') {
+      const now = controlsNow(), view = controlsPages.view(now)
+      drawnControls = controlsPages.signature(now)
+      drawControls(context as unknown as CanvasRenderingContext2D, view)
+      spots.push(...controlsSpots(view))
+      canvas.dataset.controlsMap = view.scheme + ' ' + view.place.id
+    }
     if (state.page === 'items' && toys) {
       const view = toys.view()
       if (inUse()) itemPictures.start(view.cards.map(card => card.id))
@@ -655,8 +668,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
         (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
     } else if (state.page === 'comfort') {
-      button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
-      button('Fit and walking ▸', 392, 180, 344, 76)
+      button('Controls ▸', 32, 158, 704, 46, true)
+      button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
+      button('Fit and walking ▸', 392, 212, 344, 50)
       button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
       button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
       button('Hand: ' + state.hand, 32, 330, 344, 50)
@@ -858,6 +872,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       messagesCheck = performance.now()
       if (drawnMessages !== messagesNow()) draw()
     }
+    if (state.page === 'controls' && performance.now() - controlsCheck > 250) {
+      controlsCheck = performance.now()
+      if (drawnControls !== controlsPages.signature(controlsNow())) draw()
+    }
     if (state.page === 'items' && performance.now() - toysCheck > 250) {
       toysCheck = performance.now()
       if (drawnToys !== toysNow()) draw()
@@ -917,6 +935,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
     if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
     else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
+    else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
     else if (state.page === 'vault' && (vault?.snapshot().pages ?? 0) > 1) vault!.activate(by > 0 ? 'vault-next' : 'vault-prev')
     else if (state.page === 'gallery-tablet' && listed) gallery!.controls.activate(listed.id)
@@ -994,6 +1013,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const [left, top, width, height] = FRIENDS_BACK
       if (x >= left && x < left + width && y >= top && y < top + height) { state.page = 'library-player'; sync(); felt(); return }
       if (friends.press(x, y)) { sync(); felt(); return }
+    }
+    if (state.page === 'controls') {
+      const pressed = controlsPages.press(controlsNow(), x, y)
+      if (pressed) {
+        if (pressed === 'back') state.page = 'comfort'
+        sync()
+        felt()
+        return
+      }
     }
     if (state.page === 'powers' && powers) {
       const pressed = powerAt(powers.view(), x, y)
@@ -1104,6 +1132,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
     else if (action === 'effects' || action === 'effects-saved') { if (effects) state.page = action }
     else if (isLookId(action)) look = action
+    else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
     else if (isSkyTabletAction(action)) sky?.activate(action)
@@ -1689,11 +1718,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       draw()
     } else if (from?.id === event.pointerId && Math.hypot(at.x - from.x, at.y - from.y) < 40) pressAt(from.x, from.y, () => {})
   })
-  // On the page a real keyboard writes too, from a press on the tablet until a press elsewhere.
+  // On the page a real keyboard writes too, from a press on the tablet until a press elsewhere, or while the keys work the tablet (tabletKeys.ts).
   let keysHere = false
   window.addEventListener('pointerdown', event => { keysHere = event.target === face }, true)
   window.addEventListener('keydown', event => {
-    if (!keysHere || !onPage || immersed() || state.page !== 'messages' || messages?.view !== 'type' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (!(keysHere || document.activeElement === face) || !onPage || immersed() || state.page !== 'messages' || messages?.view !== 'type' || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === 'Enter') void messages.press('send')
     else if (event.key === 'Backspace') void messages.press('delete')
     else if (event.key === 'Escape') void messages.press('back')
@@ -1771,6 +1800,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
     /** What somebody can see now: the tablet at all, and its Messages. */
     seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),
+    /** Where they are and what they play with, for the maps of the controls. */
+    connectControls(now: NonNullable<typeof playing>) { playing = now; sync() },
+    showControls() { controlsPages.open(); state.page = 'controls'; sync() },
+    /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
+    byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
+      reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
