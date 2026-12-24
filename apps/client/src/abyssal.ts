@@ -149,6 +149,8 @@ export class AbyssalSymphony {
     this.fishes(); yield
     for (const [name, all_, shape_, every] of [['giants', GIANTS, jellyfish(26, 16, 3.2, 9, 20), 2], ['small', SMALL, jellyfish(10, 5, 1.6, 6, 5), 1]] as const) {
       const n = all_.length, matrices = new Float32Array(16 * n), tint = new Float32Array(4 * n), lit = new Float32Array(n), mesh = this.mesh('jelly-' + name, shape_, paint.jelly, false)
+      // One mesh for jellyfish near and far has no distance to sort by: before everything else one can see through, or they shine across the music player's sheet of light.
+      mesh.alphaIndex = 20
       all_.forEach((d, i) => tint.set([...d.tone, d.phase], i * 4)); this.copies(mesh, matrices, { tint: [tint, 4], lit: [lit, 1] }, true)
       this.jellies.push({ mesh, all: all_, matrices, tint, lit, stroke: all_.map(d => d.phase), every }); yield
     }
