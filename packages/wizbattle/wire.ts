@@ -9,34 +9,45 @@ import { FLOOD, PACE, ROUND, SKILLS, TARGETS, WIZ_VERSION, still } from './match
 import type { Input, Match, Skill, Target, WizEvent } from './match.ts'
 import type { WeaponId } from './mutations.ts'
 
+/** Counted up whenever a message here changes its shape. */
+const SPEECH = 2
 /** Both ends must play by the same rules: a page from before an update is told to load again. */
 export const RULES = (() => {
   let h = 2166136261
-  for (const c of JSON.stringify([WIZ_VERSION, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  for (const c of JSON.stringify([WIZ_VERSION, SPEECH, MUTATIONS, WEAPONS, COMBOS, PACE, ROUND, FLOOD])) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
   return WIZ_VERSION + '-' + (h >>> 0).toString(36)
 })()
 
 export const PATIENCES = [10, 20, 40, 0] as const
 export type Patience = typeof PATIENCES[number]
+/** What somebody plays on: a headset, or a screen of any size with keys, thumbs or a controller. */
+export const DEVICES = ['screen', 'headset'] as const
+export type Device = typeof DEVICES[number]
+/** Who a match is open to. */
+export const OPEN_TO = ['any', 'headset', 'screen'] as const
+export type OpenTo = typeof OPEN_TO[number]
+export const fits = (open: OpenTo, device: Device) => open === 'any' || open === device
 /** What whoever opened a match decides. `bots` fill up; the rest is people. */
-export type TableSetup = { target: Target; bots: number; skill: Skill; patience: Patience }
-export const TABLE_SETUP: TableSetup = { target: 5, bots: 2, skill: 'normal', patience: 20 }
-export type TablePerson = { id: number; name: string; coat: number; here: boolean }
+export type TableSetup = { target: Target; bots: number; skill: Skill; patience: Patience; open: OpenTo }
+export const TABLE_SETUP: TableSetup = { target: 5, bots: 2, skill: 'normal', patience: 20, open: 'any' }
+export type TablePerson = { id: number; name: string; coat: number; here: boolean; device: Device }
 /** A match as everybody in it sees it before, between and after its rounds. `host` and `you` are people's ids. */
 export type TableView = { id: string; host: number; you: number; setup: TableSetup; phase: 'lobby' | 'match' | 'over'; people: TablePerson[] }
 /** A match as somebody looking for one sees it. */
-export type TableCard = { id: string; host: string; people: number; bots: number; target: Target; phase: TableView['phase']; round: number; full: boolean }
+export type TableCard = { id: string; host: string; people: number; bots: number; target: Target; phase: TableView['phase']; round: number; full: boolean; open: OpenTo }
 
 export type WizSend =
-  | { type: 'open'; setup: TableSetup; coat: number }
-  | { type: 'join'; table: string; coat: number }
+  | { type: 'open'; setup: TableSetup; coat: number; device: Device }
+  | { type: 'join'; table: string; coat: number; device: Device }
+  /** Somebody has put a headset on, or taken it off. */
+  | { type: 'device'; device: Device }
   | { type: 'set'; setup: TableSetup }
   | { type: 'coat'; coat: number }
   | { type: 'start' } | { type: 'end' } | { type: 'leave' }
   | { type: 'pick'; round: number; choice: number }
   /** Steps in order; `seq` is the last one's number and `view` the step of the match its owner was looking at. */
   | { type: 'in'; round: number; seq: number; view: number; steps: Input[] }
-export type WizRefusal = 'gone' | 'full' | 'busy' | 'host-only' | 'lonely'
+export type WizRefusal = 'gone' | 'full' | 'busy' | 'host-only' | 'lonely' | 'headset-only' | 'screen-only'
 export type WizTell =
   | { type: 'hall'; tables: TableCard[] }
   | { type: 'table'; table: TableView | null }
@@ -53,15 +64,16 @@ const whole = (value: unknown, low: number, high: number): number => { if (typeo
 const one = <T>(value: unknown, list: readonly T[]): T => { if (!list.includes(value as T)) throw Error('Invalid WizBattle choice'); return value as T }
 export const parseTableId = (value: unknown): string => { if (typeof value !== 'string' || !/^[a-z0-9]{8}$/.test(value)) throw Error('Invalid WizBattle match'); return value }
 export function parseTableSetup(value: unknown): TableSetup {
-  const row = fields(value, ['target', 'bots', 'skill', 'patience'])
-  return { target: one(row.target, TARGETS), bots: whole(row.bots, 0, 7), skill: one(row.skill, SKILLS), patience: one(row.patience, PATIENCES) }
+  const row = fields(value, ['target', 'bots', 'skill', 'patience', 'open'])
+  return { target: one(row.target, TARGETS), bots: whole(row.bots, 0, 7), skill: one(row.skill, SKILLS), patience: one(row.patience, PATIENCES), open: one(row.open, OPEN_TO) }
 }
 export const MOST_STEPS = 24
 export function parseWizSend(value: unknown): WizSend {
   const type = (value as { type?: unknown } | null)?.type
   switch (type) {
-    case 'open': { const m = fields(value, ['type', 'setup', 'coat']); return { type, setup: parseTableSetup(m.setup), coat: whole(m.coat, 0, 7) } }
-    case 'join': { const m = fields(value, ['type', 'table', 'coat']); return { type, table: parseTableId(m.table), coat: whole(m.coat, 0, 7) } }
+    case 'open': { const m = fields(value, ['type', 'setup', 'coat', 'device']); return { type, setup: parseTableSetup(m.setup), coat: whole(m.coat, 0, 7), device: one(m.device, DEVICES) } }
+    case 'join': { const m = fields(value, ['type', 'table', 'coat', 'device']); return { type, table: parseTableId(m.table), coat: whole(m.coat, 0, 7), device: one(m.device, DEVICES) } }
+    case 'device': return { type, device: one(fields(value, ['type', 'device']).device, DEVICES) }
     case 'set': return { type, setup: parseTableSetup(fields(value, ['type', 'setup']).setup) }
     case 'coat': return { type, coat: whole(fields(value, ['type', 'coat']).coat, 0, 7) }
     case 'start': case 'end': case 'leave': fields(value, ['type']); return { type }

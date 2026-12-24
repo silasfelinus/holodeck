@@ -18,7 +18,48 @@ const isIn = (page, zone) => until(page, 'zone ' + zone, zone => document.queryS
 const says = (page, want, timeout) => until(page, JSON.stringify(want), want => { const now = JSON.parse(document.querySelector('#world').dataset.wizbattle ?? 'null'); return !!now && Object.entries(want).every(([key, value]) => JSON.stringify(now[key]) === JSON.stringify(value)) }, want, timeout)
 /** The console hangs this far ahead of whoever has just come in; a button's middle, in metres right of and over the console's own. */
 const CONSOLE_AHEAD = 3.3, CONSOLE_UP = 1.68, button = (x, y) => [(x / 1280 - 0.5) * 2.75, (0.5 - y / 860) * 2.75 * 860 / 1280]
-const PEOPLE = button(786, 764), OPEN = button(340, 764), NO_BOTS = button(463, 313), EVERYBODY_IN = button(475, 772), SEVEN = button(420 + 6 * 114 + 50, 388), HARD = button(420 + 2 * 268 + 125, 498)
+const PEOPLE = button(786, 764), OPEN = button(340, 764), NO_BOTS = button(463, 293), ONE = button(470, 388), EASY = button(545, 498), EVERYBODY_IN = button(475, 772), SEVEN = button(420 + 6 * 114 + 50, 388), HARD = button(420 + 2 * 268 + 125, 498)
+
+/** In a battle there is the picture and nothing of the page round it, wherever somebody looks or tabs to. */
+async function onlyTheBattle(page) {
+  await says(page, { view: 'battle' })
+  await until(page, 'the picture over the whole window', () => { const { left, top, width, height } = document.querySelector('#world').getBoundingClientRect(); return left === 0 && top === 0 && Math.abs(width - innerWidth) < 1 && Math.abs(height - innerHeight) < 1 })
+  const strays = await page.evaluate(() => {
+    const out = new Set(), name = node => node.id || node.className || node.tagName
+    for (let x = 1; x < 40; x++) for (let y = 1; y < 24; y++) { const node = document.elementFromPoint(x / 40 * innerWidth, y / 24 * innerHeight); if (node && node.id !== 'world' && !node.closest('.wiz-ui')) out.add(name(node)) }
+    for (const node of document.querySelectorAll('button, a, input, select, summary, dialog')) if (!node.closest('.wiz-ui') && node.checkVisibility({ visibilityProperty: true })) out.add(name(node))
+    return [...out]
+  })
+  assert.deepEqual(strays, [], 'nothing of the page shows in a battle')
+}
+/** A phone on its side: two thumbs walk, look and shoot, no button is off the glass or under another, and a pause brings the page back. */
+async function playByThumb(page, picture) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.locator('#world').focus(); await page.keyboard.press('Enter')
+  await says(page, { mode: 'fight', box: false, phase: 'live', fighters: 2 })
+  const touch = (type, selector, [x, y], id) => page.evaluate(([type, selector, x, y, id]) => { document.querySelector(selector).dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true, cancelable: true })) }, [type, selector, x, y, id])
+  await touch('pointerdown', '#world', [420, 200], 11); await touch('pointerup', '#world', [420, 200], 11)
+  await says(page, { hold: 'touch' }); await page.locator('.wiz-touch').waitFor({ state: 'visible' })
+  await onlyTheBattle(page)
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('.wiz-touch__button, .wiz-touch__pause')].filter(b => b.checkVisibility()).map(b => { const { left, top, width, height } = b.getBoundingClientRect(); return { name: b.className, x: left + width / 2, y: top + height / 2, r: width / 2 } }))
+  assert.ok(boxes.length >= 4, JSON.stringify(boxes))
+  for (const b of boxes) { assert.ok(b.r >= 22 && b.x - b.r >= -1 && b.y - b.r >= -1 && b.x + b.r <= 845 && b.y + b.r <= 391, 'on the glass: ' + JSON.stringify(b)); for (const o of boxes) if (o !== b) assert.ok(Math.hypot(o.x - b.x, o.y - b.y) > (o.r + b.r) * 0.94, JSON.stringify([b, o])) }
+  const before = (await told(page)).wizbattle
+  await touch('pointerdown', '.wiz-touch', [130, 290], 12); await touch('pointermove', '.wiz-touch', [130, 230], 12)
+  await touch('pointerdown', '.wiz-touch', [560, 150], 13); await touch('pointermove', '.wiz-touch', [640, 150], 13)
+  await until(page, 'two thumbs', was => { const { at, yaw } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - was.at[0], at[2] - was.at[2]) > 0.8 && yaw !== was.yaw }, before)
+  await touch('pointerdown', '.is-fire', [boxes[0].x, boxes[0].y], 14); await picture('thumbs')
+  for (const id of [12, 13, 14]) await touch('pointerup', '.wiz-touch', [400, 200], id)
+  await page.locator('.wiz-touch__pause').click()
+  await says(page, { paused: true, view: 'paused' })
+  await page.locator('.wiz-pause').waitFor({ state: 'visible' }); await page.locator('.topbar').waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.locator('input[name=wiz-fov]').waitFor({ state: 'visible' }); await picture('settings')
+  await page.getByRole('button', { name: 'End the match', exact: true }).click()
+  await says(page, { mode: 'result', view: 'between' })
+  await page.setViewportSize(size)
+  await page.locator('#world').focus(); await page.keyboard.press('ArrowDown'); await says(page, { hold: 'keys' })
+}
 
 export async function playWizBattle(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-wizbattle-' + name + '.png' }) }
@@ -40,11 +81,21 @@ export async function playWizBattle(page, shots) {
   }
   await isIn(page, 'wizbattle'); await says(page, { mode: 'setup', box: true })
   await picture('console')
+  for (const [x, y] of [ONE, EASY]) await click(page, [x, y + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
+  await until(page, 'one easy bot', () => { const { bots, skill } = JSON.parse(document.querySelector('#world').dataset.wizbattle).setup; return bots === 1 && skill === 'easy' })
+  await playByThumb(page, picture)
+  // Back to the console by its own button, and in again with a mouse and keys.
+  await page.keyboard.press('ArrowRight'); await until(page, 'the way to the settings of a match', () => JSON.parse(document.querySelector('#world').dataset.wizbattle).focus === 'setup')
+  await page.keyboard.press('Enter'); await says(page, { mode: 'setup', box: true })
   for (const [x, y] of [SEVEN, HARD]) await click(page, [x, y + CONSOLE_UP - 1.65, CONSOLE_AHEAD], -0.04)
   await until(page, 'seven hard bots', () => { const { bots, skill } = JSON.parse(document.querySelector('#world').dataset.wizbattle).setup; return bots === 7 && skill === 'hard' })
   await page.keyboard.press('Enter')
   await says(page, { mode: 'fight', box: false, phase: 'live', fighters: 8 })
+  await onlyTheBattle(page)
   await picture('fight')
+  // Letting go stops it and brings the page back; one press and there is only the battle again.
+  await page.keyboard.press('Escape'); await says(page, { paused: true, view: 'paused' }); await page.locator('.topbar').waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: 'Back to the battle', exact: true }).click(); await says(page, { paused: false, view: 'battle' })
   // Standing still against seven of them ends one way, and that is where the game starts.
   await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 180000)
   await picture('mutations')
@@ -54,14 +105,15 @@ export async function playWizBattle(page, shots) {
   // The others fight it out, everybody but the winner grows something, and all eight go in again.
   await until(page, 'the next round', second => { const { box, round, left, taken, health, phase } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return !box && round === 2 && left === 8 && health > 0 && taken[0] === second && phase !== 'won' }, second, 240000)
   await page.keyboard.press('g')
-  await says(page, { mode: 'result', box: true, phase: 'over' })
+  await says(page, { mode: 'result', box: true, phase: 'over', view: 'between' })
+  await page.locator('.topbar').waitFor({ state: 'visible' })
   await picture('result')
   await page.keyboard.press('x')
   await isIn(page, 'cube-world')
   assert.equal((await told(page)).wizbattle, null)
   // Cube World was entered from the street, and still leads back out to it.
   await goTo(page, 'city'); await isIn(page, 'superfamous')
-  console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a match against seven bots, out of a round, the second of three mutations, the next round, the result and out')
+  console.log('PASS WizBattle: in by Cube World\'s door on Splice Avenue, a round by thumb on a phone\'s screen with nothing round it, a match against seven bots, a pause and back, out of a round, the second of three mutations, the next round, the result and out')
 }
 
 /** Last in a session: a match turns the wearer's world to face where they were put. `friend` is a page in the same room. */
@@ -121,7 +173,8 @@ export async function fightInXR(page, friend) {
   for (const p of [page, friend]) await says(p, { page: 'lobby', people: 2 })
   await together(async () => {
     await pull('start', EVERYBODY_IN, { mode: 'fight', among: true, box: false, phase: 'live' })
-    await says(friend, { mode: 'fight', among: true, box: false, phase: 'live', fighters: 2 })
+    await says(friend, { mode: 'fight', among: true, box: false, phase: 'live', fighters: 2, hold: 'keys' })
+    await onlyTheBattle(friend); await says(page, { hold: 'headset', view: 'off' })
     const seen = async () => (await told(friend)).wizbattle.seen[0], before = await seen()
     assert.equal(before[0], 'Robin')
     // One of the places a round begins in is a corner: whoever runs into it turns round and runs the other way.
