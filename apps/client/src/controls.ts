@@ -48,7 +48,7 @@ export type Row = {
   /** Nothing for the pad to send: the sticks are read as they are. */
   stick?: 'walk' | 'look'
 }
-export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'cube' | 'stage' | 'screen'
+export type PlaceId = 'walk' | 'tablet' | 'toys' | 'city' | 'wizbattle' | 'couch' | 'guns' | 'hunt' | 'ward' | 'cube' | 'stage' | 'screen'
 export type Place = { id: PlaceId; name: string; rows: readonly Row[]
   /** One line under the picture, where a scheme has something of its own to know. */
   note?: Partial<Record<Scheme | 'bare', string>>
@@ -177,6 +177,21 @@ export const PLACES: readonly Place[] = [
     { act: 'turn-it', does: 'Hold: look closer at it', keys: ['KeyE'], pad: ['x'] },
     leave, tabletInGame, talk, controls,
   ], note: { motion: 'Walk with your own feet: the field is the size of your floor.', bare: 'Walk with your own feet: the field is the size of your floor.' } },
+  { id: 'ward', name: 'Alien Midwife', pulls: 'none', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
+    { act: 'step', does: 'Take a step', keys: WASD, pad: ['ls'], motion: ['walk-stick'] },
+    { ...look, keys: undefined }, { act: 'turn', does: 'Turn', keys: ['ArrowLeft', 'ArrowRight'], motion: ['turn-stick'] },
+    { act: 'press', does: 'Take, use, hold to go on', keys: ['Enter', 'KeyE'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', aims: 'left' },
+    { act: 'grab', does: 'Take hold, let go', motion: ['left-grip', 'right-grip'] },
+    { act: 'use', does: 'Use what you hold', motion: ['left-trigger', 'right-trigger'] },
+    { act: 'back', does: 'Put it back', keys: ['KeyQ'], mouse: 'right', pad: ['b'] },
+    { act: 'switch', does: 'Change its setting', keys: ['KeyR'], mouse: 'wheel', pad: ['y'] },
+    { act: 'hint', does: 'Ask for a hint', say: { touch: 'Your hand, a hint, sound, start over' }, keys: ['KeyH'], pad: ['x'], touch: 'shown' },
+    { act: 'hand-1', does: 'Hand: stimulate', keys: ['Digit1'], pad: ['up'] },
+    { act: 'hand-2', does: 'Hand: pull', keys: ['Digit2'], pad: ['right'] },
+    { act: 'hand-3', does: 'Hand: tickle', keys: ['Digit3'], pad: ['down'] },
+    { act: 'hand-4', does: 'Hand: punch', keys: ['Digit4'], pad: ['left'] },
+    { ...leave, pad: ['lb'] }, tabletInGame, talk, controls,
+  ], note: { motion: 'Everything is within reach of where you stand.', bare: 'Everything is within reach of where you stand.', keys: 'With the Resonator in hand, 1 to 8 are its notes.', mouse: 'With the Resonator in hand, 1 to 8 are its notes.' } },
   { id: 'cube', name: 'Cube World practice', pulls: 'none', stickKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], rows: [
     { act: 'aim', does: 'Move the aim', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'] },
     { act: 'shoot', does: 'Shoot', keys: ['Space'], mouse: 'left', pad: ['a', 'rt'], touch: 'tap', motion: ['left-trigger', 'right-trigger'] },

@@ -1140,6 +1140,7 @@ export async function start(onFirstFrame: () => void) {
     if (zone === 'wizbattle') return 'wizbattle'
     if (zone === 'space-couch' && spaceCouch.seated) return 'couch'
     if (zone === 'finders-keepers') return 'hunt'
+    if (zone === 'alien-midwife') return 'ward'
     if (zone === 'wasteland' && wasteland.armed) return 'guns'
     if (zone === 'band-stage' && bandRoom.nightOn) return 'stage'
     return 'walk'
@@ -1164,9 +1165,11 @@ export async function start(onFirstFrame: () => void) {
       for (const [axis, much] of [[Vector3.RightReadOnly, side], [AHEAD_ON_PAGE, ahead]] as const) { camera.getDirectionToRef(axis as Vector3, padWay); camera.cameraDirection.addInPlace(padWay.scaleInPlace(much * speed)) }
     },
   }
+  const wardEyes = { turn: (yaw: number, tilt: number) => ward.look(yaw, tilt), walk: () => {} }
   const play = new PadPlay(canvas, toolkit.byKeys.face, element('aim-ring'), {
     place: () => toolkitKeys.on ? 'tablet' : stands(),
-    eyes: () => scene.activeCamera === camera && !cubeArena.active && !ladder.riding ? padEyes : null,
+    // The ward has eyes of its own, and holds the camera to them.
+    eyes: () => zone === 'alien-midwife' ? wardEyes : scene.activeCamera === camera && !cubeArena.active && !ladder.riding ? padEyes : null,
     act: name => {
       if (name === 'tablet') takeTablet()
       else if (name === 'controls') showControls()
