@@ -136,6 +136,8 @@ export async function playWizBattle(page, shots) {
   await page.keyboard.press('v'); await says(page, { third: false }); await picture('fight'); await page.keyboard.press('v'); await says(page, { third: true })
   // Letting go stops it and brings the page back; one press and there is only the battle again.
   await page.keyboard.press('Escape'); await says(page, { paused: true, view: 'paused' }); await page.locator('.topbar').waitFor({ state: 'visible' })
+  // The browser may only now hand over the mouse that was asked for before: a pause stays one all the same.
+  await page.waitForTimeout(1500); await says(page, { paused: true, view: 'paused' })
   await page.getByRole('button', { name: 'Back to the battle', exact: true }).click(); await says(page, { paused: false, view: 'battle' })
   // Standing still against seven of them ends one way, and that is where the game starts.
   await until(page, 'a fall and three mutations', () => { const { box, offer } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return box && offer.length === 3 }, undefined, 180000)
@@ -257,9 +259,18 @@ export async function fightInXR(page, friend) {
   await press(Y); assert.equal(await tool(), 'none', 'Y opens nothing in a match')
   assert.equal(await world.getAttribute('data-xr-hints'), '1', 'and the wearer is told what does')
   const card = await world.getAttribute('data-xr-help')
-  await press(...STICKS); assert.equal(await tool(), 'tablet', 'both sticks open it')
-  await press(Y); assert.equal(await tool(), 'none', 'Y puts it away')
-  await press(...STICKS); await press(...STICKS); assert.equal(await tool(), 'none', 'and so do both sticks')
+  // A round that begins puts the tablet away by itself: when one began in the middle of this, what was seen says nothing, and it is done once more.
+  const round = async () => (await told(page)).wizbattle.round
+  for (let go = 0, seen = [], began = null; ; go++) {
+    began = await round()
+    if (await tool() === 'tablet') await press(Y)
+    seen = []
+    for (const buttons of [STICKS, [Y], STICKS, STICKS]) { await press(...buttons); seen.push(await tool()) }
+    await page.waitForTimeout(400)
+    if (go < 4 && await round() !== began) continue
+    assert.deepEqual(seen, ['tablet', 'none', 'tablet', 'none'], 'both sticks open it, Y puts it away, and so do both sticks')
+    break
+  }
   if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'a click of both is not a click of the left one')
   await press(STICKS[0]); assert.equal(await tool(), 'none', 'one stick is not the tablet')
   // The dock still takes anybody out, in the middle of whatever it is.
