@@ -5,14 +5,14 @@ import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { Body } from '../packages/superfamous/moves.ts'
 import type { Push } from '../packages/superfamous/moves.ts'
-import { LEAP, PADS, Pads, bow, perch, spring } from '../packages/superfamous/leap.ts'
+import { LEAP, PADS, Pads, Steady, bow, clear, perch, spring } from '../packages/superfamous/leap.ts'
 import { ACT_ORDER, FAME, Fame, Loadout, SLOT_OF, inSlot } from '../packages/superfamous/slots.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids), tall = 1.65
-const air: Push = { walk: [0, 0, 0], force: [0, 0, 0], ropes: [], look: [0, 0, 1], jump: false, drag: 0, most: 90 }
+const air: Push = { walk: [0, 0, 0], force: [0, 0, 0], ropes: [], look: [0, 0, 1], jump: false, drag: 0, most: 90, weight: LEAP.weight }
 /** Springs a body from here to there, as the city does. */
-function leap(from: Vec3, to: Vec3): { at: Vec3; seconds: number; grounded: boolean } {
-  const body = new Body(), { speed, seconds } = spring(from, to)
+function leap(from: Vec3, to: Vec3, over?: number): { at: Vec3; seconds: number; grounded: boolean } {
+  const body = new Body(), { speed, seconds } = spring(from, to, over)
   body.speed = [...speed]; body.grounded = false
   let at = from, took = 0
   while (!body.grounded && took < seconds + 3) { at = body.move(solids, at, tall, 1 / 72, air); took += 1 / 72 }
@@ -24,11 +24,33 @@ test('a leap lands where it was aimed, near, far and up on a roof', () => {
   for (const to of [[0, tall, -28], [0, tall, 5], [2, tall, -70]] as Vec3[]) {
     const { at, seconds } = leap(from, to)
     assert.ok(Math.hypot(at[0] - to[0], at[2] - to[2]) < 0.5, `${at} for ${to}`)
-    assert.ok(seconds < 3.2)
+    assert.ok(seconds < 1.9, seconds + ' s')
   }
   const roof = solids.under(23, -22, 14)
-  assert.ok(bow(from, [0, tall, 5], 0.5)[1] > tall + 5)
+  assert.ok(bow(from, [0, tall, 5], 0.5)[1] > tall + 3)
   assert.ok(roof >= 0)
+})
+
+test('a leap goes under or over what is in its way, and a hand that trembles or opens still means what it meant', () => {
+  // From all over the middle of town to wherever a hand points: most of what is shown is what happens.
+  let good = 0, all = 0
+  for (let i = 0; i < 240; i++) {
+    const a = i * 2.39996, from: Vec3 = [(i % 5 - 2) * 2.5, tall, -60 + i % 9 * 12], way: Vec3 = [Math.sin(a) * 0.93, i % 3 * 0.18 - 0.05, Math.cos(a) * 0.93], { at, wall } = perch(solids, from, from, way, tall)
+    if (wall || Math.hypot(at[0] - from[0], at[2] - from[2]) < 4) continue
+    const there = leap(from, at, clear(solids, from, at, tall))
+    all++; if (Math.hypot(there.at[0] - at[0], there.at[1] - at[1], there.at[2] - at[2]) < 1) good++
+  }
+  assert.ok(all > 60 && good / all > 0.93, `${good} of ${all}`)
+  const steady = new Steady<Vec3>(), still: Vec3 = [0, 0, 1]
+  let way = still, sway = 0
+  for (let i = 0; i < 72; i++) { way = steady.ease([Math.sin(i * 1.7) * 0.02, Math.cos(i * 2.3) * 0.02, 1], 1 / 72); if (i > 20) sway = Math.max(sway, Math.hypot(way[0], way[1])); steady.keep(way, i / 72) }
+  assert.ok(sway < 0.012, 'sways ' + sway)
+  // It opens, and jerks up as it does.
+  for (let i = 72; i < 76; i++) { way = steady.ease([0, 0.15 * (i - 71), 1], 1 / 72); steady.keep(way, i / 72) }
+  assert.ok(Math.abs(steady.take()![1]) < 0.012); assert.equal(steady.take(), null)
+  // A real turn is followed at once.
+  for (let i = 0; i < 9; i++) way = steady.ease(i < 2 ? still : [1, 0, 0], 1 / 72)
+  assert.ok(way[0] > 0.95)
 })
 
 test('pointed at a wall a frog hangs on it, and pointed near a pad it lands on the pad', () => {

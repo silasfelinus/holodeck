@@ -7,11 +7,11 @@ import type { PowerId, PowersView } from './powersTablet.ts'
 /** What the button says for each way to move, and the key it holds down. */
 export const MOVE_BUTTON: Readonly<Record<Move, { label: string; key: 'Space' | 'KeyF' }>> = {
   jet: { label: 'Fly', key: 'Space' }, swing: { label: 'Swing', key: 'KeyF' }, speed: { label: 'Jump', key: 'Space' },
-  leap: { label: 'Leap', key: 'KeyF' }, blink: { label: 'Blink', key: 'KeyF' }, soar: { label: 'Rise', key: 'Space' },
+  leap: { label: 'Leap', key: 'KeyF' }, blink: { label: 'Zip', key: 'KeyF' }, soar: { label: 'Rise', key: 'Space' },
 }
 const TOUCH: Readonly<Record<PowerId, string>> = {
-  jet: 'Hold the fly button, and walk to steer.', swing: 'Look at a building and hold swing. Let go to fly on.', speed: 'Walk to run. The other button jumps.',
-  leap: 'Hold leap and look where to land. Let go to leap.', soar: 'Hold rise, then look and walk to fly.',
+  jet: 'Hold the fly button, and walk to steer.', swing: 'Look for the ring and hold swing. Let go to fly on.', speed: 'Walk to run. The other button jumps.',
+  leap: 'Hold leap and look where to land. Let go to leap.', blink: 'Hold zip and look where to go. Let go and you are there.', soar: 'Hold rise, then look and walk to fly.',
   magic: 'Tap a wall, a screen or a drone to throw fire at it.', shout: 'Hold a finger on the picture and yell.', grip: 'Hold a finger on a taxi or a drone, then let go.', slow: 'Hold a finger on the picture. You stay quick.',
   size: 'Press its button, then hold the picture to grow.', claws: 'Press its button, then tap to slash.', cats: 'Press its button, then tap to throw the yarn.',
 }

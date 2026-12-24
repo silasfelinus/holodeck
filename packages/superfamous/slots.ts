@@ -7,10 +7,10 @@ export type Act = 'magic' | 'shout' | 'grip' | 'slow' | 'size' | 'claws' | 'cats
 export type Trigger = 'attack' | 'utility'
 export type Slot = 'mobility' | Trigger | 'big'
 export const SLOTS: Record<Slot, { name: string; hands: string; page: string }> = {
-  mobility: { name: 'Move', hands: 'Grip', page: 'Keys 1 to 5' },
-  attack: { name: 'Attack', hands: 'Right trigger', page: 'Keys 6 and 7' },
-  utility: { name: 'Utility', hands: 'Left trigger', page: 'Keys 8 and 9' },
-  big: { name: 'Big power', hands: 'Hold X on the left', page: 'Keys 0, - and =, then B' },
+  mobility: { name: 'Move', hands: 'Grip', page: 'Keys 1 to 6' },
+  attack: { name: 'Attack', hands: 'Right trigger', page: 'Keys 7 and 8' },
+  utility: { name: 'Utility', hands: 'Left trigger', page: 'Keys 9 and 0' },
+  big: { name: 'Big power', hands: 'Left wrist, or hold X', page: 'Keys -, = and \\, then B' },
 }
 export const SLOT_OF: Record<Act, Exclude<Slot, 'mobility'>> = { magic: 'attack', shout: 'attack', grip: 'utility', slow: 'utility', size: 'big', claws: 'big', cats: 'big' }
 /** Which trigger uses which slot. */

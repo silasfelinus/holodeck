@@ -4,7 +4,7 @@ import { cityPlan } from '../packages/superfamous/plan.ts'
 import type { Vec3 } from '../packages/superfamous/plan.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { Body } from '../packages/superfamous/moves.ts'
-import { BLINK, CATS, Clowder, GNAT, Herd, Press, Prowl, SIZE, Stretch, blinkTo } from '../packages/superfamous/wild.ts'
+import { BLINK, CATS, Clowder, GNAT, Herd, Press, Prowl, SIZE, Stretch, blinkBeside, blinkTo, dash, dashOf } from '../packages/superfamous/wild.ts'
 
 const plan = cityPlan(), solids = new Solids(plan.solids), dt = 1 / 72, still = { walk: [0, 0, 0] as Vec3, force: [0, 0, 0] as Vec3, ropes: [], look: [0, 0, 1] as Vec3, jump: false, drag: 0, most: 40 }
 
@@ -65,17 +65,25 @@ test('blinking: onto a street, up on a roof past its edge, beside a wall, and ne
   there = blinkTo(solids, eyes, eyes, [0, 1, 0], 1.65); assert.ok(there[1] > 30)
 })
 
-test('nine lives: whoever turns up can be reached and scratched in time, and whoever is left shoots', () => {
+test('a zip gets there in under a quarter of a second, never backwards, and ends where it was aimed', () => {
+  assert.ok(dashOf(3) > 0.05 && dashOf(BLINK.reach) < 0.25)
+  const from: Vec3 = [0, 1.65, 0], to: Vec3 = [12, 9, 30]
+  let far = Infinity
+  for (let i = 0; i <= 20; i++) { const at = dash(from, to, i / 20), left = Math.hypot(at[0] - to[0], at[2] - to[2]); assert.ok(left <= far); far = left }
+  assert.deepEqual(dash(from, to, 0), from); assert.ok(Math.hypot(...dash(from, to, 1).map((v, i) => v - to[i]!)) < 1e-9)
+})
+
+test('nine lives: whoever turns up can be reached in time, and whoever is left shoots', () => {
   const game = new Prowl(solids, 6)
   let eyes: Vec3 = [0, 1.65, -10], since = 0
   for (let i = 0; i < 72 * 240 && !game.over && game.score < 25; i++) {
     const mark = [...game.marks].sort((a, b) => a.fuse - b.fuse)[0]
     let swipe = 0
-    // Half a second to look round, a blink, and a slash.
-    if (mark && ++since > 40) { const d = mark.at.map((v, k) => v - eyes[k]!) as Vec3, long = Math.hypot(...d); if (long > 2) eyes = blinkTo(solids, eyes, eyes, d.map((v, k) => (v - (k === 1 ? 0.9 : 0)) / long) as Vec3, 1.65); swipe = 1; if (Math.hypot(...mark.at.map((v, k) => v - eyes[k]!)) < 2.5) since = 10 }
+    // Half a second to look round, and a zip that finds them by itself.
+    if (mark && ++since > 40) { const d = mark.at.map((v, k) => v - eyes[k]!) as Vec3, long = Math.hypot(...d); if (long > 2) eyes = blinkBeside(solids, eyes, d.map(v => v / long) as Vec3, game.marks.map(m => m.at), 1.65) ?? eyes; swipe = 1; if (Math.hypot(...mark.at.map((v, k) => v - eyes[k]!)) < 2.5) since = 10 }
     game.step(dt, eyes, swipe)
   }
-  assert.ok(game.score >= 15, 'scratched ' + game.score)
+  assert.ok(game.score >= 15, 'caught ' + game.score)
   const idle = new Prowl(solids, 6)
   for (let i = 0; i < 72 * 60 && !idle.over; i++) idle.step(dt, [0, 1.65, -10], 0)
   assert.ok(idle.over && !idle.score)

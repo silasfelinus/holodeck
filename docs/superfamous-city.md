@@ -88,29 +88,37 @@ could have a set of mobility power choices", with frog leaping among them, and
 four slots ("Yes, those four"). So everything below is there from the first step,
 except true flight, and a hero carries one power in each slot:
 
-**Mobility**, on either grip (on the page, keys 1 to 5):
+**Mobility**, on either grip (on the page, keys 1 to 6):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Jetpack | Squeeze to fire; the push is away from where the hand points | Hold Space, lean with WASD | **The Runway**: 15 rings against the clock |
-| Swing | Point at a building, squeeze, let go to fly on | F or the right button, let go to fly on | **No Pavement**: metres until you touch the street |
+| Swing | A ring shows what your line would catch. Squeeze, pull your arm back (or A) to be reeled in, let go to fly on | F or the right button, Space reels in, let go to fly on | **No Pavement**: metres until you touch the street |
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
 | Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
+| Zip | Hold and point, let go and you are there, in the air too, where you hang long enough to aim the next one. It finds drones and foes by itself and goes into them | The same with F | **Nine Lives**: into them before they have aimed |
 | True flight (hidden) | Reach out a fist and squeeze; two go faster | Look and go, Space up, C down, Shift fast | |
+
+**The line, the leap and the zip** were gone over after "the web power and zip powers need finessing" (owner
+direction 2026-12-24). A line now pulls with speed and not by moving them, so there is no jerk as it takes hold and all of that
+speed is theirs when they let go; a fall is turned into going forward; it lifts them off the street, comes off walls again,
+and looks further round for something to hang from. A leap falls twice as fast, goes under or over what is in its way, lands where the ring was
+and stays there. A zip is a dash of a fifth of a second, or at once with gentle comfort. Aiming either one takes the tremble out of
+the hand and forgets the jerk of its opening. The numbers are `SWING`, `LEAP`, `STEADY` and `BLINK`.
 
 **Hover** is a switch on the deck's Powers page (H on the page), off to begin with and kept
 on the device (owner direction 2026-12-22: "Optional hover mode when flying"). With it on, letting
 go of the jetpack in the air leaves you there, hands free. The stick drifts, squeezing flies on, and A
 drops you (on the page C sinks). True flight always hangs still.
 
-**Attack**, on the right trigger (keys 6 and 7):
+**Attack**, on the right trigger (keys 7 and 8):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Magic | Throw fire, lift stone from the street, breathe ice from a hand at your mouth. Or draw: a ring is three fires, a mountain a stone wall, a zigzag freezes all round | Click; Z fire, X stone, V ice | **Spell Duel**: answer each spell of The Understudy with the shape that beats it |
 | Super shout | Hold the trigger and yell | The same | **Glass Houses**: windows in 40 seconds |
 
-**Utility**, on the left trigger (keys 8 and 9):
+**Utility**, on the left trigger (keys 9 and 0):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
@@ -118,12 +126,12 @@ drops you (on the page C sinks). True flight always hangs still.
 | Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 
 **Big power**, with a touch on the round button on your left wrist, or X held on the left
-controller (keys 0, minus and equals choose, B uses it), for 35 seconds, and then both triggers do it:
+controller (keys minus, equals and backslash choose, B uses it), for 35 seconds, and then both triggers do it:
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Change size | You shoot up to seven metres at once. Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
-| Beast mode | Hold a trigger and slash; the grip blinks, and finds a drone or a foe by itself | Click to slash, F to blink | **Nine Lives**: be beside them and slash before they have aimed |
+| Beast mode | Hold a trigger and slash; the grip zips | Click to slash, F to zip | |
 | Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
 
 A big power is charged by **fame**: drones popped, foes beaten, ads hit, rings, long swings,

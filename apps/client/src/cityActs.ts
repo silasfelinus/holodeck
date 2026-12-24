@@ -12,7 +12,7 @@ import type { Game } from '../../../packages/superfamous/moves.ts'
 import { BEATEN_BY, RUNES, Stroke } from '../../../packages/superfamous/runes.ts'
 import type { Spell } from '../../../packages/superfamous/runes.ts'
 import { Duel, Pluck, Returns, Slow } from '../../../packages/superfamous/bouts.ts'
-import { CATS, CLAW, Clowder, Herd, Press, Prowl } from '../../../packages/superfamous/wild.ts'
+import { BLINK, CATS, CLAW, Clowder, Herd, Press, Prowl } from '../../../packages/superfamous/wild.ts'
 import type { Parcel } from '../../../packages/superfamous/bouts.ts'
 import { GRIP, Grip } from '../../../packages/superfamous/loose.ts'
 import type { Candidate, Loose } from '../../../packages/superfamous/loose.ts'
@@ -41,7 +41,7 @@ export const ACTS: Record<Act, { name: string; word: string; color: string; how:
 export const BOUTS = ['duel', 'returns', 'pluck', 'glass', 'press', 'prowl', 'herd', 'pads', 'graves', 'lab', 'zoo'] as const
 export type BoutName = typeof BOUTS[number]
 /** What every hand does while a game goes on, whatever it carries. */
-const BOUT_ACT: Record<BoutName, Act | null> = { duel: 'magic', returns: 'grip', pluck: 'slow', glass: 'shout', press: 'size', prowl: 'claws', herd: 'cats', pads: null, graves: null, lab: null, zoo: null }
+const BOUT_ACT: Record<BoutName, Act | null> = { duel: 'magic', returns: 'grip', pluck: 'slow', glass: 'shout', press: 'size', prowl: null, herd: 'cats', pads: null, graves: null, lab: null, zoo: null }
 export type Side = 'left' | 'right' | 'page'
 type Bout = { game: 'duel'; run: Duel; at: Vec3[] } | { game: 'returns'; run: Returns; at: Vec3[] } | { game: 'pluck'; run: Pluck; at: Vec3[] } | { game: 'glass'; run: null; at: Vec3[]; until: number; broken: number }
   | { game: 'press'; run: Press; at: Vec3[] } | { game: 'prowl'; run: Prowl; at: Vec3[] } | { game: 'herd'; run: Herd; at: Vec3[] } | { game: 'pads'; run: Pads; at: Vec3[] } | { game: 'graves' | 'lab' | 'zoo'; run: Fight; at: Vec3[] }
@@ -85,7 +85,7 @@ const CAST: Record<'duel' | 'returns' | 'pluck', Part[]> = {
     part('tube', [0, 1.06, 0], [1.05, 0.07, 1.05], '#120626'), part('ball', [0, 0.92, 0], [0.74, 0.62, 0.74], '#120626'), part('tube', [0.5, -0.3, -0.7], [0.3, 0.3, 0.3], '#8d8aa8'), part('tube', [0.5, -0.5, -0.9], [0.34, 1.1, 0.34], '#8d8aa8', 'plain', { tip: Math.PI / 2, top: 1.5 }), part('tube', [0, -1.3, 0], [1.5, 0.14, 1.5], '#ff3b5c', 'glow'),
   ],
 }
-const NAMES: Partial<Record<BoutName, string>> = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Blink, then slash.', herd: 'Rats! Throw them a cat.', pads: 'Leap from pad to pad. They sink.' }
+const NAMES: Partial<Record<BoutName, string>> = { duel: 'The Understudy wants your part.', returns: 'Dr. Overnight has a delivery for you.', pluck: 'The hired help is aiming at you.', glass: 'Everyone who lives in a glass house: good evening.', press: 'The press has found you. Swat them!', prowl: 'They are all around you. Zip into them!', herd: 'Rats! Throw them a cat.', pads: 'Leap from pad to pad. They sink.' }
 
 export class CityActs {
   readonly fame = new Fame()
@@ -154,7 +154,7 @@ export class CityActs {
     this.points[side] = way
     this.fists[side] = took > 0.01 ? Math.hypot(last.hand[0] - first.hand[0], last.hand[1] - first.hand[1], last.hand[2] - first.hand[2]) / took / this.size : 0
     const act = this.on(side)
-    if (act === 'claws' && now - this.rested[side] > 0.3 && (side === 'page' ? held && !was : held && this.fists[side] > CLAW.swipe)) { this.rested[side] = now; this.slash(side, at, way, eyes) }
+    if (act === 'claws' && this.bout?.game !== 'prowl' && now - this.rested[side] > 0.3 && (side === 'page' ? held && !was : held && this.fists[side] > CLAW.swipe)) { this.rested[side] = now; this.slash(side, at, way, eyes) }
     if (act === 'cats') this.throwYarn(side, held, was, at, way, now)
     if (act === 'grip') this.reach(side, held, was, at, way, now, dt)
     else if (this.holds[side]) this.drop(side, way, now)
@@ -282,10 +282,22 @@ export class CityActs {
     void now
   }
   private ownerOf(parcel: Parcel) { return this.bout?.game === 'returns' && this.bout.run.parcels.includes(parcel) ? this.bout.run : null }
-  /** What floats about and may be taken. */
-  /** What a blink goes to by itself: those who aim at you, and otherwise the drones. */
+  /** Out of a zip and into whatever is there: a drone, a foe, or whoever was aiming. Never an animal. True when it hit. */
+  bump(at: Vec3): boolean {
+    if (this.bout?.game === 'prowl') { this.swipes++; return this.bout.run.marks.some(m => Math.hypot(m.at[0] - at[0], m.at[1] - at[1], m.at[2] - at[2]) < BLINK.bumps) }
+    let hit = false
+    for (const near of this.near()) {
+      if (near.kind === 'taxi' || near.kind === 'animal') continue
+      const d = near.at.map((v, i) => v - at[i]!) as Vec3, far = Math.hypot(...d)
+      if (far < BLINK.bumps + near.size * 0.5) { this.wreck(near, d.map(v => v / (far || 1)) as Vec3); hit = true }
+    }
+    if (hit) this.host.audio.thump(1.2, 1)
+    return hit
+  }
+  /** What a leap goes to by itself. */
   pads(): Vec3[] { return this.bout?.game === 'pads' ? this.bout.run.pads.filter(p => !p.mine).map(p => p.at) : [] }
-  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : this.big === 'claws' ? [...this.fights.foes().map(f => f.at), ...this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at)] : [] }
+  /** What a zip goes to by itself: those who aim at you, and otherwise foes and drones. */
+  lures(): Vec3[] { return this.bout?.game === 'prowl' ? this.bout.run.marks.map(m => m.at) : [...this.fights.foes().map(f => f.at), ...this.host.field.drones.filter(d => this.now >= d.downUntil).map(d => d.at)] }
   private near(): Candidate[] {
     const { field } = this.host, list: Candidate[] = this.host.taxis().map((mesh, index) => ({ kind: 'taxi', index, at: [mesh.position.x, mesh.position.y + 0.7, mesh.position.z], size: 1.8 }))
     for (const drone of field.drones) if (this.now >= drone.downUntil) list.push({ kind: 'drone', index: drone.id, at: drone.at, size: 0.8 })
@@ -325,7 +337,7 @@ export class CityActs {
     if (this.fights.has(game)) { this.bout = { game, run: this.fights.begin(game, seed), at: [] }; this.host.audio.fanfare(); return }
     if (game === 'glass') { this.bout = { game, run: null, at: [], until: this.now + 40, broken: 0 } }
     else if (game === 'press') { this.bout = { game, run: new Press(seed), at: [] } }
-    else if (game === 'prowl') { this.bout = { game, run: new Prowl(this.host.solids, seed), at: [] }; this.host.audio.growl() }
+    else if (game === 'prowl') { this.bout = { game, run: new Prowl(this.host.solids, seed), at: [] }; this.host.audio.zip() }
     else if (game === 'pads') this.bout = { game, run: new Pads(this.host.solids, seed), at: [] }
     else if (game === 'herd') { this.clowder.cats.length = 0; this.bout = { game, run: new Herd([eyes[0], feet, eyes[2]], this.host.solids, seed), at: [] } }
     else {
@@ -417,7 +429,7 @@ export class CityActs {
     if (bout.game === 'prowl') {
       for (const event of bout.run.step(seconds, eyes, this.swipes)) {
         if (event.kind === 'appears') host.audio.line()
-        else if (event.kind === 'scratched') { host.audio.chime(Math.min(12, bout.run.score)); for (let i = 0; i < 22; i++) { const a = i * 2.4, up = 1 - i / 11, r = Math.sqrt(1 - up * up); host.spark([event.at[0] + Math.cos(a) * r * 0.5, event.at[1] + up * 0.7, event.at[2] + Math.sin(a) * r * 0.5], [Math.cos(a) * r * 5, up * 4 + 1, Math.sin(a) * r * 5], i % 2 ? [0.6, 0.3, 0.9] : [0.9, 0.7, 0.3], 0.07, 0.8, 1) } }
+        else if (event.kind === 'caught') { host.audio.chime(Math.min(12, bout.run.score)); for (let i = 0; i < 22; i++) { const a = i * 2.4, up = 1 - i / 11, r = Math.sqrt(1 - up * up); host.spark([event.at[0] + Math.cos(a) * r * 0.5, event.at[1] + up * 0.7, event.at[2] + Math.sin(a) * r * 0.5], [Math.cos(a) * r * 5, up * 4 + 1, Math.sin(a) * r * 5], i % 2 ? [0.6, 0.3, 0.9] : [0.9, 0.7, 0.3], 0.07, 0.8, 1) } }
         else if (event.kind === 'hit') { host.audio.zap('fire'); ouch() }
         else { over(event.score); return }
       }

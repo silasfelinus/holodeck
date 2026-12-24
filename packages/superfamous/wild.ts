@@ -64,16 +64,23 @@ export class Press {
 }
 
 // --- beast -------------------------------------------------------------------
-export const BLINK = { reach: 42, near: 0.985, rest: 0.16 }
+export const BLINK = { reach: 42, near: 0.985, rest: 0.12, off: 0.8, hangs: 0.6, bumps: 2.2 }
+/** A zip is a dash and not a cut: this long for that far, so that it is felt as going there. */
+export const dashOf = (metres: number) => 0.09 + Math.min(0.13, metres * 0.0032)
+/** Where a dash is after `t` of its way: off at once, easing in at the end, over whatever lip it went for. */
+export function dash(from: Vec3, to: Vec3, t: number): Vec3 {
+  const k = 1 - (1 - t) ** 2, up = Math.sin(Math.PI * k) * Math.min(0.9, Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) * 0.03)
+  return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k + up, from[2] + (to[2] - from[2]) * k]
+}
 /** Where a blink this way ends: on what is pointed at, beside a wall, or as far as it goes and then down. Eyes in, eyes out. */
 export function blinkTo(solids: Solids, eyes: Vec3, from: Vec3, way: Vec3, tall: number): Vec3 {
   const to = from.map((v, i) => v + way[i]! * BLINK.reach) as Vec3, hit = solids.trace(from, to), [nx, ny, nz] = hit?.normal ?? [0, 0, 0], at = hit?.point ?? to
   // Over the lip of a roof counts as the roof.
   if (hit && ny < 0.5) { const top = solids.under(at[0] - nx * 0.7, at[2] - nz * 0.7, at[1] + 2.2); if (top > at[1] - 0.4 && top < at[1] + 2.2) { const over: Vec3 = [at[0] - nx * 0.7, top + tall, at[2] - nz * 0.7]; if (solids.free([over[0], over[1] - tall / 2, over[2]], 0.35)) return over } }
-  const spot: Vec3 = [at[0] + nx * 0.55, ny > 0.5 ? at[1] + tall : Math.max(tall, at[1] + 0.2), at[2] + nz * 0.55]
+  const spot: Vec3 = [at[0] + nx * BLINK.off, ny > 0.5 ? at[1] + tall : Math.max(tall, at[1] + 0.2), at[2] + nz * BLINK.off]
   return solids.slide(spot, [0, 0, 0], tall) ?? eyes
 }
-/** Pointed nearly at something worth scratching, a blink ends an arm's length before it, in the air if need be. */
+/** Pointed nearly at something worth bumping into, a blink ends an arm's length before it, in the air if need be. */
 export function blinkBeside(solids: Solids, from: Vec3, way: Vec3, lures: readonly Vec3[], tall: number): Vec3 | null {
   let best: Vec3 | null = null, most = BLINK.near
   for (const lure of lures) {
@@ -84,7 +91,7 @@ export function blinkBeside(solids: Solids, from: Vec3, way: Vec3, lures: readon
   return best && solids.slide(best, [0, 0, 0], tall)
 }
 export type Mark = { id: number; at: Vec3; fuse: number; long: number }
-export type ProwlEvent = { kind: 'appears'; mark: Mark } | { kind: 'scratched'; at: Vec3 } | { kind: 'hit'; at: Vec3 } | { kind: 'over'; score: number }
+export type ProwlEvent = { kind: 'appears'; mark: Mark } | { kind: 'caught'; at: Vec3 } | { kind: 'hit'; at: Vec3 } | { kind: 'over'; score: number }
 export const CLAW = { reach: 2.5, swipe: 1.5 }
 /** Nine Lives, of which you get three: they turn up all round, and you have to be there before they have aimed. */
 export class Prowl {
@@ -107,7 +114,7 @@ export class Prowl {
     }
     return null
   }
-  /** `swipes` are hands that slashed this frame, in the city's metres. */
+  /** `swipes`: a zip has ended here this frame. */
   step(seconds: number, eyes: Vec3, swipes: number): ProwlEvent[] {
     if (this.over) return []
     const dt = Math.min(0.05, seconds), events: ProwlEvent[] = []
@@ -119,7 +126,7 @@ export class Prowl {
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i]!
       m.fuse -= dt
-      if (swipes && gap(m.at, eyes) < CLAW.reach) { this.score++; this.marks.splice(i, 1); events.push({ kind: 'scratched', at: m.at }); continue }
+      if (swipes && gap(m.at, eyes) < BLINK.bumps) { this.score++; this.marks.splice(i, 1); events.push({ kind: 'caught', at: m.at }); continue }
       if (m.fuse > 0) continue
       this.marks.splice(i, 1); this.lives--; events.push({ kind: 'hit', at: m.at })
       if (!this.lives) { this.over = true; events.push({ kind: 'over', score: this.score }); return events }
