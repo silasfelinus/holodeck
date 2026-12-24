@@ -1721,8 +1721,9 @@ try {
   await messagesOnTheTablet(page, xrPage, messages)
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
-  await show(xrPage, '#move-panel')
   const resetJukeView = async () => {
+    // The library's button puts the tablet's sheets away, and the turning is on one.
+    await show(xrPage, '#move-panel')
     const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
     await tap(xrPage, '#reset')
     await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
