@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 
 const step = page => page.evaluate(() => document.querySelector('#world').dataset.midwifeStep ?? null)
-const becomes = async (page, want, timeout = 60000) => { try { await page.waitForFunction(want => document.querySelector('#world').dataset.midwifeStep === want, want, { timeout }) } catch (error) { console.error('Alien Midwife: waiting for ' + want + ', at ' + await step(page)); throw error } }
+const becomes = async (page, want, timeout = 60000) => { try { await page.waitForFunction(want => document.querySelector('#world').dataset.midwifeStep === want, want, { timeout }) } catch (error) { console.error('Alien Midwife: waiting for ' + want + ', at ' + await step(page)); const seen = await page.evaluate(() => { const told = [], w = document.querySelector('#world'); w.dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const [g, f] = told, b = w.getBoundingClientRect(), x = b.left + (f.x + 1) / 2 * b.width, y = b.top + (1 - f.y) / 2 * b.height, e = document.elementFromPoint(x, y); return JSON.stringify({ x: f.x, y: f.y, over: f.over, down: f.down, tap: f.tap, awake: f.awake, near: g.mouse.near?.on, hint: g.hintSpot(), time: g.time, under: e?.id || e?.className, look: f.look, fov: f.fov, box: [b.width, b.height], fps: document.querySelector('#fps')?.textContent }) }); console.error('Alien Midwife sees ' + seen); throw error } }
 /** Where the next thing to do is on the screen, by the ward's own hint, and what it is done with. */
 const next = page => page.evaluate(() => {
   const told = [], world = document.querySelector('#world'); world.dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const [game, flat] = told
@@ -20,12 +20,6 @@ async function face(page) {
 
 export async function workAShift(page, shots) {
   const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); console.log('PICTURE ' + name + ' ' + (await page.locator('#world').screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
-  try {
-    const { build } = await import('vite'), out = [await build({ configFile: false, logLevel: 'error', build: { write: false, lib: { entry: new URL('./tmp-painter.ts', import.meta.url).pathname, formats: ['iife'], name: 'p' } } })].flat()[0].output[0]
-    const plain = await page.context().newPage(); await plain.setViewportSize({ width: 800, height: 450 }); await plain.setContent('<canvas style="position:fixed;inset:0;width:800px;height:450px"></canvas>'); await plain.addScriptTag({ content: out.code })
-    for (const t of [3, 60, 97]) { console.log('PLAIN ' + t + ' ' + await plain.evaluate(t => window.shiftTo(t), t)); console.log('PICTURE plain' + t + ' ' + (await plain.screenshot({ type: 'jpeg', quality: 40 })).toString('base64')) }
-    await plain.close()
-  } catch (error) { console.log('PLAIN FAILED ' + error) }
   await page.locator('#midwife-enter').click(); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
   const wave = await face(page); await page.mouse.move(wave.x, wave.y, { steps: 3 }); await page.waitForTimeout(300); const now = await next(page); await page.mouse.click(now.x, now.y, { delay: 120 })
   await becomes(page, 'open')

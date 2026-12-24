@@ -35,16 +35,18 @@ export class Flat {
       try { el.setPointerCapture(e.pointerId) } catch { /* it has gone already */ }
       // On something, it is the game's; on nothing, it turns the head.
       const spot = this.game.aim(this.eyes, this.ahead()).spot, bulb = this.game.inHand.tool === 'resonator'
-      if (spot || bulb) { this.down = true; this.tap = 0; if (this.touch) this.fresh = 2 } else this.turning = { x: e.clientX, y: e.clientY, yaw: this.yawTo, pitch: this.pitchTo, far: 0 }
+      if (spot || bulb) { this.down = this.unseen = true; this.tap = 0; if (this.touch) this.fresh = 2 } else this.turning = { x: e.clientX, y: e.clientY, yaw: this.yawTo, pitch: this.pitchTo, far: 0 }
     })
     on('pointermove', e => { this.at(e); this.over = true; const t = this.turning; if (t) { const k = this.fov / this.height; t.far = Math.max(t.far, Math.hypot(e.clientX - t.x, e.clientY - t.y)); this.yawTo = t.yaw - (e.clientX - t.x) * k * 1.25; this.pitchTo = clamp(t.pitch + (e.clientY - t.y) * k * 1.25, -1.15, 0.75) } })
-    const up = (e: PointerEvent) => { this.at(e); this.down = false; const t = this.turning; this.turning = null; if (t && t.far < 7) { if (this.back) this.game.putBack(); else this.tap = 3 } this.back = false }
+    const up = (e: PointerEvent) => { this.at(e); if (this.down && this.unseen) this.tap = 2; this.down = false; const t = this.turning; this.turning = null; if (t && t.far < 7) { if (this.back) this.game.putBack(); else this.tap = 3 } this.back = false }
     on('pointerup', up); on('pointercancel', () => { this.down = false; this.turning = null; this.back = false }); on('pointerleave', () => { this.over = false })
     on('contextmenu', e => e.preventDefault())
     on('wheel', e => { if (Math.abs(e.deltaY) < 2) return; e.preventDefault(); const now = performance.now(); if (now - this.wheeled > 140) { this.wheeled = now; this.game.switch_(undefined, e.deltaY > 0 ? 1 : -1) } }, el, { passive: false })
     on('keydown', e => this.key(e), window); on('keyup', e => { this.held.delete(e.code) }, window); on('blur', () => this.held.clear(), window)
   }
   private back = false; private wheeled = 0; private fresh = 0
+  /** Pressed, and no frame has gone by yet: on a slow machine a click can come and go between two. */
+  private unseen = false
   dispose() { for (const off of this.undo) off(); this.undo.length = 0 }
   /** Back to where a shift is begun from. */
   home() { this.yaw = this.yawTo = 0; this.pitch = this.pitchTo = -0.10; for (const i of [0, 1, 2] as const) this.eyes[i] = this.eyesTo[i] = HOME[i]! }
@@ -76,7 +78,7 @@ export class Flat {
     if (side || front) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), k = 1.1 * dt; this.eyesTo[0] += (c * side + s * front) * k; this.eyesTo[2] += (c * front - s * side) * k; const x = this.eyesTo[0], z = this.eyesTo[2] + 0.1, far = Math.hypot(x, z); if (far > REACH) { this.eyesTo[0] = x / far * REACH; this.eyesTo[2] = z / far * REACH - 0.1 } }
     const k = ease(this.turning ? 26 : 12, dt); this.yaw += (this.yawTo - this.yaw) * k; this.pitch += (this.pitchTo - this.pitch) * k; for (const i of [0, 2] as const) this.eyes[i] += (this.eyesTo[i] - this.eyes[i]) * ease(9, dt)
     // A finger arrives before it presses.
-    const down = this.fresh > 0 ? false : this.down || this.tap > 0; if (this.fresh > 0) this.fresh--; else if (this.tap > 0) this.tap--
+    const down = this.fresh > 0 ? false : this.down || this.tap > 0; if (down) this.unseen = false; if (this.fresh > 0) this.fresh--; else if (this.tap > 0) this.tap--
     const pointer: PointerIn = { from: this.eyes, ahead: this.ahead(), down, bare: this.bare }
     return { eyes: this.eyes, look: this.look, pointer }
   }
