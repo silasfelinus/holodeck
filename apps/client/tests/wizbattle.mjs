@@ -92,9 +92,10 @@ export async function fightInXR(page, friend) {
   const pull = async (id, [x, y], want) => {
     await page.evaluate(([right, up, ahead]) => {
       const { position, controllers } = window.__holodeckTestDevice, hand = controllers.right, yaw = -Math.atan2(right, ahead) / 2, pitch = Math.atan2(up, Math.hypot(right, ahead)) / 2
-      hand.position.set(position.x, position.y, position.z)
+      // Held out, as a hand is: right between the eyes it has no place on the screen, and Babylon's pointer throws on some of the nowheres that gives.
+      hand.position.set(position.x, position.y, position.z - 0.3)
       hand.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-    }, [at[0] + x - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + y - eyes[1], at[2] + CONSOLE_AHEAD - eyes[2]])
+    }, [at[0] + x - eyes[0], at[1] + BOX.floor - spot[1] + CONSOLE_UP + y - eyes[1], at[2] + CONSOLE_AHEAD - eyes[2] - 0.3])
     await says(page, { pointed: id })
     await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 1)); await frames(3)
     try { await says(page, want) } finally { await page.evaluate(() => window.__holodeckTestDevice.controllers.right.updateButtonValue('trigger', 0)); await frames(4) }
