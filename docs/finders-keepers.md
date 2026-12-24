@@ -15,6 +15,9 @@ Pure TypeScript: no Babylon, no page, no clock of its own. The client draws what
 | `check.ts` | Proves a filled room fair: everything asked for is in reach, under no more cover than allowed, touching nothing. The tests run it over 2,700 rooms; `node tools/finders-keepers-sweep.ts 1000` takes a longer look. |
 | `run.ts` | Time, answers, mistakes, streaks, medals. An answer is a name: one thing fed to CHOMP, or a line between two stars (`answerOf`). A hunt with nothing to pick up uses it as it is. |
 | `loose.ts` | Throws. Only what a hand has touched moves. A near miss goes into CHOMP, and nothing ends up out of reach. What `floats` may be thrown over the edge: gone, unless it was asked for, and then it comes back. |
+| `shift.ts` | A hunt while it is played: the run, the throws, and what is in whose hand. It says everything that happens as a short list, and is the same for one and for two. |
+| `records.ts` | Points, which runs count, the boards, and playing a receipt again to see that it adds up. |
+| `wire.ts` | What a page and the room service say to each other, and `HUNT_RULES`, by which a page from before an update is told to load again. |
 | `words.ts` | The Department's and CHOMP's lines that belong to no location, and the memo that opens an assignment. |
 | `shape.ts` | Draws a model from a list of simple solids, pen line included, as one mesh. |
 | `rooms/` | The locations. |
@@ -32,6 +35,8 @@ A hunt's things are made on the device and are never objects of a shared room.
 | File | What it does |
 | --- | --- |
 | `huntRoom.ts` | Holds a location, its assignment and the hands, rays and mouse that play it. |
+| `huntPartner.ts` | Whoever hunts along: a colleague in red or teal, where the other person's head and hands are. |
+| `huntLink.ts` | This page's line to the room service. `liveLink.ts` under it, and the invitation in `gameInvite.ts`, are WizBattle's too. |
 | `huntChomp.ts` | CHOMP: what it looks at, how it chews, spits, sneezes and sulks. |
 | `huntBoard.ts` | The clerk's board, bubbles, labels and signs, painted on canvas. |
 | `huntFarm.ts`, `huntBath.ts` | What stands round each location, as lists of solids: the field, and a bathtub somebody chose in 1974. |
@@ -48,11 +53,38 @@ It has a space of its own (`HUNT_SPACE`, zone `finders-keepers`), far south of t
 
 **The floor.** With a headset boundary (`bounded-floor`) the largest square of 2, 2.5 or 3 metres in it is found and the field is turned to lie over it. Without one the board asks somebody to stand in the middle, once. Where 2 metres do not fit, everything comes to them instead: they stand or sit, point, squeeze, and the right stick turns them.
 
-**What is kept.** Settings and the best run of each assignment, on this device (`holodeck.finders-keepers.v1`). A finished run is told to the page as a `holodeck:hunt-result` event with its seed, so the same room can be made again.
+**What is kept.** Settings and the best run of each assignment, on this device (`holodeck.finders-keepers.v1`). The records are the room's (below). A finished run is told to the page as a `holodeck:hunt-result` event with its seed, so the same room can be made again.
 
 **Cost.** The haystack's largest assignment draws about 86,000 triangles in some 40 draws. The bath's largest, 304 to 326 ducks, draws about 300,000 in some 55, of which the ducks and what they wear are 190,000. Only what was touched is written again: ducks that lie still cost their drawing and nothing else.
 
 **How many ducks.** No headset has measured this yet. The counts in `rooms/ducks.ts` (54 to 60 about in the first job, 326 at most in the last) are an estimate of what holds 72 frames a second on a Quest 2, from the triangles and draws above. The gallery's speed test (`docs/infinite-gallery.md`) ends with 100, 200, 300, 500 and 900 ducks by themselves: run it on the headset, and set the counts by what stays smooth.
+
+## Two people
+
+Both are signed in to the same Holodeck room. One presses Hunt with someone on the board and then Ask for a colleague. Everybody else in the room gets an invitation, a button over the picture on a page and a card in a headset, and whoever takes it stands in the same hunt, from wherever they were. The board's own list of open hunts leads there too. A page and a headset play together, in every location, and somebody can come in while it is running.
+
+- They share one room, one clock and one list. Where an assignment has several lines, A list each on the board gives each their own half: the other half is on the other's board, so they have to talk.
+- A thing is in one hand at a time, and can be taken out of the other's with a hand (not with a ray).
+- Either can press anything on the board. Hold, please stops it for both; nothing else does.
+- The floor is the smaller of the two, for the lower eyes, and for somebody sitting if one of them sits. A page has no floor and asks for nothing.
+- A line that drops keeps its place for 90 seconds; what was in those hands lies where it was let go. Whoever leaves ends it for themselves alone, and the other goes on.
+- On a page a colleague between the eyes and what the mouse points at steps out of the picture.
+
+The room service runs the hunt (`apps/room-service/hunt-hall.ts`, socket `/finders-keepers/live`): it has the only `Shift` that counts. A page has a mirror of it, in which its own hands act at once, and sends what they did with a number. What it hears about a thing is skipped when it has done something newer to that thing. When the service refuses something, it sends the whole state. Heads and hands go across 18 times a second and are only drawn. `apps/room-service/live-games.ts` is the socket itself, for any game: sign-in, heartbeat, access to the room, clock. WizBattle runs on it as well, and a third game needs a hall and nothing else.
+
+## Employee Performance Records
+
+A board for each assignment with a clock, three times over: Headset, Page and Pairs. A headset and a mouse are not the same work, and a run two people had a hand in is always the pair's. Each person, or each pair, has their best run on it.
+
+- 200 points for each thing found, 10 for each second left once all are found, 50 off for each thing sent back.
+- A run counts when everything was found, or when time ran out with at least one thing found.
+- They are kept with the room on the service (`records-finders-keepers.json`), so they outlast every visit, device and restart, and only people who may be in the room see them. Nothing goes to Kind Robots' public boards.
+- Take my name off removes somebody from every board of this game, pairs included, and files nothing more until they put it back.
+- A line on the board is a button: it makes the same room again, from its seed.
+
+A hunt for two is scored by the service that ran it. A hunt for one runs on the page, which hands in a receipt: the seed, and what CHOMP was given when. The service fills the same room, plays the receipt again and holds it against its own clock. That catches a made-up score. It does not catch a page that keeps quiet about a mistake, which is good enough among people who share a room. `apps/room-service/game-records.ts` holds boards for any game; WizBattle's (wizbattle/t-013) can use it as it is.
+
+**What has been tried.** Two pages, and a page with an emulated Quest 2, through a real room service: joining, handing over, a dropped line, leaving, a restart. The smoke does the second on every change. No two real headsets have played yet, so how a hand-over and a throw feel between two people, and the frame rate with both there, are open. A colleague adds five draws and about 3,400 triangles.
 
 **What the city is asked for.** Each attraction gets what the farm has in `outskirts.ts`: an `Entrance` with a mouth, a place to stand, and bare wall for a poster (1.9 x 2.6 m), medals and a best time (1.9 x 0.8 m each) and a START button in reach (1.5 x 0.8 m). `huntDoor.ts` fills it.
 

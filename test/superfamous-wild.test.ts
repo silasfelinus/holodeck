@@ -22,7 +22,8 @@ test('size: hands apart grow, together shrink, within bounds, and nearly your ow
 test('a giant walks the avenues and is stopped by towers; someone tiny walks under a table', () => {
   const giant = new Body(), size = 6
   let at: Vec3 = [0, 1.65 * size, -80]
-  for (let i = 0; i < 72 * 6; i++) at = giant.move(solids, at, 1.65 * size, dt, { ...still, walk: [0, 0, 3.2] }, size)
+  // Heavy things take their time: longer steps, and fewer.
+  for (let i = 0; i < 72 * 10; i++) at = giant.move(solids, at, 1.65 * size, dt, { ...still, walk: [0, 0, 3.2] }, size)
   assert.ok(at[2] > 0, 'got to ' + at); at = [0, 1.65 * size, 59]
   for (let i = 0; i < 72 * 6; i++) at = giant.move(solids, at, 1.65 * size, dt, { ...still, walk: [3.2, 0, 0] }, size)
   assert.ok(at[0] < 14, 'walked through a block: ' + at)

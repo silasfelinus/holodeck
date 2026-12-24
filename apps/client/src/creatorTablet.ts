@@ -47,6 +47,9 @@ import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
 import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
 import type { ControlsNow } from './controlsMap'
+import { drawToys, toyAt, toySpots } from './toyTablet'
+import type { ToyControls } from './toyTablet'
+import type { ItemId } from '../../../packages/toys/items.ts'
 import { EquipmentPaletteChoice } from './equipmentPalette'
 import type { EquipmentPalette } from './equipmentPalette'
 import { XrArtCollectionPicker } from './xrArtCollectionPicker'
@@ -90,7 +93,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     meshRoom = revision
     meshAbort?.abort()
     meshAuthorized = false; meshBusy = false; meshItems = []; meshIndex = 0
-    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'library-player'; updateXR(); return }
+    if (!revision) { if (state.page === 'assets' || state.page === 'asset-transform' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'; updateXR(); return }
     void refreshMeshes()
   }
   async function refreshMeshes() {
@@ -106,7 +109,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     } catch {
       if (request.signal.aborted) return
       meshAuthorized = false; meshItems = []; meshStatus = 'Asset catalogue unavailable'
-      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'library-player'
+      if (state.page === 'assets' || state.page === 'vault' || state.page === 'vault-search') state.page = 'items'
     } finally { if (!request.signal.aborted) { meshBusy = false; updateXR() } }
   }
   async function transformSelectedMesh(action: MeshTransformAction) {
@@ -160,6 +163,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const controlsPages = new ControlsPages()
   let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
   const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
+  // Assets: the third tab, the items that do something first (owner direction 2026-12-24).
+  let toys: ToyControls | undefined
+  const itemPictures = new PowerPictures<ItemId>('/kr-item/')
+  let drawnToys = '', toysCheck = 0
+  const toysNow = () => JSON.stringify([toys?.view(), meshAuthorized, itemPictures.revision])
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined
@@ -483,6 +491,13 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       spots.push(...controlsSpots(view))
       canvas.dataset.controlsMap = view.scheme + ' ' + view.place.id
     }
+    if (state.page === 'items' && toys) {
+      const view = toys.view()
+      if (inUse()) itemPictures.start(view.cards.map(card => card.id))
+      drawnToys = toysNow()
+      drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
+      spots.push(...toySpots(view, meshAuthorized))
+    }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
       lastDesktopState = desktopSignature()
@@ -625,7 +640,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Previous', 32, 286, 344, 60, false, meshBusy || meshItems.length < 2)
       button('Next', 392, 286, 344, 60, false, meshBusy || meshItems.length < 2)
       button('Download & place', 32, 356, 704, 60, false, meshBusy || !item)
-      button('← Menu', 32, 435, 344, 42)
+      button('← Items', 32, 435, 344, 42)
       if (hasSelectedMesh()) button('Turn or resize ▸', 392, 435, 344, 42)
     } else if (state.page === 'artwork') {
       const art = artwork.snapshot
@@ -789,6 +804,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       controlsCheck = performance.now()
       if (drawnControls !== controlsPages.signature(controlsNow())) draw()
     }
+    if (state.page === 'items' && performance.now() - toysCheck > 250) {
+      toysCheck = performance.now()
+      if (drawnToys !== toysNow()) draw()
+    }
     if (state.page === 'comfort' && drawnSorter !== (sorter?.available() === true)) draw()
     if (drawnGallery !== (gallery?.inside() === true) && state.page !== 'desktop-keys') draw()
     if (state.page === 'gallery-tablet' && performance.now() - galleryCheck > 250) {
@@ -940,6 +959,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (state.page === 'items' && toys) {
+      const pressed = toyAt(toys.view(), meshAuthorized, x, y)
+      if (pressed) {
+        if (pressed === 'models') { state.page = 'assets'; void refreshMeshes() } else toys.press(pressed)
+        sync()
+        felt()
+        return
+      }
+    }
     const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
     if (action === 'gallery-tablet') openTab(action)
     else if (action === 'asset-transform') {
@@ -996,7 +1024,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-    } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
     else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
@@ -1451,6 +1479,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       delete canvas.dataset.xrMic
       powerPictures.dispose()
       placePictures.dispose()
+      itemPictures.dispose()
       root.dispose()
       texture = undefined; immersed = () => false
       picture.dispose()
@@ -1637,6 +1666,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     connectVault(controls: VaultTabletControls) { vault = controls; sync() },
     /** Whether the Steam shelf is open on the tablet now. */
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
+    connectToys(controls: ToyControls) { toys = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
     /** Where they are and what they play with, for the maps of the controls. */
     connectControls(now: NonNullable<typeof playing>) { playing = now; sync() },

@@ -50,12 +50,12 @@ export async function playByGamepad(page) {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'world'); assert.equal(await page.locator('#tablet-mark').isVisible(), false)
   await page.locator('#reset').click()
   await until(page, 'the start again', z => Math.abs(Number(document.querySelector('#world').dataset.cameraZ) - z) < 0.1, start.z)
-  // The keyboard alone: an arrow looks and walks nobody, T is the tablet, and the arrows then move its highlight.
+  // The keyboard alone: an arrow looks and walks nobody, M is the tablet, and the arrows then move its highlight.
   await canvas.focus()
   const stood = await at(page)
   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(250); await page.keyboard.up('ArrowRight'); await frames(page)
   assert.deepEqual(await at(page), stood); assert.equal(await world(page, 'playedBy'), 'keys xbox')
-  await page.keyboard.press('t'); await frames(page); assert.equal(await page.locator('#tablet-mark').isVisible(), true)
+  await page.keyboard.press('m'); await frames(page); assert.equal(await page.locator('#tablet-mark').isVisible(), true)
   await page.keyboard.press('/'); await frames(page); assert.equal(await world(page, 'controlsMap'), 'keys walk')
   await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => document.activeElement.id), 'world')
   // Its way in from the page's own menu, and a mouse again: no ring, and the mouse's map.

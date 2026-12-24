@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { goTo } from './page-tools.mjs'
 import { until } from './city-town.mjs'
+import { playWithToysInXR } from './toys.mjs'
 import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
 
 const world = (page, key) => page.evaluate(key => document.querySelector('#world').dataset[key] ?? '', key)
@@ -55,7 +56,7 @@ export async function workTheTabletInXR(page) {
   await hands('stick', 'left', 0, 1)
   assert.notEqual(await focus(), '', 'a push of the stick brings out the highlight')
   for (let i = 0; i < 6 && !(await focus()).endsWith(',85,' + TAB_WIDTH); i++) await hands('stick', 'left', 0, -1)
-  for (let i = 0; i < 6 && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
+  for (let i = 0; i < TABLET_TABS.length && await focus() !== tabKey('powers'); i++) await hands('stick', 'left', -1, 0)
   assert.equal(await focus(), tabKey('powers'), 'the stick reaches the tabs')
   await hands('button', 'left', 'trigger'); await pageOpen('powers')
   await hands('stick', 'left', 1, 0); await hands('button', 'left', 'x-button'); await pageOpen('places')
@@ -79,7 +80,7 @@ export async function workTheTabletInXR(page) {
   // By touch: a finger to a tab and back is a press, and that hand's stick then turns to the next tab in place of moving anybody.
   await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; right.position.set(left.position.x + 0.05, left.position.y + 0.1, left.position.z + 0.05) })
   await hands('frames', 3)
-  const [x, y] = [TAB_X(6) + TAB_WIDTH / 2, 117], still = await pose()
+  const [x, y] = [TAB_X(TABLET_TABS.length - 1) + TAB_WIDTH / 2, 117], still = await pose()
   await hands('finger', x, y, 30)
   const near = await hands('finger', x, y, 30)
   assert.ok(near.startsWith('right') && Math.abs(near.split(' ')[1] - x) < 25 && Math.abs(near.split(' ')[2] - y) < 25, 'the finger is before the last tab: ' + near)
@@ -129,6 +130,8 @@ export async function workTheTabletInXR(page) {
   await hands('ready'); await hands('button', 'left', 'y-button')
   await until(page, 'coming down once it is away', height => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) < height, hung - 2, 60000)
   await goTo(page, 'hall'); await stands('hub')
+  await hands('frames', 6)
+  await playWithToysInXR(page)
   await page.evaluate(() => { window.__hands.back(); delete window.__hands })
   console.log('PASS over the city the tablet opens in a flying hand, holds an emulated Quest in the air and lets it down once it is away')
 }

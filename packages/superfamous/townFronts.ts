@@ -21,6 +21,8 @@ export type Town = {
   /** The Space Couch's house, in the pieces that come and go. */
   house: Pick<House, 'roof' | 'shut' | 'ajar'>
   ring: RingSign[]; avenues: (Panel & { avenue: Avenue })[]
+  /** What the ring's signs are mounted on: apart, since the ring is put away for whoever is as tall as it hangs. */
+  mounts: Part[]
 }
 
 const DARK = '#120626', NIGHT = '#241442', CREAM = '#fff0dc', GOLD = '#ffd23f'
@@ -126,11 +128,11 @@ function alley(b: Builder, place: TownPlace, names: TownPanel[]) {
   s.lamp([0, 0.4, 0.3], 6, lime); s.lamp([0, 3, 4.2], 9)
 }
 
-function ringFrame(b: Builder, ring: readonly RingSign[], avenues: Town['avenues']) {
+function ringFrame(b: Builder, mounts: Builder, ring: readonly RingSign[], avenues: Town['avenues']) {
   for (const { place, at: [x, y, z], yaw } of ring) {
     const back = 0.05, ox = Math.sin(yaw), oz = Math.cos(yaw)
-    b.part('box', [x - ox * back, y - RING.tall / 2 - 0.05, z - oz * back], [RING.wide + 0.1, RING.tall + 0.1, 0.05], place.color, 'glow', { yaw, tip: RING.tilt })
-    b.part('box', [x - ox * (back + 0.05), y - RING.tall / 2 - 0.03, z - oz * (back + 0.05)], [RING.wide + 0.06, RING.tall + 0.06, 0.06], NIGHT, 'plain', { yaw, tip: RING.tilt })
+    mounts.part('box', [x - ox * back, y - RING.tall / 2 - 0.05, z - oz * back], [RING.wide + 0.1, RING.tall + 0.1, 0.05], place.color, 'glow', { yaw, tip: RING.tilt })
+    mounts.part('box', [x - ox * (back + 0.05), y - RING.tall / 2 - 0.03, z - oz * (back + 0.05)], [RING.wide + 0.06, RING.tall + 0.06, 0.06], NIGHT, 'plain', { yaw, tip: RING.tilt })
   }
   for (const { at: [x, y, z], yaw, width, height, avenue } of avenues) {
     const ox = Math.sin(yaw), oz = Math.cos(yaw)
@@ -161,14 +163,14 @@ function stands(b: Builder, avenues: Town['avenues']) {
 
 /** Everything the town adds to the city, but the ways in with a file of their own. */
 export function town(places: readonly TownPlace[] = PLACES): Town {
-  const b = new Builder(), screens: TownPanel[] = [], names: TownPanel[] = [], ring = ringSigns(places)
+  const b = new Builder(), m = new Builder(), screens: TownPanel[] = [], names: TownPanel[] = [], ring = ringSigns(places)
   for (const place of places) if (place.door.kind === 'game' || place.door.kind === 'room') front(b, place, screens, names); else if (place.door.kind === 'manhole') alley(b, place, names)
   const avenues = (['north', 'east', 'south', 'west'] as const).map((avenue, i) => { const a = i * Math.PI / 2; return { avenue, at: [Math.sin(a) * RING.radius, AVENUE_SIGN.y, Math.cos(a) * RING.radius] as Vec3, yaw: a + Math.PI, width: AVENUE_SIGN.width, height: AVENUE_SIGN.height } })
-  ringFrame(b, ring, avenues); stands(b, avenues)
+  ringFrame(b, m, ring, avenues); stands(b, avenues)
   const home = house()
   names.push(...home.names)
   // Over the lift, on the sides that people come from.
   const [x, , z] = LIFT.at, y = LIFT.high + 0.95, out = LIFT.size / 2 + 0.16, width = 2.6, height = width * FRONT.board.height / FRONT.board.width
   for (const yaw of [0, -Math.PI / 2, Math.PI]) { const s = Math.round(Math.sin(yaw)), c = Math.round(Math.cos(yaw)); b.part('box', [x + s * out, y - height / 2 - 0.05, z + c * out], [width + 0.14, height + 0.1, 0.08], '#ffe9a8', 'glow', { yaw }); names.push({ at: [x + s * (out + 0.06), y, z + c * (out + 0.06)], yaw, width, height, place: 'superfamous' }) }
-  return { parts: [...b.plan.parts, ...home.parts], solids: [...b.plan.solids, ...home.solids], lamps: [...b.plan.lamps, ...home.lamps], house: { roof: home.roof, shut: home.shut, ajar: home.ajar }, screens, names, ring, avenues }
+  return { parts: [...b.plan.parts, ...home.parts], solids: [...b.plan.solids, ...m.plan.solids, ...home.solids], lamps: [...b.plan.lamps, ...m.plan.lamps, ...home.lamps], house: { roof: home.roof, shut: home.shut, ajar: home.ajar }, screens, names, ring, avenues, mounts: m.plan.parts }
 }
