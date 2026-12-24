@@ -1,17 +1,17 @@
 // Dennis acting: worry, mostly, with gusts of pride.
 import { Arm, Gaze, Spring, Spring3 } from './acting.ts'
-import { D, D_SHOULDER, FEET, HIPS, KEY_ROOT, NECK, POUCH, RIBS, dennis } from './dennis.ts'
+import { D, D_SHOULDER, FEET, HIPS, KEY_ROOT, NECK, POUCH, RIBS } from './dennis.ts'
 import { DENNIS } from './places.ts'
-import { Sheet, once } from './stage.ts'
+import { Sheet } from './stage.ts'
+import { stock } from './stock.ts'
 import type { Shake } from './stage.ts'
 import { about, add, between, clamp, ease, euler, facing, into, mix, scale, still, sub, times, turn, unit, within } from './math.ts'
 import type { Pose, Quat, Vec3 } from './math.ts'
 import type { ArmPlay } from './moobleth.ts'
 
-const MESH = once(() => dennis().mesh)
 const REST: readonly Vec3[] = [[-0.26, 1.08, -0.20], [0.26, 1.10, -0.20]], KEY_REST: Vec3 = [0.36, 1.26, -0.26]
 export class Dennis {
-  readonly sheet = new Sheet('dennis', MESH())
+  readonly sheet = new Sheet('dennis', stock('dennis'))
   readonly shake: Shake = [0, 0, 0, 0.004]
   readonly pose: Pose = { at: [...DENNIS.at], turn: about([0, 1, 0], DENNIS.yaw) }
   readonly arms = D_SHOULDER.map((s, i) => new Arm([...s], [...REST[i]!], i ? [0.8, -0.3, 0.2] : [-0.8, -0.3, 0.2], 1.3, 110))

@@ -1,15 +1,15 @@
 // The babies: an infestation of enthusiasm. Each has a place it is at, a place it is off to,
 // and an idea. They hop, crawl on whatever has a surface, copy people, pile up, dance to
 // anything with a tune, and play dead worse than anybody. None can end up out of reach for good.
-import { B, babies } from './things.ts'
+import { B } from './things.ts'
 import { CREVICE, LEVERS, MONITOR, REMIXER, ROOM, TRAY, ring } from './places.ts'
-import { Sheet, once } from './stage.ts'
+import { Sheet } from './stage.ts'
+import { stock } from './stock.ts'
 import type { Shake } from './stage.ts'
 import { about, add, between, clamp, dist, ease, euler, facing, len, mix, mix3, scale, slerp, still, sub, times, turn, unit } from './math.ts'
 import type { Dice, Quat, Vec3 } from './math.ts'
 import type { Mood } from './shift.ts'
 
-const MESH = [once(() => babies(0).mesh), once(() => babies(1).mesh)]
 export type Perch = { at: Vec3; up: Vec3; kind: 'floor' | 'wall' | 'ceiling' | 'top' | 'hide' }
 const UP: Vec3 = [0, 1, 0]
 export const PERCHES: readonly Perch[] = [
@@ -34,7 +34,7 @@ export type World = { dice: Dice; eyes: Vec3; hands: readonly Vec3[]; /** Second
 
 export class Brood {
   readonly all = Array.from({ length: 12 }, (_, i) => new Baby(i))
-  readonly sheets = [new Sheet('babies', MESH[0]!()), new Sheet('babies-2', MESH[1]!())]
+  readonly sheets = [new Sheet('babies', stock('babies')), new Sheet('babies-2', stock('babies-2'))]
   readonly shake: Shake = [0, 0, 0, 0]
   time = 0
   /** Everybody who can be caught. */
@@ -113,6 +113,7 @@ export class Brood {
     b.squash = 0.05 * Math.sin(this.time * 6 + b.id)
   }
   draw(w: World) {
+    this.sheets.forEach((s, i) => { s.shown = this.all.some(b => (b.id < B.per ? 0 : 1) === i && b.where !== 'unborn' && b.where !== 'gone' && b.where !== 'egg') })
     for (const b of this.all) {
       const s = this.sheets[b.id < B.per ? 0 : 1]!, p = b.id % B.per * B.each
       if (b.where === 'unborn' || b.where === 'gone' || b.where === 'egg') { for (let i = 0; i < B.each; i++) s.hide(p + i); continue }

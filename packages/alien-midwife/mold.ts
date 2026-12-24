@@ -21,6 +21,9 @@ export const KIND = { solid: 0, ink: 1, print: 2, floor: 3, glass: 4 } as const
 /** Added to a kind for a hose: its part holds four points to bend along, and not a place and a turn. */
 export const HOSE = 8
 export type Mesh = { positions: number[]; normals: number[]; colors: number[]; looks: number[]; parts: number[]; indices: number[] }
+/** The same, packed for keeps. */
+export type Cast = { positions: Float32Array; normals: Float32Array; colors: Float32Array; looks: Float32Array; parts: Float32Array; indices: Uint32Array }
+export const cast = (m: Mesh): Cast => ({ positions: Float32Array.from(m.positions), normals: Float32Array.from(m.normals), colors: Float32Array.from(m.colors), looks: Float32Array.from(m.looks), parts: Float32Array.from(m.parts), indices: Uint32Array.from(m.indices) })
 export const blank = (): Mesh => ({ positions: [], normals: [], colors: [], looks: [], parts: [], indices: [] })
 export const INK: Vec3 = [0.105, 0.055, 0.145]
 

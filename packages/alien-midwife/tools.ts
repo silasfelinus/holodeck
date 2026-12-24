@@ -4,6 +4,8 @@ import { Mold } from './mold.ts'
 import type { Lump } from './mold.ts'
 import type { Vec3 } from './math.ts'
 
+/** What they are called, by whoever has to ask for one. */
+export const NAMES = { speculator: 'Speculator', stimulator: 'Stimulator', tickle: 'Tickle Stick', encourager: 'Percussive Encourager', grabulator: 'Grabulator', extractoplasm: 'Extractoplasm', resonator: 'Resonator' } as const
 export const TOOLS = ['speculator', 'stimulator', 'tickle', 'encourager', 'grabulator', 'extractoplasm', 'resonator'] as const
 export type Tool = typeof TOOLS[number]
 /** Moving parts, all in one mesh. */

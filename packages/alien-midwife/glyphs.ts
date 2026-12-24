@@ -68,3 +68,6 @@ export function letters(text: string, gap = 0.34): { strokes: Stroke[]; width: n
   for (const c of text) { if (c === ' ') { x += 0.7; continue } const made = LETTERS[c] ?? [], wide = c === 'I' ? 0.3 : 1; for (const s of made) strokes.push(s.map(([a, b]) => [x + (c === 'I' ? a - 0.35 : a), b] as const)); x += wide + gap }
   return { strokes, width: x - gap }
 }
+
+/** A word as an SVG path in a square from -1 to 1, for whatever is made of a page and not of paint. */
+export const inkPath = (word: Word): string => (WORDS[word] as readonly Stroke[]).map(s => 'M' + s.map(([x, y]) => `${+x.toFixed(2)} ${+(-y).toFixed(2)}`).join('L')).join('')

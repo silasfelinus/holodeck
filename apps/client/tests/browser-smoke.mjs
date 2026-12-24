@@ -5,6 +5,7 @@ import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
 import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { wearTheGloves, workAShift } from './alien-midwife.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
@@ -587,6 +588,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
   await page.locator('#city-enter').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await workAShift(page, shots)
   await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -2658,6 +2660,8 @@ try {
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'floor', undefined, { timeout: 30000 })
   await quest3Click('#hunt-enter')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await quest3Height(eyes)
+  await wearTheGloves(quest3Page, quest3Click)
   await quest3Height(eyes)
   console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, walks a hidden floor and the upper floor of the Infinite Museum, and lands back on the hub floor')
   await quest3Page.locator('#tool-walk').evaluate(button => button.click())

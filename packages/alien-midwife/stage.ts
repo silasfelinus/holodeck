@@ -1,20 +1,17 @@
 // What a renderer is given: a dozen or so meshes, and for each the places of its moving
 // parts this frame. Nothing here says how it gets onto a screen.
-import type { Mesh } from './mold.ts'
+import type { Cast } from './mold.ts'
 import type { Quat, Vec3 } from './math.ts'
 import { DENTS, LAMPS, PARTS, ROW, SHADOWS } from './paint.ts'
-
-/** Made the first time it is asked for, and shared after that: a second shift needs no second ward. */
-export const once = <T>(make: () => T): () => T => { let made: T | undefined; return () => made ??= make() }
 
 /** One thing to draw, whatever number of moving parts it has. */
 export class Sheet {
   readonly parts = new Float32Array(PARTS * ROW)
   readonly name: string
   readonly glass: boolean
-  mesh: Mesh
+  mesh: Cast
   shown = true
-  constructor(name: string, mesh: Mesh, glass = false) { this.name = name; this.mesh = mesh; this.glass = glass; for (let i = 0; i < PARTS; i++) this.put(i, [0, 0, 0]) }
+  constructor(name: string, mesh: Cast, glass = false) { this.name = name; this.mesh = mesh; this.glass = glass; for (let i = 0; i < PARTS; i++) this.put(i, [0, 0, 0]) }
   put(part: number, at: Readonly<Vec3>, turn: Readonly<Quat> = [0, 0, 0, 1], size: number | Readonly<Vec3> = 1): this {
     const [x, y, z, w] = turn, sx = typeof size === 'number' ? size : size[0], sy = typeof size === 'number' ? size : size[1], sz = typeof size === 'number' ? size : size[2], m = this.parts, o = part * ROW
     m[o] = (1 - 2 * (y * y + z * z)) * sx; m[o + 1] = 2 * (x * y - z * w) * sy; m[o + 2] = 2 * (x * z + y * w) * sz; m[o + 3] = at[0]

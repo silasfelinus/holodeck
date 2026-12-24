@@ -191,13 +191,13 @@ export function attachControllerHands(
       } catch {
         // Session ending or reference space no longer valid.
       }
-      hand.root.setEnabled(tracked)
-      if (tracked) pose(controller, hand)
+      hand.root.setEnabled(tracked && !away)
+      if (tracked && !away) pose(controller, hand)
     }
     updateCount()
   })
   updateCount()
-  let disposed = false
+  let disposed = false, away = false
   scene.onDisposeObservable.addOnce(() => {
     disposed = true
     manager.onXRFrameObservable.remove(frames)
@@ -225,6 +225,8 @@ export function attachControllerHands(
       for (const [controller, hand] of hands) turn(controller, hand.root)
       canvas.dataset.xrHandFit = fitLabel(fit)
     },
+    /** Put both gloves away while a room draws hands of its own. */
+    setAway(value: boolean) { away = value },
     /** Draw both gloves at this percent of their modelled size. */
     setSize(percent: number) {
       if (disposed || !Number.isFinite(percent) || percent <= 0) return

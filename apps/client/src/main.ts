@@ -103,6 +103,8 @@ import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
 import { FindersKeepers } from './huntRoom'
 import { HuntDoor } from './huntDoor'
+import { MidwifeWard } from './midwifeWard'
+import type { WardHand } from './midwifeWard'
 import type { HuntHand } from './huntRoom'
 import { ManholeRide } from './manholeRide'
 import { HOUSE, cityRound, comesIn, houseLocal, housePoint } from '../../../packages/superfamous/townHouse.ts'
@@ -119,7 +121,7 @@ import type { BandTip } from './bandRoom'
 import { TrackedHands } from './trackedHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
-import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, spaceZone } from './spaceLayout'
+import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MIDWIFE_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, spaceZone } from './spaceLayout'
 import { COUCH_ENTRY_DEPTH, SpaceCouchRoom } from './spaceCouchRoom'
 import { paintCouchTv } from './spaceCouchScreens'
 import { TV } from '../../../packages/space-couch/room.ts'
@@ -525,7 +527,7 @@ export async function start(onFirstFrame: () => void) {
     roomSky.setRoom(zone === 'media-room' ? current : null)
     const environment = zone === 'media-room' ? current?.scene.environment : undefined
     // A gallery environment brings its own panorama and tints this light; everywhere else it is plain.
-    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'finders-keepers' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
+    roomSky.cover(zone === 'space-couch' || zone === 'superfamous' || zone === 'wizbattle' || zone === 'wasteland' || zone === 'finders-keepers' || zone === 'alien-midwife' || (zone === 'infinite-gallery' && galleryRoom.config.environment !== 'void'))
     ambient.diffuse = Color3.White(); ambient.groundColor = Color3.Black()
     if (environment) {
       const bg = Color3.FromHexString(environment.background)
@@ -537,6 +539,10 @@ export async function start(onFirstFrame: () => void) {
       ambient.intensity = 1
     } else if (zone === 'wizbattle') {
       // Under the street: the arena is lit by its own paint.
+      scene.clearColor = new Color4(0.05, 0.03, 0.08, 1)
+      ambient.intensity = 1
+    } else if (zone === 'alien-midwife') {
+      // A ward with the lights off, for the moment before it is there.
       scene.clearColor = new Color4(0.05, 0.03, 0.08, 1)
       ambient.intensity = 1
     } else if (zone === 'band-stage') {
@@ -956,6 +962,15 @@ export async function start(onFirstFrame: () => void) {
   const huntEnter = element<HTMLButtonElement>('hunt-enter')
   huntEnter.addEventListener('click', () => { if (zone === 'finders-keepers') leaveHunt(); else goHunt(); canvas.focus() })
   camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'finders-keepers' && camera.position.z < HUNT_SPACE.north) hunt.keepIn(camera.position) })
+  // Alien Midwife: one ward, through its own gate in the hall or from the dock.
+  let wardHaptic: (side: 'left' | 'right', strength: number) => void = () => {}
+  const ward = new MidwifeWard(scene, canvas, MIDWIFE_SPACE.origin, { leave: () => leaveWard(), haptic: (side, strength) => wardHaptic(side, strength), store: storage() ?? null })
+  const WARD_GATE = hubGateReturn('alien-midwife')
+  function goWard() { if (zone === 'alien-midwife') return; ward.enter(); const [x, y, z] = MIDWIFE_SPACE.origin; standAt([x, y + 1.55, z - 0.35], [x, y + 1.4, z + 2]); if (immersive) faceTo(0) }
+  function leaveWard() { standAt(WARD_GATE.position, WARD_GATE.target); if (immersive) faceTo(Math.atan2(WARD_GATE.target[0] - WARD_GATE.position[0], WARD_GATE.target[2] - WARD_GATE.position[2])) }
+  const wardEnter = element<HTMLButtonElement>('midwife-enter')
+  wardEnter.addEventListener('click', () => { if (zone === 'alien-midwife') leaveWard(); else goWard(); canvas.focus() })
+  camera.onAfterCheckInputsObservable.add(() => { if (!immersive && scene.activeCamera === camera && !cubeArena.active && zone === 'alien-midwife' && camera.position.z > MIDWIFE_SPACE.south) { stopWalking(); ward.holdEyes(camera) } })
   // On the page the camera's own small step becomes flight: the arrow and letter keys, plus these.
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
   const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
@@ -1406,7 +1421,7 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    if (cubeArena.active || zone === 'wizbattle' || zone === 'alien-midwife' || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
     if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
@@ -1662,6 +1677,7 @@ export async function start(onFirstFrame: () => void) {
     if (destination.mode === 'gallery') { goGallery(true); return }
     if (destination.mode === 'portal') { const at = scene.activeCamera?.position; if (at) carry(couchEntry([at.x, HUB_SPAWN.position[1], at.z], COUCH_ENTRY_DEPTH)); return }
     if (destination.mode === 'city') { goCity(); return }
+    if (destination.mode === 'ward') { goWard(); return }
     // Cube World's doorway stands open onto its studio: walking in is entering.
     if (HUB_WALK_IN.has(destination.id)) return
     showDoorNotice(destination)
@@ -1670,6 +1686,7 @@ export async function start(onFirstFrame: () => void) {
   if (startInCity && !sharedMode) goCity()
   // A link straight to the hunt, as from its card on Kind Robots; leaving it comes out at the farm.
   if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'finders-keepers') throughHay()
+  if (!sharedMode && new URLSearchParams(location.search).get('visit') === 'alien-midwife') goWard()
   canvas.addEventListener('pointerdown', () => canvas.focus())
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
@@ -1789,6 +1806,10 @@ export async function start(onFirstFrame: () => void) {
     hunt.wear(immersive)
     hunt.update(zone === 'finders-keepers' && !cubeArena.active, here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime() / 1000, !document.hidden && (!immersive || headsetAwake()))
     if (!immersive && zone === 'finders-keepers') hunt.pointer(scene.createPickingRay(scene.pointerX, scene.pointerY, null, scene.activeCamera), cityKeys.has('KeyE'), engine.getDeltaTime() / 1000)
+    if (zone === 'hub' && here && Math.hypot(here.x - WARD_GATE.position[0], here.z - WARD_GATE.position[2]) < 3.4) void ward.prepare()
+    ward.update(zone === 'alien-midwife' && !cubeArena.active, scene.activeCamera, Math.min(engine.getDeltaTime(), 100) / 1000, immersive, !document.hidden && (!immersive || headsetAwake()))
+    const wardLabel = zone === 'alien-midwife' ? 'Leave the ward' : 'Alien Midwife'
+    if (wardEnter.textContent !== wardLabel) wardEnter.textContent = wardLabel
     const huntLabel = zone === 'finders-keepers' ? 'Leave Finders Keepers' : 'Finders Keepers'
     if (huntEnter.textContent !== huntLabel) huntEnter.textContent = huntLabel
     const cityLabel = zone === 'superfamous' ? 'The old hall' : 'Slime City streets'
@@ -1854,6 +1875,7 @@ export async function start(onFirstFrame: () => void) {
     slimeRoom.dispose()
     city.dispose()
     hunt.dispose()
+    ward.dispose()
     huntDoor.dispose()
     games.dispose()
     cinema.dispose()
@@ -1937,7 +1959,7 @@ export async function start(onFirstFrame: () => void) {
     // Where a game is on, both sticks clicked together are the tablet, and B and Y only put it away. A new game says
     // `inPlay` and is added here. Steam's game keys are not: there the clicks belong to the game on the PC.
     const gamesHere: Partial<Record<SpaceZone, { readonly inPlay: boolean }>> = {
-      wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
+      wizbattle: wiz, superfamous: city, 'finders-keepers': hunt, 'alien-midwife': ward, 'space-couch': spaceCouch, 'band-stage': bandRoom, wasteland: { get inPlay() { return wasteland.armed } },
     }
     const inGame = () => !!gamesHere[zone]?.inPlay || games.inPlay
     /** What the thumbsticks did this frame, and whether both of them are the tablet now. */
@@ -2074,7 +2096,7 @@ export async function start(onFirstFrame: () => void) {
         wasteland.holdHands(hands)
       })
       const walkFrame = manager.onXRFrameObservable.add(() => {
-        if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || ladder.riding) return
+        if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife' || ladder.riding) return
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
@@ -2105,7 +2127,7 @@ export async function start(onFirstFrame: () => void) {
         const pad = left?.gamepad?.mapping === 'xr-standard' ? left.gamepad : undefined
         // X is the city's own while someone is in it.
         const action = quick.step(pad?.buttons[4]?.pressed === true,
-          immersive && !cubeArena.active && session.visibilityState === 'visible' && zone !== 'superfamous' && zone !== 'wizbattle', performance.now())
+          immersive && !cubeArena.active && session.visibilityState === 'visible' && zone !== 'superfamous' && zone !== 'wizbattle' && zone !== 'alien-midwife', performance.now())
         if (action && mediaBrowser.quickAction(action)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
       })
       // Virtual PC desktop: a controller pointing at the picture is the PC's pointer.
@@ -2213,7 +2235,7 @@ export async function start(onFirstFrame: () => void) {
         if (stick) { libraryStick = stick; stickKept = now + 350 }
         else if (now > stickKept) libraryStick = undefined
         // On the Space Couch the sticks fly it, and in WizBattle they run and turn. A hunt is walked on foot.
-        const free = !libraryStick && !spaceCouch.holdsSticks && zone !== 'wizbattle' && zone !== 'finders-keepers'
+        const free = !libraryStick && !spaceCouch.holdsSticks && zone !== 'wizbattle' && zone !== 'finders-keepers' && zone !== 'alien-midwife'
         if (teleport && teleport.teleportationEnabled !== free) teleport.teleportationEnabled = teleport.rotationEnabled = teleport.backwardsMovementEnabled = free
       })
       const wallTake = (event: XRInputSourceEvent) => {
@@ -2230,7 +2252,7 @@ export async function start(onFirstFrame: () => void) {
         const side = controller.inputSource.handedness
         if (!immersive || cubeArena.active || (side !== 'left' && side !== 'right')) return
         // In the city a closing hand moves its owner.
-        if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers') return
+        if (zone === 'superfamous' || zone === 'wizbattle' || zone === 'finders-keepers' || zone === 'alien-midwife') return
         const took = comicStand.grab(side, controller.grip?.absolutePosition, () => {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
@@ -2264,7 +2286,7 @@ export async function start(onFirstFrame: () => void) {
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
         controller.getWorldPointerRayToRef(ray)
         ray.length = 20
-        if (tablet.select(controller, ray) || zone === 'wizbattle') return
+        if (tablet.select(controller, ray) || zone === 'wizbattle' || zone === 'alien-midwife') return
         const worldHit = scene.pickWithRay(ray)
         // Pressed as it went down, by the frame above.
         if (games.owns(worldHit?.pickedMesh)) return
@@ -2354,6 +2376,31 @@ export async function start(onFirstFrame: () => void) {
         }
         hunt.headset(hands, stick, engine.getDeltaTime() / 1000)
       })
+      // Alien Midwife: both hands work, the walking stick takes a step and the other one turns.
+      wardHaptic = (side, strength) => bandHaptic(side, strength)
+      ward.player = hunt.player
+      const wardRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      let ownHands = false
+      const wardFrame = manager.onXRFrameObservable.add(() => {
+        const here = immersive && !cubeArena.active && zone === 'alien-midwife' && session.visibilityState === 'visible'
+        if (here !== ownHands) { ownHands = here; gloves.setAway(here) }
+        if (!here) { if (!xr.pointerSelection.displayLaserPointer) xr.pointerSelection.displayLaserPointer = xr.pointerSelection.displaySelectionMesh = true; return }
+        const hands: WardHand[] = [], walk = { x: 0, y: 0 }
+        let turn = 0, reading = false
+        for (const controller of xr.input.controllers) {
+          const { handedness: side, gamepad: pad, targetRayMode, hand } = controller.inputSource
+          if ((side !== 'left' && side !== 'right') || targetRayMode !== 'tracked-pointer') continue
+          controller.getWorldPointerRayToRef(wardRay); wardRay.length = 20
+          const busy = tablet.holding(controller) || !!tablet.owns(wardRay), node = controller.grip ?? controller.pointer, pinch = pad?.buttons[0]?.pressed === true
+          reading ||= busy
+          hands.push({ side, at: node.absolutePosition.add(wardRay.direction.scale(0.03)), ahead: wardRay.direction.clone(), up: controller.pointer.getDirection(Vector3.Up()), grip: hand ? pinch : pad?.buttons[1]?.pressed === true, trigger: pinch, busy })
+          if (busy || pad?.mapping !== 'xr-standard') continue
+          if (side === walking.walk) { walk.x = pad.axes[2] ?? 0; walk.y = pad.axes[3] ?? 0 } else turn = pad.axes[2] ?? 0
+        }
+        // A pointer's line is for reading the tablet by; the gloves do the rest.
+        if (xr.pointerSelection.displayLaserPointer !== reading) xr.pointerSelection.displayLaserPointer = xr.pointerSelection.displaySelectionMesh = reading
+        ward.headset(hands, walk, turn, engine.getDeltaTime() / 1000, eyesNow.position, eyesNow.getForwardRay(1).direction)
+      })
       rideInXR(spaceCouch, xr, session, () => immersive && !cubeArena.active && zone === 'space-couch', controller => tablet.holding(controller), side => libraryStick === side)
       couchHaptic = (strength, ms) => { if (canvas.dataset.toolHaptics === 'true') for (const source of session.inputSources) try { void (source.gamepad as { hapticActuators?: readonly { pulse?: (strength: number, ms: number) => Promise<boolean> }[] } | undefined)?.hapticActuators?.[0]?.pulse?.(Math.min(1, strength), ms) } catch { /* no rumble on this controller */ } }
       // Controller tips strike drum pads, touch keys and swipe the ukulele; a lead instrument in hand takes the right stick.
@@ -2376,7 +2423,7 @@ export async function start(onFirstFrame: () => void) {
         comeBack: () => { if (bandSpot?.space) manager.referenceSpace = bandSpot.space },
       }
       const bandRecentred = () => { if (!bandSpot) return; bandSpot = null; canvas.dataset.bandSpot = 'none'; bandRoom.recentred() }
-      const huntRecentred = () => hunt.recentred()
+      const huntRecentred = () => { hunt.recentred(); ward.recentred() }
       // The headset hands over its tracking space a moment after the session starts.
       let tracking: XRReferenceSpace | undefined
       const trackedHands = new TrackedHands(scene)
@@ -2458,7 +2505,7 @@ export async function start(onFirstFrame: () => void) {
         bandRoom.leadInput({ x: 0, y: 0, trigger: 0, putDown: true })
         bandHaptic = () => {}
         tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
-        manager.onXRFrameObservable.remove(huntFrame); hunt.player = null; huntHaptic = () => {}; headsetAwake = () => true
+        manager.onXRFrameObservable.remove(huntFrame); manager.onXRFrameObservable.remove(wardFrame); hunt.player = ward.player = null; wardHaptic = () => {}; gloves.setAway(false); huntHaptic = () => {}; headsetAwake = () => true
         bandRoom.player = { move: () => {}, canReturn: () => false, comeBack: () => {} }
         bandRoom.placed()
         delete canvas.dataset.bandSpot

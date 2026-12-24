@@ -1,6 +1,6 @@
 // What a ray meets of a body, exactly: for a pointer, which has no other way of touching.
-import type { Mesh } from './mold.ts'
-import { INK, KIND } from './mold.ts'
+import type { Cast } from './mold.ts'
+import { KIND } from './mold.ts'
 import { ROW } from './paint.ts'
 import type { Vec3 } from './math.ts'
 
@@ -8,7 +8,7 @@ const CLUSTER = 48
 /** The triangles of one part of a mesh, in bunches that can be skipped. */
 export class Skin {
   private readonly tri: Float32Array; private readonly balls: Float32Array; private readonly part: number
-  constructor(mesh: Mesh, part: number) {
+  constructor(mesh: Cast, part: number) {
     this.part = part; const out: number[] = [], { positions: p, indices: x, looks, parts } = mesh
     for (let i = 0; i < x.length; i += 3) { const v = x[i]!; if (parts[v] !== part || Math.round(looks[v * 4 + 3]!) !== KIND.solid) continue; for (let k = 0; k < 3; k++) { const w = x[i + k]! * 3; out.push(p[w]!, p[w + 1]!, p[w + 2]!) } }
     this.tri = Float32Array.from(out); const n = Math.ceil(out.length / 9 / CLUSTER); this.balls = new Float32Array(n * 4)
@@ -31,4 +31,3 @@ export class Skin {
     return best
   }
 }
-void INK

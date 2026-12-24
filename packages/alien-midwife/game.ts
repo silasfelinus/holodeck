@@ -2,29 +2,28 @@
 // and between them everything that can be picked up, prodded, dropped, thrown or lost. It takes
 // where the hands are and gives back what stands where, what is heard and what is felt. The same
 // code runs a headset, a mouse and a finger; nothing here knows what draws it.
-import { Air, Sheet, once } from './stage.ts'
+import { Air, Sheet } from './stage.ts'
+import { DROPS, stock } from './stock.ts'
 import type { Shake, Show } from './stage.ts'
-import type { Mesh } from './mold.ts'
 import { Brood, HOME_HIDE, PERCHES, under } from './brood.ts'
 import type { Baby } from './brood.ts'
 import { Dennis } from './dennisActs.ts'
 import { Moobleth } from './moobleth.ts'
-import { Mold } from './mold.ts'
 import { Spring } from './acting.ts'
 import { Skin } from './skin.ts'
 import { M } from './mother.ts'
 import { D } from './dennis.ts'
 import { idle, hideTool, placeTool } from './pose.ts'
 import type { Works } from './pose.ts'
-import { CALL, EGG_SONG, PAGES, drawPage } from './sheets.ts'
+import { CALL, EGG_SONG, PAGES } from './sheets.ts'
 import type { SheetId } from './sheets.ts'
 import { BABIES, HOLLOW, PAGE_OF, Shift, fresh } from './shift.ts'
 import type { Act, State, Target } from './shift.ts'
-import { KEYS, TIP, TOOLS, tools } from './tools.ts'
+import { KEYS, TIP, TOOLS } from './tools.ts'
 import type { Tool } from './tools.ts'
-import { FINGERS, G, H, JUNK, drops, glass, gloves, things } from './things.ts'
+import { FINGERS, G, H, JUNK } from './things.ts'
 import type { Junk } from './things.ts'
-import { W, hook, rackAt, ward } from './ward.ts'
+import { W, hook, rackAt } from './ward.ts'
 import { BLOOM, CHART, CREVICE, DEEP, DOOR, DRUM, HATCH, INTERCOM, LANTERN, LEVERS, LOBE, MONITOR, REMIXER, ROOM, SOCKET, TILES, TRAY, TROLLEY, WINDOW, inward, ring } from './places.ts'
 import { Dice, about, add, between, bezier, clamp, dist, dot, ease, euler, facing, into, len, meets, mix, mix3, scale, slerp, smooth, still, sub, times, turn, unit, within } from './math.ts'
 import type { Quat, Vec3 } from './math.ts'
@@ -47,15 +46,13 @@ export type Hint = { at: Vec3; tool: Tool | null; how: Bare | 'play' | 'put'; /*
 export type Spot = { on: Target; index?: number; at: Vec3; r: number; tool?: ToolBody; item?: Item; baby?: number }
 type Hand = { id: HandId; at: Vec3; turn: Quat; ahead: Vec3; up: Vec3; vel: Vec3; grip: boolean; trigger: boolean; held: Held | null; curl: number[]; seen: number; rub: number; still: number; cool: number; near: Spot | null; pull: number; keyed: number; lunge: number; busy: number }
 
-const FIRST: Vec3 = [0, 1.2, 0.3], GRAVITY = 5.2, DROPS = 40
+const FIRST: Vec3 = [0, 1.2, 0.3], GRAVITY = 5.2
 /** Half steps above C for the eight notes of the scale, and the note a bulb plays with its sharp. */
 export const SCALE = [0, 2, 4, 5, 7, 9, 11, 12] as const
 const LIME: Vec3 = [0.55, 1.0, 0.29], PINK: Vec3 = [1.0, 0.5, 0.76], WHITE: Vec3 = [1, 1, 1]
 /** Said over and over while something goes on: heard now and then, not sixty times a second. */
 const LASTING = new Set(['giggle', 'mother-laughs', 'dennis-giggles', 'egg-tugged', 'egg-laughs', 'egg-turning', 'bloom-turning', 'pouring', 'pouch-warms', 'baby-squeaks', 'egg-wriggles', 'hatch-ticklish', 'drum-purrs', 'pouch-clenches', 'horn-sneezes', 'egg-hysterics', 'lantern-flickers', 'lever-held', 'bloom-sneezes', 'thief-giggles', 'dennis-calms', 'mother-pats', 'egg-rolls', 'egg-cold', 'egg-hums', 'egg-turned', 'gland-held', 'nothing', 'hatch-flinches', 'machine-purrs', 'lobe-stretches'])
 
-const MESH = { ward: once(() => ward().mesh), tools: once(() => tools().mesh), things: once(() => things().mesh), glass: once(() => glass().mesh), gloves: once(() => gloves().mesh), drops: once(() => drops(DROPS).mesh) }
-const PAGE_MESH = once(() => Object.fromEntries((Object.keys(PAGES) as SheetId[]).map(id => { const m = new Mold(), q = about([0, 1, 0], CHART.yaw); m.onSheet(add(CHART.at, turn(q, [0, -0.01, 0.006])), turn(q, [1, 0, 0]), [0, 1, 0], 0.62); drawPage(m, PAGES[id]); return [id, m.mesh] })) as Record<SheetId, Mesh>)
 let SKINS: { belly: Skin; mother: Skin; dennis: Skin } | null = null
 
 export class Game {
@@ -65,12 +62,12 @@ export class Game {
   readonly mother = new Moobleth()
   readonly dennis = new Dennis()
   readonly brood = new Brood()
-  readonly room = new Sheet('ward', MESH.ward())
-  readonly kit = new Sheet('tools', MESH.tools())
-  readonly stuff = new Sheet('things', MESH.things())
-  readonly clear = new Sheet('glass', MESH.glass(), true)
-  readonly hands = new Sheet('gloves', MESH.gloves())
-  readonly wet = new Sheet('drops', MESH.drops())
+  readonly room = new Sheet('ward', stock('ward'))
+  readonly kit = new Sheet('tools', stock('tools'))
+  readonly stuff = new Sheet('things', stock('things'))
+  readonly clear = new Sheet('glass', stock('glass'), true)
+  readonly hands = new Sheet('gloves', stock('gloves'))
+  readonly wet = new Sheet('drops', stock('drops'))
   readonly pages: Record<SheetId, Sheet>
   private readonly skins = SKINS ??= { belly: new Skin(this.mother.sheet.mesh, M.body), mother: new Skin(this.mother.sheet.mesh, M.head), dennis: new Skin(this.dennis.sheet.mesh, D.body) }
   readonly shows: Show[]
@@ -110,7 +107,7 @@ export class Game {
     this.shift = new Shift(state); this.dice = new Dice(state.seed * 7919 + 13)
     const body = (at: Vec3, r: number, here = true): Body => ({ at: [...at], turn: [0, 0, 0, 1], vel: [0, 0, 0], spin: [0, 0, 0], by: null, here, rest: 0, r, legs: 0 })
     this.items = { egg: body(DEEP, 0.12), jar: body(TROLLEY, 0.17), jug: body(add(REMIXER.at, [0, 0.215, 0]), 0.14), fuse: body(TILES[HOLLOW]!, 0.06, false), snack: body([0, -9, 0], 0.06, false), badge: body([0, -9, 0], 0.05, false), keys: body([0, -9, 0], 0.05, false), small: body([0, -9, 0], 0.05, false), sandwich: body([0, -9, 0], 0.06, false) }
-    this.pages = Object.fromEntries(Object.entries(PAGE_MESH()).map(([id, mesh]) => [id, new Sheet('page-' + id, mesh)])) as Record<SheetId, Sheet>
+    this.pages = Object.fromEntries((Object.keys(PAGES) as SheetId[]).map(id => [id, new Sheet('page-' + id, stock('page-' + id))])) as Record<SheetId, Sheet>
     const no: Shake = [0, 0, 0, 0]
     this.shows = [{ sheet: this.room, shake: no }, { sheet: this.mother.sheet, shake: this.mother.shake }, { sheet: this.dennis.sheet, shake: this.dennis.shake }, { sheet: this.stuff, shake: no }, { sheet: this.kit, shake: no }, ...this.brood.sheets.map(sheet => ({ sheet, shake: no })), ...Object.values(this.pages).map(sheet => ({ sheet, shake: no })), { sheet: this.hands, shake: no }, { sheet: this.wet, shake: no }, { sheet: this.clear, shake: no }]
     void options
@@ -891,6 +888,7 @@ export class Game {
     for (const b of this.tools) if (b.where === 'hook' && this.shutter < 0.05) hideTool(this.kit, b.tool); else placeTool(this.kit, b.tool, b.at, b.turn, b.works, t)
     for (const [i, h] of [this.left, this.right].entries()) { const mouse = i === 1 && !this.headset; this.drawHand(i, mouse ? this.mouse : h, dt) }
     this.splash.forEach((p, i) => { p.age += dt; p.vel[1] -= (p.long > 2 ? 0.4 : 5) * dt; p.at = add(p.at, scale(p.vel, dt)); if (p.at[1] < 0.005) { p.at[1] = 0.005; p.vel = [0, 0, 0] } const left = 1 - p.age / p.long, w = p.r * smooth(left * 3); if (left <= 0) this.wet.hide(i); else this.wet.put(i, p.at, still, p.vel[1] === 0 ? [w * 1.7, w * 0.25, w * 1.7] : p.long > 2 ? [w, w * 0.15, w * 0.7] : [w, w * 1.25, w]).tint(i, p.color, p.glow) }); for (let i = this.splash.length; i < DROPS; i++) this.wet.hide(i)
+    this.wet.shown = this.splash.some(p => p.age < p.long)
     if (this.pourFrom && this.slosh > 0) { const a = this.pourFrom, b = add(BLOOM, [0, 0.10, 0]); for (let i = 0; i < 2; i++) { const f = this.dice.next(); this.splash[this.nextDrop++ % DROPS] = { at: mix3(a, b, f), vel: [0, -0.8, 0], r: 0.026, age: 0, long: 0.35, color: PINK, glow: 0.3 } } }
 
     const air = this.air; air.time = t
