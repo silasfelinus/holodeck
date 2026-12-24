@@ -70,6 +70,7 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <button id="wiz-invite" class="wiz-invite" type="button" hidden></button>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
@@ -317,6 +318,8 @@
           <button data-move="backward" type="button" aria-label="Walk backward">↓</button>
           <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
         </div>
+        <button id="power-move" type="button" title="Hold it to use the power you move with" hidden></button>
+        <button id="power-big" type="button" aria-pressed="false" title="Your big power, on or off" hidden></button>
         <button id="tap-to-go" type="button" aria-pressed="true" title="On: a tap on the ground in the picture takes you there. Off: every tap is for doors, buttons and powers.">Tap to go: on</button>
         <button id="go-back" type="button" hidden>← Leave</button>
         <button id="reset" type="button" disabled>Start again</button>

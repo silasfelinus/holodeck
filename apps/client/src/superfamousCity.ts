@@ -967,6 +967,7 @@ export class SuperfamousCity {
   }
   /** The power chosen last, whose use the tablet explains. */
   private latest: PowerId | null = null
+  get lastPower(): PowerId { return this.latest ?? this.picked as PowerId }
   /** Every power there is, for the tablet's Powers tab and the page's: the same choice as on the deck. */
   powers(hand = this.immersive): PowersView {
     const { picks } = this.loadout, latest = this.latest ?? this.picked, m = MOVES[latest as Move] ?? ACTS[latest as Act]
@@ -979,6 +980,8 @@ export class SuperfamousCity {
       how: `${m.name}: ${hand ? m.how : m.keys}`, works: this.inside,
     }
   }
+  /** For the page's own buttons: how they move now, and the big power they carry. */
+  get buttons() { return { move: this.move, big: ACTS[this.loadout.picks.big].name, on: this.acts.fame.on } }
   /** From the tablet or the page's panel, wherever the visitor is. */
   choosePower(id: PowerId) {
     if ((ACT_ORDER as readonly string[]).includes(id)) this.setAct(id as Act); else this.setMove(id as Move)
