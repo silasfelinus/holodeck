@@ -97,7 +97,7 @@ export class SeaWonders {
       this.tell(eyes(), dt, sound.home ?? sound.note)
     })
   }
-  leave() { this.off?.(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.back = []; this.wanted = 0 }
+  leave() { if (!this.off) return; this.off(); this.off = null; this.director.end(); Object.assign(this.now, calm()); this.back = []; this.wanted = 0 }
   /** Somebody blew the conch. */
   invite() { this.director.invite() }
   /** Begins one whatever plays: for the tests, and later for a visit that comes into the middle of one. */
