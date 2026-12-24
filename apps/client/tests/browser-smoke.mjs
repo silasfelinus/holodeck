@@ -1630,42 +1630,42 @@ try {
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
-  await xrPage.locator('#reset').click()
-  // The line under the picture comes and goes with a song and gives the picture another shape, which moves every point
-  // on it: let that settle first, or it is taken for the turn.
-  const jukeStill = spot => xrPage.evaluate(spot => new Promise(resolve => {
-    const canvas = document.querySelector('#world'), seen = []
-    const observer = new MutationObserver(() => {
-      seen.push(JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || '')
-      if (seen.length > 3 && seen.slice(-4).every(point => point === seen.at(-1))) { observer.disconnect(); resolve() }
-    })
-    observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
-  }), spot)
-  const jukePoint = async (spot, turn) => {
-    await jukeStill(spot)
-    // Cabinet hit coordinates are sampled on the render loop, at most every
-    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+  const resetJukeView = async () => {
+    const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
+    await xrPage.locator('#reset').click()
+    await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
+  }
+  const jukePoint = async spot => {
+    // Start from the authored pose each time. The reset is queued on the render
+    // loop; do not turn before the frame that consumes it.
+    await resetJukeView()
+    const control = xrPage.locator('[data-turn="-1"]')
+    await control.scrollIntoViewIfNeeded()
+    // Sample projections after the button's actual click. A changed pixel
+    // is not proof of yaw when a resize also shifts the old projection.
     await xrPage.evaluate(spot => {
       const canvas = document.querySelector('#world')
       const probe = window.__jukeProbe
       const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
-      probe.observer?.disconnect()
       probe.before = projection()
       probe.recent = []
-      probe.observer = new MutationObserver(() => {
-        probe.recent.push(projection())
-        if (probe.recent.length > 8) probe.recent.shift()
-      })
-      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      const begin = () => {
+        probe.observer = new MutationObserver(() => {
+          probe.recent.push(projection())
+          if (probe.recent.length > 8) probe.recent.shift()
+        })
+        probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      }
+      const turn = document.querySelector('[data-turn="-1"]')
+      turn.addEventListener('click', begin, { capture: true, once: true })
+      probe.listeners.push([turn, 'click', begin])
     }, spot)
-    await xrPage.locator(`[data-turn="${turn}"]`).click()
-    // An offscreen target is allowed on the return-to-hall turn.
-    await xrPage.waitForFunction(turn => {
-      const { before, recent } = window.__jukeProbe
+    await control.click()
+    await xrPage.waitForFunction(() => {
+      const { recent } = window.__jukeProbe
       const current = recent.at(-1)
-      return recent.length >= 2 && current !== before &&
-        current === recent.at(-2) && (turn === 1 || !!current)
-    }, turn)
+      return recent.length >= 2 && !!current && current === recent.at(-2)
+    })
   }
   const jukeClick = async (spot, action, verify) => {
     const responses = []
@@ -1689,7 +1689,7 @@ try {
         on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
     })
     try {
-      await jukePoint(spot, -1)
+      await jukePoint(spot)
       await xrPage.locator('#world').scrollIntoViewIfNeeded()
       const target = await xrPage.evaluate(spot => {
         const canvas = document.querySelector('#world')
@@ -1705,7 +1705,7 @@ try {
       if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
       await xrPage.mouse.click(target.clientX, target.clientY)
       await verify()
-      await jukePoint(spot, 1)
+      await resetJukeView()
     } catch (cause) {
       const state = await xrPage.evaluate(() => {
         const canvas = document.querySelector('#world')
