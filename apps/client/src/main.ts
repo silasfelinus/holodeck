@@ -1828,7 +1828,7 @@ export async function start(onFirstFrame: () => void) {
   canvas.addEventListener('pointerdown', () => canvas.focus())
   const updateDesktopLook = lockDesktopLook(canvas, button =>
     !immersive && !cubeArena.active && !wiz.inPlay && !games.inPlay && scene.activeCamera === camera &&
-    camera.inputs.attachedToElement && (button !== 0 || !toys.armed),
+    camera.inputs.attachedToElement && (button !== 0 || !toys.armed) && (button !== 2 || zone !== 'superfamous'),
   )
   let renderedFrames = 0, opened = false
   engine.runRenderLoop(() => {
