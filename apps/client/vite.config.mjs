@@ -155,8 +155,8 @@ export default defineConfig({
           })
         },
       },
-      // Rooms made in Blender (tools/*-set), as delivered with Kind Robots; checked the same way.
-      '^/kr-room/[a-z0-9-]+/[a-z0-9-]+\\.(glb|webp|json)(\\?.*)?$': {
+      // Rooms made in Blender (tools/*-set) and recordings, as delivered with Kind Robots; checked the same way.
+      '^/kr-room/[a-z0-9-]+/[a-z0-9-]+\\.(glb|webp|json|mp3)(\\?.*)?$': {
         target: KR_ORIGIN,
         changeOrigin: true,
         secure: true,

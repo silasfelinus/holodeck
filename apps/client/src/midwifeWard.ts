@@ -14,7 +14,8 @@ import { clamp, facing } from '../../../packages/alien-midwife/math.ts'
 import { roughly } from '../../../packages/alien-midwife/mold.ts'
 import { ATTRIBUTES, FRAGMENT, UNIFORMS, VERTEX } from '../../../packages/alien-midwife/paint.ts'
 import { STEPS, fresh } from '../../../packages/alien-midwife/shift.ts'
-import { FITS, Sound, larder } from '../../../packages/alien-midwife/sound.ts'
+import { placesOf } from './roomSet.ts'
+import { FITS, KIT, Sound, larder } from '../../../packages/alien-midwife/sound.ts'
 import type { Larder } from '../../../packages/alien-midwife/sound.ts'
 import type { Show } from '../../../packages/alien-midwife/stage.ts'
 import { LIGHT, restock, stocked } from '../../../packages/alien-midwife/stock.ts'
@@ -55,7 +56,7 @@ export class MidwifeWard {
     const light = /OculusBrowser/.test(navigator.userAgent) && !/Quest 3/.test(navigator.userAgent); if (light) roughly(LIGHT)
     this.fits = light ? FITS.small : /OculusBrowser/.test(navigator.userAgent) ? FITS.headset : FITS.full
     // The orchestra tunes up on the way in as well.
-    this.larder ??= larder(() => new Worker(new URL('../../../packages/alien-midwife/sound.worker.ts', import.meta.url), { type: 'module' }), this.fits)
+    this.larder ??= larder(() => new Worker(new URL('../../../packages/alien-midwife/sound.worker.ts', import.meta.url), { type: 'module' }), { ...this.fits, places: placesOf(KIT) })
     return this.coming = restock(() => new Worker(new URL('../../../packages/alien-midwife/stock.worker.ts', import.meta.url), { type: 'module', name: light ? 'light' : 'full' }))
   }
   /** They are through the door. */

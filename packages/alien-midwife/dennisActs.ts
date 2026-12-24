@@ -12,7 +12,8 @@ import type { ArmPlay } from './moobleth.ts'
 const REST: readonly Vec3[] = [[-0.26, 1.08, -0.20], [0.26, 1.10, -0.20]], KEY_REST: Vec3 = [0.36, 1.26, -0.26]
 export class Dennis {
   readonly sheet = new Sheet('dennis', stock('dennis'))
-  readonly shake: Shake = [0, 0, 0, 0.004]
+  readonly shake: Shake = [0, 0, 0, 0]
+  /** How full he is, how far that opens his mouth, and where he is in the dance. */ lung = 0; puff = 0; sway = 0; private filled = 0
   readonly pose: Pose = { at: [...DENNIS.at], turn: about([0, 1, 0], DENNIS.yaw) }
   readonly arms = D_SHOULDER.map((s, i) => new Arm([...s], [...REST[i]!], i ? [0.8, -0.3, 0.2] : [-0.8, -0.3, 0.2], 1.3, 110))
   readonly keyArm = new Arm([...KEY_ROOT], [...KEY_REST], [0.8, 0.2, 0.1], 1.5, 90)
@@ -41,9 +42,9 @@ export class Dennis {
     this.time += dt
     const { sheet: s, time } = this, w = this.pose, put = (part: number, at: Readonly<Vec3>, q: Readonly<Quat> = still, size: number | Readonly<Vec3> = 1) => s.put(part, within(w, at), times(w.turn, q), size), bend = (part: number, p: readonly Vec3[]) => s.bend(part, p.map(q => within(w, q)) as [Vec3, Vec3, Vec3, Vec3])
     this.nerves += (this.worry - this.nerves) * ease(3, dt)
-    const n = this.nerves, jig = this.dance * Math.sin(time * 8.4), shiver = n * n * 0.006 * Math.sin(time * 47)
-    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.08, 0.08); this.shake[1] = clamp(this.wobble.x[1], -0.08, 0.08); this.shake[2] = clamp(this.wobble.x[2], -0.08, 0.08)
-    const drop = this.dip.step(dt, this.crouch) * 0.18, sway: Vec3 = [shiver + 0.012 * Math.sin(time * (0.8 + n)) + jig * 0.07, -drop - 0.012 * Math.abs(Math.sin(time * 1.6)) - this.dance * 0.05 * Math.abs(Math.cos(time * 8.4)), -drop * 0.15], tilt = euler(0.03 + drop * 0.5, 0, jig * 0.10 + this.lean + 0.02 * Math.sin(time * 1.1))
+    const n = this.nerves, jig = this.dance * Math.sin(this.sway * 2), shiver = n * n * 0.006 * Math.sin(time * 47)
+    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.08, 0.08); this.shake[1] = clamp(this.wobble.x[1], -0.08, 0.08); this.shake[2] = clamp(this.wobble.x[2], -0.08, 0.08); this.filled += (this.lung - this.filled) * ease(18, dt); this.shake[3] = 0.010 * this.filled
+    const drop = this.dip.step(dt, this.crouch) * 0.18, sway: Vec3 = [shiver + 0.012 * Math.sin(time * (0.8 + n)) + jig * 0.07, -drop + 0.016 * this.filled - this.dance * 0.05 * Math.abs(Math.cos(this.sway * 2)), -drop * 0.15], tilt = euler(0.03 + drop * 0.5, 0, jig * 0.10 + this.lean + 0.02 * Math.sin(time * 1.1))
     const up = (p: Readonly<Vec3>): Vec3 => add(add([0, 0.66, 0], turn(tilt, sub(p, [0, 0.66, 0]))), sway)
     put(D.body, up([0, 0, 0]), tilt)
     // His feet stay where they are, more or less: one is always being thought about.
@@ -64,7 +65,7 @@ export class Dennis {
       bend(D.whisker + i, [on([side * 0.018, -0.018, -0.165]), on([side * 0.07, 0.015, -0.20]), on([side * 0.12, droop * 0.4 + 0.012 * Math.sin(t), -0.19]), on([side * 0.175, droop + 0.02 * Math.sin(t - 1), -0.16])])
     }
     this.jaw.step(dt, this.talk); this.smiling += (this.smile - this.smiling) * ease(8, dt)
-    put(D.mouth, on([0, -0.046, -0.145]), times(headTurn, euler(0.25, 0)), [0.026 + 0.018 * Math.max(0, this.smiling), 0.007 + 0.034 * clamp(this.jaw.x), 0.03])
+    put(D.mouth, on([0, -0.046, -0.145]), times(headTurn, euler(0.25, 0)), [0.026 + 0.018 * Math.max(0, this.smiling), 0.007 + 0.034 * clamp(Math.max(this.jaw.x, this.puff * 0.55)), 0.03])
     this.noseAt = on([0, 0.012, -0.185]); const h = this.honk.step(dt, 1); put(D.honker, this.noseAt, headTurn, [1 + (1 - h) * 0.4, h, 1 + (1 - h) * 0.6])
     for (let i = 0; i < 2; i++) {
       const arm = this.arms[i]!, told = this.play[i], side = i ? 1 : -1

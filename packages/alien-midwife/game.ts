@@ -60,6 +60,9 @@ const LASTING = new Set(['giggle', 'mother-laughs', 'dennis-giggles', 'egg-tugge
 
 let SKINS: { belly: Skin; mother: Skin; dennis: Skin } | null = null
 
+export type Breath = { bars: number | null; mum: number; dad: number; mumPuff: number; dadPuff: number }
+/** A sway to every two bars of the last waltz (score.ts). */
+const SWAY = Math.PI / (3 * 60 / 160)
 export class Game {
   readonly shift: Shift
   readonly dice: Dice
@@ -107,7 +110,9 @@ export class Game {
   private skronk = { show: 0, left: 13, talk: 0, wave: 0 }; private staff = [0, 0, 0]; private staffDuck = 0
   private hinted = 0; private hintAsked = 0; private offering: ToolBody | null = null; private hintBeat = 0
   private page: SheetId = 'open'; private pageHeld = 0
-  private partyFor = 0; private confetti = 0; private slosh = 0
+  /** Told by whoever plays the music: how full each of them is, how open their mouths are, and how many bars it has been. */
+  breath: Breath | null = null
+  private sway = 0; private partyFor = 0; private confetti = 0; private slosh = 0
   private certAt: Vec3 = [0.8, 1.9, 1.6]
   onLeave: (() => void) | null = null
   /** Something worth keeping has happened. */
@@ -419,7 +424,7 @@ export class Game {
     // A twelfth at a time, and each one a surprise to him.
     if (s.egg === 'pouch' && s.scale && s.pouchGoo > 0) { const k = Math.min(12, Math.floor(s.ripe * 12 + 1e-6)); if (this.inflated < 0) this.inflated = k; else if (k > this.inflated) { this.inflated = k; d.swell = 1.06 + 0.34 * k / 12; d.wobble.kick([0.2, 0.5, 0]); this.say('dennis-inflates', d.world([0, 1.0, -0.3]), 0.5 + k / 24, k) } } else this.inflated = -1
     // Full to here.
-    const full = s.poured >= 1 && !s.done; this.bloat += ((full ? 1 : 0) - this.bloat) * ease(full ? 1.2 : 9, dt); m.shake[3] = mix(0.004, 0.034, this.bloat); this.belch = Math.max(0, this.belch - dt)
+    const full = s.poured >= 1 && !s.done; this.bloat += ((full ? 1 : 0) - this.bloat) * ease(full ? 1.2 : 9, dt); m.depth = mix(0.012, 0.034, this.bloat); this.belch = Math.max(0, this.belch - dt)
     if (full) { this.groan -= dt; if (this.groan <= 0) { this.groan = 2.6 + this.dice.next() * 2; m.wobble.kick([0.3, 0.7, -0.3]); this.feel = { smile: -0.7, talk: 0.05, tilt: 0.06, left: 2 } } if (!this.gestures[0]) this.gesture(0, 2.2, q => [-0.40, 1.16 + 0.02 * Math.sin(q * 3), 0.84], [0, 1.1, 1.4]); if (!this.gestures[1]) this.gesture(1, 2.2, q => [0.42, 1.14 - 0.02 * Math.sin(q * 3), 0.84], [0, 1.1, 1.4]) }
     for (const j of Object.values(this.jolts)) j.step(dt, 0); this.tools[MALLET]!.works.flat = this.pillow.step(dt, 0) * 0.5
   }
@@ -892,10 +897,13 @@ export class Game {
   private minds(dt: number) {
     const s = this.state, m = this.mother, d = this.dennis, step = this.shift.step
     this.feel.left -= dt; this.dFeel.left -= dt; this.attentionFor -= dt
+    // They breathe to the music, or it plays to their breathing; without any they still have to breathe.
+    const own = this.time * 0.47 % 2, air = this.breath ?? { bars: null, mum: own < 1 ? Math.sin(own * Math.PI) : 0, dad: own < 1 ? 0 : Math.sin((own - 1) * Math.PI), mumPuff: 0, dadPuff: 0 }
+    this.sway = air.bars === null ? this.sway + dt * SWAY : air.bars * Math.PI; d.sway = this.sway; m.lung = mix(air.mum, 1, this.bloat); m.puff = air.mumPuff; d.lung = air.dad; d.puff = air.dadPuff
     m.smile = this.feel.left > 0 ? this.feel.smile : this.merry ? 1 : 0.45; m.talk = this.feel.left > 0 ? this.feel.talk : 0; m.tilt = this.feel.left > 0 ? this.feel.tilt : 0
     d.worry = this.dFeel.left > 0 ? this.dFeel.worry : this.merry ? 0 : s.egg === 'pouch' ? 0.45 : 0.55; d.smile = this.dFeel.left > 0 ? this.dFeel.smile : -0.1; d.talk = this.dFeel.left > 0 ? Math.max(0, this.dFeel.talk * (0.5 + 0.5 * Math.sin(this.time * 17))) : 0
     d.dance = d.dance + ((this.partyFor > 0 || this.merry ? 1 : this.quiet < 1.2 ? 0.45 : 0) - d.dance) * ease(3, dt); this.partyFor = Math.max(0, this.partyFor - dt)
-    if (this.partyFor > 0 || this.merry) { m.hue += dt * 3; m.tilt = 0.14 * Math.sin(this.time * 4.2); if (Math.sin(this.time * 8.4) > 0.97) m.wobble.kick([0.1 * Math.sin(this.time * 4.2), 0.18, 0]) } else m.hue += dt * 1.2
+    if (this.partyFor > 0 || this.merry) { m.hue += dt * 3; m.tilt = 0.14 * Math.sin(this.sway); if (Math.sin(this.sway * 2) > 0.97) m.wobble.kick([0.1 * Math.sin(this.sway), 0.18, 0]) } else m.hue += dt * 1.2
     d.ripe = s.egg === 'pouch' ? s.ripe : 0; d.holding = s.egg === 'pouch' ? 1 : 0; if (s.scale) d.loose = 8
     m.goo = s.goo / 3; m.lantern += ((s.lit ? 1 : 0.0) - m.lantern) * ease(4, dt); m.drumOut = s.drum ? 1 : 0; if (s.unlocked >= 1) { m.lockGone = 1; if (s.poured < 1) m.bloom = 1 }
     if (s.loose > 0 && !s.pried) m.hatch = Math.max(m.hatch, 0.22 + 0.05 * Math.sin(this.time * 9)); else if (!s.pried && m.hatch > 0.2 && m.hatch < 0.3) m.hatch = 0
@@ -986,7 +994,7 @@ export class Game {
   // ---- Where everything stands
 
   private draw(dt: number) {
-    const s = this.state, r = this.room, g = this.stuff, t = this.time, beat = Math.sin(t * 8.4), dance = this.partyFor > 0 || this.merry ? 1 : 0
+    const s = this.state, r = this.room, g = this.stuff, t = this.time, beat = Math.sin(this.sway * 2), dance = this.partyFor > 0 || this.merry ? 1 : 0
     const jolt = this.jolts; r.put(W.lamp, [0.0, 2.52 + 0.01 * Math.sin(t), 0.55], euler(0.04 * Math.sin(t * 0.7) + dance * 0.1 * beat + jolt.lamp.x, 0, jolt.lamp.x * 0.7 + 0.05 * Math.sin(t * 0.9)))
     const k = this.skronk, mon = MONITOR.at, mq = facing(unit(sub(mon, [0, 1.55, -0.1]))), on = (p: Vec3): Vec3 => add(mon, turn(mq, p)); r.put(W.monitor, mon, times(mq, about([0, 0, 1], 0.02 * Math.sin(t * 1.3) + jolt.screen.x)), 0.92); r.put(W.screen, on([0, 0, 0.045]), mq, [0.325, 0.225, 0.4]).tint(W.screen, this.merry ? [1.6, 1.2, 1.5] : [1, 1, 1], 0.05 * Math.sin(t * 31))
     const bob = 0.012 * Math.sin(t * 9) * (k.talk > 0 ? 1 : 0.2), y = -0.30 + 0.29 * k.show; if (k.show > 0.03) { r.put(W.skronk, on([-0.02, y + bob, 0.0]), times(mq, about([0, 0, 1], 0.08 * Math.sin(t * 5.1) * (k.talk > 0 ? 1 : 0))), k.show); r.put(W.skronkEye, on([-0.02, y + 0.045 + bob, -0.04]), mq, [k.show, k.show * (Math.sin(t * 2.3) > 0.97 ? 0.1 : 1), k.show]); r.put(W.skronkJaw, on([-0.02, y - 0.078 + bob, -0.042]), mq, [k.show, k.show * (0.35 + (k.talk > 0 ? 0.8 * Math.abs(Math.sin(t * 13)) : 0)), 1]); r.put(W.skronkHand, on([0.17, y - 0.06 + (k.wave > 0 ? 0.05 : -0.08) + 0.01 * Math.sin(t * 8), -0.03]), times(mq, about([0, 0, 1], k.wave > 0 ? 0.6 * Math.sin(t * 11) : 0)), k.show) } else for (const p of [W.skronk, W.skronkEye, W.skronkJaw, W.skronkHand]) r.hide(p)
@@ -994,7 +1002,7 @@ export class Game {
     const up = smooth(this.shutter); if (up < 0.99) r.put(W.shutter, [0, up * 0.92, 0], still, [1, 1 - up * 0.9, 1]); else r.hide(W.shutter)
     TILES.forEach((at, i) => { const push = this.tiles[i]!.step(dt, 0), yaw = Math.atan2(at[0], at[2]); if (i === HOLLOW && this.tileFell > 0) r.put(W.tile + i, this.tileAt, times(about([0, 1, 0], yaw), about([1, 0, 0], Math.min(Math.PI / 2, this.tileFell * 2.6)))); else r.put(W.tile + i, add(at, scale(unit([at[0], 0, at[2]]), clamp(push, -0.04, 0.04) + 0.02)), about([0, 1, 0], yaw)) })
     r.put(W.door, [DOOR[0], 1.03, DOOR[2] + 0.045], [0, 0, 0, 1])
-    this.staff.forEach((x, i) => { const w: Vec3 = [WINDOW[0] - 0.33 + i * 0.33, WINDOW[1] - 0.50 + x * 0.40 + 0.012 * Math.sin(t * 1.4 + i) + dance * 0.03 * Math.abs(Math.sin(t * 8.4 + i)), WINDOW[2] - 0.02]; if (x < 0.04) { r.hide(W.watcher + i); r.hide(W.watcherEyes + i); return } r.put(W.watcher + i, w, still, [x, x, 0.6]); const look = clamp((this.eyes[0] - w[0]) * 0.012, -0.012, 0.012); r.put(W.watcherEyes + i, add(w, [look + 0.006 * Math.sin(t * 0.8 + i * 3), i === 0 ? 0.24 : 0.07, -0.045]), still, [x, x * (Math.sin(t * 1.1 + i * 2) > 0.96 ? 0.1 : 1), 0.6]) })
+    this.staff.forEach((x, i) => { const w: Vec3 = [WINDOW[0] - 0.33 + i * 0.33, WINDOW[1] - 0.50 + x * 0.40 + 0.012 * Math.sin(t * 1.4 + i) + dance * 0.03 * Math.abs(Math.sin(this.sway * 2 + i)), WINDOW[2] - 0.02]; if (x < 0.04) { r.hide(W.watcher + i); r.hide(W.watcherEyes + i); return } r.put(W.watcher + i, w, still, [x, x, 0.6]); const look = clamp((this.eyes[0] - w[0]) * 0.012, -0.012, 0.012); r.put(W.watcherEyes + i, add(w, [look + 0.006 * Math.sin(t * 0.8 + i * 3), i === 0 ? 0.24 : 0.07, -0.045]), still, [x, x * (Math.sin(t * 1.1 + i * 2) > 0.96 ? 0.1 : 1), 0.6]) })
     r.put(W.horn, INTERCOM, times(facing(unit(sub([0, 1.5, 0], INTERCOM))), about([0, 0, 1], 0.05 * Math.sin(t * 2))), 1 + 0.05 * Math.sin(t * 2.6) + (k.talk > 0 ? 0.05 * Math.sin(t * 40) : 0))
     r.put(W.cupboard, [1.0, 1.62, ROOM.back + 0.33], about([0, 1, 0], -0.25 - Math.abs(jolt.doors.x) * 2)); r.put(W.cupboard + 1, [0.38, 1.62, ROOM.back + 0.33], about([0, 1, 0], -0.42 - 0.05 * Math.sin(t * 0.7) + jolt.doors.x * 1.5))
     r.put(W.clock, [-1.5, 2.28, ROOM.front - 0.04], about([0, 0, 1], -Math.floor(t * 1.3) * 0.48)); if (this.merry) { const gl = this.headset ? this.left : null, at: Vec3 = gl?.seen ? within(gl, [0, 0.03, 0.02]) : add(this.eyes, add(scale(this.look, 0.5), [0.17, -0.12, 0])); if (gl?.seen) r.put(W.sticker, at, times(gl.turn, euler(Math.PI / 2, 0)), 0.45); else r.hide(W.sticker) } else r.hide(W.sticker)

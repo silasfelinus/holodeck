@@ -47,7 +47,8 @@ void main() {
     }
     n = normalize(n + lean * 0.8);
     at += shake.xyz * give * (0.6 + 0.4 * sin(at.y * 9.0 - time * 21.0));
-    at += n * give * shake.w * sin(time * 1.7 + at.y * 1.6);
+    // Breath: how full, and a little unsteady.
+    at += n * give * shake.w * (1.0 + 0.18 * sin(time * 1.7 + at.y * 5.0));
   }
   vec4 there = world * vec4(at, 1.0), clip = viewProjection * there;
   if (kind > 0.5 && kind < 1.5) { there.xyz += mat3(world) * n * clamp(clip.w * 0.0019, 0.0007, 0.012); clip = viewProjection * there; }

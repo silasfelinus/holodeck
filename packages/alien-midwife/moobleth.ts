@@ -13,7 +13,7 @@ const REST: readonly Vec3[] = [[-0.74, 0.92, 1.02], [0.74, 0.92, 1.02], [-0.50, 
 export type ArmPlay = { at: Vec3; /** Where the palm faces. */ palm?: Vec3; up?: Vec3 } | null
 export class Moobleth {
   readonly sheet = new Sheet('mother', stock('mother'))
-  readonly shake: Shake = [0, 0, 0, 0.004]
+  readonly shake: Shake = [0, 0, 0, 0]
   readonly arms = SHOULDERS.map((s, i) => new Arm([...s], [...REST[i]!], i % 2 ? [0.9, 0.1, -0.4] : [-0.9, 0.1, -0.4], i < 2 ? 1.05 : 0.86))
   readonly eyes = STALKS.map((s, i) => new Gaze([0, 1.5, -0.4], i * 1.7))
   /** What her arms have been told to do, over their rest. */
@@ -32,6 +32,7 @@ export class Moobleth {
   private headTilt = 0; tilt = 0; private readonly bob = new Spring(0, 120, 9)
   private readonly turns: Quat[] = [still, still, still, still].map(q => [...q] as Quat)
   time = 0
+  /** How full she is, and how far that opens her mouth. */ lung = 0; puff = 0; private filled = 0; /** How deep a breath goes. */ depth = 0.012
   laugh(much = 1) { this.bob.kick(1.2 * much); this.wobble.kick([0, 1.3 * much, 0]) }
   hit(push: Readonly<Vec3>) { this.wobble.kick(scale(push, 2.2)) }
   /** Where her hand is, for something to hang from. */
@@ -39,9 +40,9 @@ export class Moobleth {
   update(dt: number, roll: () => number) {
     this.time += dt
     const { sheet: s, time } = this
-    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.09, 0.09); this.shake[1] = clamp(this.wobble.x[1], -0.09, 0.09); this.shake[2] = clamp(this.wobble.x[2], -0.09, 0.09)
+    this.wobble.step(dt, [0, 0, 0]); this.shake[0] = clamp(this.wobble.x[0], -0.09, 0.09); this.shake[1] = clamp(this.wobble.x[1], -0.09, 0.09); this.shake[2] = clamp(this.wobble.x[2], -0.09, 0.09); this.filled += (this.lung - this.filled) * ease(16, dt); this.shake[3] = this.depth * this.filled
     this.headTilt += (this.tilt - this.headTilt) * ease(6, dt); this.bob.step(dt, 0)
-    const pivot: Vec3 = [0, 1.70, 1.46], headTurn = euler(0.03 * Math.sin(time * 0.8), 0.05 * Math.sin(time * 0.53), this.headTilt + 0.02 * Math.sin(time * 0.9)), lift = this.bob.x * 0.09 + 0.004 * Math.sin(time * 1.7)
+    const pivot: Vec3 = [0, 1.70, 1.46], headTurn = euler(0.03 * Math.sin(time * 0.8), 0.05 * Math.sin(time * 0.53), this.headTilt + 0.02 * Math.sin(time * 0.9)), lift = this.bob.x * 0.09 + 0.022 * this.filled
     const onHead = (p: Readonly<Vec3>): Vec3 => add([pivot[0], pivot[1] + lift, pivot[2]], turn(headTurn, sub(p, pivot)))
     s.put(M.body, [0, 0, 0]).put(M.head, onHead([0, 0, 0]), headTurn)
     s.tint(M.body, this.aglow > 0 ? mix3([1, 1, 1], [1 + 0.3 * Math.sin(this.hue), 1 + 0.3 * Math.sin(this.hue + 2.1), 1 + 0.3 * Math.sin(this.hue + 4.2)], this.aglow) : [1, 1, 1], this.aglow * (0.22 + 0.12 * Math.sin(time * 5)))
@@ -56,7 +57,7 @@ export class Moobleth {
     }
     // A mouth is two lips and what is between them.
     this.smiling += (this.smile - this.smiling) * ease(9, dt); this.jaw.step(dt, Math.max(0.04, this.talk))
-    const open = clamp(this.jaw.x, 0, 1.2), w = 0.135 + 0.03 * Math.max(0, this.smiling) - 0.035 * open * (1 - Math.max(0, this.smiling)), corner = 0.045 * this.smiling, z = MOUTH[2]
+    const open = clamp(Math.max(this.jaw.x, this.puff * 0.5), 0, 1.2), w = 0.135 + 0.03 * Math.max(0, this.smiling) - 0.035 * open * (1 - Math.max(0, this.smiling)), corner = 0.045 * this.smiling, z = MOUTH[2]
     const lip = (dy: number, out: number): [Vec3, Vec3, Vec3, Vec3] => [[-w, MOUTH[1] + corner, z + 0.075], [-w * 0.5, MOUTH[1] + dy - corner * 0.5, z - out], [w * 0.5, MOUTH[1] + dy - corner * 0.5, z - out], [w, MOUTH[1] + corner, z + 0.075]].map(p => onHead(p as Vec3)) as [Vec3, Vec3, Vec3, Vec3]
     s.bend(M.lipTop, lip(0.022 + open * 0.035, 0.03)); s.bend(M.lipLow, lip(-0.022 - open * 0.17, 0.02))
     s.put(M.mouth, onHead([0, MOUTH[1] - open * 0.062 + corner * 0.1, z + 0.012]), headTurn, [w * 0.82, 0.012 + open * 0.082, 0.12])

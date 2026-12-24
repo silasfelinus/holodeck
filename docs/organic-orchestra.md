@@ -10,6 +10,7 @@ opposite: that one listens to music and moves a room; this one makes sound out o
 | `bench.ts` | Tools for drawing a sound: tones, air, struck things, bubbles, vowels, rooms |
 | `recipe.ts` | A recipe, a take, and where each take came from |
 | `body.ts`, `machine.ts`, `toon.ts` | The shared library: organic, mechanical, cartoon, and a few real instruments |
+| `kit.ts` | Recordings: one long file and a list that says what is where in it, and whose it was |
 | `shelf.ts` | Which sounds a machine keeps, making them in a worker, and picking one that was not just heard |
 | `orchestra.ts` | The conductor: beat, key, score, cues on the beat or at once, silences, standing back |
 | `gags.ts` | Things that happen offstage, in time |
@@ -17,12 +18,16 @@ opposite: that one listens to music and moves a room; this one makes sound out o
 | `desk.ts` | Web Audio (buses, voices, both ears, the room, the stopper), and a paper desk for tests and recordings |
 | `measure.ts` | Loudness, pitch and likeness, for the checks |
 
-## No recordings
+## Drawn sounds, and recorded ones
 
 A take is a recipe, a number and a version, so the same take is the same sound on every machine, sample for sample. That
-is its provenance too: `Shelf.manifest()` lists the recipe, family, tags, seed, version and note of every one. Nothing is
-downloaded, and there is no audio to commit. A recording made elsewhere (a take from the Kind Robots audio queue, say) goes
-on the same shelf with `shelf.put(take, origin)` and is picked along with the rest.
+is its provenance too: `Shelf.manifest()` lists the recipe, family, tags, seed, version and note of every one.
+
+Some things have to be recognised, and only the real thing will do. A **kit** is a list (`kit.json`) and one long file of
+takes, kept with Kind Robots' public files and never here; `fetchKit` checks its size and digest, `decodeKit` finds the click
+at its start (decoders add silence of their own), and `Shelf.stock` puts the takes on the shelf in place of what was drawn.
+Each keeps the title, the maker and the licence of the recording it was cut from. Without the kit every recipe still has its
+drawn stand-in, so nothing is ever missing, only less like food.
 
 ## Using it
 

@@ -7,7 +7,7 @@ import { ACTS, Audition } from '../packages/alien-midwife/audition.ts'
 import { CUES, FOLEY } from '../packages/alien-midwife/foley.ts'
 import { Game } from '../packages/alien-midwife/game.ts'
 import { MISHAPS } from '../packages/alien-midwife/mishaps.ts'
-import { LAYERS, SCENES, wardOf } from '../packages/alien-midwife/score.ts'
+import { LAYERS, SCENES, lungs, wardOf } from '../packages/alien-midwife/score.ts'
 import type { Act } from '../packages/alien-midwife/score.ts'
 import { BOOKS, Sound } from '../packages/alien-midwife/sound.ts'
 import { TOOLS } from '../packages/alien-midwife/tools.ts'
@@ -53,7 +53,7 @@ test('the score goes through all of its scenes, and each one is as busy as it ou
   const busy = (a: Act) => { const of = one.acts.filter(x => x.act === a && x.to - x.from > 1), long = of.reduce((s, x) => s + x.to - x.from, 0); return one.desk.heard.filter(v => v.bus === 'score' && of.some(x => v.at >= x.from && v.at < x.to)).length / long }
   const b = Object.fromEntries(order.map(a => [a, busy(a)])) as Record<Act, number>, told = JSON.stringify(b)
   assert.ok(b.orientation < b.examination, told); assert.ok(b.examination < b.hatching, told); assert.ok(b.hatching < b.outbreak, told); assert.ok(b.lullaby < b.outbreak * 0.5, told); assert.ok(b.plumbing < b.blending, told); assert.ok(b.bloat < b.orientation, told)
-  for (const [act, scene] of Object.entries(SCENES)) { const s = scene(wardOf(new Game(), 0, false)); assert.ok(s.tempo > 50 && s.tempo < 170 && s.chords.length, act) } assert.equal(new Set(LAYERS.map(l => l.id)).size, LAYERS.length)
+  for (const [act, scene] of Object.entries(SCENES)) { const s = scene(wardOf(new Game(), 0, false)); assert.ok(s.tempo > 50 && s.tempo < 210 && s.chords.length, act) } assert.equal(new Set(LAYERS.map(l => l.id)).size, LAYERS.length)
 })
 test('knock one out, and its part goes with it', () => {
   const parts = one.desk.heard.filter(v => v.why.startsWith('baby ') && v.bus === 'score'), names = ['squeaker', 'burbler', 'honker', 'clacker', 'whistler', 'accordion']; assert.ok(new Set(parts.map(v => v.why)).size === 6)
@@ -77,6 +77,14 @@ test('a puzzle that is a tune can always be heard', () => {
 test('any scene, layer, event or take can be heard by itself', () => {
   const desk = new PaperDesk(), a = new Audition(null, { shelf, desk }), go = (t: number) => { for (const end = desk.now + t; desk.now < end; desk.now += 1 / 60) a.update(1 / 60) }
   for (const act of ACTS) { a.setting = { act, far: 0.6, awake: act === 'outbreak' ? 9 : 0, asleep: act === 'lullaby' ? 5 : 0, bustle: 0.5 }; const from = desk.heard.length; a.start(); go(7); a.stop(); assert.ok(desk.heard.length > from, act) }
-  a.setting = { ...a.setting, act: 'examination', awake: 0 }; a.sound.orchestra.solo = 'heart'; a.start(); go(4); const from = desk.heard.length; go(5); assert.deepEqual([...new Set(desk.heard.slice(from).filter(v => v.bus === 'score').map(v => v.why))], ['heart'])
+  a.setting = { ...a.setting, act: 'examination', awake: 0 }; a.sound.orchestra.solo = 'breathing'; a.start(); go(4); const from = desk.heard.length; go(5); assert.deepEqual([...new Set(desk.heard.slice(from).filter(v => v.bus === 'score').map(v => v.why))], ['breathing'])
   a.cue('baby-smash', 1, 4); a.mishap('piano'); assert.ok(a.take('bonk', 3, { halves: 2, much: 0.5 })); assert.equal(a.origin('bonk', 3).id, 'bonk.4'); assert.equal(a.sound.orchestra.missed, 0)
+})
+
+test('they breathe in turns, her first, and the bodies do as the music says', () => {
+  const g = new Game(), w = wardOf(g, 9, false), much = (bar: number) => { let mum = 0, dad = 0; for (let p = 0; p < 1; p += 0.02) { const l = lungs(w, bar + p); mum = Math.max(mum, l.mumPuff); dad = Math.max(dad, l.dadPuff) } return [mum, dad] as const }
+  for (const act of ['orientation', 'examination', 'outbreak', 'bloat'] as Act[]) for (let b = 0; b < 4; b += 0.05) { const l = lungs({ ...w, act }, b); for (const v of [l.mum, l.dad]) assert.ok(v >= -0.6 && v <= 1.01, `${act} ${v}`) }
+  assert.ok(much(0)[0] > 0.3 && much(0)[1] === 0, 'she calls'); assert.ok(much(1)[1] > 0.3 && much(1)[0] === 0, 'Dennis answers')
+  const desk = new PaperDesk(32000, 36), s = new Sound(null, { shelf, desk }), frame = new Trainee(g).frame; for (let i = 0; i < 400; i++) { g.update(1 / 60, frame); s.update(g, 1 / 60, frame.eyes, frame.look); desk.now += 1 / 60 }
+  assert.ok(g.breath && g.breath.bars! > 1, 'nobody told the game'); assert.ok(g.mother.lung !== 0 || g.dennis.lung !== 0)
 })

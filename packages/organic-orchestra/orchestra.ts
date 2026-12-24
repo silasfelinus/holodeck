@@ -41,6 +41,8 @@ export class Orchestra<S = unknown> {
   get level(): ReadonlyMap<string, number> { return this.levels }
   /** The next moment that suits. */
   moment(when: When = 'now'): number { const now = this.desk.now; if (when === 'now' || this.next < 0) return now; const of = when === 'sixteenth' ? 1 : when === 'eighth' ? 2 : when === 'beat' ? 4 : this.steps; let i = this.i, t = this.next; while (t - this.sixteenth > now + 0.01) { t -= this.sixteenth; i-- } while (((i % of) + of) % of || t < now) { i++; t += this.sixteenth } return t }
+  /** How many bars it has been, and how far into this one; null when nobody is counting. */
+  get bars(): number | null { return this.next < 0 ? null : (this.i - (this.next - this.desk.now) / this.sixteenth) / this.steps }
   /** When the bar comes round again that is this one of so many. */
   turn(of: number, which: number): number { let t = this.moment('bar'), bar = Math.round((this.i + (t - this.next) / this.sixteenth) / this.steps); while (((bar % of) + of) % of !== which) { bar++; t += this.sixteenth * this.steps } return t }
   /** Starts the bar here. */

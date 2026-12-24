@@ -18,7 +18,8 @@ Pure TypeScript: no engine, no page, no clock of its own. The same files run her
 | `glyphs.ts`, `sheets.ts` | The alien language (opposites are each other in a mirror, numbers are dots) and the pictures that teach the instruments. |
 | `paint.ts` | One shader for everything, in a dozen draws. |
 | `voices.ts` | Who and what is in the ward, by ear: both parents, six kinds of baby, eight instruments. Recipes for the Organic Orchestra (`docs/organic-orchestra.md`). |
-| `score.ts` | The music: sixteen scenes and thirty-odd layers that come and go with what is happening. |
+| `kitchen.ts` | Who sits where in the band, in food and bodies: belly bass on one, squishes on two and three, celery for a snare, saucepans with the tune. Recordings, with a drawn stand-in for each. |
+| `score.ts` | The music: a waltz, breathed. The mother has one bar and Dennis answers in the next, all shift long, and every layer hangs on that. `lungs` is the same breath for the eyes: `Game.breath` moves both bodies in time with it. |
 | `foley.ts`, `mishaps.ts` | What everything that can happen sounds like, and what is only heard to happen, offstage. |
 | `sound.ts` | Puts those together for a page. Sounds are made in a worker on the way in. |
 | `flat.ts`, `gl.ts` | Playing without a headset, and drawing without an engine. |

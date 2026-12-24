@@ -6,7 +6,7 @@ import { BODY } from '../organic-orchestra/body.ts'
 import { PaperDesk, WebDesk } from '../organic-orchestra/desk.ts'
 import type { Desk } from '../organic-orchestra/desk.ts'
 import { Offstage } from '../organic-orchestra/gags.ts'
-import { originsOf, unpack } from '../organic-orchestra/kit.ts'
+import { decodeKit, fetchKit, originsOf, unpack } from '../organic-orchestra/kit.ts'
 import type { Kit } from '../organic-orchestra/kit.ts'
 import { MACHINE } from '../organic-orchestra/machine.ts'
 import { Orchestra } from '../organic-orchestra/orchestra.ts'
@@ -21,14 +21,14 @@ import type { Game, Heard } from './game.ts'
 import type { Vec3 } from './math.ts'
 import type { State } from './shift.ts'
 import { MISHAPS } from './mishaps.ts'
-import { BREAK, SCORE, wardOf } from './score.ts'
+import { BREAK, SCORE, lungs, wardOf } from './score.ts'
 import type { Ward } from './score.ts'
 import { KITCHEN, INSTEAD } from './kitchen.ts'
 import { VOICES } from './voices.ts'
 
 export const BOOKS = [KITCHEN, BODY, MACHINE, TOON, VOICES] as const
 /** What is wanted before anybody has done anything. */
-export const FIRST = ['lub', 'dub', 'grumble', 'bloop', 'drip', 'tick-wet', 'airs', 'inhale', 'exhale', 'beep', 'chime', 'tiptoe', 'tick', 'mum-hello', 'dad-proud', 'stab', 'reso', 'skronk', 'door-slide', 'ding', 'mum-coo', 'mum-giggle', 'dad-hm', 'dad-chat', 'mum-chat', 'poff', 'ratchet', 'tickle-run', 'zap-low', 'grab', 'kiss', 'squelch', 'let-go', 'raspberry', 'creak', 'suck', 'clink', 'gurgle', 'tummy', 'burble', 'gloop', 'blup'] as const
+export const FIRST = ['lub', 'dub', 'grumble', 'bloop', 'drip', 'tick-wet', 'airs', 'mum-in', 'mum-hoo', 'mum-hee', 'dad-in', 'dad-hoo', 'dad-hee', 'belly', 'squish', 'inhale', 'exhale', 'beep', 'chime', 'tiptoe', 'tick', 'mum-hello', 'dad-proud', 'stab', 'reso', 'skronk', 'door-slide', 'ding', 'mum-coo', 'mum-giggle', 'dad-hm', 'dad-chat', 'mum-chat', 'poff', 'ratchet', 'tickle-run', 'zap-low', 'grab', 'kiss', 'squelch', 'let-go', 'raspberry', 'creak', 'suck', 'clink', 'gurgle', 'tummy', 'burble', 'gloop', 'blup'] as const
 /** Talking over somebody who is being taught a tune is rude, and so is humming another. */
 const TUNEFUL = new Set(['scale', 'tune', 'call'])
 /** Notes, and whatever hums them. */
@@ -40,12 +40,18 @@ const AT_ONCE = 9
 export const FITS = { full: { share: 0.7, voices: 40 }, headset: { share: 0.5, voices: 36 }, small: { share: 0.35, voices: 28, rate: 24000 } } as const
 /** Puts the recordings on the shelf, once somebody has fetched them. */
 export const serveKitchen = (shelf: Shelf, kit: Kit, long: Float32Array, rate = kit.rate) => shelf.stock(unpack(kit, long, rate), originsOf(kit), INSTEAD)
-export type Larder = { shelf: Shelf; close: () => void }
-/** Starts making sounds before anybody is in the room to hear one. */
-export function larder(hire: () => Worker, options: ShelfOptions = {}): Larder { const shelf = new Shelf(BOOKS, options); return { shelf, close: stockUp(shelf, shelf.list(FIRST), hire) } }
+/** The recordings, by the name the files are kept under. */
+export const KIT = 'kitchen-orchestra'
+export type Larder = { shelf: Shelf; close: () => void; /** Whether the recordings came. */ ready: Promise<boolean> }
+/** Starts making sounds before anybody is in the room to hear one. What there are recordings of is fetched; the rest is made here, and all of it if they do not come. */
+export function larder(hire: () => Worker, options: ShelfOptions & { /** Where to look for the recordings. */ places?: readonly string[] } = {}): Larder {
+  const shelf = new Shelf(BOOKS, options); let stop = () => {}, closed = false
+  const make = () => { if (!closed) stop = stockUp(shelf, shelf.list(FIRST), hire) }
+  const ready = !options.places?.length ? Promise.resolve(false) : fetchKit(options.places).then(async got => { if (!got) return false; serveKitchen(shelf, got.kit, await decodeKit(got.kit, got.sound, shelf.rate), shelf.rate); return true }).catch(() => false)
+  if (options.places?.length) void ready.then(make); else make()
+  return { shelf, close: () => { closed = true; stop() }, ready }
+}
 export type SoundOptions = ShelfOptions & { /** Sounds made elsewhere. Without one they are made here, in between. */ hire?: () => Worker; voices?: number; head?: boolean; to?: AudioNode; desk?: Desk; shelf?: Shelf }
-/** The band is being recast (Silas, 23 Dec: less alien, more like food), so for now only the audition panel hears it. */
-const REHEARSING = true
 export class Sound {
   readonly shelf: Shelf; readonly desk: Desk; readonly orchestra: Orchestra<Ward>; readonly offstage: Offstage; readonly answer: Answer; private turn = 0
   /** What was asked for that nobody has written a sound for. */ readonly unheard = new Map<string, number>(); readonly told = new Map<string, number>()
@@ -56,7 +62,7 @@ export class Sound {
     this.stop = options.shelf ? () => {} : stockUp(this.shelf, this.shelf.list(FIRST), options.hire ?? (() => { throw new Error('nobody to hire') }))
   }
   /** Both from 0 to 1. */
-  volume(music: number, sounds: number) { this.music = music; this.loud = sounds; this.desk.volume(REHEARSING ? 0 : music, sounds) }
+  volume(music: number, sounds: number) { this.music = music; this.loud = sounds; this.desk.volume(music, sounds) }
   /** Both ears properly, for as long as somebody is wearing them. */
   set worn(on: boolean) { if (this.desk instanceof WebDesk) this.desk.head = on }
   get volumes(): readonly [number, number] { return [this.music, this.loud] }
@@ -64,14 +70,14 @@ export class Sound {
 
   /** Once a frame: what was heard, and whatever goes on by itself. Empties what it has heard. */
   update(game: Game, dt: number, at: Readonly<Vec3>, ahead: Readonly<Vec3>) {
-    const o = this.orchestra; if (!this.desk.awake) { game.heard.length = 0; return }
+    const o = this.orchestra; if (!this.desk.awake) { game.heard.length = 0; game.breath = null; return }
     this.quiet += dt; this.clue = Math.max(0, this.clue - dt); this.bustle = Math.max(0, this.bustle - dt * 0.22)
     const step = game.shift.step, tune = this.quiet < 4 || this.clue > 0 || TUNEFUL.has(step) && !game.amok, w = this.ward = wardOf(game, Math.min(1, this.bustle), tune)
     const act = o.scene.name; o.update(w, { at: [...at], ahead: [...ahead] }, dt)
     // A riot starts on the first beat of a bar, and so does a party.
     if (act !== o.scene.name && ['Population explosion', 'Discharge'].includes(o.scene.name)) o.downbeat()
     let n = 0; for (const h of game.heard) if (n++ < AT_ONCE || CLUES.has(h.what)) this.hear(h, game, w); game.heard.length = 0
-    this.mischief(w, dt); this.join(w, step)
+    this.mischief(w, dt); this.join(w, step); const bars = o.bars; game.breath = bars === null ? null : lungs(w, Math.max(0, bars))
   }
   /** One thing that happened, answered. */
   hear(h: Heard, g: { readonly state: State }, w: Ward) {

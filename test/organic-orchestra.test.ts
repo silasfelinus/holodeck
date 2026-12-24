@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Answer, BODY, Bag, Dice, MACHINE, Offstage, Orchestra, PaperDesk, Shelf, TOON, apart, chord, cook, idOf, limit, loudness, db, noteOf, originOf, peak, pitchOf, portrait, rung, snap } from '../packages/organic-orchestra/index.ts'
-import type { Layer, Recipe } from '../packages/organic-orchestra/index.ts'
+import { Answer, BODY, Bag, Dice, MACHINE, Offstage, Orchestra, PaperDesk, Shelf, TOON, apart, chord, cook, fetchKit, idOf, lateness, limit, loudness, db, noteOf, originOf, originsOf, peak, pitchOf, portrait, rung, snap, unpack } from '../packages/organic-orchestra/index.ts'
+import type { KitFile, Layer, Recipe } from '../packages/organic-orchestra/index.ts'
+import { KITCHEN } from '../packages/alien-midwife/kitchen.ts'
 import { VOICES } from '../packages/alien-midwife/voices.ts'
 
-const ALL: readonly Recipe[] = [...BODY, ...MACHINE, ...TOON, ...VOICES]
+const ALL: readonly Recipe[] = [...KITCHEN, ...BODY, ...MACHINE, ...TOON, ...VOICES]
 const EDGE = (n: number) => [...new Set([0, 1, n >> 1, n - 1])].filter(t => t >= 0 && t < n)
 
 test('the library is hundreds of sounds of every kind, each with a place it came from', () => {
@@ -22,7 +23,7 @@ test('every sound is clean, even, and the same every time it is made', () => {
 })
 test('what is tuned is in tune', () => {
   // Slides, squeals and thumps are tuned the way a drum is: near enough, and nobody can prove it.
-  const loose = new Set(['suck', 'ooze', 'creak', 'twang', 'boing', 'grind', 'remix', 'vacuum', 'puff', 'tube-pop', 'dad-inflate', 'zap-low', 'zap-mid', 'zap-high', 'buzz-pad', 'babies-all', 'timpani', 'horn-bulb', 'gloop', 'drip', 'drop-far', 'blup', 'bonk', 'growl-long', 'encourage'])
+  const loose = new Set(['suck', 'ooze', 'creak', 'twang', 'boing', 'grind', 'remix', 'vacuum', 'puff', 'tube-pop', 'dad-inflate', 'zap-low', 'zap-mid', 'zap-high', 'buzz-pad', 'babies-all', 'timpani', 'horn-bulb', 'gloop', 'drip', 'drop-far', 'blup', 'bonk', 'growl-long', 'encourage', 'parp'])
   let checked = 0
   for (const r of ALL.filter(r => r.tuned && !loose.has(r.id) && !/^(squeaker|burbler|clacker|accordion)-|-taunt$/.test(r.id))) for (const t of EDGE(r.takes)) { const take = cook(r, t), heard = pitchOf(take.samples, 0.12, 0.7, 24, 3000); if (heard.sure < 0.5) continue; checked++; const off = ((noteOf(heard.f) - take.note!) % 12 + 18) % 12 - 6; assert.ok(Math.abs(off) < 0.45 || Math.abs(Math.abs(off) - 5) < 0.3 && take.note! < -20, `${take.id} should be ${take.note} and is ${off.toFixed(2)} off`) }
   assert.ok(checked > 60, `${checked}`)
@@ -56,4 +57,15 @@ test('left is left, far is quiet, behind and inside are dull', () => {
 test('offstage, one thing at a time, in time, and it stays off stage', () => { const desk = new PaperDesk(), o = new Orchestra<null>(shelf, desk, { layers: [], direct: () => ({ name: 'x', tempo: 120, heat: 1, chords: [chord(0)] }) }), s = new Offstage(o as unknown as Orchestra<never>, [{ id: 'a', tags: ['t'], size: 0.2, beats: [['plate', 0], ['plate', 4]] }, { id: 'b', tags: ['t'], size: 0.9, beats: [['pans', 0]] }], new Dice(1)); o.update(null, ear, 0.01); assert.equal(s.tell('t', [2, 1, 0], { most: 0.5 }), 'a'); assert.equal(s.tell('t', [2, 1, 0]), null); const [p, q] = desk.heard; assert.ok(Math.abs(q!.at - p!.at - 4 * o.sixteenth) < 0.02); assert.ok(p!.dull < 4000) })
 test('it answers what it is played, once whoever it was has finished', () => { const a = new Answer(new Dice(5)); [4, 7, 12].forEach((n, i) => a.hear(n, i * 0.4)); assert.equal(a.reply(1, 0.18), null); const r = a.reply(2.2, 0.18)!; assert.ok(r.notes.length >= 3); assert.ok(r.notes.every((n, i) => !i || n.steps > r.notes[i - 1]!.steps)); assert.equal(a.reply(9, 0.18), null) })
 test('nothing gets past the stopper', () => { const n = 32000, l = new Float32Array(n), r = new Float32Array(n); for (let i = 0; i < n; i++) l[i] = r[i] = 2.5 * Math.sin(i * 0.05) * (i > 9000 && i < 20000 ? 1 : 0.1); limit(l, r, 32000); assert.ok(peak(l) <= 0.941, `${peak(l)}`) })
-test('an old headset keeps a third of it, and still has every sound there is', () => { const s = new Shelf([BODY, MACHINE, TOON, VOICES], { share: 0.35 }), all = new Shelf([BODY, MACHINE, TOON, VOICES]); assert.ok(s.list().length < all.list().length * 0.55); for (const r of ALL) assert.ok(s.takesOf(r.id).length >= 1); assert.ok(s.list().includes(idOf('lub', 0))) })
+test('an old headset keeps a third of it, and still has every sound there is', () => { const s = new Shelf([KITCHEN, BODY, MACHINE, TOON, VOICES], { share: 0.35 }), all = new Shelf([KITCHEN, BODY, MACHINE, TOON, VOICES]); assert.ok(s.list().length < all.list().length * 0.55); for (const r of ALL) assert.ok(s.takesOf(r.id).length >= 1); assert.ok(s.list().includes(idOf('lub', 0))) })
+
+test('a kit is only used whole, and is cut where the list says', async () => {
+  const bytes = new Uint8Array([1, 2, 3, 4]), sha256 = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex')
+  const list = (over = {}): KitFile => ({ version: 1, file: 'k.mp3', bytes: 4, sha256, click: 0.1, rate: 1000, takes: [{ recipe: 'pan', take: 0, note: 3, at: 200, long: 50, src: ['7'] }], sources: { 7: { title: 'Lid', by: 'someone', license: 'CC0 1.0' } }, ...over }), asked: string[] = []
+  const serve = (books: Record<string, KitFile>) => (async (url: string) => { asked.push(url); const at = url.slice(0, url.lastIndexOf('/')), book = books[at]; return !book ? new Response('', { status: 404 }) : url.endsWith('.json') ? Response.json(book) : new Response(bytes) }) as typeof fetch
+  assert.ok(await fetchKit(['/a', '/b'], serve({ '/b': list() })), 'the second place will do'); assert.ok(asked.includes('/b/k.mp3'))
+  assert.equal(await fetchKit(['/a'], serve({ '/a': list({ sha256: '0'.repeat(64) }) })), null, 'other bytes are refused'); assert.equal(await fetchKit(['/a'], serve({ '/a': list({ file: '../k.mp3' }) })), null, 'so is another place')
+  const long = new Float32Array(400).fill(0.01); long[130] = 0.9; assert.equal(lateness(long, 0.1, 1000), 30); assert.equal(lateness(new Float32Array(400), 0.1, 1000), 0)
+  const kit = list(), [take] = unpack(kit, long, 1000); assert.equal(take!.samples.length, 50); assert.equal(take!.note, 3)
+  assert.match(originsOf(kit)[0]!.from ?? '', /Lid.*someone.*CC0/)
+})
