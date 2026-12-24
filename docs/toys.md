@@ -32,6 +32,9 @@ their own: there an item waits until its owner comes out.
 | | what it does | special |
 | --- | --- | --- |
 | Superball launcher | Balls that keep their speed off every wall and hit harder after each. They lean a little toward whoever is near. The most at once is the owner's setting (8 to 48, Conductor holodeck/t-042), on the tab. | The Big One: a ball the size of a table that goes through everybody and ends as twelve small ones |
+| Laser gun | Light that goes through whoever it meets and off up to three walls. What it catches is a heap of ash with two surprised eyes | Mirror ball: thrown up, it hangs there for five seconds and finds everybody it can see |
+| Cat bazooka | Nine cats, all volunteers. They land on their feet or on somebody, whom they ride and scratch, and then stroll back and climb in again. Nothing can happen to a cat: there is no rule for it. With all nine out it is empty until one is home | Nine lives: every cat that is in, at once, each hitting harder |
+| Trampoline | Thrown down by the trigger, it opens. Whoever comes down on it goes higher every time, up to about 27 metres, which is over many of the city's roofs. In a room it is a hop. The horde, cats and balls go up as well | To the moon: thrown down charged, its first bounce is 40 metres |
 
 ## Horde mode
 
@@ -39,10 +42,16 @@ Only when somebody asks for it, on the tab. What Slim City ever recalled comes b
 refund: Chatterboxes (teeth), Jacks, Gasbags and, every fourth wave, The Smile. Five hearts;
 waves come faster and tougher without end. A shot off walls is worth as many times more as it
 had walls, up to six, and kills close together build a multiplier. It counts for the weapon it was
-started with. Nobody is hurt: they are toys, and come apart as toys do.
+started with; what another weapon or a fall off a trampoline does scores nothing. Nobody is hurt: they are toys, and come apart as toys do.
 
-The ten best hordes of every weapon are kept on the device under three letters
+## Leaderboards
+
+Every weapon has a board of its ten best hordes, and the trampoline one of its highest bounces
+(what a jetpack adds does not count). They are kept on the device under three letters
 (`holodeck.toy-scores.v1`), which are the ones used in the city's games until they are changed.
+In a joined room the board that shows is the room's, shared by everybody in it
+(`apps/room-service/toyScores.ts`, `toy-scores.json` beside the room). Scores are made in the
+browser and taken at its word.
 
 While a horde is on, both sticks clicked together are the tablet, as in every game.
 

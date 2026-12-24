@@ -12,17 +12,24 @@ import { HORDE } from '../../../packages/toys/horde.ts'
 import type { HordeEvent } from '../../../packages/toys/horde.ts'
 import { ITEMS, ITEM_ORDER, SIDES, SPECIAL, isItem } from '../../../packages/toys/items.ts'
 import type { ItemId, Side } from '../../../packages/toys/items.ts'
-import { ToyScores } from '../../../packages/toys/scores.ts'
+import type { Row } from '../../../packages/toys/scores.ts'
+import { ToyScores, boardsOf } from '../../../packages/toys/scores.ts'
+import { SPRING, height, lands, overPad, spring, sprung } from '../../../packages/toys/springs.ts'
+import type { Pad } from '../../../packages/toys/springs.ts'
 import type { Vec3, World } from '../../../packages/toys/world.ts'
 import type { Shape } from '../../../packages/toys/shapes.ts'
 import { ToyBalls } from './toyBalls'
+import { ToyCats } from './toyCats'
 import { Crowd, ToyPaint } from './toyClay'
 import { ToyFx, rgb } from './toyFx'
 import { ToyHorde } from './toyHorde'
-import { ToyPlate } from './toyPlate'
+import { ToyLaser } from './toyLaser'
+import { ToyPlate, nth } from './toyPlate'
 import type { PlateView } from './toyPlate'
 import { ToySound } from './toySound'
+import { ToySprings } from './toySprings'
 import type { Grip, Play, Stage } from './toyStage'
+import { toyRow } from './toyTablet'
 import type { ToyAction, ToyView } from './toyTablet'
 
 export type ToyHand = {
@@ -39,21 +46,33 @@ export type ToyScene = {
   /** What there is to bounce off; null where a place has toys of its own. */
   world: World | null
   floor: number
+  /** How fast they go up, whether they stand on something, and what sends them up. */
+  rising: number; grounded: boolean; jump(up: number): void
   camera: Camera | null; immersive: boolean
 }
 /** The page has no hands: what its pointer and keys ask for. */
 export type ToyPointer = { from: Vector3; way: Vector3 } | null
 type Held = { id: ItemId; shown: boolean; grow: number; cool: number; kick: number; warm: number; charge: number; help: number; frame: Matrix; at: Vector3; turn: Quaternion; way: Vec3 }
-type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3 }
+type Loose = Body & { id: ItemId; charge: number; turn: Quaternion; axis: Vector3; /** A trampoline that has come to rest, this far open. */ pad: Pad | null; open: number; mega: boolean }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kit = { root: TransformNode; paint: ToyPaint; fx: ToyFx; plate: ToyPlate; horde: ToyHorde; plays: Record<ItemId, Play>; balls: ToyBalls }
 
-const KEY = 'holodeck.toys.v1', MOST: Partial<Record<Shape, number>> = { rubber: 48 }, SOON = 0.25
+const KEY = 'holodeck.toys.v1', MOST: Partial<Record<Shape, number>> = { rubber: 48, 'cat-coat': 20, 'cat-face': 20, disco: 4 }, SOON = 0.25
 const kick = Quaternion.Identity(), posed = Quaternion.Identity(), size = Vector3.One(), place = Vector3.Zero(), matrix = new Matrix(), lying = Quaternion.RotationYawPitchRoll(0, 0, Math.PI * 0.42)
 const vec = (v: Vector3): Vec3 => [v.x, v.y, v.z]
 
 export class ToyBox implements Stage {
   world: World = { trace: () => null, under: () => 0 }
+  /** What `world` was made of. */
+  private bare: World | null = null
+  readonly pads: Pad[] = []
+  private readonly homes = new Map<ItemId, Vec3>()
+  private feet: Vec3 | null = null
+  private fell = 0
+  private bouncedAt = -9
+  /** From the first bounce until they stand still again: from how high, how high it went, and how many. */
+  private flight: { from: number; most: number; peak: number; bounces: number } | null = null
+  private pad = 1
   now = 0
   private side: Side = 'right'
   /** The card that is open on the tablet. */
@@ -73,7 +92,9 @@ export class ToyBox implements Stage {
   private inHeadset = false
   private away = false
   private limit: number
-  private last: { id: ItemId; score: number; wave: number; place: number | null; until: number } | null = null
+  private last: { id: ItemId; score: number; wave: number; place: number | null; until: number; run: string } | null = null
+  /** The room's boards, while one is joined that keeps them. */
+  private room: { ask(body: object): Promise<unknown>; boards: Record<ItemId, Row[]> | null } | null = null
   private scenery: ToyScene | null = null
   private told = ''
   private toldAt = 0
@@ -94,7 +115,7 @@ export class ToyBox implements Stage {
     if (this.kit) return this.kit
     const { scene } = this, root = new TransformNode('toys', scene), fx = new ToyFx(scene, this.still), balls = new ToyBalls(this)
     balls.balls.setLimit(this.limit)
-    return this.kit = { root, paint: new ToyPaint(scene), fx, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls } }
+    return this.kit = { root, paint: new ToyPaint(scene), fx, plate: new ToyPlate(scene), horde: new ToyHorde(this), balls, plays: { superball: balls, laser: new ToyLaser(this), cat: new ToyCats(this), trampoline: new ToySprings(this) } }
   }
   // ----- what the items are given -----
   get fx(): ToyFx { return this.open().fx }
@@ -110,6 +131,15 @@ export class ToyBox implements Stage {
     this.heard(events)
   }
   haptic(side: Side, strength: number) { this.buzz(side, strength) }
+  home(id: ItemId) { return this.homes.get(id) ?? null }
+  get floor() { const { scenery } = this; return scenery ? scenery.eyes.y - scenery.tall : 0 }
+  toss(side: Side, speed: number, charged: boolean) {
+    const held = this.hands[side]
+    if (!held) return
+    this.drop(side)
+    const one = this.loose.at(-1)
+    if (one?.id === held.id) { Object.assign(one, thrown(one.at, [held.way[0] * speed, held.way[1] * speed + 1.4, held.way[2] * speed])); one.mega = charged; one.charge = charged ? 0 : held.charge }
+  }
 
   // ----- the tablet -----
   /** Into a hand, out of nowhere. The same again puts it back there. */
@@ -130,9 +160,14 @@ export class ToyBox implements Stage {
   private clearAll() {
     for (const side of SIDES) this.vanish(side)
     for (const one of this.loose) this.fx.poof(one.at, rgb(ITEMS[one.id].color))
-    this.loose.length = 0; this.stopHorde()
+    this.loose.length = this.pads.length = 0; this.stopHorde()
     if (this.kit) for (const id of ITEM_ORDER) this.kit.plays[id].clear()
   }
+  /** In a room its boards are the ones that count; the device keeps its own as well. */
+  joined(ask: ((body: object) => Promise<unknown>) | null) { this.room = ask && { ask, boards: null }; if (ask) void this.ask({ action: 'read' }) }
+  private askedAt = 0
+  private async ask(body: object) { const { room } = this; this.askedAt = performance.now(); try { const boards = boardsOf(await room?.ask(body)); if (room && boards) room.boards = boards } catch { /* a room without boards, or a score in the same breath: the device's own stand */ } }
+  private share() { const { last } = this; if (last && last.score > 0 && this.room?.boards) void this.ask({ action: 'add', item: last.id, run: last.run, row: { who: this.scores.who, score: last.score, wave: Math.max(1, last.wave) } }) }
   private startHorde() {
     const { horde } = this.open(), id = ITEMS[this.chosen].weapon ? this.chosen : null, eyes = this.scenery
     if (!id || !eyes?.world) return
@@ -141,29 +176,33 @@ export class ToyBox implements Stage {
     horde.rules.start(Date.now() >>> 0, Math.atan2(eyes.way.x, eyes.way.z))
   }
   private stopHorde() { const { horde } = this.kit ?? {}; if (horde?.rules.on) { horde.scatter(); this.heard(horde.rules.stop()) } }
-  private heard(events: readonly HordeEvent[]) {
-    for (const event of events) if (event.kind === 'over') {
-      const id = this.kit!.horde.weapon, place = event.score > 0 ? this.scores.add(id, event.score, Math.max(1, event.wave)) : null
-      this.last = { id, score: event.score, wave: event.wave, place, until: this.now + 9 }
-      this.sound.over(place === 1)
-    }
+  private heard(events: readonly HordeEvent[]) { for (const event of events) if (event.kind === 'over') this.scored(this.kit!.horde.weapon, event.score, event.wave) }
+  /** Onto its board, if it is good enough. */
+  private scored(id: ItemId, score: number, wave: number) {
+    const place = score > 0 ? this.scores.add(id, score, Math.max(1, wave)) : null
+    this.last = { id, score, wave, place, until: this.now + 9, run: crypto.randomUUID() }; this.share()
+    this.sound.over(place === 1)
   }
   view(): ToyView {
+    // Somebody else may have been better since.
+    if (this.room?.boards && performance.now() - this.askedAt > 20_000) void this.ask({ action: 'read' })
     const rules = this.kit?.horde.rules, item = ITEMS[this.chosen]
     return {
       cards: ITEM_ORDER.map(id => ({ id, name: ITEMS[id].name, color: ITEMS[id].color, chosen: id === this.chosen, hands: SIDES.filter(side => this.hands[side]?.id === id) })),
       name: item.name, line: item.line, special: item.special, side: this.side, headset: this.inHeadset, away: this.away,
       horde: item.weapon ? { on: !!rules?.on, wave: rules?.on ? rules.wave : 0, score: rules?.on ? rules.score : 0 } : null,
-      board: this.scores.best(this.chosen).slice(0, 5), who: this.scores.who, fresh: this.last?.id === this.chosen ? this.last.place : null,
+      board: { kind: item.board, room: !!this.room?.boards, rows: (this.room?.boards?.[this.chosen] ?? this.scores.best(this.chosen)).slice(0, 5) }, who: this.scores.who, fresh: this.latest(),
       limit: this.chosen === 'superball' ? this.limit : null, out: this.loose.length + SIDES.filter(side => this.hands[side]).length,
     }
   }
+  /** Which row of the board that shows was just made. */
+  private latest() { const { last } = this, rows = last && this.room?.boards?.[last.id]; if (!last || last.id !== this.chosen) return null; if (!rows) return last.place; const at = rows.findIndex(row => row.score === last.score && row.who === this.scores.who); return at < 0 ? null : at + 1 }
   press(action: ToyAction) {
     if (action === 'left' || action === 'right') { this.side = action; this.keep() }
     else if (action === 'away') this.clearAll()
     else if (action === 'horde') { if (this.kit?.horde.rules.on) this.stopHorde(); else this.startHorde() }
     else if (action === 'limit') { const list = SUPERBALL_LIMIT_CHOICES as readonly number[]; this.limit = list[(list.indexOf(this.limit) + 1) % list.length]!; this.kit?.balls.balls.setLimit(this.limit); this.keep() }
-    else if (typeof action === 'object') this.scores.letter(action.letter, this.last?.place ? { id: this.last.id, place: this.last.place } : undefined)
+    else if (typeof action === 'object') { this.scores.letter(action.letter, this.last?.place ? { id: this.last.id, place: this.last.place } : undefined); this.share() }
     else if (isItem(action)) this.call(action)
   }
 
@@ -182,7 +221,7 @@ export class ToyBox implements Stage {
     let best: Loose | null = null, least = Infinity
     for (const one of this.loose) {
       const x = one.at[0] - hand.at.x, y = one.at[1] - hand.at.y, z = one.at[2] - hand.at.z, far = Math.hypot(x, y, z), along = (x * hand.way.x + y * hand.way.y + z * hand.way.z) / (far || 1)
-      const worth = far < LOOSE.reach ? far : far < LOOSE.far && along > 0.975 ? 1 + far + (1 - along) * 40 : Infinity
+      const worth = far < LOOSE.reach + (one.pad ? SPRING.wide * 0.6 : 0) ? far : far < LOOSE.far && along > 0.975 ? 1 + far + (1 - along) * 40 : Infinity
       if (worth < least) { least = worth; best = one }
     }
     return best
@@ -204,10 +243,12 @@ export class ToyBox implements Stage {
   private take(side: Side, hand: ToyHand) {
     const one = this.nearest(hand)
     if (!one) return
-    this.loose.splice(this.loose.indexOf(one), 1)
+    this.lift(one)
     this.hands[side] = { ...this.fresh(one.id, one.charge), grow: 0.5, help: 0 }; this.chosen = one.id
     this.fx.poof(one.at, rgb(ITEMS[one.id].color), 0.08); this.sound.thud(vec(hand.at), 0.4); this.haptic(side, 0.6)
   }
+  /** Off the floor; a trampoline folds up as it goes. */
+  private lift(one: Loose) { this.loose.splice(this.loose.indexOf(one), 1); if (one.pad) this.pads.splice(this.pads.indexOf(one.pad), 1) }
   /** Let go of: it flies with the hand. On the page it is tossed a step ahead. */
   private drop(side: Side) {
     const held = this.hands[side]
@@ -215,8 +256,8 @@ export class ToyBox implements Stage {
     this.hands[side] = null
     if (!held.shown) return
     const v = this.inHeadset ? this.swings[side].v : [held.way[0] * 2.6, 1.6, held.way[2] * 2.6] as Vec3, body = thrown(vec(held.at), v)
-    this.loose.push({ ...body, id: held.id, charge: held.charge, turn: held.turn.clone(), axis: new Vector3(v[2], 0.2, -v[0]).normalize() })
-    if (this.loose.length > LOOSE.most) this.fx.poof(this.loose.shift()!.at, [1, 1, 1])
+    this.loose.push({ ...body, id: held.id, charge: held.charge, turn: held.turn.clone(), axis: new Vector3(v[2], 0.2, -v[0]).normalize(), pad: null, open: 0, mega: false })
+    if (this.loose.length > LOOSE.most) { const old = this.loose[0]!; this.fx.poof(old.at, [1, 1, 1]); this.lift(old) }
     this.haptic(side, 0.3)
   }
   /** The page's keys. False when it is not for these. */
@@ -234,14 +275,14 @@ export class ToyBox implements Stage {
     let best: Loose | null = null, least = 5
     for (const one of this.loose) { const far = Math.hypot(one.at[0] - scenery.eyes.x, one.at[1] - scenery.eyes.y, one.at[2] - scenery.eyes.z); if (far < least) { least = far; best = one } }
     if (!best) return
-    this.loose.splice(this.loose.indexOf(best), 1); this.hands[this.side] = { ...this.fresh(best.id, best.charge), grow: 0.4 }; this.chosen = best.id; this.sound.thud(null, 0.4)
+    this.lift(best); this.hands[this.side] = { ...this.fresh(best.id, best.charge), grow: 0.4 }; this.chosen = best.id; this.sound.thud(null, 0.4)
   }
   private special(side = SIDES.find(one => this.hands[one])) {
     const held = side && this.hands[side]
     if (!side || !held?.shown) return
     if (held.charge < 1) { this.sound.empty(vec(held.at)); return }
+    if (!this.kit!.plays[held.id].special(this.grip(side, held))) { this.sound.empty(vec(held.at)); return }
     held.charge = 0; held.kick = 1.6; held.help = Math.min(held.help, 1)
-    this.kit!.plays[held.id].special(this.grip(side, held))
   }
   private grip(side: Side, held: Held): Grip { return { side, frame: held.frame, at: held.at, turn: held.turn, way: held.way, carried: this.inHeadset ? this.swings[side].v : [0, 0, 0], kick: held.kick, warm: held.warm } }
 
@@ -253,16 +294,19 @@ export class ToyBox implements Stage {
     if (away !== this.away) { this.away = away; if (away) this.leavePlace() }
     if (!kit) return
     const idle = !SIDES.some(side => this.hands[side]) && !this.loose.length && !kit.horde.busy && !this.last && !ITEM_ORDER.some(id => kit.plays[id].busy)
-    if (scenery.world) this.world = scenery.world
+    if (scenery.world && scenery.world !== this.bare) { this.bare = scenery.world; this.world = sprung(scenery.world, () => this.pads, pad => { if (pad.press < 0.3) this.sound.sproing(pad.at, 0.1); pad.press = Math.max(pad.press, 0.45) }) }
     kit.fx.stand(scenery.floor)
     kit.fx.begin(dt); this.sound.listen(vec(scenery.eyes), vec(scenery.right))
     for (const crowd of this.crowds.values()) crowd.begin()
     if (idle) this.sound.rest()
+    this.homes.clear()
     if (!away) {
+      this.bounce(dt, scenery)
       this.hold(dt, scenery)
+      this.wherever()
       for (const id of ITEM_ORDER) kit.plays[id].step(dt)
       const { rules } = kit.horde
-      if (rules.on) { const events = rules.step(dt, vec(scenery.eyes), scenery.tall, this.world); kit.horde.tell(events); this.heard(events) }
+      if (rules.on) { const events = rules.step(dt, vec(scenery.eyes), scenery.tall, this.world); this.flingFoes(scenery.eyes); kit.horde.tell(events); this.heard(events) }
       this.drawLoose(dt, scenery)
       kit.horde.draw(dt)
       for (const id of ITEM_ORDER) kit.plays[id].drawAll()
@@ -278,6 +322,47 @@ export class ToyBox implements Stage {
     this.stopHorde(); this.kit?.horde.clear()
     if (this.kit) for (const id of ITEM_ORDER) this.kit.plays[id].clear()
     for (const side of SIDES) { const held = this.hands[side]; if (held) { held.shown = false; held.grow = 0 } }
+  }
+  /** Where each item is, for whatever comes back to it: in a hand before on the floor. */
+  private wherever() {
+    for (const one of this.loose) this.homes.set(one.id, one.at)
+    for (const side of SIDES) { const held = this.hands[side]; if (held?.shown) this.homes.set(held.id, vec(held.at)) }
+  }
+  /** Whoever comes down on a trampoline goes up again, its owner first. */
+  private bounce(dt: number, scenery: ToyScene) {
+    const { eyes, tall, rising, grounded } = scenery, feet: Vec3 = [eyes.x, eyes.y - tall, eyes.z], was = this.feet ?? feet, { fx } = this.kit!
+    this.feet = feet
+    // Not bounced but sent somewhere.
+    if (Math.hypot(feet[0] - was[0], feet[1] - was[1], feet[2] - was[2]) > 5) { this.flight = null; this.fell = 0; return }
+    // The street may have stopped them a moment before the canvas does.
+    this.fell = Math.max(-rising, this.fell - dt * 60)
+    const pad = this.now - this.bouncedAt > 0.2 ? lands(this.pads, feet, was, -rising) : null
+    if (pad) {
+      const up = spring(this.fell, pad.mega), top = pad.at[1] + SPRING.high, hard = up / SPRING.most, p = fx.local([pad.at[0], top, pad.at[2]])
+      scenery.jump(up); this.bouncedAt = this.now; this.fell = 0; pad.press = 1; pad.mega = false
+      this.flight ??= { from: top, most: 0, peak: 0, bounces: 0 }
+      this.flight.most = Math.max(this.flight.most, height(up)); this.flight.bounces++
+      this.sound.sproing(null, hard); for (const side of SIDES) this.haptic(side, 0.4 + 0.6 * Math.min(1, hard))
+      fx.air.ring(p, [1, 0.85, 0.35], 1.6 + 2.5 * hard, 0.45); fx.air.spray('star', p, 5, [1, 0.5, 0.75], 4 + 6 * hard, 0.05, 0.6, [0, 0.8, 0], { spin: 5 })
+      if (hard > 0.45) fx.word('SPROING!', [pad.at[0], top + 0.9, pad.at[2]], 0.45)
+      return
+    }
+    const { flight } = this
+    if (!flight) return
+    // What a jetpack adds is not the trampoline's.
+    flight.peak = Math.max(flight.peak, Math.min(flight.most + 0.5, feet[1] - flight.from))
+    if (!grounded || this.now - this.bouncedAt < 0.3) return
+    this.flight = null
+    if (flight.bounces > 1 || flight.peak > 3) this.scored('trampoline', Math.round(flight.peak * 100), flight.bounces)
+  }
+  /** Those on their feet who walk onto a trampoline are not on them for long. */
+  private flingFoes(eyes: Vector3) {
+    const { rules } = this.kit!.horde
+    for (const pad of this.pads) for (const foe of rules.foes) {
+      if (!overPad(pad, foe.at[0], foe.at[2], -0.15) || foe.at[1] > pad.at[1] + 0.5) continue
+      const x = foe.at[0] - eyes.x, z = foe.at[2] - eyes.z, far = Math.hypot(x, z) || 1
+      if (rules.fling(foe.id, 7.5 + Math.random() * 3, [x / far * 3, 0, z / far * 3])) { pad.press = 1; this.sound.sproing(pad.at, 0.4); this.kit!.fx.word('SPROING!', [pad.at[0], pad.at[1] + 1.2, pad.at[2]], 0.3) }
+    }
   }
   private hold(dt: number, scenery: ToyScene) {
     const { kit } = this, { camera } = scenery
@@ -333,12 +418,18 @@ export class ToyBox implements Stage {
       if (one.at[1] < eyes.y - 120) { this.loose.splice(i, 1); continue }
       if (far > 60) continue
       if (fall(one, dt, this.world)) { this.sound.thud(one.at, one.squash); kit.fx.air.puff(kit.fx.local([one.at[0], one.at[1] - LOOSE.radius, one.at[2]]), [0.8, 0.75, 0.7], 0.07, 0.35) }
+      const upright = one.id === 'trampoline'
+      if (upright && one.rest >= 1 && !one.pad) {
+        one.pad = { id: this.pad++, at: [one.at[0], one.at[1] - LOOSE.radius, one.at[2]], press: 1, mega: one.mega }; this.pads.push(one.pad)
+        this.sound.sproing(one.at, 0.6); kit.fx.word('SPROING!', [one.at[0], one.at[1] + 0.9, one.at[2]], 0.35); kit.fx.air.ring(kit.fx.local(one.pad.at), [1, 0.9, 0.8], 2.6, 0.4)
+      }
+      if (one.pad) one.open = Math.min(1, one.open + dt * 2.6)
       if (one.rest < 1 && one.spin) Quaternion.RotationAxis(one.axis, one.spin * dt * 5).multiplyToRef(one.turn, one.turn)
       else { const yaw = one.turn.toEulerAngles().y; Quaternion.SlerpToRef(one.turn, Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, posed).multiplyInPlace(lying), Math.min(1, dt * 9), one.turn) }
       size.copyFromFloats(1 + 0.25 * one.squash, 1 - 0.4 * one.squash, 1 + 0.25 * one.squash); place.copyFromFloats(one.at[0], one.at[1] - 0.05, one.at[2])
       Matrix.ComposeToRef(size, one.turn, place, matrix)
       const wanted = SIDES.some(side => { const hand = this.seen[side]; return !!hand && !this.hands[side] && !hand.tablet && this.nearest(hand) === one })
-      kit.plays[one.id].draw(matrix, 0, 0, false, wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0)
+      kit.plays[one.id].draw(matrix, 0, 0, false, wanted ? 0.22 + 0.12 * Math.sin(this.now * 8) : 0, one.pad, one.open)
       if (wanted) kit.fx.air.draw('ring', kit.fx.local(one.at), 0.26, [1, 0.85, 0.35], 1, null, false, this.now, 0.3)
     }
   }
@@ -351,8 +442,8 @@ export class ToyBox implements Stage {
     const view: PlateView = {
       name: item.name, color: item.color, special: held ? { name: item.special.name, charge: held.charge } : null,
       horde: rules.on ? { hearts: rules.hearts, most: HORDE.hearts, wave: rules.wave, score: rules.score, combo: rules.combo } : null,
-      over: over && { wave: over.wave, score: over.score, place: over.place, who: this.scores.who },
-      help: !rules.on && held && held.help > 0 ? this.inHeadset ? ['Trigger: fire · A or X: ' + item.special.name, 'Close and open your hand: drop or throw'] : ['Click: fire · T: ' + item.special.name, 'G: put it down or take it up'] : null,
+      over: over && this.verdict(over),
+      help: !rules.on && held && held.help > 0 ? id === 'trampoline' ? [(this.inHeadset ? 'Trigger: throw it down · A or X: ' : 'Click: throw it down · T: ') + item.special.name, 'Then walk onto it, and take it up again'] : this.inHeadset ? ['Trigger: fire · A or X: ' + item.special.name, 'Close and open your hand: drop or throw'] : ['Click: fire · T: ' + item.special.name, 'G: put it down or take it up'] : null,
     }
     if (!view.horde && !view.over && !view.help && !(held && held.charge < 1)) { kit.plate.show(null, place, null); return }
     if (this.inHeadset && held) {
@@ -368,12 +459,16 @@ export class ToyBox implements Stage {
       kit.plate.show(view, place, camera, this.inHeadset ? 1.6 : over ? 1.3 * down / 0.42 : down / 0.42)
     }
   }
+  private verdict({ id, score, wave, place }: NonNullable<ToyBox['last']>): PlateView['over'] {
+    const { board } = ITEMS[id], { much, how } = toyRow(board, { score, wave })
+    return { title: place ? nth(place) : board === 'horde' ? 'They had you for lunch' : 'Back on the ground', good: !!place, much, how: `${board === 'horde' ? 'Wave ' + wave : how} · ${this.scores.who}` }
+  }
   /** For whoever looks from outside, as the browser check does. */
   private tell() {
     if (this.now - this.toldAt < 0.2) return
     this.toldAt = this.now
     const rules = this.kit!.horde.rules, name = (side: Side) => this.hands[side] ? this.hands[side]!.id + (this.hands[side]!.shown ? '' : ' waits') : 'none'
-    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score })
+    const now = JSON.stringify({ left: name('left'), right: name('right'), loose: this.loose.length, balls: this.kit!.balls.balls.list.length, horde: rules.on ? rules.wave : -1, foes: rules.foes.length, score: rules.score, cats: 9 - (this.kit!.plays.cat as ToyCats).cats.in, pads: this.pads.length, up: this.flight ? Math.round(this.flight.peak * 10) / 10 : 0 })
     if (now !== this.told) this.canvas.dataset.toys = this.told = now
   }
   dispose() {

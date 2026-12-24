@@ -99,7 +99,7 @@ export class RoomConnection {
     private readonly voiceError: (code: string) => void = () => {},
     private readonly walkState: (active: boolean) => void = () => {}) {}
 
-  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections' | 'mesh-catalog' | 'guestbook', body: object, signal?: AbortSignal): Promise<unknown> {
+  private async roomReadRequest(path: 'manifestation-list' | 'manifestation-preview' | 'art-collections' | 'mesh-catalog' | 'guestbook' | 'toy-scores', body: object, signal?: AbortSignal): Promise<unknown> {
     const credentials = this.credentials
     const socket = this.socket
     const generation = this.generation
@@ -113,10 +113,12 @@ export class RoomConnection {
     if (!response.ok) throw new Error('Room read refused')
     const data = await response.json()
     if (signal?.aborted || generation !== this.generation || socket !== this.socket || socket.readyState !== WebSocket.OPEN ||
-      this.revision !== revision || (path !== 'guestbook' && data?.roomRevision !== revision)) throw new Error('Room changed')
+      this.revision !== revision || (path !== 'guestbook' && path !== 'toy-scores' && data?.roomRevision !== revision)) throw new Error('Room changed')
     return data
   }
 
+  /** The room's own boards for the items of the Assets tab. */
+  async toyScores(body: object): Promise<unknown> { return this.roomReadRequest('toy-scores', body) }
   async guestbook(body: object): Promise<unknown> {
     return this.roomReadRequest('guestbook', body)
   }

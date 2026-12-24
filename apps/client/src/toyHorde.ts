@@ -10,7 +10,7 @@ import type { Vec3 } from '../../../packages/toys/world.ts'
 import type { Rgb, Word } from './toyFx'
 import type { Stage } from './toyStage'
 
-type Gone = { kind: FoeKind; at: Vec3; yaw: number; age: number; way: Vec3; seed: number }
+type Gone = { kind: FoeKind; at: Vec3; yaw: number; age: number; way: Vec3; seed: number; /** Done by light: a heap, and two eyes. */ ash: boolean }
 const COLORS: Readonly<Record<FoeKind, Rgb>> = { teeth: [0.86, 0.2, 0.28], jack: [0.4, 0.3, 0.7], gasbag: [0.62, 0.8, 0.2], boss: [0.86, 0.2, 0.28] }
 /** Seconds that what is left of one lies about. */
 const LEFT: Readonly<Record<FoeKind, number>> = { teeth: 1.5, jack: 1.3, gasbag: 1.5, boss: 2.4 }
@@ -28,10 +28,10 @@ export class ToyHorde {
   hurt(by: ItemId, target: number, power: number, way: Vec3, trick: number): readonly HordeEvent[] {
     const { rules } = this, before = rules.score, events = rules.hit(target, power, way, trick)
     if (by !== this.weapon) rules.score = before
-    this.tell(events, way, trick, by === this.weapon)
+    this.tell(events, way, trick, by === this.weapon, by)
     return events
   }
-  tell(events: readonly HordeEvent[], way: Vec3 = [0, 0, 1], trick = 1, counts = true) {
+  tell(events: readonly HordeEvent[], way: Vec3 = [0, 0, 1], trick = 1, counts = true, by: ItemId | null = null) {
     const { fx, sound } = this.stage
     for (const event of events) {
       if (event.kind === 'wave') sound.wave(event.wave, event.wave % 4 === 0)
@@ -45,9 +45,9 @@ export class ToyHorde {
       } else if (event.kind === 'done') {
         const { foe, combo } = event, p = fx.local(event.at), tone = COLORS[foe.kind], big = FOES[foe.kind].radius
         sound.done(event.at, foe.kind, combo)
-        this.gone.push({ kind: foe.kind, at: [...foe.at], yaw: foe.yaw, age: 0, way, seed: Math.random() })
+        this.gone.push({ kind: foe.kind, at: [...foe.at], yaw: foe.yaw, age: 0, way, seed: Math.random(), ash: by === 'laser' && foe.kind !== 'boss' })
         if (this.gone.length > 16) this.gone.shift()
-        const word: Word = trick >= 4 ? 'TRIPLE!' : trick === 3 ? 'DOUBLE!' : foe.kind === 'gasbag' ? 'PFFFT!' : foe.kind === 'jack' ? 'SPROING!' : foe.kind === 'boss' ? 'RECALLED!' : Math.random() < 0.5 ? 'SPLAT!' : 'CRUNCH!'
+        const word: Word = by === 'laser' && Math.random() < 0.6 ? 'CRISPY!' : trick >= 4 ? 'TRIPLE!' : trick === 3 ? 'DOUBLE!' : foe.kind === 'gasbag' ? 'PFFFT!' : foe.kind === 'jack' ? 'SPROING!' : foe.kind === 'boss' ? 'RECALLED!' : Math.random() < 0.5 ? 'SPLAT!' : 'CRUNCH!'
         fx.word(word, this.above(event.at, big + 0.25), foe.kind === 'boss' ? 0.9 : 0.24 + 0.03 * Math.min(6, combo) + (trick > 2 ? 0.08 : 0))
         fx.air.boom(p, foe.kind === 'boss' ? 2.4 : 0.35 + big, tone, false)
         if (foe.kind !== 'gasbag') fx.air.spray('ball', p, foe.kind === 'boss' ? 16 : 6, [0.96, 0.92, 0.8], 5, 0.03 + big * 0.05, 1.3, [0, 0.7, 0], { drag: 0.3 })
@@ -103,7 +103,15 @@ export class ToyHorde {
     Matrix.ComposeToRef(Vector3.OneReadOnly, tilt, over, part); part.multiplyToRef(body, bit); stage.crowd('head').add(bit, 1, 1, 1, flash)
   }
   /** What is left of one: flat on the floor, gone up, or off round the room. */
-  private rest({ kind, at: [x, y, z], yaw, age, way, seed }: Gone) {
+  private rest({ kind, at: [x, y, z], yaw, age, way, seed, ash }: Gone) {
+    if (ash) {
+      // The heap comes down first, and the eyes look round for the rest of it, blink twice, and drop.
+      const { stage } = this, big = FOES[kind].radius * 2.6, ground = kind === 'gasbag' ? Math.max(stage.world.under(x, z, y), y - age * age * 9) : y, end = Math.max(0, age - LEFT[kind] + 0.3) / 0.3, open = (age > 0.5 && age < 0.58) || (age > 0.8 && age < 0.88) ? 0.12 : 1
+      this.frame([x, ground, z], yaw, big * (1 - end * 0.6), big * Math.min(1, age * 7) * (1 - end)); stage.crowd('ash').add(body, 1, 1, 1, age < 0.05 ? 1 : 0)
+      this.frame([x, ground + big * 0.2 * (1 - open) - big * 0.2 * end, z], yaw + Math.sin(age * 5) * 0.4, big, big * open); stage.crowd('ash-eyes').add(body, 1, 1, 1, 0)
+      if (Math.random() < 0.15) stage.fx.air.puff(stage.fx.local([x, ground + 0.15, z]), [0.4, 0.37, 0.46], 0.05, 0.5)
+      return
+    }
     const { stage } = this, left = 1 - age / LEFT[kind], shrink = Math.min(1, left * 5)
     if (kind === 'teeth' || kind === 'boss') {
       const scale = kind === 'boss' ? JAW.boss : JAW.teeth, hit = Math.min(1, age * 14), high = 1 - 0.93 * hit, wide = 1 + 0.75 * hit * (1 + 0.12 * Math.sin(age * 40) * Math.exp(-age * 9)), peel = Math.max(0, age - LEFT[kind] * 0.72) * 2.2

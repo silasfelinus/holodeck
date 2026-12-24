@@ -13,7 +13,7 @@ export type ToyView = {
   /** They stand somewhere that has toys of its own. */
   away: boolean
   horde: { on: boolean; wave: number; score: number } | null
-  board: readonly Row[]; who: string
+  board: { kind: 'horde' | 'height'; /** The room's, or this device's. */ room: boolean; rows: readonly Row[] }; who: string
   /** The row that was just made. */
   fresh: number | null
   limit: number | null
@@ -41,8 +41,8 @@ export function toySpots(view: ToyView, models: boolean): Spot[] {
   ]
   if (view.horde) {
     spots.push({ x: PANEL.x, y: 284, width: PANEL.width, height: 42, key: 'horde', action: 'horde' })
-    for (let i = 0; i < 3; i++) spots.push({ x: PANEL.x + PANEL.width - 114 + i * 40, y: 332, width: 34, height: 32, key: 'letter-' + i, action: { letter: i } })
   }
+  for (let i = 0; i < 3; i++) spots.push({ x: PANEL.x + PANEL.width - 114 + i * 40, y: 332, width: 34, height: 32, key: 'letter-' + i, action: { letter: i } })
   if (view.out) spots.push({ ...FOOT(0), key: 'away', action: 'away' })
   if (view.limit !== null) spots.push({ ...FOOT(1), key: 'limit', action: 'limit' })
   if (models) spots.push({ ...FOOT(2), width: 340, key: 'models', action: 'models' })
@@ -51,6 +51,8 @@ export function toySpots(view: ToyView, models: boolean): Spot[] {
 export function toyAt(view: ToyView, models: boolean, x: number, y: number): Spot['action'] | null {
   return toySpots(view, models).find(spot => x >= spot.x && x < spot.x + spot.width && y >= spot.y && y < spot.y + spot.height)?.action ?? null
 }
+/** A row of either kind of board, in words. */
+export const toyRow = (kind: 'horde' | 'height', { score, wave }: Pick<Row, 'score' | 'wave'>) => kind === 'height' ? { much: (score / 100).toFixed(1) + ' m', how: wave === 1 ? '1 bounce' : wave + ' bounces' } : { much: score.toLocaleString('en-US'), how: 'wave ' + wave }
 /** Under the open item: what a press has done, or would. */
 export function toyLine(view: ToyView): string {
   if (view.away) return 'Not in here: this place has its own toys.'
@@ -87,13 +89,13 @@ export function drawToys(c: CanvasRenderingContext2D, view: ToyView, models: boo
   }
   write(view.name, PANEL.x, 228, 'bold 25px sans-serif'); write(toyLine(view), PANEL.x, 251, '17px sans-serif', view.away ? '#ffd287' : '#a6c5d8')
   write(`${view.headset ? 'A or X' : 'T'}: ${view.special.name}. ${view.special.line}`, PANEL.x, 274, '16px sans-serif', '#d3ecfe')
-  if (view.horde) {
-    write('Best hordes', PANEL.x, 355, 'bold 21px sans-serif', '#65e6cf', 200)
-    if (!view.board.length) write('Nobody yet. They come in waves.', PANEL.x, 388, '18px sans-serif', '#a6c5d8')
-    view.board.forEach(({ who, score, wave }, i) => {
-      const y = 385 + i * 16.5, color = view.fresh === i + 1 ? '#ffe14a' : '#ffffff', font = 'bold 16px sans-serif'
-      write(`${i + 1}.  ${who}`, PANEL.x, y, font, color, 90); c.textAlign = 'right'; c.fillText(score.toLocaleString('en-US'), PANEL.x + 215, y); c.fillStyle = '#a6c5d8'; c.fillText('wave ' + wave, PANEL.x + PANEL.width, y)
-    })
-  }
+  const { kind, rows, room } = view.board, high = kind === 'height'
+  write((high ? 'Highest bounces' : 'Best hordes') + (room ? ' in this room' : ''), PANEL.x, 355, 'bold 21px sans-serif', '#65e6cf', 205)
+  if (high) { write('Throw it down, walk onto it, and keep going.', PANEL.x, 304, '17px sans-serif', '#a6c5d8'); write('The roofs are in the city.', PANEL.x, 324, '17px sans-serif', '#a6c5d8') }
+  if (!rows.length) write(high ? 'Nobody yet.' : 'Nobody yet. They come in waves.', PANEL.x, 388, '18px sans-serif', '#a6c5d8')
+  rows.forEach((row, i) => {
+    const y = 385 + i * 16.5, color = view.fresh === i + 1 ? '#ffe14a' : '#ffffff', font = 'bold 16px sans-serif', { much, how } = toyRow(kind, row)
+    write(`${i + 1}.  ${row.who}`, PANEL.x, y, font, color, 90); c.textAlign = 'right'; c.fillText(much, PANEL.x + 215, y); c.fillStyle = '#a6c5d8'; c.fillText(how, PANEL.x + PANEL.width, y)
+  })
   c.restore()
 }

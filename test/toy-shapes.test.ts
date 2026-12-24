@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SHAPES, shape } from '../packages/toys/shapes.ts'
-import { toyAt, toyCards, toyLine, toySpots } from '../apps/client/src/toyTablet.ts'
+import { toyAt, toyCards, toyLine, toyRow, toySpots } from '../apps/client/src/toyTablet.ts'
 import type { ToyView } from '../apps/client/src/toyTablet.ts'
 
 test('every toy is right side out, painted, and light enough for a headset', () => {
@@ -20,7 +20,7 @@ test('every toy is right side out, painted, and light enough for a headset', () 
 })
 const view = (more: Partial<ToyView> = {}): ToyView => ({
   cards: [{ id: 'superball', name: 'Superball launcher', color: '#ff4fa3', chosen: true, hands: [] }], name: 'Superball launcher', line: '', special: { name: 'The Big One', line: '' },
-  side: 'right', headset: true, away: false, horde: { on: false, wave: 0, score: 0 }, board: [], who: 'CAT', fresh: null, limit: 24, out: 0, ...more,
+  side: 'right', headset: true, away: false, horde: { on: false, wave: 0, score: 0 }, board: { kind: 'horde', room: false, rows: [] }, who: 'CAT', fresh: null, limit: 24, out: 0, ...more,
 })
 test('the Assets tab begins with the items: a press on one asks for it, and the 3D models are behind a button', () => {
   const [card] = toyCards(view())
@@ -37,6 +37,8 @@ test('the Assets tab begins with the items: a press on one asks for it, and the 
   assert.equal(press('left'), 'left'); assert.equal(press('horde'), 'horde'); assert.deepEqual(press('letter-2'), { letter: 2 })
   assert.equal(press('away', true, view()), null, 'nothing out, nothing to put away')
   assert.equal(press('horde', true, view({ horde: null })), null, 'no horde for what is no weapon')
+  assert.deepEqual(press('letter-0', true, view({ horde: null })), { letter: 0 }, 'but it has a board')
+  assert.deepEqual(toyRow('height', { score: 1240, wave: 7 }), { much: '12.4 m', how: '7 bounces' }); assert.deepEqual(toyRow('horde', { score: 23400, wave: 7 }), { much: '23,400', how: 'wave 7' })
 })
 test('the tab says where an item is', () => {
   assert.match(toyLine(view()), /right hand/)

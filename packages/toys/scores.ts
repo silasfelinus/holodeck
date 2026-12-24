@@ -5,12 +5,19 @@ import type { ItemId } from './items.ts'
 
 export const TOY_SCORES_KEY = 'holodeck.toy-scores.v1', CITY_SCORES_KEY = 'holodeck.superfamous-scores.v1'
 export const BOARD_SIZE = 10
+/** For a height the score is centimetres, and the wave how many bounces it took. */
 export type Row = { who: string; score: number; wave: number }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 export const isWho = (who: unknown): who is string => typeof who === 'string' && /^[A-Z0-9]{3}$/.test(who)
 export const isRow = (row: unknown): row is Row => { const { who, score, wave } = (row ?? {}) as Partial<Row>; return isWho(who) && Number.isSafeInteger(score) && score! > 0 && score! < 1e8 && Number.isSafeInteger(wave) && wave! > 0 && wave! < 1000 }
 export const ranked = (rows: readonly Row[]) => [...rows].sort((a, b) => b.score - a.score).slice(0, BOARD_SIZE)
+
+/** The boards as a room tells them, or null where that is not what it told. */
+export function boardsOf(told: unknown): Record<ItemId, Row[]> | null {
+  const boards = (told as { boards?: Record<string, unknown> } | null)?.boards
+  return boards && typeof boards === 'object' ? Object.fromEntries(ITEM_ORDER.map(id => { const rows = boards[id]; return [id, Array.isArray(rows) ? ranked(rows.filter(isRow)) : []] })) as Record<ItemId, Row[]> : null
+}
 
 export class ToyScores {
   who = 'CAT'

@@ -21,6 +21,8 @@ export type Foe = {
   side: 1 | -1
   /** Where a gasbag bobs, above its owner's floor. */
   high: number
+  /** Thrown into the air, and how fast it still goes up; null while it is on its feet. */
+  up: number | null
 }
 export const FOES: Readonly<Record<FoeKind, { name: string; hp: number; radius: number; speed: number; points: number; high: number }>> = {
   teeth: { name: 'Chatterbox', hp: 1, radius: 0.27, speed: 2.1, points: 50, high: 0.27 },
@@ -83,6 +85,13 @@ export class Horde {
     this.score += won
     return [{ kind: 'done', foe, at, points: won, combo: this.combo }]
   }
+  /** Up it goes, off a trampoline, and it does not like where it comes down. */
+  fling(id: number, up: number, way: Vec3) {
+    const foe = this.foes.find(one => one.id === id)
+    if (!foe || foe.up !== null || foe.kind === 'gasbag') return false
+    foe.up = foe.kind === 'boss' ? up * 0.5 : up; foe.knock = [way[0], 0, way[2]]
+    return true
+  }
   /** `eyes` is who they are after, and `tall` how high those are above their own floor. */
   step(seconds: number, eyes: Vec3, tall: number, world: World): HordeEvent[] {
     if (!this.on) return []
@@ -100,11 +109,22 @@ export class Horde {
     if (this.waiting.length && this.foes.length < Math.min(HORDE.live, 3 + this.wave) && (this.gap -= dt) <= 0) {
       const kind = this.waiting[0]!, at = this.doorstep(eyes, floor, world, kind)
       this.gap = Math.max(0.15, 1.1 - this.wave * 0.07)
-      if (at) { this.waiting.shift(); const foe: Foe = { id: this.next++, kind, at, yaw: Math.atan2(eyes[0] - at[0], eyes[2] - at[2]), hp: FOES[kind].hp + (kind === 'boss' ? this.wave * 2 : kind === 'gasbag' ? 0 : Math.floor(this.wave / 5)), age: 0, hop: this.roll(), sore: 0, knock: [0, 0, 0], side: this.roll() < 0.5 ? 1 : -1, high: 1 + this.roll() * 0.9 }; this.foes.push(foe); events.push({ kind: 'arrives', foe }) }
+      if (at) { this.waiting.shift(); const foe: Foe = { id: this.next++, kind, at, yaw: Math.atan2(eyes[0] - at[0], eyes[2] - at[2]), hp: FOES[kind].hp + (kind === 'boss' ? this.wave * 2 : kind === 'gasbag' ? 0 : Math.floor(this.wave / 5)), age: 0, hop: this.roll(), sore: 0, knock: [0, 0, 0], side: this.roll() < 0.5 ? 1 : -1, high: 1 + this.roll() * 0.9, up: null }; this.foes.push(foe); events.push({ kind: 'arrives', foe }) }
     }
     // Without end it gets worse, so that everybody is had in the end.
     const quick = 1 + this.wave * 0.07
     for (const foe of [...this.foes]) {
+      if (foe.up !== null) {
+        foe.age += dt; foe.hop = 0.5; foe.yaw += dt * 9; foe.up -= 9 * dt
+        const to: Vec3 = [foe.at[0] + foe.knock[0] * dt, foe.at[1] + foe.up * dt, foe.at[2] + foe.knock[2] * dt], wall = world.trace([foe.at[0], foe.at[1] + 0.4, foe.at[2]], [to[0], foe.at[1] + 0.4, to[2]], 0.25), ground = world.under(foe.at[0], foe.at[2], foe.at[1] + 0.2)
+        if (wall) foe.knock = [-foe.knock[0], 0, -foe.knock[2]]; else { foe.at[0] = to[0]; foe.at[2] = to[2] }
+        foe.at[1] = Math.max(ground, to[1])
+        if (foe.up > 0 || to[1] > ground) continue
+        // A fall is nobody's shot: it hurts, and scores nothing.
+        foe.up = null; const kept = this.score
+        events.push(...this.hit(foe.id, 2, [0, 0, 0])); this.score = kept
+        continue
+      }
       this.walk(foe, dt, eyes, floor, world, quick)
       const dx = eyes[0] - foe.at[0], dz = eyes[2] - foe.at[2], far = Math.hypot(dx, dz), up = Math.abs(foe.at[1] - floor)
       // Left behind by somebody who flies: they turn up again nearer by.

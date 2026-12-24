@@ -6,7 +6,7 @@ import type { Vec3 } from '../../../packages/toys/world.ts'
 import { WizFx } from './wizFx'
 
 export type Rgb = [number, number, number]
-const WORDS = ['BOING!', 'POP!', 'SPLAT!', 'BONK!', 'CHOMP!', 'KA-BOING!', 'REFUND!', 'SPROING!', 'PFFFT!', 'CRUNCH!', 'OUCH!', 'DOUBLE!', 'TRIPLE!', 'RECALLED!', 'MEOW!', 'ZZZAP!'] as const
+const WORDS = ['BOING!', 'POP!', 'SPLAT!', 'BONK!', 'CHOMP!', 'KA-BOING!', 'REFUND!', 'SPROING!', 'PFFFT!', 'CRUNCH!', 'CRISPY!', 'DOUBLE!', 'TRIPLE!', 'RECALLED!', 'MEOW!', 'ZZZAP!'] as const
 export type Word = typeof WORDS[number]
 const INKS = [['#f6ff5a', '#6fd410'], ['#ffe14a', '#ff6a1f'], ['#ff8ad0', '#ff2f8f'], ['#7dfff2', '#22a8ff']] as const
 export const rgb = (hex: string): Rgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb

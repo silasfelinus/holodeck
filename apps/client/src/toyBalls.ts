@@ -36,6 +36,7 @@ export class ToyBalls implements Play {
     sound.bigLaunch(from); this.stage.haptic(grip.side, 1)
     fx.word('KA-BOING!', from, 0.3); fx.air.boom(mouth, 0.5, TONES[ball.hue]!, false)
     for (let i = 0; i < 5; i++) fx.air.puff(mouth, [0.95, 0.9, 0.85], 0.13, 0.7, [grip.way[0] * (1 + i), 0.5 + grip.way[1] * (1 + i), grip.way[2] * (1 + i)])
+    return true
   }
   private tuck(ball: Ball, { at: hand }: Grip) {
     const wall = this.stage.world.trace([hand.x, hand.y, hand.z], ball.at, Math.min(0.2, ball.radius))

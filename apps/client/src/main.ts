@@ -1250,6 +1250,7 @@ export async function start(onFirstFrame: () => void) {
   toolkit.connectGuestbook(guestbookTablet, () => zone === 'superfamous')
   const connection = new RoomConnection(renderShared, state => {
     guestbookTablet.setAvailable(state === 'connected')
+    toys.joined(state === 'connected' ? body => connection.toyScores(body) : null)
     guestbook.setAvailable(state === 'connected')
     wardrobe.setMode(state === 'connected' ? 'account' : state === 'connecting' || state === 'reconnecting' ? 'connecting' : 'browser')
     voice.setAvailable(state === 'connected')
@@ -1468,14 +1469,31 @@ export async function start(onFirstFrame: () => void) {
     toyRooms.look(here, floor, performance.now() / 1000)
     return toyRooms
   }
+  /** Off a trampoline in a room, where nobody has any weight otherwise: how high they are, and how fast they still go up. */
+  const hop = { up: 0, high: 0, zone: zone as SpaceZone }
+  function hopOn(eyes: { position: Vector3 }, seconds: number) {
+    // Sent somewhere else in the middle of one: they stand where they were put.
+    if (hop.zone !== zone) { hop.zone = zone; hop.high = hop.up = 0 }
+    if (!hop.high && hop.up <= 0) return
+    const dt = Math.min(0.05, seconds), over: Vec3 = [eyes.position.x, eyes.position.y, eyes.position.z]
+    hop.up -= 9 * dt
+    let step = Math.max(-hop.high, hop.up * dt)
+    if (step > 0 && toyRooms.trace(over, [over[0], over[1] + step + 0.2, over[2]], 0.1)) step = hop.up = 0
+    hop.high += step; eyes.position.y += step
+    if (hop.high <= 1e-4) hop.high = hop.up = 0
+  }
   const toyWay = Vector3.Forward(), toyRight = Vector3.Right(), TO_RIGHT = Vector3.Right()
   function updateToys(here: Vector3 | undefined, seconds: number) {
     const eyes = scene.activeCamera
     if (!here || !eyes) return
     eyes.getDirectionToRef(AHEAD_ON_PAGE, toyWay); eyes.getDirectionToRef(TO_RIGHT, toyRight)
-    const tall = immersive ? eyeHeight() : 1.65, floor = zone === 'superfamous' ? 0 : Math.round((here.y - tall) * 10) / 10
+    if (zone === 'superfamous') { hop.high = hop.up = 0; hop.zone = zone } else hopOn(eyes, seconds)
+    const inCity = zone === 'superfamous', tall = immersive ? eyeHeight() : 1.65, floor = inCity ? 0 : Math.round((here.y - hop.high - tall) * 10) / 10
     if (!immersive) { const ray = scene.createPickingRay(scene.pointerX, scene.pointerY, null, eyes); toys.pointer = { from: ray.origin, way: ray.direction } }
-    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive })
+    toys.update(seconds, { eyes: here, way: toyWay, right: toyRight, tall, floor, world: toyWorld(here, floor), camera: eyes, immersive,
+      rising: inCity ? city.rising : hop.up, grounded: inCity ? city.onFeet : !hop.high && hop.up <= 0,
+      // The roofs are in the city; a room is for a hop.
+      jump: up => { if (inCity) city.launch(up); else hop.up = Math.min(8.4, up) } })
   }
   scene.onPointerObservable.add(info => {
     if (info.type === PointerEventTypes.POINTERDOWN) toyClick = !immersive && !cubeArena.active && toys.armed && (info.event as PointerEvent).button === 0

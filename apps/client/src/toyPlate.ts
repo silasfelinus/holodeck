@@ -7,14 +7,14 @@ export type PlateView = {
   name: string; color: string
   special: { name: string; charge: number } | null
   horde: { hearts: number; most: number; wave: number; score: number; combo: number } | null
-  /** Said large in place of the rest. */
-  over: { wave: number; score: number; place: number | null; who: string } | null
+  /** Said large in place of the rest: how good it was, what it came to, and under that how. */
+  over: { title: string; good: boolean; much: string; how: string } | null
   help: readonly string[] | null
 }
 const WIDE = 640, HIGH = 208
 type Ctx = CanvasRenderingContext2D
 const heart = (c: Ctx, x: number, y: number, r: number, full: boolean) => { c.beginPath(); c.moveTo(x, y + r); c.bezierCurveTo(x - r * 1.7, y - r * 0.2, x - r * 0.8, y - r * 1.3, x, y - r * 0.4); c.bezierCurveTo(x + r * 0.8, y - r * 1.3, x + r * 1.7, y - r * 0.2, x, y + r); c.fillStyle = full ? '#ff4158' : '#3a2a44'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#140a1e'; c.stroke() }
-const nth = (n: number) => n === 1 ? 'Best yet!' : n === 2 ? '2nd best' : n === 3 ? '3rd best' : n + 'th best'
+export const nth = (n: number) => n === 1 ? 'Best yet!' : n === 2 ? '2nd best' : n === 3 ? '3rd best' : n + 'th best'
 
 export class ToyPlate {
   readonly mesh: Mesh
@@ -49,9 +49,9 @@ export class ToyPlate {
     c.textBaseline = 'middle'; c.textAlign = 'left'
     const say = (text: string, x: number, y: number, high: number, tone = '#ffffff', room = 580, align: CanvasTextAlign = 'left') => { c.textAlign = align; c.font = `italic 900 ${high}px "Arial Black", Impact, sans-serif`; c.lineWidth = 6; c.strokeStyle = '#140a1e'; c.strokeText(text, x, y, room); c.fillStyle = tone; c.fillText(text, x, y, room) }
     if (over) {
-      say(over.place ? nth(over.place) : 'They had you for lunch', WIDE / 2, 56, 46, over.place ? '#ffe14a' : '#ff8a7a', 580, 'center')
-      say(over.score.toLocaleString('en-US'), WIDE / 2, 116, 58, '#ffffff', 580, 'center')
-      say(`Wave ${over.wave} · ${over.who}`, WIDE / 2, 168, 30, '#cbb8dc', 580, 'center')
+      say(over.title, WIDE / 2, 56, 46, over.good ? '#ffe14a' : '#ff8a7a', 580, 'center')
+      say(over.much, WIDE / 2, 116, 58, '#ffffff', 580, 'center')
+      say(over.how, WIDE / 2, 168, 30, '#cbb8dc', 580, 'center')
     } else if (horde) {
       for (let i = 0; i < horde.most; i++) heart(c, 52 + i * 48, 54, 18, i < horde.hearts)
       say('Wave ' + horde.wave, WIDE - 32, 54, 34, '#7dfff2', 260, 'right')

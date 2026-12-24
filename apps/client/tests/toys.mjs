@@ -5,9 +5,10 @@ import { pageOf, press, tablet } from './page-tools.mjs'
 import { until } from './city-town.mjs'
 import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
 import { toySpots } from '../src/toyTablet.ts'
+import { ITEM_ORDER } from '../../../packages/toys/items.ts'
 
 const tab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
-const spot = key => toySpots({ cards: [{ id: 'superball' }], horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
+const spot = key => toySpots({ cards: ITEM_ORDER.map(id => ({ id })), horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
 const has = (page, what, test, arg, ms) => until(page, what, new Function('arg', `const toys = JSON.parse(document.querySelector('#world').dataset.toys ?? 'null'); return !!toys && (${test})(toys, arg)`), arg, ms)
 const now = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.toys))
 
@@ -39,10 +40,16 @@ export async function playWithToys(page, shot = async () => {}) {
   await has(page, 'it on the floor', "toys => toys.right === 'none' && toys.loose === 1")
   await page.keyboard.press('g')
   await has(page, 'it back in the hand', "toys => toys.right === 'superball' && toys.loose === 0")
+  // The others, each in the same hand as it comes.
+  await press(page, spot('item-laser')); await has(page, 'the laser gun', "toys => toys.right === 'laser'")
+  await aim(0.45, 0.45); await page.mouse.down(); await page.waitForTimeout(700); await shot('laser'); await page.mouse.up()
+  await press(page, spot('item-cat')); await has(page, 'the cat bazooka', "toys => toys.right === 'cat'")
+  await aim(0.42, 0.4); await page.mouse.down()
+  await has(page, 'a cat in the air', 'toys => toys.cats >= 2'); await shot('cats'); await page.mouse.up()
   await press(page, spot('away'))
   await has(page, 'nothing out', "toys => toys.right === 'none' && toys.loose === 0")
   await press(page, tab('powers')); await tablet(page, false)
-  console.log('PASS the Assets tab puts a superball launcher in the hand: it fires, hits a horde that was asked for, is put down and taken up again')
+  console.log('PASS the Assets tab puts a superball launcher in the hand: it fires, hits a horde that was asked for, is put down and taken up again; the laser gun and the cat bazooka after it')
 }
 
 /** With a headset on, in the hall and with the tablet away. `window.__hands` is tablet-hands.mjs's. */
@@ -77,8 +84,14 @@ export async function playWithToysInXR(page, shot = async () => {}) {
   await shot('xr-floor')
   await hold('right', 'squeeze', 1); await frames(1); await hold('right', 'squeeze', 0)
   await has(page, 'it taken up again', "toys => toys.right === 'superball' && toys.loose === 0")
-  await tap(spot('away')); await has(page, 'nothing out', "toys => toys.right === 'none'")
+  // A trampoline thrown at their own feet, by a hand that still points down.
+  await tap(spot('item-trampoline')); await has(page, 'the trampoline in the hand', "toys => toys.right === 'trampoline'")
+  await frames(4); await hold('right', 'trigger', 1); await frames(2); await hold('right', 'trigger', 0)
+  await has(page, 'it open on the floor', "toys => toys.right === 'none' && toys.pads === 1")
+  await has(page, 'somebody going up', 'toys => toys.up > 1.2'); await shot('xr-up')
+  await tap(spot('away')); await has(page, 'nothing out', "toys => toys.right === 'none' && toys.pads === 0")
+  await until(page, 'their feet on the floor', () => Number(document.querySelector('#world').dataset.xrPoseY) < 1.9)
   await tap(tab('powers')); await tablet(page, false)
   await page.evaluate(() => window.__hands.ready())
-  console.log('PASS in an emulated headset an item comes to the chosen hand, fires, waits while that hand has the tablet, and is dropped and taken up by the grip')
+  console.log('PASS in an emulated headset an item comes to the chosen hand, fires, waits while that hand has the tablet, and is dropped and taken up by the grip; a trampoline sends its wearer up and lets them down')
 }

@@ -74,6 +74,17 @@ export class ToySound {
     else { this.note(where, 700, 0.1, 0.2, 'square', 0.3); this.hiss(where, 0.14, 1800, 260, 0.34) }
     this.note(null, 520 * 1.0595 ** Math.min(24, combo), 0.14, 0.1, 'triangle', 1, 0.02)
   }
+  zap(where: Where, warm: number) { this.note(where, 1500 + warm * 500, 0.13, 0.17, 'sawtooth', 0.16); this.note(where, 2600, 0.05, 0.08, 'square', 0.3) }
+  ping(where: Vec3) { this.note(where, 2300 + Math.random() * 900, 0.09, 0.1, 'triangle', 0.9) }
+  disco(where: Where) { for (const [i, f] of [262, 392, 523, 784].entries()) this.note(where, f, 0.18, 0.2, 'square', 1, i * 0.08); this.hiss(where, 0.3, 6000, 900, 0.25) }
+  /** What a cat makes of leaving a bazooka. */
+  pomf(where: Where) { this.note(where, 120, 0.28, 0.5, 'sine', 0.45); this.hiss(where, 0.2, 900, 160, 0.5) }
+  /** Up on the me, down on the ow. `high` is whose voice it is. */
+  meow(where: Where, high = 1, after = 0) { this.note(where, 520 * high, 0.13, 0.13, 'sawtooth', 1.7, after); this.note(where, 860 * high, 0.3, 0.16, 'sawtooth', 0.52, after + 0.1); this.note(where, 1720 * high, 0.24, 0.05, 'triangle', 0.55, after + 0.1) }
+  paws(where: Vec3) { for (const k of [0, 0.05]) this.note(where, 190, 0.06, 0.2, 'sine', 0.6, k) }
+  plop(where: Vec3) { this.note(where, 300, 0.12, 0.25, 'sine', 2.4); this.note(where, 900, 0.05, 0.08, 'triangle', 1, 0.09) }
+  scratch(where: Vec3) { for (const k of [0, 0.05, 0.1]) this.hiss(where, 0.04, 7000, 2500, 0.2, k) }
+  sproing(where: Where, hard: number) { this.note(where, 90 + hard * 60, 0.5, 0.4, 'sine', 3.2); for (const [i, k] of [0, 0.07, 0.13, 0.18, 0.22].entries()) this.note(where, 240 + i * 60 + hard * 160, 0.1, 0.14, 'triangle', 1.5, k) }
   wave(n: number, boss: boolean) { for (const [i, f] of (boss ? [196, 185, 175, 131] : [262, 330, 392]).entries()) this.note(null, f, boss ? 0.34 : 0.17, 0.2, boss ? 'sawtooth' : 'triangle', 1, i * (boss ? 0.2 : 0.09)); if (n === 1) this.chomp(null) }
   heart() { for (const [i, f] of [523, 784].entries()) this.note(null, f, 0.2, 0.17, 'sine', 1.05, i * 0.1) }
   bitten() { this.chomp(null); this.note(null, 180, 0.4, 0.4, 'sawtooth', 0.4) }
