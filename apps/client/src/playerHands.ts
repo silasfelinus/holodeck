@@ -91,6 +91,8 @@ export class PlayerHands {
   private drawn: Partial<Record<HandSide, DrawnHand>> = {}
   private readonly fists = new Map<HandSide, XRInputSource>()
   private look: HandLook = 'mesh'
+  /** Nothing is drawn: somewhere the visitor has other hands for now, that go where theirs are. */
+  away = false
   private readonly ahead = new Vector3()
   private readonly scene: Scene
   private readonly canvas: HTMLCanvasElement
