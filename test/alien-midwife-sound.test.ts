@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { BUSES, Dice, Offstage, PaperDesk, Shelf, db, limit, loudness, peak, weighted } from '../packages/organic-orchestra/index.ts'
 import type { Orchestra } from '../packages/organic-orchestra/index.ts'
+import { ACTS, Audition } from '../packages/alien-midwife/audition.ts'
 import { CUES, FOLEY } from '../packages/alien-midwife/foley.ts'
 import { Game } from '../packages/alien-midwife/game.ts'
 import { MISHAPS } from '../packages/alien-midwife/mishaps.ts'
@@ -72,4 +73,10 @@ test('it is loud enough, never too loud, and never one sound over and over', () 
 test('a puzzle that is a tune can always be heard', () => {
   assert.deepEqual([...BUSES].slice(0, 1), ['clue']); const notes = one.desk.heard.filter(v => v.take.recipe === 'reso'), bad: string[] = []; assert.ok(notes.length >= 14)
   for (const v of notes) { const a = one.desk.mix(v.at + 0.03, v.at + 0.36, x => x.bus === 'clue').left, b = one.desk.mix(v.at + 0.03, v.at + 0.36, x => x.bus !== 'clue').left, over = 10 * Math.log10(energy(a) / energy(b)); if (over < 3) bad.push(`${v.at.toFixed(1)}: ${over.toFixed(1)}`) } assert.deepEqual(bad, [])
+})
+test('any scene, layer, event or take can be heard by itself', () => {
+  const desk = new PaperDesk(), a = new Audition(null, { shelf, desk }), go = (t: number) => { for (const end = desk.now + t; desk.now < end; desk.now += 1 / 60) a.update(1 / 60) }
+  for (const act of ACTS) { a.setting = { act, far: 0.6, awake: act === 'outbreak' ? 9 : 0, asleep: act === 'lullaby' ? 5 : 0, bustle: 0.5 }; const from = desk.heard.length; a.start(); go(7); a.stop(); assert.ok(desk.heard.length > from, act) }
+  a.setting = { ...a.setting, act: 'examination', awake: 0 }; a.sound.orchestra.solo = 'heart'; a.start(); go(4); const from = desk.heard.length; go(5); assert.deepEqual([...new Set(desk.heard.slice(from).filter(v => v.bus === 'score').map(v => v.why))], ['heart'])
+  a.cue('baby-smash', 1, 4); a.mishap('piano'); assert.ok(a.take('bonk', 3, { halves: 2, much: 0.5 })); assert.equal(a.origin('bonk', 3).id, 'bonk.4'); assert.equal(a.sound.orchestra.missed, 0)
 })

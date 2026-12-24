@@ -30,13 +30,15 @@ export class Seats {
 
 export type WebOptions = { voices?: number; /** Both ears properly, for a headset; otherwise left, right and dull. */ head?: boolean; to?: AudioNode; rate?: number; room?: Float32Array }
 export class WebDesk implements Desk {
-  private readonly ctx: AudioContext; private readonly buses = {} as Record<Bus, GainNode>; private readonly music: GainNode; private readonly sounds: GainNode; private readonly bus: GainNode; private readonly comp: DynamicsCompressorNode; private readonly stopper: DynamicsCompressorNode; private readonly echo: ConvolverNode; private readonly wet: GainNode
+  private readonly ctx: AudioContext; private readonly buses = {} as Record<Bus, GainNode>; private readonly music: GainNode; private readonly sounds: GainNode; private readonly bus: GainNode; private readonly comp: DynamicsCompressorNode; private readonly stopper: DynamicsCompressorNode; private readonly trim: GainNode; private readonly echo: ConvolverNode; private readonly wet: GainNode
   private readonly buffers = new Map<string, AudioBuffer>(); private readonly rate: number; private heads = 0; head: boolean; readonly seats: Seats
   constructor(ctx: AudioContext, options: WebOptions = {}) {
     this.ctx = ctx; this.rate = options.rate ?? 32000; this.head = !!options.head; this.seats = new Seats(options.voices ?? 32)
-    this.bus = ctx.createGain(); this.music = ctx.createGain(); this.sounds = ctx.createGain(); this.comp = ctx.createDynamicsCompressor(); this.stopper = ctx.createDynamicsCompressor()
+    this.bus = ctx.createGain(); this.music = ctx.createGain(); this.sounds = ctx.createGain(); this.comp = ctx.createDynamicsCompressor(); this.stopper = ctx.createDynamicsCompressor(); this.trim = ctx.createGain()
+    // A browser's compressor turns everything up again by itself, and more than anybody asked.
+    this.trim.gain.value = 0.6
     const set = (n: DynamicsCompressorNode, t: number, r: number, k: number, a: number, e: number) => { n.threshold.value = t; n.ratio.value = r; n.knee.value = k; n.attack.value = a; n.release.value = e }; set(this.comp, -20, 2.5, 12, 0.012, 0.18); set(this.stopper, -4, 20, 0, 0.001, 0.08)
-    this.music.connect(this.bus); this.sounds.connect(this.bus); this.bus.connect(this.comp).connect(this.stopper).connect(options.to ?? ctx.destination)
+    this.music.connect(this.bus); this.sounds.connect(this.bus); this.bus.connect(this.comp).connect(this.stopper).connect(this.trim).connect(options.to ?? ctx.destination)
     for (const b of BUSES) { this.buses[b] = ctx.createGain(); this.buses[b].connect(b === 'score' ? this.music : this.sounds) }
     this.echo = ctx.createConvolver(); this.wet = ctx.createGain(); this.wet.gain.value = 0.9; const ir = options.room ?? tiles(ctx.sampleRate), half = ir.length / 2, room = ctx.createBuffer(2, half, ctx.sampleRate); room.getChannelData(0).set(ir.subarray(0, half)); room.getChannelData(1).set(ir.subarray(half)); this.echo.normalize = false; this.echo.buffer = room; this.wet.connect(this.echo).connect(this.bus)
   }
@@ -59,7 +61,7 @@ export class WebDesk implements Desk {
   }
   level(bus: Bus, to: number, at: number, seconds: number) { const g = this.buses[bus].gain, t = Math.max(at, this.ctx.currentTime); g.setTargetAtTime(to, t, Math.max(0.004, seconds / 3)) }
   volume(music: number, sounds: number) { const t = this.ctx.currentTime; this.music.gain.setTargetAtTime(music, t, 0.05); this.sounds.gain.setTargetAtTime(sounds, t, 0.05); this.wet.gain.setTargetAtTime(0.9 * Math.max(music, sounds), t, 0.05) }
-  dispose() { this.stopper.disconnect(); this.buffers.clear() }
+  dispose() { this.trim.disconnect(); this.buffers.clear() }
 }
 /** The room: tiles, enamel, and something soft in the middle. Left ear, then right. */
 export function tiles(rate: number, seconds = 0.9): Float32Array {

@@ -17,6 +17,7 @@ import { FOLEY, kindOf } from './foley.ts'
 import type { Cue } from './foley.ts'
 import type { Game, Heard } from './game.ts'
 import type { Vec3 } from './math.ts'
+import type { State } from './shift.ts'
 import { MISHAPS } from './mishaps.ts'
 import { SCORE, wardOf } from './score.ts'
 import type { Ward } from './score.ts'
@@ -65,7 +66,8 @@ export class Sound {
     let n = 0; for (const h of game.heard) if (n++ < AT_ONCE || CLUES.has(h.what)) this.hear(h, game, w); game.heard.length = 0
     this.mischief(w, dt); this.join(w, step)
   }
-  private hear(h: Heard, g: Game, w: Ward) {
+  /** One thing that happened, answered. */
+  hear(h: Heard, g: { readonly state: State }, w: Ward) {
     const o = this.orchestra, now = this.desk.now, last = this.rows.get(h.what), row = last && now - last.at < 1.6 ? last.n + 1 : 0; this.rows.set(h.what, { n: row, at: now }); this.told.set(h.what, (this.told.get(h.what) ?? 0) + 1); this.bustle = Math.min(1.2, this.bustle + 0.09)
     const say = FOLEY[h.what]; if (!say) { this.unheard.set(h.what, (this.unheard.get(h.what) ?? 0) + 1); return }
     if (CLUES.has(h.what)) { if (h.what === 'note' || h.what === 'rib') { this.quiet = 0; this.answer.hear(h.note ?? 0, now) } this.clue = Math.max(this.clue, 1.4); o.bow(0.2, 1.1) }
@@ -82,7 +84,7 @@ export class Sound {
     if (r.how === 'nearly') o.play('dad-hm', { at: w.dennis, bus: 'voice', after: start + (r.notes[r.notes.length - 1]!.steps + 4) * o.sixteenth, why: 'answer' })
   }
   /** What nobody did, and everybody hears. */
-  private mischief(w: Ward, dt: number) {
+  mischief(w: Ward, dt: number) {
     const o = this.orchestra, d = o.dice, wall = (): Vec3 => { const a = d.between(1.7, 4.6); return [Math.sin(a) * 2.6, d.between(0.4, 2.4), Math.cos(a) * 2.6] }
     if (w.act === 'outbreak' && w.awake.length > 1) { this.riot -= dt; if (this.riot <= 0 && !this.offstage.busy && !o.hushed) { const many = w.awake.length / 12; this.offstage.tell('riot', wall(), { most: 0.15 + many * 0.85, much: 0.75 + 0.25 * many, when: 'beat' }); this.riot = d.between(0.7, 2.2) / Math.max(0.3, many) } }
     else if (w.act === 'orientation' || w.act === 'examination' || w.act === 'incubation' || w.act === 'plumbing' || w.act === 'lullaby') { this.corridor -= dt; if (this.corridor <= 0 && !w.tune && !this.offstage.busy) { this.offstage.tell('corridor', wall(), { much: w.act === 'lullaby' ? 0.5 : 0.8, when: 'beat' }); this.corridor = d.between(22, 46) } }

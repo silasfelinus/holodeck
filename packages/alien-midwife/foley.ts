@@ -5,7 +5,8 @@
 import type { Offstage } from '../organic-orchestra/gags.ts'
 import type { Orchestra, Play } from '../organic-orchestra/orchestra.ts'
 import { rung } from '../organic-orchestra/theory.ts'
-import type { Game, Heard } from './game.ts'
+import type { Heard } from './game.ts'
+import type { State } from './shift.ts'
 import type { Vec3 } from './math.ts'
 import { INTERCOM, REMIXER } from './places.ts'
 import { LULLABY } from './score.ts'
@@ -14,7 +15,7 @@ import { BABY_KINDS } from './voices.ts'
 
 const MUM: Vec3 = [0, 1.85, 1.1], BELLY: Vec3 = [0, 1.05, 1.2]
 export type Cue = {
-  /** The event, and how many like it there have been in a row just now, from 0. */ h: Heard; row: number; /** And how many altogether. */ nth: number; o: Orchestra<Ward>; off: Offstage; g: Game; w: Ward
+  /** The event, and how many like it there have been in a row just now, from 0. */ h: Heard; row: number; /** And how many altogether. */ nth: number; o: Orchestra<Ward>; off: Offstage; g: { readonly state: State }; w: Ward
   /** From where it happened. */ p: (id: string, how?: Play) => void; /** The music's opinion. */ t: (id: string, how?: Play) => void
   mum: (id: string, how?: Play) => void; dad: (id: string, how?: Play) => void; /** Whichever baby it is, in its own voice. */ kid: (word: string, how?: Play) => void
   /** Up the chord that is on now, from middle C. */ up: (i: number, low?: number) => number
@@ -108,7 +109,7 @@ export const FOLEY: Record<string, Say> = {
   'baby-lands': q => q.p('blup', { note: q.up(q.o.dice.below(4)), much: 0.3 + 0.3 * q.h.much }), 'baby-bonk': q => q.p('hollow', { note: q.up(q.o.dice.below(4)), much: 0.3 + 0.5 * q.h.much }), 'baby-dies': q => { q.kid('ouch'); q.t('wah', { note: -8, after: 0.35, much: 0.4 }); q.p('poff', { after: 0.55, much: 0.5 }) },
   'baby-smash': q => { q.p(some(q, ['clatter', 'plate', 'glass', 'pans', 'toolbox', 'spill', 'plate']), { much: 0.35 + 0.5 * q.h.much }); if (q.h.much > 0.75) q.kid('laugh', { after: 0.3, much: 0.7 }) },
   // Out of sight, and very much not out of mind.
-  'baby-hides': q => { q.p('scamper', { inside: 0.3 }); const six = q.o.sixteenth, said = q.off.tell('hide', q.h.at, { most: 0.3 + 0.7 * Math.min(1, q.w.awake.length / 6), over: true, much: 1.1 }); if (said) q.kid('chirp', { after: 34 * six, inside: 0.35 }) },
+  'baby-hides': q => { q.p('scamper', { inside: 0.3 }); const six = q.o.sixteenth, last = q.off.told[q.off.told.length - 1], said = last && q.o.moment() - last.at < 1.8 ? null : q.off.tell('hide', q.h.at, { most: 0.3 + 0.7 * Math.min(1, q.w.awake.length / 6), over: true, much: 1.1 }); if (said) q.kid('chirp', { after: 34 * six, inside: 0.35 }) },
   'baby-falls': q => { const fall = Math.max(0.3, Math.sqrt(2 * q.h.much * 2.5 / 6.5)); q.t('whistle-down', { stop: fall + 0.12, out: 0.04, much: 0.9 }) },
   'baby-thud': q => { q.p('thud', { much: 0.8 + 0.5 * q.h.much, bus: 'toon' }); q.p('last-tinkle', { after: 0.9, off: true, bus: 'toon' }) },
   'baby-slips': q => { q.p('creak', { note: 0, much: 0.8 }); q.t('whistle-up', { much: 0.4, stop: 0.3 }); q.p('let-go', { after: 0.3 }); q.kid('laugh', { after: 0.4 }) }, 'baby-sucked': q => { q.p('tube-pop', { note: q.up(q.w.jar % 5), bus: 'toon' }); q.p('suck', { note: 0, after: 0.15, much: 0.6 }); q.t('whistle-up', { after: 0.25, much: 0.35, stop: 0.6 }) },
