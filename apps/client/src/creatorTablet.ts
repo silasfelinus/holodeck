@@ -1,3 +1,4 @@
+import { FRONT, tabletBackdrop, tabletSurface } from './tabletFront.ts'
 import { GUESTBOOK_MENU } from './guestbookTablet'
 import type { GuestbookTablet } from './guestbookTablet'
 import { FRIENDS_BACK, FRIENDS_MENU, drawFriends } from './friends'
@@ -416,8 +417,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     drawnGallery = gallery?.inside() === true
     const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false, size = 31) => {
       const margin = size < 31 ? 8 : 20
-      context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
-      context.fillRect(x, y, width, height)
+      tabletSurface(context as unknown as CanvasRenderingContext2D, x, y, width, height,
+        disabled ? FRONT.quiet : active ? '#4a392c' : FRONT.panel,
+        active ? FRONT.accent : FRONT.border)
       if (!disabled) spot(x, y, width, height)
       context.fillStyle = '#ffffff'
       context.font = `bold ${size}px sans-serif`
@@ -444,8 +446,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     }
     if (state.page === 'desktop-keys') { drawDesktopKeys(); return }
-    context.fillStyle = '#102438'
-    context.fillRect(0, 0, 768, 512)
+    tabletBackdrop(context as unknown as CanvasRenderingContext2D)
     if (state.page === 'guestbook') {
       button('← Menu', 32, 18, 188, 54)
       context.fillStyle = '#65e6cf'; context.font = 'bold 35px sans-serif'
@@ -480,22 +481,26 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       shown()
       return
     }
-    context.fillStyle = '#65e6cf'
-    context.font = 'bold 40px sans-serif'
-    context.fillText('HOLODECK', 32, 58, 245)
+    context.fillStyle = FRONT.accent
+    context.font = '600 13px system-ui'
+    context.fillText('KIND ROBOTS  /  FIELD GUIDE', 32, 25)
+    context.fillStyle = FRONT.ink
+    context.font = 'bold 33px system-ui'
+    context.fillText(tabs.find(([tab]) => tab === tabOf(state.page))?.[1] ?? 'Holodeck', 32, 59, 245)
     lastReturn = canReturn()
     if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
     const wide = tabWidth(tabs.length)
+    const surface = context as unknown as CanvasRenderingContext2D
+    tabletSurface(surface, 28, 85, 708, 64, FRONT.quiet, FRONT.border, 18)
     const tabButton = (label: string, x: number, active: boolean) => {
-      context.fillStyle = label.startsWith('●') ? '#a63a3a' : active ? '#23796f' : '#28566a'
-      context.fillRect(x, 85, wide, 64)
+      if (active) tabletSurface(surface, x + 2, 91, wide - 4, 52, '#4a392c', FRONT.accent, 12)
       spot(x, 85, wide, 64)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 24px sans-serif'
+      context.fillStyle = active ? FRONT.accent : FRONT.ink
+      context.font = '600 15px system-ui'
       const width = Math.min(wide - 10, context.measureText(label).width)
-      context.fillText(label, x + (wide - width) / 2, 127, wide - 10)
+      context.fillText(label, x + (wide - width) / 2, 122, wide - 10)
     }
     tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === tabOf(state.page)))
     if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)

@@ -1,3 +1,4 @@
+import { FRONT, tabletSurface } from './tabletFront.ts'
 // How the tablet's Messages tab looks and where its presses are (messages.ts has what
 // they do). One list of buttons for each view is both drawn and pressed, so a button is
 // never where it does not look to be. The same face is in the hand and on the page.
@@ -88,7 +89,7 @@ export function messagesAt(m: Messages, x: number, y: number): MessagesPress | '
 /** The same for the hand that holds the tablet, which goes from one to the next with its stick (tabletInput.ts). */
 export const messagesSpots = (m: Messages) => messagesButtons(m).filter(b => !b.off).map(({ x, y, width, height, press }) => ({ x, y, width, height, key: typeof press === 'string' ? press : 'person' in press ? 'person-' + press.person.kind + press.person.id : JSON.stringify(press) }))
 
-const SHADE: Record<Tone, string> = { plain: '#28566a', on: '#23796f', go: '#2c7a4b', record: '#a63a3a', quiet: '#1d2c38' }
+const SHADE: Record<Tone, string> = { plain: FRONT.panel, on: '#4a392c', go: FRONT.accent, record: '#352631', quiet: FRONT.quiet }
 const GLOW = ['#7a4fa3', '#a3694f', '#4f7fa3', '#5b8f4f', '#a34f78', '#4f9a94']
 
 /** The words broken into rows that fit; a word longer than a row is cut. */
@@ -106,13 +107,13 @@ export function wrap(measure: (text: string) => number, text: string, width: num
   }
   return rows
 }
-export function moment(at: number, now: number): string {
+export function moment(at: number, now: number, compact = false): string {
   if (!at) return ''
   const then = new Date(at), minutes = (now - at) / 60_000, time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   if (minutes < 1) return 'now'
   if (minutes < 60) return Math.floor(minutes) + ' min'
   if (then.toDateString() === new Date(now).toDateString()) return time
-  return then.toLocaleDateString([], { month: 'short', day: 'numeric' }) + (minutes < 7 * 1440 ? ' ' + time : '')
+  return then.toLocaleDateString([], { month: 'short', day: 'numeric' }) + (!compact && minutes < 7 * 1440 ? ' ' + time : '')
 }
 
 const wrapped = new WeakMap<MessageLine, string[]>()
@@ -131,9 +132,12 @@ export class MessagesTablet {
     c.restore()
   }
   private button(c: CanvasRenderingContext2D, b: Button, busy: boolean) {
-    c.fillStyle = b.off ? '#223038' : SHADE[b.tone ?? 'plain']; c.fillRect(b.x, b.y, b.width, b.height)
-    c.fillStyle = b.off || busy ? '#8ba0ab' : '#ffffff'; c.font = `bold ${b.size ?? 22}px sans-serif`; c.textAlign = 'center'
-    c.fillText(b.label, b.x + b.width / 2, b.y + b.height / 2 + (b.size ?? 22) * 0.36, b.width - 12)
+    const tone = b.tone ?? 'plain', size = b.size ?? 19
+    tabletSurface(c, b.x, b.y, b.width, b.height, b.off ? FRONT.quiet : SHADE[tone],
+      tone === 'on' ? FRONT.accent : FRONT.border)
+    c.fillStyle = b.off || busy ? FRONT.muted : tone === 'go' ? '#201923' : tone === 'record' ? FRONT.rose : tone === 'on' ? FRONT.accent : FRONT.ink
+    c.font = `600 ${size}px system-ui`; c.textAlign = 'center'
+    c.fillText(b.label, b.x + b.width / 2, b.y + b.height / 2 + size * 0.36, b.width - 12)
   }
   private text(c: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, font: string, color: string, align: CanvasTextAlign = 'left') {
     c.font = font; c.fillStyle = color; c.textAlign = align
@@ -157,14 +161,14 @@ export class MessagesTablet {
   private tiles(c: CanvasRenderingContext2D, rows: { partner: MessagePartner; name: string; below: string; time?: string; unread?: number; note?: boolean }[], picture: FacePicture) {
     rows.forEach((row, i) => {
       const { x, y, width, height } = tile(i)
-      c.fillStyle = row.unread ? '#25485c' : '#1d2c38'; c.fillRect(x, y, width, height)
+      tabletSurface(c, x, y, width, height, row.unread ? '#342d40' : FRONT.quiet, row.unread ? '#756078' : FRONT.border)
       this.face(c, row.partner, x + 6, y + 6, 45, picture)
       const left = x + 60, time = row.time ?? ''
-      c.font = '14px sans-serif'
-      const side = time ? c.measureText(time).width + 10 : 0
+      c.font = '12px system-ui'
+      const side = time ? Math.min(54, c.measureText(time).width) + 10 : 0
       if (row.note) this.mic(c, left + 6, y + 15)
       this.text(c, row.name, left + (row.note ? 18 : 0), y + 23, width - 70 - side - (row.note ? 18 : 0), 'bold 19px sans-serif', '#ffffff')
-      if (time) this.text(c, time, x + width - 8, y + 21, 120, '14px sans-serif', '#a6c5d8', 'right')
+      if (time) this.text(c, time, x + width - 8, y + 21, 54, '12px system-ui', FRONT.muted, 'right')
       this.text(c, row.below, left, y + 46, width - 72 - (row.unread ? 30 : 0), '16px sans-serif', row.unread ? '#e6f4ff' : '#a6c5d8')
       if (row.unread) this.unread(c, row.unread, x + width - 18, y + 41)
     })
@@ -181,7 +185,7 @@ export class MessagesTablet {
     c.beginPath(); c.arc(x, y, 6, 0.1, Math.PI - 0.1); c.moveTo(x, y + 6); c.lineTo(x, y + 9); c.stroke()
   }
   private list(c: CanvasRenderingContext2D, m: Messages, picture: FacePicture, now: number) {
-    this.tiles(c, m.onPage.map((row: MessageThread) => ({ partner: row.partner, name: row.title || row.partner.name, note: row.note, time: moment(row.at, now), unread: row.unread,
+    this.tiles(c, m.onPage.map((row: MessageThread) => ({ partner: row.partner, name: row.title || row.partner.name, note: row.note, time: moment(row.at, now, true), unread: row.unread,
       below: row.activity === 'typing' || row.activity === 'seen' ? 'Writing back…' : row.last ? (row.last.mine ? 'You: ' : row.title ? row.partner.name + ': ' : '') + row.last.text : row.title ? row.partner.name : 'No messages yet' })), picture)
     if (m.threads && !m.listed.length) {
       this.text(c, m.notesOnly ? 'No voice notes yet.' : 'No conversations yet.', 384, 300, 600, 'bold 24px sans-serif', '#ffffff', 'center')
