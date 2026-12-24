@@ -167,7 +167,7 @@ test('the list of mutations holds together', () => {
     assert.ok(m.line.length < 78, m.id + ' fits its card')
     assert.notDeepEqual(buildOf([...m.after?.slice(0, 1) ?? [], m.id]), buildOf(m.after?.slice(0, 1) ?? []), m.id + ' does something')
   }
-  for (const combo of COMBOS) assert.deepEqual(buildOf([...combo.needs]).combos.includes(combo.id), true)
+  for (const combo of COMBOS) assert.deepEqual(buildOf(combo.needs.map(need => typeof need === 'string' ? need : need[0]!)).combos.includes(combo.id), true, combo.id)
   // The order they were taken in changes nothing.
   const some = ['cinder-gland', 'rubber-riot', 'spare-arm', 'gigantigoo', 'cinder-gland', 'big-glob']
   assert.deepEqual(buildOf(some), buildOf([...some].reverse()))

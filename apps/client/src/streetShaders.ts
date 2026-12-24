@@ -17,7 +17,7 @@ vec3 unpack(vec3 l) { return l * l * 6.0; }
 float roll(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }`
 
 export const WALL_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
+precision highp float;
 attribute vec3 position; attribute vec4 color; attribute vec4 lights; attribute vec4 face; attribute vec2 rim;
 uniform mat4 viewProjection;
 #include<instancesDeclaration>
@@ -26,7 +26,7 @@ void main() {
 #include<instancesVertex>
   vAt = (finalWorld * vec4(position, 1.0)).xyz; vPaint = color.rgb; vLight = lights.rgb; vOn = face.xy; vRim = rim; vLook = face.z; vSeed = face.w; vUp = position.y;
   gl_Position = viewProjection * finalWorld * vec4(position, 1.0);
-  vDeep = gl_Position.w * grown;
+  vDeep = gl_Position.w;
 }`
 export const WALL_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
@@ -120,14 +120,14 @@ void main() {
 }`
 
 export const GROUND_VERTEX = /* glsl */ `
-precision highp float; uniform float grown;
+precision highp float;
 attribute vec3 position; attribute vec4 lights;
 uniform mat4 world; uniform mat4 viewProjection; uniform float span;
 varying vec3 vLight; varying vec2 vUV; varying vec2 vAt; varying float vDeep;
 void main() {
   vLight = lights.rgb; vAt = position.xz; vUV = position.xz / span + 0.5;
   gl_Position = viewProjection * world * vec4(position, 1.0);
-  vDeep = gl_Position.w * grown;
+  vDeep = gl_Position.w;
 }`
 export const GROUND_FRAGMENT = /* glsl */ `
 precision highp float; precision highp sampler2DArray;
