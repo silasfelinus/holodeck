@@ -100,17 +100,17 @@ test('the keyboard part stays in the song\'s key and on the keyboard; the left h
   }
 })
 
-test('the kick counts neither way where only the hands are seen, and what is asked for now is known', () => {
+test('the kick is shown and counts neither way, and what is asked for now is known', () => {
   const drums = defaultSong().instruments.find(i => i.kind === 'drums') as DrumsPart
-  const chart = drumChart(drums, four, 'medium'), free = (note: { target: unknown }) => note.target === 'kick'
+  const chart = drumChart(drums, four, 'medium')
   let run = startRigRun(chart, 10, four)
   for (const note of chart.notes) {
     const at = rigNoteTime(run, note)
     assert.ok(waiting(run, at).includes(note.target))
-    run = rigTick(run, at, free)
+    run = rigTick(run, at)
     if (note.target !== 'kick') run = rigHit(run, note.target, at)
   }
-  run = rigTick(run, 1000, free)
+  run = rigTick(run, 1000)
   assert.ok(rigFinished(run) && run.judged.includes('free'))
   assert.equal(run.counts.miss, 0)
   assert.deepEqual(rigResult(run), { accuracy: 1, stars: 3 })
@@ -123,9 +123,9 @@ test('hits score by the shared rules: extra taps on a drum are free, a wrong key
   for (const note of chart.notes) run = rigHit(rigTick(run, rigNoteTime(run, note)), note.target, rigNoteTime(run, note) + 0.01)
   assert.ok(rigFinished(run))
   assert.deepEqual(rigResult(run), { accuracy: 1, stars: 3 })
-  assert.equal(run.bestCombo, chart.notes.length)
+  assert.equal(run.bestCombo, chart.notes.filter(n => !n.cue).length)
   let tapped = startRigRun(chart, 10, four)
-  tapped = rigHit(tapped, chart.notes[0]!.target, 10)
+  tapped = rigHit(tapped, chart.notes.find(n => n.step === 0 && !n.cue)!.target, 10)
   assert.equal(rigHit(tapped, 'tom-2', 10.02).combo, 1)
   const keys = startRigRun(keysChart(defaultSong(), 'easy'), 10, four)
   const first = rigHit(keys, keys.chart.notes[0]!.target, 10)
@@ -162,6 +162,7 @@ test('training goes round with the band, with nothing lost at the join', () => {
       const at = 10 + round * seconds + (rigNoteTime(startRigRun(chart, 0, four), note))
       const next = nextRound(run, at); if (next !== run) rounds++
       run = rigHit(rigTick(next, at), note.target, at)
+      if (note.cue) continue
       assert.equal(run.last!.judgement, 'perfect'); hits++
     }
     assert.ok(rounds >= 1)
