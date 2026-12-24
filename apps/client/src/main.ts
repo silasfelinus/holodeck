@@ -1383,6 +1383,9 @@ export async function start(onFirstFrame: () => void) {
   const townGame = games.add({ name: 'town-screen', game: 'arcade', width: 3.4 })
   townGame.root.parent = city.root; townGame.root.setEnabled(false)
   city.town.surface = townGame
+  const arcadeCabinet = games.add({ name: 'dune-arcade-cabinet', game: 'arcade-dune-digger-dash', width: .41 })
+  arcadeCabinet.root.parent = city.root; arcadeCabinet.root.setEnabled(false)
+  city.town.cabinetSurface = arcadeCabinet
   // And one for Zuzu's games, at whichever of their places is nearest.
   const wasteGame = games.add({ name: 'wasteland-screen', game: 'zuzu-showdown', width: 3 })
   wasteGame.root.parent = wasteland.root; wasteGame.root.setEnabled(false)
