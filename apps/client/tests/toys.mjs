@@ -48,6 +48,9 @@ export async function playWithToys(page, shot = async () => {}) {
   await press(page, spot('away'))
   await has(page, 'nothing out', "toys => toys.right === 'none' && toys.loose === 0")
   await press(page, tab('powers')); await tablet(page, false)
+  // Holding fire and dragging looks round as well: back to the view they came with.
+  await page.locator('#reset').click()
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))))
   console.log('PASS the Assets tab puts a superball launcher in the hand: it fires, hits a horde that was asked for, is put down and taken up again')
 }
 

@@ -12,7 +12,7 @@ button at the foot, for whoever may place them.
 | | headset | page |
 | --- | --- | --- |
 | Call up | Assets tab, a picture | the same |
-| Fire | trigger, held for more | click, held for more |
+| Fire | trigger, held for more | click, held for more; dragging looks round meanwhile |
 | Special | A or X of that hand, once the bar over it is full | T |
 | Drop or throw | close the hand and open it | G |
 | Take up | close a hand at it, or point at it from up to four metres | G |
