@@ -252,7 +252,8 @@ for everybody, for headsets or for screens. Watching from above is only for whoe
   once, `wizBodies.ts` grows a body from its list of mutations and `wizGuns.ts` what
   they put on it and on the gun, `wizShots.ts` draws a shot from its parts with
   `wizFx.ts`, `wizHud.ts` every word, `wizAudio.ts` every sound,
-  `wizShaders.ts` the ink. There is no image, model or sound file.
+  `wizShaders.ts` the ink, `wizMap.ts` the map. `wizStage.ts` is the page round it, `wizTouch.ts`
+  thumbs, `wizPad.ts` a controller. There is no image, model or sound file.
 - **A new mutation** is one entry in `MUTATIONS`: `adds` says how much of which
   parts and body numbers each rank gives (`first`, what the first rank gives once),
   `looks` what it puts on the gun and the body. No code names it, and the
@@ -305,9 +306,8 @@ fewer in a headset: over that, the big ones end sooner.
 Silas has played a match against bots in his headset, before the bigger powers, and
 it ran great. How the new sizes feel from inside one, and the frame rate with the
 wildest powers up, want another (t-015). So do being moved by Elsewhere, goo over
-the view, climbing jelly, and how big a gun in the hand is too big.
-wildest powers up, want another (t-015). So do the wrist display, smooth turning and the
-closing edges. Touch, tilt, the whole display and a controller have been tried by tests
+the view, climbing jelly, and how big a gun in the hand is too big,
+the wrist display, smooth turning and the closing edges. Touch, tilt, the whole display and a controller have been tried by tests
 and not yet by a person with a phone, a tablet or a controller in their hands.
 
 Among people only programs and test browsers have played. How a match feels over
