@@ -59,7 +59,7 @@ class Page {
   }
   get me() { return this.mirror?.match.fighter(this.mirror.me) }
   connect() {
-    const line: WizLine = { roomId: ROOM, actorId: this.name.charCodeAt(0), key: this.name, name: this.name, ...this.more, send: text => { this.bytes += text.length; this.post(this.in, text) }, buffered: () => this.backlog, close: () => { if (this.line === line) this.line = null } }
+    const line: WizLine = { roomId: ROOM, actorId: this.name.charCodeAt(0), key: this.name, name: this.name, may: () => true, ...this.more, send: text => { this.bytes += text.length; this.post(this.in, text) }, buffered: () => this.backlog, close: () => { if (this.line === line) this.line = null } }
     this.line = line
     this.world.hall.enter(line)
   }
