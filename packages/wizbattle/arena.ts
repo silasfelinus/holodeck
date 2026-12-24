@@ -37,6 +37,28 @@ export const ARENAS: readonly ArenaPlan[] = [{
   rows: [...undergloop, middle, ...[...undergloop].reverse().map(turned)],
 }]
 
+/** The Laboratory's own room (lab.ts). Nobody fights a match in it, so one half need not be like the other: a long line of sight, a cell for whatever bounces, ledges, goo and a pair of drains. `S` is where its visitor stands, and `d` where a dummy does. */
+export const LABORATORY: ArenaPlan = {
+  id: 'laboratory', name: 'The Mutation Laboratory', line: 'Try anything. None of it counts, and all of it washes off.',
+  rows: [
+    '###################',
+    '#......#...#......#',
+    '#..d...#...#...d..#',
+    '#......#...#......#',
+    '#..11..#.d.#..22..#',
+    '#..11.........221.#',
+    '#.................#',
+    '-~~..d.......d..~~-',
+    '-~~......o......~~-',
+    '#.................#',
+    '#....#.......#....#',
+    '#.h..#.......#..h.#',
+    '#.................#',
+    '#........S........#',
+    '###################',
+  ],
+}
+
 export type Trace = { at: Vec3; distance: number; hit: boolean; normal: Vec3 }
 
 export class Arena {
@@ -194,7 +216,7 @@ export class Arena {
 }
 const made = new Map<string, Arena>()
 export function arenaOf(id: string): Arena {
-  const plan = ARENAS.find(a => a.id === id)
+  const plan = [...ARENAS, LABORATORY].find(a => a.id === id)
   if (!plan) throw Error('No such arena: ' + id)
   let arena = made.get(id)
   if (!arena) made.set(id, arena = new Arena(plan))

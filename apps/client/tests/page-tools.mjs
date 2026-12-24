@@ -7,6 +7,8 @@ import { powerLayout } from '../src/powersTablet.ts'
 import { GALLERY_EXIT } from '../src/galleryTabletView.ts'
 import { libraryBar } from '../src/libraryTabletLayout.ts'
 import { placeGroups } from '../src/placesList.ts'
+import { EffectProfiles } from '../src/effectProfiles.ts'
+import { EffectsTablet } from '../src/effectsTablet.ts'
 import { placesLayout, placesPages } from '../src/placesTablet.ts'
 import { TAB_X, tabWidth } from '../src/toolkitState.ts'
 
@@ -53,6 +55,22 @@ const placeSpot = id => placesLayout(placesPages(placeGroups())[0].places).find(
 const stands = async (page, zone) => {
   try { await page.waitForFunction(zone => document.querySelector('#world').dataset.zone === zone, zone, { timeout: 30000 }) }
   catch (cause) { throw new Error('the tablet leads to ' + zone + ': ' + await page.evaluate(() => { const { zone, xrTabletPage, wentTo } = document.querySelector('#world').dataset; return JSON.stringify({ zone, xrTabletPage, wentTo }) }), { cause }) }
+}
+/** Looks, Sky, Music effects: a preset by the tablet, a slider on the page, and back with Undo and Reset (resonance-worlds t-004). */
+export async function musicEffects(page) {
+  const pages = new EffectsTablet(new EffectProfiles(undefined), { snapshot: () => ({ enabled: true, offsetMs: 0 }), activate() {} })
+  const spot = id => pages.view('effects').buttons.find(b => b.id === id)
+  const now = () => page.locator('#world').evaluate(({ dataset: d }) => [d.xrTabletPage, d.effectWorld, d.effectPreset, d.effectStrength].join(' '))
+  await press(page, await openTab(page, 'looks')); await press(page, { x: 392, y: 452, width: 344, height: 38 }); await press(page, { x: 392, y: 318, width: 344, height: 60 })
+  assert.equal(await now(), 'effects rooms none 0.6', 'as strong as the hub is set to')
+  await press(page, spot('preset|rave'))
+  assert.equal(await now(), 'effects rooms rave 1')
+  await page.locator('#effects-panel input[aria-label="Visual intensity"]').evaluate(slider => { slider.value = '40'; slider.dispatchEvent(new Event('input')) })
+  assert.equal(await now(), 'effects rooms none 0.4', 'the page and the tablet are the same settings')
+  await press(page, spot('undo')); assert.equal(await now(), 'effects rooms rave 1')
+  await press(page, spot('reset')); assert.equal(await now(), 'effects rooms none 0.6')
+  await press(page, spot('go|effects-saved')); assert.match(await now(), /^effects-saved /)
+  await press(page, await openTab(page, 'powers'))
 }
 /** To main places and back by the tablet's Places tab. */
 export async function goByTablet(page) {

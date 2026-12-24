@@ -53,6 +53,9 @@ import { BandRigStore, parseSavedRig } from '../../packages/band/rig-store.ts'
 import { GearRelay } from '../../packages/band/gear-relay.ts'
 import type { RelayMember } from '../../packages/band/gear-relay.ts'
 import type { SavedRigFile } from '../../packages/band/rig-store.ts'
+import { EffectProfileStore, ProfileConflict } from '../../packages/resonance/profile-store.ts'
+import { parseProfileUpdate } from '../../packages/resonance/profiles.ts'
+import type { ProfileUpdate } from '../../packages/resonance/profiles.ts'
 import { PlaybackSessions } from './playback.ts'
 import type { SharedPlaybackScope } from './playback.ts'
 import type { AudioConverter } from './audio-fallback.ts'
@@ -228,6 +231,7 @@ export function createRoomService(options: Options) {
   const guestbooks = new Guestbooks(options.root), toyBoards = new ToyBoards(options.root)
   const bandSongs = new BandSongStore(options.root)
   const bandRigs = new BandRigStore(options.root)
+  const effectProfiles = new EffectProfileStore(options.root)
   // Real drums and keys playing the Band Stage: notes pass between one account's own pages and are not kept.
   const gearRelay = new GearRelay()
   const gearSockets = new Map<WebSocket, { bearer: string; actorId: number; alive: boolean }>()
@@ -936,6 +940,34 @@ export function createRoomService(options: Options) {
         if (!res.destroyed && !res.headersSent) {
           if (error instanceof SongConflict) respond(res, 409, { error: 'conflict' })
           else if (error instanceof SongShelfFull) respond(res, 409, { error: 'full' })
+          else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
+          else respond(res, httpStatus(error), { error: publicCode(error) })
+        } else if (!res.destroyed) res.destroy()
+      } finally { playbackControls-- }
+      return
+    }
+    if (url === '/account/effect-profiles' && !closing) {
+      // The account's music-effect settings: { action: 'load' } or { action: 'save', baseRevision, current, saved }.
+      if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
+      if (playbackControls >= 4) { respond(res, 503, { error: 'busy' }); return }
+      playbackControls++
+      try {
+        const actor = await authenticate(bearerOf(req))
+        if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') fail('invalid', 'Expected JSON')
+        const body = await readBody(req)
+        if (body?.action === 'load') {
+          exact(body, ['action'])
+          respond(res, 200, { actorId: actor.id, ...await effectProfiles.load(actor.id) })
+        } else {
+          exact(body, ['action', 'baseRevision', 'current', 'saved'])
+          if (body.action !== 'save') fail('invalid', 'Invalid action')
+          let update: ProfileUpdate
+          try { update = parseProfileUpdate(body) } catch { fail('invalid', 'Invalid effect profiles') }
+          respond(res, 200, { actorId: actor.id, ...await effectProfiles.save(actor.id, update!) })
+        }
+      } catch (error) {
+        if (!res.destroyed && !res.headersSent) {
+          if (error instanceof ProfileConflict) respond(res, 409, { error: 'conflict' })
           else if (error instanceof MediaAccessError) respond(res, 403, { error: 'forbidden' })
           else respond(res, httpStatus(error), { error: publicCode(error) })
         } else if (!res.destroyed) res.destroy()
