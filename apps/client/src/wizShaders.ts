@@ -3,7 +3,7 @@
 // every edge. The maze brings its light with it, worked out once; what goes off
 // lights it for a moment through a few numbers that every material shares.
 // No light, shadow or texture lookup is live except the painted posters.
-import { Constants, Material, ShaderMaterial } from '@babylonjs/core'
+import { Constants, Material, ShaderMaterial, Vector3 } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 
 /** Flashes that light their surroundings at one time. */
@@ -20,6 +20,23 @@ vec3 flashed(vec3 at, vec3 n) {
   return sum;
 }`
 
+/**
+ * In third person the walls between the eyes and the body are left out. `from` is the eyes, `to` the middle of what has to
+ * stay in sight (w: how far round it), `cutUp` the height under which nothing is left out, for a floor hides nobody. Only what
+ * faces the eyes goes: walls along the line of sight stay, and so does the maze behind. Not in the headset's shader, where
+ * leaving anything out costs the whole picture its speed.
+ */
+const CUT_GLSL = /* glsl */ `
+uniform vec3 cutFrom; uniform vec4 cutTo; uniform float cutUp;
+void giveWay(vec3 at) {
+  if (at.y < cutUp) return;
+  vec3 line = cutTo.xyz - cutFrom, off = at - cutFrom; float whole = length(line); line /= whole;
+  float along = dot(off, line), round = length(off - line * along) / (cutTo.w * (0.45 + 0.55 * clamp(along / whole, 0.0, 1.0))), faces = abs(dot(normalize(cross(dFdx(at), dFdy(at))), line));
+  float gone = (1.0 - smoothstep(0.82, 1.0, round)) * smoothstep(0.12, 0.34, faces) * (1.0 - smoothstep(whole - 0.35, whole - 0.05, along));
+  gone = max(gone, 1.0 - smoothstep(0.9, 1.7, length(off)));
+  vec2 p = mod(gl_FragCoord.xy, 4.0); float grid = mod(floor(p.x) * 5.0 + floor(p.y) * 7.0 + floor(p.x) * floor(p.y) * 2.0, 16.0) / 16.0;
+  if (gone > grid * 0.96 + 0.02) discard;
+}`
 export const SOLID_VERTEX = /* glsl */ `
 precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec4 lights; attribute vec4 face; attribute vec2 rim;
@@ -29,8 +46,11 @@ ${FLASH_GLSL}
 void main() {
   vAt = position; vPaint = color; vOn = face.xy; vRim = rim; vLook = face.z; vSeed = face.w;
   vLight = lights.rgb + flashed(position, normal);
-  gl_Position = viewProjection * world * vec4(position, 1.0);
-  vDeep = gl_Position.w;
+  vec3 at = position;
+  //LOW
+  gl_Position = viewProjection * world * vec4(at, 1.0);
+  // In the arena's own metres, also where it is a model on a table.
+  vDeep = gl_Position.w / length(world[0].xyz);
 }`
 /** Looks: 0 brick, 1 floor, 2 crate, 3 goo, 4 neon, 5 vault, 6 plain, 7 warning stripes, 8 drain. */
 export const SOLID_FRAGMENT = /* glsl */ `
@@ -39,7 +59,9 @@ precision highp float;
 varying vec4 vPaint; varying vec3 vLight; varying vec2 vOn; varying vec2 vRim; varying float vLook; varying float vSeed; varying float vDeep; varying vec3 vAt;
 uniform float now; uniform float hype; uniform float fine;
 ${INK_GLSL}
+//CUT
 void main() {
+  //GIVE WAY
   float look = floor(vLook + 0.5), seed = floor(vSeed + 0.5);
   vec2 px = fwidth(vOn) + 1e-5; float wide = max(px.x, px.y), near = smoothstep(34.0, 8.0, vDeep);
   // fine is nought on a headset that cannot keep up: the pen strokes and the grain go first.
@@ -91,6 +113,7 @@ void main() {
   if (vRim.x > 0.0) { vec2 pen = max(vec2(0.045), px * 0.9), in_ = min(vOn, vRim - vOn), e = 1.0 - smoothstep(pen, pen + px, in_); ink = max(ink, max(e.x, e.y)); }
   c = mix(c, INK, ink * (look > 3.5 && look < 4.5 ? 0.3 : 0.94));
   float fog = 1.0 - exp(-max(vDeep - 9.0, 0.0) * 0.022);
+  //RIM
   gl_FragColor = vec4(mix(c, mix(vec3(0.10, 0.13, 0.13), vec3(0.17, 0.08, 0.24), smoothstep(0.0, 8.0, vAt.y)), fog * 0.72 * (1.0 - glow * 0.55)), 1.0);
 }`
 
@@ -98,7 +121,7 @@ void main() {
 export const BODY_VERTEX = /* glsl */ `
 precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec4 limb;
-uniform mat4 world; uniform mat4 viewProjection; uniform float now; uniform vec4 gait; uniform vec4 squash; uniform float outline; uniform vec3 home;
+uniform mat4 world; uniform mat4 viewProjection; uniform float now; uniform vec4 gait; uniform vec4 squash; uniform float outline; uniform float shrink; uniform vec3 home;
 varying vec4 vPaint; varying vec3 vNormal; varying vec3 vAt; varying float vDeep; varying vec3 vOwn; varying vec3 vLight;
 ${FLASH_GLSL}
 vec3 bend(vec3 p, vec3 j, float a) { vec3 q = p - j; float c = cos(a), s = sin(a); return j + vec3(q.x, c * q.y - s * q.z, s * q.y + c * q.z); }
@@ -112,8 +135,8 @@ void main() {
   p.x += 0.028 * jiggle * sin(now * 7.0 + position.y * 5.0 + gait.w); p.y += 0.022 * jiggle * sin(now * 8.3 + position.x * 6.0 + gait.w) + abs(cos(gait.x)) * 0.07 * gait.y;
   p *= vec3(squash.x, squash.y, squash.x);
   vec4 at = world * vec4(p, 1.0); vNormal = normalize((world * vec4(n, 0.0)).xyz);
-  vDeep = (viewProjection * at).w;
-  at.xyz += vNormal * outline * clamp(vDeep * 0.12, 0.5, 2.6);
+  vDeep = (viewProjection * at).w / shrink;
+  at.xyz += vNormal * outline * shrink * clamp(vDeep * 0.12, 0.5, 2.6);
   vAt = at.xyz; vPaint = color; vOwn = position; vLight = flashed(vAt - home, vNormal);
   gl_Position = viewProjection * at;
 }`
@@ -128,11 +151,14 @@ void main() {
   vec3 n = normalize(vNormal), way = normalize(eye - vAt); float side = dot(n, normalize(vec3(0.35, 0.85, 0.25))) * 0.5 + 0.5, facing = clamp(dot(n, way), 0.0, 1.0);
   vec3 lit = light + vLight; float most = max(lit.r, max(lit.g, lit.b)), bright = (1.0 - exp(-most * 1.6)) * (0.45 + 0.75 * side), stroke = lump(vOwn.xy * 17.0 + vOwn.z * 9.0);
   float value = floor(bright * 3.0 + 0.55 + (stroke - 0.5) * 0.5) / 3.0;
-  vec3 c = vPaint.rgb * mix(vec3(1.0), lit / (most + 1e-4), 0.35) * (0.34 + 0.95 * value);
+  // More glow than there is means an eye, and what is over tells when it blinks: its white and its black shut together.
+  float lid = step(1.5, vPaint.a), shut = lid * step(0.94, fract(now * 0.27 + fract(vPaint.a) * 7.0)), glow = lid > 0.5 ? (vPaint.a < 2.95 ? 0.3 : 0.0) * (1.0 - shut) : vPaint.a;
+  vec3 paint = mix(vPaint.rgb, rimTone * 0.55, shut);
+  vec3 c = paint * mix(vec3(1.0), lit / (most + 1e-4), 0.35) * (0.34 + 0.95 * value);
   // Wet all over: one hard highlight, and light coming through at the edge.
   c = mix(c, vec3(1.0), step(0.965, dot(reflect(-way, n), normalize(vec3(0.3, 0.9, 0.3)))) * 0.75);
   c = mix(c, rimTone, smoothstep(0.42, 0.20, facing) * 0.55);
-  c = mix(c, vPaint.rgb * (1.05 + 0.25 * sin(now * 5.0 + vOwn.y * 8.0)), vPaint.a);
+  c = mix(c, paint * (1.05 + 0.25 * sin(now * 5.0 + vOwn.y * 8.0)), glow);
   // state: just hit, frozen, burning, and not to be touched yet.
   c = mix(c, vec3(1.0, 0.95, 0.9), state.x * 0.85);
   c = mix(c, vec3(0.62, 0.90, 1.0) * (0.5 + 0.6 * value), state.y * (0.45 + 0.35 * step(0.5, lump(vOwn.xy * 9.0))));
@@ -146,20 +172,22 @@ void main() {
 export const SPRITE_VERTEX = /* glsl */ `
 precision highp float;
 attribute vec3 position; attribute vec4 place; attribute vec4 along; attribute vec4 tint; attribute vec4 what;
-uniform mat4 world; uniform mat4 view; uniform mat4 viewProjection; uniform vec3 eye;
+uniform mat4 world; uniform mat4 view; uniform mat4 viewProjection; uniform vec3 eye; uniform vec3 rim;
 varying vec2 vOn; varying vec4 vTint; varying vec4 vWhat;
 void main() {
-  vec3 at = (world * vec4(place.xyz, 1.0)).xyz, right = vec3(view[0][0], view[1][0], view[2][0]), up = vec3(view[0][1], view[1][1], view[2][1]);
-  vec2 q = position.xy; float seen = 1.0, size = place.w, len = length(along.xyz);
+  // On a table all of it is smaller, and what is past the rim is not there.
+  float k = length(world[0].xyz); if (rim.z > 0.0 && distance(place.xz, rim.xy) > rim.z) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 at = (world * vec4(place.xyz, 1.0)).xyz, line = (world * vec4(along.xyz, 0.0)).xyz, right = vec3(view[0][0], view[1][0], view[2][0]), up = vec3(view[0][1], view[1][1], view[2][1]);
+  vec2 q = position.xy; float seen = 1.0, size = place.w * k, len = length(line);
   if (what.y > 0.5) { // Lies flat on something: along is which way that faces.
-    vec3 n = along.xyz / max(len, 1e-4); vec3 r = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(vec3(0.0, 1.0, 0.0), n)), u = cross(n, r); float c = cos(along.w), s = sin(along.w);
-    at += (r * (q.x * c - q.y * s) + u * (q.x * s + q.y * c)) * size + n * 0.02;
-  } else if (len > 0.001) { // Drawn out from its place, this far.
-    vec3 way = along.xyz / len, over = cross(way, eye - at); over /= max(length(over), 1e-4);
+    vec3 n = line / max(len, 1e-6); vec3 r = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(vec3(0.0, 1.0, 0.0), n)), u = cross(n, r); float c = cos(along.w), s = sin(along.w);
+    at += (r * (q.x * c - q.y * s) + u * (q.x * s + q.y * c)) * size + n * 0.02 * k;
+  } else if (len > 0.001 * k) { // Drawn out from its place, this far.
+    vec3 way = line / len, over = cross(way, eye - at); over /= max(length(over), 1e-6);
     at += way * (q.x * 0.5 + 0.5) * len + over * q.y * size;
   } else { // Turned to whoever looks, and never so near that it is all they see.
     float most = what.x > 6.5 && what.x < 7.5 ? 0.26 : what.x > 5.5 && what.x < 6.5 ? 0.38 : what.x > 4.5 && what.x < 5.5 || what.x > 1.5 && what.x < 2.5 ? 0.42 : what.x > 0.5 && what.x < 1.5 ? 0.3 : 0.9;
-    float far = length(eye - at); size = min(size, far * most); if (what.x < 10.5) seen = smoothstep(0.45, 1.7, far);
+    float far = length(eye - at); size = min(size, far * most); if (what.x < 10.5) seen = smoothstep(0.45, 1.7, far / k);
     float c = cos(along.w), s = sin(along.w); at += (right * (q.x * c - q.y * s) + up * (q.x * s + q.y * c)) * size;
   }
   vOn = q; vTint = vec4(tint.rgb, tint.a * seen); vWhat = what;
@@ -191,11 +219,15 @@ void main() {
 }`
 
 const PAPER_VERTEX = /* glsl */ `
-precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying float vDeep;
-void main() { vUV = uv; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
+precision highp float; attribute vec3 position; attribute vec2 uv; uniform mat4 world; uniform mat4 viewProjection; varying vec2 vUV; varying float vDeep; varying vec3 vAt;
+void main() { vUV = uv; vAt = position; gl_Position = viewProjection * world * vec4(position, 1.0); vDeep = gl_Position.w; }`
 const PAPER_FRAGMENT = /* glsl */ `
-precision highp float; varying vec2 vUV; varying float vDeep; uniform sampler2D picture; uniform float bright;
-void main() { vec4 t = texture2D(picture, vUV); if (t.a < 0.02) discard; gl_FragColor = vec4(t.rgb * bright * t.a, t.a); }`
+#extension GL_OES_standard_derivatives : enable
+precision highp float; varying vec3 vAt; varying vec2 vUV; varying float vDeep; uniform sampler2D picture; uniform float bright;
+//CUT
+void main() {
+  //GIVE WAY
+  vec4 t = texture2D(picture, vUV); if (t.a < 0.02) discard; gl_FragColor = vec4(t.rgb * bright * t.a, t.a); }`
 /** Goo over the whole view: when somebody is hurt, falls, or comes back. */
 const VEIL_VERTEX = /* glsl */ `
 precision highp float; attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; varying vec3 vWay;
@@ -216,22 +248,35 @@ function made(scene: Scene, name: string, vertexSource: string, fragmentSource: 
   return material
 }
 const noFlash = new Array<number>(FLASHES * 4).fill(0)
-export function solidMaterial(scene: Scene) {
-  const m = made(scene, 'solid', SOLID_VERTEX, SOLID_FRAGMENT, ['position', 'normal', 'color', 'lights', 'face', 'rim'], ['now', 'hype', 'fine', 'flashes', 'tones'])
+const cutting = (fragment: string) => fragment.replace('//CUT', CUT_GLSL).replace('//GIVE WAY', 'giveWay(vAt);'), CUTS = ['cutFrom', 'cutTo', 'cutUp']
+/** The arena as a model (wizTable.ts): walls no higher than `low`, no vault, pipes or tubes, and nothing past the rim. */
+const LOW_GLSL = /* glsl */ `
+  float kind = floor(face.z + 0.5); bool wall = kind < 0.5 || kind > 7.5 || (kind > 5.5 && kind < 6.5 && abs(at.y - 4.5) < 0.02);
+  if (kind > 3.5 && kind < 4.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (wall && at.y > low) { at.y = low; vRim.y = min(vRim.y, low); if (kind < 0.5) vOn.y = min(vOn.y, low); } else if (at.y > 2.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }`
+export function tableMaterial(scene: Scene) {
+  const m = made(scene, 'solid-table', SOLID_VERTEX.replace('attribute vec3 position;', 'uniform float low; attribute vec3 position;').replace('//LOW', LOW_GLSL),
+    SOLID_FRAGMENT.replace('//CUT', 'uniform vec3 table;').replace('//GIVE WAY', 'float edge = table.z - distance(vAt.xz, table.xy); if (edge < 0.0) discard;').replace('//RIM', 'c = mix(c, vec3(0.78, 1.0, 0.23), smoothstep(0.35, 0.1, edge)); fog = 0.0;'),
+    ['position', 'normal', 'color', 'lights', 'face', 'rim'], ['now', 'hype', 'fine', 'flashes', 'tones', 'low', 'table'])
+  m.setFloat('now', 0); m.setFloat('fine', 1); m.setFloat('hype', 0); m.setArray4('flashes', noFlash); m.setArray4('tones', noFlash)
+  return m
+}
+export function solidMaterial(scene: Scene, cut = false) {
+  const m = made(scene, cut ? 'solid-cut' : 'solid', SOLID_VERTEX, cut ? cutting(SOLID_FRAGMENT) : SOLID_FRAGMENT, ['position', 'normal', 'color', 'lights', 'face', 'rim'], ['now', 'hype', 'fine', 'flashes', 'tones', ...cut ? CUTS : []])
   m.setFloat('now', 0); m.setFloat('fine', 1); m.setFloat('hype', 0); m.setArray4('flashes', noFlash); m.setArray4('tones', noFlash)
   return m
 }
 export function bodyMaterial(scene: Scene, outline: number) {
-  const m = made(scene, outline ? 'body-ink' : 'body', BODY_VERTEX, BODY_FRAGMENT, ['position', 'normal', 'color', 'limb'], ['now', 'gait', 'squash', 'outline', 'eye', 'light', 'state', 'rimTone', 'home', 'flashes', 'tones'])
-  m.setFloat('outline', outline); m.setFloat('now', 0); m.setArray4('flashes', noFlash); m.setArray4('tones', noFlash)
+  const m = made(scene, outline ? 'body-ink' : 'body', BODY_VERTEX, BODY_FRAGMENT, ['position', 'normal', 'color', 'limb'], ['now', 'gait', 'squash', 'outline', 'shrink', 'eye', 'light', 'state', 'rimTone', 'home', 'flashes', 'tones'])
+  m.setFloat('outline', outline); m.setFloat('shrink', 1); m.setFloat('now', 0); m.setArray4('flashes', noFlash); m.setArray4('tones', noFlash)
   // The ink is the inside of a slightly bigger body.
   if (outline) m.sideOrientation = Material.ClockWiseSideOrientation === m.sideOrientation ? Material.CounterClockWiseSideOrientation : Material.ClockWiseSideOrientation
   return m
 }
 export function spriteMaterial(scene: Scene, name: string) {
-  const m = made(scene, 'sprites-' + name, SPRITE_VERTEX, SPRITE_FRAGMENT, ['position', 'place', 'along', 'tint', 'what'], ['view', 'eye', 'now'], ['words'], true)
-  m.setFloat('now', 0)
+  const m = made(scene, 'sprites-' + name, SPRITE_VERTEX, SPRITE_FRAGMENT, ['position', 'place', 'along', 'tint', 'what'], ['view', 'eye', 'now', 'rim'], ['words'], true)
+  m.setFloat('now', 0); m.setVector3('rim', Vector3.Zero())
   return m
 }
-export function paperMaterial(scene: Scene, name: string) { const m = made(scene, 'paper-' + name, PAPER_VERTEX, PAPER_FRAGMENT, ['position', 'uv'], ['bright'], ['picture'], true); m.setFloat('bright', 1); return m }
+export function paperMaterial(scene: Scene, name: string, cut = false) { const m = made(scene, 'paper-' + name, PAPER_VERTEX, cut ? cutting(PAPER_FRAGMENT).replace('giveWay(vAt);', 'giveWay(vAt); if (dFdx(vUV.x) * dFdy(vUV.y) < dFdx(vUV.y) * dFdy(vUV.x)) discard; // The back of it, through a wall that gave way.\n') : PAPER_FRAGMENT, ['position', 'uv'], ['bright', ...cut ? CUTS : []], ['picture'], true); m.setFloat('bright', 1); return m }
 export function veilMaterial(scene: Scene) { const m = made(scene, 'veil', VEIL_VERTEX, VEIL_FRAGMENT, ['position'], ['tone', 'close', 'now'], [], true); m.depthFunction = Constants.ALWAYS; return m }

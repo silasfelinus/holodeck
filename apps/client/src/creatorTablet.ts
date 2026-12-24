@@ -1,20 +1,26 @@
 import { GUESTBOOK_MENU } from './guestbookTablet'
 import type { GuestbookTablet } from './guestbookTablet'
+import { FRIENDS_BACK, FRIENDS_MENU, drawFriends } from './friends'
+import type { Friends } from './friends'
 import { DEFAULT_STARTER_PIECES, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { PIN_KEYS, PIN_MIN, pinRect, type MaturePinKey } from './matureMedia'
 import { isMeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import type { MeshChoice, MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog'
 import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
-import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { HEAD_LABELS, SHAPE_LABELS, styleName, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
+import { SHAPE_LIMIT, SHAPE_SLIDERS, SKIN_EXTRAS } from '../../../packages/scene-protocol/makeover.ts'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
-import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { drawPicture, fitText } from './libraryTileDraw'
+import { scrubFraction, TABLET_MUSIC_ART, TABLET_MUSIC_TIMELINE, TABLET_TIMELINE, timeLabel } from './mediaTransport'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
 import type { SteamTabletControls, VaultTabletControls } from './toolkitState'
 import { GALLERY_EXIT, drawGalleryTablet } from './galleryTabletView'
 import type { GalleryTablet } from './galleryTablet'
+import { drawEffectBars } from './effectsTablet'
+import type { EffectsTablet } from './effectsTablet'
 import { VAULT_BACK, VAULT_TABLET_BUTTONS, VAULT_TABLET_ENTRY, isVaultTabletAction, vaultRowRect } from './vaultLayout'
 import {
   Color3,
@@ -29,10 +35,10 @@ import {
 } from '@babylonjs/core'
 import { Ray } from '@babylonjs/core'
 import type { Scene, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
-import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, TABLET_TABS, TAB_X, TAB_WIDTH } from './toolkitState'
+import { MAKEOVER_ROW, MENU, Toolkit, shapeSpot, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, tabOf, pulseToolkitFeedback, TABLET_RETURN, isTabletReturn, MEDIA_SEARCH_ROWS, isMediaSearchAction, isLibraryTabletAction, tabletTabs, tabWidth, TAB_X } from './toolkitState'
 import { LibraryTablet } from './libraryTablet'
 import type { TabletTab, Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
-import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
+import { isSkyTabletAction, isFitTabletAction, isEffectsPage, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
 import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandLook, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { padOf } from './handPads.ts'
@@ -45,6 +51,11 @@ import { PowerPictures } from './powerPictures'
 import { drawPlaces, placesAt, placesPages, placesSpots } from './placesTablet'
 import type { PlacesControls, PlacesPage } from './placesTablet'
 import { PlacePictures } from './placePictures'
+import { MessagesTablet, messagesAt, messagesSpots, messagesTabLabel } from './messagesTablet'
+import type { Messages } from './messages'
+import type { MessageFaces } from './messageFaces'
+import { ControlsPages, controlsSpots, drawControls } from './controlsMap'
+import type { ControlsNow } from './controlsMap'
 import { drawToys, toyAt, toySpots } from './toyTablet'
 import type { ToyControls } from './toyTablet'
 import type { ItemId } from '../../../packages/toys/items.ts'
@@ -67,6 +78,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const equipmentSelect = document.querySelector<HTMLSelectElement>('#tool-equipment')!
   for (const choice of equipment.choices) equipmentSelect.add(new Option(choice.label, choice.id))
   let guestbook: GuestbookTablet | undefined
+  // Friends (docs/invites.md): the link they come by, and who is here.
+  let friends: Friends | undefined
   let inCity = () => false
   let updateGloves: (palette: EquipmentPalette) => void = () => {}
   let media: MediaTabletControls | undefined
@@ -132,6 +145,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   let wardrobe: AvatarWardrobe | undefined
   let sky: SkyTabletControls | undefined
+  // Music effects: presets, controls and saved profiles for the world somebody stands in.
+  let effects: EffectsTablet | undefined
+  let drawnEffects = '', effectsCheck = 0
   // Virtual PC desktop: its page, and a keyboard that takes over the tablet face.
   let desktop: DesktopTabletControls | undefined
   let softLayer: SoftLayer = 'letters'
@@ -157,6 +173,16 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const placePictures = new PlacePictures()
   let drawnPlaces = '', placesCheck = 0
   const placesNow = () => [placesOpen, places?.here(), placePictures.revision].join('|')
+  // Messages: an administrator's own conversations and voice notes, after Assets.
+  let messages: Messages | undefined, faces: MessageFaces | undefined
+  const talk = new MessagesTablet()
+  let drawnMessages = '', messagesCheck = 0
+  /** On its own page everything that changes; elsewhere only what its tab says. */
+  const messagesNow = () => !messages?.admin ? '' : state.page === 'messages' ? [messages.revision, faces?.revision, Math.round(messages.recorder.loud * 4)].join('|') : messagesTabLabel(messages) + messages.unread
+  // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
+  const controlsPages = new ControlsPages()
+  let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
+  const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
   // Assets: the third tab, the items that do something first (owner direction 2026-12-24).
   let toys: ToyControls | undefined
   const itemPictures = new PowerPictures<ItemId>('/kr-item/')
@@ -244,6 +270,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   const spot = (x: number, y: number, width: number, height: number, key = [x, y, width].join()) => { spots.push({ x, y, width, height, key }) }
   let lastMediaState = ''
   let drawnVideo = false
+  /** The music's own row of buttons is up. */
+  let drawnMusic = false
+  let drawnPictures = 0
   /** What the Menu page shows of the film's own controls. */
   const menuMedia = (film: ReturnType<MediaTabletControls['snapshot']> | undefined) => JSON.stringify([film?.subtitles, film?.subtitleLabel, film?.join, film?.enable])
   let drawnSorter = false
@@ -376,17 +405,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
 
   function draw() {
+    // An administrator who left takes the page along.
+    if (state.page === 'messages' && !messages?.admin) state.page = 'powers'
     canvas.dataset.xrTabletPage = state.page
+    const tabs = tabletTabs(messages?.admin === true)
+    canvas.dataset.tabletTabs = tabs.map(([tab]) => tab).join(',')
+    drawnMessages = messagesNow()
     spots = []
     // Before any page that covers the header, or the frame loop would ask for this again every frame.
     drawnGallery = gallery?.inside() === true
-    const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false) => {
+    const button = (label: string, x: number, y: number, width: number, height: number, active = false, disabled = false, size = 31) => {
+      const margin = size < 31 ? 8 : 20
       context.fillStyle = disabled ? '#293843' : active ? '#23796f' : '#28566a'
       context.fillRect(x, y, width, height)
       if (!disabled) spot(x, y, width, height)
       context.fillStyle = '#ffffff'
-      context.font = 'bold 31px sans-serif'
-      context.fillText(label, x + 20, y + height / 2 + 11, width - 40)
+      context.font = `bold ${size}px sans-serif`
+      context.fillText(label, x + margin, y + height / 2 + 11, width - 2 * margin)
     }
     if (state.page === 'library-player') {
       const lib = library?.tabletSnapshot(), pin = lib?.pin
@@ -452,16 +487,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
+    const wide = tabWidth(tabs.length)
     const tabButton = (label: string, x: number, active: boolean) => {
-      context.fillStyle = active ? '#23796f' : '#28566a'
-      context.fillRect(x, 85, TAB_WIDTH, 64)
-      spot(x, 85, TAB_WIDTH, 64)
+      context.fillStyle = label.startsWith('●') ? '#a63a3a' : active ? '#23796f' : '#28566a'
+      context.fillRect(x, 85, wide, 64)
+      spot(x, 85, wide, 64)
       context.fillStyle = '#ffffff'
       context.font = 'bold 24px sans-serif'
-      const width = Math.min(TAB_WIDTH - 10, context.measureText(label).width)
-      context.fillText(label, x + (TAB_WIDTH - width) / 2, 127, TAB_WIDTH - 10)
+      const width = Math.min(wide - 10, context.measureText(label).width)
+      context.fillText(label, x + (wide - width) / 2, 127, wide - 10)
     }
-    TABLET_TABS.forEach(([tab, label], index) => tabButton(label, TAB_X(index), tab === tabOf(state.page)))
+    tabs.forEach(([tab, label], index) => tabButton(tab === 'messages' ? messagesTabLabel(messages!) : label, TAB_X(index, tabs.length), tab === tabOf(state.page)))
+    if (messages?.admin && messages.unread && !messages.recording) talk.unread(context as unknown as CanvasRenderingContext2D, messages.unread, TAB_X(tabs.findIndex(([tab]) => tab === 'messages'), tabs.length) + wide - 13, 98)
     if (state.page === 'powers') {
       const view = powers?.view()
       drawnPowers = powersNow()
@@ -478,6 +515,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
     }
+    if (state.page === 'messages' && messages && faces) {
+      if (inUse()) faces.want(messages.view === 'list' ? messages.onPage.map(row => row.partner) : messages.view === 'people' ? messages.peopleOnPage : messages.open ? [messages.open.partner] : [])
+      talk.draw(context as unknown as CanvasRenderingContext2D, messages, faces.get, Date.now())
+      spots.push(...messagesSpots(messages))
+      canvas.dataset.messages = JSON.stringify({ view: messages.view, threads: messages.threads?.length ?? null, open: messages.open?.id ?? null, lines: messages.open?.lines.length ?? 0, shot: messages.shot && [messages.shot.image.width, messages.shot.image.height], recorder: messages.recorder.state, seconds: messages.recorder.seconds, problem: messages.recorder.problem || messages.status })
+    }
+    if (state.page === 'controls') {
+      const now = controlsNow(), view = controlsPages.view(now)
+      drawnControls = controlsPages.signature(now)
+      drawControls(context as unknown as CanvasRenderingContext2D, view)
+      spots.push(...controlsSpots(view))
+      canvas.dataset.controlsMap = view.scheme + ' ' + view.place.id
+    }
     if (state.page === 'items' && toys) {
       const view = toys.view()
       if (inUse()) itemPictures.start(view.cards.map(card => card.id))
@@ -485,6 +535,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawToys(context as unknown as CanvasRenderingContext2D, view, meshAuthorized, itemPictures.get)
       spots.push(...toySpots(view, meshAuthorized))
     }
+    if (state.page === 'friends' && friends) drawFriends(context as unknown as CanvasRenderingContext2D, friends.view(), button)
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()
       lastDesktopState = desktopSignature()
@@ -551,15 +602,25 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
       context.fillStyle = '#ffffff'
       context.font = 'bold 30px sans-serif'
-      context.fillText(lib?.playing || 'Nothing playing: pick something in Library', 32, 249, 704)
+      const music = playing?.music, line = music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE
+      context.fillText(music ? fitText(context as unknown as CanvasRenderingContext2D, music.title, line.width) : (lib?.playing || 'Nothing playing: pick something in Library'), line.x, 249, line.width)
+      if (music) {
+        const { x, y, width, height } = TABLET_MUSIC_ART, cover = music.tile && library!.pictures.get(music.tile, width * 2)
+        drawnPictures = library!.pictures.arrived
+        context.fillStyle = 'hsl(' + (music.tile?.hue ?? 190) + ' 38% 30%)'; context.fillRect(x, y, width, height)
+        if (cover) { context.save(); context.beginPath(); context.rect(x, y, width, height); context.clip(); drawPicture(context as unknown as CanvasRenderingContext2D, cover, TABLET_MUSIC_ART, false); context.restore() }
+        else { context.fillStyle = '#ffffffb0'; context.font = '48px sans-serif'; context.fillText('♪', x + 28, y + 60) }
+        context.fillStyle = '#a6c5d8'; context.font = '22px sans-serif'
+        context.fillText(fitText(context as unknown as CanvasRenderingContext2D, [playing!.duration ? timeLabel(playing!.position) + ' / ' + timeLabel(playing!.duration) : '', music.detail, 'volume ' + (music.muted ? 'off' : Math.round(music.volume * 100) + '%')].filter(Boolean).join(' · '), line.width), line.x, 312, line.width)
+      }
       if (playing?.duration) {
-        const { x, y, width, height } = TABLET_TIMELINE
+        const { x, y, width, height } = line
         const fill = Math.min(1, playing.position / playing.duration) * width
         context.fillStyle = '#193949'; context.fillRect(x, y + height / 2 - 5, width, 10)
         context.fillStyle = '#83e5dc'; context.fillRect(x, y + height / 2 - 5, fill, 10)
         context.beginPath(); context.arc(x + fill, y + height / 2, 12, 0, Math.PI * 2); context.fill()
         context.font = '22px sans-serif'
-        context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
+        if (!music) context.fillText(timeLabel(playing.position) + ' / ' + timeLabel(playing.duration), x, y + height + 6, width)
       }
       drawnVideo = video
       // Nothing is drawn that would do nothing: the player's buttons come with something to play.
@@ -572,8 +633,18 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (video) {
         press('3D and 360° ▸', MENU.stereo)
         press(film?.subtitleLabel || 'Subtitles', MENU.subtitles, false, !film?.subtitles)
-      } else if (film?.join || film?.enable) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
-      if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 344 : 704 })
+      }
+      drawnMusic = !!music && !film?.join
+      if (music && drawnMusic) {
+        press('Shuffle', MENU.shuffle, music.shuffle)
+        press(music.repeat === 'track' ? 'Repeat 1' : 'Repeat', MENU.repeat, music.repeat !== 'off')
+        press(music.saved ? '★' : '☆', MENU.favorite, !!music.saved, music.saved === undefined)
+        press('Queue ' + music.queued, MENU.queue)
+        press('Vol −', MENU.quieter, false, music.volume <= 0)
+        press('Vol +', MENU.louder, false, music.volume >= 1 && !music.muted)
+      } else if (!video && (film?.join || film?.enable)) press(film.join ? 'Watch with the room' : 'Start the room’s film', MENU.join, true)
+      if (meshAuthorized) press('3D models ▸', { ...MENU.models, width: guestbook ? 224 : 704 })
+      if (friends && guestbook) button('Friends ▸', ...FRIENDS_MENU)
       if (guestbook) button('Guestbook ▸', ...GUESTBOOK_MENU)
     } else if (state.page === 'fit') {
       button('Hands', 32, 158, 170, 46, fitTarget === 'hands')
@@ -597,8 +668,9 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
         (fit.walk === 'off' ? ' · both sticks teleport' : ' · ' + (fit.walk === 'left' ? 'right' : 'left') + ' stick teleports and turns'), 32, 468, 704)
     } else if (state.page === 'comfort') {
-      button('Snap turn: ' + state.snapAngle + '°', 32, 180, 344, 76)
-      button('Fit and walking ▸', 392, 180, 344, 76)
+      button('Controls ▸', 32, 158, 704, 46, true)
+      button('Snap turn: ' + state.snapAngle + '°', 32, 212, 344, 50)
+      button('Fit and walking ▸', 392, 212, 344, 50)
       button('Tablet: ' + state.tabletSize, 32, 270, 344, 50, state.tabletSize === 'large')
       button('Haptics: ' + (state.haptics ? 'on' : 'off'), 392, 270, 344, 50, state.haptics)
       button('Hand: ' + state.hand, 32, 330, 344, 50)
@@ -660,13 +732,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       const view = wardrobe?.current()
       context.fillStyle = '#d8eadc'
       context.font = 'bold 27px sans-serif'
-      context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · everyone sees her saved look'
+      context.fillText(view?.subject && view.subject !== 'me' ? 'Dressing ' + view.name + ' · remembered on your account'
         : view?.mode === 'account' ? 'Your Kind Robots look' : view?.mode === 'browser' ? 'Your look · this browser only' : 'Connecting…', 32, 189, 704)
       if (view?.appearance) drawAvatarWardrobe(context as unknown as CanvasRenderingContext2D, view.appearance, 74, 202, 180)
       button('Next preset', 32, 393, 272, 52, false, !view?.ready)
       ;(['skin', 'hair', 'outfit', 'gloves'] as const).forEach((channel, i) => {
         const x = i % 2 === 0 ? 322 : 536, y = i < 2 ? 212 : 279
-        button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready)
+        // A sister's own model keeps her own skin.
+        button(channel[0]!.toUpperCase() + channel.slice(1), x, y, 196, 55, false, !view?.ready || (channel === 'skin' && view.subject !== 'me'))
         if (view?.appearance) {
           context.fillStyle = view.appearance[channel]
           context.fillRect(x + 153, y + 18, 25, 20)
@@ -679,10 +752,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
       button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
       if (view?.subject) {
-        button('Clothes ▸', 322, 465, 196, 38, false, !view.ready)
-        button('Head & face ▸', 536, 465, 196, 38, false, !view.ready)
+        const sister = view.subject !== 'me'
+        button(sister ? 'Body & makeup ▸' : 'Clothes ▸', 322, 465, 196, 38, false, !view.ready)
+        button(sister ? 'Hair: ' + styleName((view.appearance?.head ?? DEFAULT_HEAD_FEATURES).hairstyle) : 'Head & face ▸', 536, 465, 196, 38, false, !view.ready)
       }
-      // Only the owner, signed in, can switch to dressing Serendipity or Sabrina.
+      // Signed in, each account makes over the sisters it may see.
       if ((wardrobe?.subjects().length ?? 1) > 1) button('Who: ' + (view?.subject === 'me' ? 'You' : view?.name.split(' ')[0]) + ' ▸', 32, 455, 272, 38, false, !!view?.busy)
     } else if (state.page === 'avatar-head') {
       const view = wardrobe?.current(), head = view?.appearance?.head ?? DEFAULT_HEAD_FEATURES
@@ -697,6 +771,27 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       ;(Object.keys(HEAD_FEATURES) as HeadSlot[]).forEach((slot, i) => {
         button(HEAD_LABELS[slot] + ': ' + head[slot], i % 2 === 0 ? 322 : 536, 212 + Math.floor(i / 2)*55, 196, 48, false, !view?.ready)
       })
+      button('← Wardrobe', 32, 455, 224, 48)
+      button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
+      button('Save look', 512, 455, 224, 48, false, !view?.canSave)
+    } else if (state.page === 'avatar-makeover') {
+      const view = wardrobe?.current(), now = wardrobe?.makeover(), off = !view?.ready || !now
+      context.fillStyle = '#d8eadc'; context.font = 'bold 27px sans-serif'
+      context.fillText('Body & makeup · ' + (view?.name ?? ''), 32, 189, 704)
+      SHAPE_SLIDERS.forEach((slider, i) => {
+        const { x, y } = shapeSpot(i), value = now?.shape[slider] ?? 0
+        button('−', x, y, 64, 46, false, off || value <= -SHAPE_LIMIT)
+        button('+', x + 280, y, 64, 46, false, off || value >= SHAPE_LIMIT)
+        context.fillStyle = '#ffffff'; context.font = '22px sans-serif'
+        context.fillText(SHAPE_LABELS[slider] + ' ' + (value > 0 ? '+' : '') + value, x + 78, y + 22, 188)
+        context.fillStyle = '#254640'; context.fillRect(x + 78, y + 32, 188, 7)
+        context.fillStyle = '#cde6a9'; context.fillRect(x + 78 + (value + SHAPE_LIMIT) / (2 * SHAPE_LIMIT) * 180, y + 29, 8, 13)
+      })
+      const hair = (view?.appearance?.head ?? DEFAULT_HEAD_FEATURES).hairstyle
+      const labels = ['◂', styleName(hair) + ' ▸', 'Makeup: ' + (now?.makeup ?? ''), ...SKIN_EXTRAS.map(extra => extra[0]!.toUpperCase() + extra.slice(1))]
+      MAKEOVER_ROW.forEach(({ x, width }, i) => button(labels[i]!, x, 366, width, 52, i > 2 && !!now?.[SKIN_EXTRAS[i - 3]!], off, 21))
+      context.fillStyle = '#a6c5d8'; context.font = '20px sans-serif'
+      context.fillText(view?.status || '', 32, 442, 704)
       button('← Wardrobe', 32, 455, 224, 48)
       button('Undo', 272, 455, 224, 48, false, !view?.canCancel)
       button('Save look', 512, 455, 224, 48, false, !view?.canSave)
@@ -726,32 +821,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       button(controls?.inRoom ? 'Follow the room sky' : 'Follow the hub sky', 32, 244, 344, 60, controls?.following, !on)
       button(on ? 'Effects: on · turn off' : 'Effects: off · turn on', 392, 244, 344, 60, on, !controls)
       button('Reduced effects: ' + (controls?.reduced ?? 'auto'), 32, 318, 344, 60, controls?.reduced === 'on', !on)
-      button('Pulse with sound ▸', 392, 318, 344, 60, controls?.reacting, !on)
+      button('Music effects ▸', 392, 318, 344, 60, controls?.reacting, !on || !effects)
       context.fillStyle = '#a6c5d8'
       context.font = '24px sans-serif'
       context.fillText(controls?.status ?? '', 32, 424, 704)
       button('← Looks', 32, 452, 224, 48)
       button("Make this the room's sky", 272, 452, 464, 48, false, !controls?.canSave)
-    } else if (state.page === 'sky-pulse') {
-      const controls = sky?.snapshot()
-      lastSkyState = JSON.stringify(controls ?? null)
-      const on = controls?.enabled === true
-      const mode = controls?.pulse === 'room' ? 'room setting (' + (controls.reacting ? 'on' : 'off') + ')' : controls?.pulse ?? 'off'
-      button('Pulse with sound: ' + mode, 32, 170, 704, 60, controls?.reacting, !on)
-      button('Weaker', 32, 244, 224, 60, false, !controls?.reacting)
-      button('Stronger', 512, 244, 224, 60, false, !controls?.reacting)
-      button('Music: ' + (controls?.followMusic ? 'follows' : 'ignored'), 32, 318, 344, 60, controls?.followMusic, !on)
-      button('Films: ' + (controls?.followVideo ? 'follows' : 'ignored'), 392, 318, 344, 60, controls?.followVideo, !on)
-      button('Earlier', 32, 392, 224, 48, false, !controls?.reacting)
-      button('Later', 512, 392, 224, 48, false, !controls?.reacting)
-      context.fillStyle = '#ffffff'
-      context.font = 'bold 28px sans-serif'
-      context.fillText('Strength: ' + (controls?.strength ?? ''), 272, 284, 224)
-      context.fillText('Beat ' + (controls && controls.offsetMs > 0 ? '+' : '') + (controls?.offsetMs ?? 0) + ' ms', 272, 426, 224)
-      context.fillStyle = '#a6c5d8'
-      context.font = '22px sans-serif'
-      context.fillText(controls?.listening ?? '', 272, 482, 464)
-      button('← Sky', 32, 452, 224, 48)
+    } else if (isEffectsPage(state.page) && effects) {
+      const view = effects.view(state.page)
+      drawnEffects = JSON.stringify(view)
+      drawEffectBars(context, view.bars)
+      drawGalleryTablet(context as unknown as CanvasRenderingContext2D, view)
+      for (const { id, x, y, width, height, disabled } of view.buttons) if (!disabled) spot(x, y, width, height, id)
+      for (const { id, x, y, width, height } of view.bars) spot(x, y, width, height, id)
     } else if (state.page === 'media-3d') {
       // 3D and 180°/360° formats (t-030): the file's own info is used
       // unless the viewer picks; the pick is kept per film on this headset.
@@ -786,6 +868,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       placesCheck = performance.now()
       if (drawnPlaces !== placesNow()) draw()
     }
+    if (messages && performance.now() - messagesCheck > (state.page === 'messages' ? 100 : 500)) {
+      messagesCheck = performance.now()
+      if (drawnMessages !== messagesNow()) draw()
+    }
+    if (state.page === 'controls' && performance.now() - controlsCheck > 250) {
+      controlsCheck = performance.now()
+      if (drawnControls !== controlsPages.signature(controlsNow())) draw()
+    }
     if (state.page === 'items' && performance.now() - toysCheck > 250) {
       toysCheck = performance.now()
       if (drawnToys !== toysNow()) draw()
@@ -796,7 +886,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       galleryCheck = performance.now()
       if (lastGalleryState !== (gallery?.controls.signature() ?? '')) draw()
     }
-    if ((state.page === 'sky' || state.page === 'sky-pulse') && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+    if (state.page === 'sky' && lastSkyState !== JSON.stringify(sky?.snapshot() ?? null)) draw()
+    if (isEffectsPage(state.page) && performance.now() - effectsCheck > 250) {
+      effectsCheck = performance.now()
+      if (drawnEffects !== effects?.signature(state.page)) draw()
+    }
     if ((state.page === 'vault' || state.page === 'vault-search') && performance.now() - vaultCheck > 250) {
       vaultCheck = performance.now()
       if (lastVaultState !== vaultSignature()) draw()
@@ -819,7 +913,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     // Playback: compare a few times a second, not every frame.
     if (state.page === 'library-player' && performance.now() - libraryCheck > 250) {
       libraryCheck = performance.now()
-      if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null)) draw()
+      if (lastLibraryState !== JSON.stringify(library?.tabletSnapshot() ?? null) || (drawnMusic && drawnPictures !== library?.pictures.arrived)) draw()
     }
     if (state.page === 'media-3d' ? lastMediaState !== JSON.stringify(media?.snapshot() ?? null) : state.page === 'library-player' && lastMediaState !== menuMedia(media?.snapshot())) draw()
   }
@@ -830,8 +924,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   }
   /** The tab beside this one, from any page but those that are being typed on. */
   function flipTab(by: 1 | -1) {
-    if (state.page === 'desktop-keys' || state.page === 'guestbook' || (state.page === 'library-player' && library?.tabletSnapshot().pin)) return false
-    const tabs = TABLET_TABS.map(([tab]) => tab).filter(tab => tab !== 'gallery-tablet' || gallery), at = tabs.indexOf(tabOf(state.page)!)
+    if (state.page === 'desktop-keys' || state.page === 'guestbook' || (state.page === 'messages' && messages?.view === 'type') || (state.page === 'library-player' && library?.tabletSnapshot().pin)) return false
+    const tabs = tabletTabs(messages?.admin === true).map(([tab]) => tab).filter(tab => tab !== 'gallery-tablet' || gallery), at = tabs.indexOf(tabOf(state.page)!)
     openTab(tabs[at < 0 ? by > 0 ? 0 : tabs.length - 1 : (at + by + tabs.length) % tabs.length]!)
     sync()
     return true
@@ -840,6 +934,8 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   function turnList(by: 1 | -1) {
     const listed = gallery?.controls.view().buttons.find(button => button.id === 'page|' + by && !button.disabled)
     if (state.page === 'places' && placesPage.length > 1) placesOpen = (placesOpen + by + placesPage.length) % placesPage.length
+    else if (state.page === 'messages' && messages?.scrolls) void messages.press((messages.view === 'thread') === by > 0 ? 'newer' : 'older')
+    else if (state.page === 'controls') controlsPages.turn(controlsNow(), by)
     else if (state.page === 'steam' && (steam?.snapshot().pages ?? 0) > 1) steam!.activate(by > 0 ? 'steam-next' : 'steam-prev')
     else if (state.page === 'vault' && (vault?.snapshot().pages ?? 0) > 1) vault!.activate(by > 0 ? 'vault-next' : 'vault-prev')
     else if (state.page === 'gallery-tablet' && listed) gallery!.controls.activate(listed.id)
@@ -909,8 +1005,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (guestbook && x >= left && x < left + width && y >= top && y < top + height) {
         state.page = 'guestbook'; guestbook.open(inCity()); sync(); return
       }
-      const fraction = scrubFraction(x, y, TABLET_TIMELINE)
+      if (friends && guestbook && x >= FRIENDS_MENU[0] && x < FRIENDS_MENU[0] + FRIENDS_MENU[2] && y >= FRIENDS_MENU[1] && y < FRIENDS_MENU[1] + FRIENDS_MENU[3]) { state.page = 'friends'; sync(); return }
+      const fraction = scrubFraction(x, y, library?.tabletSnapshot().transport?.music ? TABLET_MUSIC_TIMELINE : TABLET_TIMELINE)
       if (fraction !== undefined) { library?.seekFraction(fraction); sync(); return }
+    }
+    if (state.page === 'friends' && friends) {
+      const [left, top, width, height] = FRIENDS_BACK
+      if (x >= left && x < left + width && y >= top && y < top + height) { state.page = 'library-player'; sync(); felt(); return }
+      if (friends.press(x, y)) { sync(); felt(); return }
+    }
+    if (state.page === 'controls') {
+      const pressed = controlsPages.press(controlsNow(), x, y)
+      if (pressed) {
+        if (pressed === 'back') state.page = 'comfort'
+        sync()
+        felt()
+        return
+      }
     }
     if (state.page === 'powers' && powers) {
       const pressed = powerAt(powers.view(), x, y)
@@ -931,6 +1042,23 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (state.page === 'messages' && messages?.admin) {
+      const pressed = messagesAt(messages, x, y)
+      if (pressed) {
+        if (pressed !== 'off') { void messages.press(pressed); felt() }
+        sync()
+        return
+      }
+    }
+    if (isEffectsPage(state.page) && effects) {
+      const pressed = effects.press(state.page, x, y)
+      if (pressed) {
+        if (pressed !== 'stay') { state.page = pressed; if (isEffectsPage(pressed)) effects.opened(pressed) }
+        sync()
+        felt()
+        return
+      }
+    }
     if (state.page === 'items' && toys) {
       const pressed = toyAt(toys.view(), meshAuthorized, x, y)
       if (pressed) {
@@ -940,7 +1068,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
-    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh())
+    const action = tabletActionAt(state.page, x, y, drawnVideo, drawnSorter, artwork.available, meshAuthorized, hasSelectedMesh(), drawnMusic, messages?.admin)
     if (action === 'gallery-tablet') openTab(action)
     else if (action === 'asset-transform') {
       if (meshAuthorized && hasSelectedMesh()) state.page = action
@@ -969,8 +1097,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (action === 'avatar-wardrobe') {
       if (wardrobe) { state.page = action; wardrobe.open() }
-    } else if (action === 'avatar-pieces' || action === 'avatar-head') {
-      if (wardrobe) state.page = action
+    } else if (action === 'avatar-pieces' || action === 'avatar-head' || action === 'avatar-makeover') {
+      // A sister's clothes are her own; her body, hair and makeup are what can change.
+      if (wardrobe && wardrobe.current().subject === 'me') state.page = action
+      else if (action === 'avatar-head') wardrobe?.activate('avatar-head-hairstyle')
+      else if (wardrobe) state.page = 'avatar-makeover'
     } else if (isAvatarAction(action)) {
       wardrobe?.activate(action)
     } else if (action === 'vault') {
@@ -996,8 +1127,12 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+      if (action === 'lib-queue') state.page = 'library'
+    } else if (action === 'powers' || action === 'places' || action === 'items' || action === 'messages' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'media-3d') state.page = action
+    else if (action === 'sky') state.page = sky && effects && !effects.inRooms ? 'effects' : 'sky'
+    else if (isEffectsPage(action)) { if (effects) state.page = action }
     else if (isLookId(action)) look = action
+    else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (action === 'equipment-style') equipment.cycle()
     else if (action === 'station-style') chooseStation(nextStationStyle(station))
     else if (isSkyTabletAction(action)) sky?.activate(action)
@@ -1021,7 +1156,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     else if (action === 'art-sorter') { if (sorter?.available()) sorter.launch() }
     else if (action === 'gallery') gallery?.go()
     else if (action === 'join') media?.activate(media.snapshot().join ? 'join' : 'enable')
-    else if (action) media?.activate(action)
+    else if (action && action !== 'friends') media?.activate(action)
     sync()
     if (action === 'snap' || action === 'tablet-size' || action === 'haptics' || action === 'tablet-hand' || action === 'grip-placement' || isFitTabletAction(action)) {
       felt()
@@ -1583,6 +1718,19 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       draw()
     } else if (from?.id === event.pointerId && Math.hypot(at.x - from.x, at.y - from.y) < 40) pressAt(from.x, from.y, () => {})
   })
+  // On the page a real keyboard writes too, from a press on the tablet until a press elsewhere, or while the keys work the tablet (tabletKeys.ts).
+  let keysHere = false
+  window.addEventListener('pointerdown', event => { keysHere = event.target === face }, true)
+  window.addEventListener('keydown', event => {
+    if (!(keysHere || document.activeElement === face) || !onPage || immersed() || state.page !== 'messages' || messages?.view !== 'type' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === 'Enter') void messages.press('send')
+    else if (event.key === 'Backspace') void messages.press('delete')
+    else if (event.key === 'Escape') void messages.press('back')
+    else if (event.key.length === 1) { if (messages.busy) return; messages.shift = false; messages.write(event.key) }
+    else return
+    event.preventDefault(); event.stopImmediatePropagation()
+    draw()
+  }, true)
   const letGo = () => { pressed = undefined; if (pagePull !== undefined) { pagePull = undefined; shelf.cancel() } }
   face.addEventListener('pointercancel', letGo)
   face.addEventListener('pointerleave', () => { if (pagePull === undefined) shelf.point() })
@@ -1615,6 +1763,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       guestbook = controls; inCity = city
       controls.connect(() => { if (state.page === 'guestbook' && inUse()) updateXR() })
     },
+    connectFriends(controls: Friends) { friends = controls; sync() },
+    /** Something about friends has changed. */
+    refreshFriends() { if (state.page === 'friends' && inUse()) updateXR() },
+    /** The page about friends, on the tablet in the hand or on the page. */
+    showFriends() { if (immersed()) state.equip('tablet'); state.page = 'friends'; sync() },
     connectMedia(controls: MediaTabletControls) { media = controls; sync() },
     connectMeshes(controls: NonNullable<typeof meshControls>) { meshControls = controls; if (meshRoom) void refreshMeshes() },
     setMeshRoom,
@@ -1624,12 +1777,17 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       value.listen(() => {
         const next = value.wornGloves()
         if (next !== worn) { worn = next; sync() }
-        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head') && inUse()) updateXR()
+        else if ((state.page === 'avatar-wardrobe' || state.page === 'avatar-pieces' || state.page === 'avatar-head' || state.page === 'avatar-makeover') && inUse()) updateXR()
       })
     },
     connectLibrary(controls: LibraryTabletControls) { library = controls; shelf.connect(controls); sync() },
     connectWall(controls: NonNullable<typeof wall>) { wall = controls; sync() },
     connectSky(controls: SkyTabletControls) { sky = controls; sync() },
+    connectEffects(controls: EffectsTablet) {
+      effects = controls
+      controls.onChange = () => { if (isEffectsPage(state.page) && inUse()) updateXR() }
+      sync()
+    },
     showLibrary() { state.page = 'library'; sync() },
     connectDesktop(controls: DesktopTabletControls) { desktop = controls; sync() },
     refreshDesktop() { if ((state.page === 'desktop' || state.page === 'desktop-keys') && inUse()) updateXR() },
@@ -1639,6 +1797,15 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     steamOpen() { return inUse() && (state.page === 'steam' || state.page === 'steam-search') },
     connectToys(controls: ToyControls) { toys = controls; sync() },
     connectPlaces(controls: PlacesControls) { places = controls; placesPage = placesPages(controls.groups); sync() },
+    connectMessages(value: Messages, pictures: MessageFaces) { messages = value; faces = pictures; sync() },
+    /** What somebody can see now: the tablet at all, and its Messages. */
+    seen: () => ({ tablet: inUse() && !document.hidden, messages: inUse() && !document.hidden && state.page === 'messages' }),
+    /** Where they are and what they play with, for the maps of the controls. */
+    connectControls(now: NonNullable<typeof playing>) { playing = now; sync() },
+    showControls() { controlsPages.open(); state.page = 'controls'; sync() },
+    /** The tablet on the page, worked by keys or a gamepad (tabletKeys.ts). */
+    byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
+      reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {

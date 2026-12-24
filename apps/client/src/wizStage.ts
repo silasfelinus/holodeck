@@ -3,7 +3,7 @@
 // round it shows, whatever that page has or grows later. When the battle ends,
 // or somebody pauses it, the page is back as it was. Also the menu that a pause
 // opens, and the settings in it.
-import { ACTIONS, ACTION_NAMES, EDGES, OPTIONS, RANGES, SPOTS, TURNS, keyName, rebind } from './wizOptions'
+import { ACTIONS, ACTION_NAMES, EDGES, OPTIONS, RANGES, SIGHTS, SLIME_EFFECTS, SPOTS, TURNS, keyName, rebind } from './wizOptions'
 import type { Action, Ranged, WizOptions } from './wizOptions'
 import './wizStage.css'
 
@@ -25,6 +25,7 @@ export class WizStage {
   private readonly title = make('h2', '', 'Paused')
   private readonly line = make('p', '')
   private readonly end = make('button', '', 'End the match')
+  private readonly sight = make('button', 'wiz-pause__view', '')
   private readonly settings = make('div', 'wiz-settings')
   private filled = false
   private awake: { release(): Promise<void> } | null = null
@@ -38,12 +39,13 @@ export class WizStage {
     back.addEventListener('click', () => host.resume())
     this.end.addEventListener('click', () => host.end())
     leave.addEventListener('click', () => host.leave())
+    this.sight.addEventListener('click', () => { const now = host.options(); host.change({ ...now, view: now.view === 'third' ? 'first' : 'third' }); if (!this.settings.hidden) this.fillSettings(); this.showSight() })
     more.setAttribute('aria-expanded', 'false')
     more.addEventListener('click', () => { const open = this.settings.hidden; if (open) this.fillSettings(); this.settings.hidden = !open; more.setAttribute('aria-expanded', String(open)) })
     // On a small screen the menu lies over the page that a pause has just brought back.
     fold.addEventListener('click', () => { const small = menu.classList.toggle('is-folded'); fold.textContent = small ? 'Show the menu' : 'Show the page' })
     this.settings.hidden = true
-    words.append(this.title, this.line); row.append(back, more, this.end, leave, fold)
+    words.append(this.title, this.line); row.append(back, this.sight, more, this.end, leave, fold)
     menu.append(words, row, this.settings)
     this.stage.append(menu)
     const on = (type: string, act: () => void) => { document.addEventListener(type, act); this.undo.push(() => document.removeEventListener(type, act)) }
@@ -58,8 +60,9 @@ export class WizStage {
   add(node: HTMLElement) { node.classList.add('wiz-ui'); this.stage.append(node) }
   get size() { return { width: this.canvas.clientWidth || 1, height: this.canvas.clientHeight || 1 } }
 
+  private showSight() { this.sight.textContent = this.host.options().view === 'third' ? 'Go to first person' : 'Go to third person' }
   show(view: View, why: { title: string; line: string; end: string } = { title: 'Paused', line: '', end: 'End the match' }) {
-    if (view === 'paused') { this.title.textContent = why.title; this.line.textContent = why.line; this.end.textContent = why.end }
+    if (view === 'paused') { this.title.textContent = why.title; this.line.textContent = why.line; this.end.textContent = why.end; this.showSight() }
     if (view === this.view) return
     const was = this.view, whole = view === 'battle' || view === 'arranging', { dataset } = document.documentElement
     this.view = view
@@ -117,9 +120,10 @@ export class WizStage {
       input.addEventListener('change', () => { if (key === 'tilt' && input.checked) askToTilt(); this.set({ [key]: input.checked }) })
       label.append(input, make('span', '', name)); return label
     }
-    const pick = <K extends 'turn' | 'edges' | 'wrist'>(key: K, name: string, list: readonly WizOptions[K][], say: (v: WizOptions[K]) => string) => {
+    const pick = <K extends 'view' | 'turn' | 'edges' | 'wrist' | 'slime'>(key: K, name: string, list: readonly WizOptions[K][], say: (v: WizOptions[K]) => string) => {
       const label = make('label', ''), select = make('select', '')
       select.name = 'wiz-' + key
+      select.setAttribute('aria-label', name)
       list.forEach((v, i) => { const option = make('option', '', say(v)); option.value = String(i); option.selected = v === o[key]; select.append(option) })
       select.addEventListener('change', () => this.set({ [key]: list[Number(select.value)]! }))
       label.append(make('span', '', name), select); return label
@@ -141,11 +145,11 @@ export class WizStage {
     }
     listKeys()
     settings.replaceChildren(
-      group('View', range('fov', 'Field of view', v => Math.round(v) + '°'), tick('whole', 'Use the whole display'), tick('map', 'Show the map'), tick('calm', 'Less motion: no bobbing, kick or stretching')),
+      group('View', pick('view', 'Seen in', SIGHTS, v => v === 'third' ? 'Third person' : 'First person'), range('back', 'Third person: how far behind', times), range('fov', 'Field of view', v => Math.round(v) + '°'), tick('whole', 'Use the whole display'), tick('map', 'Show the map'), pick('slime', 'Slime effects', SLIME_EFFECTS, v => ({ off: 'Off', low: 'Low', full: 'Full' })[v]), tick('calm', 'Less motion: no bobbing, kick or stretching')),
       ...mouse ? [group('Mouse and keys', range('mouse', 'Mouse speed', times), tick('invert', 'Up and down swapped'), keys)] : [],
       ...touch ? [group('Touch', range('touch', 'Thumb speed', times), range('size', 'Button size', times), tick('tilt', 'Aim by turning the device too'), range('gyro', 'Turning speed', times), tick('help', 'A little help with aiming'), press('Move the buttons', () => this.host.arrange(true)))] : [],
       group('Controller', range('pad', 'Stick speed', times), ...touch ? [] : [tick('help', 'A little help with aiming')], ...mouse ? [] : [tick('invert', 'Up and down swapped')],
-        make('p', '', 'RT shoots, A jumps, B or LT dashes, X or RB plants, Y or LB changes weapon, Start pauses.')),
+        make('p', '', 'RT shoots, A jumps, B or LT dashes, X or RB plants, Y or LB changes weapon, a click of the right stick goes between first and third person, Start pauses.')),
       group('Headset', pick('turn', 'Turning', TURNS, v => typeof v === 'number' ? v + '° at a time' : v === 'slow' ? 'Smooth, slow' : 'Smooth, fast'), pick('edges', 'Close the edges when moving', EDGES, v => ({ off: 'No', light: 'A little', strong: 'A lot' })[v]), tick('seated', 'I play sitting down'), pick('wrist', 'Wrist display', ['regular', 'large'], v => v === 'large' ? 'Large' : 'Regular')),
       press('Put everything back', () => { this.host.change({ ...OPTIONS, keys: { ...OPTIONS.keys }, spots: { ...SPOTS } }); this.fillSettings() }),
     )

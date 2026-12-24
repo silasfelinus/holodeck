@@ -1,42 +1,54 @@
 // The Resonance Engine at work in the rooms (Conductor resonance-worlds
-// t-002): one pair of ears, one engine, and a rack of effects declared in
+// t-002, t-007): one pair of ears, one engine, and a rack of effects declared in
 // packages/resonance. The sky, the lights, the glowing trim and the floor
 // ripples of holodeck t-105 are the first four on it; a new world mounts its
 // own beside them and never listens to the music by itself.
-import { Color3, MeshBuilder, StandardMaterial } from '@babylonjs/core'
-import type { HemisphericLight, Mesh, Scene } from '@babylonjs/core'
+import { Color3, Mesh, StandardMaterial, VertexBuffer, VertexData } from '@babylonjs/core'
+import type { HemisphericLight, Scene } from '@babylonjs/core'
 import {
-  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, PITCH_HUES, PITCH_NAMES, ROOM_LIGHT, ResonanceEngine, SILENCE, hsv, noteColor,
+  EffectRack, FLOOR_RIPPLES, GLOWING_TRIM, HueEase, LIVING_SKY, MotionField, PITCH_NAMES, RAINBOW, ROOM_LIGHT, ResonanceEngine, SILENCE, WorldColor, drawFlower, flowerMesh, followsMotion, hueOf, motionStyle, paceOf, paletteFor,
 } from '../../../packages/resonance/index.ts'
-import type { EffectProfile, Resonance } from '../../../packages/resonance/index.ts'
+import type { EffectProfile, FlowerMesh, MotionSamples, Resonance } from '../../../packages/resonance/index.ts'
 import type { RoomSky } from './roomSky'
 import { createRoomEars } from './roomEars'
 import type { Source } from './roomEars'
 import { SILENT_DRIVE } from './skyModel'
+import type { EffectProfiles } from './effectProfiles'
+import { MotionMagic } from './motionMagic'
 
-/** Floor ripples: a small pool of thin rings that spread out from the listener on strong beats. */
+/** Floor ripples: a small pool of thin rings, each in the shape of the song's flower, that spread out from the listener on strong beats. */
 class FloorRipples {
-  private readonly rings: { mesh: Mesh; material: StandardMaterial; age: number; strength: number }[] = []
+  private readonly rings: { mesh: Mesh; material: StandardMaterial; shape: FlowerMesh; age: number; strength: number }[] = []
   private next = 0
   constructor(scene: Scene) {
     for (let i = 0; i < 3; i++) {
-      const mesh = MeshBuilder.CreateTorus('sky-pulse-ripple-' + i, { diameter: 1, thickness: 0.025, tessellation: 48 }, scene)
+      const mesh = new Mesh('sky-pulse-ripple-' + i, scene), shape = flowerMesh(), data = new VertexData()
+      data.positions = shape.positions; data.colors = shape.colors; data.indices = shape.indices
+      data.applyToMesh(mesh, true)
       const material = new StandardMaterial('sky-pulse-ripple-' + i, scene)
       material.disableLighting = true
+      material.backFaceCulling = false
       material.diffuseColor = Color3.Black()
       material.specularColor = Color3.Black()
+      // The corners carry the colours.
+      material.emissiveColor = Color3.White()
       material.alpha = 0
+      mesh.hasVertexAlpha = true
       mesh.material = material
       mesh.isPickable = false
       mesh.checkCollisions = false
+      // Its shape changes with every ring, always inside this one.
+      mesh.alwaysSelectAsActiveMesh = true
       mesh.setEnabled(false)
-      this.rings.push({ mesh, material, age: Infinity, strength: 0 })
+      this.rings.push({ mesh, material, shape, age: Infinity, strength: 0 })
     }
   }
-  trigger(x: number, z: number, strength: number, [r, g, b]: readonly [number, number, number]) {
+  trigger(x: number, z: number, strength: number, color: WorldColor) {
     const ring = this.rings[this.next++ % this.rings.length]!
+    drawFlower(ring.shape, color)
+    ring.mesh.updateVerticesData(VertexBuffer.PositionKind, ring.shape.positions)
+    ring.mesh.updateVerticesData(VertexBuffer.ColorKind, ring.shape.colors)
     ring.mesh.position.set(x, 0.03, z)
-    ring.material.emissiveColor.set(r, g, b)
     ring.age = 0
     ring.strength = strength
     ring.mesh.setEnabled(true)
@@ -47,9 +59,9 @@ class FloorRipples {
       ring.age += Math.min(deltaMs, 100)
       const t = ring.age / 1400
       if (t >= 1) { ring.age = Infinity; ring.mesh.setEnabled(false); continue }
-      const scale = 1 + 11 * (1 - (1 - t) * (1 - t))
+      const scale = 0.5 + 5.5 * (1 - (1 - t) * (1 - t))
       ring.mesh.scaling.set(scale, 1, scale)
-      ring.material.alpha = 0.6 * ring.strength * (1 - t)
+      ring.material.alpha = 0.85 * ring.strength * (1 - t)
     }
   }
   clear() { for (const ring of this.rings) { ring.age = Infinity; ring.mesh.setEnabled(false) } }
@@ -60,28 +72,41 @@ class FloorRipples {
 export type PulseTrim = { setPulse(level: number): void }
 
 export function createRoomResonance(options: Parameters<typeof createRoomEars>[0] & {
-  scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]
+  scene: Scene; canvas: HTMLCanvasElement; sky: RoomSky; ambient: HemisphericLight; trims: PulseTrim[]; profiles: EffectProfiles
+  /** Where hands and bodies are, or null where they have other work (motionBody.ts). */
+  motion?: (deltaMs: number) => MotionSamples | null
+  haptic?: (side: 'left' | 'right', strength: number) => void
 }) {
-  const { scene, canvas, sky, ambient, trims } = options
+  const { scene, canvas, sky, ambient, trims, profiles } = options
   const engine = new ResonanceEngine()
   const ears = createRoomEars(options)
   const rack = new EffectRack()
   const ripples = new FloorRipples(scene)
+  /** The chord and the song in colour. The rooms use the plain rainbow, unless somebody chose other colours; a world has a palette of its own. */
+  const colors = new WorldColor()
   const tone = new HueEase()
+  /** What somebody does, and the light they make with it (t-006). */
+  const field = new MotionField()
+  const magic = new MotionMagic(scene, rack)
+  let moving = false, told = ''
   let sound: Resonance = SILENCE
   let listening: Source | null = null
   /** Something followed is playing, but this browser gives no way to listen to it. */
   let deaf = false
   let shared = false
+  /** Whether anything heard would move something. */
+  let following = false
   let words = ''
   let wordsAt = -Infinity
 
-  rack.mount(LIVING_SKY, ({ values, profile, deltaMs }) => {
-    tone.update(sound.home === null ? null : PITCH_HUES[sound.home]!, sound.noteSure, profile.reacting ? deltaMs : 0)
+  rack.mount(LIVING_SKY, ({ values, profile, sound, deltaMs }) => {
+    sky.setPace(paceOf(profile.settings, sky.resolved().reduced))
+    tone.update(colors.amount > 0.05 ? hueOf(colors.mix) : null, sound.noteSure, profile.reacting ? deltaMs : 0)
     if (!profile.reacting) { sky.setDrive({ ...SILENT_DRIVE, position: sound.position }, 1); return }
     sky.setDrive({
       bass: sound.low, mid: sound.mid, treble: sound.treble, beat: sound.beat, energy: sound.energy, position: sound.position, active: sound.active, surge: sound.surge,
       hue: tone.hue / 360, tone: tone.amount,
+      song: { colors: colors.look.colors, voices: colors.voices.map(voice => voice.color), sure: colors.look.sure },
       // Shared playback keeps to the shared clock, so everyone sees the same sky; your own music changes it where the music changes.
       section: shared ? undefined : { index: sound.section, age: sound.sectionAge },
     }, 1 + values.brightness)
@@ -98,10 +123,9 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   rack.mount(GLOWING_TRIM, ({ values }) => {
     if (Math.abs(values.glow - trimLevel) > 0.01) { trimLevel = values.glow; for (const trim of trims) trim.setPulse(trimLevel) }
   })
-  rack.mount(FLOOR_RIPPLES, ({ fired, profile, deltaMs }) => {
+  rack.mount(FLOOR_RIPPLES, ({ fired, profile, sound, deltaMs }) => {
     const at = fired ? scene.activeCamera?.globalPosition : undefined
-    if (at) ripples.trigger(at.x, at.z, profile.strength, sound.note !== null && sound.noteSure > 0.1 ? noteColor(sound.note, undefined, sound.height)
-      : hsv(360 * (sound.position * 0.07 + (sky.resolved().seed % 97) / 97), 0.55, 1))
+    if (at && profile.settings.dance > 0) ripples.trigger(at.x, at.z, profile.strength * profile.settings.dance, colors)
     if (!profile.reacting) ripples.clear()
     ripples.update(deltaMs)
   })
@@ -110,7 +134,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
   function describe() {
     const parts = ['Following the ' + (listening === 'video' ? 'film' : listening === 'band' ? 'band' : 'music')]
     if (sound.bpm) parts.push('about ' + Math.round(sound.bpm) + ' beats a minute')
-    if (sound.home !== null && sound.noteSure > 0.15) parts.push('mostly ' + PITCH_NAMES[sound.home])
+    const [first, second, third] = colors.look.pitches
+    if (typeof first === 'number' && colors.look.sure > 0.3) parts.push('this song leans on ' + [...new Set([first, second!, third!])].map(pitch => PITCH_NAMES[pitch]).join(', '))
     return parts.join(' · ')
   }
 
@@ -119,7 +144,8 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     status(): string {
       const resolved = sky.resolved()
       if (!resolved.visible) return ''
-      if (!resolved.reactive) return resolved.reduced ? 'Not reacting to sound: reduced effects' : 'Not reacting to sound'
+      if (resolved.reduced) return 'Not reacting to sound: reduced effects'
+      if (!following) return 'Not reacting to sound'
       if (deaf) return 'This browser cannot listen to what is playing, so the sky moves by itself'
       return listening ? words : 'Reacting to sound when something plays'
     },
@@ -127,11 +153,17 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
     rack,
     /** What the engine hears this frame. */
     get sound() { return sound },
+    /** Its colours this frame: the chord, the mix and the song's own look. */
+    colors,
     update(deltaMs: number) {
       const now = performance.now()
       const resolved = sky.resolved()
-      const profile: EffectProfile = { reacting: resolved.visible && resolved.reactive && resolved.intensity > 0, strength: resolved.intensity, bass: 1 }
-      const heard = profile.reacting ? ears.hear(resolved.follow, now) : null
+      const settings = profiles.resolved()
+      // Effects off and reduced effects are this device's own switches, and stop everything in every world.
+      const profile: EffectProfile = { reacting: resolved.visible && !resolved.reduced && settings.intensity > 0, strength: settings.intensity, bass: settings.bass, settings }
+      // With sound off, only hands and bodies move things.
+      following = profile.reacting && settings.music
+      const heard = following ? ears.hear(resolved.follow, now) : null
       if (heard) shared = heard.shared
       sound = engine.update({ quick: heard?.quick ?? null, careful: heard?.careful ?? null, sampleRate: heard?.sampleRate ?? 48000, nowMs: now,
         position: heard?.position ?? 0, offsetMs: sky.settings().beatOffsetMs, piece: heard?.piece })
@@ -142,8 +174,22 @@ export function createRoomResonance(options: Parameters<typeof createRoomEars>[0
         listening = next; wordsAt = now; words = describe()
         canvas.dataset.skyNote = sound.home === null ? 'none' : PITCH_NAMES[sound.home]!
       }
-      rack.update(sound, profile, deltaMs)
+      colors.setPalette(paletteFor(settings, RAINBOW))
+      colors.update(sound, deltaMs, profile.reacting)
+      // Hands go by themselves, with music or without; a world that does not follow them is not asked.
+      const samples = profile.reacting && settings.motion > 0 && followsMotion(profiles.world) ? options.motion?.(deltaMs) ?? null : null, style = motionStyle(profiles.world)
+      if (!samples && moving) magic.clear()
+      moving = !!samples
+      const doing = field.update(samples ?? { me: null }, samples ? settings.motion : 0, deltaMs)
+      magic.begin({ style: { ...style, palette: paletteFor(settings, style.palette) }, colors, haptic: options.haptic }, deltaMs)
+      rack.update(sound, profile, deltaMs, doing)
+      if (scene.activeCamera) magic.end(settings.handMirror, field.now.me, scene.activeCamera.globalPosition, deltaMs)
+      const { done } = magic, tell = moving ? [done.together, done.apart, done.circle, done['dance-step'], done.point, done.step].join() : 'off'
+      if (tell !== told) canvas.dataset.motionDone = told = tell
     },
-    dispose() { ripples.dispose(); ears.dispose() },
+    /** What hands and bodies do this frame, for a world's own creatures. */
+    motion: field.now,
+    magic,
+    dispose() { magic.dispose(); ripples.dispose(); ears.dispose() },
   }
 }

@@ -1,6 +1,6 @@
 // The three fights of the Superfamous city: who comes, how they move and what
 // every power does to them. The rules are pure (packages/superfamous/fight.ts and
-// places.ts); this draws them and passes on what fire, claws, taxis, cats and
+// places.ts); this draws them and passes on what fire, fists, taxis, holes and
 // shouts have hit. Animals in the zoo can be hit too, and that is the point: don't.
 import type { AbstractMesh } from '@babylonjs/core'
 import type { Part, Vec3 } from '../../../packages/superfamous/plan.ts'
@@ -101,6 +101,8 @@ export class CityFights {
 
   // --- what hits them ----------------------------------------------------------
   /** Everyone here as something that can be hit or picked up. */
+  /** How small one of them is drawn, on the way down a black hole. */
+  shrunk: (id: number) => number = () => 1
   near(): Candidate[] {
     const { run } = this
     if (!run) return []
@@ -164,7 +166,7 @@ export class CityFights {
       const kind = foe.kind === 'mite' ? 'mutant' : foe.kind, n = used[kind]++, body = m.bodies[kind][n], arms = m.arms[kind][n]
       if (!body || !arms) continue
       set(body, true); set(arms, true)
-      const { tall, rises, pace } = FOES[foe.kind], big = foe.kind === 'mite' ? 0.42 : 1, step = now * pace * 3.4 + foe.id * 1.7, going = foe.mood === 'walk'
+      const { tall, rises, pace } = FOES[foe.kind], big = (foe.kind === 'mite' ? 0.42 : 1) * (foe.mood === 'held' ? this.shrunk(foe.id) : 1), step = now * pace * 3.4 + foe.id * 1.7, going = foe.mood === 'walk'
       let y = 0, tip = 0, roll = 0, reach = Math.sin(step * 0.5) * 0.1
       if (foe.mood === 'rise') { const t = Math.min(1, foe.t / rises); y = -tall * (1 - t); reach = -0.9 * (1 - t); roll = Math.sin(now * 14) * 0.05 }
       if (going) { y = Math.abs(Math.sin(step)) * (foe.kind === 'zombie' ? 0.05 : 0.13); roll = Math.sin(step) * (foe.kind === 'zombie' ? 0.13 : 0.07); tip = foe.kind === 'zombie' ? 0.1 : 0.04 }

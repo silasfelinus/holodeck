@@ -22,7 +22,7 @@ There are also shortcuts, and ways back:
 
 - **Flat page:** **Places**, then Infinite Gallery; **← Leave the gallery** in the dock leads back.
 - **The tablet**, in the headset and on the page: the **Gallery** tab, then **Go to the gallery** or **Back to the
-  hub**. The **Comfort** page's bottom row does the same.
+  hub**. The **Settings** page's bottom row does the same.
 - **In the gallery:** the glowing arch behind the arrival spot, or **Back to the
   hub** on the lectern board.
 
@@ -154,7 +154,7 @@ with **Go to the Floating Dreamscape** on the lectern board.
   teleport stick onto a ring, or press **Next spot**.
 - *Flight* is optional and off by default. On the flat page the walking keys
   then go where you look; in the headset the walking stick does, at the speed
-  chosen on the tablet's Comfort page, with no build-up or glide. With stick
+  chosen on the tablet's Settings page, with no build-up or glide. With stick
   walking set to off there is no stick to fly with. Flight stops 30 m out.
   Switching it off sets you down at the nearest spot.
 

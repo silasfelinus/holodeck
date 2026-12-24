@@ -1,0 +1,462 @@
+// The Abyssal Symphony, stood up (Conductor resonance-worlds t-009, owner design 2026-12-24:
+// "An underwater sanctuary filled with bioluminescent coral, giant jellyfish, manta rays,
+// luminous plankton and submerged ruins"). What stands where, how one swims and where
+// everything that lives there is at any second are packages/abyssal's; this draws it, eases
+// it to what a headset can carry, and gives it to the hands, the mouse and the music.
+// Local only: nothing here is sent to a room.
+import { Matrix, Mesh, MeshBuilder, Quaternion, Ray, TransformNode, Vector3, VertexData } from '@babylonjs/core'
+import type { Scene, ShaderMaterial } from '@babylonjs/core'
+import { boothControls, boothStill } from '../../../packages/abyssal/booth.ts'
+import { BOOTH } from '../../../packages/abyssal/plan.ts'
+import { DETAILS, DetailKeeper } from '../../../packages/abyssal/detail.ts'
+import { ABYSS_PALETTE, PUFFS, PUFF_BUBBLES } from '../../../packages/abyssal/effects.ts'
+import { SeaHearing, keepTime } from '../../../packages/abyssal/hearing.ts'
+import { GIANTS, MANTAS, SCHOOLS, SMALL, TURTLES, drift, loopAt, poseAt } from '../../../packages/abyssal/life.ts'
+import { ARRIVAL, GATE, KINDS, PIECES, PILLARS, SEATS, WATERS, ground, growths, under } from '../../../packages/abyssal/plan.ts'
+import type { PieceId, Vec3 } from '../../../packages/abyssal/plan.ts'
+import { BELL, CLAM, NEEDLES, chimes, fish, hall, jellyfish, manta, organPipes, part, plant, ruins, seaFloor, turtle } from '../../../packages/abyssal/shapes.ts'
+import type { PartId, Shape } from '../../../packages/abyssal/shapes.ts'
+import { Swimmer } from '../../../packages/abyssal/swim.ts'
+import type { Push } from '../../../packages/abyssal/swim.ts'
+import { noteColor } from '../../../packages/resonance/color.ts'
+import type { Palette } from '../../../packages/resonance/color.ts'
+import type { EffectRack } from '../../../packages/resonance/effects.ts'
+import { paceOf, paletteFor } from '../../../packages/resonance/profiles.ts'
+import type { EffectSettings } from '../../../packages/resonance/profiles.ts'
+import { SHELL } from './abyssConsole'
+import { AbyssGate } from './abyssGate'
+import { RECIPES, fetchPieces } from './abyssModels'
+import type { Standing } from './abyssModels'
+import { AbyssPaint } from './abyssShaders'
+import { AbyssSound } from './abyssSound'
+import type { BoothDesk } from './residentDjs'
+import { ABYSS_SPACE } from './spaceLayout'
+import type { DeskKnob, MusicDesk } from './musicDesk'
+import { nearFirst } from './superfamousCity'
+import { WorldPlayer } from './worldPlayer'
+import type { Pictures } from './worldPlayer'
+
+/** How high the page's eyes are, standing and sat down. */
+const STANDS = 1.65, SITS = 1.12
+/** How far off something still answers to a click or a ray. */
+const REACH = 16
+/** Metres a second on the page, and with Shift. */
+const CRUISE = 3, HURRY = 6
+const TAU = Math.PI * 2, ease = (dt: number, seconds: number) => 1 - Math.exp(-dt / seconds)
+type Side = 'left' | 'right'
+/** Something that answers: a piece, one tube of the singing coral, or a seat. */
+type Target = { what: 'piece'; id: PieceId; tube?: number } | { what: 'seat'; id: string }
+type Stood = { id: PieceId; root: TransformNode; paint: ShaderMaterial; /** In plain shapes, until the model is here, and from far off. */ plain: Mesh[]; moving: Mesh | null; model: Standing | null; lit: number; glow: number }
+/** From how near a piece is drawn as it was modelled. */
+const CLOSE = 20
+
+export class AbyssalSymphony {
+  readonly root: TransformNode
+  /** Where teleports and taps land: never drawn, the sand over it is. */
+  readonly floor: Mesh
+  readonly sound = new AbyssSound()
+  readonly swimmer = new Swimmer()
+  readonly gate: AbyssGate
+  /** What the sisters' hands move at their booth, once it stands. */
+  desk: BoothDesk | null = null
+  private readonly scene: Scene
+  private readonly canvas: HTMLCanvasElement
+  private readonly host: { haptic(side: Side, strength: number): void; /** The one music player, which the seashell console works. */ music: { desk: MusicDesk; pictures: Pictures }; /** Puts them down here, eyes and what they look at; `floor` is what they stand or sit on. */ put(eyes: Vec3, look: Vec3, floor: number): void }
+  private readonly home = new Vector3(...ABYSS_SPACE.origin)
+  private paint!: AbyssPaint
+  private work: Generator<void> | null = null
+  private built = false
+  private gone = false
+  private inside = false
+  private seconds = 0
+  private level = -1
+  private keeper = new DetailKeeper()
+  private worn = false
+  private tall = STANDS
+  private seated: Vec3 | null = null
+  private readonly calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  private readonly pieces = new Map<PieceId, Stood>()
+  private readonly seats = new Map<string, { mesh: Mesh; paint: ShaderMaterial; glow: number }>()
+  private readonly rows: { mesh: Mesh; many: number }[] = []
+  private jellies: { mesh: Mesh; all: typeof GIANTS; matrices: Float32Array; tint: Float32Array; lit: Float32Array; stroke: number[]; every: number }[] = []
+  private school: Mesh | null = null
+  private big: { mesh: Mesh; rounds: typeof MANTAS; matrices: Float32Array; tint: Float32Array; mantas: boolean }[] = []
+  private aimed: Target | null = null
+  /** The music player in the seashell console: its crystals, the cover and the sheet of light over it. */
+  readonly player: WorldPlayer
+  private readonly knobs = { running: false, down: undefined as DeskKnob | undefined }
+  private clam = 0; private clamOpen = false
+  private swing = { angle: 0, speed: 0 }
+  private lantern: { at: Vector3; taken: boolean } | null = null
+  /** What was struck by hand, by note: it lights its pillar as music does. */
+  private readonly struck = new Float32Array(12)
+  private readonly inHand: Record<Side, string> = { left: '', right: '' }
+  /** What the music does here now; the rack writes it. */
+  private readonly sea = new SeaHearing()
+  /** Where in its stroke each manta is. */
+  private readonly strokes = MANTAS.map(m => m.phase)
+  /** Somebody's own settings for this world, as far as they do anything here: shares of what it can draw, its pace, and whose colours. */
+  private wish = { motes: 1, creatures: 1, pace: 1, palette: '' }
+
+  constructor(scene: Scene, canvas: HTMLCanvasElement, host: AbyssalSymphony['host']) {
+    this.scene = scene; this.canvas = canvas; this.host = host
+    this.root = new TransformNode('abyssal', scene); this.root.position.copyFrom(this.home)
+    // Coarser than the sand, and only as far as anybody goes.
+    const data = new VertexData(), positions: number[] = [], indices: number[] = [], sides = 44, rings = 20
+    for (let r = 0; r <= rings; r++) for (let k = 0; k <= sides; k++) { const far = r / rings * WATERS.radius, a = k / sides * TAU, x = Math.sin(a) * far, z = Math.cos(a) * far; positions.push(x, ground(x, z), z); if (r && k) { const w = sides + 1, i = r * w + k; indices.push(i - w - 1, i - 1, i, i - w - 1, i, i - w) } }
+    data.positions = positions; data.indices = indices
+    this.floor = new Mesh('walkable-floor-abyssal', scene); data.applyToMesh(this.floor); this.floor.parent = this.root; this.floor.visibility = 0
+    this.gate = new AbyssGate(scene, 1, GATE, this.root)
+    this.player = new WorldPlayer(scene, host.music.desk, host.music.pictures, SHELL, 'shell', () => ({ beat: (_now, running, down) => { this.knobs.running = running; this.knobs.down = down }, dispose() {} }))
+    this.root.setEnabled(false)
+    canvas.dataset.abyssal = 'ready'
+  }
+
+  // --- making it ---------------------------------------------------------
+  private mesh(name: string, s: Shape, material: ShaderMaterial, still = true): Mesh {
+    const mesh = new Mesh('abyss-' + name, this.scene), data = new VertexData()
+    data.positions = s.positions; data.normals = s.normals; data.colors = s.colors; data.indices = s.indices; data.applyToMesh(mesh); mesh.setVerticesData('own', s.own, false, 2)
+    mesh.hasVertexAlpha = false; mesh.material = material; mesh.parent = this.root; mesh.isPickable = false; mesh.metadata = { seenFrom: 400 }
+    if (still) { mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true }
+    return mesh
+  }
+  private copies(mesh: Mesh, matrices: Float32Array, more: Record<string, [Float32Array, number]>, moving = false) {
+    mesh.thinInstanceSetBuffer('matrix', matrices, 16, !moving)
+    for (const [name, [data, stride]] of Object.entries(more)) mesh.thinInstanceSetBuffer(name, data, stride, !moving)
+    if (moving) mesh.alwaysSelectAsActiveMesh = true; else mesh.thinInstanceRefreshBoundingInfo(true)
+  }
+  private *build(): Generator<void> {
+    const { scene } = this, paint = this.paint = new AbyssPaint(scene, this.home, SCHOOLS.length)
+    const tones = PILLARS.flatMap(({ note }) => noteColor(note, ABYSS_PALETTE, 0.55))
+    for (const m of [paint.stone, paint.living, paint.mote]) m.setArray3('noteTones', tones)
+    yield
+    const dome = MeshBuilder.CreateSphere('abyss-water', { diameter: 760, segments: 12 }, scene)
+    dome.material = paint.dome; dome.parent = this.root; dome.isPickable = false; dome.infiniteDistance = true; dome.metadata = { seenFrom: 900, after: 9e6 }; dome.alwaysSelectAsActiveMesh = true
+    const sand = this.mesh('sand', seaFloor(), paint.stone); sand.metadata = { seenFrom: 400, after: 5e6 }
+    yield
+    this.mesh('hall', hall(), paint.stone); yield
+    this.mesh('ruins', ruins(), paint.stone); yield
+    this.stage(); yield
+    // What grows: fine near where people are, plainer further out and there by quarters, so that nothing behind them is drawn.
+    const all = growths(), q = new Quaternion(), turn = new Quaternion(), up = new Vector3(), size = new Vector3(), at = new Vector3(), m = new Matrix()
+    for (const kind of KINDS) {
+      const list = all.filter(g => g.kind === kind), near = list.filter(g => Math.hypot(g.at[0], g.at[2]) < 23), rest = list.filter(g => !near.includes(g)), groups = [near, ...[0, 1, 2].map(k => rest.filter(g => Math.floor(((Math.atan2(g.at[0], g.at[2]) / TAU + 1) % 1) * 3) === k))]
+      for (const [i, group] of groups.entries()) {
+        if (!group.length) continue
+        const matrices = new Float32Array(16 * group.length), tint = new Float32Array(4 * group.length)
+        group.forEach((g, n) => {
+          up.set(...g.lean); Quaternion.FromUnitVectorsToRef(Vector3.UpReadOnly, up, q); Quaternion.RotationAxisToRef(Vector3.UpReadOnly, g.yaw, turn); q.multiplyInPlace(turn)
+          Matrix.ComposeToRef(size.setAll(g.size), q, at.set(...g.at), m); m.copyToArray(matrices, n * 16); tint.set([...g.tone, kind === 'rock' || kind === 'kelp' ? -1 : g.note], n * 4)
+        })
+        const mesh = this.mesh(`${kind}-${i}`, plant(kind, i > 0), paint.living, false); this.copies(mesh, matrices, { tint: [tint, 4] })
+        mesh.computeWorldMatrix(true); mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true
+        if (i) this.rows.push({ mesh, many: group.length })
+      }
+      yield
+    }
+    this.fishes(); yield
+    for (const [name, all_, shape_, every] of [['giants', GIANTS, jellyfish(26, 16, 3.2, 9, 20), 2], ['small', SMALL, jellyfish(10, 5, 1.6, 6, 5), 1]] as const) {
+      const n = all_.length, matrices = new Float32Array(16 * n), tint = new Float32Array(4 * n), lit = new Float32Array(n), mesh = this.mesh('jelly-' + name, shape_, paint.jelly, false)
+      // One mesh for jellyfish near and far has no distance to sort by: before everything else one can see through, or they shine across the music player's sheet of light.
+      mesh.alphaIndex = 20
+      all_.forEach((d, i) => tint.set([...d.tone, d.phase], i * 4)); this.copies(mesh, matrices, { tint: [tint, 4], lit: [lit, 1] }, true)
+      this.jellies.push({ mesh, all: all_, matrices, tint, lit, stroke: all_.map(d => d.phase), every }); yield
+    }
+    for (const [name, rounds, shape_, which] of [['mantas', MANTAS, manta(), 0], ['turtles', TURTLES, turtle(), 1]] as const) {
+      const matrices = new Float32Array(16 * rounds.length), tint = new Float32Array(rounds.flatMap(r => [r.phase, 0, 0, which])), mesh = this.mesh(name, shape_, paint.swimmer, false)
+      this.copies(mesh, matrices, { tint: [tint, 4] }, true); this.big.push({ mesh, rounds, matrices, tint, mantas: which === 0 })
+    }
+    yield
+    this.motes(all.filter(g => g.kind === 'lamps' || g.kind === 'table' || g.kind === 'anemone').slice(0, 90).map(g => ({ at: [g.at[0], g.at[1] + g.size * 0.8, g.at[2]] as Vec3, size: 0.5 + g.size * 0.5, tone: g.tone }))); yield
+    this.shafts(); yield
+    for (const { id, at: spot, yaw } of PIECES) this.stand(id, spot, yaw)
+    for (const seat of SEATS) { const paint_ = paint.another('seat-' + seat.id), mesh = this.mesh('seat-' + seat.id, part('seat'), paint_, false); mesh.position.set(...seat.at); mesh.rotation.y = Math.atan2(seat.look[0] - seat.at[0], seat.look[2] - seat.at[2]); this.seats.set(seat.id, { mesh, paint: paint_, glow: 0 }) }
+    for (const { paint: p } of [...this.pieces.values(), ...this.seats.values()]) { p.setVector3('home', this.home); p.setArray3('noteTones', tones); p.setFloats('notes', new Array(12).fill(0)); p.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never) }
+    yield
+    this.built = true; this.detail(this.keeper.level)
+    void fetchPieces(scene, paint, () => this.gone).then(all => { for (const [id, model] of all) this.dress(id, model); this.canvas.dataset.abyssalModels = [...all.keys()].sort().join() })
+    this.canvas.dataset.abyssal = 'built'
+  }
+  /** Serendipity and Sabrina's booth (residentDjs.ts), lit by the pillars' notes. */
+  private stage() {
+    const { shape: controls, parts } = boothControls(), still = this.mesh('booth', boothStill(), this.paint.stone, false), mesh = this.mesh('booth-desk', controls, this.paint.stone, false)
+    for (const m of [still, mesh]) { m.position.set(...BOOTH.at); m.rotation.y = BOOTH.yaw; m.computeWorldMatrix(true); m.freezeWorldMatrix(); m.doNotSyncBoundingInfo = true }
+    this.desk = { mesh, parts }
+  }
+  private fishes() {
+    const n = SCHOOLS.reduce((sum, s) => sum + s.many, 0), matrices = new Float32Array(16 * n), place = new Float32Array(4 * n), lose = (i: number) => { const s = Math.sin(i * 78.233 + 1.7) * 43758.5453; return s - Math.floor(s) }, order: [number, number][] = []
+    // One of each school in turn, so that whatever number is drawn there is some of every one.
+    for (let i = 0; order.length < n; i++) SCHOOLS.forEach((s, k) => { if (i < s.many) order.push([k, i]) })
+    // Spread evenly along the school and through it, for its figures.
+    order.forEach(([k, i], slot) => {
+      const { spread } = SCHOOLS[k]!, along = (i * 0.618034 + 0.13) % 1 * 2 - 1, wide = Math.sqrt(1 - along * along * 0.86), a = lose(i * 3 + 1 + k) * TAU, r = Math.sqrt(lose(i * 3 + 2 + k)) * wide
+      Matrix.Translation(k, 0, 0).copyToArray(matrices, slot * 16); place.set([Math.cos(a) * r * spread[0], Math.sin(a) * r * spread[1], along * spread[2], (i * 0.754878 + 0.37) % 1], slot * 4)
+    })
+    const { fish: paint } = this.paint, mesh = this.school = this.mesh('fish', fish(), paint, false); this.copies(mesh, matrices, { place: [place, 4] }); mesh.alwaysSelectAsActiveMesh = true
+    paint.setArray4('middles', SCHOOLS.flatMap(s => [...s.at, s.phase])); paint.setArray4('rounds', SCHOOLS.flatMap(s => [...s.wide, s.rise, s.seconds])); paint.setArray4('looks', SCHOOLS.flatMap(s => [...s.tone, s.size]))
+  }
+  /** Every light that is only a glow in the water, as one mesh: lamps first, then bubbles, then the drifting ones. */
+  private motes(lamps: readonly { at: Vec3; size: number; tone: Vec3 }[]) {
+    const positions: number[] = [], colors: number[] = [], own: number[] = [], kinds: number[] = [], indices: number[] = [], lose = (i: number) => { const s = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return s - Math.floor(s) }
+    const put = (at: Vec3, color: readonly number[], kind: readonly number[]) => { const first = positions.length / 3; for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) { positions.push(...at); colors.push(...color); own.push(x, y); kinds.push(...kind) } indices.push(first, first + 1, first + 2, first, first + 2, first + 3) }
+    for (const { note, at, tall } of PILLARS) put([at[0], Math.min(tall * 0.6, 3.6), at[2]], [1, 1, 1, 0.2], [1, 2.6, note, 0])
+    for (const { at, tall, note } of organPipes()) { put([at[0], at[1] + tall, at[2]], [1, 1, 1, 0.34], [1, 1.5, note, 0]); for (let i = 0; i < 6; i++) put([at[0], at[1] + tall, at[2]], [0.62, 0.9, 1, 0.5], [2, 0.05 + 0.07 * lose(note * 9 + i), 15, lose(note * 13 + i * 3)]) }
+    lamps.forEach(({ at, size, tone }, i) => put(at, [...tone, 0.24], [1, size * 1.3, -1, lose(i)]))
+    // Somebody has the lights on, far out and far down.
+    NEEDLES.forEach(([x, z, y, wide, high], n) => { for (let i = 0; i < 13; i++) { const up = lose(n * 31 + i) ** 1.5 * 0.86, a = Math.PI + (lose(n * 17 + i * 5) - 0.5) * 2.4, r = wide * (1 - up * 8 / 8.4) ** 0.72 * 1.12, warm = lose(n * 7 + i * 3) > 0.7; put([x + Math.sin(a) * r, y + up * high, z + Math.cos(a) * r], warm ? [1, 0.72, 0.4, 0.95] : [0.4, 0.95, 0.9, 0.8], [1, 0.45 + lose(n + i * 11) * 1.1, -1, lose(n * 3 + i)]) } })
+    for (let i = 0; i < 9; i++) { const a = i * 2.399, r = 17 + lose(i + 70) * 18, x = Math.sin(a) * r, z = Math.cos(a) * r; for (let k = 0; k < 5; k++) put([x, ground(x, z), z], [0.62, 0.9, 1, 0.42], [2, 0.03 + 0.06 * lose(i * 5 + k), 12, lose(i * 17 + k)]) }
+    // Bubbles waiting for a drum: which puff, and where in it.
+    for (let i = 0; i < PUFFS * PUFF_BUBBLES; i++) { const a = i * 2.399, r = 0.2 + 0.8 * lose(i * 7 + 2); put([Math.sin(a) * r, lose(i * 5 + 1) * 0.6, Math.cos(a) * r], [0.72, 0.95, 1, 0.85], [3, 0.05 + 0.1 * lose(i * 3 + 8) ** 2, i % PUFFS, lose(i * 11 + 4)]) }
+    for (let i = 0; i < DETAILS[0]!.motes; i++) { const warm = lose(i + 0.5), tone = warm > 0.86 ? [1, 0.72, 0.86] : warm > 0.62 ? [0.72, 0.7, 1] : [0.5, 1, 0.94]; put([lose(i * 3), lose(i * 3 + 1), lose(i * 3 + 2)], [...tone, 0.75], [0, 0.022 + 0.075 * lose(i * 5) ** 4, 0, (i + 0.5) / DETAILS[0]!.motes]) }
+    const mesh = new Mesh('abyss-motes', this.scene), data = new VertexData(); data.positions = positions; data.colors = colors; data.indices = indices; data.applyToMesh(mesh); mesh.setVerticesData('own', own, false, 2); mesh.setVerticesData('kind', kinds, false, 4)
+    mesh.hasVertexAlpha = false; mesh.material = this.paint.mote; mesh.parent = this.root; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.metadata = { seenFrom: 400 }; mesh.alphaIndex = 30
+  }
+  private shafts() {
+    const positions: number[] = [], own: number[] = [], kinds: number[] = [], indices: number[] = [], spots = [[4, 16, 44], [-13, 22, 40], [15, 6, 42], [-5, -3, 40], [22, 24, 44], [-24, 10, 42], [9, 34, 48], [-18, 34, 46], [0, -22, 38]] as const
+    spots.forEach(([x, z, long], i) => { const steps = 6; for (let k = 0; k <= steps; k++) for (const e of [-1, 1]) { positions.push(x, 34, z); own.push(e, k / steps); kinds.push(long, 1.7 + (i * 0.7) % 1.6, (i + 0.5) / spots.length, (i * 0.618) % 1); if (k && e > 0) { const n = positions.length / 3 - 1; indices.push(n - 3, n - 2, n - 1, n - 2, n, n - 1) } } })
+    const mesh = new Mesh('abyss-shafts', this.scene), data = new VertexData(); data.positions = positions; data.indices = indices; data.applyToMesh(mesh); mesh.setVerticesData('own', own, false, 2); mesh.setVerticesData('kind', kinds, false, 4)
+    mesh.material = this.paint.shaft; mesh.parent = this.root; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.metadata = { seenFrom: 400 }; mesh.alphaIndex = 10
+  }
+  /** A piece where it belongs, in the plain shape that stands until its model comes. */
+  private stand(id: PieceId, at: Vec3, yaw: number) {
+    const root = new TransformNode('abyss-piece-' + id, this.scene), paint = this.paint.another(id), plain: Mesh[] = [], put = (which: PartId) => { const mesh = this.mesh(which, part(which), paint, false); mesh.parent = root; plain.push(mesh); return mesh }
+    root.parent = this.root; root.position.set(...at); root.rotation.y = yaw
+    put(id)
+    let moving: Mesh | null = null
+    // What the conch lies on is this world's own, whichever conch it is.
+    if (id === 'conch') { plain.pop(); put('conch-shell').position.y = 1.02 }
+    if (id === 'clam') { moving = put('clam-lid'); moving.position.set(0, 0.42, -0.72) }
+    if (id === 'bell') { moving = put('bell-swing'); moving.position.set(0, BELL.hangs, 0) }
+    if (id === 'lantern') { root.position.y += 1; this.lantern = { at: root.position.clone(), taken: false } }
+    this.pieces.set(id, { id, root, paint, plain, moving, model: null, lit: 0, glow: 0 })
+  }
+  /** Its model has come. */
+  private dress(id: PieceId, model: Standing) {
+    const piece = this.pieces.get(id)!, { scale, lift } = RECIPES[id]
+    model.still.parent = piece.root; model.still.scaling.setAll(scale); model.still.position.y = lift; model.still.setEnabled(false)
+    model.paint.setVector3('home', this.home); model.paint.setVector4('lamp', { x: 0, y: -99, z: 0, w: 0 } as never); piece.model = model
+  }
+  /** What they chose in Music effects. A little of something is more than a little to look at, hence the roots. */
+  private follow(settings: Pick<EffectSettings, 'particles' | 'creatures' | 'movement' | 'palette'>) {
+    const { wish } = this, motes = Math.sqrt(settings.particles), creatures = Math.sqrt(settings.creatures)
+    wish.pace = paceOf(settings, this.calm)
+    if (wish.palette !== settings.palette) { wish.palette = settings.palette; this.tones(paletteFor(settings, ABYSS_PALETTE)) }
+    if (motes === wish.motes && creatures === wish.creatures) return
+    wish.motes = motes; wish.creatures = creatures; this.detail(this.level, true)
+  }
+  /** Each note's colour, on everything that has a note. */
+  private tones(palette: Palette) {
+    if (!this.built) return
+    const tones = PILLARS.flatMap(({ note }) => noteColor(note, palette, 0.55))
+    for (const m of [this.paint.stone, this.paint.living, this.paint.mote, ...[...this.pieces.values(), ...this.seats.values()].map(p => p.paint)]) m.setArray3('noteTones', tones)
+  }
+  private detail(level: number, again = false) {
+    if ((level === this.level && !again) || !this.built || level < 0) return
+    this.level = level
+    const d = DETAILS[level]!, most = DETAILS[0]!, { wish } = this
+    this.paint.mote.setFloat('share', d.motes / most.motes * wish.motes); this.paint.shaft.setFloat('share', d.shafts / most.shafts)
+    // With none of them left Babylon would draw the one that they are copies of.
+    const many = (mesh: Mesh, n: number) => { mesh.setEnabled(n > 0); if (n) mesh.thinInstanceCount = n }
+    many(this.school!, Math.round(d.fish * wish.creatures)); many(this.jellies[1]!.mesh, Math.round(d.small * wish.creatures)); many(this.jellies[0]!.mesh, Math.ceil(GIANTS.length * wish.creatures))
+    for (const b of this.big) many(b.mesh, Math.round(b.rounds.length * wish.creatures))
+    for (const { mesh, many } of this.rows) mesh.thinInstanceCount = Math.max(1, Math.ceil(many * d.growth))
+    this.canvas.dataset.abyssalDetail = String(level)
+  }
+
+  // --- being there -------------------------------------------------------
+  get isBuilt() { return this.built }
+  get isInside() { return this.inside }
+  prepare() { if (this.built) return; this.work ??= this.build(); if (this.work.next().done) this.work = null }
+  /** On the way to it, a step a frame; where frames are long already, a share of each. */
+  approach(ms: number) { const until = performance.now() + (ms > 100 ? Math.min(250, ms * 0.3) : 0); do this.prepare(); while (!this.built && performance.now() < until) }
+  local(eyes: Vector3): Vec3 { return [eyes.x - this.home.x, eyes.y - this.home.y, eyes.z - this.home.z] }
+  point([x, y, z]: Vec3): Vec3 { return [this.home.x + x, this.home.y + y, this.home.z + z] }
+  arrival() { const { feet, look } = ARRIVAL; return { position: this.point([feet[0], feet[1] + STANDS, feet[2]]), target: this.point(look), floor: feet[1] } }
+  /** Where a tap on the page's picture lands, if it is on the ground and near enough. */
+  groundAt(ray: Ray): Vec3 | null {
+    const from = this.local(ray.origin), way = ray.direction
+    for (let far = 0.6; far < 40; far += 0.3) { const x = from[0] + way.x * far, y = from[1] + way.y * far, z = from[2] + way.z * far; if (y <= under(x, z, y + 0.2) && Math.hypot(x, z) < WATERS.radius) return this.point([x, under(x, z, y + 0.6), z]) }
+    return null
+  }
+  /** They were put somewhere by something else: a teleport, the Places list, the gate. */
+  arrived() { this.swimmer.still(); this.seated = null; this.tall = STANDS }
+
+  /** The page: `position` is where the camera's own keys have moved it to from `before`. */
+  desktop(position: Vector3, before: Vector3, look: Vector3, keys: { up: boolean; down: boolean; fast: boolean }, seconds: number, gentle: boolean) {
+    const dt = Math.min(0.1, Math.max(0.001, seconds)), dx = (position.x - before.x) / dt, dz = (position.z - before.z) / dt, dy = (position.y - before.y) / dt, long = Math.hypot(dx, dy, dz), flat = Math.hypot(look.x, look.z) || 1
+    // Which way the camera's own step went, as a stick: ahead and to the right.
+    const push: Push = { x: 0, y: 0, up: Number(keys.up) - Number(keys.down) }
+    if (long > 0.05) { push.x = (dx * look.z - dz * look.x) / flat / long; push.y = Math.sign(dx * look.x + dy * look.y + dz * look.z) * Math.sqrt(Math.max(0, 1 - push.x * push.x)) }
+    const here = this.local(before)
+    if (this.seated) { if (long > 0.05 || push.up) { this.seated = null; here[1] += STANDS - SITS; this.tall = STANDS } else { position.copyFrom(before); return } }
+    position.set(...this.point(this.swimmer.step(here, this.tall, [look.x, look.y, look.z], push, { speed: (keys.fast ? HURRY : CRUISE) * (gentle ? 0.55 : 1), gentle }, dt)))
+  }
+  /** A headset, whose stick says -1 for ahead: it swims the way they look, and a button lifts them. Their own steps are theirs. */
+  headset(head: Vector3, look: Vector3, tall: number, stick: { x: number; y: number }, up: number, speed: number, seconds: number, gentle: boolean) {
+    // A resting stick is never quite at rest.
+    if (Math.hypot(stick.x, stick.y) < 0.2) stick = { x: 0, y: 0 }
+    head.set(...this.point(this.swimmer.step(this.local(head), tall, [look.x, look.y, look.z], { x: stick.x, y: -stick.y, up }, { speed: speed * 1.15, gentle }, seconds)))
+  }
+
+  /** What a ray points at that would answer. */
+  private find(ray: Ray): Target | null {
+    if (!this.built || !this.inside) return null
+    const from = this.local(ray.origin), way = ray.direction; let best: Target | null = null, least = REACH
+    const ball = (x: number, y: number, z: number, r: number, target: Target) => { const ox = x - from[0], oy = y - from[1], oz = z - from[2], along = ox * way.x + oy * way.y + oz * way.z, miss = Math.hypot(ox - way.x * along, oy - way.y * along, oz - way.z * along); if (along > 0 && along < least && miss < r) { least = along; best = target } }
+    for (const p of PIECES) {
+      if (p.id === 'chimes') { this.tubes().forEach(([x, y, z, tall], tube) => { for (let k = 0.2; k < 1; k += 0.2) ball(x, y + tall * k, z, 0.17, { what: 'piece', id: 'chimes', tube }) }); continue }
+      if (p.id === 'lantern') { const at = this.lantern!.at; ball(at.x, at.y, at.z, 0.34, { what: 'piece', id: 'lantern' }); continue }
+      ball(p.at[0], p.at[1] + p.tall * (p.id === 'bell' ? 0.5 : p.id === 'conch' ? 0.82 : 0.6), p.at[2], p.id === 'conch' ? 0.5 : Math.max(0.42, Math.min(0.9, p.tall * 0.55)), { what: 'piece', id: p.id })
+    }
+    for (const s of SEATS) ball(s.at[0], s.at[1] + 0.4, s.at[2], 0.8, { what: 'seat', id: s.id })
+    return best
+  }
+  /** Each tube of the singing coral: its foot, and how tall it is. */
+  private tubes(): [number, number, number, number, number][] { const { at, yaw } = PIECES.find(p => p.id === 'chimes')!, s = Math.sin(yaw), c = Math.cos(yaw); return chimes().map(t => [at[0] + t.at[0] * c + t.at[2] * s, at[1] + t.at[1], at[2] - t.at[0] * s + t.at[2] * c, t.tall, t.note]) }
+  /** Lights up what is pointed at; null when nothing points. */
+  aim(ray: Ray | null) { const atPlayer = this.player.aim(ray); this.aimed = ray && !atPlayer ? this.find(ray) : null; return atPlayer || !!this.aimed }
+  /** A click, or a trigger. True when something answered. */
+  press(ray: Ray, side: Side | null = null): boolean {
+    if (this.player.press(ray)) { if (side) this.host.haptic(side, 0.35); return true }
+    const target = this.find(ray)
+    if (!target) return false
+    if (target.what === 'seat') this.settle(target.id); else this.answer(target.id, target.tube)
+    if (side) this.host.haptic(side, 0.35)
+    return true
+  }
+  settle(id: string) {
+    const seat = SEATS.find(s => s.id === id)
+    if (!seat) return
+    // On the page they sit; whoever wears a headset is as high over this floor as over their own.
+    const { at, look } = seat, eyes: Vec3 = [at[0], at[1] + (this.worn ? STANDS : SITS), at[2]]
+    this.arrived(); if (!this.worn) { this.seated = at; this.tall = SITS }
+    this.host.put(this.point(eyes), this.point(look), this.home.y + at[1])
+    if (id === 'steps') this.player.raise()
+    this.canvas.dataset.abyssalSeat = id
+  }
+  private answer(id: PieceId, tube?: number) {
+    const piece = this.pieces.get(id)!, spot = PIECES.find(p => p.id === id)!.at, over: Vec3 = [spot[0], spot[1] + 1, spot[2]]
+    piece.lit = 1; this.canvas.dataset.abyssalPiece = id + ':' + (Number(this.canvas.dataset.abyssalPiece?.split(':')[1] ?? 0) + 1)
+    if (id === 'console') this.player.raise()
+    else if (id === 'chimes') { const [x, y, z, , note] = this.tubes()[tube ?? 0]!; this.struck[note] = 1; this.sound.chime(note, [x, y + 1, z]) }
+    else if (id === 'bell') { this.swing.speed += 1.5 * (this.swing.speed < 0 ? -1 : 1); this.struck[2] = 1; this.sound.bell(over) }
+    else if (id === 'conch') { this.struck[9] = 1; this.sound.conch(over) }
+    else if (id === 'clam') { this.clamOpen = !this.clamOpen; this.struck[4] = 0.7; this.sound.clam(over, this.clamOpen) }
+    else { const l = this.lantern!; l.taken = !l.taken; this.sound.lantern([l.at.x, l.at.y, l.at.z], l.taken) }
+  }
+  /** Hands in the water: whatever a fingertip comes to answers once, until it has gone again. */
+  touch(tips: readonly { side: Side; at: Vector3; closed?: boolean }[]) {
+    if (!this.built || !this.inside) return
+    for (const side of this.player.touch(tips)) this.host.haptic(side, 0.35)
+    for (const { side, at } of tips) {
+      const [x, y, z] = this.local(at); let on = '', tube = 0
+      this.tubes().forEach(([a, b, c, tall], i) => { if (Math.hypot(x - a, z - c) < 0.15 && y > b && y < b + tall + 0.08) { on = 'chimes' + i; tube = i } })
+      if (!on) for (const p of PIECES) { if (p.id === 'chimes' || p.id === 'console') continue; const l = this.lantern!.at, near = p.id === 'lantern' ? Math.hypot(x - l.x, y - l.y, z - l.z) < 0.2 : p.id === 'bell' ? Math.hypot(x - p.at[0], z - p.at[2]) < 0.52 && y > p.at[1] + 1.1 && y < p.at[1] + BELL.hangs : p.id === 'conch' ? Math.hypot(x - p.at[0], y - p.at[1] - 1.18, z - p.at[2]) < 0.24 : Math.hypot(x - p.at[0], z - p.at[2]) < 1 && y < p.at[1] + 1.1; if (near) on = p.id }
+      if (on && on !== this.inHand[side]) { this.answer(on.startsWith('chimes') ? 'chimes' : on as PieceId, tube); this.host.haptic(side, 0.5) }
+      this.inHand[side] = on
+    }
+  }
+
+  /** Puts this world's effects on the rack, or takes them off again. */
+  listen(rack: EffectRack, on: boolean) {
+    if (on) this.sea.mount(rack, settings => this.follow(settings)); else this.sea.leave()
+  }
+
+  update(inside: boolean, eyes: Vector3 | undefined, look: Vector3 | undefined, deltaMs: number, immersive: boolean, covered = false) {
+    if (inside !== this.inside) {
+      this.inside = inside; this.root.setEnabled(inside); this.scene.setRenderingOrder(0, inside ? nearFirst : null)
+      this.canvas.dataset.abyssalInside = String(inside)
+      if (inside) this.arrived(); else if (this.lantern) this.lantern.taken = false
+      const { at, yaw } = PIECES.find(p => p.id === 'console')!
+      if (inside) this.player.stand(new Vector3(...this.point(at)), Quaternion.RotationAxis(Vector3.Up(), yaw + Math.PI)); else this.player.away()
+    }
+    const here: Vec3 = eyes ? this.local(eyes) : [0, 0, 0]
+    this.sound.update(inside ? 1 : 0, this.sea.now.music, here, look ? [look.x, look.y, look.z] : undefined)
+    if (!inside || !eyes) return
+    if (!this.built) { const until = performance.now() + (covered ? 250 : 12); do this.prepare(); while (!this.built && performance.now() < until); if (!this.built) return }
+    const dt = Math.min(0.1, deltaMs / 1000), { paint, sea, scene } = this
+    if (immersive !== this.worn) { this.worn = immersive; this.keeper = new DetailKeeper(immersive || matchMedia('(pointer: coarse)').matches ? 1 : 0); this.arrived() }
+    if (!document.hidden) this.keeper.frame(deltaMs, 1000 / (immersive ? 72 : 60))
+    this.detail(this.keeper.level)
+    // Whoever asked their device for less motion gets a sea that hardly moves, and swims in it as before.
+    this.seconds += dt * this.wish.pace * (this.calm ? 0.3 : 1)
+    const now = this.seconds, wide = scene.activeCamera?.getWorldMatrix()
+    for (const material of [paint.stone, paint.living, paint.fish, paint.swimmer, paint.jelly, paint.mote, paint.shaft, paint.dome, ...this.lone()]) { material.setFloat('time', now % 3600); material.setVector3('eye', new Vector3(...here)) }
+    if (wide) { paint.mote.setVector3('across', Vector3.TransformNormal(Vector3.RightReadOnly, wide)); paint.mote.setVector3('above', Vector3.TransformNormal(Vector3.UpReadOnly, wide)) }
+    paint.hear(sea)
+    const pillars: number[] = [], corals: number[] = []
+    for (let n = 0; n < 12; n++) { this.struck[n]! *= Math.exp(-dt / 1.1); pillars.push(Math.min(1.4, sea.notes[n]! + this.struck[n]!)); corals.push(Math.min(1.2, sea.chord[n]! + this.struck[n]! * 0.5)) }
+    paint.stone.setFloats('notes', pillars); paint.mote.setFloats('notes', pillars); paint.living.setFloats('notes', corals)
+    this.player.update(eyes, performance.now()); this.saying(performance.now(), immersive)
+    this.swim(now, dt); this.work_(here, look, dt, pillars)
+    this.gate.update(now, here)
+    this.canvas.dataset.abyssalAt = here.map(v => v.toFixed(1)).join(','); this.canvas.dataset.abyssalStanding = String(this.swimmer.standing)
+    if (this.level >= 0 && Math.floor(now) % 3 === 0) this.canvas.dataset.abyssalBroken = paint.broken()
+  }
+  private said = 0
+  /** For the browser smoke and support: whether the console's sheet of light is open, what runs, and where its keys fall on the page. */
+  private saying(now: number, immersive: boolean) {
+    if (now - this.said < 250) return
+    this.said = now
+    const keys = immersive ? {} : this.player.points(this.canvas), { available, running } = this.host.music.desk.now()
+    this.canvas.dataset.abyssalPlayer = JSON.stringify({ open: Object.keys(immersive ? this.player.places() : keys).length > 0, available, running, view: this.host.music.desk.view?.shelf ?? null, keys })
+  }
+  private swim(now: number, dt: number) {
+    const heard = this.sea.now, m = new Matrix(), q = new Quaternion(), size = new Vector3(), at = new Vector3()
+    for (const j of this.jellies) {
+      j.all.forEach((d, i) => {
+        // Each at its own pace; with a beat to go by they come into time with it, the giants at half of it.
+        j.stroke[i] = keepTime(j.stroke[i]!, d.seconds, heard.beats + (i % 3) * 0.02 * j.every, j.every, heard.sure, dt, this.wish.pace * (this.calm ? 0.4 : 1))
+        const s = ((j.stroke[i]! % 1) + 1) % 1, [x, y, z] = drift(d, now, s)
+        Quaternion.RotationYawPitchRollToRef(d.phase * 6 + now * 0.03, 0.14 * Math.sin(now * 0.13 + i), 0.14 * Math.cos(now * 0.11 + i * 2), q); Matrix.ComposeToRef(size.setAll(d.size), q, at.set(x, y, z), m); m.copyToArray(j.matrices, i * 16)
+        j.tint[i * 4 + 3] = s; j.lit[i] = 0.72 - 0.2 * heard.awake + 0.12 * Math.sin(now * 0.4 + i) + heard.beat * 1.05 + this.struck[d.note]! * 0.7
+      })
+      for (const name of ['matrix', 'tint', 'lit']) j.mesh.thinInstanceBufferUpdated(name)
+    }
+    for (const b of this.big) {
+      if (b.mantas) {
+        const { mantas } = heard
+        b.rounds.forEach((r, i) => {
+          const turn = this.strokes[i] = keepTime(this.strokes[i]!, 5.5, heard.beats + i * 0.25, 4, mantas.sure, dt, this.wish.pace * (this.calm ? 0.4 : 1))
+          // The edge lights up as the wings come down.
+          b.tint[i * 4] = turn % 1; b.tint[i * 4 + 1] = mantas.power * (0.25 + 0.75 * Math.max(0, Math.cos(turn * TAU)) ** 2); b.tint[i * 4 + 2] = mantas.power
+        })
+        b.mesh.thinInstanceBufferUpdated('tint')
+      }
+      b.rounds.forEach((r, i) => { const { at: p, yaw, pitch, roll } = b.mantas ? loopAt(poseAt(r, now), this.sea.looping(i), r.size) : poseAt(r, now); Quaternion.RotationYawPitchRollToRef(yaw, pitch, roll, q); Matrix.ComposeToRef(size.setAll(r.size), q, at.set(...p), m); m.copyToArray(b.matrices, i * 16) })
+      b.mesh.thinInstanceBufferUpdated('matrix')
+    }
+  }
+  /** The materials of the pieces and the seats, each its own. */
+  private lone(): ShaderMaterial[] { return [...[...this.pieces.values()].flatMap(p => p.model ? [p.paint, p.model.paint] : [p.paint]), ...[...this.seats.values()].map(s => s.paint)] }
+  private work_(here: Vec3, look: Vector3 | undefined, dt: number, notes: readonly number[]) {
+    const { aimed, paint } = this
+    for (const [id, p] of this.pieces) { const on = aimed?.what === 'piece' && aimed.id === id; p.lit *= Math.exp(-dt / 0.6); p.glow += ((on ? 0.45 : 0) - p.glow) * ease(dt, 0.12); p.paint.setFloat('open', p.glow + p.lit * 0.6 + (id === 'clam' ? this.clam * 0.5 : 0) + (id === 'console' ? 0.12 : 0)); p.paint.setFloats('notes', notes as number[]); this.model(p, here, notes) }
+    for (const [id, s] of this.seats) { s.glow += ((aimed?.what === 'seat' && aimed.id === id ? 0.7 : 0) - s.glow) * ease(dt, 0.12); s.paint.setFloat('open', s.glow) }
+    this.clam += ((this.clamOpen ? 1 : 0) - this.clam) * ease(dt, 0.5); this.pieces.get('clam')!.moving!.rotation.x = -0.16 - this.clam * 0.95
+    const s = this.swing; s.speed += (-s.angle * 9 - s.speed * 0.5) * dt; s.angle += s.speed * dt; this.pieces.get('bell')!.moving!.rotation.x = s.angle
+    const lid = this.pieces.get('clam')!.model?.moving.get('shell-upper'), bell = this.pieces.get('bell')!.model?.moving
+    // Never quite shut: the light gets out.
+    if (lid) lid.rotation.x = CLAM.shut * 0.84 * (1 - this.clam)
+    // The clapper hangs back, and comes after.
+    if (bell) { bell.get('bell')!.rotation.x = s.angle; bell.get('clapper')!.rotation.x = s.angle * 0.55 - s.speed * 0.06 }
+    // The lantern hangs where it was left, or swims along at somebody's side.
+    const l = this.lantern!, node = this.pieces.get('lantern')!.root, now = this.seconds
+    if (l.taken && look) { const flat = Math.hypot(look.x, look.z) || 1, x = look.x / flat, z = look.z / flat; l.at.addInPlace(new Vector3(here[0] + x * 1.05 + z * 0.62, here[1] - 0.34, here[2] + z * 1.05 - x * 0.62).subtractInPlace(l.at).scaleInPlace(ease(dt, 0.45))) }
+    node.position.set(l.at.x, l.at.y + Math.sin(now * 0.9) * 0.05, l.at.z); node.rotation.z = Math.sin(now * 0.7) * 0.08
+    const lamp = { x: node.position.x, y: node.position.y, z: node.position.z, w: 0.95 + 0.08 * Math.sin(now * 2.3) + this.pieces.get('lantern')!.lit * 0.6 } as never
+    for (const m of [paint.stone, paint.living, ...this.lone()]) m.setVector4('lamp', lamp)
+  }
+  /** The console's crystals: brighter while one is pressed, the middle one while music runs, and the ring round the cover with the beat. */
+  private lit(slot: number) { const { running, down } = this.knobs, does = (['previous', 'toggle', 'next'] as const)[slot]; return does ? (down === does ? 0.8 : 0) + (does === 'toggle' && running ? 0.25 : 0) : slot === 3 && running ? 0.15 + this.sea.now.beat * 0.4 : 0 }
+  /** The model or the plain shape, by how near somebody is; and what of the model glows. */
+  private model(p: Stood, here: Vec3, notes: readonly number[]) {
+    if (!p.model) return
+    const { still, paint, rest, notes: own } = p.model, { x, y, z } = p.root.position, near = Math.hypot(here[0] - x, here[1] - y, here[2] - z) < CLOSE
+    if (still.isEnabled(false) !== near) { still.setEnabled(near); for (const mesh of p.plain) mesh.setEnabled(!near) }
+    if (!near) return
+    paint.setFloat('open', p.glow)
+    paint.setFloats('lits', rest.map((r, i) => r * (0.88 + 0.12 * Math.sin(this.seconds * 0.7 + i * 1.7)) + (own[i]! >= 0 ? (notes[own[i]!] ?? 0) * 0.55 : 0) + (r > 0 && p.id !== 'chimes' ? p.lit * 0.35 : 0) + (p.id === 'clam' ? this.clam * 0.3 : 0) + (p.id === 'console' ? this.lit(i) : 0)))
+  }
+  dispose() { this.gone = true; this.player.dispose(); for (const p of this.pieces.values()) p.model?.picture.dispose(); this.sound.dispose(); this.gate.dispose(); if (this.paint) this.paint.dispose(); this.root.dispose() }
+}

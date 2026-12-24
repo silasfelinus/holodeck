@@ -10,7 +10,7 @@ looks better than the glove. Maybe a visual representation of a mesh?").
 Kind Robots in `public/holodeck/sets/hands`, fetched and checked by `roomSet.ts`). Round a
 controller its fingers follow the trigger, grip and thumb (`heldHand`), on the glove's own
 root, so Fit and Hand size work as before. A bare hand is drawn from the headset's twenty-five
-joints at its real size. Tablet > Comfort > Fit and walking > **Hands** goes round:
+joints at its real size. Tablet > Settings > Fit and walking > **Hands** goes round:
 
 - **mesh** (the default): the model with its own mesh drawn on it in light, in the equipment's accent;
 - **smooth**: the same model, plain;

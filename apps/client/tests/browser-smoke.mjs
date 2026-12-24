@@ -3,14 +3,19 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, motionLight, musicEffects, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
+import { flyByGamepad, playByGamepad } from './gamepad.mjs'
 import { playWithToys } from './toys.mjs'
 import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
+import { wearTheGloves, workAShift } from './alien-midwife.mjs'
 import { huntTogether } from './finders-keepers.mjs'
+import { askAFriendOver, bringFriend, friendsInXR } from './friends.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
+import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -27,6 +32,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, request as httpsRequest } from 'node:https'
+import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance.ts'
 import { createRoomService } from '../../room-service/service.ts'
 import { localStreamConverter } from '../../room-service/video-stream.ts'
 import { ffmpegDesktopSource } from '../../room-service/desktop-stream.ts'
@@ -156,7 +162,20 @@ try {
   let viewerPieces
   const initialAvatar = { body: 'default', skin: '#123456', hair: '#654321', outfit: '#347b81', gloves: '#263746' }
   let ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
+  const messages = messagesStandIn()
+  // Listed only while the wardrobe is being checked.
+  let sister = null
   const identity = {
+    messages: messages.messages,
+    async companionAvatars(bearer) {
+      if (bearer !== 'mock.jwt.owner' || !sister) throw new AvatarAccountError('unavailable')
+      return [sister]
+    },
+    async saveCompanionAvatar(bearer, slug, update) {
+      if (bearer !== 'mock.jwt.owner' || slug !== sister?.slug) throw new AvatarAccountError('forbidden')
+      if (update.baseRevision !== sister.revision) throw new AvatarAccountError('conflict')
+      return sister = { ...sister, revision: sister.revision + 1, appearance: update.appearance }
+    },
     async identify(bearer) {
       if (bearer === 'mock.jwt.owner') return { id: 1, admin: true }
       if (bearer === 'mock.jwt.viewer' || bearer === 'mockmock.session1.viewer01') return { id: 2, admin: false }
@@ -427,7 +446,9 @@ try {
   await preview.close()
   await verifyTarot(context, origin)
   await verifySpaceCouch(context, origin)
-  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar)
+  sister = { slug: 'serendipity', name: 'Serendipity', editable: true, version: 1, revision: 0, appearance: COMPANION_DEFAULTS.serendipity }
+  await verifyAvatarWardrobe(browser, origin, joinRoom, () => ownerAvatar, () => sister)
+  sister = null
   ownerAvatar = { version: 1, revision: 0, appearance: initialAvatar }
   const page = await context.newPage()
   // A room's Blender-built set is fetched when someone comes near it: here none can be, and its plain room stands instead.
@@ -522,6 +543,7 @@ try {
     URL.revokeObjectURL(window.testTone.url); delete window.testTone
   })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyListening === 'none')
+  await tablet(page, true); await musicEffects(page); await tablet(page, false); await motionLight(page)
   const canvas = page.locator('#world')
   const shots = process.env.HOLODECK_SCREENSHOT_DIR
   await layoutOfThePage(page, shots)
@@ -564,8 +586,9 @@ try {
   await page.locator('#reset').click()
   await page.waitForFunction(z => Math.abs(Number(document.querySelector('#world')?.dataset.cameraZ) - z) < 0.08, HUB_SPAWN.position[2])
   assert.equal(await canvas.getAttribute('data-zone'), 'hub')
+  await playByGamepad(page)
   // The Media Room's, Cube World's, the Band Stage's and Slime City's doorways stand open, so the hall has four membranes fewer than it has rooms.
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   // The Band Stage stands open behind the spawn: walking backwards through the doorway enters it.
   assert.equal(await canvas.getAttribute('data-band-stage'), 'ready')
   await page.keyboard.down('s')
@@ -597,10 +620,12 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-superfamous-rush.png') })
   await page.keyboard.press('p')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamousRush === 'over', undefined, { timeout: 10000 })
+  await flyByGamepad(page)
   await packTheCouch(page)
   await walkTheTown(page, shots)
   await playWizBattle(page, shots)
   await walkTheWasteland(page, shots)
+  await swimTheSanctuary(page, shots)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
   await goTo(page, 'finders-keepers')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
@@ -611,6 +636,7 @@ try {
   await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await workAShift(page, shots)
   await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
   // default 36-screen Wall of Wonders and a lectern board that a click works.
@@ -869,6 +895,7 @@ try {
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
+  await askAFriendOver(page, browser, origin, roomOrigin, shots)
   await show(page, '#flat-settings')
   await page.locator('#tool-art-refresh').click()
   await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
@@ -960,23 +987,31 @@ try {
   await page.locator('#music-grouping').selectOption('album')
   await page.waitForFunction(() => document.querySelector('#music-folder option')?.textContent === 'All albums' && !document.querySelector('#music-grouping').disabled)
   await page.locator('#music-grouping').selectOption('folder')
-  await page.getByRole('button', { name: 'Queue silence.wav', exact: true }).click()
+  await page.getByRole('button', { name: 'Queue silence', exact: true }).click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   assert.equal(await page.locator('#music-queue li').count(), 1)
   await page.waitForFunction(() => !document.querySelector('#music-preferences-save')?.disabled)
-  await page.locator('#music-audio').evaluate(audio => { audio.volume = 0.3; audio.muted = true })
+  await page.locator('.music-more > summary').click()
+  await page.locator('#music-volume').fill('0.3')
+  await page.locator('#music-mute').click()
+  await page.locator('#music-crossfade').selectOption('8')
+  await page.locator('#music-even').uncheck()
   await page.locator('#music-shuffle').check()
   await page.locator('#music-repeat').selectOption('queue')
   await page.locator('#music-preferences-save').click()
   await page.waitForFunction(() => document.querySelector('#music-preferences-status')?.textContent === 'Account settings saved')
-  await page.locator('#music-audio').evaluate(audio => { audio.volume = 0.8; audio.muted = false })
+  await page.locator('#music-volume').fill('0.8')
+  await page.locator('#music-crossfade').selectOption('0')
+  await page.locator('#music-even').check()
   await page.locator('#music-shuffle').uncheck()
   await page.locator('#music-repeat').selectOption('off')
   await page.locator('#music-preferences-load').click()
   await page.waitForFunction(() => document.querySelector('#music-preferences-status')?.textContent === 'Account settings loaded')
-  assert.deepEqual(await page.locator('#music-audio').evaluate(audio => ({ volume: audio.volume, muted: audio.muted })), { volume: 0.3, muted: true })
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('#music-volume').value, document.querySelector('#music-mute').getAttribute('aria-pressed'), document.querySelector('#music-crossfade').value, document.querySelector('#music-even').checked]), ['0.3', 'true', '8', false])
   assert.equal(await page.locator('#music-shuffle').isChecked(), true)
   assert.equal(await page.locator('#music-repeat').inputValue(), 'queue')
+  await page.locator('#music-mute').click()
+  await page.locator('#music-crossfade').selectOption('0')
   await page.locator('#music-shuffle').uncheck()
   await page.locator('#music-repeat').selectOption('off')
   await page.locator('#music-playlist-name').fill('Quiet mix')
@@ -984,11 +1019,11 @@ try {
   await page.waitForFunction(() => document.querySelector('#music-playlist-status')?.textContent === 'Saved Quiet mix')
   await page.locator('#music-clear').click()
   await page.locator('#music-playlist-load').click()
-  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence.wav')
+  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence')
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await page.locator('#music-play').click()
   await page.waitForFunction(() => document.querySelector('#music-audio')?.readyState >= 1)
-  assert.equal(await page.locator('#music-title').textContent(), 'silence.wav')
+  assert.equal(await page.locator('#music-title').textContent(), 'silence')
   await page.locator('#music-clear').click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await show(page, '#flat-music', false)
@@ -1009,7 +1044,7 @@ try {
   // One continuous space: the joined room stands inside the Media Room wing
   // and the hall is still there beside it.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'media-room')
-  assert.equal(await canvas.getAttribute('data-hub-portals'), '6')
+  assert.equal(await canvas.getAttribute('data-hub-portals'), '7')
   console.log('PASS shared touch movement and authored spawn reset')
 
   // The emulator is injected into an isolated test page before the app loads.
@@ -1486,12 +1521,14 @@ try {
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-slideshow.png') })
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
-  // Audio plays privately with the browser left open and the screen off.
+  // Music plays privately with the browser left open and the screen off. It opens on its shelves; Folders is the library as it is on the disk.
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Music' }).click()
+  for (const shelf of ['Albums', 'Artists', 'Shuffle everything', 'Playlists', 'Folders']) await xrPage.locator('#media-browser-grid .media-tile', { hasText: shelf }).waitFor()
+  await xrPage.locator('#media-browser-grid .media-tile', { hasText: 'Folders' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
   await xrPage.locator('.media-track').first().click()
-  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.2 &&
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.2) &&
     document.querySelector('#media-browser')?.hidden === false && document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'silence')
   await xrPage.locator('#media-browser-stop').click()
@@ -1676,6 +1713,7 @@ try {
   assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
   await page.evaluate(names => { for (const panel of document.querySelectorAll('#side > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
+  await messagesOnTheTablet(page, xrPage, messages)
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
   const resetJukeView = async () => {
@@ -1694,7 +1732,7 @@ try {
     await xrPage.evaluate(spot => {
       const canvas = document.querySelector('#world')
       const probe = window.__jukeProbe
-      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
+      const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.points?.[spot] || ''
       probe.before = projection()
       probe.recent = []
       const begin = () => {
@@ -1722,10 +1760,16 @@ try {
       if (route.includes('/media/') && /\/(items|stream|playback|private|revoke)$/.test(route))
         responses.push({ route: route.split('/').at(-1), status: response.status() })
     }
+    // A request that was given up or never answered has no response to note.
+    const noteFailure = request => {
+      const route = new URL(request.url()).pathname
+      if (route.includes('/media/')) responses.push({ route: route.split('/').at(-1), failed: request.failure()?.errorText })
+    }
+    xrPage.on('requestfailed', noteFailure)
     xrPage.on('response', noteResponse)
     await xrPage.evaluate(() => {
       const probe = window.__jukeProbe = { events: [], listeners: [] }
-      const media = document.querySelector('#shared-media-video')
+      const media = document.querySelector('#music-audio')
       const on = (target, event, cb) => {
         target?.addEventListener(event, cb, true)
         if (target) probe.listeners.push([target, event, cb])
@@ -1742,7 +1786,7 @@ try {
       const target = await xrPage.evaluate(spot => {
         const canvas = document.querySelector('#world')
         const c = canvas.getBoundingClientRect()
-        const [x, y] = JSON.parse(canvas.dataset.jukebox)[spot].split(',').map(Number)
+        const [x, y] = JSON.parse(canvas.dataset.jukebox).points[spot].split(',').map(Number)
         const clientX = c.left + x, clientY = c.top + y
         const hit = document.elementFromPoint(clientX, clientY)
         const point = { clientX, clientY, x, y, tag: hit?.tagName, id: hit?.id, onCanvas: hit === canvas }
@@ -1750,7 +1794,7 @@ try {
         return point
       }, spot)
       assert.equal(target.onCanvas, true, 'Projected cabinet action must hit the room canvas')
-      if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
+      if (shots && spot === 'library') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
       await xrPage.mouse.click(target.clientX, target.clientY)
       await verify()
       await resetJukeView()
@@ -1759,12 +1803,12 @@ try {
         const canvas = document.querySelector('#world')
         const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
         const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
-        const media = document.querySelector('#shared-media-video')
+        const media = [...document.querySelectorAll('#flat-music audio')].find(audio => audio.src) ?? document.querySelector('#music-audio')
         const { before, recent, point, events } = window.__jukeProbe
         return {
           before, recent, point, events, juke, wall: wall && { docked: wall.docked, library: wall.library },
           browserStatus: document.querySelector('#media-browser-status')?.textContent,
-          playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+          playbackStatus: document.querySelector('#music-status')?.textContent,
           media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
             ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
         }
@@ -1772,6 +1816,7 @@ try {
       throw new Error('In-world Jukebox ' + action + ' failed: ' + JSON.stringify({ ...state, responses }), { cause })
     } finally {
       xrPage.off('response', noteResponse)
+      xrPage.off('requestfailed', noteFailure)
       await xrPage.evaluate(() => {
         const { observer, listeners } = window.__jukeProbe
         observer?.disconnect()
@@ -1783,12 +1828,21 @@ try {
   const jukeboxStopped = () => xrPage.waitForFunction(() =>
     JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
     document.querySelector('#media-browser-now')?.hidden === true &&
-    document.querySelector('#shared-media-video')?.paused === true)
+    [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
-  await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
+  // Its own shelves turn on its own face, and leave the library where it was.
+  const jukePage = name => () => xrPage.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.page === name, name)
+  await jukeClick('album', 'Albums', jukePage('album'))
+  await jukeClick('back', 'Back', jukePage('now'))
+  await jukeClick('library', 'Library', () => xrPage.waitForFunction(() => {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
-    return wall?.library === 'Music' && wall.tiles[0] === 'silence'
+    return wall?.library === 'Music' && wall.tiles[0] === 'Albums'
   }))
+  // From the shelves to the folders; the wall is a view of the same library.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('#media-browser-grid .media-tile', { hasText: 'Folders' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
+  await xrPage.locator('#media-browser-close').click()
   // Browse can move the poster wall, and the reset has just turned the camera.
   // A stale projected tile can hit the floor (Tap to go) instead of the wall.
   const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
@@ -1815,21 +1869,21 @@ try {
   try {
     // Polled on a timer, not on animation frames: the fixture track is two seconds long.
     await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-      return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 }, undefined, { polling: 50 })
+      return j?.playing && j.running && j.title === 'silence' && [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.2) }, undefined, { polling: 50 })
   } catch (error) {
     console.error('Jukebox play diagnostic', await xrPage.evaluate(() => ({ jukebox: document.querySelector('#world')?.dataset.jukebox,
       wall: document.querySelector('#world')?.dataset.posterWall, zone: document.querySelector('#world')?.dataset.zone,
       fps: document.querySelector('#fps')?.textContent, status: document.querySelector('#media-browser-status')?.textContent,
-      time: document.querySelector('#shared-media-video')?.currentTime, src: document.querySelector('#shared-media-video')?.getAttribute('src') })))
+      audio: [...document.querySelectorAll('#flat-music audio')].map(audio => [audio.currentTime, audio.paused, audio.getAttribute('src')]) })))
     throw error
   }
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
   await jukeClick('stop', 'Stop selected song', jukeboxStopped)
   await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.shuffle === true)
-  await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
+  await jukeClick('shuffle-all', 'Shuffle everything', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.detail.includes('Shuffle') &&
-      document.querySelector('#shared-media-video')?.currentTime > 0.1
+      [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.1)
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('#media-browser-open').click()
@@ -1879,10 +1933,11 @@ try {
   assert.equal(await sourceButton.getAttribute('aria-pressed'), 'false')
   const playingTrack = (other = '') => page.waitForFunction(other => {
     const title = document.querySelector('#media-browser-now-title')?.textContent
-    const video = document.querySelector('#shared-media-video')
-    return title && title !== other && !video?.paused && video?.currentTime > .05 ? title : false
+    // One track may still be fading out under the new one, and the new one has no length until it has loaded.
+    const playing = [...document.querySelectorAll('#flat-music audio')].filter(audio => !audio.paused)
+    return title && title !== other && playing.length === 1 && Number.isFinite(playing[0].duration) && playing[0].currentTime > .05 ? title : false
   }, other, { polling: 50 }).then(handle => handle.jsonValue())
-  const finishTrack = () => page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .12 })
+  const finishTrack = () => page.evaluate(() => { for (const audio of document.querySelectorAll('#flat-music audio')) if (!audio.paused && Number.isFinite(audio.duration)) audio.currentTime = audio.duration - .12 })
   await shuffleButton.click()
   const firstShuffle = await playingTrack()
   assert.match(firstShuffle, /silence|second.track/i)
@@ -1890,11 +1945,13 @@ try {
   const secondShuffle = await playingTrack(firstShuffle)
   assert.match(secondShuffle, /silence|second.track/i)
   await finishTrack()
-  const thirdShuffle = await playingTrack(secondShuffle)
+  await playingTrack(secondShuffle)
   await autoButton.click()
   assert.equal(await autoButton.getAttribute('aria-pressed'), 'false')
+  // The fixtures are two seconds long: what plays once auto-next is off is the one that has to stay.
+  const thirdShuffle = await page.locator('#media-browser-now-title').textContent()
   await finishTrack()
-  await page.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  await page.waitForFunction(() => document.querySelector('#media-browser-toggle')?.textContent === 'Play' && [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   assert.equal(await page.locator('#media-browser-now-title').textContent(), thirdShuffle)
   await sourceButton.click()
   await shuffleButton.click()
@@ -1908,7 +1965,7 @@ try {
   await pinDialog.locator('[data-pin-key="cancel"]').click()
   await page.locator('#media-browser-close').click()
   console.log('PASS index shuffle changes tracks, advances by default, can stop auto-next, and uses explicitly selected mature audio')
-  console.log('PASS jukebox opens music on the wall, shows the playing track and stops it')
+  console.log('PASS jukebox turns its own shelves, opens music on the wall, shows the playing track and stops it')
   // A film the browser cannot decode plays converted, and seeking restarts the
   // stream at the film position.
   await xrPage.locator('#media-browser-open').click()
@@ -2103,8 +2160,8 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#chat-status')?.textContent === 'Delivered to room')
   await page.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('<b>hello from viewer</b>'))
   assert.equal(await page.locator('#chat-log b').count(), 0)
-  assert.match(await page.locator('#chat-log').textContent(), /Member 2:/)
-  await page.getByRole('button', { name: 'Mute member 2' }).click()
+  assert.match(await page.locator('#chat-log').textContent(), /^Robin: /)
+  await page.getByRole('button', { name: 'Mute Robin' }).click()
   assert.equal(await page.locator('#chat-log li').count(), 0)
   await page.locator('#chat-muted').selectOption('2')
   await page.locator('#chat-unmute').click()
@@ -2433,7 +2490,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page, link => bringFriend(browser, roomOrigin, link, 'Sam')); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage); await friendsInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2553,6 +2610,35 @@ try {
       right.updateButtonValue('trigger', 0); await frames(3)
     }, target)
   }
+  // The jukebox in the headset (resonance-worlds t-005): the trigger opens its albums from where one stands, and a fingertip closes them again.
+  const quest3Juke = () => quest3World.evaluate(canvas => JSON.parse(canvas.dataset.jukebox ?? 'null'))
+  const quest3JukePage = (name, how) => quest3Page.waitForFunction(name => JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.page === name, name, { timeout: 20000 })
+    .catch(async () => assert.fail('The jukebox did not answer ' + how + ': ' + JSON.stringify(await quest3Juke())))
+  await quest3Page.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && j.places?.album }, undefined, { timeout: 20000 })
+    .catch(async () => assert.fail('No jukebox in the headset: ' + JSON.stringify(await quest3Juke())))
+  await quest3Point((await quest3Juke()).places.album)
+  await quest3JukePage('album', 'the trigger')
+  await quest3Page.evaluate(async () => {
+    const session = window.__holodeckTestSession, { position, controllers: { right } } = window.__holodeckTestDevice, d = document.querySelector('#world').dataset, juke = () => JSON.parse(d.jukebox)
+    const frames = count => new Promise(resolve => { const tick = () => --count > 0 ? session.requestAnimationFrame(tick) : resolve(); session.requestAnimationFrame(tick) })
+    const { places: { back }, front } = juke(), before = [position.x, position.y, position.z]
+    // Half a metre before it, the hand already near; Babylon's scene is the emulator's with z turned round.
+    position.x += back[0] + front[0] * 0.6 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - (back[2] + front[2] * 0.6)
+    right.position.x += position.x - before[0]; right.position.z += position.z - before[2]
+    await frames(4)
+    for (const off of [0.06, -0.006, 0.06]) {
+      const { tip } = juke()
+      if (!tip) throw new Error('No fingertip near the jukebox: ' + d.jukebox)
+      const [x, y, z] = [0, 1, 2].map(i => back[i] + front[i] * off - tip[i])
+      right.position.set(right.position.x + x, right.position.y + y, right.position.z - z)
+      // What the jukebox says of itself is a fifth of a second old at most.
+      await frames(3); await new Promise(resolve => setTimeout(resolve, 250)); await frames(2)
+    }
+    position.set(...before)
+    await frames(2)
+  })
+  await quest3JukePage('now', 'a fingertip')
+  console.log('PASS the jukebox in the headset answers the trigger and a fingertip')
   // The library wall in the headset: stand in front of it, point at the first category and pull the trigger. It opens once, and only on the release.
   const quest3Wall = () => quest3World.evaluate(canvas => JSON.parse(canvas.dataset.posterWall ?? 'null'))
   await quest3Page.waitForFunction(() => { const w = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null'); return w?.library === 'Library' && w.tiles.length > 1 && w.first }, undefined, { timeout: 20000 })
@@ -2723,6 +2809,10 @@ try {
   console.log('PASS the gallery speed test runs in the headset from one press, stops with one, restores the visitor\'s wall and keeps its result')
   await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
+  await quest3Height(eyes)
+  // The ward is left by its gate, turned to the core. The list of places turns them back to the front of the hall, which is how the walking starts.
+  await wearTheGloves(quest3Page, quest3Click)
+  await goTo(quest3Page, 'hall')
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.
   await goTo(quest3Page, 'finders-keepers')

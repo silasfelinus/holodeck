@@ -1,13 +1,13 @@
 // The items of the tablet's Assets tab (Conductor holodeck/t-158): called up, fired, let go of and
 // taken up again, and a horde to try one on, with a mouse and in an emulated headset.
 import assert from 'node:assert/strict'
-import { pageOf, press, tablet } from './page-tools.mjs'
+import { pageOf, press, tablet, tabsOf } from './page-tools.mjs'
 import { until } from './city-town.mjs'
-import { TABLET_TABS, TAB_WIDTH, TAB_X } from '../src/toolkitState.ts'
+import { tabWidth, TAB_X } from '../src/toolkitState.ts'
 import { toySpots } from '../src/toyTablet.ts'
 import { ITEM_ORDER } from '../../../packages/toys/items.ts'
 
-const tab = id => ({ x: TAB_X(TABLET_TABS.findIndex(([tab]) => tab === id)), y: 85, width: TAB_WIDTH, height: 64 })
+const tab = async (page, id) => { const tabs = await tabsOf(page); return { x: TAB_X(tabs.indexOf(id), tabs.length), y: 85, width: tabWidth(tabs.length), height: 64 } }
 const spot = key => toySpots({ cards: ITEM_ORDER.map(id => ({ id })), horde: {}, limit: 24, out: 1 }, false).find(spot => spot.key === key)
 const has = (page, what, test, arg, ms) => until(page, what, new Function('arg', `const toys = JSON.parse(document.querySelector('#world').dataset.toys ?? 'null'); return !!toys && (${test})(toys, arg)`), arg, ms)
 const now = page => page.evaluate(() => JSON.parse(document.querySelector('#world').dataset.toys))
@@ -15,7 +15,7 @@ const now = page => page.evaluate(() => JSON.parse(document.querySelector('#worl
 /** On the page, standing in the hall: the pointer shoots. */
 export async function playWithToys(page, shot = async () => {}) {
   await tablet(page, true)
-  await press(page, tab('items'))
+  await press(page, await tab(page, 'items'))
   assert.equal(await pageOf(page), 'items', 'the Assets tab opens on the items')
   await press(page, spot('item-superball'))
   await has(page, 'the launcher in the right hand', "toys => toys.right === 'superball'")
@@ -54,7 +54,7 @@ export async function playWithToys(page, shot = async () => {}) {
   await has(page, 'a cat in the air', 'toys => toys.cats >= 2'); await shot('cats'); await page.mouse.up()
   await press(page, spot('away'))
   await has(page, 'nothing out', "toys => toys.right === 'none' && toys.loose === 0")
-  await press(page, tab('powers')); await tablet(page, false)
+  await press(page, await tab(page, 'powers')); await tablet(page, false)
   // Holding fire and dragging looks round as well: back to the view they came with.
   await page.locator('#reset').click()
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))))
@@ -71,7 +71,7 @@ export async function playWithToysInXR(page, shot = async () => {}) {
   }, [x + width / 2, y + height / 2])
   const hold = (hand, button, value) => page.evaluate(([hand, button, value]) => window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, value), [hand, button, value]), frames = count => page.evaluate(count => window.__hands.frames(count), count)
   await page.evaluate(() => window.__hands.ready())
-  await tap(tab('items')); await tap(spot('right')); await tap(spot('item-superball'))
+  await tap(await tab(page, 'items')); await tap(spot('right')); await tap(spot('item-superball'))
   await has(page, 'the launcher in the right hand', "toys => toys.right === 'superball'")
   await shot('xr-held')
   await hold('right', 'trigger', 1)
@@ -100,7 +100,7 @@ export async function playWithToysInXR(page, shot = async () => {}) {
   await has(page, 'somebody going up', 'toys => toys.up > 1.2'); await shot('xr-up')
   await tap(spot('away')); await has(page, 'nothing out', "toys => toys.right === 'none' && toys.pads === 0")
   await until(page, 'their feet on the floor', () => Number(document.querySelector('#world').dataset.xrPoseY) < 1.9)
-  await tap(tab('powers')); await tablet(page, false)
+  await tap(await tab(page, 'powers')); await tablet(page, false)
   await page.evaluate(() => window.__hands.ready())
   console.log('PASS in an emulated headset an item comes to the chosen hand, fires, waits while that hand has the tablet, and is dropped and taken up by the grip; a trampoline sends its wearer up and lets them down')
 }

@@ -11,7 +11,7 @@ it is shared with a room: each visitor has a city of their own.
 The hall that was the start before it is through the arch by the Sewer Sommelier, on the
 corner behind and to the right, or **The old hall** in the page's Places and on the
 deck; its SLIME CITY gate leads back. `?start=hall` in the page's address
-starts there, and `?start=wasteland` in Zuzu's wasteland.
+starts there, `?start=wasteland` in Zuzu's wasteland, and `?start=abyssal` in the Abyssal Symphony.
 
 ## The town
 
@@ -26,7 +26,7 @@ address (`packages/superfamous/town.ts`), on four streets:
 | Splice Avenue, north | The Space Couch's house, Kind Robots Arcade, Prom of Doom, Save the Plumber, Mandarin Tutor, Space Princess, Hopeful Hues, Bhop Ring, Bespoke Abode, Cube World, Hybridizer |
 | Fuse Street, east | Kind Band, the lift to Superfamous, Video Studio, Art Studio, Media Room, Infinite Gallery, Sliding Tile Gallery, through the accident in the laboratory [Zuzu's wasteland](zuzu-wasteland.md), and at the end of the side street behind the circus What the Duck?! |
 | The Long Drain, south | Slime City's manhole, Checkmate Chaos, Chessweeper, The Ruler Is Hooked, Downward Mobility, Cthulhuquarium, Ecotone, and past the last houses Slime City Farm and Overflow Wood |
-| Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon |
+| Slag Causeway, west | Kind Tarot, Crystal Street, Monstrique, Deepheart, Memory Dungeon, and past the cemetery the sluice with [the Abyssal Symphony](abyssal-symphony.md) in it |
 
 - **The ring.** Signs hang round the middle, each in the direction its place
   really lies, near ones lowest, with how far it is. Point at one and press to be
@@ -50,6 +50,8 @@ address (`packages/superfamous/town.ts`), on four streets:
 - **The farm and the wood** are open ground at the south end, with a gate each, and **the pond**
   is at the east end (`outskirts.ts`, `pond.ts`; [what is there](slime-city-streets.md#where-the-drain-comes-out)).
   [Finders Keepers](finders-keepers.md) is played from the farm and the pond.
+- **The sluice** (`sluice.ts`), at the west end south of the cemetery, has the sea standing in it: walk in
+  and you are in the [Abyssal Symphony](abyssal-symphony.md).
 
 To add a place: one entry in `PLACES`, on a shop front of the plan that nobody has
 yet, a game in `packages/scene-protocol/games.ts` if it plays one, and something
@@ -88,29 +90,37 @@ could have a set of mobility power choices", with frog leaping among them, and
 four slots ("Yes, those four"). So everything below is there from the first step,
 except true flight, and a hero carries one power in each slot:
 
-**Mobility**, on either grip (on the page, keys 1 to 5):
+**Mobility**, on either grip (on the page, keys 1 to 6):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Jetpack | Squeeze to fire; the push is away from where the hand points | Hold Space, lean with WASD | **The Runway**: 15 rings against the clock |
-| Swing | Point at a building, squeeze, let go to fly on | F or the right button, let go to fly on | **No Pavement**: metres until you touch the street |
+| Swing | A ring shows what your line would catch. Squeeze, pull your arm back (or A) to be reeled in, let go to fly on | Hold right mouse or F for the web; Space reels in. Left drag only looks. Let go to fly on. | **No Pavement**: metres until you touch the street |
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
 | Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
+| Zip | Hold and point, let go and you are there, in the air too, where you hang long enough to aim the next one. It finds drones and foes by itself and goes into them | The same with F | **Nine Lives**: into them before they have aimed |
 | True flight (hidden) | Reach out a fist and squeeze; two go faster | Look and go, Space up, C down, Shift fast | |
+
+**The line, the leap and the zip** were gone over after "the web power and zip powers need finessing" (owner
+direction 2026-12-24). A line now pulls with speed and not by moving them, so there is no jerk as it takes hold and all of that
+speed is theirs when they let go; a fall is turned into going forward; it lifts them off the street, comes off walls again,
+and looks further round for something to hang from. A leap falls twice as fast, goes under or over what is in its way, lands where the ring was
+and stays there. A zip is a dash of a fifth of a second, or at once with gentle comfort. Aiming either one takes the tremble out of
+the hand and forgets the jerk of its opening. The numbers are `SWING`, `LEAP`, `STEADY` and `BLINK`.
 
 **Hover** is a switch on the deck's Powers page (H on the page), off to begin with and kept
 on the device (owner direction 2026-12-22: "Optional hover mode when flying"). With it on, letting
 go of the jetpack in the air leaves you there, hands free. The stick drifts, squeezing flies on, and A
 drops you (on the page C sinks). True flight always hangs still.
 
-**Attack**, on the right trigger (keys 6 and 7):
+**Attack**, on the right trigger (keys 7 and 8):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Magic | Throw fire, lift stone from the street, breathe ice from a hand at your mouth. Or draw: a ring is three fires, a mountain a stone wall, a zigzag freezes all round | Click; Z fire, X stone, V ice | **Spell Duel**: answer each spell of The Understudy with the shape that beats it |
 | Super shout | Hold the trigger and yell | The same | **Glass Houses**: windows in 40 seconds |
 
-**Utility**, on the left trigger (keys 8 and 9):
+**Utility**, on the left trigger (keys 9 and 0):
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
@@ -118,17 +128,23 @@ drops you (on the page C sinks). True flight always hangs still.
 | Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 
 **Big power**, with a touch on the round button on your left wrist, or X held on the left
-controller (keys 0, minus and equals choose, B uses it), for 35 seconds, and then both triggers do it:
+controller (keys minus, equals and backslash choose, B uses it), for 35 seconds, and then both triggers do it:
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Change size | You shoot up to seven metres at once. Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
-| Beast mode | Hold a trigger and slash; the grip blinks, and finds a drone or a foe by itself | Click to slash, F to blink | **Nine Lives**: be beside them and slash before they have aimed |
-| Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
+| Spare arms | Four more arms carry you over cabs. Walk into a wall to go up it, pull the stick back to come down, A pushes off, the grip leaps. The trigger grabs a cab, a drone or a foe and throws it, and punches when there is nothing to grab | W and S into a wall, Space pushes off, F leaps, hold the button on a cab and let go to throw it, click to punch | **Social Climber**: gold on the walls, higher all the time |
+| Black hole | Hold the trigger and it grows in the hand; throw it. It drags in cabs, drones, foes and litter, and after five seconds brings them all up again. Two that come near each other are one | Hold the button, let go to throw | **Cheese Heist**: keep clockwork rats off your cheese |
 
 A big power is charged by **fame**: drones popped, foes beaten, ads hit, rings, long swings,
 leaps, glowing balls and finished games, and slowly by itself. It has to be full to start.
 A game lends the powers it needs and leaves the charge alone.
+
+**Spare arms and the black hole** came in the place of beast mode and the cats (owner direction 2026-12-24: "beast mode
+is boring and needs to be replaced", "The cat summoning power is silly but we need something else"). The arms are `arms.ts`: `Carry` moves the body,
+`Spares` keeps the four hands on whatever they can reach, two at a time, and whoever falls from high up is caught. The view never tilts on a
+wall. A hole is `hole.ts`, and what may go into it is chosen in `cityActs.ts`: never an animal, never a passer-by. Nine Lives went to the zip and Cheese Heist to the
+hole, with the scores they had.
 
 **The button on the left wrist** shows it (owner direction 2026-12-24: "I still have no idea why my left
 arm pulses but it looks like it should be interactive but isn't"): the big power's own picture, a ring that
@@ -157,7 +173,7 @@ Which power is in which slot, and which hand uses a slot, are the two tables in
 `packages/superfamous/slots.ts`: a slot is added or split there.
 
 **A tap of X on the left controller** (P on the page) opens the deck: every slot, the
-fourteen games with their best scores, the tablet, and for a signed-in Kind Robots
+fifteen games with their best scores, the tablet, and for a signed-in Kind Robots
 admin **All powers**, which switches the hidden one on without marking it found and
 keeps the big power charged (on to begin with, while powers are being tested). X also calls off a game, except in a fight, which waits while
 you choose another power. B or Y brings the
@@ -181,7 +197,7 @@ starts one too, and puts you at its gate.
 
 Three lives, waves that grow, and one life back after each. Every power works on
 them: fire, a stone raised under them, ice (frozen ones break easily), a shout,
-telekinesis on them or a taxi into them, claws, a giant's fists and feet, cats, and
+telekinesis on them or a taxi into them, spare arms, a giant's fists and feet, a black hole, a zip, and
 running through or leaping onto them. They bite, throw bones, slime and small stars,
 and shoot at whoever sits on a roof.
 
@@ -189,14 +205,16 @@ and shoot at whoever sits on a roof.
 in hand, and closed when it is let go. Only loudness is read; nothing is recorded or
 sent. Without a microphone, holding the trigger longer makes a louder shout.
 
-**Size** lifts the visitor and leaves the city alone (owner direction 2026-12-24: "Is there a reason the
+**Size** moves the visitor's eyes and leaves the city alone (owner direction 2026-12-24: "Is there a reason the
 growing effect looks like the city is shrinking instead of me growing?" There was: the city was scaled down
-about their feet). Now the eyes go up, the city keeps its size and its distance, and a giant has a body to go with
+about their feet, and the camera stayed where it was, as he worked out the same day: "the viewport shrinking or
+rising as it changes height" is what it should do). Now the eyes go up and down, the city keeps its size and its distance, and a giant has a body to go with
 it: gloved fists as large as they reach, arms, a chest, and two feet that come down one after the other, with
 a thud, dust, and cabs that hop. The way up comes in three spurts and never faster than a fast lift, slower with
 gentle comfort. A nod stays a nod, and so large a body walks slower for its length. The street's floating name
-signs are put away above somebody's own size. Nobody's eyes can go under their own floor, so for somebody tiny the city is
-still drawn larger about their feet, and moved back under them every 80 m. When the charge runs out they
+signs are put away above somebody's own size. Somebody
+tiny has their eyes 28 cm above the street, scurries, and has hands no smaller than half, since nobody can look at
+their own fingers from seven centimetres; with the tablet out they are half their height, so that it is not under the street. When the charge runs out they
 are their own size again, and nobody grows where there is no room. `giant.ts` has the numbers and the feet,
 `cityGiant.ts` the body.
 
@@ -220,12 +238,12 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
   Blender set still fits it, and the rules of their fights), `outskirts.ts` and `pond.ts` (the farm,
   the wood and the duck's bath, apart from it too),
-  `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `wild.ts` (size, blink, claws
-  and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
+  `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `arms.ts` (spare arms and Social Climber), `hole.ts` (black holes), `wild.ts` (size, the zip and the
+  rats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is
   written on it).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
-  games, `cityGiant.ts` a giant's body, `cityMeter.ts` the wrist button, `rushHour.ts` the running street
+  games, `cityGiant.ts` a giant's body, `cityMeter.ts` the wrist button, `citySpares.ts` the spare arms, `cityHoles.ts` the black holes, `rushHour.ts` the running street
   and `cityDeck.ts` the panels; `streetArt.ts` paints signs, ads
   and shop windows on canvases, `cityArt.ts` ground and sky; `streetShaders.ts` and
   `cityShaders.ts` have its unlit materials, `cityMovers.ts` its train, cabs and eyes.
@@ -246,7 +264,7 @@ terrace. `test/superfamous-moves.test.ts` flies the jetpack, swings the length o
 avenue without touching the street or entering a wall, checks that every ring
 hangs free, and has a simple runner finish 1,500 m of six different Rush Hours
 that a visitor standing still cannot. `test/superfamous-acts.test.ts`,
-`test/superfamous-wild.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
+`test/superfamous-wild.test.ts`, `test/superfamous-spares.test.ts`, `test/superfamous-giant.test.ts` and `test/superfamous-slots.test.ts` play the rules of the other games.
 `test/superfamous-fights.test.ts` checks that nothing of the three places stands in the city's blocks, that
 everybody who comes can reach the visitor, and that one who fights clears waves.
 `test/superfamous-outskirts.test.ts` walks in by all three gates and checks that the wall kept for each way in is

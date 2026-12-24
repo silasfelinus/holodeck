@@ -24,9 +24,11 @@
               <button type="button" data-panel="desktop-panel">PC desktop</button>
               <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
               <button id="cube-practice" type="button">Cube World practice</button>
+              <button id="friends-open" type="button" disabled>Invite friends</button>
               <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
               <button type="button" data-panel="manifestation-panel">Saved layouts</button>
               <button type="button" data-panel="flat-settings">Settings</button>
+              <button type="button" data-controls>Controls</button>
               <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
               <button id="leave-room" type="button" disabled>Leave room</button>
               <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
@@ -45,8 +47,10 @@
         </form>
         <form id="join-room" autocomplete="off">
           <select id="room-choice" hidden aria-label="Your rooms"></select>
-          <details id="join-other"><summary>Another way in</summary>
+          <details id="join-other"><summary>Invite code &amp; more</summary>
             <div class="join-other__form">
+              <input id="invite-code-text" form="invite-code" aria-label="Invite code from a friend" placeholder="Invite code" maxlength="20" autocapitalize="characters" spellcheck="false" required />
+              <button type="submit" form="invite-code">Join a friend</button>
               <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
               <input id="room-endpoint" type="url" required aria-label="Trusted room service" placeholder="Room service, https://room-host:8787" />
               <input id="room-id" required aria-label="Room ID" placeholder="Room ID" />
@@ -56,10 +60,12 @@
             </div>
           </details>
         </form>
+        <form id="invite-code" autocomplete="off" hidden></form>
         <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
       </section>
       <div class="work">
       <section class="stage" aria-label="Local prototype room">
+        <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
         <div id="room-opening" class="room-opening">
           <div class="room-opening__card">
             <p class="eyebrow">KIND ROBOTS HOLODECK</p>
@@ -70,14 +76,15 @@
           </div>
         </div>
         <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
-        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button></div>
+        <div class="invites"><button id="wiz-invite" class="wiz-invite" type="button" hidden></button><button id="hunt-invite" class="wiz-invite hunt-invite" type="button" hidden></button><button id="friend-here" class="wiz-invite friend-here" type="button" hidden></button></div>
       </section>
       <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
         <section id="tablet" class="tablet" aria-label="Holodeck tablet">
-          <canvas id="tablet-face" width="768" height="512" role="img" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Comfort"></canvas>
+          <canvas id="tablet-face" width="768" height="512" tabindex="0" role="application" aria-label="The same tablet as in the headset: Powers, Places, Assets, Menu, Library, Gallery, Looks and Settings. Arrow keys move the highlight, Enter presses, M goes back to the picture"></canvas>
+          <div id="tablet-mark" class="tablet-mark" aria-hidden="true" hidden></div>
         </section>
         <details id="places-panel" class="places"><summary>Places</summary>
-          <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D and the arrow keys walk.</p>
+          <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D walk, the arrow keys look, and a gamepad does both. Settings, Controls has a map of it all.</p>
           <input id="places-find" type="search" maxlength="40" placeholder="Find a place" aria-label="Find a place" />
           <div id="places-list"></div>
         </details>
@@ -108,6 +115,26 @@
         </details>
         <details id="flat-music" class="music-panel"><summary>Music</summary>
           <p id="music-status" class="hint" role="status">Join a private room to browse music</p>
+          <div class="music-now">
+            <img id="music-art" alt="" hidden />
+            <div>
+              <p id="music-title" class="music-title">Nothing playing</p>
+              <p id="music-detail" class="hint"></p>
+            </div>
+            <button id="music-heart" type="button" aria-label="Favorite" aria-pressed="false" hidden>☆</button>
+          </div>
+          <audio id="music-audio" preload="none"></audio><audio id="music-audio-2" preload="none"></audio>
+          <div class="music-line"><input id="music-seek" type="range" min="0" max="1000" value="0" aria-label="Place in the track" disabled /><span id="music-time" class="hint"></span></div>
+          <div class="music-controls">
+            <button id="music-previous" type="button" aria-label="Previous track" disabled>⏮</button>
+            <button id="music-play" type="button" disabled>Play</button>
+            <button id="music-next" type="button" aria-label="Next track" disabled>⏭</button>
+            <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
+            <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
+          </div>
+          <div class="music-line"><button id="music-mute" type="button" aria-pressed="false">Mute</button><input id="music-volume" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Music volume" /></div>
+          <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
+          <ul id="music-queue" aria-label="Music queue"></ul>
           <div class="music-search">
             <select id="music-library" aria-label="Music library" disabled><option value="">Library</option></select>
             <select id="music-grouping" aria-label="Browse music by" disabled><option value="folder">Folders</option><option value="artist">Artists</option><option value="album">Albums</option></select>
@@ -121,19 +148,14 @@
           </div>
           <ul id="music-results" aria-label="Music tracks"></ul>
           <button id="music-more" type="button" disabled>More tracks</button>
-          <p id="music-title" class="music-title">Nothing playing</p>
-          <audio id="music-audio" controls preload="none" aria-label="Personal music playback"></audio>
-          <div class="music-controls">
-            <button id="music-previous" type="button" aria-label="Previous track" disabled>⏮</button>
-            <button id="music-play" type="button" disabled>Play</button>
-            <button id="music-next" type="button" aria-label="Next track" disabled>⏭</button>
-            <label><input id="music-shuffle" type="checkbox" /> Shuffle</label>
-            <label>Repeat <select id="music-repeat"><option value="off">Off</option><option value="track">Track</option><option value="queue">Queue</option></select></label>
-          </div>
-          <div class="music-controls"><button id="music-preferences-load" type="button" disabled>Load account settings</button><button id="music-preferences-save" type="button" disabled>Save account settings</button></div>
-          <p id="music-preferences-status" class="hint" role="status">Settings are local until connected</p>
-          <div class="music-controls"><strong>Queue</strong><button id="music-clear" type="button" disabled>Clear</button></div>
-          <ul id="music-queue" aria-label="Music queue"></ul>
+          <details class="music-more"><summary>Sound</summary>
+            <div class="music-controls">
+              <label>Crossfade <select id="music-crossfade" aria-label="Seconds one track is laid over the next"></select></label>
+              <label><input id="music-even" type="checkbox" checked /> Even loudness</label>
+            </div>
+            <div class="music-controls"><button id="music-preferences-load" type="button" disabled>Load account settings</button><button id="music-preferences-save" type="button" disabled>Save account settings</button></div>
+            <p id="music-preferences-status" class="hint" role="status">Settings are local until connected</p>
+          </details>
           <div class="music-search">
             <select id="music-playlists" aria-label="Saved playlists" disabled><option value="">Saved playlists</option></select>
             <button id="music-playlist-load" type="button" disabled>Load queue</button>
@@ -243,6 +265,7 @@
         </details>
         <details id="flat-settings"><summary>Settings</summary>
         <div class="movement" aria-label="Creator tablet settings">
+          <button type="button" data-controls>Controls ▸</button>
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
           <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
@@ -256,12 +279,11 @@
           <label>Media station <select id="tool-station" aria-label="Media station style"></select></label>
           <a href="?preview=nexus">Inspect Nexus Port layouts (authoring preview)</a>
           <label>Local visual style <select id="tool-look"><option value="original">Original</option><option value="vivid">Vivid</option><option value="cinema">Cinema</option><option value="monochrome">Monochrome</option></select></label>
-          <fieldset id="sky-panel" class="sky-panel"><legend>Sky and music effects</legend>
+          <fieldset id="effects-panel" class="sky-panel"><legend>Music effects</legend></fieldset>
+          <fieldset id="sky-panel" class="sky-panel"><legend>Sky and what it listens to</legend>
             <button id="sky-enabled" type="button" aria-pressed="true">Sky effects: on</button>
             <label>Sky <select id="sky-preset" aria-label="Sky"></select></label>
             <label>Reduced effects <select id="sky-reduced" aria-label="Reduced sky effects"><option value="auto">Follow system setting</option><option value="on">On</option><option value="off">Off</option></select></label>
-            <label>Pulse with sound <select id="sky-pulse" aria-label="Pulse with sound"><option value="room">Room setting</option><option value="on">On</option><option value="off">Off</option></select></label>
-            <label>Strength <select id="sky-strength" aria-label="Pulse strength"><option value="room">Room setting</option><option value="0">None</option><option value="0.25">Low</option><option value="0.5">Medium</option><option value="0.75">Strong</option><option value="1">Full</option></select></label>
             <label>Follows <select id="sky-follow" aria-label="Sounds the sky follows"><option value="room">Room setting</option><option value="music">Music</option><option value="both">Music and films</option><option value="video">Films</option><option value="none">Nothing</option></select></label>
             <label>Beat offset (ms) <input id="sky-offset" type="number" min="-250" max="250" step="10" value="0" aria-label="Beat offset in milliseconds, positive is later"></label>
             <button id="sky-room-save" type="button" disabled>Make this the room's sky</button>
@@ -299,6 +321,7 @@
       </aside>
       </div>
       <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
+        <img id="media-browser-now-art" class="media-now__art" alt="" hidden />
         <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
         <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
         <button id="media-browser-prev" type="button">◀ Prev</button>
@@ -392,9 +415,10 @@
           <div id="wardrobe-pieces" class="wardrobe__presets" aria-label="Costume pieces"></div>
           <h3>Hair and face</h3>
           <div id="wardrobe-head" class="wardrobe__colors" aria-label="Head features"></div>
+          <div id="wardrobe-makeover" class="wardrobe__makeover" role="group" aria-label="Body, makeup and skin" hidden></div>
           <h3>Make it your own</h3>
           <div class="wardrobe__colors">
-            <label>Skin <input id="wardrobe-skin" type="color" /></label>
+            <label id="wardrobe-skin-label">Skin <input id="wardrobe-skin" type="color" /></label>
             <label>Hair <input id="wardrobe-hair" type="color" /></label>
             <label>Outfit <input id="wardrobe-outfit" type="color" /></label>
             <label>Gloves <input id="wardrobe-gloves" type="color" /></label>

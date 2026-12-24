@@ -1,4 +1,6 @@
 import { DEFAULT_HEAD_FEATURES, HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
+import { COMPANION_MAKEOVERS, MAKEUPS, SHAPE_LIMIT, SHAPE_SLIDERS, SKIN_EXTRAS } from '../../../packages/scene-protocol/makeover.ts'
+import type { Makeover, ShapeSlider, SkinExtra } from '../../../packages/scene-protocol/makeover.ts'
 import { DEFAULT_STARTER_PIECES, STARTER_COSTUME, type StarterSlot } from '../../../packages/scene-protocol/starter-costume.ts'
 import { AvatarDraft } from './avatarDraft.ts'
 import { AvatarClientError } from './avatarAccountClient.ts'
@@ -11,6 +13,14 @@ import type { CompanionRoster } from './companionRoster.ts'
 export const HEAD_LABELS: Record<HeadSlot, string> = {
   hairstyle: 'Hair style', eyes: 'Eyes', brows: 'Brows', nose: 'Nose', mouth: 'Mouth', beard: 'Facial hair', iris: 'Eye color',
 }
+const STYLE_NAMES: Partial<Record<string, string>> = {
+  curls: 'afro', buns: 'space buns', wave: 'long wave', fingerwaves: 'finger waves', boxbraids: 'box braids', victoryrolls: 'victory rolls',
+  flip: 'sixties flip', sidecut: 'side-swept', crownbraid: 'crown braid', bantuknots: 'bantu knots', dreads: 'short dreads', dreadtail: 'dread ponytail',
+  sidetail: 'side ponytail', hime: 'hime cut', fluffy: 'fluffy crop',
+}
+/** What a head choice is called on screen; most are called what they are saved as. */
+export const styleName = (value: string) => STYLE_NAMES[value] ?? value
+export const SHAPE_LABELS: Record<ShapeSlider, string> = { height: 'Height', arms: 'Arm size', tone: 'Arm muscle', bust: 'Bust', waist: 'Waist', hips: 'Hips' }
 export const AVATAR_COLORS = ['skin', 'hair', 'outfit', 'gloves'] as const
 export type AvatarColor = typeof AVATAR_COLORS[number]
 export const AVATAR_PRESETS = [
@@ -20,7 +30,7 @@ export const AVATAR_PRESETS = [
   { name: 'Moon gardener', appearance: { body: 'default', skin: '#e1ab8c', hair: '#865966', outfit: '#568392', gloves: '#bcd6af' } },
 ] as const satisfies readonly { name: string; appearance: PlayerAppearance }[]
 type Preset = { readonly name: string; readonly appearance: PlayerAppearance }
-/** Looks for each sister, her portrait default first. Owner-only edits; everyone sees the saved one. */
+/** Looks for each sister, her portrait default first. */
 export const COMPANION_PRESETS: Record<CompanionSlug, readonly Preset[]> = {
   serendipity: [
     { name: 'Storyteller', appearance: COMPANION_DEFAULTS.serendipity },
@@ -74,9 +84,9 @@ export class BrowserAvatarStore {
 }
 
 export type WardrobeMode = 'browser' | 'account' | 'connecting'
-export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}` | `avatar-head-${HeadSlot}`
+export type AvatarAction = 'avatar-preset' | 'avatar-save' | 'avatar-cancel' | 'avatar-load' | 'avatar-subject' | `avatar-color-${AvatarColor}` | `avatar-piece-${StarterSlot}` | `avatar-head-${HeadSlot}` | 'avatar-hair-back' | 'avatar-makeup' | `avatar-extra-${SkinExtra}` | `avatar-shape-${ShapeSlider}-${'less' | 'more'}`
 export function isAvatarAction(action: unknown): action is AvatarAction {
-  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear)|head-(hairstyle|eyes|brows|nose|mouth|beard|iris))$/.test(action)
+  return typeof action === 'string' && /^avatar-(preset|save|cancel|load|subject|hair-back|color-(skin|hair|outfit|gloves)|piece-(top|bottom|footwear|headwear)|head-(hairstyle|eyes|brows|nose|mouth|beard|iris)|makeup|extra-(freckles|tattoo|jewelry)|shape-(height|arms|tone|bust|waist|hips)-(less|more))$/.test(action)
 }
 
 export class AvatarWardrobe {
@@ -109,7 +119,7 @@ export class AvatarWardrobe {
     if (this.subject !== 'me') return this.sisters.get(this.subject)!
     return this.mode === 'account' ? this.account : this.browser
   }
-  /** Who this maker can dress: you, plus each sister the owner may edit in this session. */
+  /** Who this maker can dress: you, plus each sister this account may make over. */
   subjects(): WardrobeSubject[] {
     if (this.mode !== 'account' || !this.roster) return ['me']
     return ['me', ...this.roster.editable().map(c => c.slug)]
@@ -126,6 +136,32 @@ export class AvatarWardrobe {
     return { mode: this.mode, subject, name, appearance: view.appearance, ready: view.status === 'editing',
       busy: view.status === 'loading' || view.status === 'saving', dirty: view.dirty, canSave: view.canSave, canCancel: view.canCancel, status }
   }
+  /** Sisters' looks being tried on but not saved, whoever is open now. */
+  trying(): Map<CompanionSlug, PlayerAppearance> {
+    const out = new Map<CompanionSlug, PlayerAppearance>()
+    if (this.mode === 'account') for (const [slug, draft] of this.sisters) {
+      const view = draft.view()
+      if (view.dirty && view.appearance) out.set(slug, view.appearance)
+    }
+    return out
+  }
+  /** Body, makeup and skin of the sister now open; null for you, whose room body has none of these. */
+  makeover(): Makeover | null {
+    const { appearance, subject } = this.current()
+    return subject === 'me' || !appearance ? null : appearance.makeover ?? COMPANION_MAKEOVERS[subject]
+  }
+  private remake(change: Partial<Makeover>) {
+    const view = this.current(), now = this.makeover()
+    if (!view.ready || !view.appearance || !now) return
+    if (this.draft.edit({ ...view.appearance, makeover: { ...now, ...change } })) { this.status = ''; this.changed() }
+  }
+  setShape(slider: ShapeSlider, value: number) {
+    const now = this.makeover()
+    if (now && SHAPE_SLIDERS.includes(slider) && Number.isFinite(value))
+      this.remake({ shape: { ...now.shape, [slider]: Math.max(-SHAPE_LIMIT, Math.min(SHAPE_LIMIT, Math.round(value))) } })
+  }
+  setMakeup(value: string) { const makeup = MAKEUPS.find(name => name === value); if (makeup) this.remake({ makeup }) }
+  setExtra(extra: SkinExtra, on: boolean) { if (SKIN_EXTRAS.includes(extra)) this.remake({ [extra]: on }) }
   /** Your own look as the maker holds it now, unsaved edits included, whichever subject is open. Null until it has loaded. */
   myLook(): PlayerAppearance | null {
     return this.mode === 'connecting' ? null : (this.mode === 'account' ? this.account : this.browser).view().appearance
@@ -183,7 +219,8 @@ export class AvatarWardrobe {
     const appearance = this.current().appearance
     if (this.mode === 'connecting' || !preset || !this.draft.edit({ ...preset.appearance,
       ...(appearance?.pieces ? { pieces: appearance.pieces } : {}),
-      ...(appearance?.head ? { head: appearance.head } : {}) })) return
+      ...(appearance?.head ? { head: appearance.head } : {}),
+      ...(appearance?.makeover ? { makeover: appearance.makeover } : {}) })) return
     this.preset = index
     this.status = ''
     this.changed()
@@ -207,11 +244,11 @@ export class AvatarWardrobe {
     const head = view.appearance.head ?? DEFAULT_HEAD_FEATURES
     if (this.draft.edit({ ...view.appearance, head: { ...head, [slot]: value } })) { this.status = ''; this.changed() }
   }
-  cycleHead(slot: HeadSlot) {
+  cycleHead(slot: HeadSlot, step = 1) {
     if (!Object.hasOwn(HEAD_FEATURES, slot)) return
     const current = (this.current().appearance?.head ?? DEFAULT_HEAD_FEATURES)[slot]
     const options: readonly string[] = HEAD_FEATURES[slot]
-    this.setHead(slot, options[(options.indexOf(current) + 1) % options.length]!)
+    this.setHead(slot, options[(options.indexOf(current) + step + options.length) % options.length]!)
   }
   activate(action: AvatarAction) {
     if (action === 'avatar-preset') this.choose((this.preset + 1) % this.presets().length)
@@ -224,6 +261,19 @@ export class AvatarWardrobe {
     else if (action === 'avatar-cancel') { if (this.mode !== 'connecting' && this.draft.cancel()) { this.status = ''; this.changed() } }
     else if (action.startsWith('avatar-piece-')) this.cyclePiece(action.slice(13) as StarterSlot)
     else if (action.startsWith('avatar-head-')) this.cycleHead(action.slice(12) as HeadSlot)
+    else if (action === 'avatar-hair-back') this.cycleHead('hairstyle', -1)
+    else if (action === 'avatar-makeup') {
+      const now = this.makeover()
+      if (now) this.remake({ makeup: MAKEUPS[(MAKEUPS.indexOf(now.makeup) + 1) % MAKEUPS.length]! })
+    }
+    else if (action.startsWith('avatar-extra-')) {
+      const extra = action.slice(13) as SkinExtra, now = this.makeover()
+      if (now) this.setExtra(extra, !now[extra])
+    }
+    else if (action.startsWith('avatar-shape-')) {
+      const [slider, way] = action.slice(13).split('-') as [ShapeSlider, 'less' | 'more'], now = this.makeover()
+      if (now) this.setShape(slider, now.shape[slider] + (way === 'more' ? 2 : -2))
+    }
     else if (action.startsWith('avatar-color-')) {
       const channel = action.slice(13) as AvatarColor
       if (!AVATAR_COLORS.includes(channel)) return
@@ -240,7 +290,7 @@ export class AvatarWardrobe {
     const saved = await result
     if (generation !== this.generation) return
     this.status = subject !== 'me'
-      ? (saved ? 'Saved ' + subjectName(subject) + "'s look. Her hair and outfit in the hall take these colors." : 'Could not confirm the save.')
+      ? (saved ? 'Saved ' + subjectName(subject) + "'s look to your account." : 'Could not confirm the save.')
       : saved ? (this.mode === 'account' ? 'Saved to your Kind Robots account.' : 'Saved in this browser.') :
         this.mode === 'browser' ? 'Browser storage did not save this look.' : 'Could not confirm the account save.'
     this.changed()

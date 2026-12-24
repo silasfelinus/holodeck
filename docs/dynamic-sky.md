@@ -65,14 +65,16 @@ predicted, so pulses land on the beat rather than just after it.
 What pulses:
 
 - **Sky**: pattern speed, colour, cloud and ray lighting and bloom follow the
-  bands and beats. The harmony colours it: the psychedelic skies turn towards the
-  colour of the note the music leans on, and the calm ones take a tint of it. Each
+  bands and beats. The song colours it: a psychedelic sky starts from the song's main colour and
+  turns towards the mix of the chord sounding now. In the calm ones the chord lights the clouds or
+  the river of stars and the song's second colour lies in their shade, and each of the aurora's
+  three curtains takes one note of the chord. Each
   new section of the music and each drop (music suddenly much louder) moves the
   pattern further. When the sound stops, the sky eases back to its calm drift over
   a few seconds.
 - **Lights**: the room's ambient light swings with the same capped brightness, at half size.
 - **Glowing trim**: the hub's glow and doorway accents and the media station's frame.
-- **Floor ripples**: a thin ring spreads out across the floor from you on strong beats, in the colour of the leading note.
+- **Floor ripples**: a flower of light spreads out across the floor from you on strong beats: twelve petals, one a note, in the song's own shape, with the notes sounding now bright. See [colours](resonance-engine.md#colours-resonance-worlds-t-007).
 
 Where the shared media element already has its spatial Web Audio graph, the
 analyser hangs off that graph; otherwise it listens through `captureStream()`
@@ -91,18 +93,18 @@ the ones heard in the music.
 
 ### Controls
 
-Settings > Sky and music effects on desktop, and Tablet > Looks > Sky and music
-> Pulse with sound in VR:
+How strongly the room follows sound, its bass response, pace, floor rings and colors, and whether it
+follows sound at all, are a person's [effect profile](effect-profiles.md): **Looks > Sky and music >
+Music effects** on the tablet, **Settings > Music effects** on the page. The sky's own settings
+(Settings > Sky and what it listens to; on the tablet, the second page of Music effects) keep:
 
-- **Pulse with sound**: room setting, on or off.
-- **Strength**: room setting, none, low, medium, strong or full.
-- **Follows**: music, films, both or nothing.
+- **Follows / Listens to**: music, films, both or nothing.
 - **Beat offset**: from -250 to +250 ms in 10 ms steps; positive makes pulses
   land later. Once the tempo is steady, negative values make them land earlier.
 
 The room owner's "Make this the room's sky" also saves pulse on or off,
 strength and what it follows as the room's defaults; a new room follows music
-but not film sound.
+but not film sound. Whoever has chosen nothing gets the room's.
 
 ### Comfort and safety
 

@@ -132,12 +132,16 @@ export const TOUCH = { near: 0.05, clear: 0.012, through: -0.05, slack: 48 } as 
  * to something else, or its hand closed to take the tablet.
  */
 export class Touch {
+  private readonly width: number
+  private readonly height: number
+  /** The screen's size in its own pixels: the tablet's, or another one that is touched the same way. */
+  constructor(width = 768, height = 512) { this.width = width; this.height = height }
   private ready = false
   private down: Point | null = null
   /** It has slid since it came down: a pull, and on a page with nothing to pull not a press either. */
   slid = false
   step(tip: Tip | null, closed: boolean): { kind: 'down' | 'move' | 'up' | 'cancel'; at: Point } | null {
-    const on = !!tip && tip.x >= 0 && tip.x < 768 && tip.y >= 0 && tip.y < 512, from = this.down
+    const on = !!tip && tip.x >= 0 && tip.x < this.width && tip.y >= 0 && tip.y < this.height, from = this.down
     if (!tip || closed || tip.front < TOUCH.through) {
       this.ready = false; this.down = null
       return from ? { kind: 'cancel', at: from } : null

@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { mock, test } from 'node:test'
 import { defaultSong } from '../../../packages/band/song.ts'
 import { DEFAULT_RIG } from '../../../packages/band/rig.ts'
+import { DEFAULT_SETTINGS, withPreset } from '../../../packages/resonance/profiles.ts'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { PrivateMediaCatalog } from '../../../packages/media-catalog/index.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,9 +91,9 @@ function draft(roomId = ROOM) {
 function edit(snapshot: any, name: string) {
   return { baseRevision: snapshot.revision, name, access: snapshot.access, scene: snapshot.scene }
 }
-async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number, heartbeatMs = 1000) {
+async function launch(root: string, media?: PrivateMediaCatalog, sprintNow?: () => number, avatarRefreshMs?: number, sessionMs?: number, heartbeatMs = 1000, hostGraceMs?: number) {
   const service = createRoomService({ root, origins: [origin], defaultRoomViewers: [1, 3],
-    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs, avatarRefreshMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
+    identity: kindRobotsAdapter('https://kr.example.test', mockFetch), heartbeatMs, avatarRefreshMs, hostGraceMs, media, cubeWorldRoomIds: [ROOM], sprintNow, sessionMs })
   const address = await service.listen(0)
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port
@@ -1085,6 +1086,28 @@ test('Kind Robots\' page may read private media with a sign-in, and nothing else
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
+test('effect profiles are kept for each account, with revisions (resonance-worlds t-004)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-effects-route-'))
+  const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown, from = origin) => fetch('http://127.0.0.1:' + address.port + '/account/effect-profiles', {
+      method: 'POST', headers: { Origin: from, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    assert.ok([401, 403].includes((await post(9, { action: 'load' })).status), 'an unknown account')
+    assert.equal((await post(1, { action: 'load' }, 'https://foreign.test')).status, 403)
+    assert.equal((await post(1, { action: 'load', actorId: 2 })).status, 400)
+    assert.deepEqual(await (await post(1, { action: 'load' })).json(), { actorId: 1, version: 1, revision: 0, current: {}, saved: [] })
+    const save = { action: 'save', baseRevision: 0, current: { rooms: withPreset(DEFAULT_SETTINGS, 'rave') }, saved: [{ id: 'aaaaaaaa', name: 'Late', settings: DEFAULT_SETTINGS }] }
+    const kept = await post(1, save)
+    assert.equal(kept.status, 200); assert.equal((await kept.json()).revision, 1)
+    assert.equal((await post(1, save)).status, 409, 'stale revision')
+    assert.equal((await post(1, { ...save, baseRevision: 1, current: { rooms: { bass: 4 } } })).status, 400)
+    assert.deepEqual((await (await post(1, { action: 'load' })).json()).saved, save.saved)
+    assert.equal((await (await post(2, { action: 'load' })).json()).saved.length, 0, 'another account sees none')
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
 test('band songs route keeps each account\'s songs apart with revisions (t-111)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'holodeck-band-songs-'))
   const service = createRoomService({ root, origins: [origin], identity: kindRobotsAdapter('https://kr.example.test', mockFetch) })
@@ -1303,6 +1326,63 @@ test('companion chat relays one turn at a time to Kind Robots and reads only the
     assert.deepEqual(await (await post(1, { action: 'reply', jobId: 41 })).json(), { jobId: 41, state: 'done', reply: 'Hello, star.' })
     assert.equal((await post(1, { action: 'reply', jobId: 99 })).status, 403, 'another receipt is not readable')
     assert.equal((await post(1, { action: 'reply', jobId: -1 })).status, 400)
+  } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('the tablet\'s messages are for administrators, and Kind Robots gets only what the tab may ask', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-messages-'))
+  const asked: [string, string, unknown][] = []
+  const partner = { kind: 'BOT', id: 7, key: 'bot:7', name: 'Serendipity', label: '', imagePath: null, isPreset: false, isMature: false, companion: 'serendipity' }
+  const identityAdapter = kindRobotsAdapter('https://kr.example.test', async (input, init) => {
+    const url = new URL(String(input))
+    if (!url.pathname.startsWith('/api/chat-threads') && url.pathname !== '/api/holodeck/voice-notes') return mockFetch(input, init)
+    asked.push([init?.method ?? 'GET', url.pathname + url.search, init?.body ? JSON.parse(String(init.body)) : null])
+    const data = (value: unknown, status = 200) => Response.json({ success: true, data: value }, { status })
+    if (url.pathname === '/api/holodeck/voice-notes') return data({ threadId: 31, title: 'Fog', created: true, issue: null }, 201)
+    if (url.pathname === '/api/chat-threads/responders') return data({ responders: [{ model: 'qwen3:8b', label: 'Qwen3 8B', isMature: false, ready: true }] })
+    if (url.pathname === '/api/chat-threads/partners') return data({ presets: [], bots: [], characters: [{ ...partner, kind: 'CHARACTER', companion: undefined }], narrators: [], page: 2, hasNext: false })
+    if (url.pathname === '/api/chat-threads') return data({ enabled: true, threads: [{ id: 31, title: 'Fog', createdAt: '2026-12-24T01:00:00.000Z', partner, origin: 'VOICE_NOTE', unreadCount: 1, lastMessageAt: null, lastMessage: null, activity: 'idle' }] })
+    if (url.pathname === '/api/chat-threads/31') return data({ enabled: true, thread: { id: 31, title: 'Fog', origin: 'VOICE_NOTE', responder: null }, partner, guest: null, messages: [{ id: 1, createdAt: '2026-12-24T01:00:00.000Z', sender: 'USER', content: 'Fog?', status: 'DELIVERED', speaker: null }], activity: 'delivered', previewText: '' })
+    if (url.pathname === '/api/chat-threads/31/messages' || url.pathname === '/api/chat-threads/31/responder') return data({ id: 31 })
+    if (url.pathname === '/api/chat-threads/31/pictures/5') return data({ jpeg: '/9j/AAAA', width: 1280, height: 720 })
+    if (url.pathname === '/api/chat-threads/32') return new Response('<html>', { status: 404, headers: { 'Content-Type': 'text/html' } })
+    return Response.json({ success: false }, { status: 404 })
+  })
+  const service = createRoomService({ root, origins: [origin], identity: identityAdapter })
+  try {
+    const address = await service.listen(0)
+    assert.ok(address && typeof address === 'object')
+    const post = (actor: number, body: unknown) => fetch('http://127.0.0.1:' + address.port + '/account/messages', {
+      method: 'POST', headers: { Origin: origin, Authorization: 'Bearer ' + identity(actor), 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const requestId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff'
+    assert.deepEqual(await (await post(1, { action: 'status' })).json(), { admin: true })
+    for (const actor of [2, 4]) for (const body of [{ action: 'status' }, { action: 'list' }, { action: 'note', companion: 'serendipity', text: 'Hi', requestId }]) assert.equal((await post(actor, body)).status, 403)
+    assert.equal(asked.length, 0, 'nobody else\'s request goes any further')
+    const [row] = await (await post(1, { action: 'list' })).json()
+    assert.deepEqual([row.id, row.note, row.unread, row.partner.companion], [31, true, 1, 'serendipity'])
+    const open = await (await post(1, { action: 'open', threadId: 31 })).json()
+    assert.deepEqual([open.activity, open.lines[0].from, open.lines[0].text], ['delivered', 'me', 'Fog?'])
+    assert.deepEqual(await (await post(1, { action: 'note', companion: 'serendipity', text: '  Fog by the river ', requestId })).json(), { threadId: 31 })
+    assert.deepEqual(asked.at(-1), ['POST', '/api/holodeck/voice-notes', { companion: 'serendipity', content: 'Fog by the river', requestId }])
+    assert.equal((await post(1, { action: 'send', threadId: 31, text: 'And lamps', requestId })).status, 200)
+    assert.deepEqual(asked.at(-1), ['POST', '/api/chat-threads/31/messages', { content: 'And lamps', requestId }])
+    // The largest screenshot there may be goes through whole, and one of an account that is no administrator nowhere.
+    const picture = { jpeg: '/9j/' + 'A'.repeat(799_996), isMature: false }
+    assert.equal((await post(1, { action: 'send', threadId: 31, text: 'x'.repeat(1200), requestId, picture })).status, 200)
+    assert.deepEqual((asked.at(-1)![2] as { picture: unknown }).picture, picture)
+    assert.equal((await post(2, { action: 'send', threadId: 31, text: 'Look', requestId, picture: { jpeg: '/9j/AAAA', isMature: false } })).status, 403)
+    assert.deepEqual(await (await post(1, { action: 'picture', threadId: 31, messageId: 5 })).json(), { jpeg: '/9j/AAAA' })
+    assert.equal(asked.at(-1)![1], '/api/chat-threads/31/pictures/5')
+    assert.equal((await post(1, { action: 'respond', threadId: 31, model: 'qwen3:8b' })).status, 200)
+    assert.deepEqual(asked.at(-1), ['PATCH', '/api/chat-threads/31/responder', { responder: 'qwen3:8b' }])
+    assert.deepEqual(await (await post(1, { action: 'responders' })).json(), [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true, pictures: false }])
+    assert.equal((await (await post(1, { action: 'people', source: 'character', query: 'Ada', page: 2 })).json()).people[0].kind, 'CHARACTER')
+    assert.equal(asked.at(-1)![1], '/api/chat-threads/partners?source=character&page=2&q=Ada')
+    assert.equal((await post(1, { action: 'open', threadId: 99 })).status, 400, 'a conversation that is not there')
+    assert.equal((await post(1, { action: 'open', threadId: 32 })).status, 503, 'a Kind Robots without Messages')
+    const before = asked.length
+    assert.equal((await post(1, { action: 'open', threadId: 31, url: 'https://foreign.test' })).status, 400)
+    assert.equal(asked.length, before)
   } finally { await service.close(); await rm(root, { recursive: true, force: true }) }
 })
 
@@ -1779,4 +1859,93 @@ test('Finders Keepers for two: one hunt over the live line, told about in the ro
     const { rows } = await until(() => again.last('records'), 'the board')
     assert.deepEqual(rows.map((row: any) => [row.rank, row.names, row.found, row.mine]), [[1, ['Account 1', 'Account 2'], wanted.length, true]])
   } finally { active.add(1); await run.service.close(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('a friend by a link: in while the owner is there, moving, talking and playing, and nothing else of the place', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'holodeck-friends-'))
+  const shelf = await mkdtemp(join(tmpdir(), 'holodeck-friends-media-'))
+  await writeFile(join(shelf, 'song.mp3'), 'ID3fixture')
+  const media = await PrivateMediaCatalog.create({ identity: kindRobotsAdapter('https://kr.example.test', mockFetch), idKey: Buffer.alloc(32, 31),
+    roots: [{ id: 'music', label: 'Music', root: shelf, enabled: true, allowedUserIds: [1, 3], classification: 'reviewed-general', kinds: ['audio'] }] })
+  let run = await launch(root, media, undefined, undefined, undefined, 100, 700)
+  const door = (body: unknown, from = origin) => fetch(run.base + '/rooms/guest', { method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const as = (key: string, path: string, body: unknown = {}, method = 'POST') => fetch(run.base + path, { method, headers: { Origin: origin, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, ...method === 'POST' ? { body: JSON.stringify(body) } : {} })
+  const last = (peer: { messages: any[] }, type: string) => peer.messages.findLast(m => m.type === type)
+  const inside = async (key: string) => { const response = await as(key, '/rooms/' + ROOM + '/ticket'); assert.equal(response.status, 200); return run.connect((await response.json()).ticket) }
+  const page = 'page-of-a-friend-0001'
+  try {
+    assert.equal((await run.post('/rooms', 1, draft())).status, 201)
+    const owner = await run.connect(await run.ticket(1)), viewer = await run.connect(await run.ticket(3))
+    await until(() => revision(owner, 1) && revision(viewer, 1), 'both in')
+    for (const peer of [owner, viewer]) peer.send({ type: 'company-watch' })
+    assert.deepEqual((await until(() => last(owner, 'company')?.people.length === 2 ? last(owner, 'company') : undefined, 'who is here')).invite, null)
+    // Only the owner invites, and nobody else hears of the link.
+    viewer.send({ type: 'invite-make' }); await until(() => viewer.messages.find(m => m.type === 'error' && m.scope === 'company' && m.code === 'forbidden'), 'not the viewer\'s to give')
+    owner.send({ type: 'invite-make' })
+    const { code } = await until(() => last(owner, 'company')?.invite ?? undefined, 'a link')
+    assert.equal('invite' in last(viewer, 'company'), false)
+    assert.equal((await door({ action: 'look', code }, 'https://foreign.test')).status, 403)
+    assert.equal((await door({ action: 'look', code: 'ZZZZZZZZ' })).status, 404)
+    assert.deepEqual(await (await door({ action: 'look', code })).json(), { host: 'Account 1', here: true })
+    for (const bad of [{ name: '', page }, { name: 'Sam', page: 'x' }, { name: 'Sam', page, id: 1 }]) assert.equal((await door({ action: 'enter', code, ...bad })).status, 400)
+    const entered = await (await door({ action: 'enter', code, name: ' Sam ', page })).json()
+    assert.deepEqual([entered.name, entered.roomId, entered.here], ['Sam', ROOM, true])
+    const { key } = entered, sam = await inside(key), scene = await until(() => revision(sam, 1), 'Sam is in')
+    assert.deepEqual(scene.access, { ownerId: 1, editors: [], viewers: [] }, 'not who else may come here')
+    sam.send({ type: 'company-watch' })
+    const people = (await until(() => { const now = last(viewer, 'company'); return now?.people.length === 3 && now }, 'everybody hears of it')).people
+    assert.deepEqual(people.map((p: any) => [p.name, p.guest]), [['Account 1', false], ['Account 3', false], ['Sam', true]])
+    assert.equal('invite' in await until(() => last(sam, 'company'), 'Sam too'), false)
+    // Where they are, and what is said.
+    const pose = (x: number) => ({ mode: 'desktop', head: { position: [x, 1.6, 0], rotation: [0, 0, 0, 1] }, left: null, right: null })
+    sam.send({ type: 'pose', revision: 1, sequence: 1, pose: pose(3) }); owner.send({ type: 'pose', revision: 1, sequence: 1, pose: pose(1) })
+    const seen = await until(() => last(owner, 'presence')?.players.find((p: any) => p.pose.head.position[0] === 3), 'the owner sees Sam'); assert.equal(seen.appearance.body, 'default')
+    await until(() => last(sam, 'presence')?.players.find((p: any) => p.pose.head.position[0] === 1), 'and Sam the owner')
+    sam.send({ type: 'chat-send', nonce: 'a'.repeat(32), text: 'Hello' }); owner.send({ type: 'chat-send', nonce: 'b'.repeat(32), text: 'Come in' })
+    assert.equal((await until(() => last(owner, 'chat')?.text === 'Hello' ? last(owner, 'chat') : owner.messages.find(m => m.text === 'Hello'), 'heard')).senderId, people[2].id)
+    await until(() => sam.messages.find(m => m.type === 'chat' && m.text === 'Come in'), 'answered')
+    // Nothing that changes the room, plays its media or opens the desktop.
+    for (const [message, scope] of [[{ type: 'hold', objectId: 'x', baseRevision: 1 }, 'interaction'], [{ type: 'sky', baseRevision: 1, sky: {} }, 'sky'], [{ type: 'media-clock', nonce: 'c'.repeat(32) }, 'media'], [{ type: 'voice-join' }, 'voice'], [{ type: 'invite-make' }, 'company'], [{ type: 'commit', edit: edit(scene, 'Mine') }, undefined], [{ type: 'restore', revision: 1, baseRevision: 1 }, undefined], [{ type: 'desktop-watch' }, undefined]] as const) {
+      const from = sam.messages.length
+      sam.send(message)
+      const answer = await until(() => sam.messages.slice(from).find(m => m.type === 'error'), 'refused: ' + message.type)
+      assert.deepEqual([answer.code, answer.scope], ['forbidden', scope], message.type)
+    }
+    // Nor by any other way in there is: every route the service answers an account on turns the key away.
+    const source = await readFile(new URL('../service.ts', import.meta.url), 'utf8')
+    const routes = source.match(/\/\(ticket\|([a-z|-]+)\)\$\//)![1]!.split('|').filter(route => route !== 'mesh-model'), own = [...source.matchAll(/url === '(\/[a-z][a-z/-]+)'/g)].map(m => m[1]!).filter(path => !['/health', '/rooms/guest'].includes(path))
+    assert.ok(routes.length > 25 && own.length >= 10, 'the routes were found')
+    for (const path of [...routes.map(route => '/rooms/' + ROOM + '/' + route), '/rooms/' + OTHER + '/ticket', ...own]) { const { status } = await as(key, path); assert.ok(status === 403 || status === 404, path + ' answered ' + status) }
+    assert.equal((await as(identity(1), '/media/libraries', {}, 'GET')).status, 200)
+    for (const path of ['/media/libraries', '/media/libraries/music/items', '/media/favorites', '/media/playlists', '/media/shared/x', '/media/plex']) { const { status } = await as(key, path, {}, 'GET'); assert.ok(status === 403 || status === 404, path + ' answered ' + status) }
+    assert.equal((await as(key, '/games/ticket', { game: 'slime-city' })).status, 404, 'no hidden browser either')
+    const band = new WebSocket(run.base.replace('http:', 'ws:') + '/band/live', { origin }); await once(band, 'open')
+    band.send(JSON.stringify({ type: 'join', role: 'stage', bearer: key })); assert.equal((await once(band, 'close'))[0], 4403)
+    // The games among people are what they came for.
+    const line = lineTo(run, '/wizbattle/live', RULES), visit = await line(3, { bearer: key }), host = await line(1)
+    await until(() => visit.last('hall') && host.last('hall'), 'both at WizBattle')
+    assert.equal(await (await line(3, { bearer: key, room: OTHER })).closed, 4403)
+    host.say({ type: 'open', setup: { target: 5, bots: 0, skill: 'easy', patience: 10, open: 'any' }, coat: 1, device: 'screen' })
+    const match = await until(() => visit.last('hall').tables[0], 'the match'); visit.say({ type: 'join', table: match.id, coat: 2, device: 'screen' })
+    await until(() => host.last('table')?.table.people.some((p: any) => p.name === 'Sam'), 'Sam is in it')
+    host.say({ type: 'start' }); await until(() => visit.last('match') && visit.last('see'), 'they play')
+    // A change of the room reaches them.
+    owner.send({ type: 'commit', edit: edit(revision(owner, 1), 'New name') }); assert.equal((await until(() => revision(sam, 2), 'the change')).name, 'New name')
+    // The owner goes: after a moment so do the guests, and the link waits for the owner to come back.
+    owner.ws.close(); assert.deepEqual((await (await door({ action: 'look', code })).json()).here, true, 'a line that drops is not somebody leaving')
+    await once(sam.ws, 'close'); await visit.closed
+    assert.deepEqual(await (await door({ action: 'look', code })).json(), { host: 'Account 1', here: false })
+    const away = await as(key, '/rooms/' + ROOM + '/ticket'); assert.deepEqual([away.status, (await away.json()).waitingFor], [503, 'host'])
+    assert.equal((await (await door({ action: 'enter', code, name: 'Sam', page })).json()).key, undefined)
+    // The service starts again: the link is still good, and Sam comes in by it again.
+    await run.service.close(); run = await launch(root, media, undefined, undefined, undefined, 100, 700)
+    assert.equal((await as(key, '/rooms/' + ROOM + '/ticket')).status, 403, 'an old key is nobody\'s')
+    const back = await run.connect(await run.ticket(1)); await until(() => revision(back, 2), 'the owner is back'); back.send({ type: 'company-watch' })
+    const anew = await (await door({ action: 'enter', code, name: 'Sam', page })).json(), returned = await inside(anew.key)
+    const { id } = await until(() => last(back, 'company')?.people.find((p: any) => p.guest), 'Sam is back')
+    // Shown out: at once, and the link with them.
+    back.send({ type: 'guest-out', id }); await once(returned.ws, 'close')
+    await until(() => last(back, 'company').invite === null && last(back, 'company').people.length === 1, 'the owner alone')
+    assert.equal((await door({ action: 'enter', code, name: 'Sam', page })).status, 404); assert.equal((await as(anew.key, '/rooms/' + ROOM + '/ticket')).status, 403)
+  } finally { await run.service.close(); media.close?.(); for (const dir of [root, shelf]) await rm(dir, { recursive: true, force: true }) }
 })

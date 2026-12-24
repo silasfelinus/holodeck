@@ -3,6 +3,7 @@ import type { MatureMedia, MaturePinKey } from './matureMedia.ts'
 import type { MeshTransformAction } from '../../../packages/scene-protocol/mesh-catalog.ts'
 import { HEAD_FEATURES, type HeadSlot } from '../../../packages/scene-protocol/head-features.ts'
 import type { AvatarAction } from './avatarWardrobe.ts'
+import { SHAPE_SLIDERS } from '../../../packages/scene-protocol/makeover.ts'
 import type { TransportAction, TransportState } from './mediaTransport.ts'
 import type { SurfaceRow, TileSource } from './mediaBrowser.ts'
 import type { TileArt } from './libraryTileArt.ts'
@@ -41,11 +42,22 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+/** The pages of the music effects (effectsTablet.ts). */
+export const EFFECTS_PAGES = ['effects', 'effects-hands', 'effects-saved'] as const
+export type EffectsPage = typeof EFFECTS_PAGES[number]
+export const isEffectsPage = (page: string | null): page is EffectsPage => (EFFECTS_PAGES as readonly string[]).includes(page as string)
+/** Where each body slider's row starts on the tablet's makeover page, and the buttons below them. */
+export const shapeSpot = (i: number) => ({ x: i % 2 === 0 ? 32 : 392, y: 206 + Math.floor(i / 2) * 52 })
+export const MAKEOVER_ROW = [
+  { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
+  { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
+] as const
+export type TabletPage = 'powers' | 'places' | 'items' | 'messages' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | EffectsPage | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
-  'lib-stop' | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+  'lib-stop' | LibraryMusicAction | 'lib-model-place' | 'lib-model-remove' | 'lib-model-clip' | 'lib-model-back' | LibraryBookAction
+export type LibraryMusicAction = 'lib-shuffle' | 'lib-repeat' | 'lib-favorite' | 'lib-queue' | 'lib-quieter' | 'lib-louder'
 export type LibraryBookAction = 'lib-book-back' | 'lib-book-chapters' | 'lib-book-chapter-previous' | 'lib-book-chapter-next' | 'lib-book-speed'
 export type LibraryRow = { label: string; detail: string; kind: 'folder' | 'image' | 'video' | 'audio' | 'model' | 'comic' | 'book'; picture?: string }
 /** A 3D model chosen on the tablet: its picture, facts, and whether it stands in front of you now. */
@@ -65,22 +77,22 @@ export type LibraryTabletControls = { tabletSnapshot(): LibraryTabletState; tabl
   /** The tiles of the view that is open, and their pictures. */
   tiles(): TileSource; readonly pictures: TileArt }
 export function isLibraryTabletAction(action: unknown): action is LibraryTabletAction {
-  return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
+  return typeof action === 'string' && /^lib-(up|stop|shuffle|repeat|favorite|queue|quieter|louder|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
+// How strongly it follows music is on the Music effects pages (effectsTablet.ts).
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
-  'sky-pulse-mode' | 'sky-strength-down' | 'sky-strength-up' | 'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
+  'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
 export type SkyTabletState = {
   label: string; following: boolean; inRoom: boolean; enabled: boolean
   reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
-  /** This person's pulse setting, and whether the sky reacts to sound now. */
-  pulse: 'room' | 'on' | 'off'; reacting: boolean
-  strength: string; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
+  /** Whether the sky reacts to sound now, and to which. */
+  reacting: boolean; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
 }
 export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
   return typeof action === 'string' &&
-    /^sky-(previous|next|room|toggle|reduced|save|pulse-mode|strength-down|strength-up|follow-music|follow-video|offset-down|offset-up)$/.test(action)
+    /^sky-(previous|next|room|toggle|reduced|save|follow-music|follow-video|offset-down|offset-up)$/.test(action)
 }
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
@@ -105,19 +117,23 @@ export function isFitTabletAction(action: unknown): action is FitTabletAction {
  * The tablet's tabs, the one list of them: the tablet in the hand and the one beside the picture on the page are the
  * same canvas (creatorTablet.ts). Powers is first, and what it opens on (owner direction 2026-12-23: "Primary tab").
  */
-export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Comfort']] as const
-export type TabletTab = typeof TABLET_TABS[number][0]
+export const TABLET_TABS = [['powers', 'Powers'], ['places', 'Places'], ['items', 'Assets'], ['library-player', 'Menu'], ['library', 'Library'], ['gallery-tablet', 'Gallery'], ['looks', 'Looks'], ['comfort', 'Settings']] as const
+/** Administrators have Messages too (messages.ts); the row then holds one more, a little narrower. */
+export const ADMIN_TABS = [...TABLET_TABS.slice(0, 3), ['messages', 'Messages'], ...TABLET_TABS.slice(3)] as const
+export type TabletTab = typeof ADMIN_TABS[number][0]
+export const tabletTabs = (admin: boolean): readonly (readonly [TabletTab, string])[] => admin ? ADMIN_TABS : TABLET_TABS
+export const TAB_X = (index: number, count: number = TABLET_TABS.length) => 32 + index * Math.floor(707 / count)
+export const tabWidth = (count: number) => Math.floor(707 / count) - 3
+export const TAB_WIDTH = tabWidth(TABLET_TABS.length)
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
-export function tabOf(page: TabletPage): TabletTab | undefined {
+export function tabOf(page: TabletPage | 'controls'): TabletTab | undefined {
+  if (page === 'controls') return 'comfort'
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
-  if (page === 'media-3d') return 'library-player'
+  if (page === 'media-3d' || page === 'friends') return 'library-player'
   if (page === 'fit') return 'comfort'
-  if (page === 'sky' || page === 'sky-pulse') return 'looks'
-  return TABLET_TABS.find(([tab]) => tab === page)?.[0]
+  if (page === 'sky' || isEffectsPage(page)) return 'looks'
+  return ADMIN_TABS.find(([tab]) => tab === page)?.[0]
 }
-const TAB_STEP = Math.floor(707 / TABLET_TABS.length)
-export const TAB_X = (index: number) => 32 + index * TAB_STEP
-export const TAB_WIDTH = TAB_STEP - 3
 /**
  * The Menu page (owner direction 2026-12-22): the mature switch, what is playing now, and the way to the room's
  * 3D models. Shared media, personal music and room objects are run from the flat page.
@@ -127,7 +143,10 @@ export const MENU = {
   previous: { x: 32, y: 324, width: 164, height: 52 }, toggle: { x: 212, y: 324, width: 164, height: 52 },
   next: { x: 392, y: 324, width: 164, height: 52 }, stop: { x: 572, y: 324, width: 164, height: 52 },
   stereo: { x: 32, y: 386, width: 344, height: 42 }, subtitles: { x: 392, y: 386, width: 344, height: 42 },
-  /** Only while someone in the room offers something to watch: in the place of the film's own two buttons. */
+  /** With music on, in the same place. */
+  shuffle: { x: 32, y: 386, width: 130, height: 42 }, repeat: { x: 170, y: 386, width: 130, height: 42 }, favorite: { x: 308, y: 386, width: 90, height: 42 },
+  queue: { x: 406, y: 386, width: 130, height: 42 }, quieter: { x: 544, y: 386, width: 92, height: 42 }, louder: { x: 644, y: 386, width: 92, height: 42 },
+  /** Only while someone in the room offers something to watch: in the place of the film's or the music's own buttons. */
   join: { x: 32, y: 386, width: 704, height: 42 },
   models: { x: 32, y: 438, width: 704, height: 42 },
 } as const
@@ -186,21 +205,23 @@ export type VaultTabletControls = {
   editSearch(key: MediaSearchKey): void
   searchDraft(): string
 }
-export type TabletAction = MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
+export type TabletAction = 'controls' | MeshTransformAction | DesktopTabletAction | SteamTabletAction | VaultTabletAction | AvatarAction | MediaSearchAction | TabletPage | 'snap' | 'tablet-size' | 'haptics' | 'tablet-hand' | 'grip-placement' | MediaTabletAction | LibraryTabletAction | 'art-sorter' | 'gallery' | 'equipment-style' | 'station-style' | SkyTabletAction | FitTabletAction | 'art-refresh' | 'art-previous' | 'art-next' | 'art-select' | 'art-clear' | 'asset-refresh' | 'asset-prev' | 'asset-next' | 'asset-place' | LookId
 
 // Coordinates match the 768 x 512 texture. No actions in blank margins.
-export function tabletActionAt(page: TabletPage, x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false): TabletAction | null {
+export function tabletActionAt(page: TabletPage | 'controls', x: number, y: number, video = false, sorterAvailable = false, artworkAvailable = false, assetsAvailable = false, selectedMesh = false, music = false, admin = false): TabletAction | null {
   const inside = (left: number, top: number, width: number, height: number) =>
     x >= left && x < left + width && y >= top && y < top + height
   // The gallery's pages and the library have the whole face and do their own hit testing.
   if (page === 'gallery-tablet' || page === 'library') return null
   if (inside(DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height)) return 'desktop'
-  for (const [index, [tab]] of TABLET_TABS.entries()) if (inside(TAB_X(index), 85, TAB_WIDTH, 64)) return tab
+  const tabs = tabletTabs(admin)
+  for (const [index, [tab]] of tabs.entries()) if (inside(TAB_X(index, tabs.length), 85, tabWidth(tabs.length), 64)) return tab
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places and the items find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts).
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items') return null
+  // The powers, the places, the items, the messages and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, messagesTablet.ts, effectsTablet.ts).
+  if (isEffectsPage(page)) return null
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'messages' || page === 'friends') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'
@@ -211,7 +232,15 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (on(MENU.stop)) return 'lib-stop'
     if (video && on(MENU.stereo)) return 'media-3d'
     if (video && on(MENU.subtitles)) return 'subtitles'
-    if (!video && on(MENU.join)) return 'join'
+    if (music) {
+      if (on(MENU.shuffle)) return 'lib-shuffle'
+      if (on(MENU.repeat)) return 'lib-repeat'
+      if (on(MENU.favorite)) return 'lib-favorite'
+      if (on(MENU.queue)) return 'lib-queue'
+      if (on(MENU.quieter)) return 'lib-quieter'
+      if (on(MENU.louder)) return 'lib-louder'
+    }
+    if (!video && !music && on(MENU.join)) return 'join'
     if (assetsAvailable && on(MENU.models)) return 'assets'
     return null
   }
@@ -277,6 +306,18 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(512, 455, 224, 48)) return 'avatar-save'
     return null
   }
+  if (page === 'avatar-makeover') {
+    for (const [i, slider] of SHAPE_SLIDERS.entries()) {
+      const { x, y } = shapeSpot(i)
+      if (inside(x, y, 64, 46)) return `avatar-shape-${slider}-less`
+      if (inside(x + 280, y, 64, 46)) return `avatar-shape-${slider}-more`
+    }
+    for (const { action, x, width } of MAKEOVER_ROW) if (inside(x, 366, width, 52)) return action
+    if (inside(32, 455, 224, 48)) return 'avatar-wardrobe'
+    if (inside(272, 455, 224, 48)) return 'avatar-cancel'
+    if (inside(512, 455, 224, 48)) return 'avatar-save'
+    return null
+  }
   if (page === 'avatar-pieces') {
     if (inside(32, 212, 344, 66)) return 'avatar-piece-top'
     if (inside(392, 212, 344, 66)) return 'avatar-piece-bottom'
@@ -293,20 +334,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(32, 244, 344, 60)) return 'sky-room'
     if (inside(392, 244, 344, 60)) return 'sky-toggle'
     if (inside(32, 318, 344, 60)) return 'sky-reduced'
-    if (inside(392, 318, 344, 60)) return 'sky-pulse'
+    if (inside(392, 318, 344, 60)) return 'effects'
     if (inside(32, 452, 224, 48)) return 'looks'
     if (inside(272, 452, 464, 48)) return 'sky-save'
-    return null
-  }
-  if (page === 'sky-pulse') {
-    if (inside(32, 170, 704, 60)) return 'sky-pulse-mode'
-    if (inside(32, 244, 224, 60)) return 'sky-strength-down'
-    if (inside(512, 244, 224, 60)) return 'sky-strength-up'
-    if (inside(32, 318, 344, 60)) return 'sky-follow-music'
-    if (inside(392, 318, 344, 60)) return 'sky-follow-video'
-    if (inside(32, 392, 224, 48)) return 'sky-offset-down'
-    if (inside(512, 392, 224, 48)) return 'sky-offset-up'
-    if (inside(32, 452, 224, 48)) return 'sky'
     return null
   }
   if (page === 'steam-search' || page === 'vault-search') {
@@ -345,9 +375,12 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(558, 384, 178, 50)) return 'hand-look'
     return null
   }
+  // The maps of the controls find their own presses (controlsMap.ts).
+  if (page === 'controls') return null
   if (page === 'comfort') {
-    if (inside(32, 180, 344, 76)) return 'snap'
-    if (inside(392, 180, 344, 76)) return 'fit'
+    if (inside(32, 158, 704, 46)) return 'controls'
+    if (inside(32, 212, 344, 50)) return 'snap'
+    if (inside(392, 212, 344, 50)) return 'fit'
     if (inside(32, 270, 344, 50)) return 'tablet-size'
     if (inside(392, 270, 344, 50)) return 'haptics'
     if (inside(32, 330, 344, 50)) return 'tablet-hand'
@@ -377,7 +410,8 @@ export class Toolkit {
   tabletSize: TabletSize = 'regular'
   gripPlacement: GripPlacement = 'standard'
   haptics = false
-  page: TabletPage = 'powers'
+  /** `controls`: the maps of what every button does. */
+  page: TabletPage | 'controls' = 'powers'
   private objects: string[] = []
   selectedObject = ''
 

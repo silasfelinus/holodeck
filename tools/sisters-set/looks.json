@@ -1,0 +1,7 @@
+{
+  "soft": { "lips": "#b8604f", "shadow": "#a8765c", "shadowHeight": 0.007, "blush": "#d4785c" },
+  "rose": { "lips": "#c93a68", "shadow": "#d6729a", "shadowHeight": 0.010, "blush": "#e0607a" },
+  "neon": { "lips": "#e8259a", "shadow": "#18c5bd", "shadowHeight": 0.013, "blush": "#f0559a" },
+  "noir": { "lips": "#3d0d1c", "shadow": "#30273a", "shadowHeight": 0.012, "blush": "#a34a48" },
+  "gold": { "lips": "#a8432a", "shadow": "#dda63a", "shadowHeight": 0.011, "blush": "#d8744a" }
+}

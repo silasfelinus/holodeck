@@ -162,6 +162,17 @@ export function wizGateLocal(at: Vec3): Vec3 {
   const s = Math.sin(WIZ_GATE.yaw), c = Math.cos(WIZ_GATE.yaw), x = at[0] - GATE_AT[0], z = at[2] - GATE_AT[2]
   return [c * x - s * z, at[1] - GATE_AT[1], s * x + c * z]
 }
+/** The Laboratory's own door, across the studio from that one: the same metres, x to the right of whoever faces it and z into it. */
+const LAB_AT = cubeStagePoint([-4.35, 0, 2])
+export const LAB_DOOR = { at: LAB_AT, yaw: round(CUBE_STAGE.yaw - GATE_TURN) }
+export function labDoorPoint(local: Vec3): Vec3 {
+  const s = Math.sin(LAB_DOOR.yaw), c = Math.cos(LAB_DOOR.yaw)
+  return [round(LAB_AT[0] + c * local[0] + s * local[2]), round(LAB_AT[1] + local[1]), round(LAB_AT[2] - s * local[0] + c * local[2])]
+}
+export function labDoorLocal(at: Vec3): Vec3 {
+  const s = Math.sin(LAB_DOOR.yaw), c = Math.cos(LAB_DOOR.yaw), x = at[0] - LAB_AT[0], z = at[2] - LAB_AT[2]
+  return [c * x - s * z, at[1] - LAB_AT[1], s * x + c * z]
+}
 /** Back out of it: a step in front, looking into the studio. */
 export const WIZ_RETURN = { position: wizGatePoint([-0.4, 1.65, -1.9]), target: wizGatePoint([-1.6, 1.65, -8]) }
 
@@ -178,11 +189,23 @@ export const WASTE_SPACE = { origin: [0, 0, -700] as Vec3, north: -400 }
  */
 export const HUNT_SPACE = { origin: [0, 0, -350] as Vec3, north: -300 }
 
+/**
+ * The Abyssal Symphony (packages/abyssal), at the bottom of a sea of its own: on the map farther
+ * north than the arena, past `south`. Its metres are x east, z north from the middle of its round floor.
+ */
+export const ABYSS_SPACE = { origin: [0, 0, 1500] as Vec3, south: 1200 }
+
+/**
+ * Alien Midwife (docs/alien-midwife.md): one ward, a long way north of everything, through its own gate
+ * in the hall. The middle of its floor is the origin; the patient is north of it.
+ */
+export const MIDWIFE_SPACE = { origin: [0, 0, 1000] as Vec3, south: 940 }
+
 /** Just inside a room's own doorway, looking in: where somebody arrives who came in from the city's street. */
 const entry = (wing: Wing) => ({ position: place(wing, OUTER + 1.1, 0, 1.65), yaw: round(wingYaw(wing)) })
 export const ROOM_ENTRY = { 'media-room': entry(MEDIA), 'cube-world': entry(CUBE), 'band-stage': entry(BAND) }
 
-export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle'
+export type SpaceZone = 'hub' | 'media-room' | 'cube-world' | 'band-stage' | 'slime-city' | 'infinite-gallery' | 'superfamous' | 'space-couch' | 'finders-keepers' | 'wasteland' | 'wizbattle' | 'alien-midwife' | 'abyssal'
 
 const within = (b: WingBounds, x: number, z: number) =>
   x > b.minX - b.wallThickness && x < b.maxX + b.wallThickness && z > b.minZ - b.wallThickness && z < b.maxZ + b.wallThickness
@@ -198,6 +221,8 @@ export function spaceZone(position: Vec3): SpaceZone {
   if (z < WASTE_SPACE.north) return 'wasteland'
   if (z > COUCH_SPACE.from && z < COUCH_SPACE.to) return 'space-couch'
   if (z < HUNT_SPACE.north) return 'finders-keepers'
+  if (z > ABYSS_SPACE.south) return 'abyssal'
+  if (z > MIDWIFE_SPACE.south) return 'alien-midwife'
   if (z > WIZ_SPACE.south) return 'wizbattle'
   if (z > MEDIA_WING.minZ && within(MEDIA_WING, x, z)) return 'media-room'
   if (x > CUBE_WING.minX && within(CUBE_WING, x, z)) return 'cube-world'

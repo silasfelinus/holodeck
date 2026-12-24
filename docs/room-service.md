@@ -92,6 +92,9 @@ the username and password box needs no Kind Robots change.
 
 Everything behind the name still needs a Kind Robots admin or family sign-in,
 but it is reachable from wherever the proxy is reachable, not only the tailnet.
+The one exception is a friend whom a room's owner has asked over by a link, who
+gets the room and its games and nothing else: see [inviting friends](invites.md).
+The links are in `invites.json` beside the rooms.
 
 ### Recovering a hand-started service (Windows)
 

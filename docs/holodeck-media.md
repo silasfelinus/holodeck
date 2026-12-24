@@ -605,18 +605,18 @@ every library. The tool refuses otherwise.
   it, turned toward the entrance. It opens things exactly as the browser does,
   so who may see what is unchanged.
 - Every joined room also has a **jukebox**, to the left of the entrance.
-  Its display shows the track playing and has previous, play/pause, next and
-  stop; **Browse music** opens your music library on the poster wall. Music
-  you start privately sounds from the jukebox, louder as you walk up to it,
-  when the browser allows the audio graph to start; otherwise it stays plain
-  stereo. "Spatial room speaker" under Watch together turns that off.
+  It has the cover, the track and its time, every playback button, the volume, and
+  shelves of its own for albums, playlists, artists, favorites and the queue;
+  **Library** opens the rest on the poster wall. Point at it, click it or touch it
+  ([world-player.md](world-player.md)). The music goes with you, in stereo, wherever
+  you walk ([music-player.md](music-player.md)).
 - **Shuffle play** starts a random item from the whole Music index, not the
   folder or search on screen. Press it again to pick a different item when
   there is one. It is on the page, with **Auto-next** (on by default). The
   tablet's **Menu** has scrub, previous/next, play/pause and stop. The mature-audio source is
   never selected by default and only appears when the room service lists
   that provisioned library for your account. A source change does not
-  start audio; press Shuffle to use it. These choices reset on leaving.
+  start audio; press Shuffle to use it. The source resets on leaving.
 - The browser is a page overlay on desktop. The creator tablet's **Library** tab, in VR and
   beside the picture on [the page](flat-page.md), is the same browser with the whole tablet face for pictures:
   categories first, then posters four across or albums and assets three

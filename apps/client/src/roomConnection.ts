@@ -16,6 +16,8 @@ import { parseDesktopShare } from '../../../packages/scene-protocol/desktop'
 import type { DesktopShareNotice } from '../../../packages/scene-protocol/desktop'
 import type { TableCard as WizCard } from '../../../packages/wizbattle/wire'
 import type { TableCard as HuntCard } from '../../../packages/finders-keepers/wire'
+import { parseCompany } from '../../../packages/scene-protocol/guests'
+import type { Company, CompanyCommand } from '../../../packages/scene-protocol/guests'
 import type { PlayerPose, PresenceFrame } from '../../../packages/scene-protocol/presence'
 import type { Snapshot, Vec3 } from '../../../packages/scene-protocol/index'
 import type { SkySpec } from '../../../packages/scene-protocol/sky'
@@ -24,6 +26,7 @@ import { AvatarAccountClient } from './avatarAccountClient'
 import { AvatarDraft } from './avatarDraft'
 import { CompanionRoster } from './companionRoster'
 import { CompanionChatClient } from './companionChatClient'
+import { MessagesClient } from './messagesClient'
 
 export type ManifestationChoice = { id: string; revision: number; styleKit: { id: string; revision: number } }
 import type { SprintTransport } from '../../../packages/cube-world/sprintReceipt'
@@ -52,6 +55,8 @@ export class RoomConnection {
   private failures = 0
   /** The room service is up, but Kind Robots is not answering it, so it cannot let anyone in. */
   waitingForKindRobots = false
+  /** For a guest: whoever invited them is not in the room, and it is closed until they are. */
+  waitingForHost = false
   private revision = 0
   private sequence = 0
   private lastPoseAt = 0
@@ -75,6 +80,8 @@ export class RoomConnection {
   readonly avatarDraft = new AvatarDraft(this.avatarAccount)
   /** Talking with the sisters, one turn at a time, over the same private transport. */
   readonly companionChat = new CompanionChatClient(() => this.accountScope())
+  /** An administrator's own conversations and voice notes, over the same private transport. */
+  readonly messages = new MessagesClient(() => this.accountScope())
   /** Virtual PC desktop: whether it is available, hostable and shared in this room (null when the room is gone). */
   onDesktopShare: (notice: DesktopShareNotice | null) => void = () => {}
   /**
@@ -93,6 +100,22 @@ export class RoomConnection {
   onWizOpen: (tables: WizCard[] | null) => void = () => {}
   onHuntOpen: (tables: HuntCard[] | null) => void = () => {}
   private gamesTold?: WebSocket
+  /** Who is in the room, and for its owner the link that friends come by (null when the room is gone). */
+  onCompany: (company: Company | null) => void = () => {}
+  onCompanyRefused: () => void = () => {}
+  private companyTold?: WebSocket
+  watchCompany() {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || this.companyTold === ws) return
+    this.companyTold = ws
+    ws.send(JSON.stringify({ type: 'company-watch' }))
+  }
+  sendCompany(command: CompanyCommand): boolean {
+    const ws = this.socket
+    if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN) return false
+    ws.send(JSON.stringify(command))
+    return true
+  }
   watchGames() {
     const ws = this.socket
     if (!this.revision || !ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 64 * 1024) return false
@@ -510,7 +533,7 @@ export class RoomConnection {
     this.disconnect()
     this.credentials = { origin, room, bearer }
     this.failures = 0
-    this.waitingForKindRobots = false
+    this.waitingForKindRobots = this.waitingForHost = false
     void this.open(this.generation)
   }
 
@@ -519,8 +542,10 @@ export class RoomConnection {
     this.avatarAccount.invalidate()
     this.companions.invalidate()
     this.companionChat.invalidate()
+    this.messages.signedOut()
     this.finishChat('Chat disconnected')
     this.chat(null)
+    this.onCompany(null)
     this.media(null)
     this.voice(null)
     this.stopCharacterWalk('Walk cancelled by disconnect')
@@ -549,8 +574,10 @@ export class RoomConnection {
     this.avatarAccount.invalidate()
     this.companions.invalidate()
     this.companionChat.invalidate()
+    this.messages.invalidate()
     this.finishChat('Chat interrupted; not retried')
     this.chat(null)
+    this.onCompany(null)
     this.media(null)
     this.voice(null)
     this.stopCharacterWalk('Walk interrupted; reconnecting')
@@ -561,7 +588,7 @@ export class RoomConnection {
     this.sequence = 0
     // While only Kind Robots is missing, keep asking every eight seconds:
     // the player should come back without taking the headset off.
-    if (this.waitingForKindRobots) this.failures = Math.min(this.failures + 1, 5)
+    if (this.waitingForKindRobots || this.waitingForHost) this.failures = Math.min(this.failures + 1, 5)
     else if (++this.failures > 5) {
       this.disconnect()
       return
@@ -583,7 +610,7 @@ export class RoomConnection {
     const controller = new AbortController()
     this.abort = controller
     let timeout = window.setTimeout(() => controller.abort(), 15000)
-    this.waitingForKindRobots = false
+    this.waitingForKindRobots = this.waitingForHost = false
     try {
       const response = await fetch(credentials.origin + '/rooms/' + credentials.room + '/ticket', {
         method: 'POST',
@@ -597,6 +624,7 @@ export class RoomConnection {
         const reason = await response.json().catch(() => null)
         if (generation !== this.generation) return
         this.waitingForKindRobots = reason?.waitingFor === 'kind-robots'
+        this.waitingForHost = reason?.waitingFor === 'host'
       }
       if (!response.ok) throw new Error('Room service unavailable')
       const body = await response.json()
@@ -631,6 +659,7 @@ export class RoomConnection {
             return
           }
           if (data.type === 'error') {
+            if (data.scope === 'company') { this.onCompanyRefused(); return }
             if (data.scope === 'voice') { this.voiceError(String(data.code)); return }
             if (data.scope === 'media') { this.mediaError(String(data.code)); return }
             if (data.scope === 'sky') {
@@ -689,6 +718,12 @@ export class RoomConnection {
           if (data.type === 'wiz-open' || data.type === 'hunt-open') {
             if (!this.revision || data.roomId !== credentials.room || !Array.isArray(data.tables)) throw new Error('Cross-room game notice')
             if (data.type === 'wiz-open') this.onWizOpen(data.tables); else this.onHuntOpen(data.tables)
+            return
+          }
+          if (data.type === 'company') {
+            const company = parseCompany(data)
+            if (!this.revision || company.roomId !== credentials.room) throw new Error('Cross-room company')
+            this.onCompany(company)
             return
           }
           if (data.type === 'presence') {
