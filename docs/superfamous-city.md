@@ -117,19 +117,26 @@ drops you (on the page C sinks). True flight always hangs still.
 | Telekinesis | Hold it on a taxi, a drone or a foe, then fling | The same with the button | **Return to Sender**: catch what Dr. Overnight throws, and throw it back |
 | Slow time | Hold it; only the visitor stays quick | Hold the button | **Hold That Thought**: pluck shots out of the air |
 
-**Big power**, with X held on the left controller (keys 0, minus and equals choose, B
-uses it), for 35 seconds, and then both triggers do it:
+**Big power**, with a touch on the round button on your left wrist, or X held on the left
+controller (keys 0, minus and equals choose, B uses it), for 35 seconds, and then both triggers do it:
 
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
-| Change size | Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
+| Change size | You shoot up to seven metres at once. Hold both triggers, pull the hands apart or push them together: from 29 cm to 12 m | Hold the button, with Shift to shrink | **Bad Press**: swat camera drones from round a giant's head |
 | Beast mode | Hold a trigger and slash; the grip blinks, and finds a drone or a foe by itself | Click to slash, F to blink | **Nine Lives**: be beside them and slash before they have aimed |
 | Call the cats | Hold a trigger, throw the yarn; up to three come, chase drones and like to be stroked | Click | **Cheese Heist**: send cats after rats |
 
 A big power is charged by **fame**: drones popped, foes beaten, ads hit, rings, long swings,
-leaps, glowing balls and finished games, and slowly by itself. The bar on the left
-wrist shows it. It has to be full to start. A game lends the powers it needs and
-leaves the charge alone.
+leaps, glowing balls and finished games, and slowly by itself. It has to be full to start.
+A game lends the powers it needs and leaves the charge alone.
+
+**The button on the left wrist** shows it (owner direction 2026-12-24: "I still have no idea why my left
+arm pulses but it looks like it should be interactive but isn't"): the big power's own picture, a ring that
+fills, and in words what it is waiting for. Filling, it says how full, `62%` and `FAME`; full, it says the
+power's name and `TOUCH ME`; at work, `STOP` and the seconds left. A finger of the other hand presses it, bare
+or gloved, and so does that hand's pointer from close by. It swells as a finger comes near, and its halo beats
+only until it has been used once. `cityMeter.ts` draws it and `touch.ts` tells a press from two hands that
+happen to meet.
 
 **The tablet's Powers tab** (owner direction 2026-12-23: "We need superpowers, with pictures on a
 dedicated tab on the tablet. Primary tab, on by default for testing"). It is the tablet's first
@@ -182,11 +189,16 @@ and shoot at whoever sits on a roof.
 in hand, and closed when it is let go. Only loudness is read; nothing is recorded or
 sent. Without a microphone, holding the trigger longer makes a louder shout.
 
-**Size** does not touch the headset: the city's own root is scaled about the
-visitor's feet, so a giant sees a small city with their own eyes. For somebody tiny
-it is moved back under them every 80 m, so that nobody walks out of the space.
-When the charge runs out they are their own size again, and nobody grows where there is no
-room.
+**Size** lifts the visitor and leaves the city alone (owner direction 2026-12-24: "Is there a reason the
+growing effect looks like the city is shrinking instead of me growing?" There was: the city was scaled down
+about their feet). Now the eyes go up, the city keeps its size and its distance, and a giant has a body to go with
+it: gloved fists as large as they reach, arms, a chest, and two feet that come down one after the other, with
+a thud, dust, and cabs that hop. The way up comes in three spurts and never faster than a fast lift, slower with
+gentle comfort. A nod stays a nod, and so large a body walks slower for its length. The street's floating name
+signs are put away above somebody's own size. Nobody's eyes can go under their own floor, so for somebody tiny the city is
+still drawn larger about their feet, and moved back under them every 80 m. When the charge runs out they
+are their own size again, and nobody grows where there is no room. `giant.ts` has the numbers and the feet,
+`cityGiant.ts` the body.
 
 **Rush Hour** makes up a street as fast as it is run. Lean or push the stick to
 dodge, A jumps, and duck (or pull the stick back) under the banners. Three knocks
@@ -208,12 +220,12 @@ switches that off, and its **Start over** hides everything again (it asks twice)
   `places.ts` and `fight.ts` (the three places, apart from `plan.ts` so that the
   Blender set still fits it, and the rules of their fights), `outskirts.ts` and `pond.ts` (the farm,
   the wood and the duck's bath, apart from it too),
-  `loose.ts` and `shout.ts` (the acts and their games), `wild.ts` (size, blink, claws
+  `loose.ts` and `shout.ts` (the acts and their games), `giant.ts` and `touch.ts` (a giant's eyes and feet, the wrist button), `wild.ts` (size, blink, claws
   and cats), `leap.ts` (frogs), `slots.ts` (what a hero carries), `billboards.ts`, `hunt.ts`, `set.ts` (reads the Blender
   set), `turf.ts`, `lots.ts`, `civic.ts` and `brands.ts` (whose street it is, and what is
   written on it).
 - `apps/client/src/superfamousCity.ts` draws it, `cityActs.ts` the acts and their
-  games, `rushHour.ts` the running street
+  games, `cityGiant.ts` a giant's body, `cityMeter.ts` the wrist button, `rushHour.ts` the running street
   and `cityDeck.ts` the panels; `streetArt.ts` paints signs, ads
   and shop windows on canvases, `cityArt.ts` ground and sky; `streetShaders.ts` and
   `cityShaders.ts` have its unlit materials, `cityMovers.ts` its train, cabs and eyes.

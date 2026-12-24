@@ -22,8 +22,8 @@ test('every account route the page or the room service names is forwarded under 
     for (const match of (await readFile(file, 'utf8')).matchAll(/'(\/account\/[a-z][a-z-]*)'/g)) routes.add(match[1])
   for (const route of ['/account/avatar', '/account/companions', '/account/walkthrough'])
     assert.ok(routes.has(route), route + ' is still named in the source this test reads')
-  // The Band Stage's own routes (saved songs, the layout of the real instruments and what they play), the game tables', and WizBattle among people.
-  for (const route of ['/band/songs', '/band/rig', '/band/live', '/games/ticket', '/games/play', '/wizbattle/live']) routes.add(route)
+  // The Band Stage's own routes (saved songs, the layout of the real instruments and what they play), the game tables', and the games among people.
+  for (const route of ['/band/songs', '/band/rig', '/band/live', '/games/ticket', '/games/play', '/wizbattle/live', '/finders-keepers/live']) routes.add(route)
   for (const route of routes)
     assert.ok(forwarded.some(pattern => pattern.test(route)), route + ' is missing from the public-name proxy in apps/client/vite.config.mjs')
 })

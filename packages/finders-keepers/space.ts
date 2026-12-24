@@ -33,6 +33,15 @@ export function playSpace(raw: Partial<Record<keyof PlaySpace, unknown>> = {}): 
 /** Whether things can be fetched from where they are with a ray. */
 export const fetches = (space: PlaySpace) => space.stance !== 'walk' || !space.crouch
 
+/** One floor for everybody who plays on a real one: the smallest, for the lowest eyes, with nothing asked of anybody that one of them cannot do. */
+export function together(spaces: readonly PlaySpace[]): PlaySpace {
+  if (!spaces.length) return playSpace()
+  const stance = (['sit', 'stand', 'walk'] as const).find(s => spaces.some(space => space.stance === s))!
+  return playSpace({ stance, size: Math.min(...spaces.map(s => s.size)), eye: Math.min(...spaces.map(s => s.eye)), crouch: spaces.every(s => s.crouch) })
+}
+/** Whether somebody whose own floor this is can walk up to everything on that one, or needs a ray for it. */
+export const walks = (own: PlaySpace, room: PlaySpace) => !fetches(own) && !fetches(room) && own.size >= room.size - 0.01
+
 /** The ring somebody who stays put has round them: nearest and farthest. */
 const STILL = { near: 0.62, far: 1.36 }
 export const ringDepth = (space: PlaySpace) => space.stance === 'walk' ? clamp(space.size / 4, 0.5, 0.65) : STILL.far - STILL.near

@@ -91,6 +91,8 @@ export class PlayerHands {
   private drawn: Partial<Record<HandSide, DrawnHand>> = {}
   private readonly fists = new Map<HandSide, XRInputSource>()
   private look: HandLook = 'mesh'
+  /** Nothing is drawn: somewhere the visitor has other hands for now, that go where theirs are. */
+  away = false
   private readonly ahead = new Vector3()
   private readonly scene: Scene
   private readonly canvas: HTMLCanvasElement
@@ -132,9 +134,9 @@ export class PlayerHands {
       for (let j = 0; j < JOINTS; j++) multiply(into, j * 16, m, 0, this.pose, j * 16)
       drawn[side] = { joints: into, radii: this.thick, pinch: 0 }
     }
-    this.gloves.show(asGlove)
+    this.gloves.show(this.away ? [] : asGlove)
     this.drawn = drawn
-    this.skins.draw(drawn, eyes.globalPosition)
+    this.skins.draw(this.away ? {} : drawn, eyes.globalPosition)
     this.say('bareHands', bare || 'none')
     const button = SIDES.map(side => this.buttons[side]).find(b => b.shown)
     // Seen from the eyes: to their right, up, and ahead.
