@@ -207,6 +207,25 @@ test('on the page a finished issue gives way to the next, and a series can be ta
   assert.equal(progress.hidden.length, 1)
 })
 
+test('a comic opened from its shelf is on Reading now without asking twice', async () => {
+  let kept: unknown, lists = 0, changed = 0
+  const progress = new ComicProgress(async (path, json) => {
+    if (json) { kept = json; return {} }
+    lists++
+    return { reading: kept ? [{ libraryId: 'comics', volume: SERIES, item: { id: id(1), name: 'Kind Tales 1.cbz' }, place: { ...kept as object, read: false } }] : [], hidden: [], read: [] }
+  }, () => { changed++ })
+  await progress.refresh(false)
+  assert.deepEqual([progress.reading.length, lists, changed], [0, 1, 1])
+  progress.turned('comics', id(1), 0, 10)
+  await progress.flush()
+  await new Promise(done => setTimeout(done, 5))
+  assert.deepEqual([progress.reading[0]?.place?.page, lists, changed], [0, 2, 2])
+  progress.turned('comics', id(1), 1, 10)
+  await progress.flush()
+  await new Promise(done => setTimeout(done, 5))
+  assert.equal(lists, 2, 'turning on in it asks nothing')
+})
+
 test('the reader sends the page it rests on, and never the opening page of a comic it knows nothing about', async () => {
   const sent: [string, unknown][] = []
   let place: unknown, synced = true

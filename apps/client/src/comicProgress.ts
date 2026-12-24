@@ -35,6 +35,7 @@ export class ComicProgress {
   #sending: Promise<unknown> = Promise.resolve()
   #at = -Infinity
   #asked = 0
+  #mature = false
   #epoch = 0
   readonly #ask: Ask
   readonly #changed: () => void
@@ -51,6 +52,7 @@ export class ComicProgress {
   }
 
   async refresh(mature: boolean, now = performance.now(), force = false) {
+    this.#mature = mature
     if (!force && now - this.#at < FRESH) return
     this.#at = now
     const epoch = this.#epoch, asked = ++this.#asked
@@ -127,8 +129,8 @@ export class ComicProgress {
     const turned = this.#turned
     this.#turned = undefined
     if (turned) this.#sending = this.#sending.then(() => this.#ask('/media/comics/' + turned.library + '/' + turned.item + '/place', { page: turned.page, count: turned.count })).catch(() => {})
-      // The list it changes is asked for again the next time someone looks.
-      .then(() => { this.#at = -Infinity })
+      // A series that was not on the list is now, and whoever is looking sees it come.
+      .then(() => { this.#at = -Infinity; if (this.#asked && !this.of(turned.item)?.read && !this.reading.some(row => row.item.id === turned.item)) void this.refresh(this.#mature) })
     return this.#sending
   }
 }
