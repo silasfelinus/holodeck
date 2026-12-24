@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { goTo } from './page-tools.mjs'
 
+const printed = async (page, name) => console.log('PICTURE ' + name + ' ' + (await page.screenshot({ type: 'jpeg', quality: 45 })).toString('base64'))
 const step = page => page.evaluate(() => document.querySelector('#world').dataset.midwifeStep ?? null)
 const becomes = async (page, want, timeout = 60000) => { try { await page.waitForFunction(want => document.querySelector('#world').dataset.midwifeStep === want, want, { timeout }) } catch (error) { console.error('Alien Midwife: waiting for ' + want + ', at ' + await step(page)); const seen = await page.evaluate(() => { const told = [], w = document.querySelector('#world'); w.dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const [g, f] = told, b = w.getBoundingClientRect(), x = b.left + (f.x + 1) / 2 * b.width, y = b.top + (1 - f.y) / 2 * b.height, e = document.elementFromPoint(x, y); return JSON.stringify({ x: f.x, y: f.y, over: f.over, down: f.down, tap: f.tap, awake: f.awake, near: g.mouse.near?.on, hint: g.hintSpot(), time: g.time, under: e?.id || e?.className, look: f.look, fov: f.fov, box: [b.width, b.height], fps: document.querySelector('#fps')?.textContent }) }); console.error('Alien Midwife sees ' + seen); throw error } }
 /** Where the next thing to do is on the screen, by the ward's own hint, and what it is done with. */
@@ -24,7 +25,7 @@ async function face(page) {
 }
 
 export async function workAShift(page, shots) {
-  const picture = async name => { if (shots) await page.screenshot({ path: shots + '/holodeck-alien-midwife-' + name + '.png' }); }
+  const picture = async name => { await printed(page, name) }
   await goTo(page, 'alien-midwife'); await becomes(page, 'hello'); await page.waitForTimeout(600); await picture('hello')
   await click(page)
   await becomes(page, 'open');
@@ -40,6 +41,7 @@ export async function workAShift(page, shots) {
 /** `click` presses a button of the page without leaving the headset. */
 export async function wearTheGloves(page, click) {
   await goTo(page, 'alien-midwife'); await becomes(page, 'hello')
+  await pictures(page, 12); await printed(page, 'worn')
   await page.waitForFunction(() => { const told = []; document.querySelector('#world').dispatchEvent(new CustomEvent('holodeck:midwife-peek', { detail: told })); const g = told[0]; return g.left.seen === 1 && g.right.seen === 1 && Math.hypot(g.left.at[0], g.left.at[2]) < 2 && g.left.at[1] > 0.2 && g.left.at[1] < 2.4 }, undefined, { timeout: 20000 })
   await page.waitForFunction(() => document.querySelector('#world').dataset.xrHands === '0', undefined, { timeout: 10000 })
   await click('#go-back'); await page.waitForFunction(() => document.querySelector('#world').dataset.zone === 'hub', undefined, { timeout: 10000 })
