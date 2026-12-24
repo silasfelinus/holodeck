@@ -93,9 +93,28 @@ export async function fightInXR(page) {
   try { await until(page, 'a few steps', from => { const { at } = JSON.parse(document.querySelector('#world').dataset.wizbattle); return Math.hypot(at[0] - from[0], at[2] - from[2]) > 1.5 }, from) }
   finally { await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.controllers; left.updateAxes('thumbstick', 0, 0); right.updateButtonValue('trigger', 0) }) }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR')
+  // In a match both sticks clicked together are the tablet. Y, right above the X that plants, opens nothing and says so; it still puts the tablet away.
+  const world = page.locator('#world'), tool = () => world.getAttribute('data-xr-tool')
+  const press = async (...buttons) => {
+    const set = value => page.evaluate(([buttons, value]) => { for (const [hand, button] of buttons) window.__holodeckTestDevice.controllers[hand].updateButtonValue(button, value) }, [buttons, value])
+    await set(1); await frames(2); await set(0); await frames(4)
+  }
+  const Y = ['left', 'y-button'], X = ['left', 'x-button'], STICKS = [['left', 'thumbstick'], ['right', 'thumbstick']]
+  await until(page, 'the sticks to be the tablet', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
+  await press(X); assert.equal(await tool(), 'none', 'X opens nothing')
+  await press(Y); assert.equal(await tool(), 'none', 'Y opens nothing in a match')
+  assert.equal(await world.getAttribute('data-xr-hints'), '1', 'and the wearer is told what does')
+  const card = await world.getAttribute('data-xr-help')
+  await press(...STICKS); assert.equal(await tool(), 'tablet', 'both sticks open it')
+  await press(Y); assert.equal(await tool(), 'none', 'Y puts it away')
+  await press(...STICKS); await press(...STICKS); assert.equal(await tool(), 'none', 'and so do both sticks')
+  if (card !== 'shown') assert.notEqual(await world.getAttribute('data-xr-help'), 'shown', 'a click of both is not a click of the left one')
+  await press(STICKS[0]); assert.equal(await tool(), 'none', 'one stick is not the tablet')
   // The dock still takes anybody out, in the middle of whatever it is.
   await goTo(page, 'city'); await isIn(page, 'superfamous')
   assert.equal((await told(page)).wizbattle, null)
   await goTo(page, 'hall'); await isIn(page, 'hub')
-  console.log('PASS emulated Quest walks into WizBattle, starts a match with the trigger, runs, shoots and leaves, without leaving VR')
+  await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
+  await press(Y); assert.equal(await tool(), 'tablet', 'out of the game Y opens it again'); await press(Y)
+  console.log('PASS emulated Quest walks into WizBattle, starts a match with the trigger, runs, shoots, has the tablet by both sticks and not by Y, and leaves, without leaving VR')
 }
