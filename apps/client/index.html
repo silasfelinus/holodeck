@@ -46,8 +46,10 @@
         </form>
         <form id="join-room" autocomplete="off">
           <select id="room-choice" hidden aria-label="Your rooms"></select>
-          <details id="join-other"><summary>Another way in</summary>
+          <details id="join-other"><summary>Invite code &amp; more</summary>
             <div class="join-other__form">
+              <input id="invite-code-text" form="invite-code" aria-label="Invite code from a friend" placeholder="Invite code" maxlength="20" autocapitalize="characters" spellcheck="false" required />
+              <button type="submit" form="invite-code">Join a friend</button>
               <button id="kr-sign-in" type="button">Use my kindrobots.org sign-in</button>
               <input id="room-endpoint" type="url" required aria-label="Trusted room service" placeholder="Room service, https://room-host:8787" />
               <input id="room-id" required aria-label="Room ID" placeholder="Room ID" />
@@ -57,10 +59,7 @@
             </div>
           </details>
         </form>
-        <form id="invite-code" class="invite-code" autocomplete="off">
-          <input id="invite-code-text" aria-label="Invite code from a friend" placeholder="Invite code" maxlength="20" autocapitalize="characters" spellcheck="false" required />
-          <button type="submit">Join a friend</button>
-        </form>
+        <form id="invite-code" autocomplete="off" hidden></form>
         <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
       </section>
       <div class="work">

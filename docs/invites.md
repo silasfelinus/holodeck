@@ -11,7 +11,7 @@ the tablet's *Menu > Friends*. It is the same page of the same tablet.
 - **Make an invite link**, then **Copy link** and paste it to a friend. On a phone
   **Send…** opens the phone's own way to pass it on.
 - **Said aloud:** the page shows the address and a code of eight letters. A friend
-  goes to the address and types the code under *Invite code*.
+  goes to the address and types the code under *Invite code & more*.
 - **To a WizBattle match:** *Invite* in the match's lobby makes the link and copies
   it in one press, and it leads straight to that match. So does *Copy link* on the
   tablet while you are in one.

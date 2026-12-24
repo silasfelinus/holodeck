@@ -6,7 +6,7 @@
 import { guestName, inviteCode, readInvite } from '../../../packages/scene-protocol/guests.ts'
 import type { Invitation } from '../../../packages/scene-protocol/guests.ts'
 
-const KEPT = 'holodeck:invitation', NAME = 'holodeck:guest-name', AGAIN_MS = 4000
+const KEPT = 'holodeck:invitation', NAME = 'holodeck:guest-name', MARK = 'holodeck:guest-mark', AGAIN_MS = 4000
 type Kept = Invitation & { page: string; /** Once they have come in: the name they go by. */ name?: string }
 export type Entry = { roomId: string; key: string; name: string; host: string; match: string | null }
 export type Door = { host: string; here: boolean; roomId?: string; key?: string; name?: string }
@@ -34,6 +34,14 @@ export type GuestDoorHooks = {
   declined(): void
 }
 const store = (kind: 'localStorage' | 'sessionStorage') => { try { return window[kind] } catch { return undefined } }
+/** This browser's own mark: whoever leaves and comes back is the same guest, and not a second one of the same name. */
+function mark() {
+  const kept = store('localStorage')?.getItem(MARK)
+  if (kept && /^[a-f0-9-]{36}$/.test(kept)) return kept
+  const made = crypto.randomUUID()
+  try { store('localStorage')?.setItem(MARK, made) } catch { /* for this visit */ }
+  return made
+}
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = '') => { const node = document.createElement(tag); node.textContent = text; node.className = className; return node }
 
 export class GuestDoor {
@@ -71,8 +79,7 @@ export class GuestDoor {
     if (location.hash.includes('invite=')) history.replaceState(null, '', location.pathname)
     let kept: Kept | null = null
     try { const old = JSON.parse(store('sessionStorage')?.getItem(KEPT) ?? 'null'); const code = inviteCode(old?.code); if (code && typeof old.page === 'string') kept = { ...old, code } } catch { /* a new tab */ }
-    // The same link again keeps this tab's mark, and with it the guest it already is.
-    if (found) this.keep({ ...found, page: kept?.page ?? crypto.randomUUID(), ...(kept?.code === found.code && kept.name ? { name: kept.name } : {}) })
+    if (found) this.keep({ ...found, page: kept?.page ?? mark(), ...(kept?.code === found.code && kept.name ? { name: kept.name } : {}) })
     else if (kept) this.invitation = kept
     if (!this.invitation) return false
     this.show()
@@ -82,7 +89,7 @@ export class GuestDoor {
   typed(text: string): boolean {
     const code = inviteCode(text)
     if (!code) return false
-    this.keep({ code, match: null, page: crypto.randomUUID() })
+    this.keep({ code, match: null, page: mark() })
     this.show()
     return true
   }

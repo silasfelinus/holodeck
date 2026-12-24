@@ -73,6 +73,15 @@ export async function askAFriendOver(host, browser, origin, roomOrigin, shots) {
   await until(friend, 'the room again', () => !!document.querySelector('#world').dataset.roomRevision)
   await here(host, ['Robin', 'Sam'])
   if (shots) await friend.screenshot({ path: shots + '/holodeck-friends-guest.png' })
+  // Gone home, and back by the code alone, as somebody who was only told it types it.
+  await friend.locator('#leave-room').evaluate(button => button.click())
+  await here(host, ['Robin'])
+  await friend.locator('#join-other > summary').click()
+  await friend.locator('#invite-code-text').fill(link.split('invite=')[1].toLowerCase().replace('-', ' ')); await friend.keyboard.press('Enter')
+  await until(friend, 'the card again', () => document.querySelector('#guest-door').open && document.querySelector('#guest-door-title').textContent === 'Robin invited you')
+  assert.equal(await friend.locator('#guest-name').inputValue(), 'Sam'); await friend.locator('#guest-name').press('Enter')
+  await until(friend, 'the room by a code', () => !!document.querySelector('#world').dataset.roomRevision)
+  await here(host, ['Robin', 'Sam'])
   // Out, and the link with them.
   assert.equal(await pageOf(host), 'friends')
   await press(host, spot('out-', true, [{ id: 2 ** 52, name: 'Sam', guest: true }]))
@@ -84,7 +93,7 @@ export async function askAFriendOver(host, browser, origin, roomOrigin, shots) {
   const [x, y, width, height] = FRIENDS_BACK
   await press(host, { x, y, width, height }); assert.equal(await pageOf(host), 'library-player')
   await tablet(host, false)
-  console.log('PASS a friend by a link: the host makes and copies it on the tablet, a browser without an account comes in with a name, talks, is back after a reload, reaches nothing of an account, and is shown out with the link')
+  console.log('PASS a friend by a link: the host makes and copies it on the tablet, a browser without an account comes in with a name, talks, is back after a reload and by the code alone, reaches nothing of an account, and is shown out with the link')
 }
 
 /** The same page about friends, on the tablet in a headset. */
