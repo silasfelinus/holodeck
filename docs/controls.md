@@ -8,7 +8,8 @@ controls, keyboard, keyboard + mouse, and various gamepads. With nice visual sch
 **Settings → Controls** on the tablet, in a headset and on the page. On the page also **More → Controls**, the
 Settings panel, the `/` key and a gamepad's View button. One page: down the left, the five ways to play (motion,
 touch, keyboard, keyboard with mouse, gamepad); along the top, the place, which opens on the one you are in and turns
-with the arrows beside it; under a gamepad, which kind it is. A gamepad that is plugged in picks its own kind.
+with the arrows beside it; beside a gamepad, which kind it is, and beside motion,
+controllers or bare hands. What is plugged in or held picks its own.
 
 ## One table
 
@@ -17,6 +18,9 @@ finger that does it. The page's keyboard and the gamepads act by it, and `contro
 change there changes both. The headset's buttons are still read where they are used; the table says what they do, with
 the walking stick and the tablet's hand worked out as `tabletInput.ts` does. When a headset button gets another job,
 change its row as well.
+
+Bare hands have no rows of their own: `bareParts` turns a controller's into the gestures of [player-hands.md](player-hands.md),
+with the same exceptions by place as `HandsHost.use` in `main.ts`.
 
 The controllers are drawn from plain shapes. No maker's logo or trade dress.
 

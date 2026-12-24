@@ -2,8 +2,8 @@
 // whatever is played with, and what each part of it does in the place chosen. Everything on it
 // comes from the table in controls.ts. Original drawings, with no maker's marks. Layout,
 // drawing and hit test only, on the 768 x 512 face under the tabs.
-import { PAD_KINDS, PAD_NAMES, PLACES, SCHEMES, SCHEME_NAMES, keyNames, motionParts, padLabel, placeMap, rowsFor, words } from './controls.ts'
-import type { HandsNow, MotionPart, PadKind, PadPart, Place, PlaceId, Row, Scheme } from './controls.ts'
+import { GESTURES, PAD_KINDS, PAD_NAMES, PLACES, SCHEMES, SCHEME_NAMES, bareParts, keyNames, motionParts, padLabel, placeMap, rowsFor, words } from './controls.ts'
+import type { Gesture, HandsNow, MotionPart, PadKind, PadPart, Place, PlaceId, Row, Scheme } from './controls.ts'
 import type { Rect, Side, Spot } from './tabletInput.ts'
 
 export type ControlsNow = HandsNow & {
@@ -11,8 +11,10 @@ export type ControlsNow = HandsNow & {
   place: PlaceId; used: Scheme; pad: PadKind | null
   /** A gamepad is plugged in that the browser has no layout for. */
   stranger: boolean
+  /** The controllers are down, and the headset follows the hands. */
+  bare: boolean
 }
-export type ControlsView = { place: Place; scheme: Scheme; kind: PadKind; now: ControlsNow }
+export type ControlsView = { place: Place; scheme: Scheme; kind: PadKind; bare: boolean; now: ControlsNow }
 type C = CanvasRenderingContext2D
 type P = readonly [number, number]
 
@@ -21,19 +23,21 @@ export class ControlsPages {
   private scheme: Scheme | null = null
   private place: PlaceId | null = null
   private kind: PadKind | null = null
-  open() { this.scheme = this.place = this.kind = null }
-  view(now: ControlsNow): ControlsView { return { place: placeMap(this.place ?? now.place), scheme: this.scheme ?? now.used, kind: this.kind ?? now.pad ?? 'xbox', now } }
+  private bare: boolean | null = null
+  open() { this.scheme = this.place = this.kind = this.bare = null }
+  view(now: ControlsNow): ControlsView { return { place: placeMap(this.place ?? now.place), scheme: this.scheme ?? now.used, kind: this.kind ?? now.pad ?? 'xbox', bare: this.bare ?? now.bare, now } }
   press(now: ControlsNow, x: number, y: number): 'turned' | 'back' | null {
     const view = this.view(now), key = controlsSpots(view).find(spot => within(spot, x, y))?.key
     if (!key) return null
     if (key === 'back') return 'back'
     if (key === 'place-1' || key === 'place+1') this.turn(now, key === 'place+1' ? 1 : -1)
+    else if (key === 'kind' && view.scheme === 'motion') this.bare = !view.bare
     else if (key === 'kind') this.kind = PAD_KINDS[(PAD_KINDS.indexOf(view.kind) + 1) % PAD_KINDS.length]!
     else this.scheme = key.slice(7) as Scheme
     return 'turned'
   }
   turn(now: ControlsNow, by: 1 | -1) { this.place = PLACES[(PLACES.indexOf(this.view(now).place) + by + PLACES.length) % PLACES.length]!.id }
-  signature(now: ControlsNow) { const { place, scheme, kind } = this.view(now); return [place.id, scheme, kind, now.used, now.walk, now.tablet, now.stranger].join('|') }
+  signature(now: ControlsNow) { const { place, scheme, kind, bare } = this.view(now); return [place.id, scheme, kind, bare, now.used, now.walk, now.tablet, now.stranger].join('|') }
 }
 
 const TILE = { x: 32, y: 158, width: 86, height: 50, gap: 9 }
@@ -41,14 +45,16 @@ const LEFT = 130, RIGHT = 736, TOP = 158, BAR = 38, MAP = { top: 206, foot: 482 
 export const CONTROLS_BACK: Rect = { x: TILE.x, y: TILE.y + SCHEMES.length * (TILE.height + TILE.gap), width: TILE.width, height: TILE.height }
 const within = ({ x, y, width, height }: Rect, px: number, py: number) => px >= x && px < x + width && py >= y && py < y + height
 const KIND: Rect = { x: 560, y: TOP, width: 176, height: BAR }
-const barWide = (view: ControlsView) => (view.scheme === 'pad' ? KIND.x - 8 : RIGHT) - LEFT
+/** A gamepad has its kinds, and so do hands: with a controller in them, or bare. */
+const kinds = (view: ControlsView) => view.scheme === 'pad' || view.scheme === 'motion'
+const barWide = (view: ControlsView) => (kinds(view) ? KIND.x - 8 : RIGHT) - LEFT
 export function controlsSpots(view: ControlsView): Spot[] {
   const wide = barWide(view)
   return [
     ...SCHEMES.map((scheme, i) => ({ x: TILE.x, y: TILE.y + i * (TILE.height + TILE.gap), width: TILE.width, height: TILE.height, key: 'scheme-' + scheme })),
     { ...CONTROLS_BACK, key: 'back' },
     { x: LEFT, y: TOP, width: 52, height: BAR, key: 'place-1' }, { x: LEFT + wide - 52, y: TOP, width: 52, height: BAR, key: 'place+1' },
-    ...(view.scheme === 'pad' ? [{ ...KIND, key: 'kind' }] : []),
+    ...(kinds(view) ? [{ ...KIND, key: 'kind' }] : []),
   ]
 }
 
@@ -90,15 +96,16 @@ export function drawControls(c: C, view: ControlsView) {
   c.font = font(21); c.fillStyle = INK.text; c.fillText(place.name, LEFT + wide / 2, TOP + 12, wide - 120)
   c.font = font(13, false); c.fillStyle = place.id === now.place ? INK.gold : INK.dim
   c.fillText((place.id === now.place ? 'You are here · ' : '') + (PLACES.indexOf(place) + 1) + ' of ' + PLACES.length, LEFT + wide / 2, TOP + 33, wide - 120)
-  if (scheme === 'pad') { c.fillStyle = INK.off; round(c, KIND.x, KIND.y, KIND.width, KIND.height, 8); c.fill(); c.fillStyle = INK.text; c.font = font(17); c.fillText(PAD_NAMES[kind] + ' ▸', KIND.x + KIND.width / 2, KIND.y + BAR / 2 + 1, KIND.width - 14) }
+  if (kinds(view)) { c.fillStyle = INK.off; round(c, KIND.x, KIND.y, KIND.width, KIND.height, 8); c.fill(); c.fillStyle = INK.text; c.font = font(17); c.fillText((scheme === 'pad' ? PAD_NAMES[kind] : view.bare ? 'Bare hands' : 'Controllers') + ' ▸', KIND.x + KIND.width / 2, KIND.y + BAR / 2 + 1, KIND.width - 14) }
 
   const rows = rowsFor(place, scheme, now)
-  let note = place.note?.[scheme] ?? ''
+  let note = place.note?.[scheme === 'motion' && view.bare ? 'bare' : scheme] ?? ''
   if (scheme === 'pad' && now.stranger) note = 'This browser does not know the gamepad that is plugged in. Try Chrome or Edge.'
   if (!rows.length) {
     c.fillStyle = INK.dim; c.font = font(21, false); c.textAlign = 'center'
     c.fillText('Nothing here is played with ' + { motion: 'motion controllers', touch: 'touch alone', keys: 'the keyboard', mouse: 'a mouse', pad: 'a gamepad' }[scheme] + ' yet.', (LEFT + RIGHT) / 2, 340, RIGHT - LEFT - 40)
   } else if (scheme === 'pad') drawPad(c, kind, rows)
+  else if (scheme === 'motion' && view.bare) drawBare(c, place, now)
   else if (scheme === 'motion') drawMotion(c, rows, now)
   else if (scheme === 'touch') drawTouch(c, rows)
   else drawKeys(c, rows, scheme === 'mouse')
@@ -270,6 +277,60 @@ function drawMotion(c: C, rows: readonly Row[], now: HandsNow) {
   drawWords(c, laid)
 }
 
+// --- bare hands -----------------------------------------------------------------------------
+export type BareCard = { gesture: Gesture; said: readonly { hands: 'Left' | 'Right' | 'Both'; text: string }[] }
+/** A card for each gesture that does something there, and what it does with each hand. */
+export function bareCards(place: Place, now: HandsNow): BareCard[] {
+  const all = place.rows.map(row => ({ row, parts: bareParts(place, row, now) }))
+  return GESTURES.flatMap(gesture => {
+    const of = (side: Side) => all.filter(({ parts }) => parts.includes(`${side}-${gesture}`)).map(({ row }) => gesture === 'swipe' && row.act !== 'scroll' ? 'Turn' : words(row, 'bare')).join(' · ')
+    const left = of('left'), right = of('right')
+    if (!left && !right) return []
+    return [{ gesture, said: left === right ? [{ hands: 'Both' as const, text: left }] : [...(left ? [{ hands: 'Left' as const, text: left }] : []), ...(right ? [{ hands: 'Right' as const, text: right }] : [])] }]
+  })
+}
+const GESTURE_WORDS: Readonly<Record<Gesture, string>> = { pinch: 'Pinch', pull: 'Pinch the air and pull', swipe: 'Swipe thumb along finger', fist: 'Make a fist', tap: 'Tap thumb on finger', palm: 'Palm up, touch the tablet' }
+function drawBare(c: C, place: Place, now: HandsNow) {
+  const cards = bareCards(place, now), wide = (RIGHT - LEFT - 12) / 2, lines = Math.max(2, Math.ceil(cards.length / 2)), high = Math.min(110, (MAP.foot - MAP.top - (lines - 1) * 8) / lines), start = MAP.top + (MAP.foot - MAP.top - lines * high - (lines - 1) * 8) / 2
+  cards.forEach(({ gesture, said }, i) => {
+    const x = LEFT + i % 2 * (wide + 12), y = start + Math.floor(i / 2) * (high + 8)
+    c.fillStyle = INK.plate; round(c, x, y, wide, high, 12); c.fill()
+    c.save(); c.translate(x + 49, y + high / 2); drawGesture(c, gesture); c.restore()
+    c.textAlign = 'left'; c.font = font(15)
+    const over = said.flatMap(({ hands, text }) => wrap(text => c.measureText(text).width, (hands === 'Both' ? '' : hands + ': ') + text, wide - 100)).slice(0, 4)
+    let at = y + high / 2 - over.length * 8.5
+    c.font = font(13, false); c.fillStyle = INK.dim; c.fillText(GESTURE_WORDS[gesture], x + 92, at, wide - 98)
+    c.font = font(15); c.fillStyle = INK.text
+    for (const text of over) { at += 17; c.fillText(text, x + 92, at, wide - 98) }
+  })
+}
+/** A hand from the back, 70 across, round its middle. */
+function drawGesture(c: C, gesture: Gesture) {
+  const finger = (...points: P[]) => { c.beginPath(); points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.lineWidth = 10; c.strokeStyle = INK.plate; c.stroke(); c.lineWidth = 7.5; c.strokeStyle = INK.body; c.stroke() }
+  const way = (x: number, y: number, turn: number) => { c.save(); c.translate(x, y); c.rotate(turn); c.fillStyle = INK.lit; c.beginPath(); c.moveTo(0, -7); c.lineTo(6, 2); c.lineTo(-6, 2); c.closePath(); c.fill(); c.restore() }
+  c.lineCap = c.lineJoin = 'round'
+  c.fillStyle = INK.shade; round(c, -2, 20, 20, 18, 6); c.fill()
+  c.fillStyle = INK.body; round(c, -8, -2, 32, 30, 10); c.fill()
+  if (gesture === 'palm') {
+    finger([-3, 2], [-7, -24]); finger([4, 0], [3, -31]); finger([12, 0], [13, -29]); finger([20, 3], [23, -20]); finger([-4, 18], [-19, 4])
+    c.fillStyle = INK.dark; round(c, 22, 12, 20, 26, 4); c.fill(); c.fillStyle = INK.lit; round(c, 24.5, 14.5, 15, 21, 2); c.fill()
+    return
+  }
+  if (gesture === 'pinch' || gesture === 'pull') {
+    finger([20, 3], [25, -15], [20, -21]); finger([12, 0], [15, -22], [9, -28]); finger([4, 0], [2, -24], [-5, -28])
+    finger([-3, 2], [-13, -15], [-24, -9]); finger([-3, 18], [-18, 12], [-26, -2])
+    c.fillStyle = INK.gold; disc(c, -26, -6, 5); c.fill()
+    if (gesture === 'pull') { way(-26, -22, 0); way(-26, 16, Math.PI); way(-39, -4, -Math.PI / 2) }
+    return
+  }
+  // Shut: the knuckles, and the thumb over them or on the first finger.
+  for (const x of [20, 12.5, 5]) finger([x, 0], [x, 12])
+  if (gesture === 'fist') { finger([-2.5, 0], [-2.5, 12]); finger([-6, 21], [10, 20]); return }
+  finger([-2, 1], [-31, -3]); finger([-4, 18], [-14, 8], [-21, -2])
+  c.fillStyle = INK.gold; disc(c, -21, -3, 4.5); c.fill()
+  if (gesture === 'tap') { c.strokeStyle = INK.lit; c.lineWidth = 2.5; for (const r of [10, 15]) { c.beginPath(); c.arc(-21, -5, r, Math.PI * 1.15, Math.PI * 1.85); c.stroke() } } else { way(-31, -17, -Math.PI / 2); way(-9, -17, Math.PI / 2); c.strokeStyle = INK.lit; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-28, -17); c.lineTo(-12, -17); c.stroke() }
+}
+
 // --- the keyboard and the mouse --------------------------------------------------------------
 type Key = readonly [code: string, x: number, y: number, wide: number, label?: string]
 const line = (y: number, x: number, codes: string): Key[] => codes.split(' ').map((code, i) => [code.length === 1 ? (/\d/.test(code) ? 'Digit' : 'Key') + code : code, x + i, y, 1] as const)
@@ -325,19 +386,22 @@ function arrows(c: C, x: number, y: number, far: number, head: number) {
 
 // --- fingers -----------------------------------------------------------------------------------
 function drawTouch(c: C, rows: readonly Row[]) {
-  const WORDS = { drag: 'One finger, pulled', two: 'Two fingers, up or down', tap: 'A tap', hold: 'A finger kept down' }
+  const WORDS = { drag: 'One finger, pulled', two: 'Two fingers, up or down', tap: 'A tap', hold: 'A finger kept down', held: 'Under the picture, held', button: 'Under the picture' }
   const columns = 2, wide = (RIGHT - LEFT - 12) / columns, lines = Math.ceil(rows.length / columns), high = Math.min(132, (MAP.foot - MAP.top - (lines - 1) * 12) / lines), start = MAP.top + (MAP.foot - MAP.top - lines * high - (lines - 1) * 12) / 2
   rows.forEach((row, i) => {
     const x = LEFT + i % columns * (wide + 12), y = start + Math.floor(i / columns) * (high + 12), what = row.touch!, middle = y + high / 2
     c.fillStyle = INK.plate; round(c, x, y, wide, high, 12); c.fill()
     // A little tablet with a hill and a sky on it, and what the fingers do.
+    c.save(); c.translate(x + 71, middle); const small = Math.min(1, (high - 10) / 82); c.scale(small, small); c.translate(-x - 71, -middle)
     c.fillStyle = INK.body; round(c, x + 12, middle - 41, 118, 82, 9); c.fill()
     c.save(); round(c, x + 18, middle - 35, 106, 70, 4); c.clip(); c.fillStyle = '#35607f'; c.fillRect(x + 18, middle - 35, 106, 70); c.fillStyle = '#2c7a63'; c.beginPath(); c.ellipse(x + 78, middle + 48, 90, 38, 0, 0, Math.PI * 2); c.fill(); c.restore()
     const at = x + 71
     c.fillStyle = c.strokeStyle = INK.lit
-    if (what === 'drag') { arrows(c, at, middle, 30, 9); finger(c, at, middle) }
+    if (what === 'held' || what === 'button') { c.fillStyle = INK.dark; c.fillRect(x + 18, middle + 9, 106, 26); c.fillStyle = INK.lit; round(c, at - (what === 'held' ? 48 : -2), middle + 13, 46, 18, 5); c.fill(); finger(c, at + (what === 'held' ? -25 : 25), middle + 22) }
+    else if (what === 'drag') { arrows(c, at, middle, 30, 9); finger(c, at, middle) }
     else if (what === 'two') { for (const dx of [-13, 13]) finger(c, at + dx, middle); c.fillStyle = c.strokeStyle = INK.lit; c.lineWidth = 3; for (const up of [-1, 1]) { c.beginPath(); c.moveTo(at, middle + up * 14); c.lineTo(at, middle + up * 24); c.stroke(); c.beginPath(); c.moveTo(at, middle + up * 32); c.lineTo(at + 7, middle + up * 23); c.lineTo(at - 7, middle + up * 23); c.closePath(); c.fill() } }
     else { c.lineWidth = 2.5; for (const r of what === 'hold' ? [15, 20, 25] : [18]) { disc(c, at, middle, r); c.stroke() } finger(c, at, middle) }
+    c.restore()
     c.textAlign = 'left'; c.font = font(14, false); c.fillStyle = INK.dim; c.fillText(WORDS[what], x + 142, middle - 24, wide - 152)
     c.font = font(18); c.fillStyle = INK.text
     wrap(text => c.measureText(text).width, words(row, 'touch'), wide - 152).slice(0, 3).forEach((text, n) => c.fillText(text, x + 142, middle + n * 21, wide - 152))

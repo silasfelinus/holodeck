@@ -1114,7 +1114,7 @@ export async function start(onFirstFrame: () => void) {
     tablet: toolkitKeys,
   })
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-controls]')) button.addEventListener('click', showControls)
-  toolkit.connectControls(() => ({ place: stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger }))
+  toolkit.connectControls(() => ({ place: stands(), used: immersive ? 'motion' : play.used, pad: play.pad?.kind ?? null, stranger: play.stranger, bare: (canvas.dataset.bareHands ?? 'none') !== 'none' }))
   const posterWall = new PosterWall(scene, canvas, mediaBrowser)
   const comicStand = new ComicStand(scene, canvas, action => mediaBrowser.comicActivate(action))
   const comicEyes = () => {

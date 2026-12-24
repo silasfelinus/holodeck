@@ -26,7 +26,7 @@ export function helpLines(status: HelpStatus): Line[] {
     { text: 'HOLODECK WITH BARE HANDS', tone: 'title' },
     { text: 'Point and pinch: press what the ray is on', tone: 'body' },
     { text: 'Look at your palm: touch the small tablet by your wrist to open yours', tone: 'body' },
-    { text: walk ? 'Pinch the air and pull, ' + walk + ' hand: walk that way' : 'Walking is off · Tablet > Comfort > Fit and walking', tone: 'body' },
+    { text: walk ? 'Pinch the air and pull, ' + walk + ' hand: walk that way' : 'Walking is off · Tablet > Settings > Fit and walking', tone: 'body' },
     { text: (walk ? 'The other hand' : 'Pinch the air and') + ': push out to aim, let go to teleport · pull sideways to turn', tone: 'body' },
     { text: 'Make a fist: take hold of a comic or the tablet', tone: 'body' },
     { text: 'Swipe your thumb along your finger: turn', tone: 'body' },

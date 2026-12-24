@@ -159,7 +159,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
   const controlsPages = new ControlsPages()
   let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
-  const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false }), walk: fit.walk, tablet: state.hand })
+  const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
   let gallery: { inside(): boolean; go(): void; controls: GalleryTablet } | undefined

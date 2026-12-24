@@ -69,12 +69,16 @@ export async function playByGamepad(page) {
 }
 /** In the city: up on the jetpack with A, a fireball with RT at the middle, and the next power along. */
 export async function flyByGamepad(page) {
-  const high = () => world(page, 'superfamousAt').then(at => Number(at.split(',')[1])), casts = Number(await world(page, 'superfamousCasts')), low = await high()
+  // From the ground, and looking down a little: higher up is a ring of signs, and a press on one of those goes there.
+  await goTo(page, 'city'); await frames(page)
+  const casts = Number(await world(page, 'superfamousCasts'))
+  await push(page, 0, 0, 0, 0.6); await page.waitForTimeout(250); await push(page, 0, 0, 0, 0); await frames(page)
+  await press(page, 'rt')
+  await until(page, 'a fireball by RT', casts => Number(document.querySelector('#world').dataset.superfamousCasts) > casts, casts, 20000)
+  const low = Number((await world(page, 'superfamousAt')).split(',')[1])
   const hold = (button, down) => page.evaluate(([i, down]) => { window.__pad.buttons[i] = { pressed: down, touched: down, value: Number(down) } }, [PAD_BUTTONS[button], down])
   await hold('a', true)
   try { await until(page, 'up by A', low => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > low + 2, low, 30000) } finally { await hold('a', false) }
-  await press(page, 'rt')
-  await until(page, 'a fireball by RT', casts => Number(document.querySelector('#world').dataset.superfamousCasts) > casts, casts)
   // Fire and the jetpack are where they all start; the keys choose them by number, and again at the end.
   await page.locator('#world').focus(); await page.keyboard.press('6'); await page.keyboard.press('1')
   const act = await world(page, 'superfamousAct'), move = await world(page, 'superfamousMove')

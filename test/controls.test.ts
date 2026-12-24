@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PAD_KINDS, PLACES, SCHEMES, actOf, holds, keyNames, keysOf, motionParts, padKind, padLabel, placeMap, rowsFor } from '../apps/client/src/controls.ts'
+import { PAD_KINDS, PLACES, SCHEMES, actOf, bareParts, holds, keyNames, keysOf, motionParts, padKind, padLabel, placeMap, rowsFor } from '../apps/client/src/controls.ts'
 import type { PadButton, PlaceId } from '../apps/client/src/controls.ts'
-import { BOARD_KEYS, CONTROLS_BACK, ControlsPages, controlsSpots, drawControls, motionSpot, padSpot } from '../apps/client/src/controlsMap.ts'
+import { BOARD_KEYS, CONTROLS_BACK, ControlsPages, bareCards, controlsSpots, drawControls, motionSpot, padSpot } from '../apps/client/src/controlsMap.ts'
 import type { ControlsNow } from '../apps/client/src/controlsMap.ts'
 import { PadPlay, PadReader, sendsOf, stickOf } from '../apps/client/src/padPlay.ts'
 import type { PadLike, PadNow } from '../apps/client/src/padPlay.ts'
@@ -10,7 +10,7 @@ import { PAD_BUTTONS } from '../apps/client/src/controls.ts'
 import { TabletKeys } from '../apps/client/src/tabletKeys.ts'
 
 const HANDS = { walk: 'left', tablet: 'left' } as const
-const NOW: ControlsNow = { ...HANDS, place: 'walk', used: 'pad', pad: 'xbox', stranger: false }
+const NOW: ControlsNow = { ...HANDS, place: 'walk', used: 'pad', pad: 'xbox', stranger: false, bare: false }
 const held = (...down: PadButton[]): PadNow => ({ kind: 'xbox', id: '', down: new Set(down), walk: { x: 0, y: 0 }, look: { x: 0, y: 0 } })
 
 test('nothing in a place is on one key, button or finger twice', () => {
@@ -111,6 +111,22 @@ test('every map is drawn on the face, under the tabs, with all its words', () =>
     }
   }
 })
+test('bare hands have a card for each gesture, with what it does where they are', () => {
+  const said = (place: PlaceId, now = NOW) => Object.fromEntries(bareCards(placeMap(place), now).map(({ gesture, said }) => [gesture, said.map(({ hands, text }) => hands + ': ' + text).join(' / ')]))
+  assert.equal(said('walk').pull, 'Left: Walk / Right: Ahead: teleport · sideways: turn'); assert.equal(said('walk').swipe, 'Right: Turn')
+  // Where triggers cast, the hand that walks only walks.
+  assert.equal(said('city').pull, 'Left: Walk and steer'); assert.equal(said('city').pinch, 'Right: Attack power, press'); assert.equal(said('city', { ...NOW, walk: 'right' }).pinch, 'Left: Utility power, press')
+  assert.equal(said('guns').pull, undefined); assert.equal(said('guns').pinch, 'Both: Shoot'); assert.equal(said('guns').palm, 'Both: Tablet · Hold: talk')
+  assert.ok(!bareParts(placeMap('walk'), placeMap('walk').rows.find(row => row.act === 'controls')!, NOW).length, 'no stick to click')
+  for (const place of PLACES) {
+    const now = { ...NOW, place: place.id, used: 'motion' as const, bare: true }, view = new ControlsPages().view(now), { c, said } = paper(), cards = bareCards(place, now)
+    assert.ok(cards.length >= 1 && cards.length <= 6, place.name)
+    drawControls(c, view)
+    for (const { text, x, y } of said) assert.ok(x >= 30 && x <= 740 && y >= 150 && y <= 508, `${place.name}: "${text}" at ${x}, ${y}`)
+    const all = said.map(({ text }) => text).join(' ')
+    for (const card of cards) for (const { text } of card.said) for (const word of text.split(' ')) assert.ok(all.includes(word), `${place.name}: "${word}" is written`)
+  }
+})
 test('every key and button that does something is on the drawing', () => {
   for (const place of PLACES) for (const row of place.rows) {
     for (const code of row.keys ?? []) assert.ok(code === 'F9' || BOARD_KEYS.includes(code), code)
@@ -128,6 +144,7 @@ test('the page is turned by its buttons, and what there is to press lies apart',
   assert.equal(pages.press(NOW, ...middle('kind')), 'turned'); assert.equal(pages.view(NOW).kind, 'playstation')
   pages.press(NOW, ...middle('place+1')); assert.equal(pages.view(NOW).place.id, 'tablet')
   pages.press(NOW, ...middle('place-1')); pages.press(NOW, ...middle('place-1')); assert.equal(pages.view(NOW).place.id, PLACES.at(-1)!.id, 'round to the last')
+  pages.press(NOW, ...middle('scheme-motion')); assert.equal(pages.view(NOW).bare, false); pages.press(NOW, ...middle('kind')); assert.equal(pages.view(NOW).bare, true)
   pages.press(NOW, ...middle('scheme-touch')); assert.equal(pages.view(NOW).scheme, 'touch')
   assert.equal(pages.press(NOW, CONTROLS_BACK.x + 5, CONTROLS_BACK.y + 5), 'back'); assert.equal(pages.press(NOW, 400, 350), null)
   pages.open(); assert.deepEqual([pages.view(NOW).place.id, pages.view(NOW).scheme], ['walk', 'pad'])
