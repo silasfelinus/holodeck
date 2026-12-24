@@ -42,10 +42,11 @@ export async function diag(browser, origin) {
   }
   await page.evaluate(() => { const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice; position.x += -2 - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) + 10.4 })
   await page.evaluate(() => window.__frames(6))
-  await trial('GATE-DOWN', 0, [-0.4617, 0, 0, 0.887])
   await trial('GATE-LEVEL', 0, [0, 0, 0, 1])
-  if ((await data()).includes('infinite')) { await click('#gallery-enter'); await zone('hub') }
-  await page.evaluate(async () => { const device = window.__holodeckTestDevice; device.primaryInputMode = 'controller'; await window.__frames(8) })
+  await click('#gallery-enter'); await zone('hub'); console.log('BEFORE a', await data())
+  await page.evaluate(() => window.__frames(6)); console.log('BEFORE b', await data())
+  await page.evaluate(async () => { const device = window.__holodeckTestDevice; device.primaryInputMode = 'controller'; await window.__frames(8) }); console.log('BEFORE c', await data())
+  if (!(await data()).includes('"zone":"hub"')) { await click('#gallery-enter'); await page.evaluate(() => window.__frames(8)); console.log('BEFORE d', await data()) }
   const { useBareHands } = await import('./bare-hands.mjs')
-  try { await useBareHands(page); console.log('BEFORE ok bare hands') } catch (e) { console.log('BEFORE failed', e.message) }
+  try { await useBareHands(page); console.log('BEFORE ok bare hands') } catch (e) { console.log('BEFORE failed', e.message, await data()) }
 }

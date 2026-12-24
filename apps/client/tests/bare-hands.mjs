@@ -5,8 +5,9 @@ import { HUB_SPAWN } from '../src/launchHubLayout.ts'
 
 export async function useBareHands(page) {
   const world = page.locator('#world')
+  const where = () => world.evaluate(({ dataset: d }) => ` (${d.zone}, ${d.hubDestination ?? 'no door'}, at ${d.xrPoseX} ${d.xrPoseZ})`)
   const becomes = (key, value) => page.waitForFunction(([key, value]) => document.querySelector('#world')?.dataset[key] === value, [key, value], { timeout: 15000 })
-  assert.equal(await world.getAttribute('data-zone'), 'hub', 'the bare hands start in the hall')
+  assert.equal(await world.getAttribute('data-zone'), 'hub', 'the bare hands start in the hall' + await where())
   // Open floor, all doorways far off: a pinch pointed at one goes through it, as a trigger does.
   const [startX, , startZ] = HUB_SPAWN.position
   await page.evaluate(([x, z]) => {
@@ -42,7 +43,6 @@ export async function useBareHands(page) {
     const to = await standing()
     return Math.hypot(to[0] - from[0], to[1] - from[1])
   }
-  const where = () => world.evaluate(({ dataset: d }) => ` (${d.zone}, ${d.hubDestination ?? 'no door'}, at ${d.xrPoseX} ${d.xrPoseZ})`)
   const still = await pulled('left', 0, 12)
   assert.ok(still < 0.01, 'a pinch that stays where it is goes nowhere, not ' + still + await where())
   const walked = await pulled('left', 0.15, 200)
