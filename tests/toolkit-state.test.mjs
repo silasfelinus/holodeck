@@ -212,6 +212,12 @@ test('the Menu page: mature switch, the player, and only what suits what is play
   assert.equal(at(MENU.stereo, true), 'media-3d')
   assert.equal(at(MENU.subtitles, true), 'subtitles')
   assert.equal(at(MENU.join, false), 'join')
+  for (const [name, action] of [['shuffle', 'lib-shuffle'], ['repeat', 'lib-repeat'], ['favorite', 'lib-favorite'], ['queue', 'lib-queue'], ['quieter', 'lib-quieter'], ['louder', 'lib-louder']]) {
+    assert.equal(at(MENU[name], false, false, false, false, false, true), action)
+    assert.ok(isLibraryTabletAction(action))
+    // Without music the row belongs to the film, or to the room's invitation.
+    assert.notEqual(at(MENU[name], true), action)
+  }
   assert.equal(at(MENU.models, false), null)
   assert.equal(at(MENU.models, false, false, false, true), 'assets')
   for (const rect of Object.values(MENU)) assert.ok(rect.x >= 32 && rect.y >= 149 && rect.x + rect.width <= 736 && rect.y + rect.height <= 512)

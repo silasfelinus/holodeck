@@ -74,6 +74,14 @@ export class WizFx {
   now = 0
   /** A share of everything: 1, or less for whoever asked for less. */
   plenty = 1
+  slime = 0.24
+  slimeAt(strength: number) {
+    if (strength < this.slime) {
+      this.stuck = 0; this.walls.count = 0; this.changed = true
+      for (let i = this.bits.length - 1; i >= 0; i--) if (this.bits[i]?.kind === KIND.goo) this.bits.splice(i, 1)
+    }
+    this.slime = strength
+  }
   /** How many whole views' worth of paint a frame may hold. What costs a headset its frame rate is not how many sparks there are but how much of the view the big ones cover: over this, the big ones end sooner. */
   most = 14
   private spent = 0
@@ -107,7 +115,8 @@ export class WizFx {
     if (this.lit.length > FLASHES) this.lit.shift()
   }
   spray(kind: Kind, at: Vec3, n: number, tone: Rgb, speed: number, size: number, life: number, way: Vec3 | null = null, more: Partial<Bit> = {}) {
-    n = Math.ceil(n * this.plenty)
+    if (kind === 'goo') n = Math.floor(n * this.plenty * this.slime + 0.5)
+    else n = Math.ceil(n * this.plenty)
     for (let i = 0; i < n; i++) {
       const turn = random(0, Math.PI * 2), up = random(-1, 1), flat = Math.sqrt(1 - up * up), v = speed * random(0.35, 1)
       let d: Vec3 = [Math.sin(turn) * flat * v, up * v, Math.cos(turn) * flat * v]
@@ -117,6 +126,8 @@ export class WizFx {
   }
   word(word: Word, at: Vec3, size: number) { const i = WORDS.indexOf(word); this.bit('word', at, { tone: [1, 1, 1], size, life: 0.85, way: [0, 1.6, 0], drag: 2, seed: i, turn: random(-0.22, 0.22), grows: 0.35 }) }
   splat(at: Vec3, normal: Vec3, size: number, tone: Rgb) {
+    if (!this.slime) return
+    size *= this.slime === 1 ? 1 : 0.55
     const i = this.stuck++ % MOST.walls
     this.walls.set(i, KIND.splat, [at[0] + normal[0] * 0.01, at[1] + normal[1] * 0.01, at[2] + normal[2] * 0.01], size * random(0.8, 1.25), normal, random(0, 6.28), tone, 1, true, 0, Math.random())
     this.walls.count = Math.min(MOST.walls, this.stuck); this.changed = true

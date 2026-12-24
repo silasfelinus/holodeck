@@ -963,23 +963,31 @@ try {
   await page.locator('#music-grouping').selectOption('album')
   await page.waitForFunction(() => document.querySelector('#music-folder option')?.textContent === 'All albums' && !document.querySelector('#music-grouping').disabled)
   await page.locator('#music-grouping').selectOption('folder')
-  await page.getByRole('button', { name: 'Queue silence.wav', exact: true }).click()
+  await page.getByRole('button', { name: 'Queue silence', exact: true }).click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   assert.equal(await page.locator('#music-queue li').count(), 1)
   await page.waitForFunction(() => !document.querySelector('#music-preferences-save')?.disabled)
-  await page.locator('#music-audio').evaluate(audio => { audio.volume = 0.3; audio.muted = true })
+  await page.locator('.music-more > summary').click()
+  await page.locator('#music-volume').fill('0.3')
+  await page.locator('#music-mute').click()
+  await page.locator('#music-crossfade').selectOption('8')
+  await page.locator('#music-even').uncheck()
   await page.locator('#music-shuffle').check()
   await page.locator('#music-repeat').selectOption('queue')
   await page.locator('#music-preferences-save').click()
   await page.waitForFunction(() => document.querySelector('#music-preferences-status')?.textContent === 'Account settings saved')
-  await page.locator('#music-audio').evaluate(audio => { audio.volume = 0.8; audio.muted = false })
+  await page.locator('#music-volume').fill('0.8')
+  await page.locator('#music-crossfade').selectOption('0')
+  await page.locator('#music-even').check()
   await page.locator('#music-shuffle').uncheck()
   await page.locator('#music-repeat').selectOption('off')
   await page.locator('#music-preferences-load').click()
   await page.waitForFunction(() => document.querySelector('#music-preferences-status')?.textContent === 'Account settings loaded')
-  assert.deepEqual(await page.locator('#music-audio').evaluate(audio => ({ volume: audio.volume, muted: audio.muted })), { volume: 0.3, muted: true })
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('#music-volume').value, document.querySelector('#music-mute').getAttribute('aria-pressed'), document.querySelector('#music-crossfade').value, document.querySelector('#music-even').checked]), ['0.3', 'true', '8', false])
   assert.equal(await page.locator('#music-shuffle').isChecked(), true)
   assert.equal(await page.locator('#music-repeat').inputValue(), 'queue')
+  await page.locator('#music-mute').click()
+  await page.locator('#music-crossfade').selectOption('0')
   await page.locator('#music-shuffle').uncheck()
   await page.locator('#music-repeat').selectOption('off')
   await page.locator('#music-playlist-name').fill('Quiet mix')
@@ -987,11 +995,11 @@ try {
   await page.waitForFunction(() => document.querySelector('#music-playlist-status')?.textContent === 'Saved Quiet mix')
   await page.locator('#music-clear').click()
   await page.locator('#music-playlist-load').click()
-  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence.wav')
+  await page.waitForFunction(() => document.querySelector('#music-queue li button')?.textContent === 'silence')
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await page.locator('#music-play').click()
   await page.waitForFunction(() => document.querySelector('#music-audio')?.readyState >= 1)
-  assert.equal(await page.locator('#music-title').textContent(), 'silence.wav')
+  assert.equal(await page.locator('#music-title').textContent(), 'silence')
   await page.locator('#music-clear').click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
   await show(page, '#flat-music', false)
@@ -1489,12 +1497,14 @@ try {
   if (shots) await xrPage.screenshot({ path: join(shots, 'holodeck-media-slideshow.png') })
   await xrPage.locator('#media-browser-stop').click()
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false')
-  // Audio plays privately with the browser left open and the screen off.
+  // Music plays privately with the browser left open and the screen off. It opens on its shelves; Folders is the library as it is on the disk.
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Music' }).click()
+  for (const shelf of ['Albums', 'Artists', 'Shuffle everything', 'Playlists', 'Folders']) await xrPage.locator('#media-browser-grid .media-tile', { hasText: shelf }).waitFor()
+  await xrPage.locator('#media-browser-grid .media-tile', { hasText: 'Folders' }).click()
   await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
   await xrPage.locator('.media-track').first().click()
-  await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.2 &&
+  await xrPage.waitForFunction(() => [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.2) &&
     document.querySelector('#media-browser')?.hidden === false && document.querySelector('#world')?.dataset.cinemaVisible === 'false')
   assert.equal(await xrPage.locator('#media-browser-now-title').textContent(), 'silence')
   await xrPage.locator('#media-browser-stop').click()
@@ -1728,7 +1738,7 @@ try {
     xrPage.on('response', noteResponse)
     await xrPage.evaluate(() => {
       const probe = window.__jukeProbe = { events: [], listeners: [] }
-      const media = document.querySelector('#shared-media-video')
+      const media = document.querySelector('#music-audio')
       const on = (target, event, cb) => {
         target?.addEventListener(event, cb, true)
         if (target) probe.listeners.push([target, event, cb])
@@ -1762,12 +1772,12 @@ try {
         const canvas = document.querySelector('#world')
         const juke = JSON.parse(canvas?.dataset.jukebox ?? 'null')
         const wall = JSON.parse(canvas?.dataset.posterWall ?? 'null')
-        const media = document.querySelector('#shared-media-video')
+        const media = [...document.querySelectorAll('#flat-music audio')].find(audio => audio.src) ?? document.querySelector('#music-audio')
         const { before, recent, point, events } = window.__jukeProbe
         return {
           before, recent, point, events, juke, wall: wall && { docked: wall.docked, library: wall.library },
           browserStatus: document.querySelector('#media-browser-status')?.textContent,
-          playbackStatus: document.querySelector('#shared-media-status')?.textContent,
+          playbackStatus: document.querySelector('#music-status')?.textContent,
           media: media && { time: media.currentTime, duration: media.duration, paused: media.paused,
             ready: media.readyState, network: media.networkState, error: media.error?.code ?? null },
         }
@@ -1786,12 +1796,17 @@ try {
   const jukeboxStopped = () => xrPage.waitForFunction(() =>
     JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')?.playing === false &&
     document.querySelector('#media-browser-now')?.hidden === true &&
-    document.querySelector('#shared-media-video')?.paused === true)
+    [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null'); return j?.available && j.music && !j.playing })
   await jukeClick('browse', 'Browse', () => xrPage.waitForFunction(() => {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
-    return wall?.library === 'Music' && wall.tiles[0] === 'silence'
+    return wall?.library === 'Music' && wall.tiles[0] === 'Albums'
   }))
+  // From the shelves to the folders; the wall is a view of the same library.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('#media-browser-grid .media-tile', { hasText: 'Folders' }).click()
+  await xrPage.waitForFunction(() => document.querySelector('.media-track .media-track__title')?.textContent === 'silence')
+  await xrPage.locator('#media-browser-close').click()
   // Browse can move the poster wall, and the reset has just turned the camera.
   // A stale projected tile can hit the floor (Tap to go) instead of the wall.
   const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
@@ -1818,12 +1833,12 @@ try {
   try {
     // Polled on a timer, not on animation frames: the fixture track is two seconds long.
     await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
-      return j?.playing && j.running && j.title === 'silence' && document.querySelector('#shared-media-video')?.currentTime > 0.2 }, undefined, { polling: 50 })
+      return j?.playing && j.running && j.title === 'silence' && [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.2) }, undefined, { polling: 50 })
   } catch (error) {
     console.error('Jukebox play diagnostic', await xrPage.evaluate(() => ({ jukebox: document.querySelector('#world')?.dataset.jukebox,
       wall: document.querySelector('#world')?.dataset.posterWall, zone: document.querySelector('#world')?.dataset.zone,
       fps: document.querySelector('#fps')?.textContent, status: document.querySelector('#media-browser-status')?.textContent,
-      time: document.querySelector('#shared-media-video')?.currentTime, src: document.querySelector('#shared-media-video')?.getAttribute('src') })))
+      audio: [...document.querySelectorAll('#flat-music audio')].map(audio => [audio.currentTime, audio.paused, audio.getAttribute('src')]) })))
     throw error
   }
   assert.equal(await xrPage.locator('#world').getAttribute('data-cinema-visible'), 'false')
@@ -1832,7 +1847,7 @@ try {
   await jukeClick('shuffleButton', 'Shuffle', () => xrPage.waitForFunction(() => {
     const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
     return j?.playing && j.running && j.detail.includes('Shuffle') &&
-      document.querySelector('#shared-media-video')?.currentTime > 0.1
+      [...document.querySelectorAll('#flat-music audio')].some(audio => audio.currentTime > 0.1)
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
   await xrPage.locator('#media-browser-open').click()
@@ -1882,10 +1897,11 @@ try {
   assert.equal(await sourceButton.getAttribute('aria-pressed'), 'false')
   const playingTrack = (other = '') => page.waitForFunction(other => {
     const title = document.querySelector('#media-browser-now-title')?.textContent
-    const video = document.querySelector('#shared-media-video')
-    return title && title !== other && !video?.paused && video?.currentTime > .05 ? title : false
+    // One track may still be fading out under the new one, and the new one has no length until it has loaded.
+    const playing = [...document.querySelectorAll('#flat-music audio')].filter(audio => !audio.paused)
+    return title && title !== other && playing.length === 1 && Number.isFinite(playing[0].duration) && playing[0].currentTime > .05 ? title : false
   }, other, { polling: 50 }).then(handle => handle.jsonValue())
-  const finishTrack = () => page.locator('#shared-media-video').evaluate(video => { video.currentTime = video.duration - .12 })
+  const finishTrack = () => page.evaluate(() => { for (const audio of document.querySelectorAll('#flat-music audio')) if (!audio.paused && Number.isFinite(audio.duration)) audio.currentTime = audio.duration - .12 })
   await shuffleButton.click()
   const firstShuffle = await playingTrack()
   assert.match(firstShuffle, /silence|second.track/i)
@@ -1893,11 +1909,13 @@ try {
   const secondShuffle = await playingTrack(firstShuffle)
   assert.match(secondShuffle, /silence|second.track/i)
   await finishTrack()
-  const thirdShuffle = await playingTrack(secondShuffle)
+  await playingTrack(secondShuffle)
   await autoButton.click()
   assert.equal(await autoButton.getAttribute('aria-pressed'), 'false')
+  // The fixtures are two seconds long: what plays once auto-next is off is the one that has to stay.
+  const thirdShuffle = await page.locator('#media-browser-now-title').textContent()
   await finishTrack()
-  await page.waitForFunction(() => document.querySelector('#shared-media-video')?.ended)
+  await page.waitForFunction(() => document.querySelector('#media-browser-toggle')?.textContent === 'Play' && [...document.querySelectorAll('#flat-music audio')].every(audio => audio.paused))
   assert.equal(await page.locator('#media-browser-now-title').textContent(), thirdShuffle)
   await sourceButton.click()
   await shuffleButton.click()
