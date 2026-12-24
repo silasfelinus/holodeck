@@ -200,8 +200,8 @@ export type Status = {
   health: number; most: number; plates: number; weapon: WeaponId; weapons: readonly WeaponId[]; dash: number; guard: boolean
   /** What the next press plants and how ready it is, and whether to name keys or a headset's buttons. */
   plant: { kind: Planted; ready: number } | null; press: { dash: string; plant: string; look: string }
-  /** In the Laboratory there are no rounds: what has been grown, how hard it hits, and what to do next. */
-  lab: { grown: number; combos: number; rate: number; best: number; line: string } | null
+  /** In the Laboratory there are no rounds: how hard it hits, and what to do next. */
+  lab: { rate: number; best: number; line: string } | null
   /** Under two thumbs the buttons say the rest themselves. */
   bare: boolean
   round: number; left: number; watching: string | null; waiting: string | null; score: number; place: number; of: number; leader: { name: string; score: number; coat: number } | null; coat: number; seconds: number; feed: readonly { text: string; you: boolean }[]; taken: readonly string[]
@@ -253,9 +253,9 @@ export function paintHud(c: Ctx, s: Status) {
   s.taken.slice(-9).forEach((id, i) => { const { family } = mutationOf(id); c.fillStyle = FAMILIES[family].color; c.beginPath(); c.arc(980 - i * 30, y + 66, 12, 0, 7); c.fill(); c.lineWidth = 3; c.strokeStyle = INK; c.stroke() })
 }
 /** What a build does, in the place where a match has its score. */
-function paintMeter(c: Ctx, { grown, combos, rate, best }: NonNullable<Status['lab']>) {
+function paintMeter(c: Ctx, { rate, best }: NonNullable<Status['lab']>) {
   c.textAlign = 'center'; c.fillStyle = LIME; fit(c, String(Math.round(rate)), 44, 122); c.fillText(String(Math.round(rate)), 372, 52)
-  c.font = `800 23px ${PLAIN}`; c.fillStyle = '#ffffff'; c.fillText('damage a second', 584, 38); const more = `best ${Math.round(best)} \u00b7 ${grown} grown \u00b7 ${combos} ${combos === 1 ? 'combo' : 'combos'}`; fit(c, more, 21, 276, '700', PLAIN); c.fillStyle = '#cdbfe0'; c.fillText(more, 584, 67)
+  c.font = `800 28px ${PLAIN}`; c.fillStyle = '#ffffff'; c.fillText('damage a second', 580, 37); c.font = `800 27px ${PLAIN}`; c.fillStyle = '#ffd23f'; c.fillText('best ' + Math.round(best), 580, 68)
 }
 export const PLANTED: Readonly<Record<Planted, string>> = { turret: 'TURRET', cube: 'CUBE', mine: 'MINE', trap: 'TRAP' }
 /** On the wrist that does not shoot: health, the round, what is ready, and below them, for whoever looks at it, everything they have turned into. */

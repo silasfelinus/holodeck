@@ -911,7 +911,7 @@ export class WizBattle {
     const { testing } = this
     if (!testing) return null
     const { rules } = testing, rack = this.words('rack')
-    return { grown: rules.taken.length, combos: this.match.build(rules.me).combos.length, rate: Math.round(rules.rate), best: Math.round(rules.best), line: testing.told(this.words) ?? (this.hold === 'headset' ? 'Mutations: ' + rack : rack + ' for mutations' + (this.hold === 'keys' ? ', T puts the room straight' : '')) }
+    return { rate: Math.round(rules.rate), best: Math.round(rules.best), line: testing.told(this.words) ?? (this.hold === 'headset' ? 'Mutations: ' + rack : rack + ' for mutations' + (this.hold === 'keys' ? ', T puts the room straight' : '')) }
   }
   private drawLab(lab: WizLab, camera: Camera, eye: Vector3, seconds: number) {
     const { fighter, home } = this, line = this.pointing(eye), high = fighter ? fighter.at[1] + (this.immersive && this.options.calm ? 0 : BODY.eyes * (fighter.size - 1)) : 0
