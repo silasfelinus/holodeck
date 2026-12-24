@@ -12,6 +12,7 @@ import type { SpeedEnd, SpeedMeasure, SpeedResult, SpeedStep } from '../../../pa
 import type { GalleryConfig } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
 import { AWAY_MS } from './galleryPerformance'
+import { PictureMaker } from './pictureMaker'
 import type { FrameMeter } from './galleryPerformance'
 import type { GallerySource, VideoSlot } from './galleryMedia'
 
@@ -19,6 +20,8 @@ const STORE_KEY = 'holodeck:gallery-speed-tests'
 const KEPT = 5
 /** Each step is given this long to settle, then measured. */
 const SETTLE_MS = 2_500
+/** ...or longer, until every screen has its picture or video: hanging a whole wall is not what a step is about. At most this long. */
+const HANG_MS = 6_000
 const MEASURE_MS = 6_000
 /** Away for this long and the test ends; back sooner, the step it was on starts again. */
 const GIVE_UP_MS = 90_000
@@ -71,7 +74,7 @@ export class SpeedMedia implements GallerySource {
   #small: Blob[] = []
   #large: Blob[] = []
   #clip?: string
-  #bitmaps: ImageBitmap[] = []
+  readonly #maker = new PictureMaker()
   /** How the video was encoded; empty when this browser cannot make one. */
   video = ''
   /** Milliseconds each picture took from being asked for until it was decoded. */
@@ -121,16 +124,14 @@ export class SpeedMedia implements GallerySource {
     const n = kind === 'video' ? 24 : 240
     return Promise.resolve(folders.length ? Array.from({ length: n }, (_, i) => ({ libraryId: SPEED_LIBRARY, itemId: (kind === 'video' ? 'b' : 'a') + i.toString(16).padStart(63, '0') })) : [])
   }
-  async image(item: GalleryImage, large: boolean) {
+  async picture(item: GalleryImage, large: boolean, width: number, height: number) {
     const list = large ? this.#large : this.#small, started = performance.now()
     const blob = list[parseInt(item.itemId.slice(-8), 16) % Math.max(1, list.length)]
     if (!blob) return undefined
     // Decoded anew each time, as a picture nobody has seen yet would be.
-    const bitmap = await createImageBitmap(blob, { resizeWidth: large ? 1280 : 512, resizeQuality: 'medium' })
-    this.pictureTimes.push(performance.now() - started)
-    this.#bitmaps.push(bitmap)
-    while (this.#bitmaps.length > 32) this.#bitmaps.shift()!.close()
-    return bitmap
+    const picture = await this.#maker.make(blob, width, height)
+    if (picture) this.pictureTimes.push(performance.now() - started)
+    return picture
   }
   clearImages() { /* the test keeps its own few */ }
   decoder(): VideoSlot | undefined {
@@ -145,8 +146,7 @@ export class SpeedMedia implements GallerySource {
     }
   }
   dispose() {
-    for (const b of this.#bitmaps) b.close()
-    this.#bitmaps = []
+    this.#maker.rest()
     if (this.#clip) URL.revokeObjectURL(this.#clip)
     this.#clip = undefined
   }
@@ -187,6 +187,8 @@ export type SpeedHost = {
   /** Swap the test's own media in and hold back everything that would be saved. */
   beginTest(source: GallerySource): void
   showTest(config: GalleryConfig, videos: number): void
+  /** Every screen shows its picture or its video. */
+  hung(): boolean
   endTest(): void
   textureMB(): number
   decoders(): { live: number; frames: number }
@@ -209,6 +211,8 @@ export class GallerySpeedTest {
   #step: SpeedStep | null = null
   #since = 0
   #measuring = false
+  /** How long this step took to settle. */
+  #settled = 0
   #intervals: number[] = []
   #script: number[] = []
   #jobs: number[] = []
@@ -289,7 +293,7 @@ export class GallerySpeedTest {
     const step = this.#step!, videos = this.#media!.plays ? step.videos : 0
     this.#host.showTest(speedConfig({ ...step, videos }, this.#result!.performance), videos)
     this.#pieces.show(step.pieces)
-    this.#since = performance.now(); this.#measuring = false
+    this.#since = performance.now(); this.#measuring = false; this.#settled = 0
     this.#intervals = []; this.#jobs = []; this.#script = []; this.#gpu = []; this.#recent = []
   }
 
@@ -301,7 +305,7 @@ export class GallerySpeedTest {
     if (interval === undefined) {
       if (this.#state !== 'running') return
       // Someone looked away, or a single frame took over a second. Once is forgiven; a wall that does it again and again is too much.
-      if (++this.#restarts > 2) { this.#intervals = [AWAY_MS]; this.#finish('stopped', SETTLE_MS) } else this.#begin()
+      if (++this.#restarts > 2) { this.#intervals = [AWAY_MS]; this.#finish('stopped', this.#settled) } else this.#begin()
       return
     }
     this.#recent.push(interval)
@@ -309,23 +313,23 @@ export class GallerySpeedTest {
     while (this.#recent.length > 1 && recent - this.#recent[0]! > TOO_SLOW.seconds * 1000) recent -= this.#recent.shift()!
     if (this.#state !== 'running') return
     const elapsed = now - this.#since, meter = this.#host.meter, target = this.#result!.target
+    if (!this.#settled) { if (elapsed < SETTLE_MS || (elapsed < HANG_MS && !this.#host.hung())) return; this.#settled = elapsed; this.#recent = [interval]; recent = interval }
     // Far too slow for long enough: nobody should have to stand in this. A new wall is given a moment to be built.
-    if (elapsed > SETTLE_MS && recent >= TOO_SLOW.seconds * 900 && 1000 * this.#recent.length / recent < target * TOO_SLOW.share) {
+    if (recent >= TOO_SLOW.seconds * 900 && 1000 * this.#recent.length / recent < target * TOO_SLOW.share) {
       if (!this.#intervals.length) { this.#intervals = [...this.#recent]; this.#framesFrom = this.#host.decoders().frames }
       this.#finish('stopped', elapsed)
       return
     }
-    if (elapsed < SETTLE_MS) return
     if (!this.#measuring) { this.#measuring = true; this.#framesFrom = this.#host.decoders().frames; this.#media!.pictureTimes = []; return }
     this.#intervals.push(interval); this.#jobs.push(meter.jobs)
     this.#script.push(meter.script.last)
     if (meter.gpu.last) this.#gpu.push(meter.gpu.last)
-    if (elapsed >= SETTLE_MS + MEASURE_MS) this.#finish(undefined, elapsed)
+    if (elapsed >= this.#settled + MEASURE_MS) this.#finish(undefined, elapsed)
   }
   #finish(stopped: 'stopped' | undefined, elapsed: number) {
     const result = this.#result!, step = this.#step!, times = frameTimes(this.#intervals, result.target), { live, frames } = this.#host.decoders(), meter = this.#host.meter
     const middle = (list: number[]) => list.length ? Math.round([...list].sort((a, b) => a - b)[list.length >> 1]! * 10) / 10 : 0
-    const seconds = Math.max(0.5, (elapsed - SETTLE_MS) / 1000), pictures = this.#media!.pictureTimes
+    const seconds = Math.max(0.5, (elapsed - this.#settled) / 1000), pictures = this.#media!.pictureTimes
     const measure: SpeedMeasure = {
       id: step.id, verdict: stopped ?? speedVerdict(times, result.target), ...times, script: this.#script.length ? middle(this.#script) : Math.round(meter.script.mean * 10) / 10, gpu: this.#gpu.length ? middle(this.#gpu) : meter.gpu.last ? Math.round(meter.gpu.mean * 10) / 10 : null,
       drawCalls: meter.drawCalls, triangles: meter.triangles, textureMB: Math.round(this.#host.textureMB() * 10) / 10,
