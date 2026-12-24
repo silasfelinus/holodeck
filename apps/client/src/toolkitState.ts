@@ -41,7 +41,7 @@ export async function pulseToolkitFeedback(enabled: boolean, gamepad: unknown): 
     return await actuator.pulse(0.2, 25) === true
   } catch { return false }
 }
-export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'friends' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -111,7 +111,7 @@ export type TabletTab = typeof TABLET_TABS[number][0]
 /** The tab a page belongs under, or undefined for the desktop's pages and the wardrobe. */
 export function tabOf(page: TabletPage): TabletTab | undefined {
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
-  if (page === 'media-3d') return 'library-player'
+  if (page === 'media-3d' || page === 'friends') return 'library-player'
   if (page === 'fit') return 'comfort'
   if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
@@ -205,7 +205,7 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'vault') return vaultTabletActionAt(x, y)
   // The powers, the places, the items and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts).
   if (page === 'effects' || page === 'effects-saved') return null
-  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items') return null
+  if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items' || page === 'friends') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
     if (on(MENU.mature)) return 'lib-mature'
