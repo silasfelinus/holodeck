@@ -1,7 +1,7 @@
 // The town in the city, in the page and in an emulated headset: to a shop front by
 // its sign, up to Superfamous, down the manhole to Slime City, and in and out of the Space Couch's house.
 import assert from 'node:assert/strict'
-import { ringSigns } from '../../../packages/superfamous/town.ts'
+import { placeOf, ringSigns, spotOf } from '../../../packages/superfamous/town.ts'
 import { HOUSE, housePoint } from '../../../packages/superfamous/townHouse.ts'
 import { couchLocal } from '../src/spaceLayout.ts'
 import { goTo } from './page-tools.mjs'
@@ -81,6 +81,29 @@ export async function walkTheTown(page, shots) {
   await hold(page, 'w', () => isIn(page, 'space-couch'))
   await goTo(page, 'city'); await isIn(page, 'superfamous'); await near(page, 0, 0)
   console.log('PASS the town: a sign to a shop front, up to Superfamous, the deck to an alley, down the ladder to Slime City, and in and out of the Space Couch\'s house')
+}
+
+/** To the duck behind the circus by the deck, on foot into its plughole, and out of the bath again. */
+export async function downThePlughole(page, shots) {
+  await goTo(page, 'hall'); await isIn(page, 'hub')
+  await goTo(page, 'city'); await isIn(page, 'superfamous'); await near(page, 0, 0)
+  // Its tile is in the deck's lowest row, which the usual page is too low to show whole.
+  const usual = page.viewportSize(); await page.setViewportSize({ width: usual.width, height: 1000 }); await page.waitForTimeout(800)
+  await page.locator('#world').focus()
+  await page.keyboard.press('p'); await page.waitForTimeout(800)
+  await tile(page, 389, 198, Math.atan2(0.95, 20)); await page.waitForTimeout(800)
+  await tile(page, 186, 598, Math.atan2(0.95, 20))
+  const { feet } = spotOf(placeOf('pond'))
+  await near(page, feet[0], feet[2]); assert.equal((await state(page)).superfamousPlace, 'pond')
+  await page.waitForTimeout(500)
+  if (shots) await page.screenshot({ path: shots + '/holodeck-town-ducks.png' })
+  await page.setViewportSize(usual)
+  await hold(page, 'w', () => isIn(page, 'finders-keepers'))
+  await until(page, 'a memo about ducks', () => { const { huntRoom, huntPage, huntFound } = document.querySelector('#world').dataset; return huntRoom === 'ducks' && huntPage === 'memo' && /^0\/[45]$/.test(huntFound ?? '') })
+  if (shots) await page.screenshot({ path: shots + '/holodeck-ducks.png' })
+  await page.locator('#go-back').click(); await isIn(page, 'superfamous')
+  await until(page, 'the duck again', () => Number(document.querySelector('#world').dataset.superfamousAt?.split(',')[0]) > 100)
+  console.log('PASS What the Duck?!: to the duck behind the circus by the deck, in by its plughole on foot, and out again')
 }
 
 /** A headset walks into the house and out again: everything turns with it, and nothing jumps. */

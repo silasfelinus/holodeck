@@ -50,5 +50,5 @@ them (2026-12-23 PT).
   alone. One taken while mature content is on is hidden while it is off. Holodeck keeps none.
 - **Read by a model on the home computer.** Kind Robots uses the thread's own model when it reads pictures and otherwise
   the first that does; with none, the buttons are off and say what to get. `PICTURE_OLLAMA_TAGS` in Kind Robots lists
-  them, and Inkling joins there once it runs.
+  them.
 

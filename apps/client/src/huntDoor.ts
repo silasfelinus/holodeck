@@ -1,12 +1,12 @@
-// The way in to Finders Keepers from the city: a hole in the haystack at Slime City
-// Farm, and on the planks beside it a poster, the medals won so far, the best
-// time and a button to begin at once. packages/superfamous/outskirts.ts keeps the room for them.
+// The ways in to Finders Keepers from the city: a hole in the haystack at Slime City
+// Farm, and the plughole of the duck behind the circus. On the planks beside each hang a
+// poster, the medals won so far, the best time and a button to begin at once.
+// packages/superfamous/outskirts.ts and pond.ts keep the room for them.
 import { DynamicTexture, Mesh, Ray, Texture, Vector3, VertexData } from '@babylonjs/core'
 import type { Scene } from '@babylonjs/core'
 import type { Panel, Vec3 } from '../../../packages/superfamous/plan.ts'
 import type { Entrance } from '../../../packages/superfamous/outskirts.ts'
-import type { Medal } from '../../../packages/finders-keepers/contract.ts'
-import { HAYSTACK } from '../../../packages/finders-keepers/rooms/haystack.ts'
+import type { HuntRoom, Medal } from '../../../packages/finders-keepers/contract.ts'
 import { DEPARTMENT, RANKS } from '../../../packages/finders-keepers/words.ts'
 import { drawItem, drawMedal, fit, minutes } from './huntBoard'
 import { HuntPaint } from './huntShaders'
@@ -19,6 +19,37 @@ export type Won = { jobs: readonly { name: string; medal: Medal | null; seconds:
 /** Metres before the mouth at which somebody has walked in. */
 const STEP = 1.05
 
+type Pen = { ctx: CanvasRenderingContext2D; room: HuntRoom; item(id: string, tint: number, x: number, y: number, size: number, tilt?: number, looks?: Record<string, string>): void }
+/** What is seen through the hole, what is on the poster, and what the board says before anybody has won. */
+type Look = { hole(pen: Pen, w: number, h: number): void; fringe(pen: Pen, w: number, h: number): void; rays: readonly [string, string, string]; cast(pen: Pen, w: number): void; wanted: string }
+const LOOKS: Readonly<Record<string, Look>> = {
+  haystack: {
+    // Another field at the far end of the hole, where it is morning.
+    hole({ ctx, item }, w, h) {
+      for (const [color, y] of [['#3a2a66', 0], ['#a04f92', 0.24], ['#e6647e', 0.36], ['#ffa06a', 0.47], ['#8bb253', 0.6]] as const) { ctx.fillStyle = color; ctx.fillRect(0, h * y, w, h) }
+      ctx.fillStyle = '#ffd86a'; ctx.beginPath(); ctx.arc(w * 0.4, h * 0.5, 52, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 7; ctx.stroke(); ctx.fillStyle = '#8bb253'; ctx.fillRect(0, h * 0.6, w, h); ctx.beginPath(); ctx.moveTo(0, h * 0.6); ctx.lineTo(w, h * 0.6); ctx.stroke()
+      item('small-haystack', 0, w * 0.58, h * 0.62, 190)
+    },
+    fringe({ ctx }, w, h) { ctx.strokeStyle = '#e8ac36'; ctx.lineWidth = 7; for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2, r = 0.8 + 0.12 * Math.sin(i * 3.7); ctx.beginPath(); ctx.moveTo(w / 2 + Math.cos(a) * w * 0.49, h * 0.52 + Math.sin(a) * h * 0.48); ctx.lineTo(w / 2 + Math.cos(a + 0.12) * w * 0.48 * r, h * 0.52 + Math.sin(a + 0.12) * h * 0.47 * r); ctx.stroke() } },
+    rays: ['#f6a04a', '#ffd86a', '#f07a4a'],
+    cast({ item }, w) { item('small-haystack', 0, w / 2, 440, 330); item('grand-needle', 0, w / 2, 340, 350, 0.55); item('horse', 0, 96, 470, 150); item('chicken', 0, w - 92, 476, 140, -0.3) },
+    wanted: 'One needle, slightly lost',
+  },
+  ducks: {
+    // Round and down, with the lights of a bathroom at the bottom of it.
+    hole({ ctx, item }, w, h) {
+      ctx.fillStyle = '#1f6a78'; ctx.fillRect(0, 0, w, h)
+      for (let i = 0; i < 9; i++) { const r = 250 - i * 24; ctx.fillStyle = ['#2f9f98', '#1f6a78', '#8ae6ff'][i % 3]!; ctx.beginPath(); for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 2, d = r * (1 + 0.1 * Math.sin(a * 3 + i * 0.9)); ctx.lineTo(w / 2 + Math.cos(a + i * 0.4) * d, h * 0.5 + Math.sin(a + i * 0.4) * d) } ctx.fill() }
+      ctx.fillStyle = '#ffe7a8'; ctx.beginPath(); ctx.arc(w / 2, h * 0.47, 74, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 7; ctx.stroke()
+      item('duck', 0, w * 0.5, h * 0.45, 124); item('duck', 1, w * 0.24, h * 0.34, 108, 1.4, { face: 'alarmed' }); item('duck', 2, w * 0.76, h * 0.62, 120, -1.2, { face: 'dizzy', coat: 'spotted' })
+    },
+    fringe({ ctx }, w, h) { for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; ctx.fillStyle = i % 2 ? '#ffffff' : '#d8eaff'; ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(w / 2 + Math.cos(a) * w * 0.41, h * 0.52 + Math.sin(a) * h * 0.4, 24 + i * 5 % 11, 0, 7); ctx.stroke(); ctx.fill() } },
+    rays: ['#2f9f98', '#8ae0d2', '#45b8ae'],
+    cast({ item }, w) { item('duck', 1, 104, 262, 170, -0.4, { coat: 'striped', face: 'furious', wears: 'party-hat' }); item('duck', 2, w - 104, 262, 170, 0.4, { coat: 'spotted', face: 'lovestruck', wears: 'crown' }); item('duck', 5, 84, 466, 150, 0, { coat: 'checked', face: 'smug', wears: 'shades' }); item('duck', 4, w - 84, 466, 150, 0, { coat: 'starry', face: 'weeping', wears: 'daisy' }); item('duck', 0, w / 2, 400, 330, 0, { face: 'smug', wears: 'monocle' }) },
+    wanted: 'Ducks, blue, unlicensed',
+  },
+}
+
 export class HuntDoor {
   private mesh: Mesh | null = null
   private paint: HuntPaint | null = null
@@ -26,9 +57,10 @@ export class HuntDoor {
   private told = ''
   private lit = false
   private readonly scene: Scene
-  private readonly entrance: Entrance
+  private readonly room: HuntRoom
+  readonly entrance: Entrance
   private readonly place: (local: Vec3) => Vec3
-  constructor(scene: Scene, entrance: Entrance, place: (local: Vec3) => Vec3) { this.scene = scene; this.entrance = entrance; this.place = place }
+  constructor(scene: Scene, room: HuntRoom, entrance: Entrance, place: (local: Vec3) => Vec3) { this.scene = scene; this.room = room; this.entrance = entrance; this.place = place }
 
   /** `feet`: where they are in the city, or null when they are not there. True once they have stepped in. */
   update(feet: Vec3 | null, won: () => Won): boolean {
@@ -37,8 +69,9 @@ export class HuntDoor {
     if (!this.mesh) this.build()
     this.mesh!.setEnabled(true)
     if (far < 30) this.write(won())
-    const { min, max } = this.entrance.shut
-    return !!feet && feet[1] < 2.4 && feet[0] > min[0] - 0.1 && feet[0] < max[0] + 0.1 && feet[2] > min[2] && feet[2] < max[2] + STEP
+    // Before what shuts it, a step further out on the side it faces, and a hand's breadth to either side.
+    const { min, max } = this.entrance.shut, out = [Math.sin(this.entrance.mouth.yaw), 0, Math.cos(this.entrance.mouth.yaw)], reach = (i: 0 | 2, way: 1 | -1) => out[i]! * way > 0.5 ? STEP : Math.abs(out[i]!) > 0.5 ? 0 : 0.1
+    return !!feet && feet[1] < 2.4 && ([0, 2] as const).every(i => feet[i] > min[i] - reach(i, -1) && feet[i] < max[i] + reach(i, 1))
   }
   /** What a ray points at: the hole, the button, or nothing. */
   aim(ray: Ray): 'in' | 'start' | null {
@@ -63,8 +96,8 @@ export class HuntDoor {
       indices.push(first, first + 1, first + 2, first, first + 2, first + 3)
     }
     data.positions = positions; data.uvs = uvs; data.indices = indices
-    this.mesh = new Mesh('hunt-door', scene); data.applyToMesh(this.mesh)
-    this.sheet = new DynamicTexture('hunt-door', { width: SHEET, height: SHEET }, scene, true, Texture.TRILINEAR_SAMPLINGMODE); this.sheet.hasAlpha = true; this.sheet.anisotropicFilteringLevel = 8
+    this.mesh = new Mesh('hunt-door-' + this.room.id, scene); data.applyToMesh(this.mesh)
+    this.sheet = new DynamicTexture('hunt-door-' + this.room.id, { width: SHEET, height: SHEET }, scene, true, Texture.TRILINEAR_SAMPLINGMODE); this.sheet.hasAlpha = true; this.sheet.anisotropicFilteringLevel = 8
     this.paint = new HuntPaint(scene); this.mesh.material = this.paint.picture('door', this.sheet); this.mesh.isPickable = false; this.mesh.freezeWorldMatrix()
   }
   private write(won: Won) {
@@ -75,26 +108,23 @@ export class HuntDoor {
     ctx.clearRect(0, 0, SHEET, SHEET); ctx.lineJoin = 'round'
     const inCell = (cell: Cell, draw: (w: number, h: number) => void) => { ctx.save(); ctx.translate(cell[0], cell[1]); ctx.beginPath(); ctx.rect(0, 0, cell[2], cell[3]); ctx.clip(); draw(cell[2], cell[3]); ctx.restore() }
     const card = (w: number, h: number, color: string) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(8, 8, w - 16, h - 16, 18); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 9; ctx.stroke() }
-    const item = (id: string) => HAYSTACK.items.find(i => i.id === id)!
+    const { room } = this, look = LOOKS[room.id]!, item: Pen['item'] = (id, tint, x, y, size, tilt = 0, looks = {}) => { const it = room.items.find(i => i.id === id)!; drawItem(ctx, it, tint, x, y, size, tilt, it.traits?.map(t => Math.max(0, t.options.findIndex(o => o.id === looks[t.id])))) }, pen: Pen = { ctx, room, item }
     inCell(CELLS.mouth, (w, h) => {
-      // Another field at the far end of the hole, where it is morning.
       const hole = (k: number) => { ctx.beginPath(); for (let i = 0; i <= 26; i++) { const a = i / 26 * Math.PI * 2, r = k * (0.94 + 0.05 * Math.sin(i * 5.3)); ctx.lineTo(w / 2 + Math.cos(a) * w * 0.49 * r, h * 0.52 + Math.sin(a) * h * 0.48 * r) } ctx.closePath() }
       ctx.fillStyle = INK; hole(1); ctx.fill(); ctx.save(); hole(0.82); ctx.clip()
-      for (const [color, y] of [['#3a2a66', 0], ['#a04f92', 0.24], ['#e6647e', 0.36], ['#ffa06a', 0.47], ['#8bb253', 0.6]] as const) { ctx.fillStyle = color; ctx.fillRect(0, h * y, w, h) }
-      ctx.fillStyle = '#ffd86a'; ctx.beginPath(); ctx.arc(w * 0.4, h * 0.5, 52, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 7; ctx.stroke(); ctx.fillStyle = '#8bb253'; ctx.fillRect(0, h * 0.6, w, h); ctx.beginPath(); ctx.moveTo(0, h * 0.6); ctx.lineTo(w, h * 0.6); ctx.stroke()
-      drawItem(ctx, item('small-haystack'), 0, w * 0.58, h * 0.62, 190); ctx.restore(); ctx.strokeStyle = '#e8ac36'; ctx.lineWidth = 7; for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2, r = 0.8 + 0.12 * Math.sin(i * 3.7); ctx.beginPath(); ctx.moveTo(w / 2 + Math.cos(a) * w * 0.49, h * 0.52 + Math.sin(a) * h * 0.48); ctx.lineTo(w / 2 + Math.cos(a + 0.12) * w * 0.48 * r, h * 0.52 + Math.sin(a + 0.12) * h * 0.47 * r); ctx.stroke() }
+      look.hole(pen, w, h); ctx.restore(); look.fringe(pen, w, h)
       ctx.strokeStyle = INK; ctx.lineWidth = 12; ctx.fillStyle = PAPER; ctx.beginPath(); ctx.roundRect(w * 0.27, h * 0.8, w * 0.46, 62, 14); ctx.stroke(); ctx.fill(); ctx.fillStyle = INK; fit(ctx, 'WALK IN', FAT, [w * 0.28, h * 0.8, w * 0.44, 62], 44, 'center')
     })
     inCell(CELLS.poster, (w, h) => {
-      card(w, h, '#f6a04a'); ctx.save(); ctx.beginPath(); ctx.rect(14, 150, w - 28, 400); ctx.clip(); ctx.translate(w / 2, 400); for (let i = 0; i < 18; i++) { ctx.fillStyle = i % 2 ? '#ffd86a' : '#f07a4a'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 480, i * Math.PI / 9, (i + 1) * Math.PI / 9); ctx.fill() } ctx.restore()
-      drawItem(ctx, item('small-haystack'), 0, w / 2, 440, 330); drawItem(ctx, item('grand-needle'), 0, w / 2, 340, 350, 0.55); drawItem(ctx, item('horse'), 0, 96, 470, 150); drawItem(ctx, item('chicken'), 0, w - 92, 476, 140, -0.3)
-      ctx.fillStyle = INK; fit(ctx, 'FINDERS KEEPERS', FAT, [26, 24, w - 52, 70], 58, 'center'); ctx.fillStyle = RED; fit(ctx, HAYSTACK.name, FAT, [26, 92, w - 52, 54], 44, 'center')
-      ctx.fillStyle = INK; ctx.fillRect(14, 556, w - 28, h - 570); ctx.fillStyle = PAPER; fit(ctx, HAYSTACK.tagline, TYPE, [34, 566, w - 68, 66], 27, 'center'); ctx.fillStyle = GOLD; fit(ctx, DEPARTMENT.name, TYPE, [34, 640, w - 68, 34], 22, 'center')
+      card(w, h, look.rays[0]); ctx.save(); ctx.beginPath(); ctx.rect(14, 150, w - 28, 400); ctx.clip(); ctx.translate(w / 2, 400); for (let i = 0; i < 18; i++) { ctx.fillStyle = look.rays[1 + i % 2]!; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 480, i * Math.PI / 9, (i + 1) * Math.PI / 9); ctx.fill() } ctx.restore()
+      look.cast(pen, w)
+      ctx.fillStyle = INK; fit(ctx, 'FINDERS KEEPERS', FAT, [26, 24, w - 52, 70], 58, 'center'); ctx.fillStyle = RED; fit(ctx, room.name, FAT, [26, 92, w - 52, 54], 44, 'center')
+      ctx.fillStyle = INK; ctx.fillRect(14, 556, w - 28, h - 570); ctx.fillStyle = PAPER; fit(ctx, room.tagline, TYPE, [34, 566, w - 68, 66], 27, 'center'); ctx.fillStyle = GOLD; fit(ctx, DEPARTMENT.name, TYPE, [34, 640, w - 68, 34], 22, 'center')
     })
     inCell(CELLS.medals, (w, h) => { card(w, h, PAPER); won.jobs.forEach((job, i) => drawMedal(ctx, job.medal, w * (i + 0.5) / won.jobs.length, h * 0.42, 38)) })
     inCell(CELLS.best, (w, h) => {
       card(w, h, PAPER); const done = won.jobs.filter(j => j.medal), top = done.filter(j => j.seconds !== null).at(-1)
-      ctx.fillStyle = RED; fit(ctx, top ? 'Personal best' : 'Personnel wanted', TYPE, [30, 26, w - 60, 40], 32, 'center'); ctx.fillStyle = INK; fit(ctx, top ? minutes(top.seconds!) : 'One needle, slightly lost', FAT, [30, 66, w - 60, 78], 66, 'center'); fit(ctx, top ? top.name + '. ' + RANKS[top.medal!] : 'No experience needed', TYPE, [30, 146, w - 60, 48], 25, 'center')
+      ctx.fillStyle = RED; fit(ctx, top ? 'Personal best' : 'Personnel wanted', TYPE, [30, 26, w - 60, 40], 32, 'center'); ctx.fillStyle = INK; fit(ctx, top ? minutes(top.seconds!) : look.wanted, FAT, [30, 66, w - 60, 78], 66, 'center'); fit(ctx, top ? top.name + '. ' + RANKS[top.medal!] : 'No experience needed', TYPE, [30, 146, w - 60, 48], 25, 'center')
     })
     inCell(CELLS.start, (w, h) => { ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(8, 16, w - 16, h - 24, 40); ctx.fill(); ctx.fillStyle = this.lit ? '#ffe27a' : RED; ctx.beginPath(); ctx.roundRect(8, 8, w - 16, h - 40, 40); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 11; ctx.stroke(); ctx.fillStyle = this.lit ? INK : PAPER; fit(ctx, 'START', FAT, [30, 20, w - 60, h - 66], 120, 'center') })
     this.sheet.update()

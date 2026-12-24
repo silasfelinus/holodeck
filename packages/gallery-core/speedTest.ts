@@ -19,8 +19,10 @@ export const SPEED_SIZES: { label: string; counts: Record<GalleryTier, number>; 
 /** One piece of test scenery: a draw call of its own, about the size of one asset from a modular kit. */
 export const PIECE_TRIANGLES = 5_000
 const PIECES = [10, 20, 40, 80] as const
+/** Finders Keepers' rubber ducks (finders-keepers t-008): copies of one mesh, drawn together, nearly all of them near. Its jobs have 60 to 330 about. */
+const FLOCKS = [100, 200, 300, 500, 900] as const
 
-export const SPEED_PARTS = ['screens', 'causes', 'places', 'scenery'] as const
+export const SPEED_PARTS = ['screens', 'causes', 'places', 'scenery', 'ducks'] as const
 export type SpeedPart = typeof SPEED_PARTS[number]
 export type SpeedStep = {
   id: string; part: SpeedPart; label: string
@@ -31,11 +33,13 @@ export type SpeedStep = {
   pieces: number
   /** The pictures stay: nothing on the wall changes. */
   still?: true
+  /** Rubber ducks round the visitor, with one still picture on the wall and nothing else to draw. */
+  ducks?: number
   /** Set where the step tries one amount of seats, lights and trees rather than the device's own. */
   furnishing?: Furnishing
 }
 const total = (counts: Record<GalleryTier, number>) => GALLERY_TIERS.reduce((sum, t) => sum + counts[t], 0)
-/** Every step in order: the five sizes on the wall, then the default size taken apart (nothing changing, pictures only, twice the videos), then each other place at the default size, then more and more scenery. */
+/** Every step in order: the five sizes on the wall, then the default size taken apart (nothing changing, pictures only, twice the videos), then each other place at the default size, then more and more scenery, and last more and more ducks by themselves. */
 export function speedSteps(): SpeedStep[] {
   const base = { layout: 'wall-of-wonders', environment: 'cosmic-void', pieces: 0 } as const, usual = SPEED_SIZES[1]!
   return [
@@ -49,6 +53,7 @@ export function speedSteps(): SpeedStep[] {
     { ...base, id: 'place-museum', part: 'places', label: 'Infinite Museum', layout: 'infinite-museum', counts: usual.counts, videos: usual.videos },
     { ...base, id: 'place-studio', part: 'places', label: 'Wall of Wonders with everything round it', environment: 'void', furnishing: 'full', counts: usual.counts, videos: usual.videos },
     ...PIECES.map(pieces => ({ ...base, id: 'scenery-' + pieces, part: 'scenery' as const, label: pieces + ' more pieces of scenery', counts: usual.counts, videos: usual.videos, pieces })),
+    ...FLOCKS.map(ducks => ({ ...base, id: 'ducks-' + ducks, part: 'ducks' as const, label: ducks + ' rubber ducks', counts: { giant: 1, midsize: 0, small: 0, auxiliary: 0 }, videos: 0, still: true as const, ducks })),
   ]
 }
 
@@ -198,7 +203,7 @@ export function nextSpeedStep(done: readonly Pick<SpeedMeasure, 'id' | 'verdict'
   const last = steps.reduce((at, s, i) => verdicts.has(s.id) ? i : at, -1)
   const ended = (part: SpeedPart) => steps.some(s => s.part === part && verdicts.get(s.id) === 'stopped')
   const usual = verdicts.get('screens-36'), room = !!usual && usual !== 'stopped'
-  return steps.slice(last + 1).find(s => !(s.part === 'screens' && ended('screens')) && !(s.part === 'scenery' && (ended('scenery') || !room)))
+  return steps.slice(last + 1).find(s => !(s.part === 'screens' && ended('screens')) && !(s.part === 'scenery' && (ended('scenery') || !room)) && !(s.part === 'ducks' && ended('ducks')))
 }
 
 /** Every video asked for was playing, near enough at its own 30 frames a second; a browser that does not count video frames says 0. */
@@ -212,6 +217,8 @@ export type SpeedSummary = {
   videos: number | null
   /** Pieces of scenery that still fit beside the default 36 screens, or cost them next to nothing where those are a little uneven already; null when that was not tried. */
   pieces: number | null
+  /** The most rubber ducks that stayed smooth by themselves; null when none were tried. */
+  ducks: number | null
   /** Places that did not stay smooth. */
   heavy: string[]
   lines: string[]
@@ -222,15 +229,17 @@ export function speedSummary(result: SpeedResult): SpeedSummary {
   const held = of('screens').filter(smooth).at(-1), best = held ? STEP.get(held.id)! : null
   const tried = result.video ? of('screens').filter(m => m.videosWanted) : [], videos = tried.length ? Math.max(0, ...tried.filter(m => smooth(m) && videosHeld(m)).map(m => m.videosWanted)) : null
   const scenery = of('scenery'), base = result.steps.find(m => m.id === 'screens-36'), pieces = scenery.length ? STEP.get(scenery.filter(m => base && beside(m, base)).at(-1)?.id ?? '')?.pieces ?? 0 : null
+  const flocks = of('ducks'), ducks = flocks.length ? STEP.get(flocks.filter(smooth).at(-1)?.id ?? '')?.ducks ?? 0 : null
   const heavy = of('places').filter(m => !smooth(m)).map(m => STEP.get(m.id)!.label)
   const lines = [
     best ? total(best.counts) + ' screens stay smooth at ' + result.target + ' frames a second' + (videos === null ? '. This browser could not make test videos, so none were playing.' : videos ? ', and up to ' + videos + (videos === 1 ? ' video plays' : ' videos play') + ' properly at once.' : ', but the videos did not keep up.')
       : of('screens').length ? 'Not even 16 screens stayed smooth at ' + result.target + ' frames a second.' : 'Nothing was measured.',
     ...(pieces === null ? (base && !smooth(base) ? ['No room for more scenery beside 36 screens.'] : []) : [pieces ? 'Beside 36 screens ' + (base && smooth(base) ? 'there is room for at least ' + pieces + ' more pieces of scenery' : pieces + ' more pieces of scenery cost next to nothing') + ' (' + (pieces * PIECE_TRIANGLES).toLocaleString('en-US') + ' triangles).' : 'No room for more scenery beside 36 screens.']),
+    ...(ducks === null ? [] : [ducks ? 'Finders Keepers: ' + ducks + ' rubber ducks at once stay smooth.' : 'Finders Keepers: not even ' + STEP.get(flocks[0]!.id)!.ducks + ' rubber ducks stayed smooth.']),
     ...(!best ? [] : heavy.length ? ['Heavier than the rest: ' + heavy.join(', ') + '.'] : of('places').length ? ['Every place it tried stayed smooth.'] : []),
     ...(result.end === 'interrupted' ? ['The page closed before the test was over: the step after the last one here may be more than it can take.'] : result.end !== 'finished' ? ['The test was stopped before its end.'] : []),
   ]
-  return { best, videos, pieces, heavy, lines }
+  return { best, videos, pieces, ducks, heavy, lines }
 }
 /** Settings this result speaks for, or null when the ones in use already do. The five sizes only, and only what was seen to hold. */
 export function suggestedSettings(result: SpeedResult): PerformanceSettings | null {

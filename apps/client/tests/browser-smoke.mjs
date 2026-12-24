@@ -6,7 +6,7 @@ import { hangTheArt } from './city-billboards.mjs'
 import { messagesOnTheTablet, messagesStandIn } from './messages.mjs'
 import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
 import { workTheTabletInXR } from './tablet-hands.mjs'
-import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -582,6 +582,7 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-finders-keepers.png') })
   await page.locator('#go-back').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
+  await downThePlughole(page, shots)
   await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
@@ -2717,6 +2718,10 @@ try {
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')
+  // The carry fixture intentionally leaves the comic open; the art fixture
+  // needs an idle media renderer because reading pauses nearby billboards.
+  await quest3Page.locator('#media-browser-stop').evaluate(button => button.click())
+  await quest3Page.waitForFunction(() => !document.querySelector('#world')?.dataset.comicPage)
   await hangTheArt(quest3Page, shots)
   assert.deepEqual(quest3Errors, [])
   await quest3Context.close()

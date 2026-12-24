@@ -15,12 +15,15 @@ export function problems(pop: Population): string[] {
   const say = (text: string) => found.push(`${room.id}/${challenge.id} seed ${pop.seed}, ${space.stance} ${space.size} m, eyes ${space.eye}: ${text}`)
   const targets = things.filter(t => t.wanted), rest = things.length - targets.length, profile = PROFILES[challenge.classification]
   if (targets.length < challenge.targets[0] || targets.length > challenge.targets[1]) say(`${targets.length} to find`)
+  if (pop.wants.length > 1 && pop.orders.length !== pop.wants.length) say('a line of the manifest has nothing to find')
   if (rest < profile.distractors[0] || rest > profile.distractors[1]) say(`${rest} other things`)
   if (pop.orders.reduce((n, o) => n + o.count, 0) !== targets.length) say('the manifest does not add up')
-  const solid = things.filter(t => !t.cover)
+  // A pile lies in columns that are far enough apart by themselves.
+  const solid = things.filter(t => !t.cover && (t.wanted || !kinds.get(t.item)!.pile))
+  for (const [i, order] of pop.orders.entries()) if (targets.filter(t => t.order === i).length !== order.count) say(`line ${i + 1} of the manifest does not add up`)
   for (const t of things) {
     const item = kinds.get(t.item)!, tint = item.tints?.[t.tint]?.name
-    if (wanted(item, challenge.want, tint) !== t.wanted) say(`${t.item} ${t.id} ${t.wanted ? 'does not answer' : 'would answer too'}`)
+    if (pop.wants.some(want => wanted(item, want, tint, t.traits)) !== t.wanted) say(`${t.item} ${t.id} ${t.wanted ? 'does not answer' : 'would answer too'}`)
     if (!t.at.every(Number.isFinite) || !t.turn.every(Number.isFinite)) say(`${t.item} ${t.id} is nowhere`)
     if (!comfortable(space, t.at)) say(`${t.item} ${t.id} is out of reach at ${t.at}`)
     if (space.stance === 'walk' && armsLength(space, t.at[0], t.at[2]) <= 0) say(`${t.item} ${t.id} lies where feet go`)

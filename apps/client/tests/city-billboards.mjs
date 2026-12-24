@@ -38,8 +38,13 @@ export async function hangTheArt(page, shots) {
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards-folders.png' })
   await tile(page, 443, 250, LEVEL)
   await page.waitForFunction(folder => localStorage.getItem('holodeck-superfamous-billboards')?.includes(folder), FOLDER, { timeout: 10000 })
-  // A few pictures a frame: a slow runner draws about one frame a second.
-  await until(page, 'the art', () => Number(document.querySelector('#world').dataset.superfamousArt) > 60, undefined, 150000)
+  // The full suite ends here after several software-rendered XR scenes.
+  // Keep the actual render threshold and report its progress on slow runners.
+  await page.waitForFunction(() => Number(document.querySelector('#world').dataset.superfamousArt) > 60, undefined, { timeout: 120000 })
+    .catch(async error => {
+      const state = await world.evaluate(canvas => ({ hung: canvas.dataset.superfamousArt, comic: canvas.dataset.comicPage, fps: document.querySelector('#fps')?.textContent }))
+      throw new Error('Billboard photos did not finish rendering: ' + JSON.stringify(state), { cause: error })
+    })
   await page.keyboard.press('p'); await page.waitForTimeout(1500)
   if (shots) await page.screenshot({ path: shots + '/holodeck-billboards.png' })
   const after = await photoShare(page)
@@ -50,8 +55,9 @@ export async function hangTheArt(page, shots) {
   try { await until(page, 'the air', () => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > 5) } finally { await page.keyboard.up('Space') }
   await until(page, 'hovering', () => document.querySelector('#world').dataset.superfamousHover === 'hanging')
   // The city moves by at most a tenth of a second a frame, so a slow runner takes longer to come to rest: wait for that, then look again.
+  // One pair of equal looks is not rest: at a frame or two in two seconds nothing has moved in between either.
   let rest = NaN
-  for (let i = 0; i < 20; i++) { const now = await height(page); if (now === rest) break; rest = now; await page.waitForTimeout(2000) }
+  for (let i = 0, same = 0; i < 40 && same < 4; i++) { const now = await height(page); same = now === rest ? same + 1 : 0; rest = now; await page.waitForTimeout(2000) }
   await page.waitForTimeout(4000)
   const still = await height(page)
   assert.ok(still > 4 && Math.abs(still - rest) < 0.15, `hanging still: ${rest}, then ${still}`)
