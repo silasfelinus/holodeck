@@ -1,40 +1,37 @@
-// The page's panels stand beside the picture (below it on a narrow screen), never on
-// it (owner direction 2026-12-23). A button in the top bar or its More menu opens
-// one and puts the last one away; the panel's own heading closes it again.
-const NARROW = '(max-width: 760px), (orientation: portrait) and (max-width: 900px)'
-
-export function createSidePanels() {
-  const side = document.getElementById('side')!, menu = document.getElementById('more-menu') as HTMLDetailsElement
-  const panels = [...side.querySelectorAll<HTMLDetailsElement>(':scope > details')]
+// The tablet's pages that are made of page and not of paint: signing in, lists,
+// players, anything that is typed in (owner direction 2026-12-23: "all those options
+// we see should be on the tablet controls"). One at a time lies under the tablet's
+// tabs. Its heading, or any tab, puts it away again.
+export type SheetHooks = {
+  /** Which page lies on the tablet's face now, or none. */
+  covered(by: string | null): void
+}
+export function createSidePanels(hooks: SheetHooks) {
+  const sheets = document.getElementById('sheets')!
+  const panels = [...sheets.querySelectorAll<HTMLDetailsElement>(':scope > details')]
   const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-panel]')]
-  const buttonOf = (panel: HTMLElement) => buttons.find(button => button.dataset.panel === panel.id)
-  const show = (panel: HTMLDetailsElement, open: boolean) => {
-    if (open) for (const other of panels) if (other !== panel) other.open = false
-    panel.open = open
-    if (open) panel.scrollIntoView({ block: 'nearest' })
-  }
-  let newest = 0
+  const find = (id: string) => panels.find(panel => panel.id === id)!
+  let covered: string | null = null
+  const tell = () => { const now = panels.find(panel => panel.open)?.id ?? null; if (now !== covered) hooks.covered(covered = now) }
+  const show = (panel: HTMLDetailsElement | null) => { for (const other of panels) if (other !== panel) other.open = false; if (panel) panel.open = true; tell() }
+  // One that opens by itself, as a gallery screen's does, puts away the one before it too.
   for (const panel of panels) panel.addEventListener('toggle', () => {
-    buttonOf(panel)?.setAttribute('aria-expanded', String(panel.open))
-    // One the picture opened by itself, as a gallery screen does, comes on top of any other, under the tablet.
-    if (panel.open) panel.style.order = String(--newest)
+    if (panel.open) for (const other of panels) if (other !== panel) other.open = false
+    tell()
   })
-  for (const button of buttons) {
-    const panel = document.getElementById(button.dataset.panel!) as HTMLDetailsElement
-    button.setAttribute('aria-controls', panel.id); button.setAttribute('aria-expanded', String(panel.open))
-    button.addEventListener('click', () => show(panel, !panel.open))
-  }
-  // The menu lists only what there is just now, and folds after a choice, a press elsewhere or Escape.
-  menu.addEventListener('toggle', () => {
-    if (menu.open) for (const button of menu.querySelectorAll<HTMLButtonElement>('[data-panel]')) button.hidden = document.getElementById(button.dataset.panel!)!.hidden
+  for (const button of buttons) button.addEventListener('click', () => show(find(button.dataset.panel!)))
+  const more = find('more-panel')
+  more.addEventListener('toggle', () => {
+    // The list has only what there is just now.
+    if (more.open) for (const button of buttons) button.hidden = find(button.dataset.panel!).hidden
   })
-  menu.addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) menu.open = false })
-  document.addEventListener('pointerdown', event => { if (menu.open && !menu.contains(event.target as Node)) menu.open = false })
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary')?.focus() } })
+  // Whatever else is on the list has a window of its own.
+  more.addEventListener('click', event => { const button = (event.target as HTMLElement).closest('button'); if (button && !button.dataset.panel) show(null) })
   return {
-    /** Where there is room beside the picture, the places to go stand open under the tablet from the start. */
-    begin() { if (!matchMedia(NARROW).matches && !panels.some(panel => panel.open)) (document.getElementById('places-panel') as HTMLDetailsElement).open = true },
-    /** After a jump: on a narrow screen the list makes way for the picture. */
-    makeWay() { if (matchMedia(NARROW).matches) for (const panel of panels) panel.open = false },
+    /** Which page lies on the tablet, if one does. */
+    get covered() { return covered },
+    show: (id: string) => show(find(id)),
+    toggle(id: string) { const panel = find(id); show(panel.open ? null : panel) },
+    close: () => show(null),
   }
 }

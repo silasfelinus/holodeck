@@ -9,35 +9,41 @@
   </head>
   <body>
     <main class="console">
+      <!-- What is outside the two screens and nothing else (owner direction 2026-12-23): everything more is on the tablet. -->
       <header class="topbar">
         <h1 id="room-title">Slime City</h1>
-        <nav class="tools" aria-label="Holodeck">
-          <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
-          <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
-          <button id="holodeck-return" type="button" hidden>← Back to Holodeck</button>
-          <button type="button" data-panel="places-panel">Places</button>
-          <button type="button" data-panel="flat-music">Music</button>
-          <button type="button" data-panel="flat-chat">Chat &amp; voice</button>
-          <details id="more-menu" class="more"><summary>More</summary>
-            <div class="more__list">
-              <button type="button" data-panel="flat-shared-media">Watch together</button>
-              <button type="button" data-panel="desktop-panel">PC desktop</button>
-              <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
-              <button id="cube-practice" type="button">Cube World practice</button>
-              <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
-              <button type="button" data-panel="manifestation-panel">Saved layouts</button>
-              <button type="button" data-panel="flat-settings">Settings</button>
-              <button type="button" data-controls>Controls</button>
-              <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
-              <button id="leave-room" type="button" disabled>Leave room</button>
-              <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
-            </div>
-          </details>
-          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="tablet">Hide tablet</button>
+        <nav class="bar" aria-label="Page">
+          <button id="flat-tablet-toggle" disabled type="button" aria-expanded="true" aria-controls="tablet" title="Show or hide the tablet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M10 17.5h4"/></svg><span>Tablet</span></button>
+          <button id="flat-screen-toggle" type="button" aria-expanded="true" aria-controls="stage" title="Show or hide the main screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Screen</span></button>
+          <button id="arrange-choice" type="button" title="How the tablet and the screen stand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="in-side" x="2.5" y="4" width="19" height="16" rx="2"/><path class="in-side" d="M14.5 4v16"/><rect class="in-stack" x="4" y="2.5" width="16" height="19" rx="2"/><path class="in-stack" d="M4 14.5h16"/></svg><span id="arrange-name">Auto</span></button>
           <button id="enter" type="button" disabled aria-describedby="xr-status">Enter VR</button>
+          <button id="fill" type="button" aria-label="Full screen, without this bar" title="Full screen, without this bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
         </nav>
       </header>
-      <section id="connection" class="connection" aria-label="Sign in and join a room" inert>
+      <div class="work">
+      <button id="fill-end" class="fill-end" type="button" hidden aria-label="Leave full screen" title="Leave full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+      <section id="stage" class="stage" aria-label="Local prototype room">
+        <div id="room-opening" class="room-opening">
+          <div class="room-opening__card">
+            <p class="eyebrow">KIND ROBOTS HOLODECK</p>
+            <p id="room-opening-status" role="status">Opening the 3D room…</p>
+            <span class="room-opening__progress" aria-hidden="true"></span>
+            <button id="room-opening-retry" type="button" hidden>Reload room</button>
+            <noscript>Enable JavaScript to enter Holodeck.</noscript>
+          </div>
+        </div>
+        <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
+        <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
+        <button id="wiz-invite" class="wiz-invite" type="button" hidden></button>
+      </section>
+      <aside id="side" class="side drawers" aria-label="Tablet" inert>
+        <section id="tablet" class="tablet" aria-label="Holodeck tablet">
+          <canvas id="tablet-face" width="768" height="512" tabindex="0" role="application" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Settings. Arrow keys move the highlight, Enter presses, T goes back to the picture"></canvas>
+          <div id="tablet-mark" class="tablet-mark" aria-hidden="true" hidden></div>
+          <!-- Pages of the tablet that need the page: typing, lists and players. One at a time, under the tabs (sidePanels.ts). -->
+          <div id="sheets" class="sheets">
+        <details id="account-panel" class="account"><summary>Kind Robots</summary>
+          <section id="connection" class="connection" aria-label="Sign in and join a room">
         <form id="kr-login">
           <input id="kr-username" aria-label="Kind Robots username" placeholder="Username" autocomplete="username" autocapitalize="off" spellcheck="false" />
           <input id="kr-password" aria-label="Password" placeholder="Password" type="password" autocomplete="current-password" />
@@ -57,28 +63,49 @@
             </div>
           </details>
         </form>
+          <button id="look-round" class="quiet" type="button">Not now, just look round</button>
+          </section>
         <p id="kr-sign-in-status" class="hint" role="status">Stays signed in on this device. Your password is never saved.</p>
-      </section>
-      <div class="work">
-      <section class="stage" aria-label="Local prototype room">
-        <div id="room-opening" class="room-opening">
-          <div class="room-opening__card">
-            <p class="eyebrow">KIND ROBOTS HOLODECK</p>
-            <p id="room-opening-status" role="status">Opening the 3D room…</p>
-            <span class="room-opening__progress" aria-hidden="true"></span>
-            <button id="room-opening-retry" type="button" hidden>Reload room</button>
-            <noscript>Enable JavaScript to enter Holodeck.</noscript>
+          <div class="account__in">
+            <button id="leave-room" type="button" disabled>Leave room</button>
+            <button id="kr-sign-out" type="button" hidden>Sign out on this device</button>
           </div>
-        </div>
-        <canvas id="world" tabindex="0" aria-label="Three-dimensional threshold room"></canvas>
-        <div id="aim-ring" class="aim-ring" aria-hidden="true" hidden></div>
-        <button id="wiz-invite" class="wiz-invite" type="button" hidden></button>
-      </section>
-      <aside id="side" class="side drawers" aria-label="Tablet and open panels" inert>
-        <section id="tablet" class="tablet" aria-label="Holodeck tablet">
-          <canvas id="tablet-face" width="768" height="512" tabindex="0" role="application" aria-label="The same tablet as in the headset: Powers, Places, Menu, Library, Gallery, Looks and Settings. Arrow keys move the highlight, Enter presses, T goes back to the picture"></canvas>
-          <div id="tablet-mark" class="tablet-mark" aria-hidden="true" hidden></div>
-        </section>
+          <p class="facts"><span id="hub-status" role="status"></span> <span id="status" role="status">Starting local renderer</span> <span id="xr-status" role="status">Checking immersive VR availability</span> <span id="room-mode">LOCAL DEMO</span> <span id="fps">— fps</span> <span id="build-stamp" title="Holodeck commit this page is running">build …</span></p>
+        </details>
+        <details id="more-panel" class="more"><summary>More</summary>
+          <div class="more__list">
+            <button id="guest-media-open" class="media-launch" type="button" disabled aria-controls="guest-media">Browse Media</button>
+            <button id="media-browser-open" class="media-launch" hidden type="button" aria-controls="media-browser" aria-expanded="false" disabled>Holodeck Media</button>
+            <button type="button" data-panel="flat-music">Music</button>
+            <button type="button" data-panel="flat-chat">Chat &amp; voice</button>
+            <button type="button" data-panel="flat-shared-media">Watch together</button>
+            <button id="wardrobe-open" disabled type="button" aria-haspopup="dialog">My avatar</button>
+            <button type="button" data-panel="move-panel">Moving about</button>
+            <button type="button" data-controls>Controls</button>
+            <button type="button" data-panel="places-panel">Find a place</button>
+            <button type="button" data-panel="gallery-panel">Gallery fine tuning</button>
+            <button id="cube-practice" type="button">Cube World practice</button>
+            <button type="button" data-panel="desktop-panel">PC desktop</button>
+            <button type="button" data-panel="manifestation-panel">Saved layouts</button>
+            <button type="button" data-panel="flat-settings">All settings</button>
+            <button id="art-sorter" type="button" hidden disabled>Open private Art Sorter (leaves room)</button>
+          </div>
+        </details>
+        <details id="move-panel"><summary>Moving about</summary>
+          <p class="hint">In the picture, drag to look round and tap the ground to go there. Two fingers up or down walk.</p>
+          <div class="movement" aria-label="Desktop and touch controls">
+            <button data-turn="-1" type="button" aria-label="Turn left 30 degrees">↶</button>
+            <button data-move="forward" type="button" aria-label="Walk forward">↑</button>
+            <button data-move="backward" type="button" aria-label="Walk backward">↓</button>
+            <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
+          </div>
+          <div class="movement">
+            <button id="tap-to-go" type="button" aria-pressed="true" title="On: a tap on the ground in the picture takes you there. Off: every tap is for doors, buttons and powers.">Tap to go: on</button>
+          <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
+            <button id="reset" type="button" disabled>Start again</button>
+          <button type="button" data-controls>All the controls ▸</button>
+          </div>
+        </details>
         <details id="places-panel" class="places"><summary>Places</summary>
           <p class="hint">Pick a place to go there. In the picture, drag to look round and tap the ground to go to that spot. W A S D walk, the arrow keys look, and a gamepad does both. Settings, Controls has a map of it all.</p>
           <input id="places-find" type="search" maxlength="40" placeholder="Find a place" aria-label="Find a place" />
@@ -248,7 +275,6 @@
         <div class="movement" aria-label="Creator tablet settings">
           <button type="button" data-controls>Controls ▸</button>
           <details id="tool-art-collections" hidden><summary>Artwork collections</summary><button id="tool-art-refresh" type="button" disabled>Find collections</button><label for="tool-art-choice">Collection</label><select id="tool-art-choice" disabled><option value="">Choose a collection</option></select><p id="tool-art-status" role="status">Join a room to browse.</p></details>
-          <label>Page walking speed <select id="comfort"><option value="gentle">Gentle</option><option value="standard" selected>Standard</option></select></label>
           <label>Tablet hand <select id="tool-hand"><option value="left">Left</option><option value="right">Right</option></select></label>
           <button id="tool-snap" type="button">Snap turn: 30°</button>
           <button id="tool-size" type="button">Tablet: regular</button>
@@ -275,6 +301,7 @@
         </div>
         </details>
         <section id="cube-panel" class="cube-panel" hidden aria-label="Cube World practice">
+          <button id="cube-enter" type="button">Cube World</button>
           <div><strong>CUBIC BROADCASTING NETWORK</strong><p class="hint">UNRANKED · Desktop / touch / VR</p></div>
           <label class="cube-mode">Game mode <select id="cube-mode"><option value="practice">Studio target practice</option><option value="carnage">Cube Carnage · unranked</option><option value="sprint">Splatter Sprint · unranked</option><option disabled>Beat Breaker · in development</option></select></label>
           <p id="cube-announcer" role="status">Clear your space.</p>
@@ -300,8 +327,10 @@
           </div>
           <p class="hint">Clear space first; remain seated or standing in place. VR: trigger shoots, A or X starts or pauses; system menu exits. Keyboard: focus the arena, arrow keys aim, Space shoots, Enter starts/pauses, Escape pauses.</p>
         </section>
-      </aside>
-      </div>
+          </div>
+        </section>
+        <!-- Only what there is a use for just now: what is playing, a power to hold, a way out. -->
+        <div id="strip" class="strip">
       <section id="media-browser-now" class="media-now" hidden aria-label="Now showing">
         <div class="media-now__text"><strong id="media-browser-now-title"></strong><span id="media-browser-now-detail"></span></div>
         <input id="media-browser-scrub" class="media-now__scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position" hidden />
@@ -315,21 +344,13 @@
         <button id="media-browser-captions" type="button" hidden aria-pressed="false">CC: Off</button>
         <button id="media-browser-stop" type="button">Stop</button>
       </section>
-      <footer id="dock" class="dock" tabindex="0" aria-label="Room controls">
-        <div class="movement" aria-label="Desktop and touch controls">
-          <button data-turn="-1" type="button" aria-label="Turn left 30 degrees">↶</button>
-          <button data-move="forward" type="button" aria-label="Walk forward">↑</button>
-          <button data-move="backward" type="button" aria-label="Walk backward">↓</button>
-          <button data-turn="1" type="button" aria-label="Turn right 30 degrees">↷</button>
-        </div>
         <button id="power-move" type="button" title="Hold it to use the power you move with" hidden></button>
         <button id="power-big" type="button" aria-pressed="false" title="Your big power, on or off" hidden></button>
-        <button id="tap-to-go" type="button" aria-pressed="true" title="On: a tap on the ground in the picture takes you there. Off: every tap is for doors, buttons and powers.">Tap to go: on</button>
+        <button id="holodeck-return" type="button" hidden>← Back to Holodeck</button>
         <button id="go-back" type="button" hidden>← Leave</button>
-        <button id="reset" type="button" disabled>Start again</button>
-        <button id="cube-enter" type="button">Cube World</button>
-        <p class="facts"><span id="hub-status" role="status"></span> <span id="status" role="status">Starting local renderer</span> <span id="xr-status" role="status">Checking immersive VR availability</span> <span id="room-mode">LOCAL DEMO</span> <span id="fps">— fps</span> <span id="build-stamp" title="Holodeck commit this page is running">build …</span></p>
-      </footer>
+        </div>
+      </aside>
+      </div>
       <dialog id="guest-media" aria-labelledby="guest-media-title">
         <header class="guest-media__head">
           <div><h2 id="guest-media-title">Media Room</h2><p>Browse the shelves. Public art and Classic Shuffle are free to play.</p></div>

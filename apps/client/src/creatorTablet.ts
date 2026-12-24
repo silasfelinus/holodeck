@@ -9,6 +9,9 @@ import { drawAvatarGeometry } from './avatarGeometryPreview.ts'
 import { HEAD_LABELS, isAvatarAction, type AvatarWardrobe } from './avatarWardrobe'
 import { drawAvatarWardrobe } from './avatarWardrobeView'
 import { scrubFraction, TABLET_TIMELINE, timeLabel } from './mediaTransport'
+import { accountAt, cornerAt, cornerSpots, drawAccount, drawCorner } from './tabletCorner'
+import type { AccountControls } from './tabletCorner'
+import type { TabletPage } from './toolkitState'
 import { DESKTOP_TABLET_BUTTONS, DESKTOP_TABLET_ENTRY, desktopKeyAt, desktopKeyboard, isDesktopTabletAction, monitorLabel, softKeyCommands } from './desktopLayout'
 import type { DesktopTabletAction, SoftLayer, SoftModifier } from './desktopLayout'
 import { STEAM_TABLET_BUTTONS, STEAM_TABLET_ENTRY, GAME_KEY_HELP, isSteamTabletAction, steamSlotRect } from './steamLayout'
@@ -59,6 +62,9 @@ import type { Point, Rect, Side, Spot, Tip, Way } from './tabletInput'
 
 // The same state and comfort control are available in desktop and XR.
 // Private tool visuals are never serialized into the room snapshot.
+/** Pages with the whole face to themselves, corner and all. */
+const COVERED: ReadonlySet<TabletPage> = new Set<TabletPage>(['guestbook', 'library', 'gallery-tablet', 'desktop-keys'])
+
 export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: string) => void,
     applyLook: (id: LookId) => void) {
   const state = new Toolkit()
@@ -159,6 +165,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
   // Controls: what every button does, a picture for each way to play (Conductor holodeck/t-159).
   const controlsPages = new ControlsPages()
   let playing: (() => Omit<ControlsNow, 'walk' | 'tablet'>) | undefined, drawnControls = '', controlsCheck = 0
+  let account: AccountControls | undefined, drawnAccount = '', accountCheck = 0
+  /** Who is signed in, as far as the face shows it: the corner always, the rest on its own page. */
+  const accountNow = () => { const view = account?.view(); return !view ? '' : immersed() + (state.page === 'account' ? JSON.stringify(view) : view.state) }
+  /** The page that a sheet of the page's lies on, for when it goes. */
+  let underneath: TabletPage | undefined, sheet: 'account' | 'more' = 'more'
   const controlsNow = (): ControlsNow => ({ ...(playing?.() ?? { place: 'walk', used: 'mouse', pad: null, stranger: false, bare: false }), walk: fit.walk, tablet: state.hand })
   let sorter: { available(): boolean; launch(): void } | undefined
   // The Infinite Gallery (t-032): there and back, and its own pages of controls.
@@ -450,6 +461,11 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     if (lastReturn) button('← Back to Holodeck', ...TABLET_RETURN, true)
     button('Desktop', DESKTOP_TABLET_ENTRY.x, DESKTOP_TABLET_ENTRY.y, DESKTOP_TABLET_ENTRY.width, DESKTOP_TABLET_ENTRY.height, state.page === 'desktop' || state.page === 'steam' || state.page === 'steam-search')
     drawMic(79)
+    drawnAccount = accountNow()
+    if (account && !lastReturn) {
+      drawCorner(context as unknown as CanvasRenderingContext2D, !immersed(), account.view().state, state.page === 'account' ? 'account' : state.page === 'sheet' ? sheet : null)
+      for (const { action, rect } of cornerSpots(!immersed())) spot(rect.x, rect.y, rect.width, rect.height, 'corner-' + action)
+    }
     const tabButton = (label: string, x: number, active: boolean) => {
       context.fillStyle = active ? '#23796f' : '#28566a'
       context.fillRect(x, 85, TAB_WIDTH, 64)
@@ -476,6 +492,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       drawPlaces(context as unknown as CanvasRenderingContext2D, page, placesOpen, placesPage.length, places.here(), placePictures.get)
       spots.push(...placesSpots(page))
     }
+    if (state.page === 'account' && account) drawAccount(context as unknown as CanvasRenderingContext2D, account.view(), button)
     if (state.page === 'controls') {
       const now = controlsNow(), view = controlsPages.view(now)
       drawnControls = controlsPages.signature(now)
@@ -785,6 +802,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       placesCheck = performance.now()
       if (drawnPlaces !== placesNow()) draw()
     }
+    if (account && performance.now() - accountCheck > 250) {
+      accountCheck = performance.now()
+      if (drawnAccount !== accountNow() && !COVERED.has(state.page)) draw()
+    }
     if (state.page === 'controls' && performance.now() - controlsCheck > 250) {
       controlsCheck = performance.now()
       if (drawnControls !== controlsPages.signature(controlsNow())) draw()
@@ -931,6 +952,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
         return
       }
     }
+    if (account && !canReturn() && !COVERED.has(state.page)) {
+      const corner = cornerAt(!immersed(), x, y), out = state.page === 'account' ? accountAt(account.view(), x, y) : null
+      if (corner && !immersed()) { account.sheet(corner); felt(); return }
+      if (corner) state.page = 'account'
+      else if (out === 'leave') account.leave()
+      else if (out) account.signOut()
+      if (corner || out) { sync(); felt(); return }
+    }
     if (state.page === 'controls') {
       const pressed = controlsPages.press(controlsNow(), x, y)
       if (pressed) {
@@ -996,7 +1025,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       }
     } else if (isLibraryTabletAction(action)) {
       library?.tabletActivate(action)
-    } else if (action === 'powers' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
+    } else if (action === 'powers' || action === 'account' || action === 'sheet' || action === 'places' || action === 'guestbook' || action === 'desktop' || action === 'desktop-keys' || action === 'comfort' || action === 'library' || action === 'library-player' || action === 'looks' || action === 'fit' || action === 'sky' || action === 'sky-pulse' || action === 'media-3d') state.page = action
     else if (action === 'controls') { controlsPages.open(); state.page = action }
     else if (isLookId(action)) look = action
     else if (action === 'equipment-style') equipment.cycle()
@@ -1645,6 +1674,14 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
     byKeys: { face, page: () => state.page, spots: () => state.page === 'library' ? shelf.spots(canReturn(), wall?.state() ?? 'none') : spots, press: (x: number, y: number) => pressAt(x, y, () => {}), tab: flipTab, list: turnList,
       reveal: (at: Spot) => shelf.reveal(at), scroll: (tilt: number, seconds: number) => { if (state.page === 'library') shelf.stick(tilt, seconds) } },
     connectPowers(controls: PowersControls) { powers = controls; sync() },
+    connectAccount(controls: AccountControls) { account = controls; sync() },
+    /** A sheet of the page's lies on the face, under the tabs, or none does any more. A tab pressed meanwhile stays. */
+    cover(which: 'account' | 'more' | null) {
+      if (which) { sheet = which; if (state.page !== 'sheet') { underneath = state.page; state.page = 'sheet' } }
+      else if (state.page === 'sheet') state.page = underneath ?? 'powers'
+      else return
+      sync()
+    },
     connectSorter(controls: { available(): boolean; launch(): void }) { sorter = controls; sync() },
     connectGallery(controls: { inside(): boolean; go(): void; controls: GalleryTablet }) {
       gallery = controls

@@ -3,79 +3,87 @@
 body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, #1d2350 0%, #0f1226 60%); }
 h1, p { margin: 0; }
 
-/* One screen that never scrolls: a slim bar on top, the picture with nothing on it,
-   whatever panel is open beside it, and a slim dock below. */
-.console { height: 100dvh; display: flex; flex-direction: column; gap: .4rem; padding: .4rem max(.5rem, env(safe-area-inset-right)) max(.4rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left)); }
+/* One screen that never scrolls: a slim bar, and under it the picture and the tablet.
+   pageLayout.ts says which of the two is out and how they stand (data-shape, --tablet). */
+.console { height: 100dvh; display: flex; flex-direction: column; gap: .35rem; padding: .35rem max(.4rem, env(safe-area-inset-right)) max(.35rem, env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left)); }
 .console [hidden] { display: none; }
-h1 { font-size: 1.15rem; font-weight: 800; }
+h1 { font-size: 1rem; font-weight: 800; }
 .eyebrow { letter-spacing: .2em; font-size: .7rem; color: var(--accent); }
 .hint { color: var(--soft); font-size: .8rem; margin-top: .25rem; }
 
-.topbar, .tools, .connection, .connection form, .dock, .dock .movement { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-.topbar h1 { margin-right: .4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }
-.tools { flex: 1 1 auto; }
-:is(.topbar, .connection, .dock) :is(button, input, select, summary) { min-height: 2.35rem; padding: .25rem .75rem; border-radius: .7rem; font-size: .88rem; }
-.topbar button[aria-expanded='true'][data-panel], .dock button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
-.topbar .quiet { background: none; border-color: var(--card-edge); }
-#enter { white-space: nowrap; }
+.topbar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.topbar h1 { min-width: 0; padding-left: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { flex: 0 0 auto; display: flex; gap: .3rem; }
+.bar button, .fill-end { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-width: 2.6rem; min-height: 2.2rem; padding: .2rem .6rem; border-radius: .65rem; font-size: .85rem; white-space: nowrap; }
+.bar svg, .fill-end svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bar button[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
+#arrange-choice[data-shape='stack'] .in-side, #arrange-choice:not([data-shape='stack']) .in-stack { display: none; }
 #enter:not(:disabled) { background: linear-gradient(180deg, #2fb8a9, #1f8f84); border-color: var(--accent); color: #04211e; }
+@media (max-width: 760px) { .bar button > span { display: none; } }
+@media (max-width: 420px) { .bar { gap: .2rem; } .bar button { min-width: 2.4rem; padding-inline: .45rem; } .topbar h1 { font-size: .9rem; } }
 
-/* The lesser panels share one menu. */
-.more { position: relative; }
-.more > summary { display: flex; align-items: center; background: #2a3463; border: 1px solid #5d70b3; font-weight: 600; }
-.more > summary::after { content: '▾'; margin-left: .4rem; color: var(--accent); }
-.more__list { position: absolute; z-index: 40; top: calc(100% + .3rem); left: 0; width: max-content; min-width: 100%; max-width: min(20rem, 92vw); max-height: 70dvh; overflow: auto; display: grid; padding: .3rem; border: 1px solid var(--card-edge); border-radius: .9rem; background: var(--card); box-shadow: 0 12px 30px #000a; }
-.more__list button { border: 0; background: none; text-align: left; }
-.more__list button:hover:not(:disabled) { background: #36427c; transform: none; }
-#leave-room:disabled { display: none; }
-
-/* Signing in stands open, on one line, until somebody is in. */
-.connection { gap: .35rem .8rem; }
-.connection input { flex: 1 1 9rem; width: 11rem; }
-.connection form { flex: 0 1 auto; }
-.connection .hint { flex: 1 1 12rem; margin: 0; }
-#join-other > summary { display: flex; align-items: center; padding-inline: .3rem; color: var(--accent); font-weight: 600; }
-#join-other[open] { flex-basis: 100%; }
-.join-other__form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-
-.work { flex: 1 1 0; min-height: 0; display: flex; gap: .4rem; }
+.work { position: relative; flex: 1 1 0; min-height: 0; display: flex; gap: .35rem; }
 .stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid #4a5fa8; border-radius: .9rem; background: #18203f; }
-.side { flex: 0 0 clamp(20rem, 36%, 42rem); display: flex; flex-direction: column; gap: .4rem; min-height: 0; overflow: auto; }
-.side:not(:has(> details[open], > .cube-panel:not([hidden]))):is(.flat-tablet-hidden *) { display: none; }
-.side > * { flex: 0 0 auto; position: relative; padding: 0 .8rem .8rem; border: 1px solid var(--card-edge); border-radius: .9rem; background: var(--card); }
-.side > details:not([open]), .side:has(> .cube-panel:not([hidden])) > :is(details, .tablet), .flat-tablet-hidden .tablet { display: none; }
-/* The tablet itself: the canvas that the headset shows in your hand. */
-.side > .tablet { order: -100000; padding: .45rem; border-color: #4b6a94; background: #263c58; }
-.tablet-mark { position: absolute; z-index: 1; border: 4px solid #ffd98a; border-radius: .35rem; box-shadow: 0 0 0 2px #102438; pointer-events: none; }
-#tablet-face:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
-#tablet-face { width: 100%; height: auto; border-radius: .5rem; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.side > details > summary { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; min-height: 2.35rem; margin: 0 -.8rem .3rem; padding: 0 .8rem; border-radius: .9rem; background: var(--card); }
-.side > details > summary::after { content: '✕'; color: var(--soft); font-size: .85rem; }
-.side :is(button, input:not([type=checkbox]):not([type=range]), select) { min-height: 2.35rem; padding: .25rem .7rem; font-size: .88rem; }
-@media (max-width: 760px), (orientation: portrait) and (max-width: 900px) {
-  .work { flex-direction: column; }
-  .side { flex: 0 1 auto; max-height: 55%; }
-  /* What was asked for last comes first here: there is no room for it under the tablet. */
-  .side > .tablet { order: 1; }
-  .tools { order: 3; flex-basis: 100%; }
-  .topbar { position: relative; }
-  .topbar h1 { flex: 1 1 0; }
-  .more { position: static; }
-  .more__list { right: 0; min-width: 0; width: auto; max-width: none; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
-}
+.side { flex: 0 0 var(--tablet, 24rem); display: flex; flex-direction: column; gap: .35rem; min-width: 0; min-height: 0; overflow: auto; }
+.work[data-shape='stack'] { flex-direction: column; }
+.work[data-shape='stack'] .side { flex: 0 0 auto; align-self: center; width: var(--tablet, 24rem); max-width: 100%; }
+/* A page with boxes to type in, or a list, needs more height than the tablet has under the picture. */
+.work[data-shape='stack'] .side:has(> .tablet > .sheets > :is(details[open], .cube-panel:not([hidden]))) { flex: 0 1 60%; width: min(100%, max(var(--tablet, 24rem), 34rem)); }
 
-.dock .movement { flex-wrap: nowrap; }
+/* The tablet itself: the canvas that the headset shows in your hand. */
+.tablet { position: relative; flex: 0 0 auto; padding: .4rem; border: 1px solid #4b6a94; border-radius: .9rem; background: #263c58; }
+#tablet-face { width: 100%; height: auto; border-radius: .5rem; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#tablet-face:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
+.tablet-mark { position: absolute; z-index: 1; border: 4px solid #ffd98a; border-radius: .35rem; box-shadow: 0 0 0 2px #102438; pointer-events: none; }
+/* Its pages that are made of page lie under its tabs, and use the height there is. */
+.side:has(> .tablet > .sheets > :is(details[open], .cube-panel:not([hidden]))) > .tablet { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.sheets { display: contents; }
+.sheets > details:not([open]), .sheets:has(> .cube-panel:not([hidden])) > details { display: none; }
+.sheets > :is(details[open], .cube-panel) { position: absolute; z-index: 2; inset: .4rem; overflow: auto; overscroll-behavior: contain; padding: 0 .8rem .8rem; border-radius: .5rem; background: #17283c; }
+.sheets > details[open] { top: calc(.4rem + 19.6cqw); }
+.sheets > details > summary { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; min-height: 2.3rem; margin: 0 -.8rem .3rem; padding: 0 .8rem; background: #17283c; }
+.sheets > details > summary::after { content: '✕'; color: var(--soft); font-size: .85rem; }
+.side :is(button, input:not([type=checkbox]):not([type=range]), select) { min-height: 2.35rem; padding: .25rem .7rem; font-size: .88rem; }
+
+/* Put away: the tablet leaves the page, and what it has open just now stays. The practice game has the place to itself. */
+.flat-tablet-hidden #tablet-face, .flat-tablet-hidden .tablet-mark, .tablet:has(.cube-panel:not([hidden])) :is(#tablet-face, .tablet-mark) { display: none; }
+.flat-tablet-hidden .sheets > details[open] { top: .4rem; }
+.flat-tablet-hidden .tablet:not(:has(> .sheets > :is(details[open], .cube-panel:not([hidden])))) { display: none; }
+.flat-tablet-hidden .work:not(:has(.sheets > :is(details[open], .cube-panel:not([hidden])))) { flex-direction: column; }
+.flat-tablet-hidden .work:not(:has(.sheets > :is(details[open], .cube-panel:not([hidden])))) .side { flex: 0 0 auto; width: auto; }
+.flat-tablet-hidden .work .side:not(:has(> .strip > :not([hidden]))):not(:has(.sheets > :is(details[open], .cube-panel:not([hidden])))) { display: none; }
+.flat-screen-hidden .stage { display: none; }
+.flat-screen-hidden .work { justify-content: center; }
+
+/* Nothing but the two. */
+.is-filled .topbar { display: none; }
+.is-filled { gap: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.is-filled .stage { border: 0; border-radius: 0; }
+.fill-end { position: absolute; z-index: 6; top: .5rem; left: .5rem; background: #0f1226a6; border-color: #ffffff40; opacity: .75; }
+.fill-end:is(:hover, :focus-visible) { opacity: 1; }
+
+/* Under the tablet: only what there is a use for just now. */
+.strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; }
+.strip:not(:has(> :not([hidden]))) { display: none; }
+.strip button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 #power-move { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.dock .movement button { min-width: 2.6rem; font-size: 1.1rem; }
-.facts { flex: 1 1 14rem; min-width: 0; margin: 0; color: var(--soft); font-size: .72rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* The first screen for somebody who is not signed in. */
+.connection { display: grid; gap: .5rem; }
+.connection form { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.connection form > :is(details, #room-choice) { grid-column: 1 / -1; }
+#kr-login-submit { background: linear-gradient(180deg, #2fb8a9, #1f8f84); border-color: var(--accent); color: #04211e; }
+.quiet { background: none; border-color: var(--card-edge); }
+#join-other > summary { color: var(--accent); font-size: .85rem; font-weight: 600; }
+.join-other__form { display: grid; gap: .4rem; margin-top: .4rem; }
+.account__in { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+#leave-room:disabled { display: none; }
+.facts { margin-top: .6rem; color: var(--soft); font-size: .72rem; line-height: 1.35; }
 .facts > span:not(:empty):not(:last-child)::after { content: ' ·'; opacity: .6; }
 #status { color: #f1f5ff; }
-/* The practice game's way out, while it is on. */
-.console:not(:has(.cube-panel:not([hidden]))) #cube-enter { display: none; }
-
-
-@media (max-width: 600px) { .topbar h1 { display: none; } :is(.topbar, .tools, .connection, .dock) { gap: .25rem; } :is(.topbar, .connection, .dock) :is(button, input, select, summary) { min-height: 2.2rem; padding: .2rem .55rem; font-size: .8rem; } .connection input { flex-basis: 6rem; } }
-@media (max-height: 30rem) { .topbar h1 { display: none; } .facts { -webkit-line-clamp: 1; } }
+.more__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .4rem; }
+#move-panel .movement { margin-top: .5rem; }
+#move-panel :is([data-move], [data-turn]) { min-width: 3rem; font-size: 1.1rem; }
 
 /* A picture for every place. */
 .places h3 { margin: .8rem 0 .35rem; font-size: .85rem; color: var(--soft); }
@@ -147,7 +155,7 @@ canvas { display: block; touch-action: none; outline-offset: -3px; }
 .media-picker select, .media-picker input:not([type=checkbox]):not([type=range]) { flex: 1 1 8rem; max-width: 100%; }
 .shared-media-panel video, .shared-media-panel img { width: 100%; max-height: 14rem; object-fit: contain; border-radius: .7rem; }
 
-.side > .cube-panel { padding: .8rem; border-color: #ffc357; background: #211744; text-align: center; }
+.tablet .sheets > .cube-panel { padding: .8rem; border-color: #ffc357; background: #211744; text-align: center; }
 .cube-panel strong { font-size: .85rem; letter-spacing: .12em; color: #ffc357; }
 .cube-panel p { margin-top: .3rem; }
 .cube-controls { justify-content: center; margin-top: .5rem; }
