@@ -90,6 +90,11 @@ const LOD = /[-_. ]lod[-_ ]?\d+$/i
 const texture = /(?:^|[-_. ])(?:diff(?:use)?|albedo|base[-_ ]?colou?r|colou?r|nor(?:mal)?|nrm|rough(?:ness)?|metal(?:lic|ness)?|ao|arm|orm|disp(?:lacement)?|height|spec(?:ular)?|gloss(?:iness)?|mask|opacity|alpha|emi(?:t|ssive|ssion)|bump|uvs?|tex(?:ture)?s?)(?:[-_. ]?(?:gl|dx|\d+k?))*$/i
 const preview = /(?:^|[-_. ])(?:preview|render|thumb(?:nail)?|front|hero|beauty|cover|icon|screenshot|turntable)(?:[-_. ]|\d|$)/i
 
+/** The letter a name is found under. */
+export function letterOf(name: string) {
+  const head = name.normalize('NFKD').charAt(0).toUpperCase()
+  return /[A-Z]/.test(head) ? head : '#'
+}
 /** One entry per asset: `chair.glb`, `chair.fbx` and `chair_LOD1.glb` are the same chair. */
 export function assetKey(name: string) { return stemOf(name).replace(LOD, '').toLowerCase() }
 
@@ -259,8 +264,7 @@ export class Gallery<I extends GalleryItem> {
     keyed.forEach((row, at) => {
       // The jump strip follows whichever run is long enough to need one.
       if (first >= LONG_LIST ? row.folder !== 0 : row.folder === 0 && first >= 0) return
-      const head = row.name.normalize('NFKD').charAt(0).toUpperCase()
-      const label = /[A-Z]/.test(head) ? head : '#'
+      const label = letterOf(row.name)
       if (!letters.some(known => known.label === label)) letters.push({ label, at })
     })
     return { tiles: keyed.map(row => row.tile), letters: keyed.length >= LONG_LIST && letters.length > 3 ? letters : [] }

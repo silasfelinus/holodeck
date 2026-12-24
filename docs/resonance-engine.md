@@ -114,7 +114,7 @@ the function that takes the effect away.
 
 ## What it listens to, and what it never does
 
-The music player, the jukebox, film and shared video sound, and the Band Stage. Each keeps its
+The [music player](music-player.md), film and shared video sound, and the Band Stage. Each keeps its
 one route to the speakers. A browser without `captureStream()` shows the calm world, and the Sky
 and music page says why. Nothing heard is sent or kept.
 

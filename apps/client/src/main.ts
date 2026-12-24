@@ -50,6 +50,9 @@ import type { RoomChoice } from './krSignIn'
 import { ManifestationPanel } from './manifestationPanel'
 import { ArtCollectionPanel } from './artCollectionPanel'
 import { MusicPanel } from './musicPanel'
+import { MusicPlayer } from './musicPlayer'
+import { MediaPlayback } from './mediaPlayback'
+import { ownMusic } from './ownMusic'
 import { ART_SORTER_DESTINATION, authorizeSorterLaunch } from './artSorterLaunch'
 import { SharedMediaPanel } from './sharedMediaPanel'
 import { TheatrePictures } from './theatrePictures.ts'
@@ -58,7 +61,6 @@ import { MatureMedia } from './matureMedia'
 import { MediaBrowser } from './mediaBrowser'
 import { PosterWall } from './posterWall'
 import { Jukebox } from './jukebox'
-import { jukeboxSpeaker } from './jukeboxLayout'
 import { CinemaScreen } from './cinemaScreen'
 import { ComicStand } from './comicStand'
 import { DesktopClient } from './desktopClient'
@@ -769,10 +771,17 @@ export async function start(onFirstFrame: () => void) {
   }
   const maturity = new MatureMedia()
   window.addEventListener('storage', event => { if (!event.key || event.key.startsWith('holodeck:mature-pin:')) maturity.refresh() })
-  const music = new MusicPanel(maturity)
-  bandRoom.ownTrack = { current: () => music.openTrack, pause: () => music.pausePlayback() }
+  // The one music player (resonance-worlds t-003): the page, the tablet, the wall and the jukebox all work this one, and it goes along from room to room.
+  const player = new MusicPlayer({ elements: [element<HTMLAudioElement>('music-audio'), element<HTMLAudioElement>('music-audio-2')], gate: maturity, store: storage(), grant: (origin, bearer) => new MediaPlayback(origin, () => bearer) })
+  maturity.subscribe(() => player.gateChanged())
+  window.addEventListener('pointerdown', () => player.wake(), { capture: true, passive: true })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') player.wake() })
+  window.addEventListener('pagehide', () => player.close())
+  const music = new MusicPanel(maturity, player)
+  bandRoom.ownTrack = { current: () => player.open, pause: () => player.pause() }
   const sharedMedia = new SharedMediaPanel(command => connection.sendMedia(command), maturity)
-  const mediaBrowser = new MediaBrowser(sharedMedia, maturity)
+  const mediaBrowser = new MediaBrowser(sharedMedia, maturity, player)
+  music.extras = { cover: track => mediaBrowser.trackCover(track), heart: track => mediaBrowser.heart(track) }
   const theatrePictures = new TheatrePictures(() => sharedMedia.catalogAccess())
   bandRoom.picture = name => theatrePictures.get(name)
   const guestMedia = new GuestMedia(() => {
@@ -795,7 +804,7 @@ export async function start(onFirstFrame: () => void) {
     spot.y = below?.hit && below.pickedPoint ? below.pickedPoint.y : Math.max(0, eye.y - 1.6)
     return spot
   })
-  let mediaBrowserAvailable = false
+  let mediaBrowserAvailable = false, joining = false
   window.setInterval(() => {
     const available = !!sharedMedia.catalogAccess()
     element<HTMLButtonElement>('media-browser-open').hidden = !available
@@ -1154,7 +1163,7 @@ export async function start(onFirstFrame: () => void) {
     } })
   // The Resonance Engine (t-105, resonance-worlds t-002): hears the music player, the shared media element and the band, on this client only.
   const resonance = createRoomResonance({ scene, canvas, sky: roomSky, ambient, profiles: effects,
-    music: document.querySelector<HTMLMediaElement>('#music-audio'),
+    music: () => player.heard(),
     video: document.querySelector<HTMLVideoElement>('#shared-media-video'),
     roomAnalyser: () => sharedMedia.roomAnalyser(), trims: [hub, cinema.station],
     band: () => bandRoom.isPlaying ? bandRoom.pulseSource() : null })
@@ -1307,7 +1316,7 @@ export async function start(onFirstFrame: () => void) {
     if (state === 'connected') { void refreshSorter(); connection.watchDesktop(); connection.watchGames(); void connection.companions.refresh().catch(() => {}) }
     else { sorterCheck++; sorter.hidden = true; sorter.disabled = true }
     if (state !== 'connected') { wizInvite.heard(null); huntInvite.heard(null) }
-    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); music.disconnect(); sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
+    if (state === 'denied' || state === 'disconnected') { wiz.link.signOut(); hunt.link.signOut(); if (state === 'denied') { music.forget(); player.forget() } else if (joining) music.setAvailable(false); else { music.disconnect(); player.leave() } sharedMedia.disconnect(); desktop.clear(); steam.clear(); vault.clear(); bandRoom.disconnectSongs(); effects.disconnect(); games.client.disconnect() }
     else music.setAvailable(state === 'connected')
     const labels = {
       connecting: 'Connecting to private room',
@@ -1601,8 +1610,11 @@ export async function start(onFirstFrame: () => void) {
     if (cubeArena.active) return
     sharedMode = true
     cubeArena.updateAvailability()
+    // From one room straight into another: the music goes along.
+    joining = true
     try {
       connection.connect(service, roomId, bearer)
+      joining = false
       music.connect(service, bearer)
       bandRoom.connectSongs(serviceOrigin(service), bearer)
       effects.connect(serviceOrigin(service), bearer)
@@ -1615,7 +1627,7 @@ export async function start(onFirstFrame: () => void) {
       vault.configure(serviceOrigin(service), roomId, bearer)
       rememberJoin(storage(), service, roomId)
     } catch {
-      sharedMode = false
+      joining = sharedMode = false
       cubeArena.updateAvailability()
       connection.disconnect()
       status.textContent = 'Check the trusted service origin, room ID and session token'
@@ -1715,6 +1727,7 @@ export async function start(onFirstFrame: () => void) {
     forgetSession(storage())
     showSignedIn(false)
     if (sharedMode) leave.click()
+    music.forget(); player.forget()
     signInStatus.textContent = 'Signed out on this device.'
   })
   signIn.addEventListener('click', async () => {
@@ -1984,6 +1997,11 @@ export async function start(onFirstFrame: () => void) {
     resonance.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
     scene.render()
+    // The listener's music makes way for a film, a book or the band, and lies lower under a voice.
+    player.hold('screen', sharedMedia.sounding)
+    player.hold('band', bandRoom.isPlaying)
+    player.duck(!!current && voice.speechActive(), performance.now())
+    ownMusic.playing = player.playing
     galleryRoom.rendered(frameStarted, immersive ? headset?.currentTimestamp : undefined)
     if (current) {
       const tracked = xrPose?.()
@@ -1993,7 +2011,7 @@ export async function start(onFirstFrame: () => void) {
         left: null, right: null,
       }
       voice.updateListener(pose.head)
-      sharedMedia.updateSpatial(pose.head, current.scene.spawn, jukeboxSpeaker(current.scene.spawn))
+      sharedMedia.updateSpatial(pose.head, current.scene.spawn)
       sharedMedia.updateMix(voice.speechActive())
       // A match keeps its own people where they are: nobody's everyday body stands about in the arena, or runs through somebody else's match.
       if (zone !== 'wizbattle') connection.sendPose(pose)
