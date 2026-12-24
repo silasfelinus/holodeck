@@ -1909,7 +1909,6 @@ export async function start(onFirstFrame: () => void) {
     eyeHeight = () => immersive && tall > 0 ? tall : 1.6
     const gloves = attachControllerHands(scene, xr, canvas)
     const playerHands = new PlayerHands(scene, canvas, gloves)
-    ;(window as unknown as { __look: unknown }).__look = (look: 'mesh') => playerHands.setLook(look)
     xrOverlayRoots = () => [...playerHands.meshes, ...xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))]
     toolkit.connectEquipmentGloves(palette => playerHands.setPalette(palette))
     // Your reflection's arms reach for your own hands.
