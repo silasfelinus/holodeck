@@ -93,7 +93,7 @@ except true flight, and a hero carries one power in each slot:
 | | In the headset | On the page | Its game |
 | --- | --- | --- | --- |
 | Jetpack | Squeeze to fire; the push is away from where the hand points | Hold Space, lean with WASD | **The Runway**: 15 rings against the clock |
-| Swing | Point at a building, squeeze, let go to fly on | F or the right button, let go to fly on | **No Pavement**: metres until you touch the street |
+| Swing | Point at a building, squeeze, let go to fly on | Hold right mouse or F for the web; let go to fly on. Left drag looks without firing the web. | **No Pavement**: metres until you touch the street |
 | Speed | Push the stick; A jumps | W, Space jumps | **Rush Hour**: below |
 | Frog leap | Hold and point where to land, let go; a frog hangs on a wall for a few seconds and can leap on from it | The same with F | **Lily Pads**: from pad to pad before they sink |
 | True flight (hidden) | Reach out a fist and squeeze; two go faster | Look and go, Space up, C down, Shift fast | |
