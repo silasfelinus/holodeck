@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cityPlan } from '../packages/superfamous/plan.ts'
-import type { Panel, Vec3 } from '../packages/superfamous/plan.ts'
+import type { Panel, Part, Vec3 } from '../packages/superfamous/plan.ts'
 import { outskirts } from '../packages/superfamous/outskirts.ts'
 import { placeAt, places } from '../packages/superfamous/places.ts'
 import { castCity } from '../packages/superfamous/shape.ts'
@@ -57,5 +57,30 @@ test('light enough for a Quest 2, the crops only from close by', () => {
     let all = 0
     for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { all += cast.indices.length / 3; for (const list of [cast.positions, cast.lights, cast.faces, cast.rims]) assert.ok(list.every(Number.isFinite), place.id) }
     assert.ok(all < most, `${place.id}: ${all} triangles`)
+  }
+})
+
+
+/** Positive-area overlap of the oriented top faces, not just their bounding boxes. */
+function flatTopsOverlap(a: Part, b: Part) {
+  const axes = (yaw = 0) => [[Math.cos(yaw), -Math.sin(yaw)], [Math.sin(yaw), Math.cos(yaw)]] as const
+  const left = axes(a.yaw), right = axes(b.yaw)
+  const projection = (n: readonly number[], h: Part, basis: ReturnType<typeof axes>) =>
+    (h.size[0] * Math.abs(basis[0][0] * n[0]! + basis[0][1] * n[1]!) +
+     h.size[2] * Math.abs(basis[1][0] * n[0]! + basis[1][1] * n[1]!)) / 2
+  return [...left, ...right].every(n => {
+    const distance = Math.abs((b.at[0] - a.at[0]) * n[0] + (b.at[2] - a.at[2]) * n[1])
+    return distance < projection(n, a, left) + projection(n, b, right) - 1e-5
+  })
+}
+
+test('near-ground flat models across the city never share overlapping top faces', () => {
+  const surfaces = [
+    ...plan.parts, ...places().flatMap(p => p.parts), ...list.flatMap(p => [...p.parts, ...p.small]),
+  ].filter(p => p.shape === 'box' && p.size[1] <= 0.3 && Math.abs(p.at[1]) <= 0.4 && !p.tip && !p.roll)
+  assert.ok(surfaces.length > 90, 'covers the whole city, not just named problem spots')
+  for (const [index, a] of surfaces.entries()) for (const b of surfaces.slice(index + 1)) {
+    if (Math.abs(a.at[1] + a.size[1] - (b.at[1] + b.size[1])) > 1e-5) continue
+    assert.ok(!flatTopsOverlap(a, b), `coplanar surfaces at ${a.at.join(',')} and ${b.at.join(',')}`)
   }
 })
