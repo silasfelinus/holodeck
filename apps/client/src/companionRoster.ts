@@ -20,6 +20,7 @@ export class CompanionRoster {
   constructor(scope: () => AvatarScope | null, request: typeof fetch = (...args) => fetch(...args)) {
     this.scope = scope; this.request = request
   }
+  authorizationRevision() { return this.generation }
   available() { return !!this.scope()?.current() }
   /** Null while signed out or not yet loaded. */
   companions(): readonly CompanionAccount[] | null { return this.list }

@@ -94,7 +94,7 @@ export class AvatarWardrobe {
   previewState() {
     const slug = this.subject
     if (slug === 'me' || !this.subjects().includes(slug) || !this.preview) return null
-    return { slug, available: this.preview.has(slug), active: this.preview.active(slug) }
+    return { slug, revision: this.roster?.authorizationRevision(), available: this.preview.has(slug), active: this.preview.active(slug) }
   }
   async selectPreview(enabled: boolean, data?: ArrayBuffer) {
     const state = this.previewState()

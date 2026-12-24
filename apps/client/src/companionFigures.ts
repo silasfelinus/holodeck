@@ -25,6 +25,7 @@ export class CompanionFigures {
   private readonly scene: Scene
   private readonly figures = new Map<CompanionSlug, Figure>()
   private readonly settled: (slug: CompanionSlug, kind: 'model' | 'procedural') => void
+  private previewGeneration = 0
   private list: readonly CompanionAccount[] | null = null
   /** Looks being tried on in the wardrobe, seen here only. */
   private trying: ReadonlyMap<CompanionSlug, PlayerAppearance> = new Map()
@@ -109,8 +110,9 @@ export class CompanionFigures {
   build(slug: CompanionSlug): { leg: number; size: number } { return this.figures.get(slug)?.model?.build() ?? { leg: 1, size: 1 } }
   present(): CompanionSlug[] { return [...this.figures.keys()] }
   update(list: readonly CompanionAccount[] | null) {
+    this.previewGeneration++
     this.list = list
-    for (const [slug, figure] of this.figures) if (figure.preview && !list?.some(sister => sister.slug === slug)) {
+    for (const [slug, figure] of this.figures) if (figure.preview && !list?.some(sister => sister.slug === slug && sister.editable)) {
       figure.preview.disposePreview(); delete figure.preview; figure.showPreview = false
       figure.model?.root.setEnabled(true)
       this.changed(slug)
@@ -154,11 +156,12 @@ export class CompanionFigures {
   previewing(slug: CompanionSlug) { return this.figures.get(slug)?.showPreview === true }
   async selectPreview(slug: CompanionSlug, enabled: boolean, data?: ArrayBuffer): Promise<boolean> {
     const figure = this.figures.get(slug)
-    if (!figure?.model || !this.list?.some(sister => sister.slug === slug)) return false
+    if (!figure?.model || !this.list?.some(sister => sister.slug === slug && sister.editable)) return false
+    const generation = ++this.previewGeneration
     if (data) {
       const model = await SisterModel.load(this.scene, slug, data)
       if (!model) return false
-      if (!this.list?.some(sister => sister.slug === slug)) { model.disposePreview(); return false }
+      if (generation !== this.previewGeneration || !this.list?.some(sister => sister.slug === slug && sister.editable)) { model.disposePreview(); return false }
       figure.preview?.disposePreview()
       figure.preview = model
       model.root.parent = figure.root

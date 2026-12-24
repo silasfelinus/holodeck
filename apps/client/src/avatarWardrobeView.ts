@@ -63,7 +63,7 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
   picker.setAttribute('aria-label', 'Import private Meshy preview GLB')
   const notice = document.createElement('p')
   notice.setAttribute('role', 'status')
-  const help = 'Local Meshy preview: fixed hair and outfit, no lip-sync.'
+  const help = 'Local Meshy preview: fixed hair and outfit, no lip-sync. Wardrobe edits and saves still apply to the original.'
   notice.textContent = help
   versions.append(picker, switchVersion, notice)
   subjects.after(versions)
@@ -79,7 +79,8 @@ export function wireAvatarWardrobe(wardrobe: AvatarWardrobe, sitters?: Sitters) 
       const bytes = await file.arrayBuffer()
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
         byte => byte.toString(16).padStart(2, '0')).join('')
-      if (wardrobe.previewState()?.slug !== version.slug) return
+      const now = wardrobe.previewState()
+      if (now?.slug !== version.slug || now.revision !== version.revision) return
       if (hash !== asset[1] || !await wardrobe.selectPreview(true, bytes)) throw Error()
       notice.textContent = help
     } catch { notice.textContent = 'Choose the matching GLB from the private sister preview ZIP. The current model is unchanged.' }

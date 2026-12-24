@@ -749,7 +749,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       })
       context.fillStyle = '#a6c5d8'
       context.font = '20px sans-serif'
-      context.fillText(view?.status || '', 322, 333, 410)
+      context.fillText(view?.status || (version?.active ? 'Edits affect the original; preview has no lip-sync.' : ''), 322, 333, 410)
       button('Reload', 322, 348, 196, 48, false, !view || view.busy)
       button('Undo edits', 536, 348, 196, 48, false, !view?.canCancel)
       button(view?.subject && view.subject !== 'me' ? 'Save her look' : view?.mode === 'account' ? 'Save to account' : 'Save in this browser', 322, 409, 410, 48, false, !view?.canSave)
