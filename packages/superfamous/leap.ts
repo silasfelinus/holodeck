@@ -1,13 +1,13 @@
 // Frog leaping (owner direction 2026-12-22): point at where you want to be, and
 // spring there in an arc. Frogs stick to walls. Lily Pads is its game. Pure
 // numbers; units are metres and seconds.
-import { WEIGHT } from './moves.ts'
 import { dice } from './plan.ts'
 import type { Vec3 } from './plan.ts'
 import type { Solids } from './solids.ts'
 import { blinkTo } from './wild.ts'
 
-export const LEAP = { reach: 44, clings: 3.5, near: 0.98 }
+/** `weight` is how hard a frog falls: a leap is quick, or it is a balloon ride. `off`: how far from a wall it hangs, for the sake of its eyes. */
+export const LEAP = { reach: 44, clings: 6, near: 0.98, weight: 22, off: 0.85 }
 export type Perch = { at: Vec3; wall: Vec3 | null }
 /** Where a leap this way ends, eyes: on what is pointed at, on a wall, or on one of the `pads` it nearly points at. */
 export function perch(solids: Solids, eyes: Vec3, from: Vec3, way: Vec3, tall: number, pads: readonly Vec3[] = []): Perch {
@@ -19,18 +19,49 @@ export function perch(solids: Solids, eyes: Vec3, from: Vec3, way: Vec3, tall: n
   if (best) return { at: [best[0], best[1] + tall, best[2]], wall: null }
   const hit = solids.trace(from, from.map((v, i) => v + way[i]! * LEAP.reach) as Vec3), at = blinkTo(solids, eyes, from, way, tall)
   // High enough on a wall to hang there, and not at the lip of a roof.
-  if (hit?.solid && Math.abs(hit.normal[1]) < 0.5 && hit.point[1] > tall + 0.8 && at[1] - tall < hit.point[1] - 0.6) return { at: [hit.point[0] + hit.normal[0] * 0.55, hit.point[1], hit.point[2] + hit.normal[2] * 0.55], wall: hit.normal }
-  return { at, wall: null }
+  if (hit?.solid && Math.abs(hit.normal[1]) < 0.5 && hit.point[1] > tall + 0.8 && at[1] - tall < hit.point[1] - 0.6) return { at: [hit.point[0] + hit.normal[0] * LEAP.off, hit.point[1], hit.point[2] + hit.normal[2] * LEAP.off], wall: hit.normal }
+  // Pointed at the sky: there is still only one way that ends.
+  return { at: [at[0], solids.under(at[0], at[2], at[1] - tall) + tall, at[2]], wall: null }
 }
-/** The speed that carries eyes from here to there, over a bow that grows with the way. */
-export function spring(from: Vec3, to: Vec3): { speed: Vec3; seconds: number } {
-  const dx = to[0] - from[0], dz = to[2] - from[2], top = Math.max(from[1], to[1]) + 1.2 + Math.hypot(dx, dz) * 0.15, up = Math.sqrt(2 * WEIGHT * (top - from[1])), seconds = up / WEIGHT + Math.sqrt(2 * (top - to[1]) / WEIGHT)
-  return { speed: [dx / seconds, up + WEIGHT / 144, dz / seconds], seconds }
+/** How high over the higher end a leap goes, when nothing is in its way. */
+const bowOf = (from: Vec3, to: Vec3) => 0.8 + Math.hypot(to[0] - from[0], to[2] - from[2]) * 0.09
+/** The speed that carries eyes from here to there, `over` the higher end of the two. */
+export function spring(from: Vec3, to: Vec3, over = bowOf(from, to)): { speed: Vec3; seconds: number } {
+  const w = LEAP.weight, dx = to[0] - from[0], dz = to[2] - from[2], top = Math.max(from[1], to[1]) + over, up = Math.sqrt(2 * w * (top - from[1])), seconds = up / w + Math.sqrt(2 * (top - to[1]) / w)
+  return { speed: [dx / seconds, up + w / 144, dz / seconds], seconds }
 }
 /** Where that leap is after `t` of its way, for the line that shows it. */
-export function bow(from: Vec3, to: Vec3, t: number): Vec3 {
-  const { speed, seconds } = spring(from, to), s = t * seconds
-  return [from[0] + speed[0] * s, from[1] + speed[1] * s - WEIGHT * s * s / 2, from[2] + speed[2] * s]
+export function bow(from: Vec3, to: Vec3, t: number, over = bowOf(from, to)): Vec3 {
+  const { speed, seconds } = spring(from, to, over), s = t * seconds
+  return [from[0] + speed[0] * s, from[1] + speed[1] * s - LEAP.weight * s * s / 2, from[2] + speed[2] * s]
+}
+/** How high to leap so as not to meet a sign or a roof's edge on the way: as usual, flatter, or over it. */
+export function clear(solids: Solids, from: Vec3, to: Vec3, tall: number): number {
+  const usual = bowOf(from, to)
+  for (const over of [usual, 0.4, usual + 2.5, usual + 6, usual + 11]) {
+    let last = from, free = true
+    // Its last stretch is spent coming down on the place, or against the wall.
+    for (let i = 1; i < 11 && free; i++) { const at = bow(from, to, i / 11, over); free = [0.1, 0.5, 0.92].every(h => !solids.trace([last[0], last[1] - tall * h, last[2]], [at[0], at[1] - tall * h, at[2]], 0.3)?.solid); last = at }
+    if (free) return over
+  }
+  return usual
+}
+
+/** A hand's own trembling is not aiming, and a hand that opens jerks. */
+export const STEADY = { calm: 0.09, quick: 0.12, back: 0.09 }
+export class Steady<T> {
+  private way: Vec3 | null = null
+  private readonly kept: { at: number; what: T }[] = []
+  /** Where the hand points, without the tremble: small turns are eased, large ones followed at once. */
+  ease(way: Vec3, seconds: number): Vec3 {
+    if (!this.way) return this.way = [...way]
+    const far = Math.hypot(way[0] - this.way[0], way[1] - this.way[1], way[2] - this.way[2]), k = 1 - Math.exp(-seconds / STEADY.calm * (1 + far / STEADY.quick * 6)), to = this.way.map((v, i) => v + (way[i]! - v) * k) as Vec3, long = Math.hypot(...to) || 1
+    return this.way = to.map(v => v / long) as Vec3
+  }
+  keep(what: T, now: number) { this.kept.push({ at: now, what }); while (this.kept.length > 1 && now - this.kept[1]!.at >= STEADY.back) this.kept.shift() }
+  /** What it was at just before the hand opened. */
+  take(): T | null { const first = this.kept[0]?.what ?? null; this.forget(); return first }
+  forget() { this.way = null; this.kept.length = 0 }
 }
 
 export type Pad = { id: number; at: Vec3; fuse: number; long: number; mine: boolean }

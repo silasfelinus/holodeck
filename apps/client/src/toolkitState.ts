@@ -48,7 +48,7 @@ export const MAKEOVER_ROW = [
   { action: 'avatar-hair-back', x: 32, width: 48 }, { action: 'avatar-head-hairstyle', x: 84, width: 196 }, { action: 'avatar-makeup', x: 286, width: 168 },
   { action: 'avatar-extra-freckles', x: 460, width: 92 }, { action: 'avatar-extra-tattoo', x: 556, width: 84 }, { action: 'avatar-extra-jewelry', x: 644, width: 92 },
 ] as const
-export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | 'sky-pulse' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
+export type TabletPage = 'powers' | 'places' | 'items' | 'guestbook' | 'desktop' | 'desktop-keys' | 'steam' | 'steam-search' | 'comfort' | 'library' | 'looks' | 'media-3d' | 'artwork' | 'library-player' | 'avatar-wardrobe' | 'avatar-pieces' | 'avatar-head' | 'avatar-makeover' | 'sky' | 'effects' | 'effects-saved' | 'assets' | 'asset-transform' | 'fit' | 'vault' | 'vault-search' | 'gallery-tablet'
 // The Holodeck Media library on the tablet: the same libraries as the desktop
 // browser, as pictures (libraryTablet.ts). These are the presses beside them.
 export type LibraryTabletAction = 'lib-up' | TransportAction | 'lib-mature' | 'lib-pin' | `lib-pin-key-${MaturePinKey}` |
@@ -75,19 +75,19 @@ export function isLibraryTabletAction(action: unknown): action is LibraryTabletA
   return typeof action === 'string' && /^lib-(up|stop|previous|toggle|next|mature|pin|pin-key-(cancel|submit|clear|[0-9])|model-(?:place|remove|clip|back)|book-(?:back|chapters|chapter-previous|chapter-next|speed))$/.test(action)
 }
 // The tablet's Sky page (t-105): this person's own sky choices, plus the owner's room default.
+// How strongly it follows music is on the Music effects pages (effectsTablet.ts).
 export type SkyTabletAction = 'sky-previous' | 'sky-next' | 'sky-room' | 'sky-toggle' | 'sky-reduced' | 'sky-save' |
-  'sky-pulse-mode' | 'sky-strength-down' | 'sky-strength-up' | 'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
+  'sky-follow-music' | 'sky-follow-video' | 'sky-offset-down' | 'sky-offset-up'
 export type SkyTabletState = {
   label: string; following: boolean; inRoom: boolean; enabled: boolean
   reduced: 'auto' | 'on' | 'off'; canSave: boolean; status: string
-  /** This person's pulse setting, and whether the sky reacts to sound now. */
-  pulse: 'room' | 'on' | 'off'; reacting: boolean
-  strength: string; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
+  /** Whether the sky reacts to sound now, and to which. */
+  reacting: boolean; followMusic: boolean; followVideo: boolean; offsetMs: number; listening: string
 }
 export type SkyTabletControls = { snapshot(): SkyTabletState; activate(action: SkyTabletAction): void }
 export function isSkyTabletAction(action: unknown): action is SkyTabletAction {
   return typeof action === 'string' &&
-    /^sky-(previous|next|room|toggle|reduced|save|pulse-mode|strength-down|strength-up|follow-music|follow-video|offset-down|offset-up)$/.test(action)
+    /^sky-(previous|next|room|toggle|reduced|save|follow-music|follow-video|offset-down|offset-up)$/.test(action)
 }
 // The tablet's Fit and walking page: turn the hand or tablet mesh a few degrees
 // at a time, and choose which thumbstick walks. Saved on every press.
@@ -119,7 +119,7 @@ export function tabOf(page: TabletPage): TabletTab | undefined {
   if (page === 'assets' || page === 'asset-transform' || page === 'vault' || page === 'vault-search') return 'items'
   if (page === 'media-3d') return 'library-player'
   if (page === 'fit') return 'comfort'
-  if (page === 'sky' || page === 'sky-pulse') return 'looks'
+  if (page === 'sky' || page === 'effects' || page === 'effects-saved') return 'looks'
   return TABLET_TABS.find(([tab]) => tab === page)?.[0]
 }
 const TAB_STEP = Math.floor(707 / TABLET_TABS.length)
@@ -206,7 +206,8 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
   if (page === 'desktop') return inside(STEAM_TABLET_ENTRY.x, STEAM_TABLET_ENTRY.y, STEAM_TABLET_ENTRY.width, STEAM_TABLET_ENTRY.height) ? 'steam' : desktopTabletActionAt(x, y)
   if (page === 'steam') return steamTabletActionAt(x, y)
   if (page === 'vault') return vaultTabletActionAt(x, y)
-  // The powers, the places and the items find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts).
+  // The powers, the places, the items and the music effects find their own presses (powersTablet.ts, placesTablet.ts, toyTablet.ts, effectsTablet.ts).
+  if (page === 'effects' || page === 'effects-saved') return null
   if (page === 'desktop-keys' || page === 'powers' || page === 'places' || page === 'items') return null
   const on = (rect: { x: number; y: number; width: number; height: number }) => inside(rect.x, rect.y, rect.width, rect.height)
   if (page === 'library-player') {
@@ -312,20 +313,9 @@ export function tabletActionAt(page: TabletPage, x: number, y: number, video = f
     if (inside(32, 244, 344, 60)) return 'sky-room'
     if (inside(392, 244, 344, 60)) return 'sky-toggle'
     if (inside(32, 318, 344, 60)) return 'sky-reduced'
-    if (inside(392, 318, 344, 60)) return 'sky-pulse'
+    if (inside(392, 318, 344, 60)) return 'effects'
     if (inside(32, 452, 224, 48)) return 'looks'
     if (inside(272, 452, 464, 48)) return 'sky-save'
-    return null
-  }
-  if (page === 'sky-pulse') {
-    if (inside(32, 170, 704, 60)) return 'sky-pulse-mode'
-    if (inside(32, 244, 224, 60)) return 'sky-strength-down'
-    if (inside(512, 244, 224, 60)) return 'sky-strength-up'
-    if (inside(32, 318, 344, 60)) return 'sky-follow-music'
-    if (inside(392, 318, 344, 60)) return 'sky-follow-video'
-    if (inside(32, 392, 224, 48)) return 'sky-offset-down'
-    if (inside(512, 392, 224, 48)) return 'sky-offset-up'
-    if (inside(32, 452, 224, 48)) return 'sky'
     return null
   }
   if (page === 'steam-search' || page === 'vault-search') {

@@ -41,6 +41,16 @@ html[data-wizbattle-view='battle'] #world:focus-visible { outline: none; }
 .wiz-keys > div { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .9rem; }
 .wiz-pause .wiz-keys button { min-height: 2.3rem; min-width: 3.2rem; padding: .2rem .6rem; font-size: .85rem; }
 
+/* The Laboratory: a friend's code on the page, and the rack under a thumb. */
+.wiz-code { position: absolute; z-index: 7; inset: 0; margin: auto; width: min(34rem, calc(100% - 1.5rem)); height: fit-content; padding: 1.1rem 1.3rem 1.3rem; border: 5px solid #120a1c; border-radius: 1.2rem; background: #241633; color: #fff; box-shadow: 0 18px 60px #000b; font: 1rem/1.35 system-ui, "Segoe UI", Roboto, sans-serif; }
+.wiz-code h2 { margin: 0; color: #c8ff3a; font: italic 900 1.6rem/1.05 "Arial Black", Impact, sans-serif; text-transform: uppercase; }
+.wiz-code p { margin: .5rem 0; min-height: 1.35em; }
+.wiz-code input { box-sizing: border-box; width: 100%; min-height: 3rem; padding: .4rem .7rem; border: 3px solid #120a1c; border-radius: .7rem; background: #fbf4dc; color: #120a1c; font: 700 1.05rem ui-monospace, Consolas, monospace; }
+.wiz-code div { display: flex; flex-wrap: wrap; gap: .55rem; }
+.wiz-code button { min-height: 2.9rem; border: 3px solid #120a1c; border-radius: .8rem; background: #4a3560; color: #fff; font-weight: 800; }
+.wiz-code button:first-child { background: #ff3fa0; }
+.wiz-touch__rack { position: absolute; z-index: 6; top: calc(.5rem + env(safe-area-inset-top, 0px)); right: calc(7.4rem + env(safe-area-inset-right, 0px)); min-height: 2.9rem; padding: 0 1rem; border: 3px solid #120a1c; border-radius: .8rem; background: #5b8a10e0; color: #fff; font: 900 1rem/1 "Arial Black", sans-serif; }
+
 /* Two thumbs. --u is one button; every place is counted in it from the right-hand corner. */
 .wiz-touch { --size: 1; --u: calc(clamp(3.1rem, 16.5vmin, 5.4rem) * var(--size)); position: absolute; z-index: 5; inset: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .wiz-touch__button { position: absolute; right: clamp(0px, calc((var(--right) - .5) * var(--u)), calc(100% - var(--u))); bottom: clamp(0px, calc((var(--up) - .5) * var(--u)), calc(100% - var(--u))); width: var(--u); height: var(--u); min-height: 0; padding: 0; display: grid; place-content: center; justify-items: center; overflow: hidden; border: 3px solid #120a1c; border-radius: 50%; color: #fff; background: linear-gradient(0deg, #48ecf2c0 calc(var(--ready, 1) * 100%), #24163399 0); opacity: .82; touch-action: none; transform: none !important; }
@@ -58,6 +68,7 @@ html[data-wizbattle-view='battle'] #world:focus-visible { outline: none; }
 .wiz-touch__bar p { margin: 0; }
 .is-arranging .wiz-touch__button { opacity: 1; outline: 3px dashed #c8ff3a; }
 .wiz-touch__pause { position: absolute; z-index: 6; top: calc(.5rem + env(safe-area-inset-top, 0px)); right: calc(.6rem + env(safe-area-inset-right, 0px)); width: 2.9rem; height: 2.9rem; min-height: 0; padding: 0; border: 3px solid #120a1c; border-radius: .8rem; background: #241633b8; color: #fff; font: 900 1.1rem/1 "Arial Black", sans-serif; }
+.wiz-touch__pause.is-view { right: calc(4rem + env(safe-area-inset-right, 0px)); font-size: .82rem; }
 .wiz-turn { display: none; position: absolute; z-index: 4; left: 50%; top: 22%; translate: -50% 0; max-width: 80%; padding: .5rem 1rem; border-radius: .8rem; background: #241633d9; color: #fff; font-weight: 700; text-align: center; pointer-events: none; animation: wiz-turn 6s forwards; }
 @media (orientation: portrait) { .wiz-turn { display: block; } }
 @keyframes wiz-turn { 80% { opacity: 1; } to { opacity: 0; } }
