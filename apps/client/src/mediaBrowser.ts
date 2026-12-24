@@ -630,7 +630,7 @@ export class MediaBrowser {
     const rows = view.at === 'home' ? this.homeRows() : view.at === 'plex' ? this.plexShelves() : view.at === 'recent' ? this.recentTiles() : view.at === 'reading' ? (view.off ? this.hiddenTiles() : this.readingTiles()) : view.at === 'favorites' ? this.favoriteTiles(view)
       : (this.categories.find(row => row.id === view.id)?.libraries ?? []).map(library => this.libraryRow(library))
     const small = view.at === 'recent' || view.at === 'reading' || view.at === 'favorites'
-    return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : ''), total: rows.length, layout: small ? 'grid' : 'home',
+    return { key: view.at + (view.at === 'category' ? ':' + view.id : view.at === 'favorites' ? ':' + (view.kind ?? 'all') : view.at === 'reading' && view.off ? ':off' : ''), total: rows.length, layout: small ? 'grid' : 'home',
       shape: view.at === 'reading' ? 'poster' : small ? 'square' : 'wide', scene: view.at === 'category' ? this.sceneOf(view.id) : undefined, letters: [], at: index => rows[index], want: () => {} }
   }
 
@@ -1160,10 +1160,10 @@ export class MediaBrowser {
 
   private renderRail() {
     const active = this.stopNow()
-    const drawn = JSON.stringify([active, this.catalog.length > 0, !!this.favoriteActor, this.plex.linked, this.categories.map(shelf => [shelf.id, shelf.label])])
+    const stops = this.catalog.length ? this.stops() : [], drawn = JSON.stringify([active, stops.map(stop => [stop.id, stop.label])])
     if (this.rail.dataset.drawn === drawn) return
     this.rail.dataset.drawn = drawn
-    this.rail.replaceChildren(...(this.catalog.length ? this.stops() : []).map(stop => {
+    this.rail.replaceChildren(...stops.map(stop => {
       const button = node('button', 'media-browser__tab' + (stop.id === active ? ' is-active' : ''), stop.label)
       button.type = 'button'
       button.setAttribute('aria-pressed', String(stop.id === active))

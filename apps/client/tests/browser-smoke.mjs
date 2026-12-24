@@ -1524,6 +1524,7 @@ try {
   const readingTile = xrPage.locator('.media-recent', { hasText: 'Kind Tales #1' })
   await readingTile.waitFor()
   assert.match(await readingTile.textContent(), /Page 1 of 2/)
+  await readingTile.hover()
   await xrPage.getByRole('button', { name: 'Take Kind Tales off Reading now' }).click()
   await readingTile.waitFor({ state: 'detached' })
   await xrPage.locator('.media-tile', { hasText: 'Taken off' }).click()
