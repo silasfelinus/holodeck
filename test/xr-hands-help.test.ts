@@ -31,8 +31,8 @@ test('help card names the controls, the room and what is running', () => {
   const inGame = helpLines({ build: 'b', stale: false, room: null, game: true, controllers: { left: true, right: true }, teleport: { left: false, right: false } })
   assert.match(inGame.map(l => l.text).join('\n'), /both sticks clicked together: open or close the tablet/)
   assert.doesNotMatch(inGame.map(l => l.text).join('\n'), /B or Y: open/)
-  // The card is 600 pixels high, and draws a title in 70, a line in 46 and small print in 40, from 70 down.
-  for (const card of [lines, inGame]) assert.ok(card.slice(0, -1).reduce((y, l) => y + (l.tone === 'title' ? 70 : l.tone === 'body' ? 46 : 40), 70) <= 590)
+  // The card is 640 pixels high, and draws a title in 70, a line in 46 and small print in 40, from 70 down.
+  for (const card of [lines, inGame]) assert.ok(card.slice(0, -1).reduce((y, l) => y + (l.tone === 'title' ? 70 : l.tone === 'body' ? 46 : 40), 70) <= 630)
   assert.match(helpLines({ build: 'b', stale: false, room: 'Holodeck Media', controllers: { left: true, right: true }, teleport: { left: true, right: true } }).map(l => l.text).join(' '), /Room: Holodeck Media/)
 })
 

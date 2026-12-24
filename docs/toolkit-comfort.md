@@ -51,6 +51,38 @@ procedural geometry with the same grip/trigger finger motion and equipment color
 The private tablet header shows the mic state and push-to-talk hint; there is no
 separate head-locked mute banner. Voice permissions and flat controls are unchanged.
 
+## Worked by hand while it is open
+
+Owner direction 2026-12-24: "Let's change movement options if we have a tablet open.
+Then we should be able to navigate the tablet with the hand by using motion controls
+and buttons." The rules are pure, in `tabletInput.ts`; `creatorTablet.ts` works the
+tablet with them and `main.ts` asks it whose each stick and button is.
+
+| While the tablet is out | Does |
+| --- | --- |
+| Its own hand: stick | moves a highlight from button to button, tabs included; kept there, it goes on. In the Library it scrolls along |
+| Its own hand: trigger, or A or X | presses what is highlighted |
+| Its own hand: B or Y | puts it away, as ever; held, it is the room's voice. In a game both sticks clicked together do too |
+| Free hand, pointing at it: trigger, or A or X | presses there |
+| Free hand, at it: stick | up and down scrolls the Library or turns a long list; left and right is the next tab |
+| Free hand: first finger on the screen | a press as it lifts, a pull in the Library |
+| Free hand, anywhere else: stick | with a walking stick chosen: forward and back walks, left and right turns. With walking off: teleports and turns |
+| Free hand: grip | takes the tablet across when it is at it, and otherwise what a grip does there |
+
+A push or press belongs to whatever it began on until it is let go, so a stick held
+over while the tablet closes moves nobody, and a walk is not cut short when the
+tablet crosses the ray. Everything is worked out anew each frame from whether the
+tablet is in a hand, so the usual controls are back however it went away.
+
+In the city a grip that was flying when the tablet opened goes on flying. Hands off,
+more than two metres up, whoever has the tablet out hangs where they are; the free
+hand's A or X lets go of the sky, and so does putting the tablet away.
+
+Fingertips come from `attachControllerHands(...).fingertips()` for a glove and from
+`TrackedHands.fingers` for a bare hand. The emulator covers the stick, trigger, X,
+a finger, the free hand's walking and turning, and hanging over the city. A physical
+headset, and the feel of touching the screen with a glove, are not tested.
+
 ## In a game
 
 Owner direction 2026-12-24, after a menu came up as he went to plant a mine: "Maybe we change
