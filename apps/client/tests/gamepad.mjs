@@ -80,11 +80,11 @@ export async function flyByGamepad(page) {
   await hold('a', true)
   try { await until(page, 'up by A', low => Number(document.querySelector('#world').dataset.superfamousAt.split(',')[1]) > low + 2, low, 30000) } finally { await hold('a', false) }
   // Fire and the jetpack are where they all start; the keys choose them by number, and again at the end.
-  await page.locator('#world').focus(); await page.keyboard.press('6'); await page.keyboard.press('1')
+  await page.locator('#world').focus(); await page.keyboard.press('7'); await page.keyboard.press('1')
   const act = await world(page, 'superfamousAct'), move = await world(page, 'superfamousMove')
   await press(page, 'right'); assert.notEqual(await world(page, 'superfamousAct'), act, 'the next power')
   await press(page, 'left'); assert.notEqual(await world(page, 'superfamousMove'), move, 'the next way to move')
-  await page.keyboard.press('6'); await page.keyboard.press('1')
+  await page.keyboard.press('7'); await page.keyboard.press('1')
   assert.equal(await world(page, 'superfamousAct'), act); assert.equal(await world(page, 'superfamousMove'), move)
   await page.evaluate(() => { window.__pad = null }); await page.mouse.move(300, 300); await page.mouse.move(340, 320)
   await goTo(page, 'city'); await frames(page)

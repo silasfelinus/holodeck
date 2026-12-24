@@ -19,7 +19,7 @@ export const BOX = { west: -6, east: 6, floor: 4.6, top: 8.6, deep: 7.5, sill: 5
 /** Where somebody stands in it, in the arena's metres. */
 export const boxSpot = (arena: Arena): Vec3 => [0, BOX.floor, -arena.depth / 2 - 4.4]
 
-class Builder {
+export class Builder {
   readonly cast: Cast = { positions: [], normals: [], colors: [], lights: [], faces: [], rims: [], indices: [] }
   private seed = 1
   private readonly light: (at: Vec3, normal: Vec3) => Rgb

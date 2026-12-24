@@ -8,36 +8,58 @@ import { paceOf } from './giant.ts'
 export type Move = 'jet' | 'swing' | 'speed' | 'leap' | 'blink' | 'soar'
 export const MOVES: Record<Move, { name: string; color: string; how: string; keys: string; brief: readonly [hands: string, page: string] }> = {
   jet: { name: 'JETPACK', color: '#ff9a3b', how: 'Squeeze to fire. Point your hands down to go up.', keys: 'Hold Space to fire, WASD to lean.', brief: ['Squeeze to fire, hands down to go up.', 'Hold Space, lean with WASD.'] },
-  swing: { name: 'SWING', color: '#5fe0e6', how: 'Point at a building and squeeze. Let go to fly on.', keys: 'Hold F or the right button on a building. Let go to fly on.', brief: ['Squeeze at a building, let go to fly.', 'Hold F on a building.'] },
+  swing: { name: 'SWING', color: '#5fe0e6', how: 'Squeeze at the ring. Pull your arm back to be reeled in. Let go to fly on.', keys: 'Hold F or the right button. Space reels you in. Let go to fly on.', brief: ['Squeeze, pull back to reel in, let go to fly.', 'Hold F. Space reels you in.'] },
   speed: { name: 'SPEED', color: '#ffd23f', how: 'Push the stick and run. A jumps.', keys: 'W runs, Space jumps.', brief: ['Push the stick. A jumps.', 'W runs, Space jumps.'] },
   leap: { name: 'FROG LEAP', color: '#7dff9a', how: 'Hold the grip and point where you want to land. Let go to leap. You stick to walls.', keys: 'Hold F and look where you want to land. Let go to leap.', brief: ['Hold to aim, let go to leap. You stick to walls.', 'Hold F to aim, let go to leap.'] },
-  blink: { name: 'BLINK', color: '#b06cff', how: 'Hold the grip to aim, let go to be there.', keys: 'Hold F to aim, let go to be there.', brief: ['Hold to aim, let go to be there.', 'Hold F, let go to be there.'] },
+  blink: { name: 'ZIP', color: '#b06cff', how: 'Hold the grip and point. Let go and you are there. Zip into drones and foes.', keys: 'Hold F and look. Let go and you are there. Zip into drones and foes.', brief: ['Hold to aim, let go to be there.', 'Hold F, let go to be there.'] },
   soar: { name: 'TRUE FLIGHT', color: '#d9b3ff', how: 'Reach out a fist and squeeze. Two go faster.', keys: 'Look and go. Space up, C down, Shift fast.', brief: ['Reach out a fist and squeeze.', 'Look and go. Shift is fast.'] },
 }
-/** `soar` is hidden: it waits on the highest head in town. Blinking is not in the list: it comes with the beast. */
-export const MOVE_ORDER = ['jet', 'swing', 'speed', 'leap', 'soar'] as const
+/** `soar` is hidden: it waits on the highest head in town. */
+export const MOVE_ORDER = ['jet', 'swing', 'speed', 'leap', 'blink', 'soar'] as const
 
 export const WEIGHT = 9
 export const JET = { thrust: 9.5, drag: 0.3, most: 30 }
-export const SWING = { reach: 75, drag: 0.05, most: 36, reel: 3.2, taut: 0.94, shortest: 5, clear: 2.6, pump: 7, leap: 2.4, steer: 1.5, aside: 0.7 }
+/**
+ * `lifts` is how fast a line shortens to keep feet off the street, and `yanks` how fast it does for an arm pulled
+ * back; `tension` is the most it may add to somebody's speed each second, so that a line takes hold like a line and not
+ * like a wall; `gives` is how long a sudden pull takes. `carries`: how much of a fall it turns into going forward.
+ */
+export const SWING = { reach: 75, drag: 0.05, most: 36, reel: 3.2, lifts: 10, yanks: 15, yank: 0.5, tug: 7, tension: 55, carries: 0.6, gives: 0.07, hop: 4.5, taut: 0.94, shortest: 5, clear: 2.6, pump: 8, leap: 3, boost: 1.08, steer: 1.5, aside: 0.7, bounce: 0.3 }
 export const RUN = { most: 23, gain: 9, jump: 7.4 }
 const length = (v: Vec3) => Math.hypot(v[0], v[1], v[2])
 
-/** A line is fast to the building at `anchor`, and carries as if it hung from `hold`: nearer the way you look, so that it takes you down the street and not into the wall. */
-export type Rope = { anchor: Vec3; hold: Vec3; long: number }
-/** Where a line shot this way catches: straight ahead first, then a little to every side and up, so that a glance is aim enough. */
+/**
+ * A line is fast to the building at `anchor`, and carries as if it hung from `hold`: nearer the way you look, so
+ * that it takes you down the street and not into the wall. `pace` is how fast it is getting shorter, and `yank` how
+ * much longer an arm pulls on it.
+ */
+export type Rope = { anchor: Vec3; hold: Vec3; long: number; pace: number; yank: number }
+/** Where to look for something to hang from, aside and up, a glance first and then all round the front of them. */
+const CASTS = [[0, 0], [0, 0.1], [0.08, 0.05], [-0.08, 0.05], [0, 0.22], [0.17, 0.1], [-0.17, 0.1], [0.12, 0.3], [-0.12, 0.3], [0.3, 0.2], [-0.3, 0.2], [0.3, 0.45], [-0.3, 0.45], [0.6, 0.35], [-0.6, 0.35], [1, 0.5], [-1, 0.5]] as const
+/** Where a line shot this way catches: straight ahead first, then to every side and up, so that a glance is aim enough. */
 export function shoot(solids: Solids, from: Vec3, way: Vec3, look: Vec3 = way): Rope | null {
   const level = Math.hypot(way[0], way[2]) || 1e-6, side: Vec3 = [way[2] / level, 0, -way[0] / level], up: Vec3 = [-way[0] / level * way[1], level, -way[2] / level * way[1]]
-  for (const [a, b] of [[0, 0], [0, 0.1], [0.08, 0.05], [-0.08, 0.05], [0, 0.22], [0.17, 0.1], [-0.17, 0.1], [0.12, 0.3], [-0.12, 0.3]] as const) {
-    const to = from.map((v, i) => v + (way[i]! + side[i]! * a + up[i]! * b) * SWING.reach) as Vec3, hit = solids.trace(from, to)
-    if (!hit?.solid || hit.point[1] < 3) continue
+  for (const [a, b] of CASTS) {
+    const cast = way.map((v, i) => v + side[i]! * a + up[i]! * b) as Vec3, long = length(cast), hit = solids.trace(from, from.map((v, i) => v + cast[i]! / long * SWING.reach) as Vec3)
+    // Off to the side they did not point there: only something well overhead will do.
+    if (!hit?.solid || hit.point[1] < 3 || (Math.abs(a) > 0.2 && hit.point[1] < from[1] + 5)) continue
     const d: Vec3 = [hit.point[0] - from[0], hit.point[1] - from[1], hit.point[2] - from[2]]
     if (length(d) < 2.5) continue
     const flat = Math.hypot(look[0], look[2]) || 1, x = look[0] / flat, z = look[2] / flat, aside = (d[0] * z - d[2] * x) * SWING.aside, hold: Vec3 = [hit.point[0] - z * aside, hit.point[1], hit.point[2] + x * aside]
-    return { anchor: hit.point, hold, long: Math.hypot(hold[0] - from[0], hold[1] - from[1], hold[2] - from[2]) * SWING.taut }
+    return { anchor: hit.point, hold, long: Math.hypot(hold[0] - from[0], hold[1] - from[1], hold[2] - from[2]) * SWING.taut, pace: 0, yank: 0 }
   }
   return null
 }
+/** An arm pulled back on a line: a tug at once, and then it reels them in. */
+export function yank(rope: Rope, eyes: Vec3, speed: Vec3) {
+  if (rope.yank > 0) return
+  const d = rope.hold.map((v, i) => v - eyes[i]!) as Vec3, far = length(d) || 1
+  rope.yank = SWING.yank
+  rope.long = Math.min(rope.long, far)
+  for (let i = 0; i < 3; i++) speed[i]! += d[i]! / far * SWING.tug
+}
+/** Letting go of the last line: up a little, and on with all of it. */
+export function flyOn(speed: Vec3) { for (let i = 0; i < 3; i++) speed[i]! *= SWING.boost; speed[1] += SWING.leap }
 
 export type Push = {
   /** The street speed wanted, and how much of it steers in the air. */
@@ -50,6 +72,10 @@ export type Push = {
   look: Vec3
   jump: boolean
   drag: number; most: number
+  /** How hard they fall, when not as everybody does. */
+  weight?: number
+  /** How much of what goes into a wall comes back out of it. */
+  bounce?: number
 }
 /** One hero's weight and momentum. Eyes in, eyes out. */
 /** A giant brushes past rails, wires and signs. */
@@ -69,15 +95,16 @@ export class Body {
   move(solids: Solids, eyes: Vec3, tall: number, seconds: number, push: Push, size = 1): Vec3 {
     if (size !== 1) {
       const overhead = overheadOf(size), small: Vec3 = [eyes[0] / size, eyes[1] / size, eyes[2] / size]
-      return this.go({ under: (x, z, feet) => solids.under(x * size, z * size, feet * size, 0.3 * size, 0.36 * size) / size, slide: (from, step, high) => solids.slide(from.map(v => v * size) as Vec3, step.map(v => v * size) as Vec3, high * size, 0.42 * size, overhead).map(v => v / size) as Vec3 }, small, tall / size, seconds * paceOf(size), push).map(v => v * size) as Vec3
+      return this.go({ under: (x, z, feet) => solids.under(x * size, z * size, feet * size, 0.3 * size, 0.36 * size) / size, slide: (from, step, high) => solids.slide(from.map(v => v * size) as Vec3, step.map(v => v * size) as Vec3, high * size, Math.max(0.16, 0.42 * size), overhead).map(v => v / size) as Vec3 }, small, tall / size, seconds * paceOf(size), push).map(v => v * size) as Vec3
     }
     return this.go(solids, eyes, tall, seconds, push)
   }
   private go(solids: Pick<Solids, 'under' | 'slide'>, eyes: Vec3, tall: number, seconds: number, push: Push): Vec3 {
-    const dt = Math.min(0.05, Math.max(0, seconds)), v = this.speed, feet = eyes[1] - tall, ground = solids.under(eyes[0], eyes[2], feet)
+    const dt = Math.min(0.05, Math.max(0, seconds)), weight = push.weight ?? WEIGHT, v = this.speed, feet = eyes[1] - tall, ground = solids.under(eyes[0], eyes[2], feet)
     this.landed = 0
     if (this.grounded && feet > ground + 0.4) this.grounded = false
     if (push.jump && this.grounded) { v[1] = RUN.jump; this.grounded = false }
+    if (push.ropes.length && this.grounded) v[1] = Math.max(v[1], SWING.hop)
     if (push.force[1] > WEIGHT || push.ropes.length) this.grounded = false
     if (this.grounded) {
       // Feet take hold quickly, but a run that lands fast slides on a moment.
@@ -106,7 +133,7 @@ export class Body {
     }
     // In the air: weight, what pushes, and a little say in where it goes.
     for (let i = 0; i < 3; i++) v[i]! += push.force[i]! * dt
-    v[1] -= WEIGHT * dt
+    v[1] -= weight * dt
     v[0] += Math.sign(push.walk[0]) * Math.min(Math.abs(push.walk[0]), 5) * 1.1 * dt; v[2] += Math.sign(push.walk[2]) * Math.min(Math.abs(push.walk[2]), 5) * 1.1 * dt
     if (push.ropes.length) {
       // Leaning into it: it goes where you look, and swaying off to the side dies down.
@@ -115,21 +142,26 @@ export class Body {
     }
     const slow = Math.exp(-push.drag * dt), fast = length(v), cap = fast > push.most ? push.most / fast : 1
     for (let i = 0; i < 3; i++) v[i]! *= slow * cap
-    let to: Vec3 = [eyes[0] + v[0] * dt, eyes[1] + v[1] * dt, eyes[2] + v[2] * dt]
     for (const rope of push.ropes) {
-      // Short enough to clear the street at the bottom of the swing.
-      const most = Math.max(SWING.shortest, Math.min(rope.long - SWING.reel * dt, rope.hold[1] - tall - SWING.clear))
-      rope.long = Math.max(most, rope.long - 14 * dt)
-      const d: Vec3 = [to[0] - rope.hold[0], to[1] - rope.hold[1], to[2] - rope.hold[2]], far = length(d)
+      // Short enough to clear the street at the bottom of the swing, and shorter all the time.
+      const clears = rope.hold[1] - tall - SWING.clear, wanted = rope.yank > 0 ? SWING.yanks : rope.long > clears ? SWING.lifts : SWING.reel
+      rope.yank = Math.max(0, rope.yank - dt)
+      rope.pace += (wanted - rope.pace) * (1 - Math.exp(-dt / 0.12))
+      rope.long = Math.max(SWING.shortest, rope.long - rope.pace * dt)
+      const d: Vec3 = [eyes[0] + v[0] * dt - rope.hold[0], eyes[1] + v[1] * dt - rope.hold[1], eyes[2] + v[2] * dt - rope.hold[2]], far = length(d)
       if (far <= rope.long) continue
-      const n = d.map(x => x / far) as Vec3, away = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]
-      if (away > 0) for (let i = 0; i < 3; i++) v[i]! -= n[i]! * away
-      const pull = Math.min(far - rope.long, 16 * dt)
-      to = to.map((x, i) => x - n[i]! * pull) as Vec3
+      // Out of its reach nobody goes. Back into it they are drawn, as real speed: it is theirs to keep on letting go.
+      const n = d.map(x => x / far) as Vec3, away = v[0] * n[0] + v[1] * n[1] + v[2] * n[2], back = -Math.min(SWING.yanks, (far - rope.long) / 0.12)
+      if (away <= back) continue
+      const had = length(v), cut = Math.min(away - back, Math.max(0, away) * (1 - Math.exp(-dt / SWING.gives)) + SWING.tension * dt)
+      for (let i = 0; i < 3; i++) v[i]! -= n[i]! * cut
+      const has = length(v)
+      if (away > 0 && has > 1) for (let i = 0; i < 3; i++) v[i]! *= 1 + Math.max(0, had / has - 1) * SWING.carries
     }
+    const to: Vec3 = [eyes[0] + v[0] * dt, eyes[1] + v[1] * dt, eyes[2] + v[2] * dt]
     const step: Vec3 = [to[0] - eyes[0], to[1] - eyes[1], to[2] - eyes[2]], at = solids.slide(eyes, step, tall)
-    // A wall takes the speed that went into it, and leaves what went along it.
-    for (let i = 0; i < 3; i++) if (Math.abs(at[i]! - eyes[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-3) v[i] = 0
+    // A wall takes the speed that went into it, and leaves what went along it. Feet on it, somebody on a line comes off it again.
+    for (let i = 0; i < 3; i++) if (Math.abs(at[i]! - eyes[i]! - step[i]!) > Math.abs(step[i]!) * 0.5 + 1e-3) { const back = i !== 1 && Math.abs(v[i]!) > 3 ? push.bounce ?? 0 : 0; if (back) v[1] += Math.min(3, Math.abs(v[i]!) * 0.25); v[i]! *= -back }
     const under = solids.under(at[0], at[2], at[1] - tall)
     if (v[1] <= 0.5 && at[1] - tall <= under + 0.03 && push.force[1] <= WEIGHT && !push.ropes.length) { this.landed = Math.max(0.01, -(step[1] / Math.max(dt, 1e-3))); this.grounded = true; v[1] = 0; at[1] = under + tall }
     return at
@@ -184,13 +216,13 @@ export class Course {
 
 /** The five best of each game on this device. */
 export const SCORES_KEY = 'holodeck.superfamous-scores.v1'
-export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd' | 'pads' | 'graves' | 'lab' | 'zoo'
+export type Game = 'rush' | 'swing' | 'rings' | 'duel' | 'returns' | 'pluck' | 'glass' | 'press' | 'prowl' | 'herd' | 'pads' | 'climb' | 'graves' | 'lab' | 'zoo'
 /** One zombie, two zombies. */
 export const units = (game: Game, score: number) => score === 1 && /^(zombies|mutants|aliens|cats|pads|panes|windows|rats)$/.test(GAMES[game].unit) ? GAMES[game].unit.slice(0, -1) : GAMES[game].unit
 export const GAMES: Record<Game, { name: string; unit: string; low: boolean }> = {
   rush: { name: 'RUSH HOUR', unit: 'm', low: false }, swing: { name: 'NO PAVEMENT', unit: 'm', low: false }, rings: { name: 'THE RUNWAY', unit: 's', low: true },
   duel: { name: 'SPELL DUEL', unit: 'won', low: false }, returns: { name: 'RETURN TO SENDER', unit: 'returned', low: false }, pluck: { name: 'HOLD THAT THOUGHT', unit: 'plucked', low: false }, glass: { name: 'GLASS HOUSES', unit: 'windows', low: false },
-  press: { name: 'BAD PRESS', unit: 'swatted', low: false }, prowl: { name: 'NINE LIVES', unit: 'scratched', low: false }, herd: { name: 'CHEESE HEIST', unit: 'caught', low: false }, pads: { name: 'LILY PADS', unit: 'pads', low: false },
+  press: { name: 'BAD PRESS', unit: 'swatted', low: false }, prowl: { name: 'NINE LIVES', unit: 'caught', low: false }, herd: { name: 'CHEESE HEIST', unit: 'swallowed', low: false }, pads: { name: 'LILY PADS', unit: 'pads', low: false }, climb: { name: 'SOCIAL CLIMBER', unit: 'taken', low: false },
   graves: { name: 'DEAD FAMOUS', unit: 'zombies', low: false }, lab: { name: 'SIDE EFFECTS', unit: 'mutants', low: false }, zoo: { name: 'VISITING HOURS', unit: 'aliens', low: false },
 }
 export type Score = { score: number; who: string }

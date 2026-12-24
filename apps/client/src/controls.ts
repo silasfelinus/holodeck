@@ -86,7 +86,7 @@ export const PLACES: readonly Place[] = [
     { act: 'page-on', does: 'Comic: next page', keys: ['Period'], pad: ['rb'] },
     { act: 'hold', does: 'Take hold: comic, tablet', motion: ['left-grip', 'right-grip'] },
     leave, ...toy, controls,
-  ], note: { keys: 'Keys press what the ring in the middle is on.', pad: 'A and RT press what the ring in the middle is on.', motion: 'Which stick walks: Settings, Fit and walking.', bare: 'Which hand walks: Settings, Fit and walking.', touch: 'Tap to go can be switched off under the picture.' } },
+  ], note: { keys: 'Keys press what the ring in the middle is on.', pad: 'The lowest button presses what the ring in the middle is on.', motion: 'Which stick walks: Settings, Fit and walking.', bare: 'Which hand walks: Settings, Fit and walking.', touch: 'Tap to go can be switched off under the picture.' } },
   { id: 'tablet', name: 'Tablet out', rows: [
     { act: 'move', does: 'Move the highlight', keys: ARROWS, pad: ['ls', 'up', 'down', 'left', 'right'], motion: ['own-stick'] },
     { act: 'choose', does: 'Press it', say: { mouse: 'Press', touch: 'Press' }, keys: ['Enter', 'Space'], mouse: 'left', pad: ['a'], touch: 'tap', motion: ['own-trigger', 'own-lower'] },
@@ -110,12 +110,12 @@ export const PLACES: readonly Place[] = [
   ], note: { motion: 'Toys are on the tablet’s Assets tab. The other hand works as ever.', bare: 'Toys are on the tablet’s Assets tab. The other hand works as ever.', keys: 'Toys are on the tablet’s Assets tab.', mouse: 'Toys are on the tablet’s Assets tab.', pad: 'Toys are on the tablet’s Assets tab.', touch: 'Toys are on the tablet’s Assets tab.' } },
   { id: 'city', name: 'Slime City', pulls: 'walk', rows: [
     { ...walk, does: 'Walk and steer' }, look,
-    { act: 'up', does: 'Jump · hold: jetpack, up', say: { motion: 'Jump, let go of the sky' }, keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
+    { act: 'up', does: 'Jump · hold: jetpack, up', say: { motion: 'Jump, reel in, drop' }, keys: ['Space', 'KeyE'], pad: ['a'], motion: ['right-lower'] },
     { act: 'down', does: 'Sink, duck', keys: ['KeyC', 'KeyQ'], pad: ['b'] },
     { act: 'fast', does: 'Hold: run, fly fast', keys: ['ShiftLeft', 'ShiftRight'], pad: ['lb'] },
     { act: 'use', does: 'Use the power, press', say: { motion: 'Attack power, press', touch: 'Use the power, press, go there' }, keys: ['Enter'], mouse: 'left', pad: ['rt'], touch: 'tap', motion: ['right-trigger'], aims: 'left' },
     { act: 'utility', does: 'Utility power, press', motion: ['left-trigger'] },
-    { act: 'line', does: 'Swing, leap, blink', say: { motion: 'Fly, swing, leap, blink', touch: 'Fly, swing, jump, leap' }, keys: ['KeyF'], mouse: 'right', pad: ['lt'], touch: 'held', motion: ['left-grip', 'right-grip'] },
+    { act: 'line', does: 'Swing, leap, zip', say: { motion: 'Fly, swing, leap, zip', touch: 'Fly, swing, jump, leap' }, keys: ['KeyF'], mouse: 'right', pad: ['lt'], touch: 'held', motion: ['left-grip', 'right-grip'] },
     { act: 'deck', does: 'Powers and games', say: { motion: 'Powers, games · hold: big power' }, keys: ['KeyP'], pad: ['x'], motion: ['left-lower'] },
     { act: 'big', does: 'Big power', keys: ['KeyB'], pad: ['y'], touch: 'button' },
     { act: 'next-move', does: 'Next way to move', keys: ['BracketLeft'], pad: ['left'] },
@@ -123,26 +123,27 @@ export const PLACES: readonly Place[] = [
     { act: 'next-spell', does: 'Next spell', keys: ['KeyN'], pad: ['rb'] },
     { act: 'race', does: 'Start Rush Hour', keys: ['KeyR'], pad: ['up'] },
     { act: 'hover', does: 'Hover on or off', keys: ['KeyH'], pad: ['down'] },
-    { act: 'pick', does: 'Pick a power', keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'] },
+    { act: 'pick', does: 'Pick a power', keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'Backslash'] },
     { act: 'fire', does: 'Fire, stone, ice', keys: ['KeyZ', 'KeyX', 'KeyV'] },
     ...toy,
     { act: 'turn', does: 'Turn', motion: ['turn-stick'] },
     tablet, controls,
-  ], note: { motion: 'In the city’s games: both sticks clicked are the tablet.', touch: 'The powers are on the tablet’s first tab.' } },
+  ], note: { motion: 'The button on your left wrist is the big power too. In a game, both sticks clicked: tablet.', bare: 'The button on your left wrist is the big power too.', touch: 'The powers are on the tablet’s first tab.' } },
   { id: 'wizbattle', name: 'WizBattle', own: true, pulls: 'walk', rows: [
     { ...walk, does: 'Run', touch: 'left' }, { ...look, does: 'Aim', touch: 'right' },
-    { act: 'fire', does: 'Shoot', say: { touch: 'Shoot, jump, dash, plant, weapon' }, keys: ['KeyF'], mouse: 'left', pad: ['rt'], touch: 'shown', motion: ['left-trigger', 'right-trigger'] },
+    { act: 'fire', does: 'Shoot', say: { touch: 'Shoot, jump, dash, plant, weapon, view' }, keys: ['KeyF'], mouse: 'left', pad: ['rt'], touch: 'shown', motion: ['left-trigger', 'right-trigger'] },
     { act: 'jump', does: 'Jump', keys: ['Space'], pad: ['a'], motion: ['right-lower'] },
     { act: 'dash', does: 'Dash', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b', 'lt'], motion: ['left-grip', 'right-grip'] },
     { act: 'plant', does: 'Plant cubes and traps', keys: ['KeyE', 'KeyQ'], mouse: 'right', pad: ['x', 'rb'], motion: ['left-lower'] },
     { act: 'weapon', does: 'Next weapon', keys: ['KeyR'], mouse: 'wheel', pad: ['y', 'right'], motion: ['turn-click'] },
     { act: 'weapon-back', does: 'Weapon before', pad: ['lb', 'left'] },
+    { act: 'view', does: 'See yourself, or not', keys: ['KeyV'], pad: ['r'] },
     { act: 'choose', does: 'Pick a weapon or mutation', keys: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'] },
     { act: 'pause', does: 'Pause', keys: ['Escape'], pad: ['menu'] },
     { act: 'end', does: 'End the match', keys: ['KeyG'] },
     { act: 'turn', does: 'Turn', motion: ['turn-stick'] },
     { ...tabletInGame, keys: undefined, pad: undefined }, talk,
-  ], note: { keys: 'Its own settings can move these keys: pause, then Settings.', mouse: 'Its own settings can move these keys: pause, then Settings.', pad: 'X, Y and B pick a mutation between rounds.' } },
+  ], note: { keys: 'Its own settings can move these keys: pause, then Settings.', mouse: 'Its own settings can move these keys: pause, then Settings.', pad: 'Between rounds the left, top and right buttons pick a mutation.' } },
   { id: 'couch', name: 'Space Couch', stickKeys: ['KeyW', 'KeyS', 'KeyA', 'KeyD'], rows: [
     { act: 'fly', does: 'Fly: ahead, back, turn', keys: [...WASD, ...ARROWS], pad: ['ls'], motion: ['left-stick'] },
     { ...look, keys: undefined, does: 'Look and aim' },
@@ -251,7 +252,7 @@ export const words = (row: Row, scheme: Scheme | 'bare') => row.say?.[scheme] ??
 
 /** A key as it is printed on a keyboard. */
 export function keyName(code: string): string {
-  const named: Record<string, string> = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Shift', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', PageUp: 'PgUp', PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
+  const named: Record<string, string> = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Shift', Enter: 'Enter', Escape: 'Esc', Backspace: '⌫', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backslash: '\\', PageUp: 'PgUp', PageDown: 'PgDn', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
   return named[code] ?? code.replace(/^(?:Key|Digit)/, '')
 }
 /** A row's keys in a few characters: W A S D, 1 to 8. */

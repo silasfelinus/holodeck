@@ -337,7 +337,7 @@ const line = (y: number, x: number, codes: string): Key[] => codes.split(' ').ma
 /** In key widths, on five rows. */
 const BOARD: readonly Key[] = [
   ['Escape', 0, 0, 1], ...line(0, 1, '1 2 3 4 5 6 7 8 9 0 Minus Equal'), ['Backspace', 13, 0, 2],
-  ['Tab', 0, 1, 1.5, ''], ...line(1, 1.5, 'Q W E R T Y U I O P BracketLeft BracketRight'), ['Backslash', 13.5, 1, 1.5, ''],
+  ['Tab', 0, 1, 1.5, ''], ...line(1, 1.5, 'Q W E R T Y U I O P BracketLeft BracketRight'), ['Backslash', 13.5, 1, 1.5, '\\'],
   ['CapsLock', 0, 2, 1.8, ''], ...line(2, 1.8, 'A S D F G H J K L'), ['Semicolon', 10.8, 2, 1, ''], ['Quote', 11.8, 2, 1, ''], ['Enter', 12.8, 2, 2.2],
   ['ShiftLeft', 0, 3, 2.3], ...line(3, 2.3, 'Z X C V B N M Comma Period Slash'), ['ShiftRight', 12.3, 3, 2.7],
   ['ControlLeft', 0, 4, 1.4, ''], ['AltLeft', 1.4, 4, 1.4, ''], ['Space', 2.8, 4, 6.6], ['AltRight', 9.4, 4, 1.4, ''], ['ControlRight', 10.8, 4, 1.4, ''],

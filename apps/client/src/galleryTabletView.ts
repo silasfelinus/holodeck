@@ -5,7 +5,7 @@ import type { GalleryTabletView } from './galleryTablet.ts'
 /** From the gallery's pages to the rest of the tablet. */
 export const GALLERY_EXIT = { x: 532, y: 18, width: 204, height: 54 } as const
 
-export function drawGalleryTablet(context: CanvasRenderingContext2D, view: GalleryTabletView) {
+export function drawGalleryTablet(context: CanvasRenderingContext2D, view: Pick<GalleryTabletView, 'buttons' | 'texts'>) {
   const alignment = context.textAlign, baseline = context.textBaseline
   for (const b of view.buttons) {
     context.fillStyle = b.disabled ? '#1c2f3d' : b.active ? '#23796f' : '#28566a'

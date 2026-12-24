@@ -48,7 +48,7 @@ test('each button holds down the key of what the map says it does, or clicks at 
 test('the game asks the same table', () => {
   assert.equal(actOf('city', 'KeyP'), 'deck'); assert.equal(actOf('walk', 'KeyP'), null)
   assert.ok(holds(new Set(['KeyQ']), 'city', 'down')); assert.ok(!holds(new Set(['KeyQ']), 'city', 'up'))
-  assert.equal(keysOf('city', 'pick').length, 12); assert.equal(keysOf('city', 'fire').length, 3)
+  assert.equal(keysOf('city', 'pick').length, 13); assert.equal(keysOf('city', 'fire').length, 3)
   assert.deepEqual(keyNames(keysOf('couch', 'answer')), ['1–8'])
 })
 
