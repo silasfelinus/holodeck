@@ -26,7 +26,7 @@ const SKILL = {
   hard: { notice: 0.2, turn: 9.5, shake: 0.034, lead: 0.92, remembers: 4.5, trigger: 0.9, dodge: 0.85, pace: 1 },
 } as const
 /** How far off each weapon is at its best. */
-const RANGE: Readonly<Record<WeaponId, number>> = { gel: 11, scatter: 4.5, glob: 9, rail: 17, boomer: 9, needle: 8 }
+const RANGE: Readonly<Record<WeaponId, number>> = { gel: 11, scatter: 4.5, glob: 9, rail: 17, boomer: 9, needle: 8, bowl: 9 }
 
 export const newBrain = (seed: number, id: number): Brain => ({
   dice: dice(seed * 31 + id * 7919 + 17), prey: -1, seenSince: -1, seenLast: -9999, seenAt: [0, 0, 0], goal: null, goalUntil: 0,
@@ -58,7 +58,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     }
     return input
   }
-  const eyes: Vec3 = [me.at[0], me.at[1] + 1.6, me.at[2]], build = match.build(me)
+  const eyes: Vec3 = [me.at[0], me.at[1] + 1.6 * me.size, me.at[2]], build = match.build(me)
   // Look for somebody: six times a second is as often as anybody really does.
   if ((tick + me.id * 3) % 10 === 0) {
     let best: Fighter | null = null, least = 34
@@ -67,7 +67,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
       const dx = o.at[0] - me.at[0], dz = o.at[2] - me.at[2], far = Math.hypot(dx, dz)
       // In front of them, or close enough to hear, or the one who just hit them.
       const before = Math.cos(Math.atan2(dx, dz) - me.yaw) > 0.25, knows = before || far < 5 || (me.hurtBy === o.id && tick - me.hurtAt < 50)
-      if (knows && far < least + (o.id === brain.prey ? 5 : 0) && arena.sees(eyes, [o.at[0], o.at[1] + 1.1, o.at[2]])) { best = o; least = far - (o.id === brain.prey ? 5 : 0) }
+      if (knows && far < least + (o.id === brain.prey ? 5 : 0) && arena.sees(eyes, [o.at[0], o.at[1] + 1.1 * o.size, o.at[2]])) { best = o; least = far - (o.id === brain.prey ? 5 : 0) }
     }
     if (best) {
       if (brain.prey !== best.id || tick - brain.seenLast > HZ) brain.seenSince = tick
@@ -87,10 +87,10 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   if (prey?.alive && inSight) {
     const dx = prey.at[0] - me.at[0], dz = prey.at[2] - me.at[2], far = Math.hypot(dx, dz), soon = far / (weapon.speed * build.speed) * skill.lead
     const x = dx + prey.velocity[0] * soon, z = dz + prey.velocity[2] * soon, drop = weapon.gravity * soon * soon / 2
-    const y = prey.at[1] + (weapon.blast ? 0.6 : 1.05) - me.at[1] - 1.35 + drop
+    const y = prey.at[1] + (weapon.blast ? 0.6 : 1.05) * prey.size - me.at[1] - 1.35 * me.size + (me.weapon === 'bowl' ? 0 : drop)
     wantYaw = Math.atan2(x, z) + brain.offYaw
     wantPitch = Math.atan2(y, Math.hypot(x, z)) + brain.offPitch
-    const best = RANGE[me.weapon], along = far > best + 2 ? 1 : far < best - 2.5 ? -0.8 : 0
+    const best = build.flop ? Math.min(5, RANGE[me.weapon]) : RANGE[me.weapon], along = far > best + 2 ? 1 : far < best - 2.5 ? -0.8 : 0
     if (tick >= brain.strafeUntil) { brain.strafe = roll(d) < 0.5 ? -1 : 1; brain.strafeUntil = tick + Math.round(between(d, 0.35, 1.1) * HZ) }
     const fx = dx / (far || 1), fz = dz / (far || 1)
     input.move = [(fx * along + fz * brain.strafe * 0.85) * skill.pace, (fz * along - fx * brain.strafe * 0.85) * skill.pace]
@@ -98,7 +98,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
     input.fire = ready && on && (Math.floor(tick / 18) * 7 + me.id * 3) % 10 < skill.trigger * 10
     if (ready && far < 15) input.deploy = roll(d) < 0.02
     if (tick - me.hurtAt < 6 && roll(d) < skill.dodge * 0.12) input.dash = true
-    if (roll(d) < skill.dodge * 0.012) input.jump = true
+    if (roll(d) < skill.dodge * (build.flop && far < 6 ? 0.09 : 0.012)) input.jump = true
     // Another weapon, if this is the wrong distance for the one in hand.
     if (build.weapons.length > 1 && tick >= brain.weaponAt) {
       brain.weaponAt = tick + 2 * HZ
@@ -141,7 +141,8 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   input.pitch = toward(me.pitch, Math.max(-1.3, Math.min(1.3, wantPitch)), skill.turn / HZ)
   const flat = Math.cos(input.pitch)
   input.aim = [Math.sin(input.yaw) * flat, Math.sin(input.pitch), Math.cos(input.yaw) * flat]
-  input.muzzle = [Math.sin(input.yaw) * 0.45 + Math.cos(input.yaw) * 0.25, 1.35, Math.cos(input.yaw) * 0.45 - Math.sin(input.yaw) * 0.25]
+  const arm = 0.4 + 0.6 * me.size
+  input.muzzle = [(Math.sin(input.yaw) * 0.45 + Math.cos(input.yaw) * 0.25) * arm, 1.35 * me.size, (Math.cos(input.yaw) * 0.45 - Math.sin(input.yaw) * 0.25) * arm]
   return input
 }
 /** Any square with a floor, the middle of the maze rather than its corners. */
