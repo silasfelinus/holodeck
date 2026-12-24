@@ -29,7 +29,7 @@ import type { Flesh } from './wizBodies'
 import { WizFx } from './wizFx'
 import type { Word } from './wizFx'
 import { CARDS, CONSOLE, HUD, POSTER_SHEET, QUIT, SHOUT, TAG, TIP, WRIST, buttonAt, consoleButtons, keptTable, paintCards, paintFit, paintHall, paintHud, paintLobby, paintPosters, paintQuit, paintResult, paintSetup, paintShout, paintTag, paintTip, paintWrist, parseSetup } from './wizHud'
-import type { Button, ConsolePage, Setup, Status } from './wizHud'
+import type { Button, ConsolePage, FriendsLine, Setup, Status } from './wizHud'
 import { WizLab, comboFound } from './wizLab'
 import { WizLink } from './wizLink'
 import { MAP, paintMap } from './wizMap'
@@ -70,6 +70,9 @@ export type WizHost = {
   gentle(): boolean
   /** Puts the Holodeck's tablet away: a round has begun. */
   stow?(): void
+  /** For whoever may ask friends to this room: what a match's lobby says about it. */
+  friends?(): FriendsLine | null
+  invite?(): void
 }
 const SETUP_KEY = 'holodeck.wizbattle.v2', TABLE_KEY = 'holodeck.wizbattle.table.v1'
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
@@ -521,10 +524,12 @@ export class WizBattle {
   }
   /** The button that keys or a controller are on, if it is still there. */
   private get chosen() { return this.focus && this.boxes().some(b => b.id === this.focus) ? this.focus : null }
+  /** What the console's page has more or less of: open matches in the hall, and at a table the way to ask friends over. */
+  private get rows() { return this.page === 'lobby' && this.mode === 'setup' ? this.host.friends?.() ? 1 : 0 : this.link.tables.length }
   /** Everything there is to press in the box, laid out as it is seen. */
   private boxes(): Button[] {
     if (this.testing?.open) return this.testing.boxes
-    if (this.mode !== 'fight') return consoleButtons(this.mode === 'result' ? 'result' : this.page, this.link.tables.length)
+    if (this.mode !== 'fight') return consoleButtons(this.mode === 'result' ? 'result' : this.page, this.rows)
     return [...(this.fighter?.offer ?? []).map((_, i) => ({ id: 'card-' + i, x: i * 500, y: 0, w: 480, h: 400 })), { id: 'quit', x: 500, y: 450, w: 480, h: 100 }]
   }
   /** In the headset: both hands, both sticks, and however far they really walked. */
@@ -774,6 +779,7 @@ export class WizBattle {
     else if (press === 'open') link.say({ type: 'open', setup: this.table, coat, device: this.device })
     else if (kind === 'table') { const card = link.tables[Number(value)]; if (card) link.say({ type: 'join', table: card.id, coat, device: this.device }) }
     else if (press === 'out') this.stepOut()
+    else if (press === 'invite') this.host.invite?.()
     else if (press === 'start') { if (this.boss) link.say({ type: 'start' }) }
     else if (kind === 'coat') { setup.coat = Number(value); link.say({ type: 'coat', coat: setup.coat }); this.keep(SETUP_KEY, setup) }
     else if (this.boss && link.table) {
@@ -1503,7 +1509,7 @@ export class WizBattle {
     const { from, way, hand } = this.pointing(eye)
     let pointed: string | null = null
     if (fight) { const t = (cards.mesh.position.z - from[2]) / way[2], x = from[0] + way[0] * t, y = from[1] + way[1] * t; if (choosing && t > 0 && Math.abs(x) < cards.wide / 2 && y > BOX.floor + 0.62 && y < BOX.floor + 3.1) pointed = 'card-' + Math.min(2, Math.floor((x / cards.wide + 0.5) * 3)); else if (t > 0 && Math.abs(x) < 0.5 + beside && y > BOX.floor + 0.15 && y < BOX.floor + 0.62) pointed = beside && x > 0 ? 'fit' : 'quit' }
-    else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height, link.tables.length) }
+    else if (console.mesh.isEnabled()) { const p = console.mesh.position, t = (p.z - from[2]) / way[2], x = (from[0] + way[0] * t - p.x) / console.wide + 0.5, y = 0.5 - (from[1] + way[1] * t - p.y) / console.tall; if (t > 0) pointed = buttonAt(page, x * CONSOLE.width, y * CONSOLE.height, this.rows) }
     pointed = this.chosen ?? pointed
     // Pressed is what is pointed at now, not what was a moment ago or by the other hand.
     if (this.pulling) { this.pulling = false; this.wants.press = pointed ?? '' }
@@ -1515,7 +1521,7 @@ export class WizBattle {
       if (choosing) cards.paint(fighter!.offer.join() + fighter!.taken.length + this.pointed + key, c => paintCards(c, fighter!.offer, fighter!.taken, this.pointed?.startsWith('card-') ? Number(this.pointed.slice(5)) : null, key, this.hold === 'pad' ? ['X', 'Y', 'B'] : undefined)) }
     else if (page === 'fit') console.paint('fit' + JSON.stringify(this.options) + this.pointed, c => paintFit(c, this.options, this.pointed))
     else if (page === 'hall') console.paint(this.hold + 'hall' + JSON.stringify(link.tables) + link.state + link.refusal + this.pointed + this.immersive, c => paintHall(c, link.tables, link.state, link.refusal, this.pointed, plain, enter))
-    else if (page === 'lobby') { const { table } = link; if (table) console.paint(this.hold + this.options.view + 'lobby' + JSON.stringify(table) + link.refusal + this.pointed + this.immersive, c => paintLobby(c, table, link.refusal, this.options.view, this.pointed, plain, enter)) }
+    else if (page === 'lobby') { const { table } = link; const friends = this.host.friends?.() ?? null; if (table) console.paint(this.hold + this.options.view + 'lobby' + JSON.stringify([table, friends]) + link.refusal + this.pointed + this.immersive, c => paintLobby(c, table, link.refusal, this.options.view, this.pointed, plain, enter, friends)) }
     else if (page === 'setup') console.paint(this.hold + this.options.view + 'setup' + JSON.stringify(this.setup) + this.pointed + this.immersive, c => paintSetup(c, this.setup, this.options.view, this.pointed, plain, enter))
     else { const { state } = this.match, rows = this.match.standings().map(f => ({ name: f.name, coat: f.coat, score: f.score, splats: f.splats, best: f.best, taken: f.taken, you: f.id === this.me })), among = this.mirror ? this.boss ? 'host' : 'guest' : null; console.paint(this.hold + 'result' + state.seed + this.pointed + this.immersive + among + rows.map(r => r.score).join(), c => paintResult(c, state.winner === this.me, state.winner === null ? null : this.name(state.winner), rows, this.match.seconds, this.pointed, plain, among, enter)) }
   }
