@@ -115,7 +115,9 @@ import { LAB_RIFT, TOWN_RIFT, farFrom, through } from '../../../packages/wastela
 import { paintTableCard } from './cityArt'
 import { HEIGHTS } from '../../../packages/superfamous/plan.ts'
 import type { BandTip } from './bandRoom'
-import { TrackedHands } from './trackedHands'
+import { padOf } from './handPads.ts'
+import { PlayerHands, registerBareHands } from './playerHands'
+import type { HandsHost } from './playerHands'
 import { HUB_CLICK_REACH, HUB_PREVIEW_ROUTES, hubDoorNotice } from './launchHubLayout'
 import { HUB_SPAWN, HUB_WALK_IN, hubGateReturn } from './launchHubLayout'
 import { CITY_SPACE, COUCH_DOOR, cityPoint, couchPoint, HUB_LAMP_SPOT, HUB_THRONE_SPOT, HUNT_SPACE, MEDIA_ENTRY_POSE, MEDIA_MODEL_SPOT, ROOM_ENTRY, SLIME_STAGE, WIZ_RETURN, WIZ_SPACE, couchEntry, couchExit, spaceZone } from './spaceLayout'
@@ -1877,7 +1879,10 @@ export async function start(onFirstFrame: () => void) {
     // and the other hand keeps teleport and snap turn, so the two never fight
     // over one stick. With walking off, both sticks teleport as before.
     let walking: Pick<XrFit, 'walk' | 'speed'> = toolkit.fit()
+    const standardPad = (source: XRInputSource | undefined) => { const pad = padOf(source); return pad?.mapping === 'xr-standard' ? pad : undefined }
     let teleportSide = teleportHand(walking.walk)
+    // A bare hand is met as a controller is: its teleport, its turns, its press.
+    registerBareHands()
     const xr = await scene.createDefaultXRExperienceAsync({
       floorMeshes: floors,
       disableDefaultUI: true,
@@ -1899,13 +1904,15 @@ export async function start(onFirstFrame: () => void) {
     xr.baseExperience.sessionManager.onXRFrameObservable.add(() => { tall = xr.baseExperience.camera.realWorldHeight })
     eyeHeight = () => immersive && tall > 0 ? tall : 1.6
     const gloves = attachControllerHands(scene, xr, canvas)
-    xrOverlayRoots = () => xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))
-    toolkit.connectEquipmentGloves(gloves.setPalette)
-    // Your reflection's arms reach for your own gloves.
-    dressingMirror.reachFor(() => gloves.wrists())
+    const playerHands = new PlayerHands(scene, canvas, gloves)
+    xrOverlayRoots = () => [...playerHands.meshes, ...xr.input.controllers.flatMap(controller => [controller.grip, controller.pointer].filter((node): node is NonNullable<typeof node> => !!node))]
+    toolkit.connectEquipmentGloves(palette => playerHands.setPalette(palette))
+    // Your reflection's arms reach for your own hands.
+    dressingMirror.reachFor(() => playerHands.wrists())
     toolkit.connectFit(value => {
       gloves.setFit(value.hands)
       gloves.setSize(value.handSize)
+      playerHands.setLook(value.handLook)
       walking = value
       const side = teleportHand(value.walk)
       if (side === teleportSide) return
@@ -1961,11 +1968,11 @@ export async function start(onFirstFrame: () => void) {
         let talk: boolean | null = null
         for (const side of ['left', 'right'] as const) {
           const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
-          const button = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad.buttons[5] : undefined
+          const pad = padOf(source), button = pad?.mapping === 'xr-standard' ? pad.buttons[5] : undefined
           const ready = immersive && session.visibilityState === 'visible' && !!button
           const { tap, held } = upper[side].step(ready ? button.pressed : null, now, talks)
           if (tap) tablet.press(side)
-          if (ready && source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch'))) talk = !!talk || held
+          if (ready && (source!.hand || source!.profiles.some(profile => profile.startsWith('oculus-touch') || profile.startsWith('meta-quest-touch')))) talk = !!talk || held
         }
         voice.updateXRVoice(immersive, talk)
         tablet.setMicStatus(immersive && !!current && session.visibilityState === 'visible' ? voice.microphoneState() : null)
@@ -1988,7 +1995,7 @@ export async function start(onFirstFrame: () => void) {
         const buttons = { a: false, deck: false, big: false }
         let leftX: boolean | null = null
         for (const controller of xr.input.controllers) {
-          const side = controller.inputSource.handedness, pad = controller.inputSource.gamepad
+          const side = controller.inputSource.handedness, pad = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
           controller.getWorldPointerRayToRef(cityRay)
           cityRay.length = 20
@@ -2013,7 +2020,7 @@ export async function start(onFirstFrame: () => void) {
         if (head.position.z < WIZ_SPACE.south) return
         const runs = walking.walk === 'right' ? 'right' : 'left'
         for (const controller of xr.input.controllers) {
-          const side = controller.inputSource.handedness, buttons = controller.inputSource.gamepad
+          const side = controller.inputSource.handedness, buttons = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer') continue
           controller.getWorldPointerRayToRef(wizRay)
           wizRay.length = 20
@@ -2038,7 +2045,7 @@ export async function start(onFirstFrame: () => void) {
           wasteRay.length = 20
           const busy = tablet.holding(controller) || !!tablet.owns(wasteRay) || !!gameHands[side], pad = controller.motionController?.rootMesh
           controller.pointer.computeWorldMatrix(true)
-          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: wasteRay.direction.clone(), from: wasteRay.origin.clone(), trigger: controller.inputSource.gamepad?.buttons[0]?.pressed === true, busy })
+          hands.push({ side, at: (controller.grip ?? controller.pointer).absolutePosition, turn: controller.pointer.absoluteRotationQuaternion, way: wasteRay.direction.clone(), from: wasteRay.origin.clone(), trigger: padOf(controller.inputSource)?.buttons[0]?.pressed === true, busy })
           if (pad && !busy && !hiddenPads.has(pad)) { pad.setEnabled(false); hiddenPads.add(pad) } else if (pad && busy && hiddenPads.delete(pad)) pad.setEnabled(true)
         } else if (hiddenPads.size) { for (const pad of hiddenPads) pad.setEnabled(true); hiddenPads.clear() }
         wasteland.holdHands(hands)
@@ -2048,7 +2055,7 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive || cubeArena.active || session.visibilityState !== 'visible' || walking.walk === 'off' || steam.gameKeys || spaceCouch.holdsSticks || libraryStick === walking.walk) return
         const source = Array.from(session.inputSources).find(input =>
           input.handedness === walking.walk && input.targetRayMode === 'tracked-pointer')
-        const pad = source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
+        const pad = standardPad(source)
         if (!pad || pad.axes.length < 4) return
         const head = xr.baseExperience.camera
         head.getDirectionToRef(AHEAD, heading)
@@ -2087,7 +2094,7 @@ export async function start(onFirstFrame: () => void) {
         for (const side of ['right', 'left'] as const) {
           const controller = xr.input.controllers.find(input => input.inputSource.handedness === side && input.inputSource.targetRayMode === 'tracked-pointer')
           if (!controller || tablet.holding(controller)) continue
-          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          const pad = standardPad(controller.inputSource)
           const ray = sources.length ? new Ray(Vector3.Zero(), Vector3.Forward(), 20) : desktopRay
           controller.getWorldPointerRayToRef(ray)
           ray.length = 20
@@ -2108,7 +2115,7 @@ export async function start(onFirstFrame: () => void) {
           const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
           controller.getWorldPointerRayToRef(ray)
           ray.length = 20
-          const pad = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad : undefined
+          const pad = standardPad(controller.inputSource)
           hands.push({ side, ray, trigger: pad?.buttons[0]?.pressed === true, tip: controller.pointer.absolutePosition })
         }
         const held = scene.getNodeByName('private-tool-tablet')
@@ -2131,7 +2138,7 @@ export async function start(onFirstFrame: () => void) {
         if (!on) { steam.releaseKeys(); return }
         const pad = (side: 'left' | 'right') => {
           const source = Array.from(session.inputSources).find(input => input.handedness === side && input.targetRayMode === 'tracked-pointer')
-          return source?.gamepad?.mapping === 'xr-standard' ? source.gamepad : undefined
+          return standardPad(source)
         }
         const left = pad('left'), right = pad('right')
         steam.holdKeys(gameKeysHeld({
@@ -2156,7 +2163,7 @@ export async function start(onFirstFrame: () => void) {
         for (const controller of active ? xr.input.controllers : []) {
           const side = controller.inputSource.handedness
           if ((side !== 'left' && side !== 'right') || controller.inputSource.targetRayMode !== 'tracked-pointer' || tablet.holding(controller)) continue
-          const tilt = controller.inputSource.gamepad?.mapping === 'xr-standard' ? controller.inputSource.gamepad.axes[3] ?? 0 : 0
+          const tilt = standardPad(controller.inputSource)?.axes[3] ?? 0
           const page = tablet.libraryUnder(controller)
           if (page) { stick = side; page.stick(tilt, seconds); continue }
           controller.getWorldPointerRayToRef(libraryRay)
@@ -2168,7 +2175,7 @@ export async function start(onFirstFrame: () => void) {
           }
           if (comicStand.under(libraryRay)) {
             stick = side
-            const pad = controller.inputSource.gamepad
+            const pad = padOf(controller.inputSource)
             if (comicStand.stick(side, pad?.mapping === 'xr-standard' ? pad.axes[2] ?? 0 : 0)) void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', pad)
             continue
           }
@@ -2229,6 +2236,8 @@ export async function start(onFirstFrame: () => void) {
         if (!immersive) return
         const controller = xr.input.controllers.find(input => input.inputSource === event.inputSource)
         if (!controller || event.inputSource.targetRayMode !== 'tracked-pointer') return
+        // A bare hand that pulled the air to walk, or shut, pressed nothing.
+        if (playerHands.spent(event.inputSource)) return
         // The end of a pull along the wall may point anywhere.
         if (posterWall.release(controller)) { void pulseToolkitFeedback(canvas.dataset.toolHaptics === 'true', event.inputSource.gamepad); return }
         const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
@@ -2314,7 +2323,7 @@ export async function start(onFirstFrame: () => void) {
         const hands: HuntHand[] = []
         let stick = 0
         for (const controller of xr.input.controllers) {
-          const { handedness: side, gamepad: pad, targetRayMode } = controller.inputSource
+          const { handedness: side, targetRayMode } = controller.inputSource, pad = padOf(controller.inputSource)
           if ((side !== 'left' && side !== 'right') || targetRayMode !== 'tracked-pointer') continue
           controller.getWorldPointerRayToRef(huntRay); huntRay.length = 20
           const node = controller.grip ?? controller.pointer, bare = trackedHands.fingers.find(f => f.side === side)
@@ -2349,7 +2358,25 @@ export async function start(onFirstFrame: () => void) {
       const huntRecentred = () => hunt.recentred()
       // The headset hands over its tracking space a moment after the session starts.
       let tracking: XRReferenceSpace | undefined
-      const trackedHands = new TrackedHands(scene)
+      const trackedHands = playerHands.tracked
+      // What a pinch of a bare hand is, where it points as it closes. Where the triggers cast and shoot, the
+      // hand that walks is all stick and the other all trigger; on a thing that is itself pulled, the hand
+      // pulls that; and anywhere else a pinch presses, until the hand moves and becomes the stick.
+      const pinchRay = new Ray(Vector3.Zero(), Vector3.Forward(), 20)
+      const handsHost: HandsHost = {
+        holds: source => xr.input.controllers.some(controller => controller.inputSource === source && tablet.holding(controller)),
+        use: source => {
+          const controller = xr.input.controllers.find(input => input.inputSource === source), side = source.handedness
+          if (!controller || (side !== 'left' && side !== 'right')) return { press: true, pull: false }
+          controller.getWorldPointerRayToRef(pinchRay)
+          pinchRay.length = 20
+          if (tablet.owns(pinchRay) || zone === 'finders-keepers' || (zone === 'wasteland' && wasteland.armed)) return { press: true, pull: false }
+          if (zone === 'superfamous' || zone === 'wizbattle') return { press: side !== walking.walk, pull: side === walking.walk }
+          const pulls = !!gameHands[side] || comicStand.holding(side) || comicStand.under(pinchRay) || (zone === 'band-stage' && bandRoom.hitsRay(pinchRay))
+          const hit = pulls ? null : scene.pickWithRay(pinchRay)
+          return { press: true, pull: !pulls && !desktopScreen.pick(hit) && !posterWall.owns(hit) }
+        },
+      }
       let bandKickHeld = false
       let bandAway = false
       let bandPutDownHeld = false
@@ -2364,7 +2391,7 @@ export async function start(onFirstFrame: () => void) {
           }
           bandRoom.touch(tips, trackedHands.fingers)
         }
-        trackedHands.update(session.visibilityState === 'visible' ? manager.currentFrame : null, session.inputSources, manager.referenceSpace, inStage)
+        playerHands.update(session, xr, inStage, handsHost)
         if (tracking !== manager.baseReferenceSpace) {
           tracking?.removeEventListener?.('reset', bandRecentred); tracking?.removeEventListener?.('reset', huntRecentred)
           tracking = manager.baseReferenceSpace
@@ -2386,7 +2413,7 @@ export async function start(onFirstFrame: () => void) {
           } catch { /* teleport keeps its last state */ }
         }
         const right = Array.from(session.inputSources).find(input => input.handedness === 'right' && input.targetRayMode === 'tracked-pointer')
-        const pad = right?.gamepad?.mapping === 'xr-standard' ? right.gamepad : undefined
+        const pad = standardPad(right)
         const a = pad?.buttons[4]?.pressed === true
         // A is the kick drum, which no hand can reach, until an instrument in hand needs it.
         if (inStage && !lead && a && !bandKickHeld && !desktopScreen.showing) bandRoom.kick()
@@ -2431,7 +2458,7 @@ export async function start(onFirstFrame: () => void) {
         bandRoom.player = { move: () => {}, canReturn: () => false, comeBack: () => {} }
         bandRoom.placed()
         delete canvas.dataset.bandSpot
-        trackedHands.dispose()
+        playerHands.clear()
         steam.releaseKeys()
         desktopScreen.xrPoint([])
         session.removeEventListener('visibilitychange', resetVoice)
@@ -2525,7 +2552,7 @@ export async function start(onFirstFrame: () => void) {
             'immersive-vr',
             'local-floor',
             xr.renderTarget,
-            // The player's own hands are drawn once the controllers are put down (trackedHands.ts); without them nothing changes.
+            // The player's own hands take over once the controllers are put down (playerHands.ts); without them nothing changes.
             { optionalFeatures: ['hand-tracking', 'bounded-floor'] },
           )
         }

@@ -33,7 +33,7 @@ import { MENU, Toolkit, tabletActionAt, TABLET_SCALE, GRIP_PLACEMENTS, pulseTool
 import { LibraryTablet } from './libraryTablet'
 import type { Hand, DesktopTabletControls, MediaTabletControls, MediaSearchKey, LibraryTabletControls, SkyTabletControls } from './toolkitState'
 import { isSkyTabletAction, isFitTabletAction, fitTurn, FIT_ROW_Y, FIT_STEP_X, FIT_STEP_WIDTH } from './toolkitState'
-import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
+import { FIT_AXES, FIT_STEPS, FitStore, fitLabel, fitQuaternion, nextHandLook, nextHandSize, nextWalkSpeed, nextWalkStick, resetFit, turnFit } from './xrFit'
 import type { FitTarget, XrFit } from './xrFit'
 import { LOOKS, isLookId } from './visualLooks'
 import type { LookId } from './visualLooks'
@@ -617,9 +617,10 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           context.fillText(names[axis] + ' ' + fit[fitTarget][axis] + '°', 32, y + 33, 170)
           FIT_STEPS.forEach((step, index) => button((step > 0 ? '+' : '−') + Math.abs(step) + '°', FIT_STEP_X(index), y, FIT_STEP_WIDTH, 46))
         })
-        button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 230, 50, fit.walk !== 'off')
-        button('Speed: ' + fit.speed, 272, 384, 230, 50, false, fit.walk === 'off')
-        button('Hand size: ' + fit.handSize + '%', 512, 384, 224, 50)
+        button(fit.walk === 'off' ? 'Walk: off' : 'Walk: ' + fit.walk + ' stick', 32, 384, 194, 50, fit.walk !== 'off')
+        button('Speed: ' + fit.speed, 234, 384, 164, 50, false, fit.walk === 'off')
+        button('Size: ' + fit.handSize + '%', 406, 384, 144, 50)
+        button('Hands: ' + fit.handLook, 558, 384, 178, 50)
         context.fillStyle = '#a6c5d8'
         context.font = '22px sans-serif'
         context.fillText((fitKept ? 'Saved on this headset as you go' : 'Could not save here; kept until you leave') +
@@ -1200,6 +1201,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
           else if (action === 'fit-reset') changeFit(resetFit(fit, fitTarget))
           else if (action === 'walk-stick') changeFit({ ...fit, walk: nextWalkStick(fit.walk) })
           else if (action === 'hand-size') changeFit({ ...fit, handSize: nextHandSize(fit.handSize) })
+          else if (action === 'hand-look') changeFit({ ...fit, handLook: nextHandLook(fit.handLook) })
           else if (fit.walk !== 'off') changeFit({ ...fit, speed: nextWalkSpeed(fit.speed) })
           // A turned tablet re-reports whether it still faces the viewer.
           facingChecked = false
