@@ -56,6 +56,25 @@ minutes with five. Level on rounds, more splats is ahead.
 Everything pays while its owner is up; the tests check that nothing somebody grew
 goes off only once they are out. What Silas asked for after his first match in a
 headset (2026-12-24): sizes that change, bigger shots, bouncing, more effects.
+Then his Mutation Mayhem design: every power combines with every other, and by the
+end nobody looks like, or carries, what they started with.
+
+- **Shots are made of parts.** A mutation gives so much of one or more parts (it
+  bounces, it splits, it comes home, it leaves acid), a shot carries everything
+  its owner has when it leaves, and each part does its bit at its own moment. So
+  any mix works without anybody having written it down, also on what comes out of
+  a shot, up to four generations on.
+- **It shows.** Every mutation puts something on the gun (barrels, tanks, coils,
+  eyes that blink) and on the body, and what a shot looks like comes from its
+  parts. After eight or so the thing in your own hand is hardly a pistol.
+- **Named combinations** pay extra. Silas's four: The Pinball Wizard (Rubber Riot,
+  Snowballer, Short Fuse), The Pollinator (Nosy Goo, Family Tree, Fruit Flies), The
+  Space Janitor (Event Horizon, Homesick, Big Boot) and The Terraformer (Slime
+  Mould, Jelly Floor, and any one of Big Glob, Snowballer or Soap Gland). A card
+  says when it completes one.
+- **Jelly Floor** sets shots that miss into slabs to climb, stand and heal on,
+  whoever's they are. **Pocket Sand** covers part of the view with goo, never all
+  of it. **Elsewhere** moves whoever is hit across the arena at once.
 
 - **Size** is `size` on a fighter, and it moves during a round. Gigantigoo and Tiny
   Terror set where it starts (0.35 to 2), Growth Spurt adds to it with every hit,
@@ -142,30 +161,63 @@ does not depend on the line. The other side of that: a shot can reach you just
 after you thought you were round the corner.
 
 People in WizBattle are not shown in the shared room meanwhile, nor the other way
-round. A page is sent about 20 kB a second, and twice that with the wildest powers
-up. Four matches fit in a room, eight on the machine.
+round. A page is sent 17 to 50 kB a second, and more with the wildest powers up
+(see Limits). Four matches fit in a room, eight on the machine.
 
 ## How it is made
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
   of 60 steps a second whose whole state is plain JSON (`match.ts`), the maze from
-  a page of grid paper (`arena.ts`), 45 mutations, seven weapons and 20 combos as
-  data (`mutations.ts`), and bots that only act on what they could have seen or
+  a page of grid paper (`arena.ts`), what shots are made of (`parts.ts`), 63
+  mutations, seven weapons and 30 combos as data (`mutations.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
   carries on where it stopped, and people's input is checked before it is used.
 - `apps/client/src/wizBattle.ts` draws a match and passes input in. It decides
   nothing. `wizArena.ts` turns the grid paper into walls and works their light out
-  once, `wizBodies.ts` grows a body from its list of mutations, `wizFx.ts` is
-  everything that flies, `wizHud.ts` every word, `wizAudio.ts` every sound,
+  once, `wizBodies.ts` grows a body from its list of mutations and `wizGuns.ts` what
+  they put on it and on the gun, `wizShots.ts` draws a shot from its parts with
+  `wizFx.ts`, `wizHud.ts` every word, `wizAudio.ts` every sound,
   `wizShaders.ts` the ink. There is no image, model or sound file.
-- A new mutation is one entry in `MUTATIONS`, with what it does as numbers in
-  `buildOf`, and something that shows in `growBody`. A new arena is one entry in
+- **A new mutation** is one entry in `MUTATIONS`: `adds` says how much of which
+  parts and body numbers each rank gives (`first`, what the first rank gives once),
+  `looks` what it puts on the gun and the body. No code names it, and the
+  tests try it together with every other.
+- **A new kind of effect** is one entry in `PARTS`, with what it does at any of six
+  moments of a shot's life: `leave`, `drift`, `fly`, `hit`, `stay`, `end`. It must
+  not ask which mutation it came from, nor which others are there. It may only
+  make shots through `Match.another`, `brood` and `twin`, and explosions through
+  `Match.explode`, because those keep to the limits below.
+- **A new combination** is one entry in `COMBOS`: what it needs, and what it adds.
+- A new arena is one entry in
   `ARENAS`: its plan must be the same turned half round, or the tests say so.
+
+## Limits
+
+A wild build should look like too much and never be too much. `LIMITS` in
+`match.ts` has the numbers, and the tests hold eight people with everything at
+once to them.
+
+- **Shots:** 200 in the air, shared fairly: whoever has more than their share makes
+  no more little ones. What does not fit is not lost: the shots that are there get
+  bigger and hurt more by as much.
+- **Chains:** what comes out of a shot is a generation on, and after four nothing
+  comes out any more. So nothing breeds for ever, whatever is stacked.
+- **Explosions:** seven a step; the rest go off in the next steps, as a rumble.
+- **Physics:** a shot meets walls by the arena's own grid and people by capsules;
+  no part adds a body for a physics engine. Slabs, puddles, cubes, traps, turrets
+  and open drains each have a most, and the oldest goes when it is reached.
+- **Network:** parts are sent once, when a shot appears; after that only what its
+  flight does not already say. Eight hard bots with everything take about 200 kB a
+  second for each page (it was 260 before there were parts), ordinary builds 17
+  to 50.
+- **Prediction:** a page flies its own shots ahead by the same rules, but whatever
+  makes something new or waits for somebody (splitting, hatching, hanging, drains)
+  is left to the service, so a guess never shows what does not happen.
 
 ## Budget
 
 A match of eight with turrets out is about 30 draw calls and 70,000 triangles an
-eye, and the rules and draw lists of a frame take about 0.2 ms on a desktop CPU.
+eye, and the rules and draw lists of a frame take about 0.2 ms on a desktop CPU, 0.35 with everything stacked.
 The walls are painted by arithmetic, which is what a Quest 2 will feel: in a
 headset the edges of the view are drawn coarser, and one that keeps missing 72
 frames a second gets half the sparks (`data-wizbattle-sparks="fewer"`) and then
@@ -177,7 +229,8 @@ fewer in a headset: over that, the big ones end sooner.
 
 Silas has played a match against bots in his headset, before the bigger powers, and
 it ran great. How the new sizes feel from inside one, and the frame rate with the
-wildest powers up, want another (t-015).
+wildest powers up, want another (t-015). So do being moved by Elsewhere, goo over
+the view, climbing jelly, and how big a gun in the hand is too big.
 
 Among people only programs and test browsers have played. How a match feels over
 a real network, and with two real headsets in it, wants an evening with friends.
