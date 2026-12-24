@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CUBE_STAGE, CUBE_WING, WIZ_RETURN, WIZ_SPACE, spaceZone, wizGateLocal, wizGatePoint } from '../apps/client/src/spaceLayout.ts'
 import { ARENAS, Arena, WALL, arenaOf } from '../packages/wizbattle/arena.ts'
-import { COMBOS, GLOW_UP, MUTATIONS, OFFERED, buildOf, eligible, mutationOf, offerFor, ranksOf } from '../packages/wizbattle/mutations.ts'
+import { BIGGEST, COMBOS, GLOW_UP, MUTATIONS, OFFERED, SMALLEST, TALLEST, buildOf, eligible, mutationOf, offerFor, ranksOf } from '../packages/wizbattle/mutations.ts'
 import { dice } from '../packages/wizbattle/random.ts'
 import { BODY, FLOOD, HZ, LIMITS, ROUND, Match, TARGETS, cleanInput, still } from '../packages/wizbattle/match.ts'
 import type { Input, MatchSetup, WizEvent } from '../packages/wizbattle/match.ts'
@@ -126,11 +126,12 @@ test('whoever goes out must take one of three before the next round, and whoever
 })
 
 test('a round always leaves exactly one, also when a blast would take everybody and when nobody comes out to fight', () => {
-  const { match, a, b } = duel([], ['volatile', 'volatile'])
+  // Whoever goes down under Pop Rocks goes off among the rest, and never takes the winner along.
+  const { match, a, b } = duel(['pop-rocks', 'pop-rocks', 'pop-rocks'])
   a.health = 1; b.health = 5; b.at = [2, 0, 12]
   const seen = run(match, 40, () => new Map([[a.id, shootSouth()]]))
   assert.deepEqual(seen.filter(e => e.type === 'fall').map(e => e.type === 'fall' && e.who), [b.id])
-  assert.ok(seen.some(e => e.type === 'boom' && e.cause === 'finale') && a.alive && a.score === 1)
+  assert.ok(seen.some(e => e.type === 'boom' && e.cause === 'pop' && e.size > 3) && a.alive && a.score === 1)
   assert.equal(seen.filter(e => e.type === 'round').length, 1)
   assert.equal(match.state.fighters.filter(f => f.alive).length, 1)
   const hiding = duel()
@@ -153,7 +154,7 @@ test('offers only hold what can still grow, from three families, with one weapon
   assert.equal(taken[taken.length - 1], GLOW_UP.id, 'an endless match runs out of everything but sparkle')
   const build = buildOf(taken)
   for (const value of Object.values(build)) if (typeof value === 'number') assert.ok(Number.isFinite(value))
-  assert.ok(build.damage <= 2.6 && build.rate <= 2.6 && build.health <= 260 && build.scale <= 1.7 && build.scale >= 0.62 && build.bounces <= 9)
+  assert.ok(build.damage <= 3 && build.rate <= 2.8 && build.health <= 300 && build.scale <= TALLEST && build.scale >= SMALLEST && build.bounces <= 12 && build.size <= 6)
   assert.ok(!(ranksOf(taken).has('gigantigoo') && ranksOf(taken).has('tiny-terror')), 'nobody is both')
 })
 
@@ -190,7 +191,7 @@ test('mines, turrets and buddies fight for their owner, and a turret can be shot
   const mine = duel(['mine-clutch'])
   run(mine.match, HZ, tick => new Map([[mine.a.id, { ...still(), deploy: tick < 1 }]]))
   assert.equal(mine.match.state.mines.length, 1)
-  mine.a.at = [2, 0, 17]
+  mine.a.at = [18, 0, 14]
   mine.b.at = [2, 0, 13]
   const boom = run(mine.match, 40, () => none)
   assert.ok(boom.some(e => e.type === 'armed') && boom.some(e => e.type === 'boom' && e.cause === 'mine') && mine.b.health < 60 && mine.a.health === 100)
@@ -218,6 +219,88 @@ test('plates, buddies on guard, dashes and the first moments after coming back a
   safe.b.safeUntil = 9999
   run(safe.match, 60, () => new Map([[safe.a.id, shootSouth()]]))
   assert.equal(safe.b.health, 100)
+})
+
+test('sizes change what somebody is: how much of them there is to hit, how high they look and what they shoot', () => {
+  const first = (taken: string[], from = 1) => { const { match, a } = duel(taken); a.size = from; run(match, HZ, () => none); run(match, 2, tick => new Map([[a.id, shootSouth({ fire: tick < 1 })]])); return { size: a.size, shot: match.state.shots[0]!.size } }
+  const plain = first([]), giant = first(['gigantigoo', 'gigantigoo', 'gigantigoo']), tiny = first(['tiny-terror', 'tiny-terror'])
+  assert.equal(plain.size, 1); assert.equal(giant.size, TALLEST); assert.ok(tiny.size < 0.45 && tiny.size >= SMALLEST)
+  assert.ok(giant.shot > plain.shot * 1.9 && tiny.shot < plain.shot)
+  assert.ok(first(['big-glob', 'big-glob', 'big-glob']).shot > plain.shot * 4 && first([...Array(9).fill('big-glob'), 'gigantigoo']).shot <= BIGGEST)
+  // Over a small head, and into a big one.
+  const high = (theirs: string[]) => { const { match, a, b } = duel([], theirs); b.size = match.build(b).scale; run(match, 30, () => new Map([[a.id, shootSouth({ muzzle: [0, 2.1, -0.4] })]])); return b.health < match.build(b).health }
+  assert.equal(high(['tiny-terror', 'tiny-terror']), false); assert.equal(high([]), false); assert.equal(high(['gigantigoo', 'gigantigoo']), true)
+})
+
+test('growing by hits, being shrunk and trodden on, and climbing out of what is left', () => {
+  const spurt = duel(['growth-spurt'], ['thick-skin', 'thick-skin', 'thick-skin'])
+  run(spurt.match, HZ, () => new Map([[spurt.a.id, shootSouth()]]))
+  assert.ok(spurt.a.size > 1.2 && spurt.b.size === 1)
+
+  const shrink = duel(['shrink-spit', 'gigantigoo'])
+  run(shrink.match, HZ, tick => new Map([[shrink.a.id, shootSouth({ fire: tick < 1 })]]))
+  assert.ok(Math.abs(shrink.b.size - 0.5) < 0.01)
+  shrink.b.health = 100; shrink.a.at = [2, 0, 6.6]
+  const trodden = run(shrink.match, 2, () => none)
+  assert.ok(trodden.some(e => e.type === 'tread') && trodden.some(e => e.type === 'fall'), 'Fee Fi Fo')
+  const regrow = duel(['shrink-spit'])
+  run(regrow.match, HZ * 5, tick => new Map([[regrow.a.id, shootSouth({ fire: tick < 1 })]]))
+  assert.equal(regrow.b.size, 1)
+
+  const doll = duel([], ['nesting-doll'])
+  doll.b.health = 5
+  const once = run(doll.match, 40, tick => new Map([[doll.a.id, shootSouth({ fire: tick < 1 })]]))
+  assert.equal(once.filter(e => e.type === 'molt').length, 1); assert.equal(once.filter(e => e.type === 'fall').length, 0)
+  assert.ok(doll.b.alive && doll.b.size < 0.7 && doll.b.health < 50)
+  assert.equal(run(doll.match, HZ * 4, () => new Map([[doll.a.id, shootSouth({ aim: [0, -0.09, -0.995] })]])).filter(e => e.type === 'fall').length, 1, 'once a round')
+})
+
+test('the bigger powers do what their cards say', () => {
+  const fired = (taken: string[], seconds: number, more: Partial<Input> = {}) => { const { match, a, b } = duel(taken); b.health = 9999; return { seen: run(match, HZ * seconds, () => new Map([[a.id, shootSouth(more)]])), match, a, b } }
+  const booms = (events: WizEvent[], cause: string) => events.filter(e => e.type === 'boom' && e.cause === cause).length
+  assert.ok(booms(fired(['bad-weather'], 5).seen, 'meteor') >= 2)
+  assert.ok(booms(fired(['pop-rocks'], 1).seen, 'pop') >= 3)
+  assert.ok(fired(['cold-snot'], 2).seen.some(e => e.type === 'frozen'))
+  const chain = fired(['static-sac'], 1)
+  assert.ok(chain.seen.some(e => e.type === 'hit' && e.cause === 'chain' && e.who === chain.b.id), 'with nobody else about it bites the same one')
+  const hole = duel(['plughole']); hole.b.health = 9999
+  const pulled = run(hole.match, HZ * 3, tick => new Map([[hole.a.id, { ...shootSouth({ fire: tick < 1 }), aim: [0, -0.18, -0.98] as [number, number, number] }]]))
+  assert.equal(pulled.filter(e => e.type === 'hole').length, 1); assert.equal(booms(pulled, 'hole'), 1); assert.equal(hole.match.state.holes.length, 0)
+  const flop = duel(['belly-flop']); flop.b.at = [2, 0, 12]
+  assert.equal(booms(run(flop.match, HZ, tick => new Map([[flop.a.id, { ...still(), jump: tick < 2 }]])), 'flop'), 1); assert.ok(flop.b.health < 100 && flop.a.health === 125)
+  // Shots swell on the way, and a wrecking ball at every wall.
+  const snow = duel(['snowballer', 'rubber-riot']), size: number[] = []
+  for (let i = 0; i < 80; i++) { snow.match.step(new Map([[snow.a.id, { ...still(0), aim: [0.6, 0, 0.8] as [number, number, number], muzzle: [0, 1.3, 0] as [number, number, number], fire: i < 1 }]])); const [s] = snow.match.state.shots; if (s) size.push(s.size) }
+  assert.ok(size.every((s, i) => !i || s >= size[i - 1]!) && Math.max(...size) > size[0]! * 3 && Math.max(...size) <= BIGGEST)
+  const burst = duel(['rubber-riot', 'pinata'])
+  assert.ok(run(burst.match, HZ * 4, tick => new Map([[burst.a.id, { ...still(0), aim: [0.6, 0, 0.8] as [number, number, number], muzzle: [0, 1.3, 0] as [number, number, number], fire: tick < 1 }]])).some(e => e.type === 'burst'))
+  // A bowling ball stays on the floor and comes back off the walls.
+  const bowl = duel(['bowling-gland']); bowl.a.weapon = 'bowl'; bowl.b.at = [18, 0, 14]
+  let high = 0
+  const rolled = run(bowl.match, HZ * 3, tick => { if (tick > 40) for (const s of bowl.match.state.shots) high = Math.max(high, s.at[1]); return new Map([[bowl.a.id, shootSouth({ fire: tick < 1 })]]) })
+  assert.ok(high > 0 && high < 0.7 && rolled.filter(e => e.type === 'bounce' && e.kind === 'bowl').length >= 2)
+})
+
+test('every mutation pays while its owner is still up, and the wildest pile of them stays in bounds', () => {
+  // Somebody who has gone down for good leaves nothing that hurts anybody, whatever they had grown.
+  for (const m of MUTATIONS) {
+    const { match, a, b } = duel([], [...m.after?.slice(0, 1) ?? [], m.id]), dolls = match.build(b).dolls
+    b.molts = dolls; b.health = 1; b.at = [2, 0, 12.5]; a.health = 100
+    const seen = run(match, 30, () => new Map([[a.id, shootSouth()]]))
+    assert.ok(seen.some(e => e.type === 'fall' && e.who === b.id), m.id)
+    assert.ok(!seen.some(e => e.type === 'boom' && e.by === b.id), m.id + ' only goes off once it is too late')
+  }
+  const everything = MUTATIONS.filter(m => m.id !== 'tiny-terror').flatMap(m => Array<string>(m.most).fill(m.id)), match = new Match(bots(8, 0, 11))
+  for (const f of match.state.fighters) f.taken = [...everything]
+  let most = 0
+  for (let i = 0; i < HZ * 40; i++) {
+    match.step(none)
+    const { shots, holes, puddles } = match.state
+    most = Math.max(most, shots.length)
+    assert.ok(shots.length <= LIMITS.shots && holes.length <= LIMITS.holes && puddles.length <= LIMITS.puddles && shots.every(s => s.size <= BIGGEST && Number.isFinite(s.damage) && s.at.every(Number.isFinite)))
+    for (const f of match.state.fighters) if (f.alive) assert.ok(f.size >= SMALLEST && f.size <= TALLEST && f.at.every(Number.isFinite) && !match.arena.solid(f.at[0], f.at[1] + 0.5, f.at[2]))
+  }
+  assert.ok(most > 40 && match.state.round > 1)
 })
 
 test('what people send is held to what a body can do', () => {

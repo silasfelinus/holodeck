@@ -28,7 +28,7 @@ starts every match equal.
 | Shoot | click or F | trigger, from whichever hand pulled it |
 | Jump, dash | Space, Shift | A, either grip |
 | Plant mines and turrets | E, Q or right button | X |
-| Another weapon | wheel, R, 1 to 6 | click the turning stick |
+| Another weapon | wheel, R, 1 to 7 | click the turning stick |
 | Watch somebody else, once out | click, Space or R; the mouse turns the picture | through the glass |
 | Choose a mutation | 1, 2, 3 or click | point and pull |
 | End the match | G, or the board under the cards | the board under the cards |
@@ -47,14 +47,36 @@ A round:
   there. After 50 seconds the drains back up and hurt everybody more every second.
 - Once the only person is out and has chosen, the rest is shown faster.
 
-Between bots a round takes about 13 seconds, and a match to 5 about four minutes
-with five and six with eight. Level on rounds, more splats is ahead.
+Between bots a round takes about 18 seconds with the choosing, and a match to 5 about four and a half
+minutes with five. Level on rounds, more splats is ahead.
+
+## Powers
+
+Everything pays while its owner is up; the tests check that nothing somebody grew
+goes off only once they are out. What Silas asked for after his first match in a
+headset (2026-12-24): sizes that change, bigger shots, bouncing, more effects.
+
+- **Size** is `size` on a fighter, and it moves during a round. Gigantigoo and Tiny
+  Terror set where it starts (0.35 to 2), Growth Spurt adds to it with every hit,
+  Shrink Spit halves it for a while, and Nesting Doll lets a smaller one climb out
+  once a round. It is how much there is to hit, how big their shots are, how high
+  their eyes and hands are, and who treads on whom (twice as big, and it hurts).
+  In a headset it is added to the wearer's own height, never multiplied with it.
+- **Shots** are drawn as wide as they hit, up to 1.7 m, and a big one meets a wall
+  with its side. Big Glob, Snowballer (they swell in flight) and Rubber Riot all
+  make them bigger; the Bowling Gland rolls one along the floor.
+- **Things that go off:** Pop Rocks, Bad Weather (from the ceiling, with a ring on
+  the floor first), Plughole (pulls, slower than anybody runs, then blows), Belly
+  Flop, Piñata.
+- Worth trying together: Rubber Riot and Snowballer (Wrecking Ball), Big Glob and
+  Multiball (Ball Pit), Gigantigoo and Belly Flop (Kaiju Landing), Gigantigoo and
+  Shrink Spit (Fee Fi Fo), Plughole and Cinder Gland (Volcano).
 
 ## How it is made
 
 - `packages/wizbattle` is the game and knows nothing of pictures: a seeded match
   of 60 steps a second whose whole state is plain JSON (`match.ts`), the maze from
-  a page of grid paper (`arena.ts`), 34 mutations, six weapons and nine combos as
+  a page of grid paper (`arena.ts`), 43 mutations, seven weapons and 18 combos as
   data (`mutations.ts`), and bots that only act on what they could have seen or
   heard (`bots.ts`). The same seed and inputs give the same match, a saved one
   carries on where it stopped, and people's input is checked before it is used,
@@ -74,10 +96,13 @@ A match of eight with turrets out is about 30 draw calls and 70,000 triangles an
 eye, and the rules and draw lists of a frame take about 0.2 ms on a desktop CPU.
 The walls are painted by arithmetic, which is what a Quest 2 will feel: in a
 headset the edges of the view are drawn coarser, and one that keeps missing 72
-frames a second gets plainer walls (`data-wizbattle-walls="plain"`).
+frames a second gets half the sparks (`data-wizbattle-sparks="fewer"`) and then
+plainer walls (`data-wizbattle-walls="plain"`). What sparks cost is how much of the
+view they cover, so `WizFx.most` holds a frame to so many whole views of paint,
+fewer in a headset: over that, the big ones end sooner.
 
 ## Not known yet
 
-Bots and an emulated headset have played this; no person in a real headset has.
-Comfort, frame rate on a Quest 2, the size of the cards and how fast is too fast
-want a playtest (t-015).
+Silas has played a match against bots in his headset, before the bigger powers, and
+it ran great. How the new sizes feel from inside one, and the frame rate with the
+wildest powers up, want another (t-015).

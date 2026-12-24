@@ -54,15 +54,25 @@ export class WizAudio {
   }
   shot(where: Where, kind: string, fire: boolean) {
     const v = where ? 0.22 : 0.3
+    if (kind === 'meteor') { this.note(where, 1500, 0.5, 0.2, 'sine', 0.2); return }
     if (fire) { this.hiss(where, 0.35, 2600, 240, v * 1.4); this.note(where, 150, 0.25, v, 'sawtooth', 0.4) }
     else if (kind === 'rail') { this.note(where, 1900, 0.3, v, 'sawtooth', 0.12); this.hiss(where, 0.2, 9000, 900, v) }
     else if (kind === 'glob') { this.note(where, 210, 0.22, v * 1.5, 'sine', 0.3); this.hiss(where, 0.14, 900, 200, v) }
+    else if (kind === 'bowl') { this.note(where, 95, 0.4, v * 1.8, 'sine', 0.5); this.hiss(where, 0.5, 500, 120, v * 1.2) }
     else if (kind === 'scatter') { this.hiss(where, 0.18, 3400, 300, v * 1.7); this.note(where, 130, 0.14, v, 'square', 0.5) }
     else if (kind === 'needle') this.note(where, 1300 + Math.random() * 500, 0.05, v * 0.6, 'square', 0.6)
     else if (kind === 'boomer') { this.note(where, 380, 0.3, v, 'triangle', 1.7); this.hiss(where, 0.2, 1800, 700, v * 0.6) }
     else { this.note(where, kind === 'gel' ? 520 : 760, 0.1, v, 'triangle', 0.35); this.hiss(where, 0.07, 3000, 600, v * 0.7) }
   }
-  bounce(where: Vec3, times: number) { this.note(where, 260 * 1.12 ** Math.min(times, 10), 0.13, 0.26, 'sine', 1.7) }
+  bounce(where: Vec3, times: number, size = 0.2) { this.note(where, 260 * 1.12 ** Math.min(times, 10) * Math.max(0.35, 1.1 - size * 0.6), 0.13 + size * 0.1, 0.26, 'sine', 1.7); if (size > 0.6) this.note(where, 70, 0.2, 0.4, 'sine', 0.6) }
+  shrunk(where: Vec3 | null) { this.note(where, 900, 0.5, 0.26, 'triangle', 0.25); this.note(where, 1800, 0.3, 0.12, 'sine', 2.2, 0.12) }
+  molt(where: Vec3 | null) { this.hiss(where, 0.35, 500, 3000, 0.4); for (const [i, f] of [260, 390, 620].entries()) this.note(where, f, 0.2, 0.24, 'triangle', 1.6, i * 0.07) }
+  frozen(where: Vec3) { for (const [i, f] of [2100, 2700, 3400].entries()) this.note(where, f, 0.35, 0.16, 'triangle', 0.98, i * 0.04); this.hiss(where, 0.2, 9000, 4000, 0.25) }
+  tread(where: Vec3) { this.note(where, 75, 0.35, 0.7, 'sine', 0.5); this.hiss(where, 0.2, 900, 120, 0.5) }
+  hole(where: Vec3) { this.note(where, 480, 1.4, 0.3, 'sawtooth', 0.12); this.hiss(where, 1.4, 300, 2400, 0.35) }
+  burst(where: Vec3) { for (const i of [0, 1, 2]) this.note(where, 700 + i * 260, 0.09, 0.16, 'sine', 1.5, i * 0.025) }
+  /** Something very large puts a foot down. */
+  footfall(where: Vec3, big: number) { this.note(where, 62 - big * 8, 0.16, 0.12 + 0.12 * big, 'sine', 0.6) }
   splat(where: Vec3) { this.hiss(where, 0.12, 1500, 220, 0.2) }
   boom(where: Vec3, size: number) { this.hiss(where, 0.55, 1600, 60, 0.5 + size * 0.09); this.note(where, 105, 0.5, 0.5, 'sine', 0.3) }
   hit(mine: boolean, amount: number) { if (mine) { this.note(null, 1250 + Math.min(amount, 60) * 9, 0.055, 0.16, 'square', 1.1) } else { this.note(null, 120, 0.14, 0.3, 'sawtooth', 0.5); this.hiss(null, 0.1, 900, 200, 0.3) } }
