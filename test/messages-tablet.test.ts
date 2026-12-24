@@ -3,13 +3,14 @@ import test from 'node:test'
 import { openThreadFrom, parseMessagesCommand, parseMessagesReply, peopleFrom, pictureOf, respondersFrom, threadsFrom } from '../packages/scene-protocol/messages.ts'
 import type { MessagesCommand } from '../packages/scene-protocol/messages.ts'
 import { Messages } from '../apps/client/src/messages.ts'
-import type { MessagesPress } from '../apps/client/src/messages.ts'
+import type { Drawable, MessagesCamera, MessagesPress } from '../apps/client/src/messages.ts'
 import { messagesAt, messagesButtons, messagesTabLabel, wrap } from '../apps/client/src/messagesTablet.ts'
 import { PHRASE_RATE } from '../apps/client/src/speechPhrases.ts'
 import { VoiceRecorder } from '../apps/client/src/voiceRecorder.ts'
 import { TAB_X, tabWidth, tabletActionAt, tabletTabs } from '../apps/client/src/toolkitState.ts'
 
 const ID = '0b1c2d3e-4f50-4617-8899-aabbccddeeff'
+const JPEG = '/9j/' + 'A'.repeat(20)
 const card = (id: number, name: string, more = {}) => ({ kind: 'BOT', id, key: 'bot:' + id, name, label: 'Bot', imagePath: '/images/bots/' + id + '.webp', isPreset: false, isMature: false, ...more })
 const thread = (id: number, more = {}) => ({ id, title: '', createdAt: '2026-12-20T10:00:00.000Z', partner: card(id, 'Bot ' + id), origin: 'DIRECT', unreadCount: 0, lastMessageAt: '2026-12-21T10:00:00.000Z',
   lastMessage: { id: id * 10, sender: 'PARTNER', content: 'Hello\nthere' }, activity: 'idle', ...more })
@@ -21,10 +22,11 @@ test('Kind Robots\' answers become only what a tablet shows, and nothing odd pas
   assert.deepEqual([plain!.note, plain!.last, plain!.partner.picture], [false, { mine: false, text: 'Hello there' }, '/images/bots/2.webp'])
   assert.deepEqual(parseMessagesReply('list', JSON.parse(JSON.stringify([note, plain]))), [note, plain])
   const open = openThreadFrom({ thread: { id: 1, title: 'Fog', origin: 'VOICE_NOTE', responder: 'qwen3:8b' }, partner: card(1, 'Host'), guest: { key: 'bot:9', name: 'Guest' }, activity: 'typing', previewText: 'Fog is',
-    messages: [line(1, 'USER', 'a\u202eb'), line(2, 'PARTNER', 'Hi', { speaker: 'bot:9' }), line(3, 'SYSTEM', 'Joined'), line(4, 'USER', 'Lost', { status: 'FAILED' })] })
+    messages: [line(1, 'USER', 'a\u202eb', { picture: { isMature: false } }), line(2, 'PARTNER', 'Hi', { speaker: 'bot:9' }), line(3, 'SYSTEM', 'Joined'), line(4, 'USER', 'Lost', { status: 'FAILED' })] })
   assert.deepEqual(open.lines.map(l => [l.from, l.name, l.text, l.failed]), [['me', null, 'a b', false], ['them', 'Guest', 'Hi', false], ['aside', null, 'Joined', false], ['me', null, 'Lost', true]])
+  assert.deepEqual(open.lines.map(l => l.picture), [true, false, false, false])
   assert.deepEqual(parseMessagesReply('open', open), open)
-  assert.deepEqual(respondersFrom({ responders: [{ model: 'qwen3:8b', label: 'Qwen3 8B', isMature: false, ready: true }] }), [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true }])
+  assert.deepEqual(respondersFrom({ responders: [{ model: 'qwen3:8b', label: 'Qwen3 8B', isMature: false, ready: true }, { model: 'qwen3-vl:8b-instruct', label: 'Qwen3-VL 8B', ready: true, pictures: true }] }), [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true, pictures: false }, { model: 'qwen3-vl:8b-instruct', label: 'Qwen3-VL 8B', ready: true, pictures: true }])
   assert.equal(peopleFrom({ presets: [], bots: [card(3, 'Bo')], characters: [], narrators: [], page: 1, hasNext: true }, 'bot').more, true)
   for (const [from, to] of [['/api/art/images/29811/file?v=1', '/api/art/images/29811/file'], ['/images/a/b.webp', '/images/a/b.webp'], ['https://elsewhere.test/a.webp', null], ['//elsewhere.test/a.webp', null], ['/images/../secret.webp', null], ['/api/users/me', null], [null, null]] as const) assert.equal(pictureOf(from), to)
   assert.throws(() => parseMessagesReply('open', { ...open, secret: 1 }))
@@ -33,27 +35,29 @@ test('Kind Robots\' answers become only what a tablet shows, and nothing odd pas
 
 test('a request that is not one of the tab\'s own is refused', () => {
   for (const good of [{ action: 'status' }, { action: 'open', threadId: 3 }, { action: 'send', threadId: 3, text: 'Hi', requestId: ID }, { action: 'note', companion: 'sabrina', text: 'x'.repeat(6000), requestId: ID },
-    { action: 'respond', threadId: 3, model: null }, { action: 'respond', threadId: 3, model: 'hf.co/a/b:Q4_K_M' }, { action: 'people', source: 'character', query: '', page: 1 }, { action: 'start', kind: 'BOT', id: 4 }])
+    { action: 'respond', threadId: 3, model: null }, { action: 'respond', threadId: 3, model: 'hf.co/a/b:Q4_K_M' }, { action: 'people', source: 'character', query: '', page: 1 }, { action: 'start', kind: 'BOT', id: 4 },
+    { action: 'send', threadId: 3, text: 'Hi', requestId: ID, picture: { jpeg: JPEG, isMature: true } }, { action: 'note', companion: 'serendipity', text: 'Hi', requestId: ID, picture: { jpeg: JPEG, isMature: false } }, { action: 'picture', threadId: 3, messageId: 9 }])
     assert.deepEqual(parseMessagesCommand(good), good)
   for (const bad of [null, {}, { action: 'drop' }, { action: 'status', extra: 1 }, { action: 'open', threadId: '3' }, { action: 'open', threadId: 0 }, { action: 'send', threadId: 3, text: ' ', requestId: ID }, { action: 'send', threadId: 3, text: 'x'.repeat(1201), requestId: ID },
-    { action: 'send', threadId: 3, text: 'Hi', requestId: 'no' }, { action: 'note', companion: 'zuzu', text: 'Hi', requestId: ID }, { action: 'note', companion: 'sabrina', text: 'x'.repeat(6001), requestId: ID }, { action: 'respond', threadId: 3, model: '../x y' }, { action: 'people', source: 'users', query: '', page: 1 }])
+    { action: 'send', threadId: 3, text: 'Hi', requestId: 'no' }, { action: 'note', companion: 'zuzu', text: 'Hi', requestId: ID }, { action: 'note', companion: 'sabrina', text: 'x'.repeat(6001), requestId: ID }, { action: 'respond', threadId: 3, model: '../x y' }, { action: 'people', source: 'users', query: '', page: 1 },
+    ...[null, JPEG, { jpeg: JPEG }, { jpeg: 'iVBORw0KGgo=', isMature: false }, { jpeg: '/9j/' + 'A'.repeat(800_000), isMature: false }, { jpeg: JPEG, isMature: false, url: 'x' }].map(picture => ({ action: 'send', threadId: 3, text: 'Hi', requestId: ID, picture }))])
     assert.throws(() => parseMessagesCommand(bad), JSON.stringify(bad))
 })
 
 /** A tab over a pretend Kind Robots, a microphone that hears what it is given, and words that come at once. */
-function tab(answers: Partial<Record<string, (command: any) => unknown>> = {}) {
+function tab(answers: Partial<Record<string, (command: any) => unknown>> = {}, camera?: MessagesCamera, wait = async () => {}) {
   const asked: MessagesCommand[] = [], spoken: string[] = []
   let hear: (samples: Float32Array) => void = () => {}, closed = 0, able = true, now = 1_000_000
   const said: (string | null)[] = []
   const table: Record<string, (command: any) => unknown> = {
     status: () => ({ admin: true }), list: () => threadsFrom({ threads: [thread(1), thread(2), thread(3, { origin: 'VOICE_NOTE', title: 'A note' })] }),
     open: ({ threadId }) => openThreadFrom({ thread: { id: threadId, title: '', origin: 'DIRECT', responder: null }, partner: card(threadId, 'Bot ' + threadId), activity: 'idle', messages: [line(1, 'USER', 'Hi'), line(2, 'PARTNER', 'Hello')] }),
-    responders: () => [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true }, { model: 'inkling', label: 'Inkling', ready: false }],
+    responders: () => [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true, pictures: false }, { model: 'inkling', label: 'Inkling', ready: false, pictures: true }],
     people: ({ source, page }) => ({ people: Array.from({ length: 12 }, (_, i) => ({ kind: 'BOT', id: i + 1, name: source + i, label: '', picture: null, companion: null })), page, more: page < 2 }),
     send: ({ threadId }) => ({ threadId }), note: () => ({ threadId: 77 }), start: ({ id }) => ({ threadId: 500 + id }), respond: ({ threadId }) => ({ threadId }), retry: ({ threadId }) => ({ threadId }), ...answers,
   }
   const recorder: VoiceRecorder = new VoiceRecorder({ prepare: async () => able, words: async () => said.length ? said.shift()! : 'some words' }, () => messages.changed(), async heard => { hear = heard; return () => { closed++ } })
-  const messages: Messages = new Messages({ recorder, clock: () => now, uuid: () => ID, sisters: () => ['serendipity', 'sabrina'],
+  const messages: Messages = new Messages({ recorder, clock: () => now, uuid: () => ID, camera, wait, sisters: () => ['serendipity', 'sabrina'],
     client: { available: () => true, ask: async command => { asked.push(command); return table[command.action]!(command) as never } },
     voice: { available: () => true, speak: async text => { spoken.push(text) }, stop: () => {} } })
   const rest = () => new Promise(resolve => setTimeout(resolve, 5))
@@ -192,4 +196,59 @@ test('no button of any view lies over another, and each is on the face', async (
   check(); await press('{"open":1}'); check(); await press('Type'); check(); await press('123'); check(); await press('Close'); await press('Answers: the usual model'); check(); await press('‹ Back')
   await press('Speak'); check(); await press('Stop'); check(); await press('Throw away'); await press('‹ Back'); await press('New chat'); check(); await press('‹ Back'); await press('●  Voice note'); check()
   assert.deepEqual(wrap(text => text.length, 'one two three\nfour abcdefghijkl', 7), ['one two', 'three', 'four', 'abcdefg', 'hijkl'])
+})
+
+const seeing = [{ model: 'qwen3:8b', label: 'Qwen3 8B', ready: true, pictures: false }, { model: 'qwen3-vl:8b-instruct', label: 'Qwen3-VL 8B', ready: true, pictures: true }]
+function lens() {
+  const image = { width: 1280, height: 720 } as Drawable, taken: string[] = []
+  const camera: MessagesCamera = { view: async () => { taken.push('view'); return { jpeg: JPEG, isMature: true, image } }, screen: () => async () => { taken.push('screen'); return null }, decode: async () => image }
+  return { camera, taken, image }
+}
+
+test('a screenshot is taken by a press, looked at, and only then sent along', async () => {
+  const { camera, taken, image } = lens()
+  const { messages, asked, press, rest, talk } = tab({ responders: () => seeing }, camera)
+  await messages.check(); messages.tick(true); await rest()
+  await press('{"open":2}'); await press('Picture')
+  assert.equal(messages.seer?.label, 'Qwen3-VL 8B')
+  await press('My whole screen')
+  assert.deepEqual([messages.shot, messages.count, taken], [null, null, ['screen']], 'no screen was picked')
+  await press('What I see here')
+  assert.deepEqual([messages.shot?.image, asked.some(command => command.action === 'send')], [image, false], 'it is shown first')
+  await press('Throw away'); assert.deepEqual([messages.view, messages.shot], ['thread', null])
+  await press('Picture'); await press('What I see here'); await press('Ask “What do you see?”')
+  assert.deepEqual(asked.find(command => command.action === 'send'), { action: 'send', threadId: 2, text: 'What do you see in this picture?', requestId: ID, picture: { jpeg: JPEG, isMature: true } })
+  assert.deepEqual([messages.view, messages.shot, messages.sent?.image], ['thread', null, image])
+  // With a note that is being spoken: the recording goes on, and the next note has no old picture.
+  await press('‹ Back'); await press('●  Voice note'); await talk(1)
+  await press('Add a picture'); await press('What I see here'); await press('Use it')
+  assert.deepEqual([messages.view, messages.recording], ['record', true])
+  await press('Stop and send')
+  const note = asked.find(command => command.action === 'note')
+  assert.ok(note?.action === 'note' && note.picture)
+  await press('‹ Back'); await press('●  Voice note'); assert.equal(messages.shot, null)
+})
+
+test('no picture where nothing reads one, none after a stop, and one taken with mature content on goes with it', async () => {
+  const { camera, taken } = lens(), counting: (() => void)[] = []
+  const none = tab({}, camera)
+  await none.messages.check(); none.messages.tick(true); await none.rest(); await none.press('{"open":2}'); await none.press('Picture')
+  assert.deepEqual(messagesButtons(none.messages).filter(b => b.off).map(b => b.label), ['What I see here', 'My whole screen'])
+  const { messages, press, rest } = tab({ responders: () => seeing }, camera, () => new Promise(done => { counting.push(done) }))
+  await messages.check(); messages.tick(true); await rest(); await press('{"open":2}'); await press('Picture')
+  void messages.press('take-view'); await rest(); assert.equal(messages.count, 3)
+  await press('Stop'); counting.forEach(done => done()); await rest()
+  void messages.press('take-view'); await rest(); messages.putAway(); counting.forEach(done => done()); await rest()
+  assert.deepEqual([messages.count, messages.shot, taken], [null, null, []], 'a tablet that is away takes none')
+  void messages.press('take-view'); for (let i = 0; i < 3; i++) { await rest(); counting.at(-1)!() } await rest()
+  assert.ok(messages.shot); messages.recheckPictures(false); assert.equal(messages.shot, null)
+})
+
+test('pictures of a conversation are fetched one after another, and one that is hidden says so', async () => {
+  const { camera, image } = lens(), old = [line(1, 'USER', 'One', { picture: { isMature: false } }), line(2, 'USER', 'Two', { picture: { isMature: true } })]
+  const { messages, asked, press, rest } = tab({ open: ({ threadId }) => openThreadFrom({ thread: { id: threadId, title: '', origin: 'DIRECT', responder: null }, partner: card(threadId, 'Bo'), activity: 'idle', messages: old }),
+    picture: ({ messageId }) => { if (messageId === 2) throw Error('hidden'); return { jpeg: JPEG } } }, camera)
+  await messages.check(); messages.tick(true); await rest(); await press('{"open":2}'); await rest()
+  assert.deepEqual(messages.open!.lines.map(l => messages.pictureOf(l)), [image, 'gone'])
+  assert.deepEqual(asked.filter(c => c.action === 'picture').map(c => c.action === 'picture' && c.messageId), [2, 1])
 })

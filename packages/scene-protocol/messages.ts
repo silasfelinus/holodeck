@@ -17,7 +17,8 @@ export type MessageThread = {
   id: number; title: string; note: boolean; partner: MessagePartner; unread: number; at: number
   last: { mine: boolean; text: string } | null; activity: MessageActivity
 }
-export type MessageLine = { id: number; at: number; from: 'me' | 'them' | 'aside'; name: string | null; text: string; failed: boolean }
+/** `picture`: a screenshot went with it, which `picture` asks for. */
+export type MessageLine = { id: number; at: number; from: 'me' | 'them' | 'aside'; name: string | null; text: string; failed: boolean; picture: boolean }
 export type OpenThread = {
   id: number; title: string; note: boolean; partner: MessagePartner; activity: MessageActivity
   /** The model picked to answer here; null is the usual one. */
@@ -26,14 +27,19 @@ export type OpenThread = {
   writing: string
   lines: MessageLine[]
 }
-export type Responder = { model: string; label: string; ready: boolean }
+/** `pictures`: it can answer about a screenshot too. */
+export type Responder = { model: string; label: string; ready: boolean; pictures: boolean }
+/** A screenshot sent along: a small JPEG as base64, and whether mature content was on when it was taken. */
+export type SentPicture = { jpeg: string; isMature: boolean }
+export const PICTURE_MAX_BYTES = 600_000
 export type PeoplePage = { people: MessagePartner[]; page: number; more: boolean }
 
 export type MessagesCommand =
   | { action: 'status' } | { action: 'list' } | { action: 'responders' }
   | { action: 'open' | 'retry'; threadId: number }
-  | { action: 'send'; threadId: number; text: string; requestId: string }
-  | { action: 'note'; companion: CompanionSlug; text: string; requestId: string }
+  | { action: 'send'; threadId: number; text: string; requestId: string; picture?: SentPicture }
+  | { action: 'note'; companion: CompanionSlug; text: string; requestId: string; picture?: SentPicture }
+  | { action: 'picture'; threadId: number; messageId: number }
   | { action: 'respond'; threadId: number; model: string | null }
   | { action: 'people'; source: PeopleSource; query: string; page: number }
   | { action: 'start'; kind: 'BOT' | 'CHARACTER'; id: number }
@@ -41,6 +47,7 @@ export type MessagesReplies = {
   status: { admin: true }; list: MessageThread[]; responders: Responder[]; open: OpenThread
   retry: { threadId: number }; send: { threadId: number }; respond: { threadId: number }
   note: { threadId: number }; start: { threadId: number }; people: PeoplePage
+  picture: { jpeg: string }
 }
 export type MessagesAction = keyof MessagesReplies
 
@@ -68,6 +75,15 @@ export function writtenWords(value: unknown, most: number): string {
   const text = shownWords(value, most + 1)
   return text && text.length <= most ? text : no()
 }
+const JPEG = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/
+const jpegOf = (value: unknown, most: number) => typeof value === 'string' && value.length % 4 === 0 && value.length <= Math.ceil(most / 3) * 4 && JPEG.test(value) ? value : no()
+/** The keys of a request that a screenshot may go along with. */
+const withPicture = (row: Record<string, unknown>, keys: string[]) => { exact(row, Object.hasOwn(row, 'picture') ? [...keys, 'picture'] : keys); return pictureSent(row.picture) }
+function pictureSent(value: unknown): { picture?: SentPicture } {
+  if (value === undefined) return {}
+  const row = exact(value, ['jpeg', 'isMature'])
+  return { picture: { jpeg: jpegOf(row.jpeg, PICTURE_MAX_BYTES), isMature: typeof row.isMature === 'boolean' ? row.isMature : no() } }
+}
 const request = (value: unknown) => typeof value === 'string' && UUID.test(value) ? value : no()
 
 export function parseMessagesCommand(value: unknown): MessagesCommand {
@@ -77,12 +93,16 @@ export function parseMessagesCommand(value: unknown): MessagesCommand {
       exact(row, ['action']); return { action: row.action }
     case 'open': case 'retry':
       exact(row, ['action', 'threadId']); return { action: row.action, threadId: count(row.threadId) }
-    case 'send':
-      exact(row, ['action', 'threadId', 'text', 'requestId'])
-      return { action: 'send', threadId: count(row.threadId), text: writtenWords(row.text, TEXT_MAX), requestId: request(row.requestId) }
-    case 'note':
-      exact(row, ['action', 'companion', 'text', 'requestId'])
-      return { action: 'note', companion: one(row.companion, COMPANION_SLUGS), text: writtenWords(row.text, NOTE_MAX), requestId: request(row.requestId) }
+    case 'send': {
+      const along = withPicture(row, ['action', 'threadId', 'text', 'requestId'])
+      return { action: 'send', threadId: count(row.threadId), text: writtenWords(row.text, TEXT_MAX), requestId: request(row.requestId), ...along }
+    }
+    case 'note': {
+      const along = withPicture(row, ['action', 'companion', 'text', 'requestId'])
+      return { action: 'note', companion: one(row.companion, COMPANION_SLUGS), text: writtenWords(row.text, NOTE_MAX), requestId: request(row.requestId), ...along }
+    }
+    case 'picture':
+      exact(row, ['action', 'threadId', 'messageId']); return { action: 'picture', threadId: count(row.threadId), messageId: count(row.messageId) }
     case 'respond':
       exact(row, ['action', 'threadId', 'model'])
       return { action: 'respond', threadId: count(row.threadId), model: row.model === null ? null : typeof row.model === 'string' && MODEL.test(row.model) ? row.model : no() }
@@ -122,15 +142,17 @@ export function openThreadFrom(value: unknown): OpenThread {
     lines: list(row.messages, 120).map(item => {
       const line = record(item)
       return { id: count(line.id), at: time(line.createdAt), from: line.sender === 'USER' ? 'me' as const : line.sender === 'PARTNER' ? 'them' as const : 'aside' as const,
-        name: guest && line.speaker === guest.key ? shownWords(guest.name, 60) || null : null, text: shownWords(line.content, NOTE_MAX), failed: line.status === 'FAILED' }
+        name: guest && line.speaker === guest.key ? shownWords(guest.name, 60) || null : null, text: shownWords(line.content, NOTE_MAX), failed: line.status === 'FAILED', picture: !!line.picture }
     }).filter(line => line.text) }
 }
 export function respondersFrom(value: unknown): Responder[] {
   return list(record(value).responders, 40).map(item => {
     const row = record(item)
-    return typeof row.model === 'string' && MODEL.test(row.model) ? { model: row.model, label: shownWords(row.label, 60).replace(/\n/g, ' ') || row.model, ready: row.ready === true } : no()
+    return typeof row.model === 'string' && MODEL.test(row.model) ? { model: row.model, label: shownWords(row.label, 60).replace(/\n/g, ' ') || row.model, ready: row.ready === true, pictures: row.pictures === true } : no()
   })
 }
+/** Kind Robots keeps it a little larger than it came, never more than this. */
+export const pictureFrom = (value: unknown) => ({ jpeg: jpegOf(record(value).jpeg, 1_500_000) })
 const SOURCE_ROWS = { bot: 'bots', character: 'characters', narrator: 'narrators' } as const
 export function peopleFrom(value: unknown, source: PeopleSource): PeoplePage {
   const row = record(value)
@@ -154,8 +176,8 @@ export function parseMessagesReply<A extends MessagesAction>(action: A, value: u
         last: last && { mine: flag(last.mine), text: words(last.text) }, activity: one(row.activity, ACTIVITIES) }
     })
     if (action === 'responders') return list(value, 40).map(item => {
-      const row = exact(item, ['model', 'label', 'ready'])
-      return { model: words(row.model), label: words(row.label), ready: flag(row.ready) }
+      const row = exact(item, ['model', 'label', 'ready', 'pictures'])
+      return { model: words(row.model), label: words(row.label), ready: flag(row.ready), pictures: flag(row.pictures) }
     })
     if (action === 'people') {
       const row = exact(value, ['people', 'page', 'more'])
@@ -165,10 +187,11 @@ export function parseMessagesReply<A extends MessagesAction>(action: A, value: u
       const row = exact(value, ['id', 'title', 'note', 'partner', 'activity', 'responder', 'writing', 'lines'])
       return { id: count(row.id), title: words(row.title), note: flag(row.note), partner: parsePartner(row.partner), activity: one(row.activity, ACTIVITIES),
         responder: row.responder === null ? null : words(row.responder), writing: words(row.writing), lines: list(row.lines, 120).map(item => {
-          const line = exact(item, ['id', 'at', 'from', 'name', 'text', 'failed'])
-          return { id: count(line.id), at: count(line.at, 0), from: one(line.from, ['me', 'them', 'aside']), name: line.name === null ? null : words(line.name), text: words(line.text), failed: flag(line.failed) }
+          const line = exact(item, ['id', 'at', 'from', 'name', 'text', 'failed', 'picture'])
+          return { id: count(line.id), at: count(line.at, 0), from: one(line.from, ['me', 'them', 'aside']), name: line.name === null ? null : words(line.name), text: words(line.text), failed: flag(line.failed), picture: flag(line.picture) }
         }) }
     }
+    if (action === 'picture') return pictureFrom(exact(value, ['jpeg']))
     return { threadId: count(exact(value, ['threadId']).threadId) }
   }
   return parsed() as MessagesReplies[A]

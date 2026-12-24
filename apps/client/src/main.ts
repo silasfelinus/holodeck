@@ -18,6 +18,7 @@ import { CompanionVoice } from './companionVoice'
 import { WhisperWords } from './whisperWords'
 import { VoiceRecorder } from './voiceRecorder'
 import { Messages } from './messages'
+import { tabletCamera } from './tabletCamera'
 import { MessageFaces } from './messageFaces'
 import { COMPANION_DEFAULTS } from '../../../packages/scene-protocol/companion-appearance'
 import { createHubWardrobeMirror } from './hubWardrobeMirror'
@@ -1321,7 +1322,11 @@ export async function start(onFirstFrame: () => void) {
       speak: (text, companion) => companion ? sisterVoice.speak(text, companion) : otherVoice.speak(text, 'serendipity') },
     sisters: () => connection.companions.companions()?.map(({ slug }) => slug) ?? ['serendipity'],
     hush: () => companionEars.cancel(),
+    camera: tabletCamera(scene, { mature: () => maturity.enabled, immersed: () => immersive,
+      hidden: mesh => { for (let at: Node | null = mesh; at; at = at.parent) if (at.name === 'private-tool-tablet') return true; return false } }),
   })
+  let mayShow = maturity.enabled
+  maturity.subscribe(() => { if (mayShow !== maturity.enabled) { mayShow = maturity.enabled; messages.recheckPictures(mayShow) } })
   connection.messages.onGone(() => messages.reset())
   toolkit.connectMessages(messages, new MessageFaces(slug => connection.companions.companions()?.find(sister => sister.slug === slug)?.appearance ?? COMPANION_DEFAULTS[slug]))
   window.setInterval(() => {

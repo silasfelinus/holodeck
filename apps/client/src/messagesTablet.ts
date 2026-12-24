@@ -2,7 +2,7 @@
 // they do). One list of buttons for each view is both drawn and pressed, so a button is
 // never where it does not look to be. The same face is in the hand and on the page.
 import { PEOPLE_SHOWN, RESPONDERS_SHOWN } from './messages.ts'
-import type { Messages, MessagesPress } from './messages.ts'
+import type { Drawable, Messages, MessagesPress } from './messages.ts'
 import type { MessageLine, MessagePartner, MessageThread } from '../../../packages/scene-protocol/messages.ts'
 
 export type Rect = { x: number; y: number; width: number; height: number }
@@ -14,6 +14,9 @@ const button = (press: MessagesPress, label: string, x: number, y: number, width
 const LEFT = 32, RIGHT = 736, TOP = 158, FOOT = 464
 /** Where the conversation itself is. */
 export const TALK: Rect = { x: LEFT, y: 208, width: RIGHT - LEFT, height: 246 }
+/** Where a screenshot is looked at before it goes. */
+export const LOOKED_AT: Rect = { x: LEFT, y: 208, width: 432, height: 243 }
+const SENT_HEIGHT = 124
 const ROW = 24, TALK_FONT = '19px sans-serif', WIDEST = 520
 const tile = (i: number): Rect => ({ x: LEFT + i % 2 * 356, y: 210 + Math.floor(i / 2) * 63, width: 348, height: 57 })
 const answerRow = (i: number): Rect => ({ x: LEFT, y: 210 + i * 42, width: RIGHT - LEFT, height: 38 })
@@ -45,11 +48,20 @@ export function messagesButtons(m: Messages): Button[] {
   if (m.view === 'thread') return [
     button('back', '‹ Back', LEFT, TOP, 96, 44),
     button('responders', 'Answers: ' + m.answering, 484, TOP, 252, 44, { size: 18, off: !m.open }),
-    button('speak', 'Speak', LEFT, FOOT, 140, 40, { tone: 'record', off: !m.open }),
-    button('type', 'Type', 180, FOOT, 130, 40, { off: !m.open }),
-    m.failed ? button('retry', 'Ask again', 318, FOOT, 200, 40, { tone: 'go' })
-      : button('aloud', m.speaking ? 'Stop reading' : 'Read aloud', 318, FOOT, 200, 40, { off: !m.lastReply || !m.canSpeak, tone: m.speaking ? 'on' : 'plain' }),
+    button('speak', 'Speak', LEFT, FOOT, 114, 40, { tone: 'record', off: !m.open }),
+    button('type', 'Type', 154, FOOT, 94, 40, { off: !m.open }),
+    button('picture', m.shot ? 'Picture ✓' : 'Picture', 256, FOOT, 124, 40, { off: !m.open, tone: m.shot ? 'on' : 'plain' }),
+    m.failed ? button('retry', 'Ask again', 388, FOOT, 166, 40, { tone: 'go' })
+      : button('aloud', m.speaking ? 'Stop reading' : 'Read aloud', 388, FOOT, 166, 40, { off: !m.lastReply || !m.canSpeak, tone: m.speaking ? 'on' : 'plain' }),
     button('older', '▲', 566, FOOT, 81, 40), button('newer', '▼', 655, FOOT, 81, 40)]
+  if (m.view === 'picture') {
+    const side = (press: MessagesPress, label: string, i: number, more: Partial<Button> = {}) => button(press, label, 480, LOOKED_AT.y + i * 50, 256, 43, { size: 20, ...more })
+    return [button('back', '‹ Back', LEFT, TOP, 96, 44),
+      ...(m.count !== null ? [side('stop-picture', 'Stop', 0)]
+        : !m.shot ? [side('take-view', 'What I see here', 0, { tone: 'go', off: !m.canCapture }), side('take-screen', 'My whole screen', 1, { off: !m.canCapture || !m.hasScreen })]
+        : m.beside === 'record' ? [side('use-picture', 'Use it', 0, { tone: 'go' }), side('again-picture', 'Another one', 1), side('drop-picture', 'Throw away', 2)]
+        : [side('speak', 'Speak about it', 0, { tone: 'record' }), side('type', 'Type about it', 1), side('ask-picture', 'Ask “What do you see?”', 2, { tone: 'go' }), side('again-picture', 'Another one', 3), side('drop-picture', 'Throw away', 4)])]
+  }
   if (m.view === 'type') return [
     ...KEYS[m.layer].flatMap((row, r) => [...row].map((key, i) => button({ key }, m.shift && m.layer === 'letters' ? key.toUpperCase() : key, LEFT + i * 71, 224 + r * 64, 65, 58, { size: 26 }))),
     button('back', 'Close', LEFT, 416, 104, 58), button('shift', '⇧', 142, 416, 84, 58, { tone: m.shift ? 'on' : 'plain', off: m.layer !== 'letters' }),
@@ -59,6 +71,7 @@ export function messagesButtons(m: Messages): Button[] {
   return [
     button('back', '‹ Back', LEFT, TOP, 96, 44),
     ...(note ? m.sisters.map((sister, i) => button({ sister }, sister === 'sabrina' ? 'Sabrina' : 'Serendipity', RIGHT - (m.sisters.length - i) * 178 + 8, TOP, 170, 44, { tone: m.sister === sister ? 'on' : 'plain' })) : []),
+    button('picture', m.shot ? 'Picture ✓' : 'Add a picture', 576, 226, 160, 48, { size: 20, tone: m.shot ? 'on' : 'plain' }),
     ...(state === 'opening' || state === 'recording' ? [foot('stop-send', 'Stop and send', 0, { tone: 'go', off: state === 'opening' }), foot('stop', 'Stop', 1, { off: state === 'opening' })]
       : state === 'writing' ? [foot('stop-send', 'Writing it down…', 0, { off: true }), foot('go-on', 'Go on', 1, { off: true })]
       : state === 'stuck' ? [foot('again', 'Try again', 0, { tone: 'go' }), foot('go-on', 'Go on', 1)]
@@ -113,6 +126,7 @@ export class MessagesTablet {
     else if (m.view === 'responders') this.answers(c, m)
     else if (m.view === 'thread') this.thread(c, m, picture, now)
     else if (m.view === 'type') this.keys(c, m)
+    else if (m.view === 'picture') this.picture(c, m)
     else this.record(c, m)
     c.restore()
   }
@@ -198,14 +212,17 @@ export class MessagesTablet {
     c.font = TALK_FONT
     const measure = (text: string) => c.measureText(text).width
     type Block = { height: number; draw(y: number): void }
-    const blocks: Block[] = [], bubble = (rows: string[], from: MessageLine['from'], color: string, below = '', name = ''): Block => {
+    const blocks: Block[] = [], bubble = (rows: string[], from: MessageLine['from'], color: string, below = '', name = '', art: Drawable | 'coming' | 'gone' | null = null): Block => {
       c.font = TALK_FONT
-      const width = Math.max(...rows.map(measure)) + 24, x = from === 'me' ? RIGHT - 10 - width : from === 'them' ? LEFT + 10 : 384 - width / 2, head = name ? 18 : 0, height = rows.length * ROW + 12
+      const shot = art && typeof art !== 'string' ? { image: art, height: SENT_HEIGHT, width: Math.min(WIDEST, art.width * SENT_HEIGHT / art.height) } : null
+      if (art && !shot) rows = [art === 'coming' ? 'Getting the picture…' : 'The picture cannot be shown now.', ...rows]
+      const width = Math.max(...rows.map(measure), shot ? shot.width - 8 : 0) + 24, x = from === 'me' ? RIGHT - 10 - width : from === 'them' ? LEFT + 10 : 384 - width / 2, head = name ? 18 : 0, over = shot ? shot.height + 10 : 0, height = rows.length * ROW + 12 + over
       return { height: head + height + (below ? 20 : 0) + 8, draw: y => {
         if (name) this.text(c, name, x + 4, y + 13, 400, '14px sans-serif', '#a6c5d8')
         c.fillStyle = color; c.beginPath(); c.roundRect(x, y + head, width, height, 12); c.fill()
+        if (shot) c.drawImage(shot.image, x + 8, y + head + 8, shot.width, shot.height)
         c.font = TALK_FONT; c.fillStyle = '#ffffff'; c.textAlign = 'left'
-        rows.forEach((row, i) => c.fillText(row, x + 12, y + head + 24 + i * ROW))
+        rows.forEach((row, i) => c.fillText(row, x + 12, y + head + over + 24 + i * ROW))
         if (below) this.text(c, below, from === 'me' ? RIGHT - 12 : x + 4, y + head + height + 15, 600, '14px sans-serif', '#ffb1a8', from === 'me' ? 'right' : 'left')
       } }
     }
@@ -215,9 +232,9 @@ export class MessagesTablet {
       before = line.at
       let rows = wrapped.get(line)
       if (!rows) { c.font = TALK_FONT; rows = wrap(measure, line.text, WIDEST); wrapped.set(line, rows) }
-      blocks.push(bubble(rows, line.from, line.from === 'me' ? '#2b5f86' : line.from === 'them' ? '#3b3358' : '#1d2c38', line.failed ? 'No answer came. Press Ask again.' : '', line.name ?? ''))
+      blocks.push(bubble(rows, line.from, line.from === 'me' ? '#2b5f86' : line.from === 'them' ? '#3b3358' : '#1d2c38', line.failed ? 'No answer came. Press Ask again.' : '', line.name ?? '', m.pictureOf(line)))
     }
-    if (m.sent) blocks.push(bubble(wrap(measure, m.sent.text, WIDEST), 'me', '#24475f'))
+    if (m.sent) blocks.push(bubble(wrap(measure, m.sent.text, WIDEST), 'me', '#24475f', '', '', m.sent.image))
     const name = partner.name.split(' ')[0]!, doing = m.sent ? 'Sending…' : { idle: '', delivered: `${name} has it. The answer comes when the home computer is free.`, busy: `${name} answers as soon as the home computer has finished a picture.`, seen: `${name} is reading…`, typing: `${name} is writing…` }[m.open.activity]
     if (m.open.writing && m.open.activity === 'typing') blocks.push(bubble(wrap(measure, m.open.writing, WIDEST), 'them', '#2b2740'))
     if (doing || m.status) blocks.push({ height: 28, draw: y => this.text(c, m.status || doing, LEFT + 14, y + 18, 660, '17px sans-serif', '#a6c5d8') })
@@ -235,7 +252,27 @@ export class MessagesTablet {
     c.fillStyle = '#ffffff'; c.textAlign = 'left'
     rows.forEach((row, i) => c.fillText(row, LEFT + 14, TOP + 25 + i * 25))
     if (!m.draft) this.text(c, m.typing === 'search' ? 'Whose name?' : 'note' in m.target ? 'A note to ' + (m.sister === 'sabrina' ? 'Sabrina' : 'Serendipity') : 'A message to ' + (m.open?.partner.name ?? 'them'), LEFT + 30, TOP + 25, 600, '20px sans-serif', '#7f9bab')
-    this.text(c, m.status || (m.typing === 'message' ? `${m.draft.length} of ${m.most}` : ''), 384, 497, 700, '16px sans-serif', '#a6c5d8', 'center')
+    this.text(c, m.status || (m.typing === 'message' ? `${m.draft.length} of ${m.most}${m.shot ? ' · your picture goes along' : ''}` : ''), 384, 497, 700, '16px sans-serif', '#a6c5d8', 'center')
+  }
+  /** A screenshot before it goes, or what there is to take. */
+  private picture(c: CanvasRenderingContext2D, m: Messages) {
+    const { x, y, width, height } = LOOKED_AT, lines = (text: string, top: number, color: string) => {
+      c.font = '20px sans-serif'; c.textAlign = 'left'
+      const rows = wrap(text => c.measureText(text).width, text, width - 40)
+      c.fillStyle = color; rows.forEach((row, i) => c.fillText(row, x + 20, top + i * 27))
+    }
+    const to = 'note' in m.target && m.beside === 'record' ? (m.sister === 'sabrina' ? 'Sabrina' : 'Serendipity') : m.open?.partner.name ?? 'them'
+    this.text(c, 'A picture for ' + to, 144, TOP + 30, 590, 'bold 22px sans-serif', '#ffffff')
+    c.fillStyle = '#0d1a24'; c.fillRect(x, y, width, height)
+    if (m.shot) {
+      const { image } = m.shot, scale = Math.min(width / image.width, height / image.height), w = image.width * scale, h = image.height * scale
+      c.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h)
+    } else if (m.count !== null) {
+      this.text(c, m.count > 0 ? String(m.count) : '…', x + width / 2, y + 140, width, 'bold 96px sans-serif', '#ffffff', 'center')
+      this.text(c, m.count > 0 ? 'Look at what it should show.' : 'Taking it…', x + width / 2, y + 200, width - 20, '20px sans-serif', '#a6c5d8', 'center')
+    } else if (m.canCapture) lines('What I see here counts down from 3 and leaves the tablet out.' + (m.hasScreen ? ' For your whole screen the browser asks which one.' : ' Your whole screen can be taken from the page, not in a headset.'), y + 60, '#a6c5d8')
+    else lines(m.responders ? 'Nothing on the home computer reads pictures yet. On the Kind Robots site, get Qwen3-VL 8B under Resources, Language models.' : 'Looking up what can read a picture…', y + 60, '#ffd287')
+    this.foot(c, m.status || (m.shot ? 'Nobody has it until you send it.' : m.seer ? m.seer.label + ' reads it, on the home computer.' : ''))
   }
   private record(c: CanvasRenderingContext2D, m: Messages) {
     const { state, seconds, words, loading, problem, loud } = m.recorder, live = state === 'recording', note = 'note' in m.target
@@ -245,7 +282,7 @@ export class MessagesTablet {
     this.text(c, clock(seconds), 88, 266, 160, 'bold 46px sans-serif', '#ffffff')
     const said = m.status || problem || (state === 'opening' ? 'Opening the microphone…' : live ? 'Recording. Take your time.' : state === 'writing' ? 'Writing down the rest…' : state === 'ready' ? 'The microphone is closed. Send it, or go on.' : 'Press Record to begin.')
     c.font = '19px sans-serif'; c.fillStyle = problem || m.status ? '#ffd287' : '#a6c5d8'; c.textAlign = 'left'
-    wrap(text => c.measureText(text).width, said, 500).slice(0, 2).forEach((row, i) => c.fillText(row, 236, 246 + i * 24))
+    wrap(text => c.measureText(text).width, said, 330).slice(0, 2).forEach((row, i) => c.fillText(row, 236, 246 + i * 24))
     c.fillStyle = '#0d1a24'; c.fillRect(LEFT, 290, RIGHT - LEFT, 150)
     c.font = '20px sans-serif'
     const rows = words ? wrap(text => c.measureText(text).width, words, RIGHT - LEFT - 28).slice(-5) : []

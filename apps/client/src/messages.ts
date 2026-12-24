@@ -4,17 +4,28 @@
 // Serendipity or Sabrina reads and answers. What is on it and what a press does; no Babylon
 // and no drawing (messagesTablet.ts), so it is unit tested directly.
 import { NOTE_MAX, TEXT_MAX } from '../../../packages/scene-protocol/messages.ts'
-import type { MessageLine, MessagePartner, MessagesCommand, MessagesReplies, MessageThread, OpenThread, PeoplePage, PeopleSource, Responder } from '../../../packages/scene-protocol/messages.ts'
+import type { MessageLine, MessagePartner, MessagesCommand, MessagesReplies, MessageThread, OpenThread, PeoplePage, PeopleSource, Responder, SentPicture } from '../../../packages/scene-protocol/messages.ts'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
 import type { RecorderView } from './voiceRecorder.ts'
 
-export type MessagesView = 'list' | 'record' | 'thread' | 'type' | 'people' | 'responders'
+export type MessagesView = 'list' | 'record' | 'thread' | 'type' | 'people' | 'responders' | 'picture'
 export type MessagesPress =
   | 'record' | 'people' | 'chats' | 'notes' | 'back' | 'older' | 'newer' | 'speak' | 'type' | 'aloud' | 'retry' | 'responders'
   | 'stop-send' | 'stop' | 'go-on' | 'again' | 'send-note' | 'discard' | 'type-note' | 'refresh'
+  | 'picture' | 'take-view' | 'take-screen' | 'stop-picture' | 'use-picture' | 'ask-picture' | 'again-picture' | 'drop-picture'
   | 'shift' | 'layer' | 'space' | 'delete' | 'send' | 'find'
   | { sister: CompanionSlug } | { open: number } | { key: string } | { source: PeopleSource } | { person: MessagePartner } | { answer: string | null }
 
+export type Drawable = CanvasImageSource & { width: number; height: number }
+/** A screenshot that was taken and not sent yet. */
+export type Shot = SentPicture & { image: Drawable }
+export type MessagesCamera = {
+  /** What the wearer or the page looks at in Holodeck, without the tablet. */
+  view(): Promise<Shot>
+  /** The computer's own screen, through the browser's question; null where there is none, as in a headset. */
+  screen(): (() => Promise<Shot | null>) | null
+  decode(jpeg: string): Promise<Drawable>
+}
 export type MessagesDeps = {
   client: { available(): boolean; ask<C extends MessagesCommand>(command: C): Promise<MessagesReplies[C['action']]> }
   recorder: { readonly view: Readonly<RecorderView>; readonly live: boolean; record(most: number): Promise<void>; stop(why?: string): void; again(): void; discard(): void; settled(): Promise<boolean> }
@@ -23,12 +34,17 @@ export type MessagesDeps = {
   sisters(): readonly CompanionSlug[]
   /** Something else that listens stops before a recording starts. */
   hush?(): void
+  camera?: MessagesCamera
+  wait?(ms: number): Promise<void>
   uuid?(): string
   clock?(): number
 }
 /** Threads on a page of the list, people on one of theirs, and models on one of theirs. */
 export const THREADS_SHOWN = 8, PEOPLE_SHOWN = 8, RESPONDERS_SHOWN = 6
 const LIST_MS = 15_000, WAITING_MS = 2500, RESTING_MS = 12_000, ASK_AGAIN_MS = 20_000
+/** Seconds to look where the picture should be taken, and how many pictures of a conversation are held. */
+const COUNT_FROM = 3, PICTURES_HELD = 12
+export const LOOK = 'What do you see in this picture?'
 
 /** Where what is being recorded or typed goes. */
 export type Target = { note: true } | { thread: number }
@@ -60,7 +76,14 @@ export class Messages {
   busy = false
   speaking = false
   /** A text that is on its way, shown at once. */
-  sent: { thread: number; text: string } | null = null
+  sent: { thread: number; text: string; image: Drawable | null } | null = null
+  /** A screenshot that goes along with what is said or typed next. */
+  shot: Shot | null = null
+  /** Seconds until one is taken; 0 while it is being taken, null when none is. */
+  count: number | null = null
+  private takes = 0
+  private besides: 'thread' | 'record' = 'thread'
+  private pictures = new Map<number, Drawable | 'coming' | 'gone'>()
   private generation = 0
   private wanted = 0
   private asked = 0
@@ -68,7 +91,7 @@ export class Messages {
   private polling = false
   private checking = false
   private waiting = false
-  private pending: { text: string; key: string; id: string } | null = null
+  private pending: { text: string; key: string; id: string; shot: Shot | null } | null = null
 
   constructor(deps: MessagesDeps) { this.deps = deps }
   private now() { return (this.deps.clock ?? Date.now)() }
@@ -90,7 +113,7 @@ export class Messages {
   /** Somebody left the room or another account signed in: nothing of this one's stays. */
   reset() {
     this.generation++
-    this.deps.recorder.discard(); this.deps.voice.stop()
+    this.deps.recorder.discard(); this.deps.voice.stop(); this.noPicture(); this.pictures.clear()
     Object.assign(this, { admin: false, view: 'list', notesOnly: false, page: 0, threads: null, open: null, opening: null, scroll: 0, sister: 'serendipity', target: { note: true }, draft: '',
       people: null, responders: null, status: '', busy: false, speaking: false, sent: null, pending: null, wanted: 0, waiting: false, asked: 0, polled: 0 })
     this.changed()
@@ -129,6 +152,7 @@ export class Messages {
       if (generation !== this.generation || this.wanted !== id) return
       const known = this.open?.id === id ? this.open : null
       if (this.sent?.thread === id && thread.lines.some(line => line.from === 'me' && line.text === this.sent!.text && !known?.lines.some(old => old.id === line.id))) this.sent = null
+      void this.fetchPictures(thread)
       if (known && JSON.stringify(known) === JSON.stringify(thread)) return
       const news = known ? thread.lines.filter(line => line.from === 'them' && !known.lines.some(old => old.id === line.id)) : []
       this.open = thread; this.opening = null; this.status = ''
@@ -138,6 +162,64 @@ export class Messages {
       this.changed()
     } catch (error) { if (generation === this.generation) this.say(error, 'This conversation could not be reached. Trying again.') } finally { this.polling = false }
   }
+
+  /** The newest pictures of what is open, one after another. */
+  private async fetchPictures(thread: OpenThread) {
+    const camera = this.deps.camera, pictures = this.pictures
+    if (!camera || [...pictures.values()].includes('coming')) return
+    for (const { id } of thread.lines.filter(line => line.picture).slice(-PICTURES_HELD).reverse()) {
+      if (pictures !== this.pictures || this.wanted !== thread.id) return
+      if (pictures.has(id)) continue
+      pictures.set(id, 'coming')
+      let got: Drawable | 'gone' = 'gone'
+      try { got = await camera.decode((await this.deps.client.ask({ action: 'picture', threadId: thread.id, messageId: id })).jpeg) } catch { /* the line says so */ }
+      if (pictures !== this.pictures) return
+      pictures.set(id, got)
+      while (pictures.size > PICTURES_HELD * 2) pictures.delete(pictures.keys().next().value!)
+      this.changed()
+    }
+  }
+  pictureOf(line: MessageLine) { return line.picture ? this.pictures.get(line.id) ?? 'coming' : null }
+  /** Mature content went on or off: what may be seen is asked anew, and a picture taken with it on is not kept. */
+  recheckPictures(mature: boolean) {
+    this.pictures = new Map()
+    if (!mature && this.shot?.isMature) this.shot = null
+    if (this.open) void this.fetchPictures(this.open)
+    this.changed()
+  }
+
+  // ----- a screenshot sent along -----
+  /** What would answer about a picture: the model picked here when it can, otherwise the first that does. */
+  get seer(): Responder | undefined {
+    const able = (this.responders ?? []).filter(row => row.ready && row.pictures)
+    return able.find(row => row.model === this.open?.responder) ?? able[0]
+  }
+  get canCapture() { return !!this.deps.camera && !!this.seer }
+  get hasScreen() { return !!this.deps.camera?.screen() }
+  /** Whether the picture goes with a recording that is under way, or with whatever comes next here. */
+  get beside() { return this.besides }
+  private noPicture() { this.takes++; this.count = null; this.shot = null }
+  private async take(from: 'view' | 'screen') {
+    const camera = this.deps.camera, screen = from === 'screen' ? camera?.screen() : null
+    if (!camera || !this.canCapture || this.count !== null || (from === 'screen' && !screen)) return
+    const take = ++this.takes, wait = this.deps.wait ?? ((ms: number) => new Promise<void>(done => setTimeout(done, ms)))
+    this.status = ''; this.shot = null
+    try {
+      let shot: Shot | null
+      if (screen) {
+        // Asked for within the press itself, or the browser refuses.
+        const coming = screen()
+        this.count = 0; this.changed(); shot = await coming
+      } else {
+        for (this.count = COUNT_FROM; this.count > 0; this.count--) { this.changed(); await wait(1000); if (take !== this.takes) return }
+        this.changed(); shot = await camera.view()
+      }
+      if (take !== this.takes) return
+      this.shot = shot; this.status = shot ? '' : 'No screen was picked, so nothing was taken.'
+    } catch { if (take === this.takes) this.status = 'That picture did not work. Try again.' }
+    finally { if (take === this.takes) { this.count = null; this.changed() } }
+  }
+  private stopTaking() { if (this.count !== null) { this.takes++; this.count = null } }
 
   // ----- what the list and the people show -----
   get listed(): MessageThread[] { return (this.threads ?? []).filter(row => !this.notesOnly || row.note) }
@@ -164,23 +246,23 @@ export class Messages {
   private openThread(id: number, title: string, partner: MessagePartner) {
     this.quiet()
     if (this.open?.id !== id) this.open = null
-    if (!('thread' in this.target) || this.target.thread !== id) { this.target = { thread: id }; this.draft = '' }
+    if (!('thread' in this.target) || this.target.thread !== id) { this.target = { thread: id }; this.draft = ''; this.noPicture() }
     this.wanted = id; this.opening = { title, partner }; this.scroll = 0; this.sent = null
     this.show('thread')
     void this.read(id)
     if (!this.responders) void this.deps.client.ask({ action: 'responders' }).then(rows => { this.responders = rows; this.changed() }).catch(() => { /* the button says the model's own name */ })
   }
-  private toList() { this.quiet(); this.wanted = 0; this.open = null; this.opening = null; this.page = 0; this.polled = 0; this.show('list') }
+  private toList() { this.quiet(); this.noPicture(); this.wanted = 0; this.open = null; this.opening = null; this.page = 0; this.polled = 0; this.show('list') }
   private startRecording(target: Target) {
     this.quiet(); this.deps.hush?.()
     this.target = target
-    if ('note' in target) this.sister = 'serendipity'
+    if ('note' in target) { this.sister = 'serendipity'; this.noPicture() }
     this.show('record')
     void this.deps.recorder.record(this.most)
   }
-  private leaveRecording() { this.deps.recorder.discard(); if ('note' in this.target) this.toList(); else this.show('thread') }
+  private leaveRecording() { this.deps.recorder.discard(); this.noPicture(); if ('note' in this.target) this.toList(); else this.show('thread') }
   /** The tablet was put away: the microphone never stays open on a tablet nobody sees. The words are kept. */
-  putAway() { if (this.recording) this.deps.recorder.stop('The tablet was put away, so the microphone closed. Your words are kept.') }
+  putAway() { this.stopTaking(); if (this.recording) this.deps.recorder.stop('The tablet was put away, so the microphone closed. Your words are kept.') }
 
   async press(press: MessagesPress): Promise<void> {
     if (this.busy) return
@@ -206,10 +288,25 @@ export class Messages {
         this.page = 0; this.show('responders', this.responders ? '' : 'Looking up what can answer…')
         try { this.responders = await this.deps.client.ask({ action: 'responders' }); this.status = ''; this.changed() } catch (error) { this.say(error, 'The list of models could not be reached.') }
         return
+      case 'picture':
+        if (this.view !== 'record' && !this.open) return
+        this.besides = this.view === 'record' ? 'record' : 'thread'
+        this.show('picture')
+        try { this.responders = await this.deps.client.ask({ action: 'responders' }); this.changed() } catch (error) { if (!this.responders) this.say(error, 'What can read a picture could not be looked up.') }
+        return
+      case 'take-view': return this.take('view')
+      case 'take-screen': return this.take('screen')
+      case 'stop-picture': this.stopTaking(); return this.changed()
+      case 'use-picture': if (this.shot) this.show(this.besides); return
+      case 'again-picture': this.shot = null; this.status = ''; return this.changed()
+      case 'drop-picture': this.noPicture(); return this.show(this.besides)
+      case 'ask-picture': if (!this.open || !this.shot) return
+        this.target = { thread: this.open.id }; return this.send(LOOK)
       case 'older': case 'newer': return this.turn(press === 'older' ? 1 : -1)
       case 'back':
         if (this.view === 'record') return this.leaveRecording()
         if (this.view === 'responders') return this.show('thread')
+        if (this.view === 'picture') { this.stopTaking(); return this.show(this.besides) }
         return this.toList()
       case 'stop': return this.deps.recorder.stop()
       case 'go-on': this.deps.hush?.(); return this.deps.recorder.record(this.most)
@@ -308,20 +405,21 @@ export class Messages {
 
   /** Sends the words where they were meant to go; the recording and the draft go only once they arrived. */
   private async send(text: string) {
-    const target = this.target, generation = this.generation, sister = this.sister
+    const target = this.target, generation = this.generation, sister = this.sister, shot = this.shot
+    const along = shot ? { picture: { jpeg: shot.jpeg, isMature: shot.isMature } } : {}
     // The same words sent again after a lost answer are the same message, not a second one.
     const key = 'note' in target ? 'note:' + sister : 'thread:' + target.thread
-    if (this.pending?.text !== text || this.pending.key !== key) this.pending = { text, key, id: (this.deps.uuid ?? (() => crypto.randomUUID()))() }
+    if (this.pending?.text !== text || this.pending.key !== key || this.pending.shot !== shot) this.pending = { text, key, shot, id: (this.deps.uuid ?? (() => crypto.randomUUID()))() }
     const requestId = this.pending.id
     this.busy = true; this.status = 'Sending…'; this.changed()
     try {
-      const { threadId } = await this.deps.client.ask('note' in target ? { action: 'note', companion: sister, text, requestId } : { action: 'send', threadId: target.thread, text, requestId })
+      const { threadId } = await this.deps.client.ask('note' in target ? { action: 'note', companion: sister, text, requestId, ...along } : { action: 'send', threadId: target.thread, text, requestId, ...along })
       if (generation !== this.generation) return
-      this.pending = null; this.draft = ''; this.waiting = true; this.deps.recorder.discard()
+      this.pending = null; this.draft = ''; this.waiting = true; this.deps.recorder.discard(); this.noPicture()
       if ('note' in target) this.openThread(threadId, '', { kind: 'BOT', id: 0, name: sister === 'sabrina' ? 'Sabrina' : 'Serendipity', label: '', picture: null, companion: sister })
-      else { this.show('thread'); this.sent = { thread: threadId, text }; this.scroll = 0; void this.read(threadId) }
+      else { this.show('thread'); this.sent = { thread: threadId, text, image: shot?.image ?? null }; this.scroll = 0; void this.read(threadId) }
     } catch (error) {
-      if (generation === this.generation) this.say(error, 'It was not sent. Your words are still here; try again.')
+      if (generation === this.generation) this.say(error, 'It was not sent. It is all still here; try again.')
     } finally { this.busy = false; this.changed() }
   }
 }

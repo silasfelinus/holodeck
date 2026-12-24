@@ -489,7 +489,7 @@ export function createToolkit(canvas: HTMLCanvasElement, selectObject: (id: stri
       if (inUse()) faces.want(messages.view === 'list' ? messages.onPage.map(row => row.partner) : messages.view === 'people' ? messages.peopleOnPage : messages.open ? [messages.open.partner] : [])
       talk.draw(context as unknown as CanvasRenderingContext2D, messages, faces.get, Date.now())
       spots.push(...messagesSpots(messages))
-      canvas.dataset.messages = JSON.stringify({ view: messages.view, threads: messages.threads?.length ?? null, open: messages.open?.id ?? null, lines: messages.open?.lines.length ?? 0, recorder: messages.recorder.state, seconds: messages.recorder.seconds, problem: messages.recorder.problem || messages.status })
+      canvas.dataset.messages = JSON.stringify({ view: messages.view, threads: messages.threads?.length ?? null, open: messages.open?.id ?? null, lines: messages.open?.lines.length ?? 0, shot: messages.shot && [messages.shot.image.width, messages.shot.image.height], recorder: messages.recorder.state, seconds: messages.recorder.seconds, problem: messages.recorder.problem || messages.status })
     }
     if (state.page === 'desktop') {
       const controls = desktop?.snapshot()

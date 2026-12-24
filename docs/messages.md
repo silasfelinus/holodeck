@@ -29,10 +29,26 @@ shows her, and Kind Robots refuses a note to her while mature content is off.
 
 - `packages/scene-protocol/messages.ts`: the requests and answers, read strictly on both sides.
 - `packages/kr-adapter` (`messages`) and the `/account/messages` route: fixed Kind Robots paths, one request at a time.
+- `tabletCamera.ts`: the camera of the tab, a small JPEG each time.
 - `messages.ts`: what is on the tab and what a press does. `messagesTablet.ts`: one list of buttons for each view, both
   drawn and pressed. `messageFaces.ts`: pictures through the page's `/kr-face` proxy; the sisters are drawn from the
   look they wear.
 - An open conversation is looked at every 2.5 seconds while an answer is awaited and every 12 otherwise, only while the
   tab is seen.
 
-**Not yet:** a screenshot sent along. The models that answer now read text only.
+## A screenshot
+
+Owner direction, 2026-12-23: "Optionally send a screenshot from my headset or screen?"; he picked **Qwen3-VL 8B** to read
+them (2026-12-23 PT).
+
+- **One press, one picture.** *What I see here* counts down from 3 and draws the scene once more from the viewer's eye,
+  without the tablet (`tabletCamera.ts`). *My whole screen* is on the page only: the browser asks which screen or window,
+  one frame is taken and the screen is let go. No picture is ever taken by itself.
+- **Shown before it goes.** It is on the tablet until it is sent, replaced or thrown away. It goes with spoken or typed
+  words, with a voice note, or with "What do you see in this picture?".
+- **Kept with the text on Kind Robots**, at most 1280 pixels long and without metadata, for the account that sent it
+  alone. One taken while mature content is on is hidden while it is off. Holodeck keeps none.
+- **Read by a model on the home computer.** Kind Robots uses the thread's own model when it reads pictures and otherwise
+  the first that does; with none, the buttons are off and say what to get. `PICTURE_OLLAMA_TAGS` in Kind Robots lists
+  them, and Inkling joins there once it runs.
+

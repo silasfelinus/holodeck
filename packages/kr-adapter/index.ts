@@ -12,7 +12,7 @@ import { parseWalkAnswer, parseWalkAnswerInput, parseWalkReport, parseWalkStage,
 import type { WalkAnswer, WalkAnswerInput, WalkReport, WalkStage, WalkStageInput, WalkState } from '../scene-protocol/walkthrough.ts'
 import { companionTurnFromJob, parseCompanionAsk, parseCompanionChatStatus } from '../scene-protocol/companion-chat.ts'
 import type { CompanionAsk, CompanionChatStatus, CompanionTurn } from '../scene-protocol/companion-chat.ts'
-import { openThreadFrom, parseMessagesCommand, peopleFrom, respondersFrom, threadsFrom } from '../scene-protocol/messages.ts'
+import { openThreadFrom, parseMessagesCommand, peopleFrom, pictureFrom, respondersFrom, threadsFrom } from '../scene-protocol/messages.ts'
 import type { MessagesCommand, MessagesReplies } from '../scene-protocol/messages.ts'
 
 export type Principal = { id: number; admin: boolean }
@@ -246,7 +246,7 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       throw new AvatarAccountError('unavailable')
     }
   }
-  // The tablet's Messages tab: Kind Robots' own text conversations. Fixed paths, words only, never retried.
+  // The tablet's Messages tab: Kind Robots' own text conversations. Fixed paths, words and a screenshot he chose to send, never retried.
   async function texts(bearer: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: object): Promise<any> {
     if (!bearer || bearer.length > 8192 || bearer.split('.').length !== 3) throw new AvatarAccountError('forbidden')
     try {
@@ -274,9 +274,10 @@ export function kindRobotsAdapter(base: string, request: typeof fetch = fetch): 
       case 'responders': { const data = await texts(bearer, 'GET', threads + '/responders'); return read(() => respondersFrom(data)) }
       case 'open': { const data = await texts(bearer, 'GET', `${threads}/${command.threadId}`); return read(() => openThreadFrom(data)) }
       case 'retry': await texts(bearer, 'POST', `${threads}/${command.threadId}/retry`, {}); return { threadId: command.threadId }
-      case 'send': await texts(bearer, 'POST', `${threads}/${command.threadId}/messages`, { content: command.text, requestId: command.requestId }); return { threadId: command.threadId }
+      case 'send': await texts(bearer, 'POST', `${threads}/${command.threadId}/messages`, { content: command.text, requestId: command.requestId, ...(command.picture && { picture: command.picture }) }); return { threadId: command.threadId }
+      case 'picture': { const data = await texts(bearer, 'GET', `${threads}/${command.threadId}/pictures/${command.messageId}`); return read(() => pictureFrom(data)) }
       case 'respond': await texts(bearer, 'PATCH', `${threads}/${command.threadId}/responder`, { responder: command.model }); return { threadId: command.threadId }
-      case 'note': return threadId((await texts(bearer, 'POST', '/api/holodeck/voice-notes', { companion: command.companion, content: command.text, requestId: command.requestId })).threadId)
+      case 'note': return threadId((await texts(bearer, 'POST', '/api/holodeck/voice-notes', { companion: command.companion, content: command.text, requestId: command.requestId, ...(command.picture && { picture: command.picture }) })).threadId)
       case 'start': return threadId((await texts(bearer, 'POST', threads, { partnerKind: command.kind, partnerId: command.id })).threadId)
       case 'people': {
         const data = await texts(bearer, 'GET', `${threads}/partners?${new URLSearchParams({ source: command.source, page: String(command.page), ...(command.query ? { q: command.query } : {}) })}`)

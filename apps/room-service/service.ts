@@ -779,7 +779,8 @@ export function createRoomService(options: Options) {
       return
     }
     // The tablet's Messages tab, for administrators: their own text conversations
-    // and voice notes on Kind Robots. Words only; a recording never comes here.
+    // and voice notes on Kind Robots, with a screenshot when they sent one; a
+    // recording never comes here, and nothing is kept.
     if (url === '/account/messages' && !closing) {
       if (req.method !== 'POST') { respond(res, 405, { error: 'invalid' }); return }
       if (messageRequests >= 6) { respond(res, 503, { error: 'busy' }); return }
