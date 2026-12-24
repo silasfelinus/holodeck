@@ -4,7 +4,7 @@ import type { SurfaceRow, TileSource } from './mediaBrowser'
 import type { LibrarySurface, Rect } from './librarySurface'
 
 type Ctx = CanvasRenderingContext2D
-export type TileLook = { corners?: boolean; text: number; radius: number; lit?: boolean }
+export type TileLook = { corners?: boolean; text: number; radius: number; lit?: boolean; /** Under a line of an album. */ ground?: string }
 const GLYPH: Record<SurfaceRow['kind'], string> = { folder: '', video: '▶', audio: '♪', image: '', model: '◆', comic: '', book: '' }
 const FACE = 'system-ui, sans-serif'
 
@@ -111,7 +111,7 @@ export function drawRibbon(ctx: Ctx, x: number, y: number, tall: number, filled:
 /** A line of an album: its number, small cover, name and length. */
 export function drawTrack(ctx: Ctx, row: SurfaceRow | undefined, picture: ImageBitmap | undefined, rect: Rect, look: TileLook) {
   const { text } = look
-  roundBox(ctx, rect, look.radius); ctx.fillStyle = look.lit ? '#2f6478' : '#1c3547'; ctx.fill()
+  roundBox(ctx, rect, look.radius); ctx.fillStyle = look.lit ? '#2f6478' : look.ground ?? '#1c3547'; ctx.fill()
   if (!row) return
   const middle = rect.y + rect.height / 2
   ctx.textBaseline = 'middle'
