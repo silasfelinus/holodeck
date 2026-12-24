@@ -67,10 +67,10 @@ export async function goByTabletInXR(page) {
     for (const type of ['pointerdown', 'pointerup']) face.dispatchEvent(new PointerEvent(type, at))
   }, [x + width / 2, y + height / 2])
   for (const [id, zone] of [['space-couch', 'space-couch'], ['infinite-gallery', 'infinite-gallery'], ['cube-world', 'cube-world'], ['city', 'superfamous'], ['hall', 'hub']]) {
-    // A tablet that is not in the hand comes up on the gallery's own controls in there.
-    if (await pageOf(page) === 'gallery-tablet') await tap(GALLERY_EXIT)
     await tap(openTab('places'))
     await tap(placeSpot(id)); await stands(page, zone)
+    // A tablet that is not in the hand comes up on the gallery's own controls in there: back from those.
+    if (id === 'infinite-gallery') await tap(GALLERY_EXIT)
   }
   assert.equal(await page.locator('#enter').textContent(), 'Exit VR', 'going from place to place never ends the session')
   await tablet(page, false)
