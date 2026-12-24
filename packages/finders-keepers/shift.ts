@@ -57,8 +57,8 @@ export class Shift {
   readonly held = new Map<number, number>()
   /** Who gave what was right. */
   readonly found = new Map<number, number>()
-  /** Called with each thing that has come down one because something was taken from under it, and where it lay before. */
-  onSettle: (thing: Thing, from: Vec3) => void = () => {}
+  /** Called just before something is taken out of its column, and what lies on it comes down one. */
+  onLift: (thing: Thing) => void = () => {}
   private readonly thrown = new Map<number, number>()
   private readonly wisps = new Map<number, number>()
   private readonly items: ReadonlyMap<string, HuntItem>
@@ -163,9 +163,7 @@ export class Shift {
   /** Out of its column: what lay on it comes down one. */
   private settle(thing: Thing) {
     if (thing.cell < 0) { thing.zone = ''; return }
-    const before = over(this.pop.things, thing).map(other => [other, other.at] as const)
-    takeOut(this.pop, thing)
-    for (const [other, at] of before) this.onSettle(other, at)
+    this.onLift(thing); takeOut(this.pop, thing)
   }
   /** Something has set off, and everybody is told how. */
   private off(who: number | null, why: Extract<Happening, { kind: 'flew' }>['why'], one: Flying) { this.say({ kind: 'flew', who, id: one.thing.id, why, flight: flightOf(one) }) }

@@ -5,7 +5,7 @@
 // Transport, sign-in and room access belong to the caller (live-games.ts).
 import { randomBytes } from 'node:crypto'
 import { populate } from '../../packages/finders-keepers/place.ts'
-import { SHOWN, counts, jobOf, pointsFor, replay } from '../../packages/finders-keepers/records.ts'
+import { SHOWN, counts, endedOf, jobOf, pointsFor, replay } from '../../packages/finders-keepers/records.ts'
 import type { BoardKind, Device, Ended, Filed, Job, RecordRow } from '../../packages/finders-keepers/records.ts'
 import { medalFor } from '../../packages/finders-keepers/run.ts'
 import { freshSeed } from '../../packages/finders-keepers/seed.ts'
@@ -27,7 +27,7 @@ const RATE = 90, BACKLOG = 96 * 1024
 /** How often everybody's clock is put right, when nothing else happens. */
 const TALLY_MS = 1000
 
-type Person = { id: number; key: string; actorId: number; name: string; line?: LiveLine; awaySince: number; space: PlaySpace; device: Device; /** The last of their deeds that was seen to. */ ack: number; /** They missed something and need the whole of it. */ lost: boolean }
+type Person = { id: number; /** Which of the two sets of gloves they wear. */ kit: number; key: string; actorId: number; name: string; line?: LiveLine; awaySince: number; space: PlaySpace; device: Device; /** The last of their deeds that was seen to. */ ack: number; /** They missed something and need the whole of it. */ lost: boolean }
 type Table = {
   id: string; roomId: string; job: Job; seed: Seed; lists: Lists; people: Person[]; host: string; nextId: number
   space: PlaySpace; shift: Shift; round: number; toldAt: number
@@ -101,7 +101,7 @@ export class HuntHall implements LiveHall {
     if (!only) this.onChange(roomId, this.cards(roomId))
   }
   private tell(table: Table) {
-    const people = table.people.map(p => ({ id: p.id, name: p.name, here: !!p.line, device: p.device }))
+    const people = table.people.map(p => ({ id: p.id, kit: p.kit, name: p.name, here: !!p.line, device: p.device }))
     for (const p of table.people) if (p.line) this.say(p.line, { type: 'table', table: { ...table.job, id: table.id, you: p.id, people, lists: table.lists, seed: table.seed, space: table.space, round: table.round } })
   }
   /** The whole room as it is, for one of them. */
@@ -201,7 +201,7 @@ export class HuntHall implements LiveHall {
     const { line } = seat, taken = new Set(table.people.map(p => p.name)), plain = line.name.trim().slice(0, 20) || 'Colleague'
     let name = plain
     for (let n = 2; taken.has(name); n++) name = plain + ' ' + n
-    const person: Person = { id: table.nextId++, key: line.key, actorId: line.actorId, name, line, awaySince: 0, space, device, ack: 0, lost: false }
+    const person: Person = { id: table.nextId++, kit: [0, 1].find(kit => !table.people.some(p => p.kit === kit)) ?? 0, key: line.key, actorId: line.actorId, name, line, awaySince: 0, space, device, ack: 0, lost: false }
     table.people.push(person); seat.table = table; seat.person = person; this.alone.delete(line.actorId + '/' + line.key)
     if (table.shift.run.phase === 'running') this.sign(table, person)
     if (!this.refit(table)) { this.tell(table); this.show(table, person) }
@@ -237,7 +237,7 @@ export class HuntHall implements LiveHall {
   // --- The records ---------------------------------------------------------------------
   private async close(table: Table) {
     const { run } = table.shift, { challenge } = jobOf(table.job)!, crew = [...table.crew.values()], { job, seed, space, roomId } = table
-    const ended: Ended = { outcome: run.outcome!, found: run.found.size, wrong: run.wrong, seconds: Math.round(run.seconds * 10) / 10, window: challenge.window }
+    const ended = endedOf(run)
     const lines = () => table.people.flatMap(p => p.line ?? [])
     if (!counts(ended) || !crew.length) return
     try {

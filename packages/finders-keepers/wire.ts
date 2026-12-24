@@ -25,7 +25,7 @@ export type Lists = typeof LISTS[number]
 export type Spot = [Vec3, Turn]
 /** Where somebody is, and what they carry: head, left and right glove, and each thing in a hand. Metres from the middle of the floor. */
 export type Pose = { head: Spot; left: Spot | null; right: Spot | null; carries: [number, Vec3, Turn][] }
-export type Hunter = { id: number; name: string; here: boolean; device: Device }
+export type Hunter = { id: number; /** 0 or 1: whose gloves, ticks and list are whose. */ kit: number; name: string; here: boolean; device: Device }
 /** A shared hunt as whoever is in it sees it. `round` goes up with every new room. */
 export type TableView = Job & { id: string; you: number; people: Hunter[]; lists: Lists; seed: Seed; space: PlaySpace; round: number }
 /** The same for somebody looking for one. */

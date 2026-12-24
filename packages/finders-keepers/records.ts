@@ -21,6 +21,8 @@ export function pointsFor({ outcome, found, wrong, seconds, window }: Ended): nu
   const left = outcome === 'complete' && window !== null ? Math.floor(Math.max(0, window - seconds)) : 0
   return Math.max(0, found * POINTS.found + left * POINTS.second - wrong * POINTS.wrong)
 }
+/** A run that is over, as it is written down. */
+export const endedOf = (run: Run): Ended => ({ outcome: run.outcome ?? 'left', found: run.found.size, wrong: run.wrong, seconds: Math.round(Math.min(run.seconds, run.rules.window ?? Infinity) * 10) / 10, window: run.rules.window })
 /** A lesson has no clock and no board, and somebody who walks out has nothing to show for it. */
 export const counts = ({ outcome, found, window }: Ended) => window !== null && found > 0 && (outcome === 'complete' || outcome === 'expired')
 
@@ -36,7 +38,7 @@ export type Filed = Job & { board: BoardKind; points: number; rank: number; of: 
 
 /** What a page hands in after a hunt it ran by itself: when CHOMP was given what, in seconds on the clock. */
 export type Receipt = Job & { seed: number; space: PlaySpace; device: Device; seconds: number; outcome: 'complete' | 'expired'; fed: [number, number][] }
-/** A thing has to be picked up and carried before it can be handed over. */
+/** Two hands can hand over two things at once, but not a third in the same moment. */
 const QUICKEST = 0.1
 /**
  * Plays a receipt again: the same room from its seed, the same things at the same
@@ -49,18 +51,17 @@ export function replay(receipt: Receipt, lasted: number): (Ended & { medal: Meda
   const { room, challenge } = job, pop = populate(room, challenge, receipt.space, receipt.seed), window = challenge.window!
   const kinds = new Map(room.items.map(item => [item.id, item]))
   const run = new Run({ answers: pop.things.filter(t => t.wanted).map(t => String(t.id)), window, mistakes: challenge.mistakes })
-  let last = -Infinity
   run.start()
   const until = (time: number) => { while (run.live && run.seconds < time - 1e-6) run.tick(Math.min(0.2, time - run.seconds)) }
   for (const [i, [time, id]] of fed.entries()) {
     const thing = pop.things[id]
-    if (!thing || kinds.get(thing.item)!.cover || !(time >= last + QUICKEST) || time > window) return null
-    last = time; until(time)
+    if (!thing || kinds.get(thing.item)!.cover || time < (fed[i - 1]?.[0] ?? 0) || time < (fed[i - 2]?.[0] ?? -1) + QUICKEST || time > window) return null
+    until(time)
     // Nothing is handed in twice, and nothing after it was over.
     if (run.answer(String(id)) === 'closed' || run.found.size + run.wrong !== i + 1) return null
   }
   until(outcome === 'expired' ? window + 0.2 : seconds)
   if (run.outcome !== outcome || Math.abs(run.seconds - seconds) > 0.5) return null
-  const ended = { outcome, found: run.found.size, wrong: run.wrong, seconds: Math.round(run.seconds * 10) / 10, window }
+  const ended = endedOf(run)
   return { ...ended, medal: medalFor({ ...ended, classification: challenge.classification }) }
 }

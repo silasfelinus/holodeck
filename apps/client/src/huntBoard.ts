@@ -7,25 +7,32 @@ import { DEPARTMENT, RANKS } from '../../../packages/finders-keepers/words.ts'
 import { build } from '../../../packages/finders-keepers/shape.ts'
 import type { Shape } from '../../../packages/finders-keepers/contract.ts'
 import type { Stance } from '../../../packages/finders-keepers/space.ts'
+import type { BoardKind, RecordRow } from '../../../packages/finders-keepers/records.ts'
+import type { Lists } from '../../../packages/finders-keepers/wire.ts'
 import { SKINS, paintSkins, skinAt } from './huntSkins'
 
 export const BOARD = { width: 1024, height: 1152, /** Metres across. */ wide: 0.8 } as const
 export const BUBBLE = { width: 768, height: 400, wide: 0.92 } as const
 export const CARD = { width: 640, height: 352, wide: 0.34 } as const
+export const TAG = { width: 384, height: 88, wide: 0.4 } as const
+export const INVITE = { width: 1024, height: 384 } as const
 export const CLOCK = { width: 512, height: 128, wide: 0.36 } as const
 type Ctx = CanvasRenderingContext2D
 export type Button = { id: string; x: number; y: number; w: number; h: number }
 export type Row = { id: string; name: string; line: string; classification: Classification; medal: Medal | null; best: number | null; window: number | null }
 /** `tint` -1: any colour will do. */
-export type OrderView = { item: HuntItem; tint: number; traits: readonly number[]; name: string; /** What it may be any of. */ note: string; count: number; found: number }
+export type OrderView = { item: HuntItem; tint: number; traits: readonly number[]; name: string; /** What it may be any of. */ note: string; count: number; found: number; /** Whose ticks they are, in a hunt for two: 0 red, 1 teal. */ by: readonly number[] }
 export type Settings = { size: number; stance: Stance; crouch: boolean; sound: boolean; music: boolean }
-export type BoardView = { settings: Settings; floor: string; leave: string; /** What this location calls things that were in the way. */ cleared: string } & (
+export type BoardView = { settings: Settings; floor: string; leave: string; /** What this location calls things that were in the way. */ cleared: string; /** Whoever hunts along, when somebody does. */ partner: string | null } & (
   | { page: 'bureau'; name: string; sites: readonly { id: string; name: string; on: boolean }[]; rows: readonly Row[] }
   | { page: 'floor'; sizes: readonly { size: number; fits: boolean }[]; headset: boolean }
   | { page: 'memo'; row: Row; incident: string; text: string; order: string; orders: readonly OrderView[]; mistakes: number | null }
   | { page: 'manifest'; row: Row; orders: readonly OrderView[]; wrong: number; chances: number | null; gone: number; paused: boolean }
-  | { page: 'report'; row: Row; incident: string; outcome: Outcome; medal: Medal | null; record: boolean; found: number; wanted: number; wrong: number; gone: number; seconds: number; longest: number; remark: string; next: string | null }
+  | { page: 'report'; row: Row; incident: string; outcome: Outcome; medal: Medal | null; record: boolean; found: number; wanted: number; wrong: number; gone: number; seconds: number; longest: number; remark: string; next: string | null; points: number | null; /** Where that stands among the records, or why nowhere. */ filed: string }
+  | { page: 'crew'; name: string; /** What stands in the way of hunting together, when something does. */ hitch: { text: string; again: boolean } | null; people: readonly { name: string; kit: number; you: boolean; here: boolean }[] | null; lists: Lists; /** Whether this job has more than one list to give out. */ splits: boolean; tables: readonly { id: string; host: string; job: string; full: boolean }[] }
+  | { page: 'records'; name: string; board: BoardKind; /** Null while they are being fetched. */ rows: readonly RecordRow[] | null; of: number; listed: boolean; hitch: string | null; /** Whether a room can be played from here. */ plays: boolean }
 )
+export const BOARD_NAMES: Readonly<Record<BoardKind, string>> = { headset: 'Headset', page: 'Page', pair: 'Pairs' }
 const INK = '#1c1026', PAPER = '#fff1cf', RED = '#d8402f', TEAL = '#2f9f98', GOLD = '#e8a92e', FADED = '#7a5f6e'
 export const MEDAL_COLORS: Readonly<Record<Medal, string>> = { bronze: '#c87a3f', silver: '#b9c2d6', gold: '#f2bd2e', platinum: '#a9e6e4' }
 const FAT = '900 {}px "Cooper Black", "Souvenir", Georgia, "Noto Serif", serif', TYPE = '700 {}px "Courier New", "Cutive Mono", "Noto Sans Mono", monospace'
@@ -153,7 +160,8 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     const wide = (W - M * 2 + 32 - 16 * (view.sites.length - 1)) / view.sites.length
     view.sites.forEach((site, i) => button('site:' + site.id, site.name, M - 16 + i * (wide + 16), 806, wide, 72, site.on ? RED : '#c9a27a', site.on ? PAPER : INK))
     // A page has no floor to measure.
-    if (view.floor) button('floor', 'Your floor: ' + view.floor, M - 16, 902, W - M * 2 + 32, 74, '#8a5cc4')
+    const own = [['records:', DEPARTMENT.records, GOLD], ['crew', view.partner ? 'With ' + view.partner : 'Hunt with someone', TEAL], ...(view.floor ? [['floor', 'Floor: ' + view.floor, '#8a5cc4']] : [])] as const, part = (W - M * 2 + 32 - 16 * (own.length - 1)) / own.length
+    own.forEach(([id, text, fill], i) => button(id, text, M - 16 + i * (part + 16), 902, part, 74, fill, fill === GOLD ? INK : PAPER))
   } else if (view.page === 'floor') {
     title(DEPARTMENT.space, 'Form 2x2-B: how much of the room is yours?')
     const row = (label: string, y: number, options: readonly { id: string; text: string; on: boolean; off?: boolean }[]) => {
@@ -178,9 +186,10 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     const shown = view.orders.slice(0, 5), wide = (W - M * 2) / shown.length
     shown.forEach((o, i) => { const x = M + wide * (i + 0.5); ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(x, 730, Math.min(150, wide * 0.46), 112, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, x, 722, Math.min(200, wide * 1.05), 0.5, o.traits); ctx.fillStyle = INK; fit(ctx, o.count + ' x ' + o.name, TYPE, [x - wide / 2 + 5, shown.length > 2 ? 826 : 846, wide - 10, shown.length > 2 ? 62 : 34], 27, 'center', 12) })
     ctx.fillStyle = FADED; fit(ctx, (view.row.window ? minutes(view.row.window) + ' on the clock' : 'Take all the time you like') + (view.mistakes ? '. ' + view.mistakes + ' mistakes and CHOMP walks out' : ''), TYPE, [M, 160, 560, 40].map((v, i) => i === 1 ? 880 : i === 2 ? W - M * 2 : v) as unknown as [number, number, number, number], 24, 'center')
-    button('start', 'Start', M, 916, 420, 100, RED); button('again', 'Another one', M + 440, 916, 230, 100, '#c9a27a', INK); button('bureau', 'All jobs', M + 690, 916, W - M * 2 - 690, 100, '#c9a27a', INK)
+    button('start', 'Start', M, 916, 262, 100, RED); button('crew', view.partner ? 'With ' + view.partner : 'Hunt with someone', M + 280, 916, 226, 100, TEAL); button('again', 'Another one', M + 524, 916, 186, 100, '#c9a27a', INK); button('bureau', 'All jobs', M + 728, 916, W - M * 2 - 728, 100, '#c9a27a', INK)
   } else if (view.page === 'manifest') {
-    title(DEPARTMENT.manifest, view.row.name + '. ' + PROFILES[view.row.classification].label)
+    title(DEPARTMENT.manifest, view.row.name + '. ' + (view.partner ? 'With ' + view.partner : PROFILES[view.row.classification].label))
+    const tick = (o: OrderView, k: number) => view.partner && o.by[k] ? TEAL : RED
     const many = Math.max(1, view.orders.length), high = Math.min(300, 560 / many)
     view.orders.slice(0, 6).forEach((o, i) => {
       const y = 270 + i * high
@@ -189,17 +198,59 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
         const top = 166 + i * 660 / many, tall = 660 / many - 8, done = o.found >= o.count
         ctx.fillStyle = done ? '#cfe0b0' : '#ffe3a8'; rounded(ctx, M - 14, top, W - M * 2 + 28, tall, 20); ctx.fill(); drawItem(ctx, o.item, o.tint, M + 66, top + tall / 2, Math.min(150, tall * 0.98), 0, o.traits)
         ctx.fillStyle = INK; const low = fit(ctx, o.name, FAT, [M + 150, top + 10, 560, tall - (o.note ? 42 : 18)], 40); ctx.fillStyle = FADED; if (o.note) fit(ctx, o.note, TYPE, [M + 150, Math.min(low + 1, top + tall - 32), 560, 28], 23, 'left', 14)
-        for (let k = 0; k < o.count; k++) { const x = W - M - 24 - (o.count - 1 - k) * 46, cy = top + tall / 2; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 18, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = RED; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x - 11, cy); ctx.lineTo(x - 2, cy + 11); ctx.lineTo(x + 16, cy - 16); ctx.stroke() } }
+        for (let k = 0; k < o.count; k++) { const x = W - M - 24 - (o.count - 1 - k) * 46, cy = top + tall / 2; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 18, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = tick(o, k); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x - 11, cy); ctx.lineTo(x - 2, cy + 11); ctx.lineTo(x + 16, cy - 16); ctx.stroke() } }
         return
       }
       ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.ellipse(M + 120, y + high / 2, 122, high * 0.42, 0, 0, 7); ctx.fill(); drawItem(ctx, o.item, o.tint, M + 120, y + high / 2, Math.min(230, high * 0.86), 0.5, o.traits)
       ctx.fillStyle = INK; fit(ctx, o.name, FAT, [M + 270, y + high * 0.12, W - M * 2 - 270, 54], 46)
       const gap = Math.min(62, (W - M * 2 - 290) / Math.max(1, o.count))
-      for (let k = 0; k < o.count; k++) { const x = M + 300 + k * gap, cy = y + high * 0.62; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 22, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = RED; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x - 14, cy); ctx.lineTo(x - 3, cy + 14); ctx.lineTo(x + 20, cy - 20); ctx.stroke() } }
+      for (let k = 0; k < o.count; k++) { const x = M + 300 + k * gap, cy = y + high * 0.62; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.fillStyle = k < o.found ? GOLD : '#fff8e6'; ctx.beginPath(); ctx.arc(x, cy, 22, 0, 7); ctx.fill(); ctx.stroke(); if (k < o.found) { ctx.strokeStyle = tick(o, k); ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(x - 14, cy); ctx.lineTo(x - 3, cy + 14); ctx.lineTo(x + 20, cy - 20); ctx.stroke() } }
     })
     ctx.fillStyle = INK; fit(ctx, 'Sent back: ' + view.wrong + (view.chances !== null ? ' (' + view.chances + ' left)' : ''), TYPE, [M, 846, 470, 40], 30); ctx.fillStyle = FADED; fit(ctx, view.cleared + ': ' + view.gone, TYPE, [M + 490, 846, W - M * 2 - 490, 40], 30)
     if (view.paused) stamp('ON HOLD', W / 2, 560, RED, -0.16, 110)
     button('pause', view.paused ? 'Carry on' : 'Hold, please', M, 916, 440, 100, view.paused ? RED : '#8a5cc4'); button('quit', 'File as unsolved', M + 464, 916, W - M * 2 - 464, 100, '#c9a27a', INK)
+  } else if (view.page === 'crew') {
+    title(DEPARTMENT.crew, 'Form 2-B, to be filled in by both of you')
+    if (view.people) {
+      const alone = view.people.length < 2
+      view.people.forEach((p, i) => {
+        const y = 166 + i * 118; ctx.fillStyle = '#ffe3a8'; rounded(ctx, M, y, W - M * 2, 102, 20); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.stroke()
+        ctx.fillStyle = p.kit ? TEAL : RED; ctx.beginPath(); ctx.arc(M + 58, y + 51, 30, 0, 7); ctx.fill(); ctx.stroke()
+        ctx.fillStyle = INK; fit(ctx, p.name, FAT, [M + 112, y + 12, W - M * 2 - 140, 48], 40); ctx.fillStyle = FADED; fit(ctx, p.you ? 'That is you' : p.here ? 'On the job' : 'Has stepped out. Their place is kept', TYPE, [M + 112, y + 62, W - M * 2 - 140, 30], 24)
+      })
+      if (alone) { ctx.save(); ctx.strokeStyle = FADED; ctx.lineWidth = 4; ctx.setLineDash([16, 12]); rounded(ctx, M, 284, W - M * 2, 102, 20); ctx.stroke(); ctx.restore(); ctx.fillStyle = FADED; fit(ctx, 'Position open. Everybody in your Holodeck room has been asked.', TYPE, [M + 30, 296, W - M * 2 - 60, 78], 30, 'center') }
+      ctx.fillStyle = INK; fit(ctx, 'Who looks for what?', FAT, [M, 424, W - M * 2, 44], 34)
+      const half = (W - M * 2 - 20) / 2, pick = (id: string, text: string, x: number, on: boolean) => button(id, text, x, 476, half, 86, on ? RED : '#c9a27a', on ? PAPER : INK)
+      if (view.splits) { pick('lists:one', 'One list for both', M, view.lists === 'one'); pick('lists:each', 'A list each', M + half + 20, view.lists === 'each') }
+      say(!view.splits ? 'This job has one list. You share it, and whoever is quicker gets the tick.' : view.lists === 'one' ? 'You both see everything there is to find.' : 'You only see your own half. The other half is on their board, so talk to each other. Either of you can hand in anything.', view.splits ? 590 : 480, 32, INK, TYPE, 150)
+      say('Anything can be taken out of a colleague\'s hand. The Department calls this teamwork.', 760, 28, FADED, TYPE, 80)
+      button('job', alone ? 'To the memo' : 'To the job', M, 876, half, 100, RED); button('apart', alone ? 'Never mind' : 'Go it alone', M + half + 20, 876, half, 100, '#c9a27a', INK)
+    } else {
+      const open = view.tables.slice(0, 4)
+      if (view.hitch) { say(view.hitch.text, 190, 38, INK, TYPE, 420); if (view.hitch.again) button('retry', 'Try again', M, 640, W - M * 2, 100, TEAL) }
+      else {
+        say(open.length ? 'Somebody could use a hand:' : 'Two people, one room, four hands. Whoever is in your Holodeck room gets word and can walk straight in, on a headset or on the page.', 170, 34, INK, TYPE, 220)
+        open.forEach((t, i) => button('join:' + t.id, t.full ? t.host + ' has help already' : 'Join ' + t.host + ': ' + t.job, M, 226 + i * 112, W - M * 2, 96, t.full ? '#c9a27a' : TEAL, t.full ? INK : PAPER))
+        button('together', 'Ask for a colleague: ' + view.name, M, 700, W - M * 2, 110, RED)
+      }
+      button('job', 'Back', M, 892, W - M * 2, 84, '#c9a27a', INK)
+    }
+  } else if (view.page === 'records') {
+    title(DEPARTMENT.records, view.name)
+    const tab = (W - M * 2 - 40) / 3; (['headset', 'page', 'pair'] as const).forEach((kind, i) => button('board:' + kind, BOARD_NAMES[kind], M + i * (tab + 20), 156, tab, 72, view.board === kind ? RED : '#c9a27a', view.board === kind ? PAPER : INK))
+    if (view.hitch) say(view.hitch, 290, 38, INK, TYPE, 420)
+    else if (!view.rows) say('Fetching the file. It was under another file.', 290, 34, FADED)
+    else if (!view.rows.length) { say('Nobody yet. The Department has kept the first line free, and is looking at you.', 290, 38, INK, TYPE, 240); say('200 points for each thing found, 10 for each second left, 50 off for each thing sent back.', 560, 28, FADED, TYPE, 100) }
+    else view.rows.forEach((row, i) => {
+      const y = 246 + i * 74, id = 'seed:' + i, on = hot === id
+      if (view.plays) buttons.push({ id, x: M - 16, y, w: W - M * 2 + 32, h: 68 })
+      ctx.fillStyle = on ? '#ffe27a' : row.mine ? '#cfe0b0' : i % 2 ? '#ffe9bd' : '#ffe3a8'; rounded(ctx, M - 16, y, W - M * 2 + 32, 68, 14); ctx.fill(); if (on || row.mine) { ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke() }
+      ctx.fillStyle = row.rank === 1 ? RED : INK; fit(ctx, String(row.rank), FAT, [M - 4, y + 12, 64, 46], 40, 'center')
+      ctx.fillStyle = INK; fit(ctx, row.names.join(' & '), FAT, [M + 74, y + 8, 440, 34], 32, 'left', 15); ctx.fillStyle = FADED; fit(ctx, row.found + ' found in ' + minutes(row.seconds) + (row.wrong ? ', ' + row.wrong + ' sent back' : ', none sent back') + (row.stance === 'walk' ? '' : row.stance === 'sit' ? ', sitting' : ', standing'), TYPE, [M + 74, y + 41, 440, 24], 20, 'left', 13)
+      drawMedal(ctx, row.medal, M + 566, y + 26, 18); ctx.fillStyle = INK; fit(ctx, row.points.toLocaleString('en-US'), FAT, [M + 610, y + 14, 176, 42], 38); ctx.fillStyle = FADED; if (view.plays) fit(ctx, 'same room', TYPE, [M + 796, y + 24, 118, 24], 20)
+    })
+    if (view.rows?.length) { ctx.fillStyle = FADED; fit(ctx, '200 a find, 10 a second left, 50 off for each sent back.' + (view.of > view.rows.length ? ' ' + view.of + ' on file.' : ''), TYPE, [M, 848, W - M * 2, 34], 23, 'center') }
+    button('job', 'Back', M, 892, 250, 84, RED); button('turn', 'Next job', M + 270, 892, 260, 84, TEAL); if (!view.hitch) button('listed:' + (view.listed ? 'off' : 'on'), view.listed ? 'Take my name off' : 'Put my name on', M + 550, 892, W - M * 2 - 550, 84, '#c9a27a', INK)
   } else {
     title(DEPARTMENT.report, view.incident + '. ' + view.row.name)
     ctx.fillStyle = INK; const good = view.outcome === 'complete'
@@ -207,11 +258,14 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
     if (view.record) stamp('PERSONAL BEST', W - 250, 210, TEAL, 0.1, 36)
     drawMedal(ctx, view.medal, W - 220, 420, 118)
     ctx.fillStyle = view.medal ? RED : FADED; fit(ctx, view.medal ? RANKS[view.medal] : 'No medal. There is a leaflet.', FAT, [W - 390, 660, 340, 76], 30, 'center')
-    const rows: [string, string][] = [['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], [view.cleared, String(view.gone)]]
-    rows.forEach(([a, b], i) => { const y = 268 + i * 82; ctx.fillStyle = FADED; fit(ctx, a, TYPE, [M, y, 320, 30], 25); ctx.fillStyle = INK; fit(ctx, b, FAT, [M, y + 28, 500, 48], 40) })
+    const rows: [string, string][] = [...(view.points === null ? [] : [['Points', view.points.toLocaleString('en-US')] as [string, string]]), ['Recovered', view.found + ' of ' + view.wanted], ['Sent back', String(view.wrong)], ['Time', minutes(view.seconds)], ['Best run', view.longest > 1 ? view.longest + ' in a row' : 'One at a time'], [view.cleared, String(view.gone)]]
+    const pitch = rows.length > 5 ? 70 : 82; rows.forEach(([a, b], i) => { const y = 262 + i * pitch; ctx.fillStyle = FADED; fit(ctx, a, TYPE, [M, y, 320, 26], 23); ctx.fillStyle = INK; fit(ctx, b, FAT, [M, y + 24, 500, 44], 37) })
     ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.setLineDash([14, 10]); ctx.beginPath(); ctx.moveTo(M, 752); ctx.lineTo(W - M, 752); ctx.stroke(); ctx.setLineDash([])
-    say(view.remark, 774, 34, INK, TYPE, 124)
-    if (view.next) button('next', 'Next job', M, 916, 350, 100, RED); button('again', view.next ? 'Same again' : 'Again', M + (view.next ? 372 : 0), 916, view.next ? 270 : 400, 100, view.next ? '#c9a27a' : RED, view.next ? INK : PAPER); button('bureau', 'All jobs', M + (view.next ? 664 : 424), 916, W - M * 2 - (view.next ? 664 : 424), 100, '#c9a27a', INK)
+    say(view.remark, 768, 32, INK, TYPE, 92)
+    if (view.filed) say(view.filed, 866, 27, RED, TYPE, 36)
+    const again = view.next ? 246 : 0
+    if (view.next) button('next', 'Next job', M, 916, 228, 100, RED); button('again', view.next ? 'Same again' : 'Again', M + again, 916, view.next ? 214 : 460, 100, view.next ? '#c9a27a' : RED, view.next ? INK : PAPER)
+    if (view.points !== null) button('records:', 'Records', M + 478, 916, 210, 100, GOLD, INK); button('bureau', 'All jobs', M + (view.points === null ? 478 : 706), 916, W - M * 2 - (view.points === null ? 478 : 706), 100, '#c9a27a', INK)
   }
   const third = (W - M * 2 - 40) / 3
   button('sound', view.settings.sound ? 'Sound: on' : 'Sound: off', M, 1046, third, 74, '#3f78b8'); button('music', view.settings.music ? 'Music: on' : 'Music: off', M + third + 20, 1046, third, 74, '#3f78b8'); button('leave', view.leave, M + (third + 20) * 2, 1046, third, 74, INK)
@@ -221,6 +275,17 @@ export function paintBoard(ctx: Ctx, view: BoardView, hot: string | null): Butto
 }
 export const under = (buttons: readonly Button[], x: number, y: number) => buttons.find(b => x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y - 6 && y <= b.y + b.h + 6)?.id ?? null
 
+/** Over a colleague's head, in the color of their coat. */
+export function paintTag(ctx: Ctx, name: string, color: string) {
+  const { width: W, height: H } = TAG
+  ctx.clearRect(0, 0, W, H); ctx.save(); ctx.fillStyle = PAPER; rounded(ctx, 8, 8, W - 16, H - 16, 22); ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 9; ctx.stroke(); ctx.fillStyle = INK; fit(ctx, name, FAT, [28, 14, W - 56, H - 28], 44, 'center'); ctx.restore()
+}
+/** The card that asks somebody elsewhere in the room along. */
+export function paintAsk(ctx: Ctx, host: string, place: string) {
+  const { width: W, height: H } = INVITE
+  ctx.clearRect(0, 0, W, H); ctx.save(); ctx.fillStyle = PAPER; rounded(ctx, 14, 14, W - 28, H - 28, 34); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 14; ctx.stroke(); ctx.save(); ctx.clip(); ctx.fillStyle = RED; ctx.fillRect(0, 0, W, 116); ctx.restore(); ctx.stroke()
+  ctx.fillStyle = PAPER; fit(ctx, 'FINDERS KEEPERS', FAT, [50, 30, W - 100, 78], 66, 'center'); ctx.fillStyle = INK; fit(ctx, host + ' could use a hand in ' + place, FAT, [50, 132, W - 100, 120], 50, 'center'); ctx.fillStyle = RED; fit(ctx, 'Point here and pull to join', TYPE, [50, 272, W - 100, 60], 42, 'center'); ctx.restore()
+}
 /** `right`: whoever talks stands to its right. */
 export function paintBubble(ctx: Ctx, text: string, right = true) {
   const { width: W, height: H } = BUBBLE
