@@ -39,8 +39,14 @@ function gateway(b: Builder, signs: PlaceSign[], sign: number, at: Vec3, yaw: nu
 /** Railings from here to there, along one axis. */
 function railings(b: Builder, from: [number, number], to: [number, number], color: string, high = 1.7) {
   const dx = to[0] - from[0], dz = to[1] - from[1], long = Math.hypot(dx, dz), n = Math.max(1, Math.round(long / 1.6)), mid: Vec3 = [(from[0] + to[0]) / 2, 0, (from[1] + to[1]) / 2], size = (h: number, w: number): Vec3 => dx ? [long, h, w] : [w, h, long]
-  for (let i = 0; i <= n; i++) b.part('box', [from[0] + dx * i / n, 0, from[1] + dz * i / n], [0.14, high + (i % 2 ? 0 : 0.3), 0.14], color)
-  for (const y of [0.35, high - 0.25]) b.part('box', [mid[0], y, mid[2]], size(0.09, 0.09), color)
+  for (let i = 0; i <= n; i++) {
+    const x = from[0] + dx * i / n, z = from[1] + dz * i / n
+    // At a corner, the perpendicular span already has this post.
+    if ((i === 0 || i === n) && b.parts.some(p => p.shape === 'box' && p.at[0] === x && p.at[1] === 0 && p.at[2] === z && p.size[0] === 0.14 && p.size[2] === 0.14 && p.color === color)) continue
+    b.part('box', [x, 0, z], [0.14, high + (i % 2 ? 0 : 0.3), 0.14], color)
+  }
+  // Stop each rail inside its end posts so perpendicular rails never share a top face.
+  for (const y of [0.35, high - 0.25]) b.part('box', [mid[0], y, mid[2]], dx ? [long - 0.12, 0.09, 0.09] : [0.09, 0.09, long - 0.12], color)
   b.solid(mid, size(high, 0.2))
 }
 
@@ -133,7 +139,8 @@ function zoo(): Place {
     for (const s of [-1, 1]) b.wall([x, 0, z + s * d / 2], [w, 0.95, 0.7], HEDGE)
     b.wall([outer, 0, z], [0.7, 0.95, d], HEDGE)
     for (const s of [-1, 1]) b.wall([inner, 0, z + s * (d / 2 - 1.2)], [0.7, 0.95, 2.4], HEDGE)
-    for (let i = 0; i < 3; i++) b.part('box', [inner + b.rnd(-1.4, 1.4), 0, z + b.rnd(-2.6, 2.6)], [0.16, 0.14, 1.9], '#8a5a3a', 'plain', { yaw: b.rnd(0, 3) })
+    // Give each loose slat its own strip instead of letting three rotated boxes collide.
+    for (let i = 0; i < 3; i++) b.part('box', [inner + b.rnd(-1.4, 1.4), 0, z + (i - 1) * 2.4 + b.rnd(-0.1, 0.1)], [0.16, 0.14, 1.9], '#8a5a3a', 'plain', { yaw: b.rnd(0, 3) })
   }
   b.part('tube', [27, 0, -121], [7, 0.12, 6], '#4fc4f0', 'glow'); b.part('ball', [20, -0.7, -117.5], [4, 3.2, 3], '#f2fbff'); b.solid([20, 0, -117.5], [3, 2, 2.2])
   for (const [x, z, s] of [[-29, -141, 1.3], [-18, -142, 0.9], [28, -141, 1.1]] as const) { b.part('ball', [x, -0.6 * s, z], [4 * s, 3.4 * s, 3.2 * s], ROCK, 'plain', { yaw: x }); b.solid([x, 0, z], [3 * s, 2.2 * s, 2.4 * s]) }
