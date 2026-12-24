@@ -44,6 +44,8 @@ export class Flat {
     on('wheel', e => { if (Math.abs(e.deltaY) < 2) return; e.preventDefault(); const now = performance.now(); if (now - this.wheeled > 140) { this.wheeled = now; this.game.switch_(undefined, e.deltaY > 0 ? 1 : -1) } }, el, { passive: false })
     on('keydown', e => this.key(e), window); on('keyup', e => { this.held.delete(e.code) }, window); on('blur', () => this.held.clear(), window)
   }
+  /** A stick turns the head: so many radians to the right, and down. */
+  turn(yaw: number, tilt: number) { this.yawTo += yaw; this.pitchTo = clamp(this.pitchTo - tilt, -1.15, 0.75) }
   private back = false; private wheeled = 0; private fresh = 0
   /** Pressed, and no frame has gone by yet: on a slow machine a click can come and go between two. */
   private unseen = false

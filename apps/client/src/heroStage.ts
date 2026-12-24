@@ -752,6 +752,8 @@ export class HeroStage {
 
   // ---- What the Band Stage asks ----
   get playing() { return this.run !== null || !!this.built?.playing }
+  /** Hero Night, which the page plays with keys of its own. */
+  get nightOn() { return !!this.built?.playing }
   ours(mesh: AbstractMesh | null | undefined) { return mesh === this.deskMesh || (!!mesh && mesh === this.built?.target) || HERO_KINDS.some(kind => mesh === this.struck[kind]) }
   analyser(): AnalyserNode | null { return this.built?.analyser() ?? (this.run && this.synth ? this.synth.meter : null) }
   private ready() { return !!this.built?.ready || !!this.run && !this.run.unleashed && this.run.grandeur >= GRANDEUR_READY }
