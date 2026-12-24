@@ -120,6 +120,7 @@ export class WizStage {
     const pick = <K extends 'turn' | 'edges' | 'wrist' | 'slime'>(key: K, name: string, list: readonly WizOptions[K][], say: (v: WizOptions[K]) => string) => {
       const label = make('label', ''), select = make('select', '')
       select.name = 'wiz-' + key
+      select.setAttribute('aria-label', name)
       list.forEach((v, i) => { const option = make('option', '', say(v)); option.value = String(i); option.selected = v === o[key]; select.append(option) })
       select.addEventListener('change', () => this.set({ [key]: list[Number(select.value)]! }))
       label.append(make('span', '', name), select); return label
