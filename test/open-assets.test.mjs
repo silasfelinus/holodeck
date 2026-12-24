@@ -197,7 +197,8 @@ test('one run fills the 3D assets library, adds it to a media setup that lacked 
     assert.equal(result.folder, join(share, 'kindrobots', '3d-assets'))
     assert.match(lines.join('\n'), /Eidoverse\s+2 of 2 models in place \(2 fetched now\)/)
     assert.match(lines.join('\n'), /Poly Haven\s+4 of 4 models in place \(4 fetched now\)/)
-    assert.match(lines.join('\n'), /pm2 restart holodeck-room/)
+    assert.match(lines.join('\n'), /node tools\/holodeck-up\.mjs --media/)
+    assert.doesNotMatch(lines.join('\n'), /pm2 restart/, 'on Windows pm2 can lose the copy it restarts')
     const config = JSON.parse(await readFile(join(media, 'media-config.json'), 'utf8'))
     assert.deepEqual(config.roots.map(root => [root.id, root.allowedUserIds.join()]), [['artwork', '1,2'], ['models', '1,2']])
     assert.equal(config.maxEntries, 250000, 'the rest of the setup is untouched')
@@ -219,7 +220,7 @@ test('one run fills the 3D assets library, adds it to a media setup that lacked 
     const second = await run(parseArgs(['--media', media, '--only', 'eidoverse']), { request: network({ files }).request, log: line => again.push(line), inventoryPath })
     assert.equal(second.added, false)
     assert.match(again.join('\n'), /Eidoverse\s+2 of 2 models in place \(0 fetched now\)/)
-    assert.doesNotMatch(again.join('\n'), /pm2 restart/)
+    assert.doesNotMatch(again.join('\n'), /holodeck-up/)
     // An unreachable share is reported, and a failed fetch asks for a rerun.
     await assert.rejects(run(parseArgs(['--to', join(scratch, 'nowhere', '3d-assets')]), { request: network({ files }).request, log: quiet, inventoryPath }),
       /The 3D assets folder is not reachable: .*nowhere \(ENOENT/)

@@ -104,7 +104,7 @@ the people who have the 3D assets library see or open it.
 
 ```powershell
 node tools/unreal-library.mjs --media D:\holodeck-media --private \\100.89.251.10\pc\kindrobots\unreal-private --work D:\holodeck-work
-pm2 restart holodeck-room
+node tools/holodeck-up.mjs --media D:\holodeck-media
 ```
 
 The restart is needed only the first time (when it says it added the library).

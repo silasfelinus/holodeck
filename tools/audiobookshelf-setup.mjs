@@ -92,7 +92,7 @@ async function main() {
   const before = await readFile(file, 'utf8').catch(() => { throw new Error('No media-config.json in ' + options.media) })
   const config = JSON.parse(before), next = withAudiobooks(config, options)
   const save = async (path, data) => { const temp = path + '.tmp-' + randomBytes(4).toString('hex'); await writeFile(temp, data, { flag: 'wx', mode: 0o600 }); await rename(temp, path) }
-  const restart = 'Restart Holodeck to use it: run tools/holodeck-up.mjs, or  pm2 restart holodeck-room'
+  const restart = 'Restart Holodeck to use it: run your usual  node tools/holodeck-up.mjs  line again'
   if (options.off) {
     await save(file, JSON.stringify(next, null, 2) + '\n')
     await rm(settingFile, { force: true })
