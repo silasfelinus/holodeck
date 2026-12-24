@@ -1001,6 +1001,8 @@ export async function start(onFirstFrame: () => void) {
     else if (id === 'slime-city') { slimeRoom.prepare(); standAt(slimeCityPoint([0, 1.65, 1.2]), slimeCityPoint([0, 1.5, 6])) }
     else if (id === 'space-couch') standAt(couchPoint([0, 1.65, COUCH_ENTRY_DEPTH]), couchPoint([0, 1.4, COUCH_ENTRY_DEPTH + 4]))
     else if (id === 'zuzu-wasteland') goWasteland()
+    // Leaving the gallery leads back to the city or the hall, whichever they came from.
+    else if (id === 'infinite-gallery') goGallery()
     else if (place?.door.kind === 'room') enterRoom(place)
     else if (place) { if (from !== 'superfamous') goCity(); wanted = id }
     canvas.dataset.wentTo = id
