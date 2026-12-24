@@ -1,20 +1,22 @@
 // Bare hands in the emulated Quest: the browser smoke hands over a page that is
 // in VR with its controllers up and the left stick set to walk, and gets it back so.
 import assert from 'node:assert/strict'
-import { HUB_SPAWN } from '../src/launchHubLayout.ts'
+import { HUB_SPAWN, hubGateReturn } from '../src/launchHubLayout.ts'
 
 export async function useBareHands(page) {
   const world = page.locator('#world')
   const where = () => world.evaluate(({ dataset: d }) => ` (${d.zone}, ${d.hubDestination ?? 'no door'}, at ${d.xrPoseX} ${d.xrPoseZ})`)
   const becomes = (key, value) => page.waitForFunction(([key, value]) => document.querySelector('#world')?.dataset[key] === value, [key, value], { timeout: 15000 })
   assert.equal(await world.getAttribute('data-zone'), 'hub', 'the bare hands start in the hall' + await where())
+  const stand = async (x, z) => {
+    await page.evaluate(([x, z]) => {
+      const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
+      position.x += x - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - z
+    }, [x, z])
+    await page.waitForFunction(([x, z]) => { const d = document.querySelector('#world').dataset; return Math.hypot(Number(d.xrPoseX) - x, Number(d.xrPoseZ) - z) < 0.1 }, [x, z], { timeout: 15000 })
+  }
   // Open floor, all doorways far off: a pinch pointed at one goes through it, as a trigger does.
-  const [startX, , startZ] = HUB_SPAWN.position
-  await page.evaluate(([x, z]) => {
-    const d = document.querySelector('#world').dataset, { position } = window.__holodeckTestDevice
-    position.x += x - Number(d.xrPoseX); position.z += Number(d.xrPoseZ) - z
-  }, [startX, startZ])
-  await page.waitForFunction(([x, z]) => { const d = document.querySelector('#world').dataset; return Math.hypot(Number(d.xrPoseX) - x, Number(d.xrPoseZ) - z) < 0.1 }, [startX, startZ], { timeout: 15000 })
+  await stand(HUB_SPAWN.position[0], HUB_SPAWN.position[2])
   await page.evaluate(() => {
     const device = window.__holodeckTestDevice, session = window.__holodeckTestSession
     window.__fists = []
@@ -30,16 +32,16 @@ export async function useBareHands(page) {
   const standing = async () => [Number(await world.getAttribute('data-xr-pose-x')), Number(await world.getAttribute('data-xr-pose-z'))]
   // Tilted at the floor just ahead, where a press means nothing. Held until it has carried them, or for so many frames.
   const tilt = [-0.4617, 0, 0, 0.887]
-  const pulled = async (side, z, frames) => {
+  const pulled = async (side, z, frames, turn = tilt) => {
     const from = await standing()
-    await page.evaluate(async ({ side, z, frames, tilt, from }) => {
+    await page.evaluate(async ({ side, z, frames, turn, from }) => {
       const hand = window.__holodeckTestDevice.hands[side], [hx, hy, hz] = [side === 'left' ? -0.2 : 0.2, -0.3, 0.35], d = document.querySelector('#world').dataset
-      window.__hand(side, hx, hy, hz, tilt); await window.__frames(3)
+      window.__hand(side, hx, hy, hz, turn); await window.__frames(3)
       hand.updatePinchValue(1); await window.__frames(4)
-      window.__hand(side, hx, hy, hz + z, tilt)
+      window.__hand(side, hx, hy, hz + z, turn)
       while (frames-- > 0 && Math.hypot(Number(d.xrPoseX) - from[0], Number(d.xrPoseZ) - from[1]) < 0.25) await window.__frames(1)
       hand.updatePinchValue(0); window.__hand(side, hx, hy, hz); await window.__frames(4)
-    }, { side, z, frames, tilt, from })
+    }, { side, z, frames, turn, from })
     const to = await standing()
     return Math.hypot(to[0] - from[0], to[1] - from[1])
   }
@@ -79,7 +81,14 @@ export async function useBareHands(page) {
   })
   assert.equal(await touchedWrist(), 'left', 'a finger on the wrist tablet opens the tablet in that hand')
   assert.equal(await touchedWrist(), 'none', 'and puts it away')
-  await page.evaluate(() => { window.__holodeckTestDevice.hands.left.setPin(null); window.__holodeckTestDevice.primaryInputMode = 'controller' })
+  // Pointed at the gate of the Infinite Gallery, a pull away from it only walks; and a hand put away there presses nothing.
+  await page.evaluate(() => { const { left, right } = window.__holodeckTestDevice.hands; left.setPin(null); left.poseId = right.poseId = 'default' })
+  const [gateX, , gateZ] = hubGateReturn().position
+  await stand(gateX, gateZ - 0.4)
+  assert.ok(await pulled('left', -0.15, 200, [0, 0, 0, 1]) > 0.2, 'a pull back from the gate walks' + await where())
+  assert.equal(await world.getAttribute('data-zone'), 'hub', 'a pull is no press on the gate it points at')
+  await page.evaluate(async () => { window.__holodeckTestDevice.primaryInputMode = 'controller'; await window.__frames(8) })
+  assert.equal(await world.getAttribute('data-zone'), 'hub', 'nor is a hand put away')
   await becomes('xrHands', '2')
   await becomes('bareHands', 'none')
   console.log('PASS emulated Quest 3 puts its controllers down: bare hands walk by a pull, teleport, close as a grip, and open and put away the tablet by the wrist')

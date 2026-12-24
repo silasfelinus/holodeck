@@ -1408,22 +1408,23 @@ export async function start(onFirstFrame: () => void) {
     if (posterWall.wheel(scene.pick(scene.pointerX, scene.pointerY), event.deltaY * (event.deltaMode === 1 ? 32 : 1.4))) event.preventDefault()
   }, PointerEventTypes.POINTERWHEEL)
   scene.onPointerObservable.add(info => {
-    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || (!immersive && (comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)))) return
+    // In the headset the trigger's own ray has already pressed it (select, below). Babylon's click comes as well when a pinch
+    // turns into a pull, and when a hand or controller that ever pressed anything is put away: neither is a press.
+    if (immersive || (info.event as PointerEvent).pointerType === 'xr') return
+    if (cubeArena.active || zone === 'wizbattle' || games.owns(info.pickInfo?.pickedMesh) || comicStand.pick(info.pickInfo) || desktopScreen.pick(info.pickInfo) || posterWall.pick(info.pickInfo) || jukebox.pick(info.pickInfo)) return
     // A desktop click that only focuses the canvas from across the hall must not open a door.
-    if (!immersive && zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
+    if (zone === 'hub' && dressingMirror.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) {
       element<HTMLButtonElement>('wardrobe-open').click()
       return
     }
-    if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, immersive ? Infinity : HUB_CLICK_REACH)) return
-    if (zone === 'hub' && hub.pick(info.pickInfo, immersive ? Infinity : HUB_CLICK_REACH)) return
+    if (zone === 'hub' && talkCard.pick(info.pickInfo, camera.position, HUB_CLICK_REACH)) return
+    if (zone === 'hub' && hub.pick(info.pickInfo, HUB_CLICK_REACH)) return
     if (zone === 'cube-world' && (cubeRoom.pick(info.pickInfo) || wizGate.pick(info.pickInfo, scene.activeCamera?.position ?? camera.position))) return
-    // In the headset the trigger's own ray has already pressed it (below): answering this click too would press every button twice.
-    if (zone === 'infinite-gallery' && (immersive || galleryRoom.pick(info.pickInfo))) return
-    if (zone === 'space-couch' && (immersive || spaceCouch.pick(info.pickInfo))) return
+    if (zone === 'infinite-gallery' && galleryRoom.pick(info.pickInfo)) return
+    if (zone === 'space-couch' && spaceCouch.pick(info.pickInfo)) return
     if (zone === 'superfamous' || zone === 'finders-keepers') return
-    // In the headset the trigger press already played it; the click that follows is swallowed.
-    if (zone === 'band-stage' && (immersive ? bandRoom.claims(info.pickInfo) : bandRoom.pick(info.pickInfo))) return
-    if (!immersive) handlePlacementPick(info.pickInfo)
+    if (zone === 'band-stage' && bandRoom.pick(info.pickInfo)) return
+    handlePlacementPick(info.pickInfo)
   }, PointerEventTypes.POINTERPICK)
   function joinRoom(service: string, roomId: string, bearer: string) {
     if (cubeArena.active) return
