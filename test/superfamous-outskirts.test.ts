@@ -3,42 +3,46 @@ import assert from 'node:assert/strict'
 import { cityPlan } from '../packages/superfamous/plan.ts'
 import type { Panel, Part, Vec3 } from '../packages/superfamous/plan.ts'
 import { outskirts } from '../packages/superfamous/outskirts.ts'
+import { pond } from '../packages/superfamous/pond.ts'
 import { placeAt, places } from '../packages/superfamous/places.ts'
 import { castCity } from '../packages/superfamous/shape.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { placeOf, spotOf } from '../packages/superfamous/town.ts'
 import { town } from '../packages/superfamous/townFronts.ts'
 
-const plan = cityPlan(), list = outskirts(), solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...list.flatMap(p => p.solids)])
+const plan = cityPlan(), list = [...outskirts(), pond()], solids = new Solids([...plan.solids, ...places().flatMap(p => p.solids), ...town().solids, ...list.flatMap(p => p.solids)])
 const stands = (x: number, z: number) => solids.free([x, 0.62, z], 0.34) && solids.free([x, 1.2, z], 0.34) && solids.free([x, 1.6, z], 0.2)
 /** Everywhere that can be walked to from here without leaving the outskirts and the streets before them. */
 function walked(from: Vec3) {
   const start = [Math.round(from[0] * 2) / 2, Math.round(from[2] * 2) / 2] as const, seen = new Set([start.join()]), queue: (readonly [number, number])[] = [start]
-  while (queue.length) { const [x, z] = queue.pop()!; for (const [a, c] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]] as const) { const n = [x + a, z + c] as const; if (seen.has(n.join()) || Math.abs(n[0]) > 100 || n[1] < -150 || n[1] > -104 || !stands(...n)) continue; seen.add(n.join()); queue.push(n) } }
+  while (queue.length) { const [x, z] = queue.pop()!; for (const [a, c] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]] as const) { const n = [x + a, z + c] as const; if (seen.has(n.join()) || Math.abs(n[0] - (from[0] > 100 ? 122 : 0)) > (from[0] > 100 ? 24 : 100) || Math.abs(n[1] - (from[0] > 100 ? -45 : -127)) > 23 || !stands(...n)) continue; seen.add(n.join()); queue.push(n) } }
   return seen
 }
 
-test('the farm and the wood: in by the gate, and up to the way in, which nobody falls through', () => {
-  assert.deepEqual(list.map(p => p.id), ['farm', 'wood'])
+test('the farm, the wood and the pond: in by the gate, and up to the way in, which nobody falls through', () => {
+  assert.deepEqual(list.map(p => p.id), ['farm', 'wood', 'pond'])
   for (const { id, entrance: { feet, look, mouth, shut } } of list) {
+    const across = Math.abs(Math.sin(mouth.yaw)) > 0.5 ? 2 : 0
     const seen = walked(spotOf(placeOf(id)!).feet)
     assert.ok(seen.has([Math.round(feet[0] * 2) / 2, Math.round(feet[2] * 2) / 2].join()), id + ': nobody can walk to its way in')
     const between = solids.trace([feet[0], 1.65, feet[2]], mouth.at)?.solid
     assert.ok(between === shut || !between, id + ': its mouth cannot be seen from where one stands')
     assert.ok(Math.hypot(look[0] - mouth.at[0], look[2] - mouth.at[2]) < 3, id + ': they face something else')
     assert.ok(!solids.free([(shut.min[0] + shut.max[0]) / 2, 1.2, (shut.min[2] + shut.max[2]) / 2], 0.3), id + ': its mouth stands open on nothing')
-    assert.ok(Math.abs(mouth.at[0] - (shut.min[0] + shut.max[0]) / 2) < 0.1)
+    assert.ok(Math.abs(mouth.at[across] - (shut.min[across] + shut.max[across]) / 2) < 0.1)
   }
 })
 
 test('room is kept at each for a poster, medals, a best time and a quick start', () => {
-  const over = (a: Panel, b: Panel) => Math.abs(a.at[0] - b.at[0]) < (a.width + b.width) / 2 && Math.abs(a.at[1] - b.at[1]) < (a.height + b.height) / 2 && Math.abs(a.at[2] - b.at[2]) < 0.5
+  /** A panel's middle as somebody facing it has it: how far across, and how near. */
+  const facing = ({ at: [x, , z], yaw }: Panel, turn: number) => [x * Math.cos(turn) - z * Math.sin(turn), x * Math.sin(turn) + z * Math.cos(turn), yaw] as const
+  const over = (a: Panel, b: Panel) => { const [ax, az] = facing(a, a.yaw), [bx, bz] = facing(b, a.yaw); return Math.abs(ax - bx) < (a.width + b.width) / 2 && Math.abs(a.at[1] - b.at[1]) < (a.height + b.height) / 2 && Math.abs(az - bz) < 0.5 }
   for (const { id, signs, entrance } of list) {
     const kept = [entrance.poster, entrance.medals, entrance.best, entrance.start]
     kept.forEach((panel, i) => {
       for (const other of [...kept.slice(i + 1), ...signs]) assert.ok(!over(panel, other), id + ': two things share a piece of wall')
-      const out: Vec3 = [panel.at[0], panel.at[1], panel.at[2] + 0.5]
-      assert.ok(solids.free(out, 0.2) && !solids.free([panel.at[0], panel.at[1], panel.at[2] - 0.2], 0.05), id + ': a panel is not against the wall')
+      const s = Math.sin(panel.yaw), c = Math.cos(panel.yaw), out: Vec3 = [panel.at[0] + s * 0.5, panel.at[1], panel.at[2] + c * 0.5]
+      assert.ok(solids.free(out, 0.2) && !solids.free([panel.at[0] - s * 0.2, panel.at[1], panel.at[2] - c * 0.2], 0.05), id + ': a panel is not against the wall')
       assert.ok(!solids.trace([entrance.feet[0], 1.65, entrance.feet[2]], out), id + ': a panel is out of sight')
     })
     assert.ok(entrance.start.at[1] > 0.9 && entrance.start.at[1] < 1.6, id + ': the button is out of reach')

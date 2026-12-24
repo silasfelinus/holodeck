@@ -104,6 +104,8 @@ test('a size that had to be stopped ends the bigger ones, and the rest still run
   assert.ok(run(id => id === 'screens-36' ? 'stopped' : 'smooth').every(id => !id.startsWith('scenery')), 'but not where the usual wall cannot be stood in')
   assert.ok(run(id => id === 'screens-16' ? 'stopped' : 'smooth').every(id => !id.startsWith('scenery')))
   assert.deepEqual(run(id => id === 'scenery-20' ? 'stopped' : 'smooth').filter(id => id.startsWith('scenery')), ['scenery-10', 'scenery-20'])
+  assert.deepEqual(run(id => id === 'ducks-300' ? 'stopped' : 'smooth').filter(id => id.startsWith('ducks')), ['ducks-100', 'ducks-200', 'ducks-300'])
+  assert.ok(run(id => id === 'screens-36' ? 'stopped' : 'smooth').includes('ducks-100'), 'ducks are tried by themselves, whatever the wall did')
 })
 
 test('the summary says only what was seen to hold', () => {
@@ -114,6 +116,8 @@ test('the summary says only what was seen to hold', () => {
   assert.deepEqual(s.heavy, ['Psychedelia'])
   assert.match(s.lines.join('\n'), /64 screens stay smooth at 72 frames a second, and up to 4 videos play properly/)
   assert.ok(s.lines.join('\n').includes((10 * PIECE_TRIANGLES).toLocaleString('en-US')))
+  assert.equal(s.ducks, null)
+  assert.equal(speedSummary(result([measure('ducks-100'), measure('ducks-200'), measure('ducks-300', 'slow')])).ducks, 200)
   const none = speedSummary(result([measure('screens-16', 'stopped')]))
   assert.deepEqual([none.best, none.pieces, none.lines.length], [null, null, 1])
   assert.match(speedSummary(result([measure('screens-16', 'smooth', { videosLive: 0 })], { video: '' })).lines[0]!, /could not make test videos/)
