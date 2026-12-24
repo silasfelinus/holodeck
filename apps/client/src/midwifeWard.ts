@@ -11,11 +11,12 @@ import { inkPath } from '../../../packages/alien-midwife/glyphs.ts'
 import { keep, recall } from '../../../packages/alien-midwife/keep.ts'
 import type { Kept } from '../../../packages/alien-midwife/keep.ts'
 import { clamp, facing } from '../../../packages/alien-midwife/math.ts'
+import { roughly } from '../../../packages/alien-midwife/mold.ts'
 import { ATTRIBUTES, FRAGMENT, UNIFORMS, VERTEX } from '../../../packages/alien-midwife/paint.ts'
 import { STEPS, fresh } from '../../../packages/alien-midwife/shift.ts'
 import { Sound } from '../../../packages/alien-midwife/sound.ts'
 import type { Show } from '../../../packages/alien-midwife/stage.ts'
-import { restock, stocked } from '../../../packages/alien-midwife/stock.ts'
+import { LIGHT, restock, stocked } from '../../../packages/alien-midwife/stock.ts'
 import { NAMES } from '../../../packages/alien-midwife/tools.ts'
 import type { Vec3 } from '../../../packages/alien-midwife/math.ts'
 
@@ -47,7 +48,12 @@ export class MidwifeWard {
   /** Somebody is busy here: the tablet keeps out of the way of the buttons. */
   get inPlay() { return this.inside }
   /** Has the ward made while they are still on their way. */
-  prepare() { return this.coming ??= restock(() => new Worker(new URL('../../../packages/alien-midwife/stock.worker.ts', import.meta.url), { type: 'module' })) }
+  prepare() {
+    if (this.coming) return this.coming
+    // Every headset but the newest gets the lighter one.
+    const light = /OculusBrowser/.test(navigator.userAgent) && !/Quest 3/.test(navigator.userAgent); if (light) roughly(LIGHT)
+    return this.coming = restock(() => new Worker(new URL('../../../packages/alien-midwife/stock.worker.ts', import.meta.url), { type: 'module', name: light ? 'light' : 'full' }))
+  }
   /** They are through the door. */
   enter() { void this.prepare(); this.flat?.home(); this.measured = 0; this.lift = 0 }
 

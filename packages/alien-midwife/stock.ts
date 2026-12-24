@@ -13,6 +13,8 @@ import { tools } from './tools.ts'
 import { ward } from './ward.ts'
 import { about, add, turn } from './math.ts'
 
+/** How roughly things are made for an older headset: a third fewer triangles, and hard to tell apart. */
+export const LIGHT = 1.4
 /** How many drops can be in the air. */
 export const DROPS = 40
 const page = (id: SheetId): Mold => { const m = new Mold(), q = about([0, 1, 0], CHART.yaw); m.onSheet(add(CHART.at, turn(q, [0, -0.01, 0.006])), turn(q, [1, 0, 0]), [0, 1, 0], 0.62); drawPage(m, PAGES[id]); return m }

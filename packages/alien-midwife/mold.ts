@@ -46,6 +46,11 @@ const measure = (l: Lump, x: number, y: number, z: number): number => {
   return v < 1e-6 ? -Math.min(a, b, c) : u * (u - 1) / v
 }
 
+/** One makes everything as it was drawn; more makes it out of fewer, bigger pieces, for a headset that has to hurry. */
+let rough = 1
+export const roughly = (much: number) => { rough = Math.max(1, much) }
+const round_ = (sides: number) => rough === 1 ? sides : Math.max(Math.min(sides, 6), Math.round(sides / rough))
+
 export class Mold {
   readonly mesh = blank()
   private part = 0
@@ -68,6 +73,7 @@ export class Mold {
 
   /** Skins soft volumes with a net whose squares are `cell` wide. */
   soft(lumps: readonly Lump[], cell: number, ink = true): this {
+    cell *= 1 + (rough - 1) * 0.8
     const m = this.mesh, from = m.positions.length / 3, first = m.indices.length
     const low: Vec3 = [Infinity, Infinity, Infinity], high: Vec3 = [-Infinity, -Infinity, -Infinity]
     for (const l of lumps) if (!l.cut) for (const p of l.to ? [l.at, l.to] : [l.at]) for (let i = 0; i < 3; i++) {
@@ -123,7 +129,7 @@ export class Mold {
 
   /** Turned on a lathe: `[radius, height]` from the bottom up, about `axis` through `at`. */
   lathe(at: Vec3, outline: readonly (readonly [number, number])[], paint: Paint & { sides?: number; axis?: Vec3; ink?: boolean; kind?: number; /** Pushes the radius in and out this many times round, by this share. */ lobes?: readonly [number, number]; open?: boolean }): this {
-    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = paint.sides ?? 20, y = unit(paint.axis ?? [0, 1, 0]), x = unit(cross(Math.abs(y[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], y)), z = cross(x, y), color = tone(paint.color)
+    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = paint.lobes ? paint.sides ?? 20 : round_(paint.sides ?? 20), y = unit(paint.axis ?? [0, 1, 0]), x = unit(cross(Math.abs(y[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0], y)), z = cross(x, y), color = tone(paint.color)
     // A point given twice is a corner, and stays sharp.
     const rows = outline.map(([r, h], i) => {
       const before = outline[i - 1], after = outline[i + 1], sharpBefore = before && before[0] === r && before[1] === h, sharpAfter = after && after[0] === r && after[1] === h
@@ -141,7 +147,7 @@ export class Mold {
     return this
   }
   ball(at: Vec3, r: number | Vec3, paint: Paint & { sides?: number; ink?: boolean; kind?: number; /** Only this much of it, from the bottom of the axis up. */ from?: number; until?: number; axis?: Vec3 }): this {
-    const size: Vec3 = typeof r === 'number' ? [r, r, r] : r, sides = paint.sides ?? 16, rows = Math.max(4, Math.round(sides * 0.6)), a = (paint.from ?? 0) * Math.PI, b = (paint.until ?? 1) * Math.PI
+    const size: Vec3 = typeof r === 'number' ? [r, r, r] : r, sides = paint.sides ?? 16, rows = Math.max(4, Math.round(round_(sides) * 0.6)), a = (paint.from ?? 0) * Math.PI, b = (paint.until ?? 1) * Math.PI
     const start = this.mesh.positions.length
     this.lathe([0, 0, 0], Array.from({ length: rows + 1 }, (_, i) => { const t = a + (b - a) * i / rows; return [i === 0 && a === 0 || i === rows && b === Math.PI ? 0 : Math.sin(t), -Math.cos(t)] as const }), { ...paint, sides })
     const m = this.mesh
@@ -175,7 +181,7 @@ export class Mold {
   }
   /** A pipe that stays put, through these points, as thick as said at each end. */
   pipe(points: readonly Vec3[], r: number | readonly number[], paint: Paint & { sides?: number; ink?: boolean; kind?: number; caps?: boolean; straight?: boolean }): this {
-    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = paint.sides ?? 10, color = tone(paint.color), given = points, cuts = paint.straight || given.length < 3 || given.length > 9 ? 1 : 4
+    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = round_(paint.sides ?? 10), color = tone(paint.color), given = points, cuts = paint.straight || given.length < 3 || given.length > 9 ? 1 : 4
     // A few points are the bends of a curve, not corners.
     if (cuts > 1) points = Array.from({ length: (given.length - 1) * cuts + 1 }, (_, n) => {
       const i = Math.min(given.length - 2, Math.floor(n / cuts)), t = n / cuts - i, b = given[i]!, c = given[i + 1]!, a = given[i - 1] ?? b, d = given[i + 2] ?? c
@@ -201,7 +207,7 @@ export class Mold {
   }
   /** A limb: bent every frame along the four points its part holds. Thickness and colour go along it. */
   hose(r: readonly number[], paint: Paint & { sides?: number; rows?: number; ink?: boolean; /** Bands of a second colour. */ bands?: readonly [string, number] }): this {
-    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = paint.sides ?? 9, rows = paint.rows ?? 14, color = tone(paint.color), band = paint.bands ? rgb(paint.bands[0]) : color
+    const m = this.mesh, from = m.positions.length / 3, first = m.indices.length, sides = round_(paint.sides ?? 9), rows = round_(paint.rows ?? 14), color = tone(paint.color), band = paint.bands ? rgb(paint.bands[0]) : color
     const wide = (t: number) => { const at = t * (r.length - 1), i = Math.min(r.length - 2, Math.floor(at)), k = at - i; return r[i]! + (r[i + 1]! - r[i]!) * k }
     for (let i = -1; i <= rows + 1; i++) {
       const cap = i < 0 || i > rows, t = clamp01(i / rows), w = wide(t), c = paint.bands && Math.floor(t * paint.bands[1] * 2) % 2 ? band : color
