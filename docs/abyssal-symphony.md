@@ -49,7 +49,9 @@ beyond 20 m, plain shapes of the same size stand in.
 
 Before the eastern pillars, looking over the steps, stands Serendipity and Sabrina's booth: a scallop-fronted
 desk under a coral arch and a dance floor in the shape of a flower, lit by the notes like the pillars
-(`packages/abyssal/booth.ts`). What they do there is [the DJ booth](dj-booth.md).
+(`packages/abyssal/booth.ts`). What they do there is [the DJ booth](dj-booth.md). Both sisters at it add up to 26 draws
+and 66,000 triangles where they are in view, which is over the budget below with everything else at its finest, so
+`DetailKeeper` has more to do there.
 
 ## Music
 
@@ -69,8 +71,7 @@ drifting specks. No live lights, shadows, reflections or screen passes; one smal
 1,024 px picture for each piece. `DetailKeeper` takes specks, shafts, fish and outer growth away in four steps when
 frames come late and gives them back once there has been room for a while. The fixed foveation that WizBattle uses is on here too.
 
-Widest view measured in a software renderer: 65 draws, 284,000 triangles, before the booth. Both sisters at it add up to 26 draws and 66,000 triangles where
-they are in view, which is over the budget with everything else at its finest, so `DetailKeeper` has more to do there. **Not measured on a physical headset.**
+Widest view measured in a software renderer: 65 draws, 284,000 triangles. **Not measured on a physical headset.**
 
 ## Evidence
 
