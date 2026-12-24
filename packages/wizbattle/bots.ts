@@ -4,6 +4,7 @@
 // for a moment before it knows they are there, it forgets them a while after they
 // are gone, and its hand shakes. How much of each is what difficulty is.
 import type { Vec3 } from './arena.ts'
+import { CUBE } from './match.ts'
 import type { Fighter, Input, Match } from './match.ts'
 import { COMBOS, WEAPONS, mutationOf, ranksOf } from './mutations.ts'
 import type { WeaponId } from './mutations.ts'
@@ -83,6 +84,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   }
 
   const weapon = WEAPONS[me.weapon]
+  let aside = 0
   let wantYaw = me.yaw, wantPitch = 0, to: Vec3 | null = null
   if (prey?.alive && inSight) {
     const dx = prey.at[0] - me.at[0], dz = prey.at[2] - me.at[2], far = Math.hypot(dx, dz), soon = far / (weapon.speed * build.speed) * skill.lead
@@ -118,7 +120,9 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
       }
       to = brain.goal
     }
-    if (build.mines && roll(d) < 0.004) input.deploy = true
+    // With nobody about: something on the way for whoever comes after them. A trap goes on the nearer wall as often as not.
+    const next = roll(d) < 0.006 ? match.plants(me) : null
+    if (next && tick >= next.at && (next.kind !== 'turret' || roll(d) < 0.3)) { input.deploy = true; if (next.kind === 'trap' && roll(d) < 0.6) aside = roll(d) < 0.5 ? -1 : 1 }
   }
   if (to) {
     const next = arena.toward(me.at, to)
@@ -128,6 +132,15 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
       else input.move = [(input.move[0] + x / l) / 1.6, (input.move[1] + z / l) / 1.6]
       if (next[1] > me.at[1] + 0.5 && l < 1.9) input.jump = tick % 24 < 3
     } else if (!inSight) brain.goal = null
+  }
+  // A cube that has got close is something to get away from, and to shoot at from where it cannot reach. The better they are, the sooner they see it.
+  for (const c of state.cubes) {
+    if (c.owner === me.id) continue
+    const x = me.at[0] - c.at[0], z = me.at[2] - c.at[2], far = Math.hypot(x, z) || 1, safe = CUBE.blast + 0.6
+    if (far > safe + 6 || (me.id * 7 + c.id * 13) % 20 >= 20 * (0.35 + 0.6 * skill.dodge) || !arena.sees(eyes, [c.at[0], c.at[1] + 0.6, c.at[2]])) continue
+    if (far < safe) { input.move = [(input.move[0] * 0.4 + x / far) / 1.2, (input.move[1] * 0.4 + z / far) / 1.2]; if (far < 2 && roll(d) < 0.05) input.dash = true }
+    else if (!inSight) { wantYaw = Math.atan2(-x, -z) + brain.offYaw; wantPitch = Math.atan2(c.at[1] + 0.5 - eyes[1], far); input.fire = Math.abs(wrapped(wantYaw - me.yaw)) < 0.12; input.move = [0, 0] }
+    break
   }
   // Somebody who has stood still against a wall for a while tries something else.
   if (tick % 30 === 0) {
@@ -141,6 +154,7 @@ export function think(match: Match, me: Fighter, brain: Brain): Input {
   input.pitch = toward(me.pitch, Math.max(-1.3, Math.min(1.3, wantPitch)), skill.turn / HZ)
   const flat = Math.cos(input.pitch)
   input.aim = [Math.sin(input.yaw) * flat, Math.sin(input.pitch), Math.cos(input.yaw) * flat]
+  if (aside) input.aim = [Math.cos(input.yaw) * aside, 0, -Math.sin(input.yaw) * aside]
   const arm = 0.4 + 0.6 * me.size
   input.muzzle = [(Math.sin(input.yaw) * 0.45 + Math.cos(input.yaw) * 0.25) * arm, 1.35 * me.size, (Math.cos(input.yaw) * 0.45 - Math.sin(input.yaw) * 0.25) * arm]
   return input

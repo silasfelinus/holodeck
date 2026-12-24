@@ -13,7 +13,7 @@ export type Kind = keyof typeof KIND
 const FLOATS = 16
 /** The most there ever are in the air, and on the walls. */
 export const MOST = { air: 1200, walls: 260 } as const
-const WORDS = ['SPLAT!', 'GLOOP!', 'KA-BLAM!', 'SHLORP!', 'BOING!', 'POP!', 'FWOOSH!', 'ZZAP!', 'SHRINK!', 'YOINK!', 'SPLORCH!', 'STRIKE!', 'BLORT!', 'KRAK!', 'STOMP!', 'EEEW!'] as const
+const WORDS = ['SPLAT!', 'GLOOP!', 'KA-BLAM!', 'SHLORP!', 'BOING!', 'POP!', 'FWOOSH!', 'ZZAP!', 'SHRINK!', 'YOINK!', 'SPLORCH!', 'STRIKE!', 'BLORT!', 'KRAK!', 'STOMP!', 'CHOMP!'] as const
 export type Word = typeof WORDS[number]
 
 type Bit = { kind: number; at: Vec3; way: Vec3; tone: Rgb; alpha: number; size: number; grows: number; born: number; life: number; falls: number; drag: number; turn: number; spin: number; seed: number; flat: Vec3 | null; long: number }
