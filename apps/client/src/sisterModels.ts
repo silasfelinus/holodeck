@@ -2,11 +2,13 @@
 // file each, made by tools/sisters-set and kept with Kind Robots, each checked
 // against its digest. If one never arrives, the procedural figure
 // (rigBody.ts) stands in her place.
-import { AnimationGroup, Color3, MorphTarget, PBRMaterial, Quaternion, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
-import type { AssetContainer, Scene } from '@babylonjs/core'
+import { AnimationGroup, Color3, MorphTarget, PBRMaterial, Quaternion, RawTexture, StandardMaterial, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core'
+import type { AssetContainer, BaseTexture, Scene } from '@babylonjs/core'
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader'
 import '@babylonjs/loaders/glTF/2.0'
 import type { CompanionSlug } from '../../../packages/scene-protocol/companion-appearance.ts'
+import type { PlayerAppearance } from '../../../packages/scene-protocol/player-appearance.ts'
+import { dyePixels, dyesFor } from './sisterDye.ts'
 import { FACE_SHAPES, mouthAt, mouthSteps, mouthTime } from './mouthShapes.ts'
 import type { FaceShape, MouthStep } from './mouthShapes.ts'
 import { fetchRoomSet } from './roomSet.ts'
@@ -53,6 +55,7 @@ function dress(container: AssetContainer, slug: CompanionSlug, scene: Scene) {
   }
   for (const old of container.materials) old.dispose(false, false)
   container.materials.length = 0
+  return made
 }
 
 export class SisterModel {
@@ -63,6 +66,10 @@ export class SisterModel {
   private readonly clips: Clips
   private readonly weight: Record<Clip, number> = { idle: 1, speak: 0, listen: 0 }
   private readonly head: TransformNode
+  private readonly slug: CompanionSlug
+  /** Each material with the picture it was painted with. */
+  private readonly painted: Map<string, { look: StandardMaterial; picture: BaseTexture }>
+  private dressing = 0
   private clip: Clip = 'idle'
   private awake = true
   /** How much of her attention the nearest person has, 0 to 1. */
@@ -73,7 +80,9 @@ export class SisterModel {
   private blinkAt = 1 + Math.random() * 2
   private line: { steps: MouthStep[]; from: number } | null = null
 
-  private constructor(scene: Scene, container: AssetContainer, root: TransformNode, clips: Clips, top: TransformNode, head: TransformNode) {
+  private constructor(slug: CompanionSlug, scene: Scene, container: AssetContainer, root: TransformNode, clips: Clips, top: TransformNode, head: TransformNode, materials: Map<string, StandardMaterial>) {
+    this.slug = slug
+    this.painted = new Map([...materials].flatMap(([name, look]) => look.diffuseTexture ? [[name, { look, picture: look.diffuseTexture }]] : []))
     this.scene = scene; this.root = root; this.clips = clips; this.top = top; this.head = head
     // Which way the head bone faces, read while she still stands as she was rigged.
     const rest = head.rotationQuaternion?.clone() ?? Quaternion.Identity()
@@ -106,14 +115,43 @@ export class SisterModel {
       const head = found.transformNodes.find(node => node.name === 'Head')
       const [idle, speak, listen] = CLIPS.map(name => found.animationGroups.find(group => group.name === name))
       if (!top || !head || !idle || !speak || !listen) { found.dispose(); return null }
-      dress(found, slug, scene)
+      const materials = dress(found, slug, scene)
       found.addAllToScene()
       const root = new TransformNode('companion-' + slug + '-model', scene)
       top.parent = root
-      return new SisterModel(scene, found, root, { idle, speak, listen }, top, head)
+      return new SisterModel(slug, scene, found, root, { idle, speak, listen }, top, head, materials)
     } catch {
       container?.dispose()
       return null
+    }
+  }
+
+  /** Her outfit and hair in a saved look's colours; her skin and the cut of her clothes are her own. */
+  async wear(look: PlayerAppearance) {
+    const turn = ++this.dressing, dyes = dyesFor(this.slug, look)
+    for (const [name, { look: material, picture }] of this.painted) {
+      let next = picture
+      const wanted = dyes.get(name)
+      if (wanted) {
+        try {
+          const read = await picture.readPixels()
+          if (turn !== this.dressing) return
+          if (!read) continue
+          const { width, height } = picture.getSize()
+          const pixels = new Uint8Array(new Uint8Array(read.buffer, read.byteOffset, width * height * 4))
+          // A band at a time, so that a headset keeps drawing.
+          for (let row = 0; row < height; row += 64) {
+            dyePixels(pixels, wanted, row * width, Math.min(height, row + 64) * width)
+            await new Promise(resolve => setTimeout(resolve))
+            if (turn !== this.dressing) return
+          }
+          next = RawTexture.CreateRGBATexture(pixels, width, height, this.scene, true, false)
+          next.anisotropicFilteringLevel = picture.anisotropicFilteringLevel
+        } catch { continue }
+      }
+      const old = material.diffuseTexture
+      material.diffuseTexture = next
+      if (old && old !== picture && old !== next) old.dispose()
     }
   }
 
