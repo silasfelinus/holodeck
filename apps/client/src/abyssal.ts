@@ -264,9 +264,11 @@ export class AbyssalSymphony {
     if (this.seated) { if (long > 0.05 || push.up) { this.seated = null; here[1] += STANDS - SITS; this.tall = STANDS } else { position.copyFrom(before); return } }
     position.set(...this.point(this.swimmer.step(here, this.tall, [look.x, look.y, look.z], push, { speed: (keys.fast ? HURRY : CRUISE) * (gentle ? 0.55 : 1), gentle }, dt)))
   }
-  /** A headset: the stick swims the way they look, and a button lifts them. Their own steps are theirs. */
+  /** A headset, whose stick says -1 for ahead: it swims the way they look, and a button lifts them. Their own steps are theirs. */
   headset(head: Vector3, look: Vector3, tall: number, stick: { x: number; y: number }, up: number, speed: number, seconds: number, gentle: boolean) {
-    head.set(...this.point(this.swimmer.step(this.local(head), tall, [look.x, look.y, look.z], { x: stick.x, y: stick.y, up }, { speed: speed * 1.15, gentle }, seconds)))
+    // A resting stick is never quite at rest.
+    if (Math.hypot(stick.x, stick.y) < 0.2) stick = { x: 0, y: 0 }
+    head.set(...this.point(this.swimmer.step(this.local(head), tall, [look.x, look.y, look.z], { x: stick.x, y: -stick.y, up }, { speed: speed * 1.15, gentle }, seconds)))
   }
 
   /** What a ray points at that would answer. */

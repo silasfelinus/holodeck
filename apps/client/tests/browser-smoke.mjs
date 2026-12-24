@@ -11,6 +11,7 @@ import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { huntTogether } from './finders-keepers.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
+import { swimInXR, swimTheSanctuary } from './abyssal.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
 import { verifyTarot } from './tarot-preview.mjs'
 import assert from 'node:assert/strict'
@@ -602,6 +603,7 @@ try {
   await walkTheTown(page, shots)
   await playWizBattle(page, shots)
   await walkTheWasteland(page, shots)
+  await swimTheSanctuary(page, shots)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
   await goTo(page, 'finders-keepers')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
@@ -2434,7 +2436,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await swimInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await huntTogether(xrPage, page, shots); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())

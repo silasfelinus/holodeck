@@ -935,7 +935,7 @@ export async function start(onFirstFrame: () => void) {
     tornAt = null
     canvas.dataset.torn = String(Number(canvas.dataset.torn ?? 0) + 1)
   }
-  // The Abyssal Symphony, behind the sluice where the Undertow ends (resonance-worlds t-009).
+  // The Abyssal Symphony, behind the sluice where the drains end (resonance-worlds t-009).
   const abyss = new AbyssalSymphony(scene, canvas, { haptic: (side, strength) => cityHaptic(side, strength), player: () => toolkit.showLibrary(), put: (eyes, look, floor) => { standAt(eyes, look, floor); if (immersive) faceTo(Math.atan2(look[0] - eyes[0], look[2] - eyes[2])) } })
   const sluiceGate = new AbyssGate(scene, 0, SLUICE, city.root)
   floors.push(abyss.floor)
@@ -1985,7 +1985,7 @@ export async function start(onFirstFrame: () => void) {
     if (toTear < 90) city.seeDesert(wasteland.views.waste)
     if (zone === 'wasteland' && here && farFrom(TOWN_RIFT, wasteland.local(here)) < 16) city.prepare()
     wasteland.update(zone === 'wasteland', here, scene.activeCamera?.getForwardRay(1).direction, engine.getDeltaTime(), immersive, !opened)
-    // And the sea, while somebody is on their way down the Undertow to the sluice.
+    // And the sea, while somebody is on their way to the sluice.
     const toSea = lab ? farFrom(SLUICE, lab) : Infinity
     if (toSea < 45) abyss.approach(engine.getDeltaTime())
     if (toSea < 200) sluiceGate.update(performance.now() / 1000, lab)

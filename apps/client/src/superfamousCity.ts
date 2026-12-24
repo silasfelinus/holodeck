@@ -115,7 +115,7 @@ export class SuperfamousCity {
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
   readonly outskirts = [...outskirts(), pond()]
-  /** Those, and the sluice at the end of the Undertow, which leads to no hunt. */
+  /** Those, and the sluice where the drains end, which leads to no hunt. */
   private readonly edges = [...this.outskirts, sluice()]
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown

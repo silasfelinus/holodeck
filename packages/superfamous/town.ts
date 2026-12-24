@@ -28,7 +28,7 @@ export const AVENUES: Readonly<Record<Avenue, { name: string; line: string; colo
  * and so is `rift`: the accident in the laboratory, with Zuzu's wasteland and all of his games
  * on its far side (packages/wasteland).
  * `edge`: a gate at the edge of the city, with open ground behind it (`outskirts.ts`, `pond.ts`).
- * `sea`: the sluice where the Undertow ends (`sluice.ts`), with the Abyssal Symphony behind it.
+ * `sea`: the sluice where the drains end (`sluice.ts`), with the Abyssal Symphony behind it.
  */
 export type Door =
   | { kind: 'game'; game: string }
@@ -79,7 +79,6 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'aquarium', name: 'Cthulhuquarium', line: 'Feed the things in the tank', avenue: 'south', color: '#4fd0a8', door: { kind: 'game', game: 'aquarium' }, at: [12.1, -64.7], yaw: W, width: 8.4, art: channel('aquarium'), title: title('aquarium') },
   { id: 'ecotone', name: 'Ecotone', line: 'A festival, a fog, a very long banana slug', avenue: 'south', color: '#8fd06a', door: { kind: 'game', game: 'ecotone' }, at: [-12.1, -64.4], yaw: E, width: 8.4, art: channel('ecotone'), title: title('ecotone') },
   { id: 'farm', name: 'Slime City Farm', line: 'It used to be a small field', avenue: 'south', color: '#ffcf5a', door: { kind: 'edge' }, at: [42, -111], yaw: N, width: 7 },
-  { id: 'abyssal', name: 'The Abyssal Symphony', line: 'The sea is standing in the sluice. Walk in', avenue: 'south', color: '#4fe6e0', door: { kind: 'sea' }, at: [SLUICE.at[0], SLUICE.at[2]], yaw: N, width: 6 },
   { id: 'wood', name: 'Overflow Wood', line: 'Where the drain comes out, things grow', avenue: 'south', color: '#4fe0b0', door: { kind: 'edge' }, at: [-42, -111], yaw: N, width: 7 },
 
   // West, where the lamps get further apart.
@@ -88,6 +87,7 @@ export const PLACES: readonly TownPlace[] = [
   { id: 'monstrique', name: 'Monstrique', line: 'The last call was for you', avenue: 'west', color: '#ff6fae', door: { kind: 'game', game: 'monstrique' }, at: [-51.3, -11.3], yaw: N, width: 6.9, art: 'monstrique/front/hero', title: title('monstrique') },
   { id: 'deepheart', name: 'Deepheart', line: 'Down the stairs, deck in hand', avenue: 'west', color: '#ff6a2b', door: { kind: 'game', game: 'deepheart' }, at: [-59, -11.3], yaw: N, width: 6.9, title: 'deepheart/title/deepheart-title' },
   { id: 'memory-dungeon', name: 'Memory Dungeon', line: 'You have seen this card before', avenue: 'west', color: '#b8a2ff', door: { kind: 'game', game: 'memory-dungeon' }, at: [-66.7, -11.3], yaw: N, width: 6.9, art: channel('experiments'), title: title('experiments') },
+  { id: 'abyssal', name: 'The Abyssal Symphony', line: 'The sea is standing in the sluice. Walk in', avenue: 'west', color: '#4fe6e0', door: { kind: 'sea' }, at: [SLUICE.at[0], SLUICE.at[2]], yaw: N, width: 6 },
 ]
 export const placeOf = (id: string) => PLACES.find(place => place.id === id)
 

@@ -1,4 +1,4 @@
-// The Sluice, where the Undertow ends: the last gate on the drains, a ring of brass as high
+// The Sluice, south of Dead Famous: the last gate on the city's drains, a ring of brass as high
 // as a house in a wall that leaks. Somebody opened it once to see what was behind it. It
 // was the sea, all of it, and it has stood in the ring ever since and has not come in. It is
 // the way in to the Abyssal Symphony (Conductor resonance-worlds t-009, packages/abyssal);
@@ -11,7 +11,7 @@ import type { Part, Vec3 } from './plan.ts'
 import type { Tear } from '../wasteland/rift.ts'
 
 /** The middle of the ring, on the ground. */
-const AT = [-101, -126] as const
+const AT = [-124, -74] as const
 /** The water in it, in the city's metres. */
 export const SLUICE: Tear = { at: [AT[0], 2.6, AT[1]], yaw: 0, half: [2.1, 2.5] }
 /** Where whoever comes back out stands, and what they look at. */
@@ -45,7 +45,7 @@ export function sluice(): Omit<Outskirt, 'entrance'> {
     for (let i = 0; i < 14; i++) { const a = (i + 0.5) / 14 * Math.PI * 2; b.part('ball', at(Math.sin(a) * 2.72, 2.6 + Math.cos(a) * 2.72 - 0.13, 0.4), [0.26, 0.26, 0.26], i % 7 === 3 ? FOAM : OLD, i % 7 === 3 ? 'glow' : 'plate') }
     // The wheel that opened it. Nobody has found the one that shuts it.
     b.part('hose', at(4.9, 0, 1.6), [0.34, 0, 0.3], OLD, 'plate', { path: [[0, 0, 0], [0, 1.1, 0], [0, 1.45, -0.2]] }); b.part('ring', at(4.9, 1.36, 1.7), [1.7, 0.2, 0], '#d8402f', 'plain', { tip: E - 0.35 }); for (const roll of [0, E]) b.part('box', at(4.9, 1.4, 1.7), [1.5, 0.12, 0.12], '#d8402f', 'plain', { roll, tip: -0.35 }); b.solid(at(4.9, 0, 1.6), [1.2, 1.9, 0.9])
-    // Pipes that used to be the Undertow's, coming in from both sides.
+    // Pipes from under the whole city, coming in from both sides.
     for (const s of [-1, 1]) for (const [y, r, tone] of [[1.1, 0.9, OLD], [2.5, 0.6, STEEL]] as const) { b.part('hose', at(s * 12.4, y, 0.4), [r, 0, r], tone, 'plate', { path: [[s * 5, 0, 1.2], [s * 1.6, 0, 0.9], [0, 0, 0.2], [-s * 0.9, 0, -0.9]] }) }
     // A sign over it, in light, on a rail; and an octopus who has taken the lease on the wall.
     b.part('box', at(0, 6.9, 0.34), [8.8, 2.1, 0.22], INK); signs.push({ at: at(0, 7.95, 0.49), yaw: 0, width: 8.6, height: 2.02, says: 'sluice' }); for (const s of [-1, 1]) b.part('box', at(s * 4.5, 6.6, 0.4), [0.24, 2.7, 0.3], BRASS, 'plate')
@@ -60,7 +60,7 @@ export function sluice(): Omit<Outskirt, 'entrance'> {
   }
   coral(-4.3, 0, 1.3, 1.3, PINK); coral(3.7, 0, 0.8, 1.1, VIOLET); coral(-9.9, 0, 1.4, 1.7, TEAL, 5); coral(7.4, 0, 1.2, 1.5, PINK, 5); coral(-5.6, 7.9, -0.6, 1.1, TEAL, 3); coral(5.9, 7.9, -0.8, 1.3, PINK, 4); coral(10.6, 5.8, -0.9, 1, VIOLET, 3); coral(1.9, 9.2, -1.1, 0.9, FOAM, 3)
   // The council's notice, on a post of its own, and a deck chair somebody has kept free since low tide.
-  b.part('box', at(6.6, 0.9, 5.6), [3.2, 2.2, 0.14], DEEP); for (const s of [-1, 1]) b.part('box', at(6.6 + s * 1.35, 0, 5.5), [0.18, 3.2, 0.18], OLD); b.solid(at(6.6, 0, 5.55), [3.2, 3.1, 0.3]); signs.push({ at: at(6.6, 2, 5.69), yaw: 0, width: 3, height: 2, says: 'sluice-notice' }); b.lamp(at(6.6, 3, 7.4), '#ffe0a0', 10)
+  b.part('box', at(9.2, 0.9, 5.6), [3.2, 2.2, 0.14], DEEP); for (const s of [-1, 1]) b.part('box', at(9.2 + s * 1.35, 0, 5.5), [0.18, 3.2, 0.18], OLD); b.solid(at(9.2, 0, 5.55), [3.2, 3.1, 0.3]); signs.push({ at: at(9.2, 2, 5.69), yaw: 0, width: 3, height: 2, says: 'sluice-notice' }); b.lamp(at(9.2, 3, 7.4), '#ffe0a0', 10)
   for (const [x, z, yaw] of [[-6.6, 5.6, 0.5], [-8.6, 6.4, 0.9]] as const) { b.part('box', at(x, 0.34, z), [0.9, 0.1, 1.1], PINK, 'shutter', { yaw, tip: 0.16 }); b.part('box', at(x - Math.sin(yaw) * 0.62, 0.42, z - Math.cos(yaw) * 0.62), [0.9, 1.2, 0.1], PINK, 'shutter', { yaw, tip: -0.42 }); for (const s of [-1, 1]) b.part('box', at(x + Math.cos(yaw) * s * 0.42, 0, z - Math.sin(yaw) * s * 0.42), [0.08, 0.4, 0.9], BONE, 'plain', { yaw }); b.solid(at(x, 0, z), [0.9, 0.9, 0.9]) }
   for (let i = 0; i < 12; i++) { const s = b.rnd(0.14, 0.44); b.part('ball', at(b.rnd(-6, 6), b.rnd(1.4, 8), b.rnd(1, 7)), [s, s, s], b.pick([FOAM, '#d8f6ff', '#ffd0ec']), 'glow') }
   const made = end()

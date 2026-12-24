@@ -1,5 +1,5 @@
 // The Abyssal Symphony's sanctuary (Conductor resonance-worlds t-009): what stands where, how
-// one swims in it, what lives there, the gate at the end of the Undertow, and what it may cost.
+// one swims in it, what lives there, the gate where the drains end, and what it may cost.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BUDGET, DETAILS, DetailKeeper } from '../packages/abyssal/detail.ts'
@@ -16,7 +16,7 @@ import { SLUICE, SLUICE_SPOT, sluice } from '../packages/superfamous/sluice.ts'
 import { Solids } from '../packages/superfamous/solids.ts'
 import { placeOf, spotOf } from '../packages/superfamous/town.ts'
 import { town } from '../packages/superfamous/townFronts.ts'
-import { cityPlan } from '../packages/superfamous/plan.ts'
+import { CITY, cityPlan } from '../packages/superfamous/plan.ts'
 import { places } from '../packages/superfamous/places.ts'
 import { through } from '../packages/wasteland/rift.ts'
 import { placeGroups, ROOMS } from '../apps/client/src/placesList.ts'
@@ -44,11 +44,12 @@ test('the sanctuary is a place of its own, and on the Places list by its own nam
   assert.deepEqual(controlsOf(worldAt('abyssal')), ['intensity', 'bass', 'particles', 'creatures', 'movement', 'palette', 'music', 'soft'])
 })
 
-test('in through the ring at the end of the Undertow, still walking, and out of it again', () => {
+test('in through the ring where the drains end, still walking, and out of it again', () => {
   const solids = new Solids([...cityPlan().solids, ...places().flatMap(p => p.solids), ...town().solids, ...sluice().solids]), { feet } = spotOf(placeOf('abyssal')!)
   assert.deepEqual(feet, SLUICE_SPOT.feet)
   // Nothing stands between the sign's spot and the water, for shoulders and for feet, right up to it and a step beyond.
   for (let z = feet[2]; z > SLUICE.at[2] - 0.4; z -= 0.1) for (const x of [-0.9, 0, 0.9]) assert.ok(solids.free([SLUICE.at[0] + x, 0.62, z], 0.34) && solids.free([SLUICE.at[0] + x, 1.6, z], 0.2), `something at ${x}, ${z}`)
+  for (const x of [-2, 0, 2]) assert.ok(Math.hypot(SLUICE.at[0] + x, SLUICE.at[2] - 0.5) < CITY.edge - 1, 'the city lets nobody go that far')
   const step = through(SLUICE, GATE, [SLUICE.at[0] + 0.4, TALL, SLUICE.at[2] + 0.1], [SLUICE.at[0] + 0.4, TALL, SLUICE.at[2] - 0.1])!
   assert.ok(step, 'walks in'); assert.ok(step.to[2] > GATE.at[2] && step.to[2] < GATE.at[2] + 1.6 && Math.abs(step.to[0]) < 1.2)
   assert.ok(Math.abs(Math.abs(step.turn) - Math.PI) < 1e-9, 'they went in to the south and go on to the north')
