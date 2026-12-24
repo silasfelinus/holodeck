@@ -1310,6 +1310,7 @@ export async function start(onFirstFrame: () => void) {
     showTablet(shown)
   })
   showTablet(storage()?.getItem('holodeck-tablet') !== 'away')
+  if (tabletOut()) sidePanels.begin()
   wardrobe.open() // Load the saved palette, without opening a dialog or writing it back.
   connection.skyStatus = message => skyPanel.status(message)
   connection.onDesktopShare = notice => desktop.setNotice(notice)

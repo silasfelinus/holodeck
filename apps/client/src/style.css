@@ -53,6 +53,8 @@ h1 { font-size: 1.15rem; font-weight: 800; }
 @media (max-width: 760px), (orientation: portrait) and (max-width: 900px) {
   .work { flex-direction: column; }
   .side { flex: 0 1 auto; max-height: 55%; }
+  /* What was asked for last comes first here: there is no room for it under the tablet. */
+  .side > .tablet { order: 1; }
   .tools { order: 3; flex-basis: 100%; }
   .topbar { position: relative; }
   .topbar h1 { flex: 1 1 0; }
@@ -69,6 +71,7 @@ h1 { font-size: 1.15rem; font-weight: 800; }
 .console:not(:has(.cube-panel:not([hidden]))) #cube-enter { display: none; }
 
 /* Full view: the picture, and the way back. */
+@media (max-width: 600px) { .topbar h1 { display: none; } :is(.topbar, .tools, .connection, .dock) { gap: .25rem; } :is(.topbar, .connection, .dock) :is(button, input, select, summary) { min-height: 2.2rem; padding: .2rem .55rem; font-size: .8rem; } .connection input { flex-basis: 6rem; } }
 @media (max-height: 30rem) { .topbar h1 { display: none; } .facts { -webkit-line-clamp: 1; } }
 
 /* A picture for every place. */

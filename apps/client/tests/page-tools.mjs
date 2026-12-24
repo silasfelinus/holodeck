@@ -35,6 +35,7 @@ export async function everyTab(page) {
   for (const [index, [id]] of TABLET_TABS.entries()) {
     await press(page, { x: TAB_X(index), y: 85, width: TAB_WIDTH, height: 64 })
     assert.equal(await pageOf(page), id, 'a press on the tablet beside the picture opens its tab')
+    if (id === 'library' || id === 'gallery-tablet' || id === 'library-player') await tell(page, 'tab-' + id)
     if (id === 'library') await press(page, libraryBar(false, false).find(row => row.action === 'menu').rect)
     if (id === 'gallery-tablet') await press(page, GALLERY_EXIT)
   }
@@ -65,6 +66,7 @@ export async function layoutOfThePage(page, shots) {
     await show(page, '#places-panel')
     await tell(page, name + '-places')
     await show(page, '#places-panel', false)
+    if (name === 'ipad') { await page.locator('#more-menu > summary').click(); await tell(page, 'more'); await page.keyboard.press('Escape') }
     // Only the tablet goes, and the picture has its room.
     await tablet(page, false)
     for (const id of ['.tools', '#more-menu', '#connection', '#dock']) assert.equal(await page.locator(id).isVisible(), true, name + ': ' + id + ' stays when the tablet goes')
@@ -75,7 +77,8 @@ export async function layoutOfThePage(page, shots) {
   await everyTab(page)
   // A tap on the floor ahead is a step there.
   const { width, height } = await world.boundingBox(), gone = async () => Number(await world.getAttribute('data-taps-gone') ?? 0), at = await gone(), z = Number(await world.getAttribute('data-camera-z'))
-  await world.click({ position: { x: width / 2, y: height * 0.8 } })
+  // Left of the round pool that the hall's middle has.
+  await world.click({ position: { x: width * 0.21, y: height * 0.94 } })
   assert.equal(await gone(), at + 1, 'a tap on the floor goes there')
   await page.waitForFunction(z => Number(document.querySelector('#world').dataset.cameraZ) > z + 0.5, z)
   await page.locator('#reset').click()
