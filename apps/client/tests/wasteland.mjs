@@ -1,6 +1,7 @@
 // Through the accident in the city's laboratory to Zuzu's wasteland, in the page and in
 // an emulated headset: in on foot, to a game by the signpost, and out again.
 import assert from 'node:assert/strict'
+import { goTo } from './page-tools.mjs'
 import { postBoards } from '../../../packages/wasteland/places.ts'
 import { GULCH } from '../../../packages/wasteland/gulch.ts'
 import { RANGE } from '../../../packages/wasteland/range.ts'
@@ -50,8 +51,6 @@ async function byThePost(page, id) {
   await click(page, [board[0] + 0.3 - x, board[1] - y, board[2] - z])
 }
 export async function walkTheWasteland(page, shots) {
-  // The page's open drawers lie over the lower part of the picture, where the deck has its last row.
-  const open = await page.evaluate(() => { const list = [...document.querySelectorAll('details[data-drawer]')].filter(d => d.open); for (const drawer of list) drawer.open = false; return list.map(d => d.id) })
   await toTheTear(page)
   await page.waitForTimeout(800)
   if (shots) await page.screenshot({ path: shots + '/holodeck-wasteland-tear.png' })
@@ -71,7 +70,7 @@ export async function walkTheWasteland(page, shots) {
   await until(page, 'the Showdown', () => document.querySelector('#world').dataset.wastelandFront === 'showdown')
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: shots + '/holodeck-wasteland-showdown.png' }) }
   // The shooting gallery: a shot at the target in its yard begins it.
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'gallery')
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
@@ -82,7 +81,7 @@ export async function walkTheWasteland(page, shots) {
   await until(page, 'the gallery', () => document.querySelector('#world').dataset.wastelandAlley.startsWith('on'))
   if (shots) { await page.waitForTimeout(1600); await page.screenshot({ path: shots + '/holodeck-wasteland-alley.png' }) }
   // Boot Hill: walking in begins it, and C is down behind something.
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   await toTheTear(page); await into(page, 'w', 'wasteland')
   await byThePost(page, 'shootout')
   await hold(page, 'w', () => until(page, 'the wash', () => document.querySelector('#world').dataset.wastelandHill.startsWith('on')))
@@ -92,15 +91,14 @@ export async function walkTheWasteland(page, shots) {
   await hold(page, 'c', () => until(page, 'getting down', () => Number(document.querySelector('#world').dataset.wastelandAt.split(',')[1]) < 1))
   await until(page, 'getting up', () => Number(document.querySelector('#world').dataset.wastelandAt.split(',')[1]) > 1.5)
   if (shots) { await page.waitForTimeout(4500); await page.screenshot({ path: shots + '/holodeck-wasteland-boot-hill.png' }) }
-  await page.locator('#city-enter').click(); await isIn(page, 'superfamous')
-  await page.evaluate(open => { for (const id of open) document.getElementById(id).open = true }, open)
+  await goTo(page, 'city'); await isIn(page, 'superfamous')
   console.log('PASS the accident in the laboratory: in, out and in again on foot, by the signpost to a game, a round at the gallery and a shot on Boot Hill')
 }
 
 /** A headset steps through and back: the same step, and nothing jumps. */
 export async function crossTheTearInXR(page) {
   const move = (x, z) => page.evaluate(([x, z]) => { const d = window.__holodeckTestDevice; d.position.x += x; d.position.z -= z }, [x, z])
-  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('#city-enter').click() })
+  await page.evaluate(() => { window.__holodeckTestDevice.quaternion.set(0, 0, 0, 1); document.querySelector('[data-go="city"]').click() })
   await isIn(page, 'superfamous')
   await until(page, 'the city', () => document.querySelector('#world').dataset.superfamous === 'built')
   const here = (x, z) => until(page, `${x}, ${z}`, ([x, z]) => { const at = document.querySelector('#world').dataset.superfamousAt?.split(',').map(Number); return !!at && Math.hypot(at[0] - x, at[2] - z) < 1.2 }, [x, z])
@@ -116,6 +114,7 @@ export async function crossTheTearInXR(page) {
   await move(GULCH.mid - TOWN_RIFT.at[2] - 0.2, -(GULCH.line + 1.5))
   await until(page, 'guns', () => document.querySelector('#world').dataset.wastelandArmed === 'true')
   await until(page, 'the wash', () => document.querySelector('#world').dataset.wastelandHill.startsWith('on'))
+  await until(page, 'the sticks to be the tablet, with guns in hand', () => document.querySelector('#world').dataset.xrTabletBy === 'sticks')
   const before = Number(await world(page, 'wastelandShots'))
   await page.evaluate(() => {
     const { position, controllers: { right } } = window.__holodeckTestDevice
@@ -129,7 +128,8 @@ export async function crossTheTearInXR(page) {
   // Out the way they came, which turns the world back to how the checks after this one know it.
   await move(-(GULCH.mid - TOWN_RIFT.at[2] - 0.2), GULCH.line + 1.5)
   await until(page, 'back by the tear', () => document.querySelector('#world').dataset.wastelandArmed === 'false')
+  await until(page, 'the buttons to be the tablet again', () => document.querySelector('#world').dataset.xrTabletBy === 'buttons')
   await move(-1.4, 0); await isIn(page, 'superfamous'); await here(tx - 1.2, tz)
-  await page.evaluate(() => document.querySelector('#city-enter').click()); await isIn(page, 'hub')
+  await goTo(page, 'hall'); await isIn(page, 'hub')
   console.log('PASS emulated Quest steps through the accident to the wasteland and back, and one trigger is one shot on Boot Hill')
 }

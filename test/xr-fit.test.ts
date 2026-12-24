@@ -50,7 +50,7 @@ test('a saved fit is read back whole, and damaged or foreign values fall back to
   const store = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value) } }
   const saved = new FitStore(store)
   assert.deepEqual(saved.load(), DEFAULT_FIT)
-  const mine = { hands: { pitch: 75, yaw: 100, roll: -10 }, tablet: { pitch: 20, yaw: 0, roll: 180 }, walk: 'right', speed: 'fast', handSize: 130 } as const
+  const mine = { hands: { pitch: 75, yaw: 100, roll: -10 }, tablet: { pitch: 20, yaw: 0, roll: 180 }, walk: 'right', speed: 'fast', handSize: 130, handLook: 'bones' } as const
   assert.equal(saved.save(mine), true)
   assert.deepEqual(new FitStore(store).load(), mine)
   memory.set('holodeck.xr-fit.v1', '{not json')
@@ -115,7 +115,7 @@ test('the Fit and walking page: targets, twelve turn buttons, walking and the wa
   assert.equal(tabletActionAt('fit', 300, 180), 'fit-tablet')
   assert.equal(tabletActionAt('fit', 470, 180), 'fit-reset')
   assert.equal(tabletActionAt('fit', 650, 180), 'comfort')
-  assert.equal(tabletActionAt('fit', 500, 100), 'comfort', 'tabs stay live')
+  assert.equal(tabletActionAt('fit', 680, 100), 'comfort', 'tabs stay live')
   const seen = new Set<string>()
   for (const [row, axis] of (['pitch', 'yaw', 'roll'] as const).entries()) for (const [index, degrees] of ([-15, -5, 5, 15] as const).entries()) {
     const action = tabletActionAt('fit', FIT_STEP_X(index) + 60, FIT_ROW_Y(row) + 20)
@@ -129,10 +129,10 @@ test('the Fit and walking page: targets, twelve turn buttons, walking and the wa
   assert.equal(tabletActionAt('fit', FIT_STEP_X(1) - 6, FIT_ROW_Y(1) + 20), null, 'gap between turn buttons')
   assert.equal(tabletActionAt('fit', 300, FIT_ROW_Y(0) + 50), null, 'gap between rows')
   assert.equal(tabletActionAt('fit', 100, 400), 'walk-stick')
-  assert.equal(tabletActionAt('fit', 400, 400), 'walk-speed')
-  assert.equal(tabletActionAt('fit', 600, 400), 'hand-size')
+  assert.equal(tabletActionAt('fit', 300, 400), 'walk-speed')
+  assert.equal(tabletActionAt('fit', 450, 400), 'hand-size')
   assert.equal(isFitTabletAction('hand-size'), true)
-  assert.equal(tabletActionAt('fit', 267, 400), null, 'gap between the walk and speed buttons')
+  assert.equal(tabletActionAt('fit', 230, 400), null, 'gap between the walk and speed buttons')
   assert.equal(tabletActionAt('fit', 300, 470), null, 'the saved note is not a button')
   assert.equal(fitTurn('fit-pitch-p7'), undefined)
   assert.equal(isFitTabletAction('fit'), false, 'the page itself is navigation')

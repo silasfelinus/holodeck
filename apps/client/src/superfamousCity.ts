@@ -30,6 +30,7 @@ import type { Act, Slot } from '../../../packages/superfamous/slots.ts'
 import { BLINK, SIZE, Stretch, blinkBeside, blinkTo, roomFor } from '../../../packages/superfamous/wild.ts'
 import { EPITAPHS, placeAt, places } from '../../../packages/superfamous/places.ts'
 import { WHEEL, WISPS, outskirts } from '../../../packages/superfamous/outskirts.ts'
+import { pond } from '../../../packages/superfamous/pond.ts'
 import type { Place } from '../../../packages/superfamous/places.ts'
 import { LAB_RIFT, TOWN_RIFT } from '../../../packages/wasteland/rift.ts'
 import { WasteRift } from './wasteRift'
@@ -63,11 +64,11 @@ import { MANHOLE, cutShaft } from '../../../packages/superfamous/manhole.ts'
 import type { Cut } from '../../../packages/superfamous/manhole.ts'
 import { shaftMesh } from './manholeRide'
 
-/** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger. */
+/** One tracked hand this frame, in world metres. `busy` is a hand holding the tablet or pointing at something that answers a trigger; `squeeze` is a grip that has hold of nothing else. */
 export type CityHand = { side: 'left' | 'right'; at: Vector3; point: Vector3; squeeze: boolean; trigger: boolean; busy: boolean }
 export type CityStick = { x: number; y: number }
 /** A on the right controller jumps; X on the left opens the powers with a tap and uses the big one when held. */
-export type CityButtons = { a: boolean; deck: boolean; big: boolean }
+export type CityButtons = { a: boolean; deck: boolean; big: boolean; /** The hand that has the tablet out. */ tablet: 'left' | 'right' | null }
 export type CityKeys = { up: boolean; down: boolean; fast: boolean; line: boolean }
 /** `admin` is whether this visitor may switch the hidden powers on. */
 /** `face` turns the visitor to a heading, and `enter` takes them through the door of a room. */
@@ -90,6 +91,9 @@ const HOVER_KEY = 'holodeck-superfamous-hover'
 const ALL_POWERS_KEY = 'holodeck-superfamous-all-powers'
 const TONES: readonly Vec3[] = [[1, 0.22, 0.62], [0.72, 1, 0.14], [0.24, 0.78, 1], [1, 0.52, 0.16], [0.7, 0.3, 1]]
 
+/** How far off a tap on the page's picture still means the ground there, in metres. */
+const REACH_ON_PAGE = 40
+
 export class SuperfamousCity {
   readonly root: TransformNode
   /** The street: teleport and picks land on it. */
@@ -98,7 +102,7 @@ export class SuperfamousCity {
   /** Three places to fight in, apart from the plan the Blender set is made of. */
   readonly places = places()
   /** The farm and the wood, where nobody fights. */
-  readonly outskirts = outskirts()
+  readonly outskirts = [...outskirts(), pond()]
   /** Every game and room of the Holodeck, each at its own address. */
   readonly town: CityTown
   readonly solids = new Solids([...this.plan.solids, ...this.places.flatMap(place => place.solids), ...this.outskirts.flatMap(place => place.solids)])
@@ -371,8 +375,8 @@ export class SuperfamousCity {
     this.still.push(...yield* this.town.build())
     yield
     for (const place of this.outskirts) for (const [parts, seenFrom] of [[place.parts, 200], [place.small, 60]] as const) for (const cast of castCity({ ...plan, parts, lamps: place.lamps, screens: [] })) { const mesh = this.meshOf(cast, `city-${place.id}-${seenFrom}-${cast.name}`); mesh.material = this.wall; mesh.metadata = { seenFrom }; this.still.push(mesh); yield }
-    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET, OUTSKIRTS_SHEET)
-    hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET, OUTSKIRTS_SHEET, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
+    const hoardings = this.quads('city-outskirts', this.outskirts.flatMap(place => place.signs.map(panel => ({ panel, cell: outskirtCell(panel.says) }))), OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height)
+    hoardings.material = this.paper('outskirts', this.sheet('outskirts', OUTSKIRTS_SHEET.width, OUTSKIRTS_SHEET.height, paintOutskirts), 1.05); hoardings.metadata = { seenFrom: 120 }; this.still.push(hoardings)
     yield
     const strip = this.sheet('ticker', TICKER_SIZE.width, TICKER_SIZE.height, paintTicker, true)
     const tickers = this.quads('city-tickers', plan.tickers.map(panel => { const long = panel.width / panel.height * TICKER_SIZE.height; return { panel, cell: [panel.offset * TICKER_SIZE.width, 0, long, TICKER_SIZE.height] as Cell } }), TICKER_SIZE.width, TICKER_SIZE.height)
@@ -557,6 +561,8 @@ export class SuperfamousCity {
   get isBuilt() { return this.built }
   /** In a run, where nothing of the city is near, or another size than its tables were made for. */
   get away() { return !!this.race || this.size !== 1 }
+  /** One of its games or fights, or Rush Hour. */
+  get inPlay() { return !!this.race || !!this.acts?.bout }
   arrival(): { position: Vec3; target: Vec3 } {
     return this.pose(ARRIVAL)
   }
@@ -698,7 +704,7 @@ export class SuperfamousCity {
     this.resize(here, tall, seconds, !!both)
     const points: Vec3[] = [], pulls = [], facing: Vec3 = [look.x, look.y, look.z], free = this.size === 1, high = tall * this.size
     for (const hand of hands) {
-      const { side } = hand, held = hand.squeeze && !hand.busy, at = this.local(hand.at), way: Vec3 = [hand.point.x, hand.point.y, hand.point.z]
+      const { side } = hand, held = hand.squeeze, at = this.local(hand.at), way: Vec3 = [hand.point.x, hand.point.y, hand.point.z]
       if (held) points.push(way)
       if (this.move === 'soar' && held) { const pull = reachOf([head.x, head.y, head.z], [hand.at.x, hand.at.y, hand.at.z]); if (pull) pulls.push(pull) }
       if (this.move === 'jet' && held) { this.exhaust(at, way); this.travel.haptic(side, 0.18) }
@@ -715,11 +721,32 @@ export class SuperfamousCity {
     } else {
       const walk = stickWish(stick, [look.x, 0, look.z], run ? top : stickSpeed * 1.6), calm = gentle ? 0.55 : 1
       const jet = free && this.move === 'jet'
-      this.travelTo(here, high, seconds, { walk, force: jet ? thrust(points) : [0, 0, 0], hover: this.hover(jet, points.length > 0, jump, 0), ropes: this.held(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : (this.move === 'jet' ? JET.most : SWING.most) * calm })
+      this.travelTo(here, high, seconds, { walk, force: jet ? thrust(points) : [0, 0, 0], hover: this.moor(here, high, buttons.tablet, points.length > 0, jump) ?? this.hover(jet, points.length > 0, jump, 0), ropes: this.held(), look: facing, jump, drag: this.move === 'jet' ? JET.drag : this.springing ? 0 : SWING.drag, most: this.springing ? 90 : (this.move === 'jet' ? JET.most : SWING.most) * calm })
     }
     this.stood = [...here]
     head.set(...this.out(here))
     for (const hand of hands) this.palm(hand, here, look, here[1] - high)
+  }
+  private moored = false
+  private unmoored = false
+  /** Held in the air by the tablet being out. */
+  get hangs() { return this.moored && !this.unmoored }
+  /** In a race on the terrace the stick goes sideways, and turning is no use. */
+  get sidesteps() { return !!this.race }
+  /** The tablet is out, high up: they hang where they are while they use it, unless a grip carries them. `drop` lets go of the sky. */
+  private moor(here: Vec3, high: number, out: 'left' | 'right' | null, carried: boolean, drop: boolean) {
+    if (!out || this.body.grounded) this.moored = this.unmoored = false
+    else if (carried || this.springing) this.moored = this.unmoored = false
+    else if (drop) this.unmoored = true
+    else if (!this.moored && !this.unmoored) {
+      const feet = here[1] - high
+      // Not for a hop off the kerb.
+      this.moored = feet - this.solids.under(here[0], here[2], feet) > 2
+      if (this.moored) this.say(`Hanging here while the tablet is out. ${out === 'left' ? 'A' : 'X'} lets you drop.`, 3)
+    }
+    const { hangs } = this
+    if (hangs !== (this.canvas.dataset.superfamousMoored === 'true')) this.canvas.dataset.superfamousMoored = String(hangs)
+    return hangs ? { rise: 0 } : null
   }
   /** Hands off the jetpack, high up: hanging there, if that is wanted. `drop` lets go of the sky. */
   private hover(jet: boolean, firing: boolean, drop: boolean, rise: number) {
@@ -935,6 +962,7 @@ export class SuperfamousCity {
   }
   /** The power chosen last, whose use the tablet explains. */
   private latest: PowerId | null = null
+  get lastPower(): PowerId { return this.latest ?? this.picked as PowerId }
   /** Every power there is, for the tablet's Powers tab and the page's: the same choice as on the deck. */
   powers(hand = this.immersive): PowersView {
     const { picks } = this.loadout, latest = this.latest ?? this.picked, m = MOVES[latest as Move] ?? ACTS[latest as Act]
@@ -947,6 +975,8 @@ export class SuperfamousCity {
       how: `${m.name}: ${hand ? m.how : m.keys}`, works: this.inside,
     }
   }
+  /** For the page's own buttons: how they move now, and the big power they carry. */
+  get buttons() { return { move: this.move, big: ACTS[this.loadout.picks.big].name, on: this.acts.fame.on } }
   /** From the tablet or the page's panel, wherever the visitor is. */
   choosePower(id: PowerId) {
     if ((ACT_ORDER as readonly string[]).includes(id)) this.setAct(id as Act); else this.setMove(id as Move)
@@ -1207,14 +1237,31 @@ export class SuperfamousCity {
     if (block) this.doing.page = { kind: 'stone', block, from: 0 }
   }
   release() { this.doing.page = null; this.pageDown = false }
-  /** A click on the page. True when it was for the city. */
-  pick(info: PickingInfo | null | undefined, ray?: Ray | null): boolean {
+  /** A click on the page. True when it was for the city; 'gone' when `walk` let it take them to the ground it was at. */
+  pick(info: PickingInfo | null | undefined, ray?: Ray | null, walk = false): boolean | 'gone' {
     if (this.answers(info)) return true
+    if (walk && ray && this.goToGround(ray)) return 'gone'
     if (!ray || this.race || this.acts.on('page') !== 'magic') return false
     const way = ray.direction.normalizeToNew()
     if (this.acts.bout?.game === 'duel') return this.acts.answer(this.chosen as Spell, this.local(ray.origin.add(way)))
     if (this.chosen !== 'fire') return false
     this.throwFire(this.local(ray.origin.add(way.scale(1.4)).add(new Vector3(0, -0.45, 0))), [way.x, way.y, way.z], 1)
+    return true
+  }
+  /** To the street, a roof or a step that this ray meets first, near enough and with room to stand. Not in the middle of a game. */
+  private goToGround(ray: Ray): boolean {
+    if (!this.built || this.race || this.acts.bout || this.size !== 1 || !this.lastEyes) return false
+    const from = this.local(ray.origin), { x, y, z } = ray.direction, far = REACH_ON_PAGE / Math.hypot(x, y, z), hit = this.solids.trace(from, [from[0] + x * far, from[1] + y * far, from[2] + z * far])
+    if (!hit || hit.normal[1] < 0.9) return false
+    const feet: Vec3 = [hit.point[0], hit.point[1], hit.point[2]]
+    // Beside a wall there is a step back to be had; under a ledge there is none.
+    if (!this.solids.free([feet[0], feet[1] + 1, feet[2]], 0.45)) {
+      const flat = Math.hypot(x, z) || 1
+      feet[0] -= x / flat * 0.6; feet[2] -= z / flat * 0.6
+      if (!this.solids.free([feet[0], feet[1] + 1, feet[2]], 0.45)) return false
+    }
+    this.letGo(); this.springing = this.next = null; this.streak.going = false; this.course.stop()
+    this.carried = feet
     return true
   }
   private answers(info: PickingInfo | null | undefined) {

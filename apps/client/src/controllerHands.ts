@@ -13,6 +13,7 @@ import {
 import type { Mesh, WebXRDefaultExperience, WebXRInputSource } from '@babylonjs/core'
 import type { EquipmentPalette } from './equipmentPalette'
 import { handCurl } from './handPose'
+import type { HandCurl } from './handPose'
 import { DEFAULT_FIT, fitLabel, fitQuaternion } from './xrFit'
 import type { FitAngles } from './xrFit'
 
@@ -20,8 +21,9 @@ import type { FitAngles } from './xrFit'
 // and jointed fingers that curl with the trigger (index), squeeze (other
 // fingers) and a thumb that rests on the buttons when you touch them. Bright,
 // lightly self-lit materials so they read in a dim room. No online model
-// repository, skeletal hand-tracking claim, network state, collision or
-// selection targets; Unreal's template hands are Unreal-only content.
+// repository, network state, collision or selection targets; Unreal's template
+// hands are Unreal-only content. playerHands.ts draws its model in the glove's
+// place, on the same root, unless the glove is chosen.
 //
 // A glove is twenty pieces in three colours. Each colour is one mesh drawn with
 // all its pieces at once, and where they are is worked out only when a finger moves: as
@@ -31,9 +33,11 @@ type Finger = { joints: [Joint, Joint]; kind: 'index' | 'grip' | 'thumb' }
 type Joint = { parent: Joint | null; at: Vector3; yaw: number; curl: number; matrix: Matrix }
 type Vec = [number, number, number]
 type Piece = { joint: Joint | null; local: Matrix }
-type Hand = { root: TransformNode; fingers: Finger[]; joints: Joint[]; parts: { mesh: Mesh; pieces: Piece[]; matrices: Float32Array }[]; curled: string }
+type Hand = { root: TransformNode; fingers: Finger[]; joints: Joint[]; parts: { mesh: Mesh; pieces: Piece[]; matrices: Float32Array }[]; curled: string; curl: HandCurl }
 /** The middle of the glove's cuff, in the hand root's own space (fingers along +Z). */
 const WRIST = new Vector3(0, 0, -0.045)
+/** The end of the first finger, from its last joint. */
+const INDEX_TIP = new Vector3(0, 0, 0.033)
 
 export function attachControllerHands(
   scene: Scene,
@@ -121,7 +125,7 @@ export function attachControllerHands(
       mesh.setBoundingInfo(new BoundingInfo(new Vector3(-0.16, -0.16, -0.16), new Vector3(0.16, 0.16, 0.16)))
       return { mesh, pieces: list, matrices }
     })
-    const hand: Hand = { root, fingers, joints, parts, curled: '' }
+    const hand: Hand = { root, fingers, joints, parts, curled: '', curl: handCurl(undefined) }
     hands.set(controller, hand)
     return hand
   }
@@ -134,6 +138,7 @@ export function attachControllerHands(
     const curled = [curl.index, curl.grip, curl.thumb].map(v => v.toFixed(3)).join()
     if (curled === hand.curled) return
     hand.curled = curled
+    hand.curl = curl
     for (const f of hand.fingers) {
       const amount = curl[f.kind]
       if (f.kind === 'thumb') { f.joints[0].curl = amount * 0.6; f.joints[1].curl = amount }
@@ -176,7 +181,7 @@ export function attachControllerHands(
       const source = controller.inputSource
       if (
         source.targetRayMode !== 'tracked-pointer' ||
-        // A tracked hand is drawn as itself (trackedHands.ts).
+        // A tracked hand is drawn as itself (playerHands.ts).
         source.hand || !source.gripSpace || !controller.grip ||
         (source.handedness !== 'left' && source.handedness !== 'right')
       ) {
@@ -246,7 +251,30 @@ export function attachControllerHands(
       }
       return found
     },
-    /** The hand meshes' roots, for the wrist hint. */
-    rootFor(controller: WebXRInputSource) { return hands.get(controller)?.root },
+    /** Every hand that holds a tracked controller: where it is, and how its fingers lie. */
+    grips() {
+      return [...hands].flatMap(([controller, hand]) => {
+        const side = controller.inputSource.handedness
+        if ((side !== 'left' && side !== 'right') || !hand.root.isEnabled()) return []
+        return [{ side, world: hand.root.computeWorldMatrix(true), curl: hand.curl }]
+      })
+    },
+    /** The sides drawn as a glove; the others are drawn by playerHands.ts, where the glove would be. */
+    show(sides: readonly ('left' | 'right')[]) {
+      for (const [controller, hand] of hands) {
+        const on = (sides as readonly string[]).includes(controller.inputSource.handedness)
+        for (const { mesh } of hand.parts) if (mesh.isEnabled(false) !== on) mesh.setEnabled(on)
+      }
+    },
+    /** Where each tracked glove's first fingertip is in the world, for touching the tablet. */
+    fingertips() {
+      const found: { side: 'left' | 'right'; at: Vector3 }[] = []
+      for (const [controller, hand] of hands) {
+        const side = controller.inputSource.handedness, tip = hand.fingers[0]?.joints[1]
+        if ((side !== 'left' && side !== 'right') || !tip || !hand.root.isEnabled()) continue
+        found.push({ side, at: Vector3.TransformCoordinates(Vector3.TransformCoordinates(INDEX_TIP, tip.matrix), hand.root.computeWorldMatrix(true)) })
+      }
+      return found
+    },
   }
 }

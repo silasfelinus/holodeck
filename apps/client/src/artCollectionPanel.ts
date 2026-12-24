@@ -34,7 +34,8 @@ export class ArtCollectionPanel {
     this.revision = revision
     this.clear()
     this.panel.hidden = !revision
-    this.panel.open = false
+    // Three small controls: shown at once, not behind a fold of their own.
+    this.panel.open = !!revision
   }
   private async load() {
     if (!this.revision || !this.panel.open) return

@@ -3,7 +3,10 @@ import { verifyAvatarWardrobe } from './avatar-wardrobe.mjs'
 import { AvatarAccountError } from '../../../packages/kr-adapter/index.ts'
 import { verifySpaceCouch } from './space-couch-preview.mjs'
 import { hangTheArt } from './city-billboards.mjs'
-import { visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { goByTabletInXR, goTo, layoutOfThePage, press, show, tablet, tabletAway } from './page-tools.mjs'
+import { workTheTabletInXR } from './tablet-hands.mjs'
+import { downThePlughole, visitTheHouseInXR, walkTheTown } from './city-town.mjs'
+import { useBareHands } from './bare-hands.mjs'
 import { fightInXR, playWizBattle } from './wizbattle.mjs'
 import { crossTheTearInXR, walkTheWasteland } from './wasteland.mjs'
 import { packTheCouch, rideTheCouchFlat, rideTheCouchInXR } from './space-couch-room.mjs'
@@ -158,6 +161,7 @@ try {
       return null
     },
     async authorize(_bearer, ref) { return ref.kind !== 'asset' },
+    async playerName() { return 'Robin' },
     async showsMature(bearer) { return bearer === 'mock.jwt.owner' },
     async artCollections() { return [{ id: 12, label: 'Public sketches' }] },
     async avatarAccount(bearer) {
@@ -306,7 +310,6 @@ try {
   const savedLayout = buildNexusPortLayouts(ROOM)[0].manifestation
   await post('/rooms/' + ROOM + '/manifestation-publish', { baseRoomRevision: 1, manifestation: savedLayout })
   const joinRoom = async (page, bearer = 'mock.jwt.viewer', revision = 1) => {
-    await page.locator('.connection > summary').click()
     await page.evaluate(() => { document.querySelector('#join-other').open = true })
     await page.locator('#room-endpoint').fill(roomOrigin)
     await page.locator('#room-id').fill(ROOM)
@@ -317,9 +320,9 @@ try {
     assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
     assert.equal(await page.locator('#world').getAttribute('data-room-objects'), '1')
     assert.equal(await page.locator('#world').getAttribute('data-character-previews'), '1')
-    if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter').waitFor({ state: 'visible' })
-    else assert.equal(await page.locator('#art-sorter').isVisible(), false)
-    await page.locator('.connection > summary').click()
+    if (bearer === 'mock.jwt.owner') await page.locator('#art-sorter:not([hidden])').waitFor({ state: 'attached' })
+    else assert.equal(await page.locator('#art-sorter').evaluate(button => button.hidden), true)
+    assert.equal(await page.locator('#connection').isVisible(), false, 'the sign-in line makes way once somebody is in')
   }
 
   browser = await chromium.launch({
@@ -327,7 +330,7 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
-  await context.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
+  await tabletAway(context)
   // Use the same signed-out entry point a phone or desktop viewer sees.
   const guest = await context.newPage()
   await guest.setViewportSize({ width: 390, height: 844 })
@@ -518,12 +521,8 @@ try {
   })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.skyListening === 'none')
   const canvas = page.locator('#world')
-  const toggle = page.locator('#flat-tablet-toggle')
-  await toggle.click()
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
-  assert.equal(await page.locator('#flat-music').isVisible(), false)
-  assert.equal(await page.locator('#flat-settings').isVisible(), false)
-  assert.equal(await page.locator('#world').isVisible(), true)
+  const shots = process.env.HOLODECK_SCREENSHOT_DIR
+  await layoutOfThePage(page, shots)
   // Stowing the tablet changes the CSS viewport without a window resize.
   // Picking must use a render buffer with the same aspect as the canvas.
   await page.waitForFunction(() => {
@@ -539,10 +538,7 @@ try {
   await canvas.click({ position: { x: bounds.width / 2 - 2.4 / 4.2 * focal, y: bounds.height / 2 + .2 / 4.2 * focal } })
   await page.locator('#wardrobe-dialog').waitFor({ state: 'visible' })
   await page.locator('#wardrobe-close').click()
-  await toggle.click()
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
-  assert.equal(await page.locator('#flat-music').isVisible(), true)
-  assert.equal(await page.locator('#flat-settings').isVisible(), true)
+  await show(page, '#flat-settings')
   const initial = await canvas.screenshot()
   assert.ok(initial.length > 1000, 'Rendered canvas must not be empty')
   await page.locator('#tool-look').selectOption('monochrome')
@@ -552,6 +548,7 @@ try {
   assert.notDeepEqual(graded, initial, 'Local visual style should change rendered pixels')
   await page.locator('#tool-look').selectOption('original')
   assert.equal(await canvas.getAttribute('data-visual-look'), 'original')
+  await show(page, '#flat-settings', false)
   await canvas.click()
   await page.keyboard.down('w')
   try {
@@ -576,10 +573,9 @@ try {
   }
   await page.locator('#reset').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub')
-  const shots = process.env.HOLODECK_SCREENSHOT_DIR
   // Superfamous (t-053): from the dock to its middle, one fireball, up on the jetpack, into Rush Hour and out of it, and back.
   assert.equal(await canvas.getAttribute('data-superfamous'), 'ready', 'the city is not built before the first visit')
-  await page.locator('#city-enter').click()
+  await goTo(page, 'city')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.superfamous === 'built', undefined, { timeout: 60000 })
   assert.equal(await canvas.getAttribute('data-zone'), 'superfamous')
   assert.equal(await canvas.getAttribute('data-superfamous-found'), '0')
@@ -603,13 +599,14 @@ try {
   await playWizBattle(page, shots)
   await walkTheWasteland(page, shots)
   // Finders Keepers: a field of its own, a memo up and its first room filled, and back to where one stood.
-  await page.locator('#hunt-enter').click()
+  await goTo(page, 'finders-keepers')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'memo', undefined, { timeout: 30000 })
   assert.equal(await canvas.getAttribute('data-hunt-found'), '0/1')
   if (shots) await page.screenshot({ path: join(shots, 'holodeck-finders-keepers.png') })
-  await page.locator('#hunt-enter').click()
+  await page.locator('#go-back').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'superfamous', undefined, { timeout: 10000 })
-  await page.locator('#city-enter').click()
+  await downThePlughole(page, shots)
+  await goTo(page, 'hall')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await page.locator('#reset').click()
   // The Infinite Gallery (t-032): its own destination, built on the first visit, with the
@@ -651,7 +648,7 @@ try {
   } finally { await page.keyboard.up('w') }
   assert.equal(await canvas.getAttribute('data-hub-destination'), 'infinite-gallery')
   // Leaving steps back out of the gate; the dock's shortcut then arrives at rest, with the lectern board in view.
-  await page.locator('#gallery-enter').click()
+  await page.locator('#go-back').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await frames(3)
   assert.ok(Number(await canvas.getAttribute('data-camera-z')) > HUB.center[2] + 3, 'back in front of the gate, not at the spawn')
@@ -680,31 +677,40 @@ try {
   } finally { await page.keyboard.up('a') }
   await page.waitForFunction(() => { const room = JSON.parse(document.querySelector('#world').dataset.slimeCity); return room.set === 'plain' && room.inside && room.open === 1 }, undefined, { timeout: 15000 })
   console.log('PASS Slime City opens from the hall and stands without its files')
-  await page.locator('#gallery-enter').click()
+  await goTo(page, 'infinite-gallery')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'infinite-gallery', undefined, { timeout: 10000 })
-  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPlaced === '36', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-screens'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-placed'), '36')
   assert.equal(await canvas.getAttribute('data-gallery-unplaced'), '0')
-  assert.equal(await page.locator('#gallery-enter').textContent(), 'Back to the hub')
+  assert.equal(await page.locator('#go-back').textContent(), '← Leave the gallery')
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.notDeepEqual(await canvas.screenshot(), initial, 'the gallery renders its own scene')
-  // The dock's open drawers sit over the lower canvas on the smoke's small viewport: fold them while in the gallery.
-  const drawers = await page.evaluate(() => [...document.querySelectorAll('details[data-drawer]')].map(d => { const was = d.open; d.open = false; return was }))
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  // Hide tablet puts the gallery's board away with the page's panels, and brings it back.
-  await toggle.click()
+  // The gallery's board comes and goes with the tablet, which stands at the gallery's own page here. In a window this
+  // wide and low the picture beside the tablet still has the shape that shows the board.
   assert.equal(await canvas.getAttribute('data-gallery-board-at'), 'away')
-  await toggle.click()
+  await page.setViewportSize({ width: 1900, height: 560 })
+  await tablet(page, true)
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryBoard === 'drawn' && !!document.querySelector('#world')?.dataset.galleryNextPoint, undefined, { timeout: 10000 })
   assert.notEqual(await canvas.getAttribute('data-gallery-board-at'), 'away')
+  assert.equal(await canvas.getAttribute('data-xr-tablet-page'), 'gallery-tablet')
   // The drawing viewport can change when the tablet is restored. Let the
   // renderer publish the board's screen-space target for that new viewport.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const [nextX, nextY] = (await canvas.getAttribute('data-gallery-next-point')).split(',').map(Number)
   await canvas.click({ position: { x: nextX, y: nextY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryLastAction === 'next', undefined, { timeout: 5000 })
+  // Clicking a screen turns the tablet to that screen, with its frame lit, as pointing at it does in a headset.
+  const [firstX, firstY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
+  await canvas.click({ position: { x: firstX, y: firstY } })
+  await page.waitForFunction(() => { const { galleryOutlined, galleryTabletScreen } = document.querySelector('#world').dataset; return galleryOutlined === 'giant-0' && galleryTabletScreen === 'giant-0' }, undefined, { timeout: 10000 })
+  await press(page, { x: 32, y: 18, width: 130, height: 54 })
+  await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryTabletPage === 'home', undefined, { timeout: 10000 })
+  await tablet(page, false)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
   // A hundred screens from the desktop panel, then a few.
-  // Clicking a screen opens the panel on that screen, with its frame lit; it takes a program of its own and gives it back.
+  // With the tablet away, clicking a screen opens the panel on that screen; it takes a program of its own and gives it back.
   const [screenX, screenY] = (await canvas.getAttribute('data-gallery-screen-point')).split(',').map(Number)
   await canvas.click({ position: { x: screenX, y: screenY } })
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryOutlined === 'giant-0', undefined, { timeout: 10000 })
@@ -759,7 +765,9 @@ try {
   await page.waitForFunction(from => { const [x, y, z] = document.querySelector('#world').dataset.galleryFeet.split(',').map(Number), [fx, fy, fz] = from.split(',').map(Number); return Math.hypot(x - fx, z - fz) > 0.3 && Math.abs(y - fy) < 0.01 }, strollFrom, { timeout: 15000 }).finally(() => page.keyboard.up('s'))
   await page.locator('#gallery-layout').selectOption('floating-dreamscape')
   await galleryBecomes('galleryArrangement', 'spiral')
+  // Its own heading closes a panel; the picture grows, and publishes where things are in it anew.
   await page.locator('#gallery-panel > summary').click()
+  await show(page, '#gallery-panel', false)
   const [lightX, lightY] = (await gallery('perch-point')).split(',').map(Number)
   await canvas.click({ position: { x: lightX, y: lightY } })
   await galleryBecomes('galleryPerch', 'right')
@@ -772,10 +780,9 @@ try {
   await page.evaluate(() => new Promise(resolve => { let frames = 8; const tick = () => --frames ? requestAnimationFrame(tick) : resolve(); requestAnimationFrame(tick) }))
   await page.keyboard.up('w')
   assert.ok(Math.abs(Number(await canvas.getAttribute('data-camera-z')) - leanFrom) < 1.8, 'standing still stays in the ring of light')
-  await page.locator('#gallery-enter').click()
+  await page.locator('#go-back').click()
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   assert.equal(await canvas.getAttribute('data-gallery-inside'), 'false')
-  await page.evaluate(open => document.querySelectorAll('details[data-drawer]').forEach((d, i) => { d.open = open[i] }), drawers)
   console.log('PASS desktop WebGL scene, camera motion/reset and unavailable-XR fallback')
 
   // Both first connection and reconnect exercise real browser TLS/WebSocket.
@@ -804,7 +811,7 @@ try {
   assert.equal(rejected, 403)
   assert.deepEqual(errors, [])
   console.log('PASS trusted HTTPS/WSS round trip, reconnect and foreign-origin rejection')
-  await page.locator('#cube-enter').click()
+  await page.locator('#cube-enter').evaluate(button => button.click())
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.destination === 'cube-world')
   assert.equal(await page.locator('#cube-panel').isVisible(), true)
   await page.locator('#cube-stance').selectOption('seated')
@@ -855,11 +862,11 @@ try {
   await page.locator('#cube-restart').click()
   assert.equal(await page.locator('#cube-panel').getAttribute('data-sprint-score'), '0')
   await page.locator('#cube-mode').selectOption('practice')
-  await page.locator('#cube-enter').click()
+  await page.locator('#cube-enter').evaluate(button => button.click())
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'launch-hub')
   await joinRoom(page, 'mock.jwt.owner')
-  await page.locator('#tool-art-collections summary').click()
+  await show(page, '#flat-settings')
   await page.locator('#tool-art-refresh').click()
   await page.locator('#tool-art-choice option[value="12"]').waitFor({ state: 'attached' })
   await page.locator('#tool-art-choice').selectOption('12')
@@ -867,7 +874,8 @@ try {
   await page.locator('#tool-art-collections summary').click()
   await page.waitForFunction(() => document.querySelector('#tool-art-choice')?.options.length === 1)
   assert.equal(await page.locator('#tool-art-choice').inputValue(), '')
-  await page.locator('#manifestation-panel summary').click()
+  await show(page, '#flat-settings', false)
+  await show(page, '#manifestation-panel')
   await page.locator('#manifestation-refresh').click()
   await page.locator('#manifestation-choice option[value="storybook-cottage"]').waitFor({ state: 'attached' })
   await page.locator('#manifestation-choice').selectOption('storybook-cottage')
@@ -894,21 +902,21 @@ try {
   assert.equal(await page.locator('#manifestation-world').getAttribute('data-preview-mode'),'orbit')
   assert.equal(await page.locator('#manifestation-map').getAttribute('data-arrival'), 'workstation')
   assert.equal(await page.locator('#world').getAttribute('data-room-revision'), '1')
-  await page.locator('#manifestation-panel summary').click()
+  await show(page, '#manifestation-panel', false)
   await page.waitForFunction(() => !document.querySelector('#manifestation-map')?.dataset.manifestation)
   assert.equal(await page.locator('#manifestation-map').isHidden(), true)
   assert.equal(await page.locator('#manifestation-map').getAttribute('data-instance'), null)
   assert.equal(await page.locator('#manifestation-world').isHidden(), true)
   assert.equal(await page.locator('#manifestation-world').getAttribute('data-preview-layout'), null)
-  await page.locator('#manifestation-panel summary').click()
+  await show(page, '#manifestation-panel')
   await page.locator('#manifestation-inspect').click()
   await page.waitForFunction(() => !!document.querySelector('#manifestation-map')?.dataset.instance)
   assert.notEqual(await page.locator('#manifestation-map').getAttribute('data-instance'), previewInstance)
-  await page.locator('#manifestation-panel summary').click()
+  await show(page, '#manifestation-panel', false)
   await page.waitForFunction(() => !document.querySelector('#manifestation-map')?.dataset.instance)
   console.log('PASS authenticated saved manifestation discovery, isolated preview socket and fresh instance on reopen')
   await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
-  await page.locator('#cube-enter').click()
+  await page.locator('#cube-enter').evaluate(button => button.click())
   assert.equal(await page.locator('#cube-panel').isVisible(), true)
   assert.equal(await page.locator('#world').getAttribute('data-room-revision'), '1')
   await page.locator('#cube-mode').selectOption('sprint')
@@ -937,11 +945,11 @@ try {
   await page.waitForFunction(() => document.querySelector('#cube-rank-status')?.textContent?.includes('Entry withdrawn.'))
   assert.match(await page.locator('#cube-rank-status').textContent(), /No opted-in runs/)
   await page.locator('#cube-mode').selectOption('practice')
-  await page.locator('#cube-enter').click()
+  await page.locator('#cube-enter').evaluate(button => button.click())
   assert.equal(await page.locator('#cube-panel').isVisible(), false)
   assert.equal(await page.locator('#room-title').textContent(), 'Shared threshold')
   assert.equal(await page.locator('#world').getAttribute('data-destination'), 'shared-room')
-  await page.locator('.music-panel summary').click()
+  await show(page, '#flat-music')
   await page.locator('#music-grouping').selectOption('artist')
   await page.waitForFunction(() => document.querySelector('#music-folder option')?.textContent === 'All artists' && !document.querySelector('#music-grouping').disabled)
   assert.equal(await page.locator('#music-folder-open').isDisabled(), true)
@@ -980,7 +988,7 @@ try {
   assert.equal(await page.locator('#music-title').textContent(), 'silence.wav')
   await page.locator('#music-clear').click()
   assert.equal(await page.locator('#music-audio').getAttribute('src'), null)
-  await page.locator('.music-panel summary').click()
+  await show(page, '#flat-music', false)
   await page.locator('[data-move="forward"]').hover()
   await page.mouse.down()
   try {
@@ -1006,7 +1014,7 @@ try {
   assert.ok(process.env.HOLODECK_IWER_BUNDLE, 'Missing test-only IWER bundle')
   const bundle = await readFile(process.env.HOLODECK_IWER_BUNDLE, 'utf8')
   const xrContext = await browser.newContext({ viewport: { width: 1280, height: 720 } })
-  await xrContext.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
+  await tabletAway(xrContext)
   await xrContext.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
@@ -1054,7 +1062,7 @@ try {
     installed: navigator.xr instanceof IWER.XRSystem,
     supported: await navigator.xr.isSessionSupported('immersive-vr'),
   })), { installed: true, supported: true }, 'Test page must use the Quest emulator')
-  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-enter').evaluate(button => button.click())
   await xrPage.locator('#cube-reach').selectOption('compact')
   await xrPage.waitForFunction(() => !document.querySelector('#cube-vr')?.disabled)
   await xrPage.locator('#cube-vr').click()
@@ -1087,10 +1095,10 @@ try {
   await xrPage.evaluate(() => window.__holodeckTestSession.end())
   await xrPage.waitForFunction(() => !document.querySelector('#cube-panel')?.dataset.xr &&
     document.querySelector('#cube-panel')?.dataset.phase === 'paused')
-  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-enter').evaluate(button => button.click())
   assert.equal(await xrPage.locator('#cube-panel').isVisible(), false)
   console.log('PASS Quest emulator stationary Cube World A button start, native trigger hit and system exit')
-  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-enter').evaluate(button => button.click())
   await xrPage.locator('#cube-mode').selectOption('carnage')
   await xrPage.locator('#cube-hand').selectOption('right')
   await xrPage.waitForFunction(() => !document.querySelector('#cube-vr')?.disabled)
@@ -1102,7 +1110,7 @@ try {
     document.querySelector('#cube-panel')?.dataset.blasters === '0')
   await xrPage.locator('#cube-mode').selectOption('practice')
   await xrPage.locator('#cube-hand').selectOption('both')
-  await xrPage.locator('#cube-enter').click()
+  await xrPage.locator('#cube-enter').evaluate(button => button.click())
   console.log('PASS Quest emulator selected-hand energy emitter and system exit cleanup')
   await joinRoom(xrPage)
   for (const client of [page, xrPage]) {
@@ -1124,8 +1132,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.styledPlayers === '1')
   console.log('PASS live account avatar refresh, generic fallback and recovery without reconnect')
   console.log('PASS desktop and Quest clients see each other and shared costume rigs in the same room')
-  await page.locator('.shared-media-panel summary').click()
-  await xrPage.locator('.shared-media-panel summary').click()
+  await show(page, '#flat-shared-media')
+  await show(xrPage, '#flat-shared-media')
   await page.locator('#shared-media-item').selectOption(track)
   await page.locator('#shared-media-create').click()
   await xrPage.waitForFunction(() => !document.querySelector('#shared-media-join')?.disabled)
@@ -1186,6 +1194,7 @@ try {
   // The styled media station stands around the screen; switching it is local.
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.mediaStation === 'kind-robots-nexus' &&
     Number(document.querySelector('#world')?.dataset.mediaStationParts) >= 3)
+  await show(page, '#flat-settings')
   await page.locator('#tool-station').selectOption('cyberpunk-operations')
   await page.waitForFunction(() => document.querySelector('#world')?.dataset.mediaStation === 'cyberpunk-operations' &&
     Number(document.querySelector('#world')?.dataset.mediaStationParts) >= 3)
@@ -1283,7 +1292,7 @@ try {
   await page.locator('#shared-media-leave').click()
   await xrPage.waitForFunction(() => !document.querySelector('#shared-media-image')?.hasAttribute('src'))
   console.log('PASS shared photo slideshow follows the host and ends the previous grant')
-  for (const client of [page, xrPage]) await client.locator('.shared-media-panel summary').click()
+  for (const client of [page, xrPage]) await show(client, '#flat-shared-media', false)
   console.log('PASS two-client decoded video, private photo slideshow and grant isolation')
 
   // Holodeck Media browser: visual library, poster tiles, photo thumbnails,
@@ -1368,9 +1377,9 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#shared-media-video')?.currentTime > 0.3)
   // An immersive film can return this viewer to the room without leaving
   // their room session, stopping playback, or overwriting its 3D preference.
-  await xrPage.locator('.shared-media-panel summary').click()
+  await show(xrPage, '#flat-shared-media')
   await xrPage.locator('#shared-media-stereo').selectOption('360')
-  await xrPage.locator('.shared-media-panel summary').click()
+  await show(xrPage, '#flat-shared-media', false)
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaImmersive === 'true')
   const beforeReturn = await xrPage.locator('#world').getAttribute('data-room-revision')
   await xrPage.locator('#holodeck-return').click()
@@ -1391,10 +1400,10 @@ try {
   })
   assert.deepEqual(resizeErrors, [], 'a released 3D view must not listen for video resize')
 
-  await xrPage.locator('.shared-media-panel summary').click()
+  await show(xrPage, '#flat-shared-media')
   await xrPage.locator('#shared-media-stereo').selectOption('auto')
   await xrPage.locator('#shared-media-cinema').setChecked(true)
-  await xrPage.locator('.shared-media-panel summary').click()
+  await show(xrPage, '#flat-shared-media', false)
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'true')
   // Subtitles: off by default, one press shows the sidecar track on the
   // in-room screen and as an escaped native track, a second press turns it off.
@@ -1518,7 +1527,6 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.cinemaVisible === 'false' &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   console.log('PASS poster wall in the room browses libraries with posters, plays a photo, docks beside the screen and returns')
-  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   await xrPage.locator('#media-browser-open').click()
   await xrPage.locator('.media-browser__tab', { hasText: 'Recent' }).click()
   const recentTiles = xrPage.locator('#media-browser-grid .media-recent')
@@ -1542,6 +1550,22 @@ try {
   assert.equal(await xrPage.locator('#media-browser-prev').isDisabled(), true)
   if (shots) { await xrPage.waitForTimeout(400); await xrPage.screenshot({ path: join(shots, 'comic-page.png') }) }
   await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
+  // Reading now: the series is on it, comes off it, and goes back.
+  await xrPage.locator('#media-browser-open').click()
+  await xrPage.locator('.media-browser__tab', { hasText: 'Reading' }).click()
+  const readingTile = xrPage.locator('.media-recent', { hasText: 'Kind Tales #1' })
+  await readingTile.waitFor()
+  assert.match(await readingTile.textContent(), /Page 1 of 2/)
+  await readingTile.hover()
+  await xrPage.getByRole('button', { name: 'Take Kind Tales off Reading now' }).click()
+  await readingTile.waitFor({ state: 'detached' })
+  await xrPage.locator('.media-tile', { hasText: 'Taken off' }).click()
+  await xrPage.locator('.media-tile', { hasText: 'Put back' }).click()
+  await readingTile.waitFor()
+  await readingTile.locator('.media-tile').click()
+  await comicPage('1/2')
+  console.log('PASS a series comes off Reading now, goes back, and opens where it was left')
+  await xrPage.waitForFunction(() => document.querySelector('#world')?.dataset.comicReady === 'after')
   const stage = await xrPage.locator('#world').boundingBox()
   await xrPage.locator('#world').click({ position: { x: stage.width / 2 + 40, y: stage.height / 2 } })
   await comicPage('2/2')
@@ -1556,6 +1580,8 @@ try {
   console.log('PASS a comic opens from its cover, stands in front of the reader and turns page by page')
   // Its last page was reached, so it is marked as read, by the room service and not this browser alone.
   await xrPage.locator('#media-browser-open').click()
+  // Its series has no other issue, so it is off Reading now; the shelf shows the mark.
+  await xrPage.locator('.media-browser__tab', { hasText: 'Comics' }).click()
   await xrPage.locator('.media-tile--comic .media-tile__read').waitFor()
   // The mark shows as soon as the page is turned; the room service writes it down a moment later.
   let comicPlaces, keepsRead = false
@@ -1620,7 +1646,7 @@ try {
   await xrPage.waitForFunction(() => { const s = JSON.parse(document.querySelector('#world')?.dataset.desktopState ?? 'null'); return s?.available && !s.canHost })
   assert.equal(await xrPage.locator('#desktop-panel').evaluate(panel => panel.hidden), true, 'a viewer sees no desktop controls while nothing is shared')
   assert.equal((await desk(page)).picture, null, 'nothing is shown before the admin starts it')
-  const openPanels = await page.evaluate(() => [...document.querySelectorAll('.stage > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.className }))
+  const openPanels = await page.evaluate(() => [...document.querySelectorAll('#side > details')].filter(panel => panel.open).map(panel => { panel.open = false; return panel.className }))
   await page.locator('#reset').click()
   await page.locator('#desktop-toggle').evaluate(button => button.click())
   await page.waitForFunction(() => { const d = JSON.parse(document.querySelector('#world')?.dataset.desktop ?? 'null'); return d?.pictures >= 3 && d.width === 640 && d.height === 360 && d.control && d.centre })
@@ -1645,36 +1671,46 @@ try {
   for (const client of [page, xrPage]) await client.waitForFunction(() => !document.querySelector('#world')?.dataset.desktop &&
     JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.docked === false)
   assert.deepEqual((await desk(page)).state, { available: true, canHost: true, running: false, sharing: false, control: false })
-  await page.evaluate(names => { for (const panel of document.querySelectorAll('.stage > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
+  await page.evaluate(names => { for (const panel of document.querySelectorAll('#side > details')) if (names.includes(panel.className)) panel.open = true }, openPanels)
   console.log('PASS virtual PC desktop: admin starts it, pictures decode onto the screen, click and keys reach the PC, viewer sees it only while shared')
   // The jukebox stands to the left of the entrance: turn to it, open music on
   // the wall from its display, play a track from the wall, stop it at the jukebox.
-  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = false })
-  await xrPage.locator('#reset').click()
-  const jukePoint = async (spot, turn) => {
-    // Cabinet hit coordinates are sampled on the render loop, at most every
-    // 200ms. Wait for new, stable projections after yaw, not an arbitrary delay.
+  const resetJukeView = async () => {
+    const before = Number(await xrPage.locator('#world').getAttribute('data-reset-count') ?? 0)
+    await xrPage.locator('#reset').click()
+    await xrPage.waitForFunction(before => Number(document.querySelector('#world').dataset.resetCount) > before, before)
+  }
+  const jukePoint = async spot => {
+    // Start from the authored pose each time. The reset is queued on the render
+    // loop; do not turn before the frame that consumes it.
+    await resetJukeView()
+    const control = xrPage.locator('[data-turn="-1"]')
+    await control.scrollIntoViewIfNeeded()
+    // Sample projections after the button's actual click. A changed pixel
+    // is not proof of yaw when a resize also shifts the old projection.
     await xrPage.evaluate(spot => {
       const canvas = document.querySelector('#world')
       const probe = window.__jukeProbe
       const projection = () => JSON.parse(canvas.dataset.jukebox ?? 'null')?.[spot] || ''
-      probe.observer?.disconnect()
       probe.before = projection()
       probe.recent = []
-      probe.observer = new MutationObserver(() => {
-        probe.recent.push(projection())
-        if (probe.recent.length > 8) probe.recent.shift()
-      })
-      probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      const begin = () => {
+        probe.observer = new MutationObserver(() => {
+          probe.recent.push(projection())
+          if (probe.recent.length > 8) probe.recent.shift()
+        })
+        probe.observer.observe(canvas, { attributes: true, attributeFilter: ['data-jukebox'] })
+      }
+      const turn = document.querySelector('[data-turn="-1"]')
+      turn.addEventListener('click', begin, { capture: true, once: true })
+      probe.listeners.push([turn, 'click', begin])
     }, spot)
-    await xrPage.locator(`[data-turn="${turn}"]`).click()
-    // An offscreen target is allowed on the return-to-hall turn.
-    await xrPage.waitForFunction(turn => {
-      const { before, recent } = window.__jukeProbe
+    await control.click()
+    await xrPage.waitForFunction(() => {
+      const { recent } = window.__jukeProbe
       const current = recent.at(-1)
-      return recent.length >= 2 && current !== before &&
-        current === recent.at(-2) && (turn === 1 || !!current)
-    }, turn)
+      return recent.length >= 2 && !!current && current === recent.at(-2)
+    })
   }
   const jukeClick = async (spot, action, verify) => {
     const responses = []
@@ -1698,7 +1734,7 @@ try {
         on(document, type, e => note([type, e.clientX, e.clientY, e.target?.tagName, e.target?.id]))
     })
     try {
-      await jukePoint(spot, -1)
+      await jukePoint(spot)
       await xrPage.locator('#world').scrollIntoViewIfNeeded()
       const target = await xrPage.evaluate(spot => {
         const canvas = document.querySelector('#world')
@@ -1714,7 +1750,7 @@ try {
       if (shots && spot === 'browse') await xrPage.screenshot({ path: join(shots, 'jukebox.png') })
       await xrPage.mouse.click(target.clientX, target.clientY)
       await verify()
-      await jukePoint(spot, 1)
+      await resetJukeView()
     } catch (cause) {
       const state = await xrPage.evaluate(() => {
         const canvas = document.querySelector('#world')
@@ -1750,8 +1786,29 @@ try {
     const wall = JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')
     return wall?.library === 'Music' && wall.tiles[0] === 'silence'
   }))
-  await xrPage.waitForFunction(() => JSON.parse(document.querySelector('#world')?.dataset.posterWall ?? 'null')?.tile0)
-  await wallClick('tile0')
+  // Browse can move the poster wall, and the reset has just turned the camera.
+  // A stale projected tile can hit the floor (Tap to go) instead of the wall.
+  const musicTile = await xrPage.evaluate(() => new Promise((resolve, reject) => {
+    const canvas = document.querySelector('#world')
+    let last, stable = 0
+    const observer = new MutationObserver(() => {
+      const wall = JSON.parse(canvas.dataset.posterWall ?? 'null')
+      const point = wall?.library === 'Music' && wall.tiles[0] === 'silence' ? wall.tile0 : ''
+      stable = point && point === last ? stable + 1 : 0
+      last = point
+      if (stable < 2) return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve(point)
+    })
+    const timeout = setTimeout(() => {
+      observer.disconnect()
+      reject(new Error('The first Music tile never settled in the room view'))
+    }, 10000)
+    observer.observe(canvas, { attributes: true, attributeFilter: ['data-poster-wall'] })
+  }))
+  const [musicX, musicY] = musicTile.split(',').map(Number)
+  await xrPage.locator('#world').click({ position: { x: musicX, y: musicY } })
   try {
     // Polled on a timer, not on animation frames: the fixture track is two seconds long.
     await xrPage.waitForFunction(() => { const j = JSON.parse(document.querySelector('#world')?.dataset.jukebox ?? 'null')
@@ -1772,12 +1829,10 @@ try {
       document.querySelector('#shared-media-video')?.currentTime > 0.1
   }))
   await jukeClick('stop', 'Stop shuffled songs', jukeboxStopped)
-  await xrPage.locator('.arrange').evaluate(drawer => { drawer.open = true })
   await xrPage.locator('#media-browser-open').click()
   assert.equal(await xrPage.locator('.media-browser__tab', { hasText: 'Mature audio' }).count(), 0)
   assert.equal(await xrPage.locator('#media-browser-shuffle-source').isVisible(), false)
   await xrPage.locator('#media-browser-close').click()
-  await page.locator('.arrange').evaluate(drawer => { drawer.open = true })
   await page.locator('#media-browser-open').click()
   const mature = page.locator('#media-mature-toggle')
   const pinDialog = page.locator('#media-pin-dialog')
@@ -1887,7 +1942,7 @@ try {
   await xrPage.waitForFunction(() => document.querySelector('#media-browser-now')?.hidden === true)
   await xrPage.waitForFunction(async url => (await fetch(url, { credentials: 'include', cache: 'no-store' })).status === 403, convertedUrl)
   console.log('PASS unplayable MKV converted on the room service, with seeking and revocation')
-  for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  for (const client of [page, xrPage]) await show(client, '#flat-chat')
   // Synthetic device ID; use the existing fake microphone for actual media.
   await page.evaluate(() => {
     const devices = navigator.mediaDevices
@@ -2053,9 +2108,10 @@ try {
   await page.locator('#chat-text').fill('Welcome to the threshold')
   await page.locator('#chat-send').click()
   await xrPage.waitForFunction(() => document.querySelector('#chat-log')?.textContent?.includes('Welcome to the threshold'))
-  for (const client of [page, xrPage]) await client.locator('.chat-panel summary').click()
+  for (const client of [page, xrPage]) await show(client, '#flat-chat', false)
   console.log('PASS private human chat, authenticated sender, literal text, local mute and receipt')
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-object-count'), '1')
+  for (const client of [page, xrPage]) await show(client, '#flat-arrange')
   await xrPage.locator('#move-object').selectOption('npc')
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-selected-object'), 'npc')
   await xrPage.locator('#follow-character').click()
@@ -2078,9 +2134,8 @@ try {
   console.log('PASS viewer cannot follow or walk characters; authorized owner step updates both clients and clears walk mode')
   // Keep the desktop owner connected; reconnect the emulated headset as an
   // authorized owner before exercising real WebXR input.
-  await xrPage.locator('.connection > summary').click()
+  await xrPage.locator('#more-menu > summary').click()
   await xrPage.locator('#leave-room').click()
-  await xrPage.locator('.connection > summary').click()
   await joinRoom(xrPage, 'mock.jwt.owner', 2)
   assert.equal(await xrPage.locator('#chat-log li').count(), 0)
   const triggerAt = async (x, z) => {
@@ -2119,6 +2174,7 @@ try {
     }, { x, z })
   }
   assert.equal(await xrPage.locator('#world').getAttribute('data-tool-haptics'), 'false')
+  await show(xrPage, '#flat-settings')
   await xrPage.locator('#tool-haptics').click()
   assert.equal(await xrPage.locator('#tool-haptics').getAttribute('aria-pressed'), 'true')
   await xrPage.locator('#tool-haptics').click()
@@ -2374,7 +2430,7 @@ try {
       console.log('PASS emulated Quest starts Cube World practice in its room, and walking out pauses it')
     }
     // Last, because sitting down turns the emulator's tracking space to face the TV.
-    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage) }
+    if (cycle === 1) { await visitTheHouseInXR(xrPage); await crossTheTearInXR(xrPage); await rideTheCouchInXR(xrPage); await fightInXR(xrPage, page); await goByTabletInXR(xrPage); await workTheTabletInXR(xrPage) }
     // Exercise both app-driven exit and system-driven session termination.
     if (cycle === 0) await xrEnter.evaluate(button => button.click())
     else await xrPage.evaluate(() => window.__holodeckTestSession.end())
@@ -2391,7 +2447,7 @@ try {
   assert.deepEqual(xrErrors, [])
   console.log('PASS emulated Quest 2 immersive render, tracked pose, exit/re-entry and desktop recovery')
   await page.waitForFunction(() => !document.querySelector('#cube-enter')?.disabled)
-  await page.locator('#cube-enter').click()
+  await page.locator('#cube-enter').evaluate(button => button.click())
   await page.locator('#cube-toggle').click()
   assert.equal(await page.locator('#cube-panel').getAttribute('data-phase'), 'running')
   await roomService.close()
@@ -2409,7 +2465,7 @@ try {
   // Quest 3 (owner note 2026-12-18): a second emulated headset with Touch Plus
   // controllers joins the same room alongside the Quest 2 client.
   const quest3Context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
-  await quest3Context.addInitScript({ content: "addEventListener('DOMContentLoaded', () => { for (const drawer of document.querySelectorAll('details[data-drawer]')) drawer.open = true })" })
+  await tabletAway(quest3Context)
   await quest3Context.route('**/*', route => {
     if ([origin, roomOrigin].includes(new URL(route.request().url()).origin)) return route.continue()
     return route.abort()
@@ -2434,7 +2490,6 @@ try {
   await quest3Page.goto(origin + '/?start=hall', { waitUntil: 'load' })
   // The third page of the run: on a slow runner its scene is still being built long after 'load', and a click cannot land until it is.
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.infiniteGallery === 'ready', undefined, { timeout: 90000 })
-  await quest3Page.locator('.connection > summary').click()
   await quest3Page.locator('#join-other > summary').click()
   await quest3Page.locator('#room-endpoint').fill(roomOrigin)
   await quest3Page.locator('#room-id').fill(ROOM)
@@ -2442,7 +2497,6 @@ try {
   await quest3Page.getByRole('button', { name: 'Join room', exact: true }).click()
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.roomRevision === '6')
   assert.equal(await quest3Page.locator('#session-token').inputValue(), '')
-  await quest3Page.locator('.connection > summary').click()
   await quest3Page.waitForFunction(() => !document.querySelector('#enter')?.disabled)
   await quest3Page.locator('#enter').click()
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Exit VR')
@@ -2619,6 +2673,14 @@ try {
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.galleryPerch === 'high', undefined, { timeout: 10000 })
   await quest3Height(eyes + 1.4)
   await quest3Click('#gallery-flight')
+  // The controls came up in the left hand: its stick works them, and the free hand's flies until they are put away.
+  assert.equal(await quest3World.getAttribute('data-xr-tablet-holder'), 'left')
+  assert.equal(await walked('right'), true, 'with flight on and the tablet out the free hand flies')
+  await quest3Page.evaluate(async () => {
+    const { left } = window.__holodeckTestDevice.controllers, session = window.__holodeckTestSession
+    for (const value of [0, 1, 0]) { left.updateButtonValue('y-button', value); for (let i = 0; i < 2; i++) await new Promise(resolve => session.requestAnimationFrame(resolve)) }
+  })
+  await quest3Becomes('xrTool', 'none')
   assert.equal(await walked('left'), true, 'with flight on the stick flies')
   // The Wall of Wonders in space has no floor to see, and is still walked on.
   await quest3Page.locator('#gallery-layout').evaluate(select => { select.value = 'wall-of-wonders'; select.dispatchEvent(new Event('change')) })
@@ -2656,13 +2718,13 @@ try {
   assert.equal(kept.results[0].immersive, true)
   await quest3Page.evaluate(() => { document.querySelector('#gallery-panel').open = false })
   console.log('PASS the gallery speed test runs in the headset from one press, stops with one, restores the visitor\'s wall and keeps its result')
-  await quest3Click('#gallery-enter')
+  await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
   // A headset that tells no boundary is asked for its floor before the first hunt, and set down in the middle of it.
-  await quest3Click('#hunt-enter')
+  await goTo(quest3Page, 'finders-keepers')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.huntPage === 'floor', undefined, { timeout: 30000 })
-  await quest3Click('#hunt-enter')
+  await quest3Click('#go-back')
   await quest3Page.waitForFunction(() => document.querySelector('#world')?.dataset.zone === 'hub', undefined, { timeout: 10000 })
   await quest3Height(eyes)
   console.log('PASS emulated Quest 3 enters by the hub gate, opens the controls of a screen by pointing at it, stands, moves between heights and flies in the Floating Dreamscape, walks a hidden floor and the upper floor of the Infinite Museum, and lands back on the hub floor')
@@ -2675,9 +2737,17 @@ try {
   assert.equal(await quest3World.getAttribute('data-xr-teleport-hand'), 'both')
   assert.equal(await quest3Page.locator('#tool-walk-speed').isDisabled(), true)
   console.log('PASS emulated Quest 3 walks with the chosen thumbstick and hands teleport to the other controller')
+  // The controllers put down: bare hands walk, close, and open and put away the tablet with nothing in them.
+  await quest3Page.locator('#tool-walk').evaluate(button => button.click())
+  assert.equal(await quest3World.getAttribute('data-xr-walk'), 'left/normal')
+  await useBareHands(quest3Page)
   await quest3Page.evaluate(() => window.__holodeckTestSession.end())
   await quest3Page.waitForFunction(() => document.querySelector('#enter')?.textContent === 'Enter VR')
   assert.equal(await quest3Page.locator('#world').getAttribute('data-xr-hands'), '0')
+  // The carry fixture intentionally leaves the comic open; the art fixture
+  // needs an idle media renderer because reading pauses nearby billboards.
+  await quest3Page.locator('#media-browser-stop').evaluate(button => button.click())
+  await quest3Page.waitForFunction(() => !document.querySelector('#world')?.dataset.comicPage)
   await hangTheArt(quest3Page, shots)
   assert.deepEqual(quest3Errors, [])
   await quest3Context.close()

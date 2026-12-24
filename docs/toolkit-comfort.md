@@ -51,6 +51,60 @@ procedural geometry with the same grip/trigger finger motion and equipment color
 The private tablet header shows the mic state and push-to-talk hint; there is no
 separate head-locked mute banner. Voice permissions and flat controls are unchanged.
 
+## Worked by hand while it is open
+
+Owner direction 2026-12-24: "Let's change movement options if we have a tablet open.
+Then we should be able to navigate the tablet with the hand by using motion controls
+and buttons." The rules are pure, in `tabletInput.ts`; `creatorTablet.ts` works the
+tablet with them and `main.ts` asks it whose each stick and button is.
+
+| While the tablet is out | Does |
+| --- | --- |
+| Its own hand: stick | moves a highlight from button to button, tabs included; kept there, it goes on. In the Library it scrolls along |
+| Its own hand: trigger, or A or X | presses what is highlighted |
+| Its own hand: B or Y | puts it away, as ever; held, it is the room's voice. In a game both sticks clicked together do too |
+| Free hand, pointing at it: trigger, or A or X | presses there |
+| Free hand, at it: stick | up and down scrolls the Library or turns a long list; left and right is the next tab |
+| Free hand: first finger on the screen | a press as it lifts, a pull in the Library |
+| Free hand, anywhere else: stick | with a walking stick chosen: forward and back walks, left and right turns. With walking off: teleports and turns |
+| Free hand: grip | takes the tablet across when it is at it, and otherwise what a grip does there |
+
+A push or press belongs to whatever it began on until it is let go, so a stick held
+over while the tablet closes moves nobody, and a walk is not cut short when the
+tablet crosses the ray. Everything is worked out anew each frame from whether the
+tablet is in a hand, so the usual controls are back however it went away.
+
+In the city a grip that was flying when the tablet opened goes on flying. Hands off,
+more than two metres up, whoever has the tablet out hangs where they are; the free
+hand's A or X lets go of the sky, and so does putting the tablet away.
+
+Fingertips come from `attachControllerHands(...).fingertips()` for a glove and from
+`TrackedHands.fingers` for a bare hand. The emulator covers the stick, trigger, X,
+a finger, the free hand's walking and turning, and hanging over the city. A physical
+headset, and the feel of touching the screen with a glove, are not tested.
+
+## In a game
+
+Owner direction 2026-12-24, after a menu came up as he went to plant a mine: "Maybe we change
+tablet inside games to toggle to l and r 3 at same time?" While a game is on, clicking **both
+thumbsticks together** opens the tablet, in the hand chosen under Comfort, and puts it away. B and
+Y, right above A and X, open nothing then: a tap puts away a tablet that is out, or else a line low in
+view says what opens it. Held, they are still the microphone.
+
+- **What counts as a game** is each game's own `inPlay`, listed once in `gamesHere` (`main.ts`): a
+  WizBattle match with the choosing between its rounds, the city's games and fights and Rush Hour, a
+  Finders Keepers hunt, the Space Couch off the ground, a song on the hero stage, the wasteland
+  wherever there are guns in your hands, and a Kind Robots game on a screen you stand at. Before and
+  after, B and Y are the tablet as everywhere. Beat Breaker and Cube Sprint have no tablet at all.
+- **Together** is within 0.3 seconds of each other (`StickPair` in `buttonPresses.ts`). One stick by itself
+  keeps its own job, done as it comes up or after those 0.3 seconds, so a stick leaned on while
+  running and a click of the other never make a pair.
+- **One controller, bare hands or sticks that do not click** leave B and Y as they are, so there is
+  always a way to the tablet. So do Steam's game keys, where the clicks are Shift and Enter on the PC.
+- **X** opens nothing in a game but the city's own deck of powers ([buttons](superfamous-city.md)).
+
+`data-xr-tablet-by` on the canvas says which it is now, `sticks` or `buttons`.
+
 ## Artwork collection discovery boundary
 
 The room service exposes authenticated POST /rooms/:roomId/art-collections

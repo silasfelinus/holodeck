@@ -99,7 +99,7 @@ export default defineConfig({
     ...(allowedHosts.length ? { allowedHosts } : {}),
     proxy: {
       ...(HOLODECK_ROOM_PROXY && publicHosts.length ? {
-        '^/(rooms|media|socket|desktop|health|band|games)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
+        '^/(rooms|media|socket|desktop|health|band|games|wizbattle)([/?].*)?$': roomProxy(HOLODECK_ROOM_PROXY),
         // Every /account route the page calls belongs here (test/room-proxy-paths.test.mjs checks):
         // one left out works on the tailnet name and silently fails under the public one.
         '^/account/(avatar|companions|companion-chat|walkthrough)$': roomProxy(HOLODECK_ROOM_PROXY),
@@ -193,6 +193,22 @@ export default defineConfig({
         changeOrigin: true,
         secure: true,
         rewrite: (path) => path.replace('/kr-power/', '/images/holodeck/powers/'),
+        configure: (proxy) => {
+          proxy.on('proxyReq', (request) => {
+            request.removeHeader('cookie')
+            request.removeHeader('authorization')
+          })
+          proxy.on('proxyRes', (response) => {
+            delete response.headers['set-cookie']
+          })
+        },
+      },
+      // And of the places that have none on the site (placesList.ts), beside them.
+      '^/kr-place/[a-z-]+\\.webp$': {
+        target: 'https://media.acrocatranch.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (path) => path.replace('/kr-place/', '/images/holodeck/places/'),
         configure: (proxy) => {
           proxy.on('proxyReq', (request) => {
             request.removeHeader('cookie')

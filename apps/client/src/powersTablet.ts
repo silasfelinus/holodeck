@@ -53,6 +53,8 @@ export function powerAt(view: PowersView, x: number, y: number): PowerId | 'go' 
   const on = powerLayout(view.cards).cards.find(({ rect }) => within(rect, x, y))?.card
   return on && !on.hidden ? on.id : null
 }
+/** Everything there is to press, for a highlight a thumbstick moves. */
+export const powersSpots = (view: PowersView) => [...powerLayout(view.cards).cards.filter(({ card }) => !card.hidden).map(({ card, rect }) => ({ ...rect, key: card.id as string })), ...(view.works ? [] : [{ ...POWERS_GO, key: 'go' }])]
 /** Changes whenever the tab has to be drawn again. */
 export const powersSignature = (view: PowersView | undefined, pictures: number) => view ? [view.works, view.how, pictures, ...view.cards.map(card => card.id + Number(card.picked) + Number(card.hidden))].join('|') : ''
 
@@ -75,9 +77,9 @@ export function drawPowers(c: CanvasRenderingContext2D, view: PowersView, pictur
     c.save()
     c.beginPath(); c.rect(x, y, width, height); c.clip()
     if (art) {
-      // The middle of the picture, as large as the tile lets it be, and a little more of its top than of its foot.
+      // The middle of the picture, as large as the tile lets it be, from close to its top: heads are up there, and the name covers the foot.
       const scale = Math.max(width / art.width, height / art.height), w = width / scale, h = height / scale
-      c.drawImage(art, (art.width - w) / 2, (art.height - h) * 0.35, w, h, x, y, width, height)
+      c.drawImage(art, (art.width - w) / 2, (art.height - h) * 0.1, w, h, x, y, width, height)
     } else {
       const shade = c.createLinearGradient(x, y, x, y + height)
       shade.addColorStop(0, card.hidden ? '#3a4454' : card.color); shade.addColorStop(1, '#170f24')

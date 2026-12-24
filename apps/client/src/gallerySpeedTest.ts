@@ -13,6 +13,7 @@ import type { GalleryConfig } from '../../../packages/gallery-core/screens.ts'
 import type { GalleryImage } from '../../../packages/gallery-core/timeline.ts'
 import { AWAY_MS } from './galleryPerformance'
 import { PictureMaker } from './pictureMaker'
+import { Flock } from './huntFlock'
 import type { FrameMeter } from './galleryPerformance'
 import type { GallerySource, VideoSlot } from './galleryMedia'
 
@@ -204,6 +205,7 @@ export class GallerySpeedTest {
   #host: SpeedHost
   #media?: SpeedMedia
   #pieces: Pieces
+  #flock: Flock
   #state: SpeedView['state'] = 'idle'
   #run = 0
   #result: SpeedResult | null = null
@@ -226,6 +228,7 @@ export class GallerySpeedTest {
   constructor(scene: Scene, parent: TransformNode, host: SpeedHost) {
     this.#host = host
     this.#pieces = new Pieces(scene, parent)
+    this.#flock = new Flock(scene, parent)
     this.#results = this.#restore()
   }
   #restore(): SpeedResult[] {
@@ -273,7 +276,7 @@ export class GallerySpeedTest {
     clearInterval(this.#heartbeat)
     const testing = this.#state === 'running', result = this.#result
     this.#state = 'idle'; this.#step = null
-    this.#pieces.dispose()
+    this.#pieces.dispose(); this.#flock.dispose()
     if (testing) this.#host.endTest()
     this.#host.meter.watch(false)
     this.#media?.dispose(); this.#media = undefined
@@ -293,6 +296,7 @@ export class GallerySpeedTest {
     const step = this.#step!, videos = this.#media!.plays ? step.videos : 0
     this.#host.showTest(speedConfig({ ...step, videos }, this.#result!.performance), videos)
     this.#pieces.show(step.pieces)
+    this.#flock.show(step.ducks ?? 0)
     this.#since = performance.now(); this.#measuring = false; this.#settled = 0
     this.#intervals = []; this.#jobs = []; this.#script = []; this.#gpu = []; this.#recent = []
   }
@@ -341,5 +345,5 @@ export class GallerySpeedTest {
     this.#keep(result)
     this.#next()
   }
-  dispose() { this.stop('left'); this.#pieces.dispose() }
+  dispose() { this.stop('left'); this.#pieces.dispose(); this.#flock.dispose() }
 }

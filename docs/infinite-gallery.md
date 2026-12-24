@@ -20,10 +20,9 @@ stepping through moves you there at once, without closing the page or ending VR.
 
 There are also shortcuts, and ways back:
 
-- **Flat page:** the **Infinite Gallery** button in the dock (it reads
-  **Back to the hub** while you are there).
-- **Headset:** the tablet's **Comfort** page, bottom row: **Infinite Gallery ▸**
-  or **Back to the hub**, with **Gallery controls ▸** beside it.
+- **Flat page:** **Places**, then Infinite Gallery; **← Leave the gallery** in the dock leads back.
+- **The tablet**, in the headset and on the page: the **Gallery** tab, then **Go to the gallery** or **Back to the
+  hub**. The **Comfort** page's bottom row does the same.
 - **In the gallery:** the glowing arch behind the arrival spot, or **Back to the
   hub** on the lectern board.
 
@@ -312,7 +311,8 @@ and never stored.
   `galleryTabletView.ts`): opens by itself on the gallery's pages when gripped in
   the gallery. Four pages, by owner direction (2026-12-21, after a first version had
   fifteen), with the tablet's whole face to themselves; **Menu ▸** leads to
-  everything else, and **Gallery ▸** in the header there leads back.
+  everything else, and the **Gallery** tab there leads back. The page has the same tablet beside the
+  picture ([the page](flat-page.md)), and a click on a screen turns it to that screen.
   - *Home*: layout, floor, surroundings, 16 / 36 / 64 / 100 screens, what plays, pause,
     next, sound, the speed test, saved setups and the way back to the hub; in the museum also which floor and
     room this is, the next room and the next floor.
@@ -338,7 +338,7 @@ and never stored.
   room is brought over by the same click. In the gallery that click is the board's;
   everywhere else it is the help card's. With hands instead of controllers there is no
   stick to call it with, so it stays up. On the flat page it goes and comes back with
-  the page's other panels, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
+  the tablet beside the picture, with **Hide tablet** and **Show tablet**. `timedCard.ts` keeps
   the time for both cards.
 
 Not possible yet: choosing files that lie directly in a library's top level (a
@@ -353,7 +353,7 @@ they come from the speed test, on the device in question.
 ### The speed test
 
 One press: **Speed test** on the gallery tablet's *Home* page, or **Run the speed test** in the desktop
-panel. It takes three to four minutes and needs nobody to touch or type anything:
+panel. It takes four to five minutes and needs nobody to touch or type anything:
 
 1. **Five sizes** on the Wall of Wonders in Cosmic Void: 16 screens and 1 video, 36 and 4,
    64 and 8, 100 and 16, 200 and 16.
@@ -364,6 +364,9 @@ panel. It takes three to four minutes and needs nobody to touch or type anything
    whatever the device usually shows.
 4. **More scenery** beside the same 36: 10, 20, 40, then 80 separate pieces of 5,000
    triangles each, about one asset of a modular kit. This is the number the asset kits are planned from.
+5. **Rubber ducks**, for Finders Keepers (`docs/finders-keepers.md`): one still picture and nothing else, with
+   100, 200, 300, 500, then 900 of the ducks of *What the Duck?!* heaped round the visitor, half of them wearing
+   something. They are copies of one mesh, drawn together. What holds here is how many a job may have about.
 
 Each step settles for 2.5 seconds, or until every screen has its picture or video (6 at most), and is then measured for 6. A step that falls under 40% of the
 display's rate for a second and a half ends at once, and bigger ones of its kind are left out;

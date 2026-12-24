@@ -246,7 +246,7 @@ test('the tablet reaches the Sky page from Looks', () => {
   assert.equal(tabletActionAt('sky', 100, 340), 'sky-reduced')
   assert.equal(tabletActionAt('sky', 100, 470), 'looks')
   assert.equal(tabletActionAt('sky', 500, 470), 'sky-save')
-  assert.equal(tabletActionAt('sky', 650, 100), 'looks', 'tabs still work')
+  assert.equal(tabletActionAt('sky', 580, 100), 'looks', 'tabs still work')
   assert.equal(isSkyTabletAction('sky-toggle'), true)
   assert.equal(isSkyTabletAction('sky'), false)
 })
