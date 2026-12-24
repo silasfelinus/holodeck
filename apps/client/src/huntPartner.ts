@@ -44,6 +44,14 @@ const HANGS: Record<'left' | 'right', Vec3> = { left: [-0.23, -0.56, 0.03], righ
 /** Metres from somebody's own eyes at which a colleague's face would only be in the way. */
 const TOO_NEAR = 0.42
 
+/** Whether whoever has their head `way` from here is in the way of a look along `past`. */
+function stands(past: Vector3, way: Vector3) {
+  const flat = past.x * past.x + past.z * past.z, k = (past.x * way.x + past.z * way.z) / flat
+  if (!(k > 0)) return false
+  const up = past.y * k - way.y
+  return up < 0.2 && up > -0.7 && Math.hypot(past.x * k - way.x, past.z * k - way.z) < 0.26
+}
+
 export class Partner {
   private kit = -1
   private parts: { head: Mesh; coat: Mesh; left: Mesh; right: Mesh } | null = null
@@ -87,8 +95,10 @@ export class Partner {
       const spot = pose[side]
       go(parts[side], spot ?? [new Vector3(...HANGS[side]).applyRotationQuaternionInPlace(turned).addInPlace(parts.head.position).asArray() as Vec3, [turned.x, turned.y, turned.z, turned.w]]); parts[side].setEnabled(true)
     }
-    const way = parts.head.position.subtract(eyes), near = way.length() < TOO_NEAR || (!!past && Math.hypot(past.x, past.z) > 0.1 && Math.abs(Math.atan2(past.x * way.z - past.z * way.x, past.x * way.x + past.z * way.z)) < Math.atan2(0.42, Math.hypot(way.x, way.z)))
+    const way = parts.head.position.subtract(eyes), near = way.length() < TOO_NEAR || (!!past && stands(past, way))
     parts.head.setEnabled(!near); parts.coat.setEnabled(!near); this.tag.mesh.setEnabled(!near)
+    // Without them only a hand that is busy is left to see.
+    for (const side of ['left', 'right'] as const) if (near && !pose[side]) parts[side].setEnabled(false)
     if (!near) { const tag = this.tag.mesh; tag.position.copyFrom(parts.head.position); tag.position.y += 0.31; tag.rotation.set(0, Math.atan2(way.x, way.z), 0) }
   }
   private scrap() { if (this.parts) for (const mesh of Object.values(this.parts)) mesh.dispose(); this.parts = null; this.kit = -1 }
