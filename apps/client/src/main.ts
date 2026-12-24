@@ -104,6 +104,7 @@ import { GalleryTablet } from './galleryTablet'
 import { SuperfamousCity } from './superfamousCity'
 import type { CityHand } from './superfamousCity'
 import type { PowerId } from './powersTablet'
+import { PowerButtons } from './powerButtons'
 import { FindersKeepers } from './huntRoom'
 import { HuntDoor } from './huntDoor'
 import type { HuntHand } from './huntRoom'
@@ -958,6 +959,7 @@ export async function start(onFirstFrame: () => void) {
   const cityKeys = new Set<string>(), cityBefore = Vector3.Zero(), AHEAD_ON_PAGE = Vector3.Forward()
   const CITY_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
   let cityLine = false
+  const powerButtons = new PowerButtons(element('power-move'), element('power-big'), cityKeys, () => !immersive && zone === 'superfamous' && city.isBuilt ? city.buttons : null, () => { city.bigPower(); canvas.focus() })
   canvas.addEventListener('contextmenu', event => { if (zone === 'superfamous') event.preventDefault() })
   canvas.addEventListener('keydown', event => {
     cityKeys.add(event.code)
@@ -1846,6 +1848,7 @@ export async function start(onFirstFrame: () => void) {
     if (wanted !== null && zone === 'superfamous' && !ladder.riding && here && city.within(here)) { const id = wanted; wanted = null; city.goTo(id) }
     placesPanel.here(zone)
     const way = zone === 'finders-keepers' ? '← Leave the hunt' : zone === 'infinite-gallery' ? '← Leave the gallery' : ''
+    powerButtons.update()
     if (goBack.textContent !== way) { goBack.textContent = way; goBack.hidden = !way }
     skyPulse.update(engine.getDeltaTime())
     roomSky.update(engine.getDeltaTime(), engine.getFps(), immersive)
