@@ -27,7 +27,8 @@ export async function playWithToys(page, shot = async () => {}) {
   await press(page, spot('horde'))
   await has(page, 'the first of the horde', 'toys => toys.horde >= 1 && toys.foes > 0', undefined, 60000)
   // At whoever is nearest the middle of the picture. Nobody there to be hit yet: at the middle.
-  await world.focus(); await page.mouse.down()
+  // Back from the tablet onto the picture first: a press belongs to whatever it began on.
+  await world.focus(); await aim(0.5, 0.45); await page.mouse.down()
   for (let i = 0; i < 240; i++) {
     const { score, seen, horde } = await now(page)
     if (score > 0) break
