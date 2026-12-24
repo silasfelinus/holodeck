@@ -7,7 +7,7 @@ import type { Vec3, World } from './world.ts'
 import { SUPERBALL_DEFAULT_LIMIT, isSuperballLimit } from '../cube-world/superballs.ts'
 import type { SuperballLimit } from '../cube-world/superballs.ts'
 
-export const BALL = { radius: 0.085, speed: 21, weight: 9, seconds: 7, bounces: 10, luck: 0.32, sees: 11, fastest: 34 }
+export const BALL = { radius: 0.085, speed: 21, weight: 9, fresh: 0.3, seconds: 7, bounces: 10, luck: 0.32, sees: 11, fastest: 34 }
 export const BIG = { radius: 0.6, speed: 13, bounces: 7, seconds: 9, pieces: 12 }
 export const HUES = ['#ff4b5c', '#ffd23f', '#4cf0a0', '#48c8ff', '#b06cff', '#ff7ae0'] as const
 
@@ -47,7 +47,8 @@ export class Balls {
     if (!dt) return events
     for (const ball of [...this.list]) {
       ball.age += dt; ball.squash = Math.max(0, ball.squash - dt * 7)
-      ball.v[1] -= BALL.weight * dt
+      // Until it first meets something it goes nearly where it was pointed.
+      ball.v[1] -= BALL.weight * (ball.bounces ? 1 : BALL.fresh) * dt
       let left = dt
       for (let part = 0; part < 4 && left > 1e-5; part++) {
         const to = add(ball.at, ball.v, left), wall = world.trace(ball.at, to, ball.radius), met = this.first(ball, to, targets)

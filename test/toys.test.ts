@@ -29,7 +29,7 @@ test('a superball keeps its speed off walls, hits harder with every bounce and s
   assert.ok(ball && ball.bounces >= 2 && long(ball.v) > BALL.speed * 0.8)
   // One off the wall behind somebody counts for more than a straight one.
   const straight = new Balls(1), banked = new Balls(1), foe = [{ id: 7, at: at(5, 1.4, 0), radius: 0.4 }], power = (b: Balls) => { for (let t = 0; t < 4; t += DT) for (const e of b.step(DT, yard, foe)) if (e.kind === 'hit') return e.power; return 0 }
-  straight.shoot(at(0, 1.4, 0), [1, 0.06, 0]); banked.shoot(at(0, 1.4, 0), [-1, 0.22, 0])
+  straight.shoot(at(0, 1.4, 0), [1, 0.02, 0]); banked.shoot(at(0, 1.4, 0), [-1, 0.1, 0])
   assert.equal(power(straight), 1); assert.ok(power(banked) >= 2)
 })
 test('the ball limit lets the oldest go, never brings one back, and refuses anything else', () => {
@@ -58,7 +58,7 @@ test('a long frame takes nobody and nothing through a wall', () => {
 function round(seed: number, sure: number, every: number, seconds = 900) {
   const horde = new Horde(), balls = new Balls(seed), roll = chances(seed), eyes = at(0, 1.65, -4), seen: HordeEvent[] = []
   horde.start(seed, 0)
-  let next = 2, time = 0
+  let next = every < 60 ? 2 : Infinity, time = 0
   for (; time < seconds && horde.on; time += DT) {
     const near = [...horde.foes].sort((a, b) => long(sub(a.at, eyes)) - long(sub(b.at, eyes)))[0]
     if (near && time > next) { next = time + every; const to = unit(sub(middle(near), eyes)), off = roll() < sure ? 0.02 : 0.4; balls.shoot(eyes, [to[0] + (roll() - 0.5) * off, to[1] + 0.03 + (roll() - 0.5) * off, to[2] + (roll() - 0.5) * off]) }
